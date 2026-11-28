@@ -23,7 +23,7 @@ import {
 } from "../../lib/types";
 
 const fieldClass =
-  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover";
+  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
 const fileName = (path: string | null | undefined) => (path ? (path.split(/[\\/]/).pop() ?? path) : null);
 
@@ -59,7 +59,7 @@ const Swatch: React.FC<{ label: string; background: string; selected: boolean; o
     )}
     style={{ background }}
   >
-    <span className="text-meta font-medium text-white/90 drop-shadow truncate">{label}</span>
+    <span className="text-meta font-medium text-white/90 drop-shadow-sm truncate">{label}</span>
   </button>
 );
 
@@ -428,7 +428,7 @@ export const StylePanel: React.FC = () => {
         {stills && stills.length > 0 && (
           <div className="grid grid-cols-3 gap-1">
             {stills.map((still) => (
-              <img key={still.assetId} src={still.image} alt={still.name} title={still.name} className="w-full rounded border border-studio-800" />
+              <img key={still.assetId} src={still.image} alt={still.name} title={still.name} className="w-full rounded-sm border border-studio-800" />
             ))}
           </div>
         )}
@@ -471,7 +471,7 @@ export const StylePanel: React.FC = () => {
             <select
               value={s.captions.weight}
               onChange={(e) => set("captions", { weight: Number(e.target.value) })}
-              className="bg-studio-800 text-studio-100 text-label rounded px-1.5 py-0.5 border border-studio-700"
+              className="bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700"
             >
               {CAPTION_WEIGHTS.map(([weight, label]) => (
                 <option key={weight} value={weight}>
@@ -505,7 +505,7 @@ export const StylePanel: React.FC = () => {
                     type="color"
                     value={s.captions.emphasisColor.toLowerCase()}
                     onChange={(e) => set("captions", { emphasisColor: e.target.value.toUpperCase() })}
-                    className="w-12 h-6 bg-studio-850 border border-studio-800 rounded cursor-pointer"
+                    className="w-12 h-6 bg-studio-850 border border-studio-800 rounded-sm cursor-pointer"
                   />
                 )}
               </span>

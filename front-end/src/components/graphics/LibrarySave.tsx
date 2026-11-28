@@ -7,7 +7,7 @@ import { libraryChanged } from "./graphicsEvents";
 import { listenTo } from "../../lib/windowSync";
 
 const fieldClass =
-  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover";
+  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
 /// Save to library, through the gate: the app renders the graphic at 16:9 and 9:16, at two
 /// lengths, with long text and with each text changed. If it passes it is saved as a template;
@@ -108,7 +108,7 @@ export const LibrarySave: React.FC<{
         )
       )}
       {close && !busy && (
-        <div className="space-y-1.5 rounded border border-suggest/30 bg-suggest/10 p-2 text-meta text-suggest-fg">
+        <div className="space-y-1.5 rounded-sm border border-suggest/30 bg-suggest/10 p-2 text-meta text-suggest-fg">
           <p>
             {close.kind === "library"
               ? `Your library already has "${close.label}" (version ${close.version ?? 1}): ${close.why}.`
@@ -175,7 +175,7 @@ export const GateChecks: React.FC<{ report: GateReport }> = ({ report }) => {
         <img
           src={report.sheetUrl}
           alt="Contact sheet: 16:9 with its text and with long text, then 9:16"
-          className="w-full rounded border border-studio-800"
+          className="w-full rounded-sm border border-studio-800"
         />
       )}
     </div>

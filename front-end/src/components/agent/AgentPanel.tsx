@@ -78,7 +78,7 @@ const ItemRow: React.FC<{
           onChange={onToggle}
           disabled={item.stale}
           aria-label={`Include "${item.text}"`}
-          className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-accent,#14b8a6)]"
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-(--color-accent,#14b8a6)"
         />
       ) : (
         <span className="mt-0.5 w-3.5 shrink-0 text-center text-meta">
@@ -93,7 +93,7 @@ const ItemRow: React.FC<{
           {item.kind !== "cut" && <Badge tone={item.kind === "filler" ? "suggest" : "neutral"}>{KIND_LABEL[item.kind]}</Badge>}
           {note && <span className="text-meta text-studio-500">{note}</span>}
         </div>
-        <p className={cn("text-body text-studio-100 break-words", item.state === "accepted" && "line-through")}>
+        <p className={cn("text-body text-studio-100 wrap-break-word", item.state === "accepted" && "line-through")}>
           &ldquo;{item.text}&rdquo;
         </p>
         {item.reason && <p className="text-meta text-studio-500 italic">{item.reason}</p>}
@@ -153,7 +153,7 @@ const BatchCard: React.FC<{
           <div
             className={cn(
               "text-meta text-studio-400 whitespace-pre-line",
-              batch.kind === "edits" && "font-mono whitespace-pre-wrap rounded border border-studio-800 bg-studio-950 px-2 py-1.5",
+              batch.kind === "edits" && "font-mono whitespace-pre-wrap rounded-sm border border-studio-800 bg-studio-950 px-2 py-1.5",
             )}
           >
             {lines.join("\n")}

@@ -172,7 +172,7 @@ export function useCaptionLane({
               size="sm"
               variant="ghost"
               onClick={hideCue}
-              className="text-danger-fg hover:!bg-danger/15"
+              className="text-danger-fg hover:bg-danger/15!"
               title={`Hide this caption (the sound stays)${hint("deleteSelection")}`}
             >
               Hide
@@ -237,7 +237,7 @@ export function useCaptionLane({
                     }
                   }}
                   onBlur={() => setTyping(null)}
-                  className="w-full bg-studio-950 text-meta text-white px-1.5 h-6 rounded outline-none border border-caption"
+                  className="w-full bg-studio-950 text-meta text-white px-1.5 h-6 rounded-sm outline-hidden border border-caption"
                 />
               ) : (
                 <span className="text-meta text-studio-100 truncate pointer-events-none">

@@ -99,7 +99,7 @@ export const StyleFromReferences: React.FC<{ onClose: () => void }> = ({ onClose
               agent breaks them down into a style; the app sends nothing anywhere.
             </p>
             {waiting && (
-              <div className="flex items-center gap-2 rounded border border-studio-700 p-2 text-meta text-studio-400">
+              <div className="flex items-center gap-2 rounded-sm border border-studio-700 p-2 text-meta text-studio-400">
                 <span className="flex-1">
                   A request is waiting for your agent ({waiting.references.length} reference
                   {waiting.references.length === 1 ? "" : "s"}): a new one replaces it.

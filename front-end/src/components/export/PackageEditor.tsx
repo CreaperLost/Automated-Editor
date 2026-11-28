@@ -128,7 +128,7 @@ export const PackageEditor: React.FC<{
   }
 
   const field =
-    "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent";
+    "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent";
   const titleLength = draft.title.length;
 
   return (
@@ -203,7 +203,7 @@ export const PackageEditor: React.FC<{
                 <button
                   key={k.keyword}
                   type="button"
-                  className="rounded border border-studio-700 px-1.5 py-0.5 text-meta text-studio-300 hover:border-accent hover:text-studio-100"
+                  className="rounded-sm border border-studio-700 px-1.5 py-0.5 text-meta text-studio-300 hover:border-accent hover:text-studio-100"
                   title={`${Math.round(k.volume)} searches a month${k.trend ? `, ${k.trend >= 1 ? "+" : ""}${Math.round((k.trend - 1) * 100)}% over 3 months` : ""}${k.difficulty !== undefined ? `, difficulty ${Math.round(k.difficulty)}` : ""}. Click to add as a tag.`}
                   onClick={() =>
                     tagList(tags)
@@ -244,7 +244,7 @@ export const PackageEditor: React.FC<{
         </div>
         {view.thumbnailData && (
           <div className="flex items-end gap-2">
-            <img src={view.thumbnailData} alt="" className="w-[160px] rounded border border-studio-800" />
+            <img src={view.thumbnailData} alt="" className="w-[160px] rounded-sm border border-studio-800" />
             <span className="text-meta text-studio-500">at 160 px, as in a feed</span>
           </div>
         )}

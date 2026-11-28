@@ -231,7 +231,7 @@ export const ShortsListPanel: React.FC = () => {
                       if (e.key === "Enter") e.currentTarget.blur();
                       if (e.key === "Escape") setRenaming(null);
                     }}
-                    className="ui-field !h-7 flex-1 min-w-0"
+                    className="ui-field h-7! flex-1 min-w-0"
                   />
                 ) : (
                   <>

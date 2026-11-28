@@ -350,7 +350,7 @@ export const ZoomPanel: React.FC = () => {
                         event.stopPropagation();
                         void run((project) => api.projectZoomAccept(project.projectHandle, project.revision, [s.id]));
                       }}
-                      className="p-1 rounded text-accent-fg hover:bg-accent/30 disabled:opacity-40"
+                      className="p-1 rounded-sm text-accent-fg hover:bg-accent/30 disabled:opacity-40"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -363,7 +363,7 @@ export const ZoomPanel: React.FC = () => {
                         event.stopPropagation();
                         void run((project) => api.projectZoomDismiss(project.projectHandle, project.revision, [s.id]));
                       }}
-                      className="p-1 rounded text-studio-400 hover:text-white hover:bg-studio-700 disabled:opacity-40"
+                      className="p-1 rounded-sm text-studio-400 hover:text-white hover:bg-studio-700 disabled:opacity-40"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -402,7 +402,7 @@ export const ZoomPanel: React.FC = () => {
                         event.stopPropagation();
                         void run((project) => api.projectZoomDelete(project.projectHandle, project.revision, zoom.id));
                       }}
-                      className="p-1 rounded text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
+                      className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>

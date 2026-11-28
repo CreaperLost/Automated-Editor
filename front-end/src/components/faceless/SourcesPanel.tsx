@@ -137,13 +137,13 @@ export const SourcesPanel: React.FC<{ onError: (message: string) => void }> = ({
               value={handle}
               onChange={(e) => setHandle(e.target.value)}
               placeholder="@handle"
-              className="h-7 w-48 rounded border border-studio-700 bg-studio-950 px-2 text-meta text-studio-100 placeholder:text-studio-600"
+              className="h-7 w-48 rounded-sm border border-studio-700 bg-studio-950 px-2 text-meta text-studio-100 placeholder:text-studio-600"
             />
             {platform === "x" && (
               <select
                 value={group}
                 onChange={(e) => setGroup(e.target.value)}
-                className="h-7 rounded border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
+                className="h-7 rounded-sm border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
               >
                 {GROUPS.map((g) => (
                   <option key={g} value={g}>

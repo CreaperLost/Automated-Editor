@@ -146,7 +146,7 @@ export const NoisesPanel: React.FC = () => {
               aria-label="Sound to find noises in"
               value={soundKey ?? ""}
               onChange={(e) => useNoiseStore.getState().chooseSound(e.target.value)}
-              className="ui-field min-w-0 max-w-[14rem] truncate"
+              className="ui-field min-w-0 max-w-56 truncate"
             >
               {sounds.map((sound) => (
                 <option key={sound.key} value={sound.key}>

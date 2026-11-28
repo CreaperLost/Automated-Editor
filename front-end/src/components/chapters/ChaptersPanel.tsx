@@ -184,7 +184,7 @@ export const ChaptersPanel: React.FC = () => {
         ))}
       {!speechKey && <p className="text-meta text-studio-500">Finding chapters needs speech on the timeline, transcribed.</p>}
       {error && (
-        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded p-2">
+        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-sm p-2">
           {error}
         </p>
       )}
@@ -219,14 +219,14 @@ export const ChaptersPanel: React.FC = () => {
                     if (e.key === "Enter") e.currentTarget.blur();
                     if (e.key === "Escape") setTitles(({ [chapter.id]: _, ...rest }) => rest);
                   }}
-                  className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded px-1 py-0.5 text-studio-100 outline-none"
+                  className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded-sm px-1 py-0.5 text-studio-100 outline-hidden"
                 />
                 <button
                   type="button"
                   aria-label={`Delete chapter ${chapter.title}`}
                   disabled={!!busy}
                   onClick={() => void save(chapters.filter((c) => c.id !== chapter.id))}
-                  className="p-1 rounded text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
+                  className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -288,14 +288,14 @@ const MarkerNotes: React.FC<{
                   if (e.key === "Enter") e.currentTarget.blur();
                   if (e.key === "Escape") setNotes(({ [marker.id]: _, ...rest }) => rest);
                 }}
-                className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded px-1 py-0.5 text-studio-100 outline-none"
+                className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded-sm px-1 py-0.5 text-studio-100 outline-hidden"
               />
               <button
                 type="button"
                 aria-label="Remove marker"
                 disabled={busy}
                 onClick={() => void save(markers.filter((m) => m.id !== marker.id))}
-                className="p-1 rounded text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
+                className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>

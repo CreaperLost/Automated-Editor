@@ -175,7 +175,7 @@ export const LayoutsSection: React.FC = () => {
             : "Pick a layout to use it from the playhead to the next change. Select a range on the timeline to use it there."}
       </p>
       {error && (
-        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded p-2">
+        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-sm p-2">
           {error}{" "}
           <button type="button" className="underline" onClick={() => setLayoutsError(undefined)}>
             Dismiss

@@ -76,7 +76,7 @@ const CopyButton: React.FC<{ text: string; label: string }> = ({ text, label }) 
           window.setTimeout(() => setCopied(false), 1500);
         });
       }}
-      className="p-1 rounded text-studio-400 hover:text-white hover:bg-studio-800"
+      className="p-1 rounded-sm text-studio-400 hover:text-white hover:bg-studio-800"
     >
       {copied ? <Check className="w-3.5 h-3.5 text-accent-fg" /> : <Copy className="w-3.5 h-3.5" />}
     </button>
@@ -242,7 +242,7 @@ export const AgentsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) => 
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="p-1 rounded text-studio-400 hover:text-white hover:bg-studio-800"
+            className="p-1 rounded-sm text-studio-400 hover:text-white hover:bg-studio-800"
           >
             <X className="w-4 h-4" />
           </button>

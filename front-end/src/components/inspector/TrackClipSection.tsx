@@ -76,7 +76,7 @@ const NumberField: React.FC<{
       onKeyDown={(event) => {
         if (event.key === "Enter") onCommit(Number((event.target as HTMLInputElement).value));
       }}
-      className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+      className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
     />
   </label>
 );
@@ -241,7 +241,7 @@ export const TrackClipSection: React.FC = () => {
             value={stream.role}
             disabled={busy}
             onChange={(event) => setRole(event.target.value as Role)}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {roles.map((option) => (
               <option key={option.value} value={option.value}>
@@ -308,7 +308,7 @@ export const TrackClipSection: React.FC = () => {
                 ),
               );
             }}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {LICENCES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -357,7 +357,7 @@ export const TrackClipSection: React.FC = () => {
             value={clip.fit ?? "contain"}
             disabled={busy || track.locked}
             onChange={(event) => void edit({ kind: "setClip", clipId: clip.id, fit: event.target.value as Fit })}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {FITS.map((fit) => (
               <option key={fit.value} value={fit.value}>
@@ -384,7 +384,7 @@ export const TrackClipSection: React.FC = () => {
               onKeyDown={(event) => {
                 if (event.key === "Enter") setSpeed(Number((event.target as HTMLInputElement).value) / 100);
               }}
-              className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+              className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
             />
           </label>
           <div className="flex gap-1" role="group" aria-label="Clip speed">
@@ -394,7 +394,7 @@ export const TrackClipSection: React.FC = () => {
                 aria-pressed={Math.abs(speed - preset) < 0.0005}
                 disabled={busy || track.locked}
                 onClick={() => setSpeed(preset)}
-                className="flex-1 px-1 py-0.5 rounded border border-studio-700 text-label font-mono text-studio-200 hover:bg-studio-800 aria-pressed:bg-accent/25 aria-pressed:border-accent-hover aria-pressed:text-white disabled:opacity-40"
+                className="flex-1 px-1 py-0.5 rounded-sm border border-studio-700 text-label font-mono text-studio-200 hover:bg-studio-800 aria-pressed:bg-accent/25 aria-pressed:border-accent-hover aria-pressed:text-white disabled:opacity-40"
               >
                 {formatSpeed(preset)}
               </button>
@@ -422,7 +422,7 @@ export const TrackClipSection: React.FC = () => {
           onKeyDown={(event) => {
             if (event.key === "Enter") setStart(Number((event.target as HTMLInputElement).value));
           }}
-          className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+          className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
         />
       </label>
       <p className="text-meta text-studio-500">
@@ -434,7 +434,7 @@ export const TrackClipSection: React.FC = () => {
           setSelectedIds([]);
           void edit({ kind: "delete", clipIds: selectedIds.length ? selectedIds : [clip.id] });
         }}
-        className="flex items-center gap-1.5 px-2 py-1 rounded border border-danger/40 text-label text-danger-fg hover:bg-danger/10 disabled:opacity-40"
+        className="flex items-center gap-1.5 px-2 py-1 rounded-sm border border-danger/40 text-label text-danger-fg hover:bg-danger/10 disabled:opacity-40"
       >
         <Trash2 className="w-3.5 h-3.5" />
         Remove {selectedIds.length > 1 ? `${selectedIds.length} clips` : "clip"}

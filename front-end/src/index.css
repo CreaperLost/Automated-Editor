@@ -1,8 +1,132 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --color-studio-100: rgb(var(--studio-100));
+  --color-studio-200: rgb(var(--studio-200));
+  --color-studio-300: rgb(var(--studio-300));
+  --color-studio-400: rgb(var(--studio-400));
+  --color-studio-500: rgb(var(--studio-500));
+  --color-studio-600: rgb(var(--studio-600));
+  --color-studio-700: rgb(var(--studio-700));
+  --color-studio-800: rgb(var(--studio-800));
+  --color-studio-850: rgb(var(--studio-850));
+  --color-studio-900: rgb(var(--studio-900));
+  --color-studio-950: rgb(var(--studio-950));
+
+  --color-accent: rgb(var(--accent));
+  --color-accent-hover: rgb(var(--accent-hover));
+  --color-accent-fg: rgb(var(--accent-fg));
+
+  --color-video: rgb(var(--video));
+  --color-video-fg: rgb(var(--video-fg));
+
+  --color-audio: rgb(var(--audio));
+  --color-audio-fg: rgb(var(--audio-fg));
+
+  --color-caption: rgb(var(--caption));
+  --color-caption-fill: rgb(var(--caption-fill));
+
+  --color-zoom: rgb(var(--zoom));
+  --color-zoom-fg: rgb(var(--zoom-fg));
+
+  --color-suggest: rgb(var(--suggest));
+  --color-suggest-fg: rgb(var(--suggest-fg));
+
+  --color-danger: rgb(var(--danger));
+  --color-danger-fg: rgb(var(--danger-fg));
+
+  --color-success: rgb(var(--success));
+  --color-success-fg: rgb(var(--success-fg));
+
+  --font-sans:
+    'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont,
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-display:
+    'Segoe UI Variable Display', 'Segoe UI', -apple-system, sans-serif;
+  --font-mono:
+    ui-monospace, Cascadia Mono, Consolas, SFMono-Regular, Menlo, monospace;
+
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-body: 14px;
+  --text-body--line-height: 20px;
+  --text-reading: 16px;
+  --text-reading--line-height: 26px;
+  --text-title: 16px;
+  --text-title--line-height: 22px;
+  --text-title--font-weight: 600;
+  --text-heading: 20px;
+  --text-heading--line-height: 28px;
+  --text-heading--font-weight: 600;
+  --text-display: 28px;
+  --text-display--line-height: 36px;
+  --text-display--font-weight: 600;
+
+  --height-control-sm: 28px;
+  --height-control: 32px;
+  --height-control-lg: 36px;
+  --height-header: 48px;
+  --height-statusbar: 28px;
+
+  --min-height-control-sm: 28px;
+  --min-height-control: 32px;
+  --min-height-control-lg: 36px;
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+
+  --shadow-popover: 0 12px 32px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.3);
+  --shadow-dialog: 0 24px 64px rgb(0 0 0 / 0.55);
+}
 
 /*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Tailwind 3 defaults the app was drawn with. */
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  td,
+  th {
+    padding: 1px;
+  }
+}
+
+@utility studio-inspector {
+  /* The dock sizes the inspector; the panel just fills its slot. */
+  width: 100%;
+}
+
+@utility ui-field {
+  /* A text field or select that matches the buttons. */
+  @apply h-control rounded-control border border-studio-700 bg-studio-850 px-2.5 text-label text-studio-100 placeholder:text-studio-500 transition-colors hover:border-studio-600 focus:border-accent-hover focus:outline-hidden disabled:opacity-50;
+}
+
+@layer utilities {
+  /*
  * Design tokens. Colours are RGB channels so Tailwind can add opacity (`bg-accent/20`);
  * tailwind.config.js maps them to class names. One meaning per colour:
  *   accent  teal     primary actions, selection, focus
@@ -14,39 +138,41 @@
  *   danger  rose     removing, cutting, errors
  *   success emerald  done
  */
-:root {
-  --studio-950: 9 9 11;
-  --studio-900: 18 18 21;
-  --studio-850: 24 24 27;
-  --studio-800: 32 32 36;
-  --studio-700: 46 46 52;
-  --studio-600: 63 63 70;
-  --studio-500: 113 113 122;
-  --studio-400: 161 161 170;
-  --studio-300: 196 196 204;
-  --studio-200: 220 220 226;
-  --studio-100: 244 244 245;
+  :root {
+    --studio-950: 9 9 11;
+    --studio-900: 18 18 21;
+    --studio-850: 24 24 27;
+    --studio-800: 32 32 36;
+    --studio-700: 46 46 52;
+    --studio-600: 63 63 70;
+    --studio-500: 113 113 122;
+    --studio-400: 161 161 170;
+    --studio-300: 196 196 204;
+    --studio-200: 220 220 226;
+    --studio-100: 244 244 245;
 
-  --accent: 13 148 136;
-  --accent-hover: 20 184 166;
-  --accent-fg: 94 234 212;
+    --accent: 13 148 136;
+    --accent-hover: 20 184 166;
+    --accent-fg: 94 234 212;
 
-  --video: 99 102 241;
-  --video-fg: 165 180 252;
-  --audio: 16 185 129;
-  --audio-fg: 110 231 183;
-  --caption: 167 139 250;
-  --caption-fill: 48 36 70;
-  --zoom: 245 158 11;
-  --zoom-fg: 252 211 77;
-  --suggest: 245 158 11;
-  --suggest-fg: 252 211 77;
-  --danger: 244 63 94;
-  --danger-fg: 253 164 175;
-  --success: 16 185 129;
-  --success-fg: 110 231 183;
+    --video: 99 102 241;
+    --video-fg: 165 180 252;
+    --audio: 16 185 129;
+    --audio-fg: 110 231 183;
+    --caption: 167 139 250;
+    --caption-fill: 48 36 70;
+    --zoom: 245 158 11;
+    --zoom-fg: 252 211 77;
+    --suggest: 245 158 11;
+    --suggest-fg: 252 211 77;
+    --danger: 244 63 94;
+    --danger-fg: 253 164 175;
+    --success: 16 185 129;
+    --success-fg: 110 231 183;
 
-  --focus-ring: 0 0 0 2px rgb(var(--studio-950)), 0 0 0 4px rgb(var(--accent-hover));
+    --focus-ring:
+      0 0 0 2px rgb(var(--studio-950)), 0 0 0 4px rgb(var(--accent-hover));
+  }
 }
 
 @layer base {
@@ -62,7 +188,7 @@
   body {
     margin: 0;
     padding: 0;
-    font-family: theme("fontFamily.sans");
+    font-family: var(--font-sans);
     font-size: 14px;
     line-height: 20px;
     color: rgb(var(--studio-100));
@@ -110,18 +236,6 @@
 
   button:disabled {
     cursor: not-allowed;
-  }
-}
-
-@layer components {
-  /* The dock sizes the inspector; the panel just fills its slot. */
-  .studio-inspector {
-    width: 100%;
-  }
-
-  /* A text field or select that matches the buttons. */
-  .ui-field {
-    @apply h-control rounded-control border border-studio-700 bg-studio-850 px-2.5 text-label text-studio-100 placeholder:text-studio-500 transition-colors hover:border-studio-600 focus:border-accent-hover focus:outline-none disabled:opacity-50;
   }
 }
 

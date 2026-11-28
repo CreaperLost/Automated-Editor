@@ -94,7 +94,7 @@ const EffectRow: React.FC<EffectRowProps> = ({
             onChange={(e) => onValue(Number(e.target.value))}
             className="flex-1 h-1.5 cursor-pointer"
           />
-          <span className="w-[4.5rem] text-right font-mono text-meta tabular-nums text-studio-200">{valueLabel}</span>
+          <span className="w-18 text-right font-mono text-meta tabular-nums text-studio-200">{valueLabel}</span>
         </div>
       </MoreSettings>
     )}

@@ -103,7 +103,7 @@ export const FacelessHome: React.FC<{
               maxLength={200}
               onChange={(event) => setTopic(event.target.value)}
               placeholder="What is it about? e.g. The Codex installer that shipped adware"
-              className="flex-1 min-w-0 h-9 rounded-control border border-studio-700 bg-studio-950 px-3 text-body text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent"
+              className="flex-1 min-w-0 h-9 rounded-control border border-studio-700 bg-studio-950 px-3 text-body text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent"
             />
             <Button type="submit" variant="primary" icon={creating ? Loader2 : Plus} disabled={busy || creating || !topic.trim()}>
               Create
