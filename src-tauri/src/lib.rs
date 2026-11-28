@@ -3129,6 +3129,33 @@ fn preset_remove(state: State<'_, AppState>, name: String) -> Result<(), String>
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn lut_import(
+    app: tauri::AppHandle,
+    project_handle: String,
+    path: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::style::lut_import_impl(&app.state::<AppState>(), project_handle, path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn pick_lut_source(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose a LUT")
+            .add_filter("3D LUT", &["cube"])
+            .pick_file()
+            .map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn styles(
     state: State<'_, AppState>,
     project_handle: Option<String>,
@@ -3684,6 +3711,8 @@ pub fn run() {
             project_cleanup_set,
             project_export_set,
             styles,
+            lut_import,
+            pick_lut_source,
             style_save,
             style_remove,
             project_style_set,

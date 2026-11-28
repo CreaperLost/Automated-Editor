@@ -23,13 +23,15 @@ pub struct StylesView {
     /// (name, its style or none, the tokens it sets).
     pub own: Vec<(String, Option<String>, Vec<String>)>,
     pub folder: String,
+    /// The open project's imported `.cube` LUTs, for the camera grade (FX-5).
+    pub luts: Vec<String>,
 }
 
 pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<StylesView, String> {
     let dir = store::dir();
     // Made before a style of the user's own is saved, so "Open the styles folder" has one.
     let _ = std::fs::create_dir_all(&dir);
-    let (project_style, own) = match project_handle {
+    let (project_style, own, luts) = match project_handle {
         Some(handle) => {
             let opened = state.opened_project.lock();
             let reader = opened.as_ref().ok_or("No opened project")?;
@@ -49,9 +51,10 @@ pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<S
                         .then(|| (source.name, source.style, source.look.into_keys().collect()))
                 })
                 .collect();
-            (Some(store::current_name(&dir, &document.style)), own)
+            let luts = crate::render::grade::list(reader.root());
+            (Some(store::current_name(&dir, &document.style)), own, luts)
         }
-        None => (None, Vec::new()),
+        None => (None, Vec::new(), Vec::new()),
     };
     Ok(StylesView {
         styles: store::list_in(&dir).iter().map(style::view).collect(),
@@ -61,7 +64,26 @@ pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<S
         backgrounds: crate::project::layout::BACKGROUND_PRESETS.to_vec(),
         own,
         folder: dir.display().to_string(),
+        luts,
     })
+}
+
+/// Copies a `.cube` LUT into the open project for the camera grade (FX-5); answers its name.
+/// A LUT of that name is replaced, and the preview redraws with it.
+pub fn lut_import_impl(
+    state: &AppState,
+    project_handle: String,
+    path: String,
+) -> Result<String, String> {
+    let root = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        reader.root().to_path_buf()
+    };
+    let name = crate::render::grade::import(&root, std::path::Path::new(&path))?;
+    restyled(state);
+    Ok(name)
 }
 
 /// Redraws the open project after a style it may use changed: the preview and every graphic.

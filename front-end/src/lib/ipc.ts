@@ -590,6 +590,9 @@ export const api = {
   pickExportDestination: (projectHandle?: string) =>
     invokeTauri<string | null>("pick_export_destination", { projectHandle: projectHandle ?? null }),
   pickWallpaperSource: () => invokeTauri<string | null>("pick_wallpaper_source"),
+  pickLutSource: () => invokeTauri<string | null>("pick_lut_source"),
+  /** Copies a .cube LUT into the open project; answers its name there. */
+  lutImport: (projectHandle: string, path: string) => invokeTauri<string>("lut_import", { projectHandle, path }),
   pickMediaFiles: () => invokeTauri<string[]>("pick_media_files"),
   pickMediaFolder: () => invokeTauri<string | null>("pick_media_folder"),
   /** Sets (or with null clears) an imported file's licence. */

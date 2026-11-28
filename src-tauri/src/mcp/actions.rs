@@ -211,7 +211,8 @@ pub static ACTIONS: [ToolDef; 36] = [
     ToolDef {
         name: "media_import",
         description: "Imports files (videos, sounds, pictures, or .aero recording folders) into \
-            the open project's Media, as the Media panel's Import does. Use it for a take the \
+            the open project's Media, as the Media panel's Import does; a `.cube` LUT goes to \
+            the project's LUTs, for the style's `frame.camera.grade.lut`. Use it for a take the \
             user recorded for a short, whatever its form: a camera video (often with its own \
             microphone) and, if they used one, a separate microphone file, or a .aero \
             recording (its camera and microphone together). Never `open` a take. A short from a \
@@ -3621,6 +3622,21 @@ fn media_import(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         lines.extend(save_notes(ctx, args.notes)?);
         return text(applied(ctx, "media_import", &before, lines)?);
     }
+    let (luts, paths): (Vec<String>, Vec<String>) = args
+        .paths
+        .into_iter()
+        .partition(|p| p.to_ascii_lowercase().ends_with(".cube"));
+    let mut lut_lines = Vec::new();
+    for path in luts {
+        let name = commands::style::lut_import_impl(ctx.state, before.handle.clone(), path)?;
+        lut_lines.push(format!(
+            "LUT \"{name}\" imported: set the style's `frame.camera.grade.lut` to it."
+        ));
+    }
+    if paths.is_empty() && args.roles.is_empty() && args.licences.is_empty() {
+        lut_lines.extend(save_notes(ctx, args.notes)?);
+        return text(lut_lines.join("\n"));
+    }
     let known: std::collections::HashSet<String> = with_reader(ctx.state, |reader| {
         Ok(reader
             .document()
@@ -3629,15 +3645,20 @@ fn media_import(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .map(|a| a.id.clone())
             .collect())
     })?;
-    ctx.progress(0.1, "Importing");
-    let project = commands::project_media_import_impl(
-        ctx.state,
-        before.handle.clone(),
-        before.revision,
-        args.paths,
-    )?;
-    let mut lines = Vec::new();
-    for asset in project.assets.iter().filter(|a| !known.contains(&a.id)) {
+    let mut lines = lut_lines;
+    let assets = if paths.is_empty() {
+        Vec::new()
+    } else {
+        ctx.progress(0.1, "Importing");
+        commands::project_media_import_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            paths,
+        )?
+        .assets
+    };
+    for asset in assets.iter().filter(|a| !known.contains(&a.id)) {
         let streams: Vec<String> = asset
             .streams
             .iter()

@@ -1013,6 +1013,8 @@ export interface Style {
       /** Behind the person in the camera, from their matte (FX-1). */
       background?: CameraBackdrop;
       backgroundColor?: string;
+      /** The camera picture's colour (FX-5). */
+      grade?: Grade;
     };
   };
   portrait: {
@@ -1074,7 +1076,27 @@ export interface StylesView {
   /** The project's graphics with a style or tokens of their own: [name, style, tokens]. */
   own: [string, string | null, string[]][];
   folder: string;
+  /** The open project's imported .cube LUTs (FX-5). */
+  luts?: string[];
 }
+
+/** A colour grade (FX-5): all 0 and no LUT is the picture as filmed. */
+export interface Grade {
+  /** Stops, -2 to 2. */
+  exposure: number;
+  /** -1 (flat grey) to 1. */
+  contrast: number;
+  /** -1 (black and white) to 1. */
+  saturation: number;
+  /** -1 (cooler) to 1 (warmer). */
+  warmth: number;
+  /** A .cube file in the project's LUTs, by name; "" for none. */
+  lut: string;
+  /** 0 to 1. */
+  lutAmount: number;
+}
+
+export const NEUTRAL_GRADE: Grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, lut: "", lutAmount: 1 };
 
 /** What the app and the agent do for one kind of video (src-tauri preset/mod.rs). */
 export interface Preset {

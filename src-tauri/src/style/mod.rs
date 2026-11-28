@@ -327,6 +327,40 @@ pub struct CameraLook {
     /// camera shows through) or `color` (`backgroundColor`).
     pub background: CameraBackdrop,
     pub background_color: String,
+    /// The camera picture's colour (FX-5).
+    pub grade: Grade,
+}
+
+/// A colour grade (FX-5): every control at 0 and no `lut` leaves the picture as filmed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Grade {
+    /// Brighter or darker, in stops: -2 to 2.
+    pub exposure: f32,
+    /// -1 (flat grey) to 1.
+    pub contrast: f32,
+    /// -1 (black and white) to 1.
+    pub saturation: f32,
+    /// -1 (cooler, bluer) to 1 (warmer, more orange).
+    pub warmth: f32,
+    /// A 3D `.cube` LUT imported into the project (`media_import`), by file name; empty for
+    /// none. Applied after the controls above.
+    pub lut: String,
+    /// How much of the LUT: 0 to 1.
+    pub lut_amount: f32,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self {
+            exposure: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            warmth: 0.0,
+            lut: String::new(),
+            lut_amount: 1.0,
+        }
+    }
 }
 
 /// What is drawn behind the person in the camera, from their matte.
@@ -445,6 +479,7 @@ impl Default for CameraLook {
             shadow: true,
             background: CameraBackdrop::None,
             background_color: "#1F2937".into(),
+            grade: Grade::default(),
         }
     }
 }
@@ -957,6 +992,7 @@ pub fn dress_with(document: &mut EditDocument, style: &Style) {
     layout.webcam_shadow = frame.camera.shadow;
     layout.webcam_backdrop = frame.camera.background;
     layout.webcam_backdrop_color = frame.camera.background_color.clone();
+    layout.webcam_grade = frame.camera.grade.clone();
     dress_captions(&mut document.captions, style, portrait);
 }
 
