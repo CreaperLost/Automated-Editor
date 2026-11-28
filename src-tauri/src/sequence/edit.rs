@@ -2008,6 +2008,10 @@ mod tests {
             .all(|c| c.in_us == 2 * S && c.duration_us == 2 * S));
         assert!(copies.iter().all(|c| c.id != picture && c.link.is_some()));
         let first_link = seq.clip(&picture).unwrap().1.link.clone();
+        assert!(
+            copies.iter().all(|c| c.link != first_link),
+            "the copies are linked to each other, not to the originals"
+        );
         for (old, new) in seq
             .clips()
             .zip(twice.clips().filter(|(_, c)| c.start_us == 2 * S))

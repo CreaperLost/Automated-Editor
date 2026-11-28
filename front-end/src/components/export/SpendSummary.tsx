@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import { api } from "../../lib/ipc";
 import type { SpendTotal, SpendView } from "../../lib/types";
 
-const dollars = (total: SpendTotal) => `$${total.knownUsd.toFixed(3)}`;
+/** As the agent reads it (`spend::dollars`): a cheap AI pass never shows as $0.000. */
+const usd = (n: number) =>
+  n <= 0 ? "$0.000" : n < 0.0001 ? "under $0.0001" : n < 0.001 ? `$${n.toFixed(4)}` : `$${n.toFixed(3)}`;
+const dollars = (total: SpendTotal) => usd(total.knownUsd);
 const unknown = (total: SpendTotal) => (total.unknown > 0 ? `, ${total.unknown} of unknown cost` : "");
 const calls = (n: number) => `${n} call${n === 1 ? "" : "s"}`;
 const when = (at: string) =>
@@ -63,7 +66,7 @@ export const SpendSummary: React.FC<{ projectHandle: string; refreshKey?: string
                 {entry.step} · {entry.provider}
                 {entry.note ? ` · ${entry.note}` : ""}
               </span>
-              <span className="font-mono">{entry.costUsd == null ? "?" : `$${entry.costUsd.toFixed(3)}`}</span>
+              <span className="font-mono">{entry.costUsd == null ? "?" : usd(entry.costUsd)}</span>
             </li>
           ))}
         </ul>

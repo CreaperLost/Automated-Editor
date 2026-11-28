@@ -77,6 +77,17 @@ pub fn record_pass(
     }
 }
 
+/// Dollars to a tenth of a cent, and a cheap AI pass (a few hundredths of a cent) to its first
+/// figure, so it never reads as $0.000, free.
+pub fn dollars(usd: f64) -> String {
+    match usd {
+        u if u <= 0.0 => "$0.000".into(),
+        u if u < 0.0001 => "under $0.0001".into(),
+        u if u < 0.001 => format!("${u:.4}"),
+        u => format!("${u:.3}"),
+    }
+}
+
 /// Dollars from Treg's micro-dollars.
 pub fn from_micro(micro: u64) -> f64 {
     micro as f64 / 1e6
@@ -104,8 +115,8 @@ impl Total {
 
     fn line(&self) -> String {
         let mut out = format!(
-            "${:.3} over {} call{}",
-            self.known_usd,
+            "{} over {} call{}",
+            dollars(self.known_usd),
             self.calls,
             if self.calls == 1 { "" } else { "s" }
         );
@@ -168,12 +179,12 @@ impl Report {
         match self.total.calls {
             0 => "nothing spent yet".into(),
             _ if self.total.unknown > 0 => format!(
-                "${:.3} spent, {} call{} of unknown cost",
-                self.total.known_usd,
+                "{} spent, {} call{} of unknown cost",
+                dollars(self.total.known_usd),
                 self.total.unknown,
                 if self.total.unknown == 1 { "" } else { "s" }
             ),
-            _ => format!("${:.3} spent", self.total.known_usd),
+            _ => format!("{} spent", dollars(self.total.known_usd)),
         }
     }
 }
@@ -290,5 +301,13 @@ mod tests {
         let r = report(&entries);
         assert_eq!(r.by_step["Chapters"].unknown, 1);
         assert!((r.total.known_usd - 0.004).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cheap_calls_never_read_as_free() {
+        assert_eq!(dollars(0.0), "$0.000");
+        assert_eq!(dollars(0.000452), "$0.0005");
+        assert_eq!(dollars(0.00002), "under $0.0001");
+        assert_eq!(dollars(0.0485), "$0.049");
     }
 }

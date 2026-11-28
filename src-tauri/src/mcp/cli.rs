@@ -354,6 +354,23 @@ pub fn run(args: &[String]) -> i32 {
     })
 }
 
+/// The progress line to show, if any: a new step, or 10 points on since the last line, so a
+/// long job prints a dozen lines instead of one per percent (an agent reads every one).
+fn progress_line(shown: &mut Option<(f64, String)>, percent: f64, message: &str) -> Option<String> {
+    let step: String = message.chars().filter(|c| !c.is_ascii_digit()).collect();
+    let show = match shown {
+        Some((at, last)) => {
+            *last != step || percent >= *at + 10.0 || (percent >= 100.0 && *at < 100.0)
+        }
+        None => true,
+    };
+    if !show {
+        return None;
+    }
+    *shown = Some((percent, step));
+    Some(format!("[{percent:3.0}%] {message}"))
+}
+
 /// One request over `stream`: the handshake, then the call, printing to `out` and `err`.
 pub async fn session(
     stream: impl super::ipc::Stream,
@@ -375,6 +392,7 @@ pub async fn session(
         let _ = writeln!(err, "{message}");
         2
     }
+    let mut shown_progress = None;
     // The reply to request `id`; progress notifications on the way are shown.
     macro_rules! reply {
         ($id:expr) => {{
@@ -390,11 +408,10 @@ pub async fn session(
                         {
                             let params = &message["params"];
                             let percent = params["progress"].as_f64().unwrap_or(0.0) * 100.0;
-                            let _ = writeln!(
-                                err,
-                                "[{percent:3.0}%] {}",
-                                params["message"].as_str().unwrap_or_default()
-                            );
+                            let text = params["message"].as_str().unwrap_or_default();
+                            if let Some(line) = progress_line(&mut shown_progress, percent, text) {
+                                let _ = writeln!(err, "{line}");
+                            }
                             continue;
                         }
                         if message.get("id") == Some(&json!($id)) {
@@ -545,6 +562,29 @@ mod tests {
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn progress_prints_a_line_per_step_and_ten_points() {
+        let mut shown = None;
+        let mut lines: Vec<String> = progress_line(&mut shown, 0.0, "Preparing")
+            .into_iter()
+            .collect();
+        for p in 0..=100 {
+            lines.extend(progress_line(
+                &mut shown,
+                p as f64,
+                &format!("Exporting, {p}%"),
+            ));
+        }
+        for _ in 0..5 {
+            lines.extend(progress_line(&mut shown, 100.0, "Exporting, 100%"));
+        }
+        lines.extend(progress_line(&mut shown, 100.0, "Checking the file"));
+        assert_eq!(lines.len(), 13, "{lines:#?}");
+        assert_eq!(lines[1], "[  0%] Exporting, 0%");
+        assert_eq!(lines[11], "[100%] Exporting, 100%");
+        assert_eq!(lines[12], "[100%] Checking the file");
     }
 
     #[test]
