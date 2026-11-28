@@ -153,6 +153,17 @@ fn value<'a>(entries: &'a [(String, String)], key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("ffprobe gave no {key}: {entries:?}"))
 }
 
+/// Writes the smoke test's 6 s `.aero` recording into `AEROEDITS_SMOKE_RECORDING` and prints
+/// its path, for scripts that drive the built app (`scripts/bridge-export-check.sh`).
+#[test]
+#[ignore]
+fn smoke_recording_for_scripts() {
+    let dir = std::env::var("AEROEDITS_SMOKE_RECORDING")
+        .expect("set AEROEDITS_SMOKE_RECORDING to a folder");
+    std::fs::create_dir_all(&dir).unwrap();
+    println!("RECORDING={}", recording(Path::new(&dir)).display());
+}
+
 #[test]
 fn smoke_recording_silence_cut_exports_a_shorter_mp4() {
     if let Some(reason) = missing_tools() {
