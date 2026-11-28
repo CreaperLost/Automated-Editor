@@ -678,7 +678,8 @@ pub fn transcript_ai_suggest_impl(
     let engine = engine.unwrap_or_else(|| {
         let settings = crate::ai::load_settings(&dir);
         // The cloud review without a key: the local model stands in when it is downloaded.
-        let keyless = crate::secrets::get(&dir, settings.provider.key_spec()).is_none();
+        let provider = crate::ai::provider_in_use(&dir, &settings);
+        let keyless = crate::secrets::get(&dir, provider.key_spec()).is_none();
         match settings.filler_engine {
             FillerEngine::Cloud if keyless && local::ready() => FillerEngine::Local,
             chosen => chosen,

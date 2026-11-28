@@ -494,13 +494,13 @@ export const TranscriptPanel: React.FC = () => {
           return;
         }
       } else {
-        const source = ai.settings.provider === "openAi" ? ai.openaiKeySource : ai.openrouterKeySource;
+        const source = ai.inUse === "openAi" ? ai.openaiKeySource : ai.openrouterKeySource;
         online = !!source;
         // Without a key the app runs the local model instead, when it is downloaded.
         if (!source && !(ai.localAvailable && ai.localPresent)) {
           setError(null);
           setNotice(
-            `Add your ${ai.settings.provider === "openAi" ? "OpenAI" : "OpenRouter"} API key under OpenRouter review, then press Review again. Or choose the local model, or ask your connected agent to review them in-house.`,
+            `Add your ${ai.inUse === "openAi" ? "OpenAI" : "OpenRouter"} API key under OpenRouter review, then press Review again. Or choose the local model, or ask your connected agent to review them in-house.`,
           );
           setSettingsOpen(true);
           return;

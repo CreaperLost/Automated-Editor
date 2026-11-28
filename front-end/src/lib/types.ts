@@ -2736,6 +2736,8 @@ export interface McpSkillState {
 
 export interface AiSettingsView {
   settings: AiSettings;
+  /** The provider the AI passes use: the chosen one, or the other when only it has a key. */
+  inUse: AiSettings["provider"];
   openaiKeySource: "keychain" | "file" | "environment" | null;
   openrouterKeySource: "keychain" | "file" | "environment" | null;
   openaiDefaultModel: string;

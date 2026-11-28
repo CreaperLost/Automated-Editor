@@ -112,12 +112,17 @@ impl AiSettings {
 
     /// The model the current provider uses.
     pub fn model(&self) -> String {
-        let chosen = match self.provider {
+        self.model_for(self.provider)
+    }
+
+    /// The model a provider uses: the one set for it, else its default.
+    pub fn model_for(&self, provider: AiProvider) -> String {
+        let chosen = match provider {
             AiProvider::OpenAi => &self.openai_model,
             AiProvider::OpenRouter => &self.openrouter_model,
         };
         if chosen.trim().is_empty() {
-            self.provider.default_model().to_string()
+            provider.default_model().to_string()
         } else {
             chosen.trim().to_string()
         }
@@ -128,6 +133,8 @@ impl AiSettings {
 #[serde(rename_all = "camelCase")]
 pub struct AiSettingsView {
     pub settings: AiSettings,
+    /// The provider the AI passes use: the chosen one, or the other when only it has a key.
+    pub in_use: AiProvider,
     /// Where each provider's key comes from: `keychain`, `file`, `environment`, or none.
     pub openai_key_source: Option<String>,
     pub openrouter_key_source: Option<String>,
@@ -155,8 +162,10 @@ pub fn settings_view(dir: &Path) -> AiSettingsView {
     let source = |provider: AiProvider| {
         crate::secrets::get(dir, provider.key_spec()).map(|(_, source)| source.to_string())
     };
+    let settings = load_settings(dir);
     AiSettingsView {
-        settings: load_settings(dir),
+        in_use: provider_in_use(dir, &settings),
+        settings,
         openai_key_source: source(AiProvider::OpenAi),
         openrouter_key_source: source(AiProvider::OpenRouter),
         openai_default_model: AiProvider::OpenAi.default_model().into(),
@@ -167,17 +176,38 @@ pub fn settings_view(dir: &Path) -> AiSettingsView {
     }
 }
 
-/// A client for the chosen provider, or a message saying which key to add.
+/// The provider the AI passes use: the chosen one when its key is set, else the other one when
+/// only that one has a key (an OpenRouter key alone runs the passes with the default OpenAI
+/// choice), else the chosen one, whose missing key is then the one to ask for.
+pub fn provider_in_use(dir: &Path, settings: &AiSettings) -> AiProvider {
+    keyed(settings.provider, |p| {
+        crate::secrets::get(dir, p.key_spec()).is_some()
+    })
+}
+
+fn keyed(chosen: AiProvider, has: impl Fn(AiProvider) -> bool) -> AiProvider {
+    let other = match chosen {
+        AiProvider::OpenAi => AiProvider::OpenRouter,
+        AiProvider::OpenRouter => AiProvider::OpenAi,
+    };
+    if !has(chosen) && has(other) {
+        other
+    } else {
+        chosen
+    }
+}
+
+/// A client for the provider in use, or a message saying which key to add.
 pub fn client_from_settings(dir: &Path) -> Result<client::ChatClient, String> {
     let settings = load_settings(dir);
-    let provider = settings.provider;
+    let provider = provider_in_use(dir, &settings);
     let (key, _) = crate::secrets::get(dir, provider.key_spec()).ok_or_else(|| {
         format!(
             "Add your {} API key first: in the Transcript panel, open settings (the gear) and fill in AI review",
             provider.label()
         )
     })?;
-    client::ChatClient::new(provider, key, settings.model())
+    client::ChatClient::new(provider, key, settings.model_for(provider))
 }
 
 #[cfg(test)]
@@ -206,5 +236,32 @@ mod tests {
             ..AiSettings::default()
         };
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn the_passes_use_the_provider_that_has_a_key() {
+        use AiProvider::*;
+        let only = |p: AiProvider| move |q: AiProvider| q == p;
+        assert_eq!(keyed(OpenAi, only(OpenRouter)), OpenRouter);
+        assert_eq!(keyed(OpenRouter, only(OpenAi)), OpenAi);
+        assert_eq!(
+            keyed(OpenAi, |_| true),
+            OpenAi,
+            "the chosen one wins when both are set"
+        );
+        assert_eq!(
+            keyed(OpenRouter, |_| false),
+            OpenRouter,
+            "no key: ask for the chosen one"
+        );
+        let settings = AiSettings {
+            openrouter_model: "anthropic/claude-sonnet-4.5".into(),
+            ..AiSettings::default()
+        };
+        assert_eq!(
+            settings.model_for(OpenRouter),
+            "anthropic/claude-sonnet-4.5"
+        );
+        assert_eq!(settings.model_for(OpenAi), "gpt-4.1-mini");
     }
 }
