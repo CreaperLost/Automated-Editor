@@ -105,6 +105,9 @@ mounted at `recordings/<asset id>/`.
 - Filler/retake review: rules flag candidates (`ai/candidates.rs`), then OpenRouter/OpenAI reads
   every word in 300-word chunks, or local Qwen reads only the candidate windows under a JSON
   grammar, greedy. Probe: `ai/review_probe.rs`, labelled cases in [plans/review-eval](plans/review-eval/).
+- The AI passes (review, chapters, clips) use the provider chosen in the settings, or the other
+  one when only it has a key (`ai::provider_in_use`): an OpenRouter key alone runs them though
+  the default choice is OpenAI. `scan`, `status` and the settings say which one is in use.
 
 ### Cleanup and sound operations
 

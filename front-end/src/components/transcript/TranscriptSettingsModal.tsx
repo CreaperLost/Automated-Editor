@@ -342,7 +342,7 @@ export const TranscriptSettingsModal: React.FC<{
                 value={ai.fillerEngine}
                 onChange={(fillerEngine) => void changeAi({ fillerEngine })}
                 options={[
-                  { value: "cloud", label: ai.provider === "openAi" ? "OpenAI" : "OpenRouter" },
+                  { value: "cloud", label: aiView.inUse === "openAi" ? "OpenAI" : "OpenRouter" },
                   { value: "local", label: "Local model", disabled: !aiView.localAvailable },
                 ]}
               />,
@@ -424,6 +424,12 @@ export const TranscriptSettingsModal: React.FC<{
                     { value: "openAi", label: "OpenAI" },
                   ]}
                 />
+                {aiView.inUse !== ai.provider && (
+                  <span className="col-start-2 text-meta text-studio-400">
+                    No {ai.provider === "openAi" ? "OpenAI" : "OpenRouter"} key, so the{" "}
+                    {aiView.inUse === "openAi" ? "OpenAI" : "OpenRouter"} key is used.
+                  </span>
+                )}
                 <span className="text-studio-400">Review model</span>
                 <input
                   key={`${ai.provider}-model`}

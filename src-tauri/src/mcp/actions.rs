@@ -754,7 +754,7 @@ fn readiness_text() -> String {
         ));
     }
     let ai = tc::ai_settings_get_impl();
-    let (provider, ai_key) = match ai.settings.provider {
+    let (provider, ai_key) = match ai.in_use {
         crate::ai::AiProvider::OpenAi => ("OpenAI", &ai.openai_key_source),
         crate::ai::AiProvider::OpenRouter => ("OpenRouter", &ai.openrouter_key_source),
     };
@@ -1184,7 +1184,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         },
     ));
     let ai = tc::ai_settings_get_impl();
-    let (provider, key) = match ai.settings.provider {
+    let (provider, key) = match ai.in_use {
         crate::ai::AiProvider::OpenAi => ("OpenAI", &ai.openai_key_source),
         crate::ai::AiProvider::OpenRouter => ("OpenRouter", &ai.openrouter_key_source),
     };
@@ -2464,7 +2464,7 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// An AI key is set for the AI provider chosen in the settings.
 pub(super) fn ai_key_ready() -> bool {
     let ai = tc::ai_settings_get_impl();
-    match ai.settings.provider {
+    match ai.in_use {
         crate::ai::AiProvider::OpenAi => ai.openai_key_source.is_some(),
         crate::ai::AiProvider::OpenRouter => ai.openrouter_key_source.is_some(),
     }
