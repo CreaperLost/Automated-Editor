@@ -39,6 +39,20 @@ const CHECKED_EXPORT = {
   missing: false,
 };
 
+const CHANGES = {
+  noneYet: false,
+  jobId: "preview-done",
+  finishedAt: "2026-11-23 18:10",
+  changes: [
+    { atUs: 12400000, kind: "cut", text: "Cut 2.3 s: \u201cso um what we are going to do\u201d" },
+    { atUs: 31000000, endUs: 36000000, kind: "graphic", text: "Added graphic \u201cLower third\u201d" },
+    { atUs: 48200000, endUs: 55000000, kind: "layout", text: "Layout section \u201cCamera big\u201d added" },
+    { atUs: 61500000, endUs: 63000000, kind: "zoom", text: "Zoom changed (1.8\u00d7)" },
+    { kind: "setting", text: "Captions" },
+  ],
+  more: 0,
+};
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -75,6 +89,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   // The engine marks the preview available once it has drawn a frame; here one is always ready.
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
+  if (cmd === "export_changes") return CHANGES;
   const name = SAME_AS[cmd] ?? cmd;
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;

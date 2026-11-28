@@ -3071,6 +3071,53 @@ pub fn export_deliveries_impl(
     ))
 }
 
+/// What changed in the edit since the last video export, each change at its time in the edit
+/// now (DLV-6), with the words each cut took out.
+pub fn export_changes_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<crate::export::changes::ChangesView, String> {
+    let opened = state.opened_project.lock();
+    let reader = opened.as_ref().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    let root = reader.root();
+    let Some(exported) = crate::export::changes::load(root) else {
+        return Ok(crate::export::changes::ChangesView::none_yet());
+    };
+    let now = &reader.history().current;
+    let mut keys = crate::export::caption_candidates(now);
+    keys.extend(crate::export::caption_candidates(&exported.document));
+    keys.extend(now.captions.track_id.clone());
+    keys.sort();
+    keys.dedup();
+    let transcripts: Vec<(String, crate::transcript::Transcript)> = keys
+        .into_iter()
+        .filter_map(|key| {
+            let found = crate::transcript::store::load_transcript(root, &key).ok()??;
+            let asset = crate::sequence::StreamRef::parse(&key)?.asset;
+            Some((asset, found))
+        })
+        .collect();
+    let words = |asset: &str, a: u64, b: u64| -> Vec<String> {
+        transcripts
+            .iter()
+            .find(|(id, _)| id == asset)
+            .map(|(_, t)| {
+                t.words
+                    .iter()
+                    .filter(|w| w.kind == crate::transcript::WordKind::Word)
+                    .filter(|w| {
+                        let mid = w.source_start_us + (w.source_end_us - w.source_start_us) / 2;
+                        (a..b).contains(&mid)
+                    })
+                    .map(|w| w.text.trim().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok(crate::export::changes::view(exported, now, &words))
+}
+
 /// Makes export `job_id` again from the edit as it is now, with the same settings: a video
 /// beside the old file, queued when another export runs; a file (subtitles...) over the old one.
 pub fn export_again_impl(

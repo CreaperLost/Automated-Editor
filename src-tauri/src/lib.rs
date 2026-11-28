@@ -3382,6 +3382,20 @@ fn export_deliveries(
     commands::export_deliveries_impl(&state, project_handle)
 }
 
+/// What changed in the edit since the last video export, at times in the edit now (DLV-6).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn export_changes(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<export::changes::ChangesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::export_changes_impl(&app.state::<AppState>(), project_handle)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Makes an export in the list again from the edit as it is now.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3768,6 +3782,7 @@ pub fn run() {
             export_file,
             export_status,
             export_deliveries,
+            export_changes,
             export_again,
             export_forget,
             export_cancel,

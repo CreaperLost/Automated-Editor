@@ -105,6 +105,7 @@ import {
   PresetsView,
   PresetRunPlan,
   DeliveryView,
+  ExportChangesView,
   StyleRequest,
   GraphicVersioned,
   PresetView,
@@ -359,6 +360,8 @@ export const api = {
     invokeTauri<ExportStatus>("export_status", { jobId: jobId ?? null }),
   /** The project's exports: waiting, running, then what went out, newest first (DLV-2). */
   exportDeliveries: (projectHandle: string) => invokeTauri<DeliveryView[]>("export_deliveries", { projectHandle }),
+  /** What changed in the edit since the last video export, each at its time in the edit now (DLV-6). */
+  exportChanges: (projectHandle: string) => invokeTauri<ExportChangesView>("export_changes", { projectHandle }),
   /** Makes an export in the list again from the edit as it is now, beside the old file (queued if one runs). */
   exportAgain: (projectHandle: string, jobId: string) => invokeTauri<void>("export_again", { projectHandle, jobId }),
   /** Takes an export out of the list; its file stays. */

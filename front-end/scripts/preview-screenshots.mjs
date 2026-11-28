@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the editor with the canned project, the Images panel and the
-// Export dialog.
+// Export dialog and its list of changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
 //
@@ -70,6 +70,9 @@ try {
     await shot("3-images");
     await page.getByRole("button", { name: /export/i }).first().click();
     await shot("4-export");
+    // What changed since the last video export (DLV-6).
+    await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
+    await shot("5-export-changes");
     } catch (error) {
       problems.push(`${name}: ${error.message.split("\n")[0]}`);
       await shot("failed");
