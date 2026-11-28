@@ -300,7 +300,7 @@ const GainLine: React.FC<{ clip: Clip; locked: boolean; actions: React.MutableRe
         />
       )}
       {draft !== null && (
-        <span className="absolute right-1 px-1 rounded-sm bg-studio-950/80 text-[10px] leading-4 font-mono text-white" style={{ top: `max(0px, calc(${top}% - 18px))` }}>
+        <span className="absolute right-1 px-1 rounded-xs bg-studio-950/80 text-[10px] leading-4 font-mono text-white" style={{ top: `max(0px, calc(${top}% - 18px))` }}>
           {label}
         </span>
       )}
@@ -379,7 +379,7 @@ const ClipBlock = React.memo(function ClipBlock({
   const speed = clipSpeed(clip);
   // Played faster or slower: the speed, by its name.
   const speedTag = speed !== 1 && (
-    <span className="shrink-0 px-1 rounded-sm bg-studio-950/70 text-[10px] leading-4 font-semibold text-zoom-fg" aria-label={`Plays at ${formatSpeed(speed)}`}>
+    <span className="shrink-0 px-1 rounded-xs bg-studio-950/70 text-[10px] leading-4 font-semibold text-zoom-fg" aria-label={`Plays at ${formatSpeed(speed)}`}>
       {formatSpeed(speed)}
     </span>
   );
@@ -471,7 +471,7 @@ const ClipBlock = React.memo(function ClipBlock({
                 );
               })}
             {showContents && showName && (
-              <span className="absolute top-0.5 left-1 max-w-[calc(100%-0.5rem)] flex items-center gap-1 px-1 rounded-sm bg-studio-950/55 text-[10px] leading-4 font-medium text-white/85 truncate pointer-events-none">
+              <span className="absolute top-0.5 left-1 max-w-[calc(100%-0.5rem)] flex items-center gap-1 px-1 rounded-xs bg-studio-950/55 text-[10px] leading-4 font-medium text-white/85 truncate pointer-events-none">
                 {info.unlinked && <Unlink className="w-2.5 h-2.5 shrink-0" aria-label="Unlinked" />}
                 <span className="truncate">{name}</span>
                 {speedTag}
@@ -495,7 +495,7 @@ const ClipBlock = React.memo(function ClipBlock({
             )}
             <Icon className="relative w-3.5 h-3.5 shrink-0 text-white/75 pointer-events-none" aria-hidden />
             {info.unlinked && <Unlink className="relative w-3 h-3 shrink-0 text-white/60 pointer-events-none" aria-label="Unlinked" />}
-            <span className={cn("relative text-meta font-medium text-white/90 truncate pointer-events-none", thumbs && showName && "px-1 rounded-sm bg-studio-950/55")}>
+            <span className={cn("relative text-meta font-medium text-white/90 truncate pointer-events-none", thumbs && showName && "px-1 rounded-xs bg-studio-950/55")}>
               {showName ? name : ""}
             </span>
             {speedTag && <span className="relative pointer-events-none">{speedTag}</span>}
@@ -525,7 +525,7 @@ const ClipBlock = React.memo(function ClipBlock({
           )}
           style={{ left: pct(shade.from), width: `max(2px, ${pct(shade.to - shade.from)})` }}
         >
-          <span className="px-1 bg-studio-950/80 rounded whitespace-nowrap">
+          <span className="px-1 bg-studio-950/80 rounded-sm whitespace-nowrap">
             {shade.shrinking ? "−" : "+"}
             {((shade.to - shade.from) / 1e6).toFixed(2)}s
           </span>
@@ -1666,7 +1666,7 @@ export const TimelineStudio: React.FC = () => {
             : " Speech is transcribed, captioned and ducks background sound."
         }`}
         onClick={() => setTrack(track, { role: next })}
-        className={cn(HDR_BUTTON, track.role ? (track.kind === "video" ? "!text-video-fg" : "!text-audio-fg") : "!text-studio-500")}
+        className={cn(HDR_BUTTON, track.role ? (track.kind === "video" ? "text-video-fg!" : "text-audio-fg!") : "text-studio-500!")}
       >
         <Icon className="w-4 h-4" />
       </button>
@@ -1713,7 +1713,7 @@ export const TimelineStudio: React.FC = () => {
                 } else if (e.key === "Escape") setRenaming(null);
               }}
               onBlur={() => setRenaming(null)}
-              className="w-full bg-studio-950 text-label text-white px-1.5 h-6 rounded outline-none border border-accent"
+              className="w-full bg-studio-950 text-label text-white px-1.5 h-6 rounded-sm outline-hidden border border-accent"
             />
           ) : (
             <span
@@ -1737,7 +1737,7 @@ export const TimelineStudio: React.FC = () => {
                   aria-label={`Move ${number} ${up ? "up" : "down"}`}
                   title={`Move ${number} ${up ? "up" : "down"}${audio ? "" : up ? ": it draws over more" : ": it draws under more"}`}
                   onClick={() => void edit({ kind: "moveTrack", trackId: track.id, up })}
-                  className="h-3.5 w-5 inline-flex items-center justify-center rounded text-studio-500 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-30"
+                  className="h-3.5 w-5 inline-flex items-center justify-center rounded-sm text-studio-500 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-30"
                 >
                   {up ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
@@ -1751,7 +1751,7 @@ export const TimelineStudio: React.FC = () => {
               aria-label={`${track.locked ? "Unlock" : "Lock"} ${number}`}
               title={track.locked ? "Unlock this track" : "Lock this track: edits and ripples leave it alone"}
               onClick={() => setTrack(track, { locked: !track.locked })}
-              className={cn(HDR_BUTTON, track.locked && "!text-suggest-fg")}
+              className={cn(HDR_BUTTON, track.locked && "text-suggest-fg!")}
             >
               {track.locked ? <Lock className="w-4 h-4" /> : <LockOpen className="w-4 h-4" />}
             </button>
@@ -1786,7 +1786,7 @@ export const TimelineStudio: React.FC = () => {
               aria-label={`Remove ${number}`}
               title={track.locked ? "Unlock this track to remove it" : "Remove this track and its clips (Undo brings it back)"}
               onClick={() => void edit({ kind: "removeTrack", trackId: track.id })}
-              className={cn(HDR_BUTTON, "hidden group-hover/header:inline-flex focus-visible:inline-flex hover:!text-danger-fg hover:!bg-danger/15")}
+              className={cn(HDR_BUTTON, "not-group-hover/header:not-focus-visible:hidden hover:text-danger-fg! hover:bg-danger/15!")}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -1803,7 +1803,7 @@ export const TimelineStudio: React.FC = () => {
         type="button"
         disabled={!openedProject || editing || (audio ? audioTracks : videoTracks).length >= 16}
         onClick={() => void edit({ kind: "addTrack", trackKind: audio ? "audio" : "video" })}
-        className="h-6 px-1.5 inline-flex items-center gap-0.5 rounded text-studio-400 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-40 disabled:pointer-events-none"
+        className="h-6 px-1.5 inline-flex items-center gap-0.5 rounded-sm text-studio-400 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-40 disabled:pointer-events-none"
         title={audio ? "Add an audio track below the others" : "Add a video track above the others: it draws over the ones below"}
         aria-label={audio ? "Add audio track" : "Add video track"}
       >
@@ -1971,7 +1971,7 @@ export const TimelineStudio: React.FC = () => {
   const persistedCount = openedProject?.zooms?.length ?? 0;
   const marker = (atUs: number, label: string) => (
     <div className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-accent-fg shadow-[0_0_8px_rgb(var(--accent-fg)/0.8)] z-40 pointer-events-none" style={{ left: pct(atUs) }}>
-      <span className="absolute -top-0.5 left-1.5 text-meta font-medium text-accent-fg bg-studio-950 border border-accent/50 rounded px-1.5 whitespace-nowrap">{label}</span>
+      <span className="absolute -top-0.5 left-1.5 text-meta font-medium text-accent-fg bg-studio-950 border border-accent/50 rounded-sm px-1.5 whitespace-nowrap">{label}</span>
     </div>
   );
   const dragInsertAt =
@@ -2041,7 +2041,7 @@ export const TimelineStudio: React.FC = () => {
           icon={Magnet}
           aria-pressed={magnetic}
           disabled={!openedProject || editing}
-          className={cn(magnetic && "!bg-accent/15 !text-accent-fg !border-accent/40")}
+          className={cn(magnetic && "bg-accent/15! text-accent-fg! border-accent/40!")}
           onClick={() => void edit({ kind: "setMagnetic", magnetic: !magnetic })}
           title={
             magnetic
@@ -2065,7 +2065,7 @@ export const TimelineStudio: React.FC = () => {
 
         <span className="flex-1 min-w-2" />
         {(pendingCount > 0 || zoomDiagnostics.length > 0 || persistedCount > 0) && (
-          <Badge tone="zoom" className="hidden xl:inline-flex" title="Review and change zooms on the Zooms track or in the Zoom panel">
+          <Badge tone="zoom" className="max-xl:hidden" title="Review and change zooms on the Zooms track or in the Zoom panel">
             {pendingCount > 0
               ? `${pendingCount} zoom suggestion${pendingCount === 1 ? "" : "s"}`
               : persistedCount > 0
@@ -2175,7 +2175,7 @@ export const TimelineStudio: React.FC = () => {
                 {placedChapters(openedProject?.chapters ?? []).map(({ chapter, atUs }) => (
                   <div key={chapter.id} className="absolute top-0 bottom-0 pointer-events-none z-10" style={{ left: pct(atUs) }} title={chapter.title}>
                     <div className="h-full border-l border-studio-300/70" />
-                    <span className="absolute top-0.5 left-1 max-w-[180px] truncate rounded bg-studio-700 px-1.5 text-meta text-studio-100">{chapter.title}</span>
+                    <span className="absolute top-0.5 left-1 max-w-[180px] truncate rounded-sm bg-studio-700 px-1.5 text-meta text-studio-100">{chapter.title}</span>
                   </div>
                 ))}
                 {/* Markers: click one to go there; M at the playhead removes it */}
@@ -2237,7 +2237,7 @@ export const TimelineStudio: React.FC = () => {
                     if (!rect) return null;
                     return (
                       <div
-                        className="absolute z-50 pointer-events-none rounded-sm border border-accent-hover bg-accent/15"
+                        className="absolute z-50 pointer-events-none rounded-xs border border-accent-hover bg-accent/15"
                         style={{
                           left: Math.min(marquee.x0, marquee.x1) - rect.left,
                           top: Math.min(marquee.y0, marquee.y1) - rect.top,
@@ -2283,7 +2283,7 @@ export const TimelineStudio: React.FC = () => {
                   )}
                 </AtPlayhead>
                 <FollowPlayhead scrollRef={scrollRef} pxPerUs={pxPerUs} zoom={timelineZoom} />
-                {range && <div className="absolute top-0 bottom-0 bg-accent/[0.08] border-x border-accent-hover/60 z-10 pointer-events-none" style={{ left: pct(range.startUs), width: pct(range.endUs - range.startUs) }} />}
+                {range && <div className="absolute top-0 bottom-0 bg-accent/8 border-x border-accent-hover/60 z-10 pointer-events-none" style={{ left: pct(range.startUs), width: pct(range.endUs - range.startUs) }} />}
                 {durationUs > 0 && <div className="absolute top-0 bottom-0 bg-studio-950/40 pointer-events-none" style={{ left: pct(durationUs), right: 0 }} />}
                 {dragInsertAt !== null && marker(dragInsertAt, "Insert here")}
                 {insertAtUs !== null && marker(insertAtUs, "Insert here")}

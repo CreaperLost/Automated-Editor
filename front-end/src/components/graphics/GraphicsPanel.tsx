@@ -352,7 +352,7 @@ const LibraryRow: React.FC<{
         <img
           src={sheet}
           alt={`The check of "${item.label}": 16:9 with its text and with long text, then 9:16`}
-          className="mt-2 w-full rounded border border-studio-800"
+          className="mt-2 w-full rounded-sm border border-studio-800"
         />
       )}
     </div>
@@ -432,7 +432,7 @@ const ProjectGraphicRow: React.FC<{
       )}
       title={first ? "Select it and go to it" : "Not on the timeline"}
     >
-      <div className="relative w-24 shrink-0 aspect-video rounded overflow-hidden bg-studio-950 border border-studio-800">
+      <div className="relative w-24 shrink-0 aspect-video rounded-sm overflow-hidden bg-studio-950 border border-studio-800">
         {thumbnail ? (
           <img src={thumbnail} alt="" className="w-full h-full object-cover" />
         ) : (

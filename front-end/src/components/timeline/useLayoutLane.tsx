@@ -144,7 +144,7 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
                 view.seekToUs(startUs);
               }}
               className={cn(
-                "absolute top-1 bottom-1 rounded border overflow-hidden px-1.5 flex items-center cursor-pointer",
+                "absolute top-1 bottom-1 rounded-sm border overflow-hidden px-1.5 flex items-center cursor-pointer",
                 "[&:hover]:brightness-110",
                 tone(section),
                 section.auto && "opacity-60 border-dashed",

@@ -147,13 +147,13 @@ const TranscriptLineRow = React.memo(function TranscriptLineRow({
                     else if (e.key === "Escape") actions.current.setEditing(null);
                   }}
                   onBlur={() => actions.current.commitEdit()}
-                  className="bg-studio-950 text-white rounded px-1 border border-accent-hover"
+                  className="bg-studio-950 text-white rounded-sm px-1 border border-accent-hover"
                 />{" "}
               </React.Fragment>
             );
           }
           const classes = [
-            "rounded px-0.5 cursor-pointer",
+            "rounded-sm px-0.5 cursor-pointer",
             cut ? "line-through decoration-danger/70 text-studio-500" : "hover:bg-studio-800",
             selected && !cut ? "bg-accent/30 text-white shadow-[0_0_0_1px_rgb(var(--accent-hover)/0.6)]" : "",
             i === active && !selected ? "bg-studio-700 text-white" : "",
@@ -169,7 +169,7 @@ const TranscriptLineRow = React.memo(function TranscriptLineRow({
             <React.Fragment key={w.id}>
               {w.captionBreak && !cut && (
                 <span
-                  className="inline-block w-0.5 h-3 mx-0.5 align-middle bg-suggest/80 rounded"
+                  className="inline-block w-0.5 h-3 mx-0.5 align-middle bg-suggest/80 rounded-sm"
                   title="A new caption starts here"
                   aria-label="Caption break"
                 />
@@ -662,7 +662,7 @@ export const TranscriptPanel: React.FC = () => {
               setTrackId(e.target.value);
               setSelection(null);
             }}
-            className="ui-field !h-control-sm !text-meta !px-2 min-w-0 max-w-[14rem] truncate"
+            className="ui-field h-control-sm! text-meta! px-2! min-w-0 max-w-56 truncate"
           >
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
@@ -690,7 +690,7 @@ export const TranscriptPanel: React.FC = () => {
               aria-pressed={reviewOpen}
               onClick={() => setReviewOpen(!reviewOpen)}
               title="Review filler sounds and restarted sentences one by one, or find more with AI"
-              className={cn("text-suggest-fg", reviewOpen && "!bg-suggest/15 !border-suggest/50")}
+              className={cn("text-suggest-fg", reviewOpen && "bg-suggest/15! border-suggest/50!")}
             >
               Review {pending.length}
             </Button>
@@ -779,7 +779,7 @@ export const TranscriptPanel: React.FC = () => {
                 e.currentTarget.blur();
                 if (value) void addToClip(value === "new" ? null : value);
               }}
-              className="ui-field !h-7 !w-auto max-w-44 text-meta"
+              className="ui-field h-7! w-auto! max-w-44 text-meta"
             >
               <option value="">Add to clip…</option>
               <option value="new">New clip</option>
@@ -828,7 +828,7 @@ export const TranscriptPanel: React.FC = () => {
         tabIndex={0}
         onKeyDown={onKeyDown}
         lang={view?.language === "el" ? "el" : "en"}
-        className="flex-1 min-w-0 overflow-y-auto px-3 py-3 text-reading text-studio-200 outline-none select-none"
+        className="flex-1 min-w-0 overflow-y-auto px-3 py-3 text-reading text-studio-200 outline-hidden select-none"
       >
         {!view && !running && (
           <p className="text-body text-studio-500 max-w-prose">

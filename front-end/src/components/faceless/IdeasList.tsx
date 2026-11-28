@@ -135,7 +135,7 @@ const RateForm: React.FC<{ idea: FacelessIdea; onSave: (read: Parameters<typeof 
             <select
               value={read[f.key]}
               onChange={(ev) => setRead({ ...read, [f.key]: Number(ev.target.value) })}
-              className="h-6 rounded border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
+              className="h-6 rounded-sm border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
             >
               {[1, 2, 3, 4, 5].map((n) => (
                 <option key={n} value={n}>
@@ -150,7 +150,7 @@ const RateForm: React.FC<{ idea: FacelessIdea; onSave: (read: Parameters<typeof 
         value={read.angle}
         onChange={(ev) => setRead({ ...read, angle: ev.target.value })}
         placeholder="The angle that would make it worth watching"
-        className="w-full h-7 rounded border border-studio-700 bg-studio-950 px-2 text-meta text-studio-100 placeholder:text-studio-600"
+        className="w-full h-7 rounded-sm border border-studio-700 bg-studio-950 px-2 text-meta text-studio-100 placeholder:text-studio-600"
       />
       <Button size="sm" variant="secondary" onClick={() => onSave({ id: idea.id, verdict: "keep", ...read })}>
         Save my read
@@ -397,7 +397,7 @@ export const IdeasList: React.FC<{
                 </Button>
               </div>
               {open === idea.id && (
-                <div className="mt-2 ml-[4.75rem] grid gap-4 md:grid-cols-[1fr_15rem]">
+                <div className="mt-2 ml-19 grid gap-4 md:grid-cols-[1fr_15rem]">
                   <div className="space-y-2 text-meta text-studio-400 min-w-0">
                     {idea.editorial?.angle && (
                       <p className="text-studio-200">
@@ -428,7 +428,7 @@ export const IdeasList: React.FC<{
                       <label className="flex items-center gap-2">
                         <span>Same event as</span>
                         <select
-                          className="h-6 min-w-0 flex-1 rounded border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
+                          className="h-6 min-w-0 flex-1 rounded-sm border border-studio-700 bg-studio-950 px-1 text-meta text-studio-100"
                           value=""
                           onChange={(ev) => {
                             const to = Number(ev.target.value);

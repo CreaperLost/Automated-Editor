@@ -242,7 +242,7 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
           <div
             key={effect.id}
             title="Drag to move it, or a corner to resize it"
-            className="absolute border border-white/70 rounded-sm pointer-events-auto cursor-move shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
+            className="absolute border border-white/70 rounded-xs pointer-events-auto cursor-move shadow-[0_0_0_1px_rgba(0,0,0,0.5)]"
             style={{
               left: canvas.x + area.x * canvas.w,
               top: canvas.y + area.y * canvas.h,
@@ -257,7 +257,7 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
               <div
                 key={grip}
                 aria-label={`Resize from the ${grip} corner`}
-                className={`absolute w-2.5 h-2.5 rounded-sm bg-white border border-black/50 ${
+                className={`absolute w-2.5 h-2.5 rounded-xs bg-white border border-black/50 ${
                   grip.includes("n") ? "-top-1.5" : "-bottom-1.5"
                 } ${grip.includes("w") ? "-left-1.5" : "-right-1.5"} ${
                   grip === "nw" || grip === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize"
@@ -275,7 +275,7 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
               />
             ))}
             <div
-              className="absolute -top-6 left-0 flex items-center gap-1 pointer-events-auto cursor-default rounded bg-black/75 px-1.5 py-0.5 text-meta text-white whitespace-nowrap"
+              className="absolute -top-6 left-0 flex items-center gap-1 pointer-events-auto cursor-default rounded-sm bg-black/75 px-1.5 py-0.5 text-meta text-white whitespace-nowrap"
               onPointerDown={(e) => e.stopPropagation()}
             >
               <span>
@@ -318,7 +318,7 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
         <button
           type="button"
           onClick={() => setError(undefined)}
-          className="absolute left-2 bottom-2 max-w-[80%] pointer-events-auto rounded bg-danger/90 px-2 py-1 text-meta text-white text-left"
+          className="absolute left-2 bottom-2 max-w-[80%] pointer-events-auto rounded-sm bg-danger/90 px-2 py-1 text-meta text-white text-left"
         >
           {error}
         </button>

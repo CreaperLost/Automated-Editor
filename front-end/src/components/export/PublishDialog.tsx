@@ -85,7 +85,7 @@ export const PublishDialog: React.FC<{
     });
 
   const channel = accounts?.channels.find((c) => c.id === accounts.channel);
-  const field = "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent";
+  const field = "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent";
 
   return createPortal(
     <DialogBackdrop onClose={onClose} selectable label="Publish">

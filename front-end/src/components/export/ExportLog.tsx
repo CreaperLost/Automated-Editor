@@ -67,7 +67,7 @@ export const ExportLog: React.FC<{ lines: ExportLogLine[]; failed: boolean }> = 
           {lines.map((line, i) => (
             <li key={i} className={cn("flex gap-2", LEVEL_CLASS[line.level])}>
               <span className="shrink-0 tabular-nums text-studio-500">{stamp(line.secs)}</span>
-              <span className="min-w-0 break-words">{line.text}</span>
+              <span className="min-w-0 wrap-break-word">{line.text}</span>
             </li>
           ))}
         </ol>

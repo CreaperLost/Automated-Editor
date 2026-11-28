@@ -14,7 +14,7 @@ import { useGraphicsUpdates, useStyles } from "../graphics/graphicsEvents";
 const KIT_VARIABLES = ["background", "text", "accent"] as const;
 
 const fieldClass =
-  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover";
+  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
 /// The selected graphic: its text and colours (its template's variables), its name and length,
 /// and how its render is going. A change renders it again in the background.
@@ -240,7 +240,7 @@ export const GraphicSection: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key === "Enter") void setLength(Number((e.target as HTMLInputElement).value));
               }}
-              className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+              className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
             />
           </label>
           <div className="flex items-center gap-1">
@@ -282,7 +282,7 @@ export const GraphicSection: React.FC = () => {
             />
           )}
           {graphic.render.state === "failed" && graphic.render.error && (
-            <pre className="max-h-32 overflow-auto whitespace-pre-wrap text-meta text-danger-fg bg-danger/10 rounded p-2">
+            <pre className="max-h-32 overflow-auto whitespace-pre-wrap text-meta text-danger-fg bg-danger/10 rounded-sm p-2">
               {graphic.render.error}
             </pre>
           )}
@@ -343,7 +343,7 @@ const Versions: React.FC<{ assetId: string; disabled: boolean; onError: (message
             type="button"
             disabled={disabled || here}
             title={here ? "Plays here now" : `Play this version here instead${g.note ? `: ${g.note}` : ""}`}
-            className={`max-w-[10rem] truncate px-1.5 py-0.5 rounded border text-meta ${
+            className={`max-w-40 truncate px-1.5 py-0.5 rounded border text-meta ${
               here ? "border-accent-hover text-studio-100" : "border-studio-700 text-studio-400 hover:text-white"
             }`}
             onClick={() => change((h, r) => api.projectGraphicVersionUse(h, r, g.assetId))}
@@ -413,7 +413,7 @@ const ColorField: React.FC<{
             if (next !== hex.toUpperCase()) onChange(next);
           }, 500);
         }}
-        className="h-7 w-12 rounded border border-studio-700 bg-studio-950"
+        className="h-7 w-12 rounded-sm border border-studio-700 bg-studio-950"
       />
     </label>
   );
@@ -482,7 +482,7 @@ const VariableField: React.FC<{
           onKeyDown={(e) => {
             if (e.key === "Enter") (e.target as HTMLInputElement).blur();
           }}
-          className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+          className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
         />
       </label>
     );

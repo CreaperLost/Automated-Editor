@@ -309,7 +309,7 @@ const ProjectName: React.FC = () => {
           e.currentTarget.blur();
         }
       }}
-      className="h-control min-w-0 max-w-[18rem] rounded-control border border-transparent bg-transparent px-2 text-body font-semibold text-studio-100 truncate select-text transition-colors hover:border-studio-700 hover:bg-studio-850 focus:border-accent-hover focus:bg-studio-950 focus:outline-none"
+      className="h-control min-w-0 max-w-[18rem] rounded-control border border-transparent bg-transparent px-2 text-body font-semibold text-studio-100 truncate select-text transition-colors hover:border-studio-700 hover:bg-studio-850 focus:border-accent-hover focus:bg-studio-950 focus:outline-hidden"
     />
   );
 };

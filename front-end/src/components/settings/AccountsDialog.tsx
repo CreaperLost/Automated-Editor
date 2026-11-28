@@ -126,7 +126,7 @@ export const AccountsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =
                   onChange={(e) => setKey(e.target.value)}
                   placeholder={accounts.keySource ? "Paste a new key to replace it" : "Zernio API key"}
                   autoComplete="off"
-                  className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent"
+                  className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent"
                 />
                 <Button type="submit" size="sm" variant="primary" disabled={busy || !key.trim()}>
                   Save key
@@ -193,7 +193,7 @@ export const AccountsDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =
                 onChange={(e) => setTregKey(e.target.value)}
                 placeholder={tregSource ? "Paste a new key to replace it" : "Treg key"}
                 autoComplete="off"
-                className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent"
+                className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent"
               />
               <Button type="submit" size="sm" variant="primary" disabled={!tregKey.trim()}>
                 Save key
@@ -278,7 +278,7 @@ const KeyRow: React.FC<{
           onChange={(e) => setKey(e.target.value)}
           placeholder={source ? "Paste a new key to replace it" : `${name} key`}
           autoComplete="off"
-          className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent"
+          className="flex-1 min-w-0 h-8 rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent"
         />
         <Button type="submit" size="sm" variant="primary" disabled={!key.trim()}>
           Save key

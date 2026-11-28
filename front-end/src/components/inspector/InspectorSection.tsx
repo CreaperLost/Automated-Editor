@@ -219,7 +219,7 @@ export const ScrubNumber: React.FC<{
         drag.current = null;
         setScrubbing(false);
       }}
-      className={`h-7 w-[4.5rem] shrink-0 rounded-control border bg-studio-850 px-2 text-right font-mono text-meta tabular-nums outline-none transition-colors ${
+      className={`h-7 w-18 shrink-0 rounded-control border bg-studio-850 px-2 text-right font-mono text-meta tabular-nums outline-hidden transition-colors ${
         draft !== null
           ? "border-accent-hover text-white cursor-text"
           : scrubbing

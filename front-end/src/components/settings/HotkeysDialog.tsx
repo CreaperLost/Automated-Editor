@@ -130,7 +130,7 @@ export const HotkeysDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 reset();
                 setNotice("All shortcuts are back to their defaults.");
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded text-meta text-studio-400 hover:text-white hover:bg-studio-800"
+              className="flex items-center gap-1 px-2 py-1 rounded-sm text-meta text-studio-400 hover:text-white hover:bg-studio-800"
             >
               <RotateCcw className="w-3 h-3" />
               Reset all
@@ -139,7 +139,7 @@ export const HotkeysDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =>
               type="button"
               aria-label="Close"
               onClick={onClose}
-              className="p-1 rounded text-studio-400 hover:text-white hover:bg-studio-800"
+              className="p-1 rounded-sm text-studio-400 hover:text-white hover:bg-studio-800"
             >
               <X className="w-4 h-4" />
             </button>
@@ -222,7 +222,7 @@ export const HotkeysDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                         type="button"
                         aria-label={`Add a shortcut for ${label}`}
                         onClick={() => setCapture({ id, index: "new" })}
-                        className="h-6 w-6 flex items-center justify-center rounded border border-dashed border-studio-700 text-studio-500 hover:text-white hover:border-studio-500"
+                        className="h-6 w-6 flex items-center justify-center rounded-sm border border-dashed border-studio-700 text-studio-500 hover:text-white hover:border-studio-500"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -233,7 +233,7 @@ export const HotkeysDialog: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                         aria-label={`Reset ${label}`}
                         title="Back to the default"
                         onClick={resetRow}
-                        className="h-6 w-6 flex items-center justify-center rounded text-studio-600 hover:text-white hover:bg-studio-800"
+                        className="h-6 w-6 flex items-center justify-center rounded-sm text-studio-600 hover:text-white hover:bg-studio-800"
                       >
                         <RotateCcw className="w-3 h-3" />
                       </button>

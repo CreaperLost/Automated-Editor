@@ -153,7 +153,7 @@ export const ShortLookPanel: React.FC = () => {
                             aria-pressed={slot === value}
                             title={title}
                             onClick={() => setGraphicSlot(clip.id, value)}
-                            className={`${segmented(slot === value)} !h-6 !text-meta`}
+                            className={`${segmented(slot === value)} h-6! text-meta!`}
                           >
                             {label}
                           </button>

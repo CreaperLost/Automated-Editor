@@ -36,7 +36,7 @@ export const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; 
       type="checkbox"
       checked={checked}
       onChange={(e) => onChange(e.target.checked)}
-      className="rounded bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
+      className="rounded-sm bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
     />
   </label>
 );
@@ -52,7 +52,7 @@ export const ColorRow: React.FC<{ label: string; value: string; onChange: (value
       type="color"
       value={value.toLowerCase()}
       onChange={(e) => onChange(e.target.value.toUpperCase())}
-      className="w-12 h-6 bg-studio-850 border border-studio-800 rounded cursor-pointer"
+      className="w-12 h-6 bg-studio-850 border border-studio-800 rounded-sm cursor-pointer"
     />
   </label>
 );
@@ -102,12 +102,12 @@ export const CaptionsSection: React.FC = () => {
           title="Show captions in the preview and export"
           checked={draft.enabled}
           onChange={(e) => update({ enabled: e.target.checked })}
-          className="rounded bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
+          className="rounded-sm bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
         />
       }
     >
       {error && (
-        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded p-2">
+        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-sm p-2">
           {error}
         </p>
       )}
@@ -123,7 +123,7 @@ export const CaptionsSection: React.FC = () => {
             <select
               value={draft.trackId ?? ""}
               onChange={(e) => update({ trackId: e.target.value || undefined })}
-              className="min-w-0 max-w-[15rem] truncate bg-studio-800 text-studio-100 text-label rounded px-1.5 py-0.5 border border-studio-700 focus:outline-none focus:border-accent-hover"
+              className="min-w-0 max-w-60 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
             >
               <option value="">Automatic</option>
               {audioTracks.map((t) => (

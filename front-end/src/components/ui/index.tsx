@@ -17,7 +17,7 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "subt
 export type ButtonSize = "sm" | "md" | "lg";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-white hover:bg-accent-hover border border-accent-hover/40 shadow-sm shadow-black/30",
+  primary: "bg-accent text-white hover:bg-accent-hover border border-accent-hover/40 shadow-xs shadow-black/30",
   secondary: "bg-studio-800 text-studio-100 hover:bg-studio-700 border border-studio-700 hover:border-studio-600",
   ghost: "bg-transparent text-studio-300 hover:text-studio-100 hover:bg-studio-800 border border-transparent",
   subtle: "bg-accent/15 text-accent-fg hover:bg-accent/25 border border-accent/40",
@@ -139,7 +139,7 @@ export const Switch: React.FC<{
     >
       <span
         className={cn(
-          "inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform",
+          "inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform",
           checked ? "translate-x-[18px]" : "translate-x-[3px]",
         )}
       />
@@ -421,7 +421,7 @@ export const Menu: React.FC<{
           aria-label={label}
           style={{ width }}
           className={cn(
-            "absolute top-full mt-1.5 z-[1000] rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-1",
+            "absolute top-full mt-1.5 z-1000 rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-1",
             align === "right" ? "right-0" : "left-0",
           )}
         >
@@ -572,7 +572,7 @@ export const Badge: React.FC<{ tone?: Tone; children: React.ReactNode; className
   <span
     title={title}
     className={cn(
-      "inline-flex items-center gap-1 h-5 px-1.5 rounded border text-meta font-medium whitespace-nowrap",
+      "inline-flex items-center gap-1 h-5 px-1.5 rounded-sm border text-meta font-medium whitespace-nowrap",
       TONES[tone],
       className,
     )}
@@ -585,7 +585,7 @@ export const Badge: React.FC<{ tone?: Tone; children: React.ReactNode; className
 export const Kbd: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className }) => (
   <kbd
     className={cn(
-      "inline-flex items-center h-5 min-w-[20px] justify-center px-1.5 rounded border border-studio-700 bg-studio-850 font-sans text-meta text-studio-300",
+      "inline-flex items-center h-5 min-w-[20px] justify-center px-1.5 rounded-sm border border-studio-700 bg-studio-850 font-sans text-meta text-studio-300",
       className,
     )}
   >
@@ -699,7 +699,7 @@ export const DialogBackdrop: React.FC<{
       aria-modal={label ? true : undefined}
       aria-label={label}
       className={cn(
-        "fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 outline-none",
+        "fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 outline-hidden",
         !selectable && "select-none",
       )}
       onKeyDown={onKeyDown}

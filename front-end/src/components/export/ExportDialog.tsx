@@ -318,7 +318,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                 "Save to",
                 <div className="flex items-center gap-2">
                   <span
-                    className="ui-field flex-1 min-w-0 flex items-center truncate font-mono !text-meta select-text"
+                    className="ui-field flex-1 min-w-0 flex items-center truncate font-mono text-meta! select-text"
                     title={destination}
                   >
                     {destination || "Next to the project folder"}
@@ -381,7 +381,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                     value={Number.isFinite(preferences.mbps) ? preferences.mbps : ""}
                     onChange={(event) => update({ mbps: event.target.valueAsNumber })}
                     aria-label="Video bitrate in megabits per second"
-                    className={cn("ui-field w-24 font-mono", !mbpsValid && "!border-danger")}
+                    className={cn("ui-field w-24 font-mono", !mbpsValid && "border-danger!")}
                   />
                   <span className="text-label text-studio-400">Mbps</span>
                   {mbpsValid ? (

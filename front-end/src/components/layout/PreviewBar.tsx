@@ -7,7 +7,7 @@ import { PLAYBACK_SPEEDS, seekPlayback, setPlaybackSpeed, togglePlayback } from 
 import { formatTimeUs } from "../../hooks/useTimeline";
 import { Badge, IconButton, cn } from "../ui";
 
-const selectClass = "ui-field !h-7 !text-meta !pl-2 !pr-1 w-auto";
+const selectClass = "ui-field h-7! text-meta! pl-2! pr-1! w-auto";
 
 /// Preview resolution and frame rate, changed on the fly, with the rate actually drawn.
 export const PreviewQualityControls: React.FC = () => {

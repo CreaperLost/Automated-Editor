@@ -194,7 +194,7 @@ export const MusicPage: React.FC = () => {
                   label={`Remove ${track.name} from your music (projects keep it)`}
                   disabled={busy !== null}
                   onClick={() => void removeOwn(track)}
-                  className="hover:!text-danger-fg hover:!bg-danger/15"
+                  className="hover:text-danger-fg! hover:bg-danger/15!"
                 />
               )}
             </div>

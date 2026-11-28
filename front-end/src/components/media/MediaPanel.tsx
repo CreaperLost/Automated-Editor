@@ -342,7 +342,7 @@ const MediaList: React.FC = () => {
                   label={`Remove ${asset.name} from the project and the timeline (undoable)`}
                   disabled={busy !== null}
                   onClick={() => void remove(asset)}
-                  className="hover:!text-danger-fg hover:!bg-danger/15"
+                  className="hover:text-danger-fg! hover:bg-danger/15!"
                 />
               </div>
             </div>

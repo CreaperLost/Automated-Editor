@@ -77,7 +77,7 @@ export const SearchPanel: React.FC = () => {
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search what was said, cut parts too"
             aria-label="Search every transcript"
-            className="flex-1 min-w-0 bg-transparent text-label text-studio-100 placeholder:text-studio-500 outline-none"
+            className="flex-1 min-w-0 bg-transparent text-label text-studio-100 placeholder:text-studio-500 outline-hidden"
           />
         </label>
         {results && (

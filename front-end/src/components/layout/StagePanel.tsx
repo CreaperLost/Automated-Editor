@@ -54,7 +54,7 @@ export const StagePanel: React.FC = () => {
                 .then(useProjectStore.getState().applyPlaybackStatus)
                 .catch(() => undefined)
             }
-            className="px-2 py-0.5 rounded border border-accent/60 hover:bg-accent/15"
+            className="px-2 py-0.5 rounded-sm border border-accent/60 hover:bg-accent/15"
           >
             Back to the video
           </button>

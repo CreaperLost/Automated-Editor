@@ -172,7 +172,7 @@ export const SoundsPage: React.FC = () => {
                   label={`Remove ${sound.name} from your sounds (projects keep it)`}
                   disabled={busy !== null}
                   onClick={() => void removeOwn(sound)}
-                  className="hover:!text-danger-fg hover:!bg-danger/15"
+                  className="hover:text-danger-fg! hover:bg-danger/15!"
                 />
               )}
             </div>

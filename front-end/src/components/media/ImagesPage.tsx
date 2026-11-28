@@ -145,7 +145,7 @@ export const ImagesPage: React.FC = () => {
             <span className="absolute inset-0 animate-pulse bg-studio-800/40" />
           )}
           {!needsNoCredit(image.licence) && (
-            <span className="absolute right-1 top-1 rounded bg-suggest/90 px-1 text-[10px] font-semibold text-black">*</span>
+            <span className="absolute right-1 top-1 rounded-sm bg-suggest/90 px-1 text-[10px] font-semibold text-black">*</span>
           )}
         </button>
       ))}
