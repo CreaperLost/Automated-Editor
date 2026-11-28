@@ -7,7 +7,9 @@
 #   bash scripts/bridge-export-check.sh
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-work="$(mktemp -d)"
+# Short path: a unix socket path must fit in 104 bytes on macOS, and mktemp -d there
+# gives a long /var/folders/... one.
+work="$(mktemp -d /tmp/aeb.XXXXXX)"
 cd "$repo/src-tauri"
 cargo build --bin aeroedits
 bin="${CARGO_TARGET_DIR:-$repo/src-tauri/target}/debug/aeroedits"
@@ -15,7 +17,7 @@ AEROEDITS_SMOKE_RECORDING="$work/recording" \
   cargo test --lib smoke_recording_for_scripts -- --ignored --nocapture | tee "$work/rec.log"
 recording="$(sed -n 's/^RECORDING=//p' "$work/rec.log")"
 # Its own settings, projects folder and socket: a HOME of its own.
-export HOME="$work/home" AEROEDITS_MCP_DEV=bridge-check NO_PROXY=localhost,127.0.0.1
+export HOME="$work/home" AEROEDITS_MCP_DEV=bc NO_PROXY=localhost,127.0.0.1
 mkdir -p "$HOME"
 "$bin" serve > "$work/serve.log" 2>&1 &
 serve=$!
