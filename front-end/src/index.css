@@ -125,10 +125,10 @@
   @apply h-control rounded-control border border-studio-700 bg-studio-850 px-2.5 text-label text-studio-100 placeholder:text-studio-500 transition-colors hover:border-studio-600 focus:border-accent-hover focus:outline-hidden disabled:opacity-50;
 }
 
-@layer utilities {
+@layer base {
   /*
  * Design tokens. Colours are RGB channels so Tailwind can add opacity (`bg-accent/20`);
- * tailwind.config.js maps them to class names. One meaning per colour:
+ * the @theme block above maps them to class names. One meaning per colour:
  *   accent  teal     primary actions, selection, focus
  *   video   indigo   pictures: screen, camera, video clips
  *   audio   emerald  sound
