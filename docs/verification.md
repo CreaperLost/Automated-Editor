@@ -430,6 +430,20 @@ terms before bundling it differently. Candidate reviews include the Tailwind maj
 ([DEP-3](ROADMAP.md#dep-3)), ONNX Runtime leaving release candidates ([DEP-4](ROADMAP.md#dep-4))
 and newer HyperFrames; their existence is not a reason to upgrade during unrelated work.
 
+**28 Nov 2026 round** (early, for advisories; `cargo audit`, `npm audit`):
+
+- Rust: rmcp 3.5 to 3.12 (three advisories, in HTTP transports the app does not use), rustls
+  0.23.46, rustls-webpki 0.103.17, webpki roots 1.0.12, url 2.5.9, cookie 0.18.3, tokio 1.54.1,
+  rustix 1.1.6. rmcp no longer turns on schemars' `chrono04`, so `Cargo.toml` asks for it.
+  Left, no fix released: unmaintained chrono, paste, proc-macro-error, ttf-parser and the zbus
+  crates; glib 0.18 (unsound, through the Tauri Linux shell's GTK 3).
+- Front end: in-range updates only (Vite 8.4, dockview 8.10, lucide 1.83, Tauri api 2.13);
+  `npm audit` was already clean. Every panel's computed styles match the old build.
+- Graphics runtime: hono 4.13.23 and @hono/node-server 2.1.11 in the lock; undici 7.30.2 by an
+  npm override (HyperFrames 0.8.228 pins 7.25). A runtime already installed keeps its old copy
+  until HyperFrames, Node or Chrome changes.
+- `ort` is still a release candidate (rc.15), so DEP-4 waits.
+
 **1 Nov 2026 round:**
 
 - Vite 5.4 to 8.3 with plugin-react 6: `minify` is a boolean now, and the test runner bundles
