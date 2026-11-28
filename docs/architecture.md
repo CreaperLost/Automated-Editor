@@ -108,6 +108,9 @@ mounted at `recordings/<asset id>/`.
 - The AI passes (review, chapters, clips) use the provider chosen in the settings, or the other
   one when only it has a key (`ai::provider_in_use`): an OpenRouter key alone runs them though
   the default choice is OpenAI. `scan`, `status` and the settings say which one is in use.
+- The chapter pass (`ai/chapters.rs`) keeps the model's picks that start at least 10 s after the
+  previous one and 10 s before the edit ends, the first moved to 0:00, since YouTube shows no
+  chapters when one is shorter.
 
 ### Cleanup and sound operations
 

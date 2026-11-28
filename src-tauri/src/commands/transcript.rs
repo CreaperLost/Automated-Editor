@@ -1062,7 +1062,7 @@ pub fn project_chapters_generate_impl(
     let mut client =
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
     let _run = RunGuard::start(transcripts, "Finding chapters".into())?;
-    let (root, words) = {
+    let (root, words, end_us) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         super::require_handle(reader, &project_handle)?;
@@ -1075,9 +1075,9 @@ pub fn project_chapters_generate_impl(
             document.revision,
         )
         .words;
-        (reader.root().to_path_buf(), words)
+        (reader.root().to_path_buf(), words, document.duration_us())
     };
-    let found = crate::ai::chapters::suggest(&mut client, &words);
+    let found = crate::ai::chapters::suggest(&mut client, &words, end_us);
     let provider = client.provider_label();
     crate::spend::record_pass(&root, "Chapters", provider, client.spent(), &track_id);
     let mut chapters = found?;
