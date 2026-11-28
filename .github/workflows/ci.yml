@@ -214,6 +214,22 @@ jobs:
         run: cargo test
         env:
           AEROEDITS_REQUIRE_FFMPEG: "1"
+      # VER-1: an agent's calls through `--mcp-stdio` to `aeroedits serve` over the macOS
+      # socket, from a new project to an exported MP4 that ffprobe reads.
+      - name: Bridge to export
+        shell: bash
+        run: |
+          bash scripts/bridge-export-check.sh 2>&1 | tee "$RUNNER_TEMP/bridge-check.out"
+          tail -n 1 "$RUNNER_TEMP/bridge-check.out" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          BRIDGE_CHECK_OUT: ${{ runner.temp }}/bridge-check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-bridge-check
+          path: ${{ runner.temp }}/bridge-check/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Check the app with the Tauri feature
         working-directory: src-tauri
         run: cargo check --features tauri-app
