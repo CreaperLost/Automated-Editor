@@ -455,6 +455,28 @@ fn grid(canvas: (u32, u32)) -> (u32, u32) {
 }
 
 /// Builds the storyboard of the open project, or of one of its shorts.
+/// The words a board reads: a take short's are its take's voice (the video's speech is not
+/// on its timeline), anything else the project's transcribed speech.
+pub(super) fn spoken_stream(
+    reader: &crate::project::ProjectReader,
+    short: Option<&str>,
+) -> Option<String> {
+    let take = short.and_then(|wanted| {
+        let shorts = &reader.document().shorts;
+        shorts
+            .iter()
+            .find(|s| s.id == wanted)
+            .or_else(|| {
+                shorts
+                    .iter()
+                    .find(|s| s.title.eq_ignore_ascii_case(wanted.trim()))
+            })
+            .and_then(|s| s.take.as_ref())
+            .map(|t| t.voice.clone())
+    });
+    take.or_else(|| super::tools::transcribed_stream(reader, None).ok())
+}
+
 pub fn build(
     state: &AppState,
     args: &StoryboardArgs,
@@ -463,7 +485,7 @@ pub fn build(
     let (root, stream) = with_reader(state, |reader| {
         Ok((
             reader.root().to_path_buf(),
-            super::tools::transcribed_stream(reader, None).ok(),
+            spoken_stream(reader, args.short.as_deref()),
         ))
     })?;
     let max_tiles = args.max_tiles.unwrap_or(DEFAULT_TILES).clamp(1, MAX_TILES);
@@ -626,10 +648,7 @@ pub(crate) fn boards(
 ) -> Result<(Vec<ReviewBoard>, u64, Facts, u64), String> {
     let state = ctx.state;
     let (root, stream) = with_reader(state, |reader| {
-        Ok((
-            reader.root().to_path_buf(),
-            super::tools::transcribed_stream(reader, None).ok(),
-        ))
+        Ok((reader.root().to_path_buf(), spoken_stream(reader, short)))
     })?;
     let canvas = {
         let (document, _, _) = super::frames::document(state, short)?;
