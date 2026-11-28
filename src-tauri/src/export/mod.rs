@@ -294,6 +294,8 @@ pub struct SceneEvaluator {
     >,
     /// How much closer each camera clip plays with push-ins on (FX-3), by clip id.
     push_ins: std::cell::OnceCell<std::collections::HashMap<String, f32>>,
+    /// The camera's colour grade as one table (FX-5), read once.
+    camera_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// Where the camera fills the frame, for the graphics that ease in over it.
     full_camera: std::cell::OnceCell<Vec<(u64, u64)>>,
     /// The graphics renders it plays: the draft, or an export's final ones.
@@ -601,6 +603,7 @@ impl SceneEvaluator {
             layouts: std::cell::OnceCell::new(),
             camera_framing: Default::default(),
             push_ins: std::cell::OnceCell::new(),
+            camera_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
             graphics_quality: Default::default(),
             pinned_graphics: Default::default(),
@@ -1143,6 +1146,13 @@ impl SceneEvaluator {
             let uv =
                 crate::render::camera_uv((picture.width, picture.height), &slot, focus, offset);
             scene.push_camera(picture, &slot, uv, style, unit)?;
+            let grade = self.camera_grade.get_or_init(|| {
+                crate::render::grade::camera_table(&self.root, &style.webcam_grade)
+                    .map(std::sync::Arc::new)
+            });
+            if let Some(lut) = grade {
+                scene.grade_camera(lut.clone());
+            }
             // The person over a blurred, left-out or plain background (FX-1), or cut out of
             // their room in front of the screen (a presenter, LAY-4).
             let (backdrop, strength) = if slot.cutout > 0.0 {

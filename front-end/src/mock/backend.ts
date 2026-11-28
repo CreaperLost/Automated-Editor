@@ -90,6 +90,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  // The Style panel: no graphics plan their look in line in the canned project.
+  if (cmd === "graphics_in_line_plan") return [];
   const name = SAME_AS[cmd] ?? cmd;
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;

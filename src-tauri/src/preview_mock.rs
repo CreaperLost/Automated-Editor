@@ -88,6 +88,18 @@ fn preview_mock_writes_the_front_end_answers() {
         "presets",
         json(preset::presets_impl(&state, Some(handle.clone())).unwrap()),
     );
+    // A LUT in the project, so the Style panel's camera colour lists one (FX-5).
+    let lut = dir.path().join("Warm film.cube");
+    std::fs::write(
+        &lut,
+        "LUT_3D_SIZE 2\n0 0 0\n1 0 0\n0 1 0\n1 1 0\n0 0 1\n1 0 1\n0 1 1\n1 1 1\n",
+    )
+    .unwrap();
+    crate::render::grade::import(&folder, &lut).unwrap();
+    put(
+        "styles",
+        json(crate::commands::style::styles_impl(&state, Some(handle.clone())).unwrap()),
+    );
     put(
         "proposals_list",
         json(proposals::proposals_list_impl(&state, handle.clone()).unwrap()),

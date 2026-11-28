@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 use wgpu::util::DeviceExt;
 
+pub mod grade;
 pub mod present;
 use present::{Placement, WindowPresenter, WindowTarget};
 
@@ -48,7 +49,8 @@ struct LayerParams {
     /// 0: BGRA; 1: NV12 (limited-range BT.709), converted to RGB in the shader.
     format: u32,
     opacity: f32,
-    _pad: u32,
+    /// 1 when the picture goes through the bound colour table (FX-5).
+    graded: u32,
     /// A dim's hole (layer pixels: x, y, w, h).
     hole: [f32; 4],
     /// Blur: block size (uv, x and y); dim: feather (px), unused, amount, hole radius (px).
@@ -140,6 +142,9 @@ pub struct Layer {
     pub matte: Option<std::sync::Arc<Vec<u8>>>,
     /// Turned in 3D and drawn in perspective (FX-6); `None` is flat.
     pub tilt: Option<Tilt>,
+    /// A colour grade the picture goes through (FX-5): what it samples of its own picture,
+    /// not a backdrop's colour or its shadow.
+    pub grade: Option<std::sync::Arc<grade::Lut>>,
 }
 
 /// A turn in 3D about a point of the canvas, seen in perspective (FX-6). Every layer of a
@@ -262,6 +267,7 @@ impl Layer {
             shares: None,
             matte: None,
             tilt: None,
+            grade: None,
         }
     }
 
@@ -701,6 +707,17 @@ impl Scene {
             }
         }
         Ok(())
+    }
+
+    /// Puts the last camera's picture through `lut` (FX-5).
+    pub fn grade_camera(&mut self, lut: std::sync::Arc<grade::Lut>) {
+        if let Some(picture) = self
+            .layers
+            .iter_mut()
+            .rfind(|l| l.role == LayerRole::Webcam)
+        {
+            picture.grade = Some(lut);
+        }
     }
 
     /// Adds a caption on top of everything else, if the scene has room for one more layer.
@@ -1212,6 +1229,10 @@ pub struct Compositor {
     no_chroma: wgpu::TextureView,
     /// Bound as the matte of layers that have none.
     no_matte: wgpu::TextureView,
+    /// Bound as the colour table of layers that have none.
+    no_grade: wgpu::TextureView,
+    /// The last colour table uploaded, by its key: one grade plays for a whole edit.
+    grade_cache: std::sync::Mutex<Option<(u64, wgpu::TextureView)>>,
     /// Converting the composited frame to NV12 (see `to_yuv.wgsl`).
     yuv_layout: wgpu::BindGroupLayout,
     luma_pipeline: wgpu::RenderPipeline,
@@ -1283,6 +1304,16 @@ impl Compositor {
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
                         multisampled: false,
                     },
                     count: None,
@@ -1421,6 +1452,22 @@ impl Compositor {
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let no_grade = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("aeroedits-no-grade"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
             instance,
             adapter,
@@ -1436,6 +1483,8 @@ impl Compositor {
             slots: std::sync::Mutex::new(Vec::new()),
             no_chroma,
             no_matte,
+            no_grade,
+            grade_cache: std::sync::Mutex::new(None),
             yuv_layout,
             luma_pipeline,
             chroma_pipeline,
@@ -1537,6 +1586,53 @@ impl Compositor {
             size,
         );
         Ok(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+    }
+
+    /// `lut` as a 3D texture, uploaded once while the same table plays.
+    fn grade_view(&self, lut: &grade::Lut) -> Result<wgpu::TextureView, String> {
+        let mut cache = self.grade_cache.lock().map_err(|e| e.to_string())?;
+        if let Some((key, view)) = cache.as_ref() {
+            if *key == lut.key {
+                return Ok(view.clone());
+            }
+        }
+        let side = lut.size as u32;
+        if lut.rgba.len() != (side * side * side * 4) as usize {
+            return Err("A colour table is the wrong size".into());
+        }
+        let size = wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: side,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aeroedits-grade"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &lut.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * 4),
+                rows_per_image: Some(side),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        *cache = Some((lut.key, view.clone()));
+        Ok(view)
     }
 
     pub fn composite_cpu(scene: &Scene) -> Result<VideoFrame, String> {
@@ -1844,6 +1940,10 @@ impl Compositor {
                 Some(matte) => self.matte_view(matte)?,
                 None => self.no_matte.clone(),
             };
+            let grade_view = match &layer.grade {
+                Some(lut) => self.grade_view(lut)?,
+                None => self.no_grade.clone(),
+            };
             let content_params = layer_params(layer, 0);
             let content_uniform =
                 self.device
@@ -1875,6 +1975,10 @@ impl Compositor {
                     wgpu::BindGroupEntry {
                         binding: 4,
                         resource: wgpu::BindingResource::TextureView(&matte_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&grade_view),
                     },
                 ],
             });
@@ -1923,6 +2027,10 @@ impl Compositor {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: wgpu::BindingResource::TextureView(&self.no_matte),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: wgpu::BindingResource::TextureView(&self.no_grade),
                         },
                     ],
                 });
@@ -2507,7 +2615,7 @@ fn layer_params(layer: &Layer, pass_kind: u32) -> LayerParams {
             PixelFormat::Nv12 => 1,
         },
         opacity: layer.opacity.clamp(0.0, 1.0),
-        _pad: 0,
+        graded: u32::from(layer.grade.is_some() && matches!(pass_kind, 0 | 4)),
         hole,
         effect,
     }
@@ -2739,7 +2847,10 @@ fn blit_bilinear(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
             }
             let u = layer.uv_x + layer.uv_w * local_x;
             let v = layer.uv_y + layer.uv_h * local_y;
-            let src = sample_bilinear(&layer.frame, u, v);
+            let mut src = sample_bilinear(&layer.frame, u, v);
+            if let Some(lut) = &layer.grade {
+                src = lut.apply_bgra(src);
+            }
             let di = (y * stride + x * 4) as usize;
             let opacity = layer.opacity.clamp(0.0, 1.0);
             if opacity < 1.0 {
@@ -2765,6 +2876,17 @@ fn blit_bilinear(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
         },
     );
     Ok(())
+}
+
+/// A BGR colour (0 to 255) through a layer's grade, as the shader's `graded` (no rounding).
+fn graded(grade: &Option<std::sync::Arc<grade::Lut>>, bgr: [f32; 3]) -> [f32; 3] {
+    match grade {
+        Some(lut) => {
+            let [r, g, b] = lut.sample([bgr[2], bgr[1], bgr[0]]);
+            [b, g, r]
+        }
+        None => bgr,
+    }
 }
 
 /// The CPU twin of the shader's blur and dim passes (see `composite.wgsl`).
@@ -2833,12 +2955,13 @@ fn blit_effect(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
                     let m = 1.0 - strength * (1.0 - m);
                     let own = sample_bilinear(&layer.frame, u, v);
                     let own = [own[0] as f32, own[1] as f32, own[2] as f32];
+                    let own = graded(&layer.grade, own);
                     if mode == 2 {
                         (own, m * opacity)
                     } else {
                         // The frame is BGRA; the colour is RGB.
                         let behind = if mode == 1 {
-                            blurred(block)
+                            graded(&layer.grade, blurred(block))
                         } else {
                             [color[2] * 255.0, color[1] * 255.0, color[0] * 255.0]
                         };
@@ -4193,6 +4316,71 @@ mod tests {
         scene
     }
 
+    /// A grey-ramp camera over a green screen, graded warmer, brighter and through a LUT that
+    /// swaps red and blue.
+    fn graded_scene(backdrop: Option<crate::style::CameraBackdrop>) -> Scene {
+        let mut scene = match backdrop {
+            Some(backdrop) => backdrop_scene(backdrop),
+            None => {
+                let mut camera = VideoFrame::solid(32, 16, 0, 0, 0, 0).unwrap();
+                for y in 0..16u32 {
+                    for x in 0..32u32 {
+                        let i = (y * camera.stride + x * 4) as usize;
+                        let v = (x * 8) as u8;
+                        camera.data[i..i + 4].copy_from_slice(&[v / 2, v, v, 255]);
+                    }
+                }
+                Scene {
+                    width: 64,
+                    height: 32,
+                    background: [0.0, 1.0, 0.0, 1.0],
+                    layers: vec![
+                        Layer::placed(
+                            VideoFrame::solid(64, 32, 0, 200, 0, 255).unwrap(),
+                            0,
+                            0,
+                            64,
+                            32,
+                        ),
+                        Layer::placed(camera, 16, 8, 32, 16).with_role(LayerRole::Webcam),
+                    ],
+                }
+            }
+        };
+        let swap = grade::parse_cube(
+            "LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n",
+        )
+        .unwrap();
+        let look = crate::style::Grade {
+            exposure: 0.5,
+            warmth: 0.6,
+            contrast: 0.2,
+            saturation: 0.3,
+            lut: "swap.cube".into(),
+            lut_amount: 0.7,
+        };
+        scene.grade_camera(std::sync::Arc::new(
+            grade::bake(&look, Some(&swap)).unwrap(),
+        ));
+        scene
+    }
+
+    #[test]
+    fn a_graded_camera_changes_colour_and_the_screen_under_it_does_not() {
+        let plain = {
+            let mut scene = graded_scene(None);
+            scene.layers[1].grade = None;
+            Compositor::composite_cpu(&scene).unwrap()
+        };
+        let graded = Compositor::composite_cpu(&graded_scene(None)).unwrap();
+        // The screen around the camera is untouched; the camera's grey ramp changed.
+        assert_eq!(pixel(&plain, 2, 2), pixel(&graded, 2, 2));
+        let (a, b) = (pixel(&plain, 40, 16), pixel(&graded, 40, 16));
+        assert_ne!(a, b);
+        // Its red was mostly swapped into blue: blue rises over red where it was below it.
+        assert!(b[0] > b[2], "graded BGRA {b:?} from {a:?}");
+    }
+
     #[test]
     fn the_camera_person_stays_and_the_backdrop_blurs_goes_or_turns_one_colour() {
         use crate::style::CameraBackdrop;
@@ -4268,6 +4456,30 @@ mod tests {
                     "{backdrop:?} at {strength}: GPU vs CPU mean {mean} max {max}"
                 );
             }
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_graded_camera_within_tolerance() {
+        use crate::style::CameraBackdrop;
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        for backdrop in [
+            None,
+            Some(CameraBackdrop::Blur),
+            Some(CameraBackdrop::Remove),
+        ] {
+            let scene = graded_scene(backdrop);
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE,
+                "{backdrop:?}: GPU vs CPU mean {mean} max {max}"
+            );
         }
     }
 

@@ -1682,7 +1682,7 @@
     "config": null,
     "diagnostics": [],
     "guarded": false,
-    "key": "rec-d21f68ac2144.mic",
+    "key": "rec-aceae839833f.mic",
     "noises": [],
     "revision": 1
   },
@@ -1691,7 +1691,7 @@
       {
         "durationUs": 6000000,
         "height": 180,
-        "id": "rec-d21f68ac2144",
+        "id": "rec-aceae839833f",
         "kind": "recording",
         "name": "smoke",
         "path": "/home/george/AeroEdits/smoke.aero",
@@ -1827,7 +1827,7 @@
     "name": "Smoke",
     "noiseMutes": {},
     "previewAvailable": false,
-    "projectHandle": "4b58e0de-43fa-4891-9e0b-b55636750f09",
+    "projectHandle": "53924ee6-d5e2-4b49-bcdb-6e9817936ade",
     "projectPath": "/home/george/AeroEdits/Smoke",
     "redoAvailable": false,
     "revision": 1,
@@ -1837,7 +1837,7 @@
         {
           "clips": [
             {
-              "asset": "rec-d21f68ac2144",
+              "asset": "rec-aceae839833f",
               "durationUs": 6000000,
               "id": "c1",
               "inUs": 0,
@@ -1852,7 +1852,7 @@
         {
           "clips": [
             {
-              "asset": "rec-d21f68ac2144",
+              "asset": "rec-aceae839833f",
               "durationUs": 6000000,
               "id": "c2",
               "inUs": 0,
@@ -1890,7 +1890,7 @@
     "generation": 4,
     "positionUs": 0,
     "previewAvailable": false,
-    "projectHandle": "4b58e0de-43fa-4891-9e0b-b55636750f09",
+    "projectHandle": "53924ee6-d5e2-4b49-bcdb-6e9817936ade",
     "speed": 1.0,
     "state": "paused"
   },
@@ -2266,7 +2266,7 @@
         "endUs": 2350000,
         "startUs": 100000,
         "text": "Today we cut the pauses out.",
-        "trackId": "rec-d21f68ac2144.mic",
+        "trackId": "rec-aceae839833f.mic",
         "wordIds": [
           "w-0",
           "w-1",
@@ -2288,7 +2288,7 @@
         "endUs": 5300000,
         "startUs": 4100000,
         "text": "Like this.",
-        "trackId": "rec-d21f68ac2144.mic",
+        "trackId": "rec-aceae839833f.mic",
         "wordIds": [
           "w-6",
           "w-7"
@@ -2299,7 +2299,7 @@
         ]
       }
     ],
-    "trackId": "rec-d21f68ac2144.mic"
+    "trackId": "rec-aceae839833f.mic"
   },
   "project_check": {
     "durationUs": 6000000,
@@ -2342,20 +2342,20 @@
   "project_spend": {
     "latest": [
       {
-        "at": "2026-11-22T18:07:27.149109092+00:00",
+        "at": "2026-11-28T19:38:40.373710136+00:00",
         "note": "gpt-5 launch",
         "provider": "Treg",
         "step": "Web search"
       },
       {
-        "at": "2026-11-22T18:07:27.149042181+00:00",
+        "at": "2026-11-28T19:38:40.373632674+00:00",
         "costUsd": 0.07,
         "note": "robot mid-stride",
         "provider": "OpenRouter",
         "step": "Thumbnail"
       }
     ],
-    "notCounted": "Not counted: your agent's own tokens, story discovery before the video was made, and the AI review passes (fillers, chapters, clips).",
+    "notCounted": "Not counted: your agent's own tokens and story discovery before the video was made.",
     "report": {
       "byProvider": {
         "OpenRouter": {
@@ -2381,8 +2381,8 @@
           "unknown": 1
         }
       },
-      "firstAt": "2026-11-22T18:07:27.149042181+00:00",
-      "lastAt": "2026-11-22T18:07:27.149109092+00:00",
+      "firstAt": "2026-11-28T19:38:40.373632674+00:00",
+      "lastAt": "2026-11-28T19:38:40.373710136+00:00",
       "total": {
         "calls": 2,
         "knownUsd": 0.07,
@@ -2997,7 +2997,7 @@
       106,
       107
     ],
-    "trackId": "rec-d21f68ac2144.mic"
+    "trackId": "rec-aceae839833f.mic"
   },
   "project_zoom_suggestions": {
     "config": {
@@ -3030,7 +3030,7 @@
   },
   "proposals_list": {
     "batches": [],
-    "projectHandle": "4b58e0de-43fa-4891-9e0b-b55636750f09",
+    "projectHandle": "53924ee6-d5e2-4b49-bcdb-6e9817936ade",
     "revision": 1
   },
   "publish_package": {
@@ -3250,14 +3250,419 @@
       ]
     }
   ],
+  "styles": {
+    "backgrounds": [
+      "aurora",
+      "sunset",
+      "ocean",
+      "forest",
+      "candy",
+      "graphite"
+    ],
+    "folder": "/home/george/AeroEdits/styles",
+    "lookPresets": [
+      {
+        "description": "Clean and light, like a well-made app: rounded cards, hairlines, soft shadows, quick gentle motion.",
+        "label": "App",
+        "name": "app"
+      },
+      {
+        "description": "Softer and slower: rounder cards, lighter titles, things fade in with little travel.",
+        "label": "Calm",
+        "name": "calm"
+      },
+      {
+        "description": "Big, heavy titles set left, tighter corners and snappy motion with a little overshoot.",
+        "label": "Bold",
+        "name": "bold"
+      }
+    ],
+    "luts": [
+      "Warm film.cube"
+    ],
+    "own": [],
+    "projectStyle": "Light",
+    "styles": [
+      {
+        "builtin": true,
+        "folder": null,
+        "logoPath": null,
+        "name": "Light",
+        "style": {
+          "brand": {
+            "colors": {
+              "accent": "#0071E3",
+              "background": "#FFFFFF",
+              "muted": "#6E6E73",
+              "text": "#1D1D1F"
+            },
+            "fonts": {
+              "body": {
+                "family": ""
+              },
+              "title": {
+                "family": ""
+              }
+            }
+          },
+          "captions": {
+            "box": {
+              "color": "#000000",
+              "on": false,
+              "opacity": 0.550000011920929
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "outline": true,
+            "style": "karaoke",
+            "textColor": "#FFFFFF",
+            "weight": 0
+          },
+          "frame": {
+            "background": {
+              "colorEnd": "#0F172A",
+              "colorStart": "#312E81",
+              "preset": "forest",
+              "type": "preset"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#6366F1",
+              "borderWidth": 8,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 17,
+              "leanDeg": 0.0,
+              "shadowBlurPx": 0,
+              "shadowOpacity": 0.5,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "preset": "app",
+            "roundness": 1.0,
+            "size": 1.0,
+            "speed": 1.0
+          },
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          }
+        }
+      },
+      {
+        "builtin": true,
+        "folder": null,
+        "logoPath": null,
+        "name": "Dark",
+        "style": {
+          "brand": {
+            "colors": {
+              "accent": "#0A84FF",
+              "background": "#111114",
+              "muted": "#98989F",
+              "text": "#F5F5F7"
+            },
+            "fonts": {
+              "body": {
+                "family": ""
+              },
+              "title": {
+                "family": ""
+              }
+            }
+          },
+          "captions": {
+            "box": {
+              "color": "#000000",
+              "on": false,
+              "opacity": 0.550000011920929
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "outline": true,
+            "style": "karaoke",
+            "textColor": "#FFFFFF",
+            "weight": 0
+          },
+          "frame": {
+            "background": {
+              "colorEnd": "#0F172A",
+              "colorStart": "#312E81",
+              "preset": "graphite",
+              "type": "preset"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#F5F5F7",
+              "borderWidth": 4,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 17,
+              "leanDeg": 0.0,
+              "shadowBlurPx": 24,
+              "shadowOpacity": 0.44999998807907104,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "preset": "app",
+            "roundness": 1.0,
+            "size": 1.0,
+            "speed": 1.0
+          },
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          }
+        }
+      },
+      {
+        "builtin": true,
+        "folder": null,
+        "logoPath": null,
+        "name": "Broadsheet",
+        "style": {
+          "brand": {
+            "colors": {
+              "accent": "#C8321F",
+              "background": "#F0E9DA",
+              "muted": "#5F584C",
+              "text": "#1C1A16"
+            },
+            "fonts": {
+              "body": {
+                "family": ""
+              },
+              "data": {
+                "family": "IBM Plex Mono"
+              },
+              "title": {
+                "family": "Newsreader"
+              }
+            }
+          },
+          "captions": {
+            "box": {
+              "color": "#000000",
+              "on": false,
+              "opacity": 0.550000011920929
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "outline": true,
+            "style": "karaoke",
+            "textColor": "#FFFFFF",
+            "weight": 0
+          },
+          "frame": {
+            "background": {
+              "colorEnd": "#F0E9DA",
+              "colorStart": "#F0E9DA",
+              "preset": "forest",
+              "type": "solid"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#6366F1",
+              "borderWidth": 8,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 17,
+              "leanDeg": 0.0,
+              "shadowBlurPx": 0,
+              "shadowOpacity": 0.5,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "preset": "bold",
+            "roundness": 0.0,
+            "size": 1.0,
+            "speed": 1.0,
+            "tokens": {
+              "distance": "1.2vmin",
+              "ease": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+              "entry": "rise",
+              "gsap-ease": "power3.out",
+              "leading": "1.08",
+              "line-mix": "85%",
+              "shadow-mix": "0%",
+              "tint-mix": "12%",
+              "title-tracking": "-0.01em",
+              "title-weight": "700",
+              "wash-mix": "0%"
+            }
+          },
+          "kinds": [
+            {
+              "name": "headline",
+              "when": "The opening and each turn of the story: what happened in one line, one word in red italic (template headline)."
+            },
+            {
+              "name": "source",
+              "when": "A report's own words, the key clause marked and a margin note on what it means (template quote)."
+            },
+            {
+              "name": "claim",
+              "when": "A claim the story tests: its evidence, then the verdict stamp on the spoken word (template verdict)."
+            },
+            {
+              "name": "comparison",
+              "when": "Numbers side by side, bars growing on the spoken word (template bars)."
+            },
+            {
+              "name": "trend",
+              "when": "A number over time, the line drawing to the point that matters (template chart)."
+            },
+            {
+              "name": "history",
+              "when": "When things happened: dated events on a rule, each marker landing in turn (template dates)."
+            },
+            {
+              "name": "number",
+              "when": "One number the narration gives, counted up with its unit and source (template count-up)."
+            },
+            {
+              "name": "sequence",
+              "when": "Events in order or a process, each step joined as it is said (template steps-link)."
+            },
+            {
+              "name": "stack",
+              "when": "Things that add up, landing one on another (template items-stack)."
+            },
+            {
+              "name": "change",
+              "when": "One object in a new state: before and after (template before-after)."
+            },
+            {
+              "name": "picture",
+              "when": "What something looks like (template picture): a library illustration (look broadsheet) or sourced logo, flag, map or portrait, a screenshot (`file`), or a drawn illustration (`draw`) only where none fits."
+            },
+            {
+              "name": "consequence",
+              "when": "The ending: the consequence or the open question, worth repeating (template key-point)."
+            }
+          ],
+          "motion": [
+            "Never slides: things land hard, get struck out, fall away. Text never bounces or floats.",
+            "Every cue lands on a spoken word: a part enters on its entry word and acts on its action word (its `cue`).",
+            "Hold still while the viewer reads; a slow drift between reading holds never counts as a beat.",
+            "A meaningful visual change every 5 to 8 seconds, never more than 12 seconds without one."
+          ],
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          },
+          "rules": [
+            "Paper ground always, ink for text; vermilion is the only accent, for the one thing that matters in a frame, never decoration.",
+            "Newsreader for what is said, one word in red italic for emphasis; IBM Plex Mono for data, labels and attribution. No other fonts.",
+            "Square corners, ink rules, no shadows, no gradients.",
+            "A source tag only where a specific claim, number or quote is on screen; scenes that only explain carry none.",
+            "Real material wherever possible: real logos, screenshots and product shapes. Every name and number comes from a checked fact.",
+            "A card shows what the sentence says, never merely names the topic; with the text removed, the motion still says something.",
+            "Allow about three words a second of reading time.",
+            "Neighbouring graphics use different kinds unless the same kind explains better; a long video uses at least six kinds."
+          ],
+          "sound": {
+            "policy": "Quiet and in the background: a subtle opening whoosh or pop and one slow tech beat well under the voice. No sounds on graphics."
+          },
+          "thumbnail": [
+            "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
+            "At most four words, huge, filling the left half; one real subject (the product, the person, the object) on the right.",
+            "No gradients, glow, emoji, arrows or shocked faces; square edges, a thin ink rule at most."
+          ]
+        }
+      }
+    ],
+    "tokenNames": [
+      "align",
+      "body",
+      "border",
+      "distance",
+      "duration",
+      "ease",
+      "entry",
+      "font",
+      "gap",
+      "gsap-ease",
+      "heading",
+      "label",
+      "label-case",
+      "label-tracking",
+      "leading",
+      "line-mix",
+      "margin",
+      "muted-mix",
+      "out",
+      "pad",
+      "radius",
+      "radius-small",
+      "shadow-mix",
+      "stagger",
+      "tint-mix",
+      "title",
+      "title-tracking",
+      "title-weight",
+      "wash-mix"
+    ]
+  },
   "transcript_get": {
-    "createdAt": "2026-11-22T18:07:27.142748708+00:00",
+    "createdAt": "2026-11-28T19:38:40.367959892+00:00",
     "language": "en",
     "model": "parakeet-tdt-0.6b-v3",
     "provider": "parakeet",
     "revision": 1,
-    "trackId": "rec-d21f68ac2144.mic",
-    "wordStamp": "8dd93be1a001f5ea",
+    "trackId": "rec-aceae839833f.mic",
+    "wordStamp": "dcca5e6e5280a86d",
     "words": [
       {
         "editedEndUs": 450000,
