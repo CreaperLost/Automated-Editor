@@ -84,6 +84,7 @@ pub enum Kind {
     GraphicFont,
     GraphicReadingTime,
     GraphicTextSmall,
+    GraphicSampleText,
     GraphicCoversFace,
     GraphicHidesCaptions,
     CaptionsCrossSplit,
@@ -238,6 +239,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     repeated_footage(&mut out, document);
     graphic_fonts(&mut out, root, document);
     graphic_reading_time(&mut out, root, document);
+    graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
     CheckReport {
         revision: document.revision,
@@ -1278,6 +1280,64 @@ fn graphic_words(dir: &Path) -> usize {
     variables + fixed
 }
 
+/// The texts a graphic made from a template shows, when every one is still that template's
+/// example; `None` when it has no template, no example text, or any of it was changed.
+fn template_example_left(dir: &Path) -> Option<Vec<String>> {
+    let source = crate::graphics::read_source(dir).ok()?;
+    let template = crate::graphics::templates::find(source.template.as_deref()?).ok()?;
+    let examples: Vec<_> = crate::graphics::parse_declarations(template.html())
+        .ok()?
+        .into_iter()
+        .filter(|d| d.kind == "string" && d.default.as_str().is_some_and(|t| !t.is_empty()))
+        .collect();
+    let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).ok()?;
+    let own = crate::graphics::parse_declarations(&html).ok()?;
+    let shown = |id: &str| {
+        source
+            .variables
+            .get(id)
+            .or_else(|| own.iter().find(|d| d.id == id).map(|d| &d.default))
+            .cloned()
+    };
+    let untouched = examples
+        .iter()
+        .all(|d| shown(&d.id).as_ref() == Some(&d.default));
+    (untouched && !examples.is_empty()).then(|| {
+        examples
+            .iter()
+            .filter_map(|d| d.default.as_str().map(String::from))
+            .collect()
+    })
+}
+
+/// Graphics made from a template whose every text is still the template's example ("Save
+/// before you switch branches"): its variables were left out when it was added.
+fn graphic_sample_text(out: &mut Builder, root: &Path, document: &EditDocument) {
+    let mut seen: Vec<&str> = Vec::new();
+    for clip in document.sequence.video_tracks().flat_map(|t| &t.clips) {
+        let Some(asset) = document.asset(&clip.asset).filter(|a| a.is_graphic()) else {
+            continue;
+        };
+        if seen.contains(&asset.id.as_str()) {
+            continue;
+        }
+        seen.push(&asset.id);
+        let Some(left) = template_example_left(&crate::graphics::folder(root, &asset.id)) else {
+            continue;
+        };
+        out.push(
+            Kind::GraphicSampleText,
+            Severity::Warning,
+            format!("\"{}\" still shows its template's example text", asset.name),
+            format!(
+                "It reads \"{}\". Give it its own (`graphic_set` `variables`).",
+                left.join(" / ")
+            ),
+        )
+        .at(clip.start_us, clip.end_us());
+    }
+}
+
 /// Graphics on screen for less time than their words take to read (about three a second):
 /// a hint, as a diagram read at a glance can hold more.
 fn graphic_reading_time(out: &mut Builder, root: &Path, document: &EditDocument) {
@@ -2043,6 +2103,46 @@ mod tests {
         assert_eq!(hint.severity, Severity::Info);
         assert!(hint.detail.contains("2.00 s"), "{}", hint.detail);
         assert!(!kinds(&place(10 * S)).contains(&Kind::GraphicReadingTime));
+    }
+
+    #[test]
+    fn a_template_graphic_left_with_its_example_text_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let check = |variables: serde_json::Map<String, serde_json::Value>| {
+            let asset = crate::graphics::create(dir.path(), "key-point", None, &variables).unwrap();
+            let mut doc = document(60);
+            doc.assets.push(asset.clone());
+            let edit = SequenceEdit::OnNewTrack {
+                track_kind: crate::sequence::TrackKind::Video,
+                edit: Box::new(SequenceEdit::PlaceAsset {
+                    asset_id: asset.id.clone(),
+                    at_us: 5 * S,
+                    track_id: None,
+                    streams: Vec::new(),
+                    range: None,
+                }),
+            };
+            doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &edit)
+                .unwrap()
+                .0;
+            run(dir.path(), &doc, &[])
+                .findings
+                .into_iter()
+                .find(|f| f.kind == Kind::GraphicSampleText)
+        };
+        let left = check(Default::default()).expect("no variables given");
+        assert_eq!(left.severity, Severity::Warning);
+        assert!(left.title.contains("Key point"), "{}", left.title);
+        assert!(
+            left.detail.contains("Save before you switch"),
+            "{}",
+            left.detail
+        );
+        assert_eq!(left.start_us, Some(5 * S));
+        // One text of its own is enough: the rest may be the template's on purpose.
+        let mut variables = serde_json::Map::new();
+        variables.insert("statement".into(), "Three clicks clean a tutorial".into());
+        assert!(check(variables).is_none());
     }
 
     /// Text under 2.8% of the screen's short side is flagged as too small for a phone; the
