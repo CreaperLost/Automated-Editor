@@ -433,6 +433,11 @@ the first free video track above the bottom one (or `OnNewTrack`), in the same b
   project's `exports.json` with a fingerprint of the document it was made from, so the list
   compares document content rather than revision alone. External transcript/graphic inputs are
   not fully captured: GAP-009/018; repeated hashing/history persistence have GAP-007/012.
+- **Changes since the last export** (`export/changes.rs`, DLV-6): a finished video export
+  keeps its edit in `exported-edit.json.gz` (newest only). The list diffs it with the edit now
+  by content, not by walking history steps, so undone steps don't show and every time is in
+  the edit now: kept source ranges per recording/video/sound (cuts, time put back, quoted from
+  the transcript), clips of graphics and images by id, anchored items by id, then settings.
 - **`check`** (`check.rs`) reads the selected video or short edit only (no decode, no model, ~3 ms): missing media, black
   frames, no sound, blips between cuts, words cut partway, flashing zooms, captions over the
   bubble, captions too fast or with text that its box or outline does not set apart from a dark

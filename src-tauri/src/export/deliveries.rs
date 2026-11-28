@@ -340,11 +340,21 @@ fn work(shared: &Mutex<Shared>, gate: &EncoderGate) {
                 .iter_mut()
                 .find(|j| j.captured.is_some())
                 .map(|j| {
+                    let captured = j.captured.take();
+                    // The video's edit is kept once it is out, for what changed since (DLV-6).
+                    let request = &j.delivery.request;
+                    let video =
+                        request.short_id.is_none() && request.file.is_none() && !request.vertical;
+                    let edit = captured
+                        .as_ref()
+                        .filter(|_| video)
+                        .map(|c| c.document.clone());
                     (
-                        j.captured.take(),
+                        captured,
                         Arc::clone(&j.cancel),
                         Arc::clone(&j.status),
                         j.delivery.job_id.clone(),
+                        edit,
                     )
                 });
             if found.is_none() {
@@ -352,7 +362,7 @@ fn work(shared: &Mutex<Shared>, gate: &EncoderGate) {
             }
             found
         };
-        let Some((Some(captured), cancel, status, id)) = next else {
+        let Some((Some(captured), cancel, status, id, edit)) = next else {
             return;
         };
         run_job(captured, cancel, Arc::clone(&status), gate);
@@ -366,6 +376,21 @@ fn work(shared: &Mutex<Shared>, gate: &EncoderGate) {
         };
         if let Some((root, mut delivery)) = ended {
             delivery.finished_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
+            if let (Some(document), ExportState::Completed) = (edit, delivery.state) {
+                let exported = super::changes::Exported {
+                    job_id: delivery.job_id.clone(),
+                    finished_at: delivery.finished_at.clone(),
+                    output_path: delivery.output_path.clone(),
+                    document,
+                };
+                if let Err(e) = super::changes::save(&root, &exported) {
+                    status.lock().log(
+                        std::time::Instant::now(),
+                        super::ExportLogLevel::Warn,
+                        format!("The edit this export was made from could not be kept: {e}"),
+                    );
+                }
+            }
             // The file is made either way; a list that can't be written is said in its log
             // rather than lost without a word (GAP-012).
             if let Err(e) = record(&root, delivery) {
@@ -607,6 +632,8 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("exists"));
+        // Only a video that went out keeps its edit for what changed since (DLV-6).
+        assert!(super::super::changes::load(root).is_none());
     }
 
     #[test]

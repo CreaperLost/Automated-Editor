@@ -1178,6 +1178,27 @@ export interface DeliveryView {
   missing: boolean;
 }
 
+/** One change since the last video export (DLV-6, src-tauri export/changes.rs). */
+export interface ExportChange {
+  /** Where to look in the edit now; none for a setting that changes the whole video. */
+  atUs?: number;
+  endUs?: number;
+  kind: "cut" | "restored" | "graphic" | "clip" | "layout" | "zoom" | "effect" | "chapter" | "mute" | "setting";
+  text: string;
+}
+
+/** What changed in the edit since the last video export, in time order. */
+export interface ExportChangesView {
+  /** No video export has kept its edit yet. */
+  noneYet: boolean;
+  jobId?: string;
+  finishedAt?: string;
+  outputPath?: string;
+  changes: ExportChange[];
+  /** Changes left off the list. */
+  more: number;
+}
+
 /** A style asked for from references in the Style panel, waiting for the agent (STY-3). */
 export interface StyleRequest {
   references: string[];

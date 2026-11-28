@@ -7,6 +7,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { CheckPanel } from "./CheckPanel";
 import { DeliveryList } from "./DeliveryList";
+import { ChangesSinceExport } from "./ChangesSinceExport";
 import { SpendSummary } from "./SpendSummary";
 import { PackageEditor, packageGaps } from "./PackageEditor";
 import { ExportLog } from "./ExportLog";
@@ -496,6 +497,17 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
               )}
               <ExportLog lines={exportJob.log ?? []} failed={exportJob.state === "failed"} />
             </div>
+          )}
+          {projectHandle && (
+            <ChangesSinceExport
+              projectHandle={projectHandle}
+              revision={revision}
+              refreshKey={`${exportJob?.jobId}:${exportJob?.state}`}
+              onShow={(timeUs) => {
+                seekPlayback(timeUs);
+                onClose();
+              }}
+            />
           )}
           {projectHandle && (
             <DeliveryList projectHandle={projectHandle} revision={revision} refreshKey={`${exportJob?.jobId}:${exportJob?.state}:${saved?.path}`} />

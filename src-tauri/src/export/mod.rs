@@ -1,5 +1,6 @@
 //! Immutable-revision export job. Preview and export share one scene evaluator.
 use crate::media::audio::{AudioMixer, CHANNELS, CHUNK_FRAMES, SAMPLE_RATE};
+pub mod changes;
 pub mod deliveries;
 pub mod files;
 pub mod graphics_out;

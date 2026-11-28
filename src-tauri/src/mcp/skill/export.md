@@ -28,7 +28,9 @@
    its Export window too. If your client gives up on long calls, run `export` with
    `wait: false`, then `export_status` with `waitS: 300`, which answers when the export ends (or
    after 5 minutes): no need to sleep between checks.
-4. Answer with the file path, the resolution and how long it took.
+4. Answer with the file path, the resolution and how long it took. When the video was
+   exported before, first run `export_status` with `changes: true` and give the user its
+   timed list: the spots to check, so they need not watch it all again.
 5. If it fails, tell the user the error and what you suggest. Don't retry with other settings
    unless the user agrees.
 6. Other files, only when the user asks: `export` with `file` `srt` or `vtt` (subtitles),

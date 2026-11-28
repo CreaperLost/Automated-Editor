@@ -287,7 +287,8 @@ pub static ACTIONS: [ToolDef; 36] = [
     ToolDef {
         name: "export_status",
         description: "How the export started with `export` is going. `waitS` waits for it to \
-            finish (up to 300 s) instead of checking again and again.",
+            finish (up to 300 s) instead of checking again and again. `changes`: what \
+            changed since the last video export, timed.",
         schema: schema::<ExportStatusArgs>,
         read_only: true,
         run: export_status,
@@ -4533,10 +4534,17 @@ pub struct ExportStatusArgs {
     /// Seconds to wait for the export to finish before answering, at most 300. Default 0.
     #[serde(default)]
     pub wait_s: Option<u64>,
+    /// Instead: the edit's changes since the last video export.
+    #[serde(default)]
+    pub changes: bool,
 }
 
 fn export_status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ExportStatusArgs = params(args)?;
+    if args.changes {
+        let handle = with_reader(ctx.state, |r| Ok(r.summary.project_handle.clone()))?;
+        return text(commands::export_changes_impl(ctx.state, handle)?.as_text());
+    }
     use crate::export::ExportState::*;
     let until = std::time::Instant::now()
         + std::time::Duration::from_secs(args.wait_s.unwrap_or(0).min(300));
@@ -8600,6 +8608,24 @@ mod tests {
             dir.path().join("Lesson (vertical).mp4").is_file(),
             "{vertical}"
         );
+        // What changed since the video went out (DLV-6): the 9:16 version is not the video.
+        let changes = |ctx: &Ctx| call(ctx, "export_status", json!({ "changes": true })).unwrap();
+        assert!(
+            changes(&ctx).starts_with("Nothing changed"),
+            "{}",
+            changes(&ctx)
+        );
+        let (handle, revision) = with_reader(ctx.state, |r| {
+            Ok((r.summary.project_handle.clone(), r.document().revision))
+        })
+        .unwrap();
+        let cut = commands::EditCut {
+            start_us: 1_000_000,
+            end_us: 1_500_000,
+        };
+        commands::project_ripple_cuts_impl(ctx.state, handle, revision, vec![cut]).unwrap();
+        let listed = changes(&ctx);
+        assert!(listed.contains("\n- 0:01.0 Cut 0.5 s"), "{listed}");
         assert!(
             call(&ctx, "export", json!({ "settings": { "widht": 640 } }))
                 .unwrap_err()

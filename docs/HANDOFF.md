@@ -95,6 +95,9 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - Run `cargo fmt --check` and fix before every commit touching Rust.
 
 **Product direction**
+- agentnativeinc/v2 review (28 Nov): George picked idea 1 only, the list of changes since the
+  last export (DLV-6, built). Ideas 2-4 (his words saved with agent runs, signed self-update,
+  credential check before upload) are not picked: don't build them unasked.
 - Milestones: long-form tutorials → tutorial shorts → gaming shorts and videos (21 Oct).
   Faceless explainers (FCL) and publishing (PUB) were added 7 Nov and were the active work.
 - App first: improve the app, exposing each feature as an MCP tool/action as it is built.
