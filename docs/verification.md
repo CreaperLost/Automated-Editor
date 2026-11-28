@@ -232,6 +232,26 @@ rules improved; the defining-repeat error was fixed 26 Oct. EL-B (26 Oct) is a r
 Greek sample with one retake: cloud found it, and rules found it after drawn-out-word matching.
 It is too short to replace EL-A. Gemma testing was explicitly skipped, not pending implementation.
 
+### Cheaper review model (COST-3, 28 Nov)
+
+The app's default model was `gpt-4.1-mini`, not the `gpt-6-luna` measured above. On OpenRouter,
+`openai/gpt-6-luna` costs $0.10/$0.50 per million tokens against $0.40/$1.60. The cloud VM ran
+the probe on the portable cases (EL-A synthetic, 19 must spans; EL-B, 1), merged with the
+rules as the app applies them. "Fast" is `cloud-fast` (only the flagged windows). Misses /
+wrong spans:
+
+| Model | EL-A thorough | EL-A fast | EL-B thorough / fast |
+|---|---|---|---|
+| `openai/gpt-4.1-mini` (3 runs; 2 for fast) | 11, 12, 8 / 1, 0, 1 | 4, 4 / 2, 2 | 0 / 0 both |
+| `openai/gpt-6-luna` (2 runs) | 2, 1 / 0, 0 | 3, 2 / 0, 0 | 0 / 0 and 0 / 1 |
+| `anthropic/claude-haiku-5.5` | 4 / 0 | 2 / 0 | 0 / 0 both |
+| `openai/gpt-5-nano` | 6 / 1 | 4 / 3 | 0 / 0 both (5–7 times slower) |
+
+The default is now `gpt-6-luna` (OpenAI) / `openai/gpt-6-luna` (OpenRouter), for every pass.
+It is the model George had set when the English cases above were measured. The English
+transcripts are not in the repo, so EN-A to EN-D were not rerun; rerun them (EVAL-1) when they
+are. All the runs above together cost under $0.05.
+
 ### Retakes on the labelled recordings (2 Nov)
 
 `rules` and `flags` engines, no model. Must-cut spans across EN-A to EN-D: 33, of them 16 retakes.

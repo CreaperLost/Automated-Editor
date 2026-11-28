@@ -168,9 +168,11 @@ impl JsonModel for Timed<'_> {
 fn cloud_client() -> super::client::ChatClient {
     let dir = crate::transcript::settings::config_dir();
     let settings = super::load_settings(&dir);
-    let (key, _) = crate::secrets::get(&dir, settings.provider.key_spec()).expect("no AI key set");
-    let model = std::env::var("AEROEDITS_REVIEW_CLOUD_MODEL").unwrap_or_else(|_| settings.model());
-    super::client::ChatClient::new(settings.provider, key, model).unwrap()
+    let provider = super::provider_in_use(&dir, &settings);
+    let (key, _) = crate::secrets::get(&dir, provider.key_spec()).expect("no AI key set");
+    let model = std::env::var("AEROEDITS_REVIEW_CLOUD_MODEL")
+        .unwrap_or_else(|_| settings.model_for(provider));
+    super::client::ChatClient::new(provider, key, model).unwrap()
 }
 
 /// Runs one engine; returns its spans and what to record about the run.
