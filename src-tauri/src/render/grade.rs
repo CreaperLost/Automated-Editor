@@ -454,12 +454,13 @@ mod tests {
     #[test]
     fn a_lut_is_imported_into_the_project_and_listed() {
         let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("Warm film?.cube");
+        let source = dir.path().join("Warm film!.cube");
         std::fs::write(&source, swap_cube()).unwrap();
         let root = dir.path().join("project");
         std::fs::create_dir_all(&root).unwrap();
         let name = import(&root, &source).unwrap();
         assert_eq!(name, "Warm film.cube");
+        assert_eq!(clean_name("a?b:c.cube").unwrap(), "abc.cube");
         assert_eq!(list(&root), vec!["Warm film.cube".to_string()]);
         let grade = Grade {
             lut: name,
