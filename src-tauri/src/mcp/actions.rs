@@ -459,6 +459,9 @@ pub(super) struct Open {
     pub(super) handle: String,
     pub(super) revision: u64,
     duration: u64,
+    /// A short the action works on, and its length then: its own timeline changes, not the
+    /// video's.
+    short: Option<(String, u64)>,
 }
 
 const PROJECT_SWITCHED: &str =
@@ -471,8 +474,32 @@ fn current(ctx: &Ctx) -> Result<Open, String> {
             handle: reader.summary.project_handle.clone(),
             revision: reader.document().revision,
             duration: reader.document().duration_us(),
+            short: None,
         })
     })
+}
+
+/// The length of short `id`'s own timeline now.
+fn short_length(ctx: &Ctx, id: &str) -> Result<u64, String> {
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let short = document
+            .shorts
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("No short {id}"))?;
+        Ok(crate::shorts::short_timeline(document, short)?.duration_us())
+    })
+}
+
+impl Open {
+    /// Also reports short `id`'s length before → after when the action changes it.
+    fn on_short(mut self, ctx: &Ctx, id: Option<&str>) -> Result<Self, String> {
+        if let Some(id) = id {
+            self.short = Some((id.to_string(), short_length(ctx, id)?));
+        }
+        Ok(self)
+    }
 }
 
 /// The project open now. A call bound to a project (`project`) runs only on that one; the
@@ -507,6 +534,18 @@ pub(super) fn applied(
                 clock(before.duration),
                 clock(after.duration)
             ));
+        }
+        if let Some((id, was)) = &before.short {
+            // Gone (an undo took the short back): nothing to compare.
+            if let Ok(now) = short_length(ctx, id) {
+                if now != *was {
+                    lines.push(format!(
+                        "Short {id}: length {} → {}.",
+                        clock(*was),
+                        clock(now)
+                    ));
+                }
+            }
         }
         lines.push(format!(
             "Revision {}; `undo` takes it back.",
@@ -859,18 +898,29 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
         )];
         let mut sound_lines = Vec::new();
         for sound in sounds(reader) {
+            // A take's voice plays on its short's own timeline, not the video's (unless the
+            // video plays it too: then the video's count).
+            let take = document
+                .shorts
+                .iter()
+                .filter(|_| !sound.placed)
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == sound.key));
             let mut line = format!(
                 "{} ({}{})",
                 sound.key,
                 if sound.speech { "speech" } else { "background" },
-                if sound.placed {
-                    ""
-                } else {
-                    ", not on the timeline"
+                match take {
+                    Some(short) => format!(", the take of short {}", short.id),
+                    None if sound.placed => String::new(),
+                    None => ", not on the timeline".into(),
                 }
             );
+            let own = take
+                .map(|short| crate::shorts::short_timeline(document, short))
+                .transpose()?;
+            let on = own.as_ref().unwrap_or(document);
             if let Some(transcript) = store::load_transcript(reader.root(), &sound.key)? {
-                let clock_of = document.transcript_clock(&sound.key)?;
+                let clock_of = on.transcript_clock(&sound.key)?;
                 let kept = transcript
                     .words
                     .iter()
@@ -881,7 +931,7 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                     transcript.words.len()
                 ));
             }
-            let muted = document.noise_mutes.get(&sound.key).map_or(0, |r| r.len());
+            let muted = on.noise_mutes.get(&sound.key).map_or(0, |r| r.len());
             if muted > 0 {
                 line.push_str(&format!(", {} muted", plural(muted, "noise")));
             }
@@ -2070,6 +2120,7 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         .map(|s| take_short_id(ctx, s))
         .transpose()?;
     let short = short.as_deref();
+    let before = before.on_short(ctx, short)?;
     let (result, described) = match args.mode {
         SilenceMode::Silence => {
             let level = &levels.silence;
@@ -2489,6 +2540,19 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         .as_deref()
         .map(|s| take_short_id(ctx, s))
         .transpose()?;
+    // A take's own words are cut on its short even when only its voice was named.
+    let cut_on = match &short {
+        Some(id) => Some(id.clone()),
+        None => with_reader(ctx.state, |reader| {
+            Ok(reader
+                .document()
+                .shorts
+                .iter()
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
+                .map(|s| s.id.clone()))
+        })?,
+    };
+    let before = before.on_short(ctx, cut_on.as_deref())?;
     let kinds = args.kinds.unwrap_or_else(|| {
         vec![
             TranscriptSuggestionKind::Filler,
@@ -7204,6 +7268,7 @@ mod tests {
         let (video, short) = lengths(&ctx);
         let done = call(&ctx, "fillers", json!({ "short": "Take" })).unwrap();
         assert!(done.contains("Cut them all from short"), "{done}");
+        assert!(done.contains(": length "), "the short's own length: {done}");
         let (video_after, short_after) = lengths(&ctx);
         assert_eq!(video_after, video, "the video keeps its words");
         assert!(short_after < short, "the short lost the filler");
@@ -7236,6 +7301,69 @@ mod tests {
                     "cuts": [{ "fromWord": "w-6" }] }),
         )
         .is_err());
+    }
+
+    #[test]
+    fn status_and_boards_read_a_take_on_its_short() {
+        // A take not on the video: status counts its words on the short, the storyboard reads
+        // what it says there, and a cut on the short gives the short's length.
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let voice = key.split('.').next().unwrap().to_string();
+        call(
+            &ctx,
+            "short_from_take",
+            json!({ "title": "Take", "media": [voice] }),
+        )
+        .unwrap();
+        let (handle, revision, clips) = with_reader(ctx.state, |reader| {
+            let document = reader.document();
+            let clips: Vec<String> = document
+                .sequence
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter().map(|c| c.id.clone()))
+                .collect();
+            Ok((
+                reader.summary.project_handle.clone(),
+                document.revision,
+                clips,
+            ))
+        })
+        .unwrap();
+        commands::project_sequence_edit_impl(
+            ctx.state,
+            handle,
+            revision,
+            serde_json::from_value(json!({ "kind": "delete", "clipIds": clips })).unwrap(),
+            None,
+        )
+        .unwrap();
+        let id = with_reader(ctx.state, |r| Ok(r.document().shorts[0].id.clone())).unwrap();
+        let status = call(&ctx, "status", json!({})).unwrap();
+        assert!(
+            status.contains(&format!(
+                "{key} (speech, the take of short {id}): transcribed, 7 of 7 words kept"
+            )),
+            "{status}"
+        );
+        let spoken = with_reader(ctx.state, |reader| {
+            Ok(super::super::storyboard::spoken_stream(
+                reader,
+                Some("Take"),
+            ))
+        })
+        .unwrap();
+        assert_eq!(spoken.as_deref(), Some(key.as_str()));
+        let done = call(&ctx, "fillers", json!({ "stream": key })).unwrap();
+        assert!(
+            done.contains(&format!("Short {id}: length 0:04.00 →")),
+            "{done}"
+        );
     }
 
     #[test]
