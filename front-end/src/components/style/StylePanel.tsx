@@ -313,7 +313,7 @@ export const StylePanel: React.FC = () => {
           aria-label="Camera LUT"
           value={grade.lut}
           onChange={(e) => setGrade({ lut: e.target.value })}
-          className="min-w-0 flex-1 bg-studio-800 text-studio-100 text-label rounded px-1.5 py-0.5 border border-studio-700"
+          className="min-w-0 flex-1 bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700"
         >
           <option value="">None</option>
           {grade.lut && !luts.includes(grade.lut) && <option value={grade.lut}>{grade.lut} (not in this project)</option>}
