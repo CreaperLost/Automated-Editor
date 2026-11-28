@@ -225,13 +225,12 @@ pub fn proposal_undo_run_impl(
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
     /// Windows refuses to replace a read-only file, which stands in for a locked or unwritable
     /// proposals file.
-    #[cfg(windows)]
     #[test]
     fn an_accept_that_cannot_be_recorded_still_reports_the_edit_it_made() {
         if !crate::media::ffmpeg::available() {

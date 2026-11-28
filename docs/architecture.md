@@ -197,7 +197,8 @@ export stay with the agent and the user.
 - **Two doors, one set of tools.** `aeroedits do <tool>` (`cli.rs`) speaks MCP over the same pipe;
   `tools/list` drives both. Hidden tools run as `do more --tool X --args '{…}'`.
   Both need the running app, or `aeroedits serve` (`mcp/headless.rs`: the same server with no
-  window, for cloud sessions and scripts). The third, `aeroedits render <project>` (`render_cli.rs`), exports a
+  window, for cloud sessions and scripts). `do` prints a progress line (stderr) per new step or
+  10 points, not per percent, since an agent reads every line. The third, `aeroedits render <project>` (`render_cli.rs`), exports a
   saved project with no app running.
 - **Proposals** (`proposals.rs`, `mcp/propose.rs`): batches of `Cuts` (word spans or edited ranges)
   or `Edits` (`SequenceEdit`s), checked on a copy when proposed, stored in
@@ -404,7 +405,8 @@ chat client asks OpenRouter for `usage.cost` and sums each answered request; Ope
 no cost, so its requests go in as one unknown entry. A pass that fails or is cancelled after
 an answer is still recorded. `status` adds the total; `status` `spend: true` lists it by
 provider and step. Calls made with no project (story discovery) and the agent's own tokens
-are not counted, and the report says so.
+are not counted, and the report says so. Amounts under a tenth of a cent show their first
+figure (`$0.0003`), so a cheap pass never reads as free.
 
 ## Corrections
 

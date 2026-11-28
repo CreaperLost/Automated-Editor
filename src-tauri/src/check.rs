@@ -1628,7 +1628,16 @@ fn finding_line(f: &Finding) -> String {
         .as_ref()
         .map(|label| format!(" Fix: {label}."))
         .unwrap_or_default();
-    format!("- [{severity}]{at} {}: {} {}{fix}", f.id, f.title, f.detail)
+    // Titles are headings in the dialog, so most have no full stop of their own.
+    let stop = if f.title.ends_with(['.', '!', '?', ':']) || f.detail.is_empty() {
+        ""
+    } else {
+        "."
+    };
+    format!(
+        "- [{severity}]{at} {}: {}{stop} {}{fix}",
+        f.id, f.title, f.detail
+    )
 }
 
 #[cfg(test)]
@@ -2162,5 +2171,25 @@ mod tests {
         assert_eq!(report.findings[0].kind, Kind::MissingMedia);
         assert_eq!(report.findings[0].severity, Severity::Error);
         assert!(report_text(&report).contains("[error]"));
+    }
+
+    #[test]
+    fn a_finding_line_reads_as_two_sentences() {
+        let finding = |title: &str| Finding {
+            id: "chapter_too_short-0".into(),
+            kind: Kind::MissingMedia,
+            severity: Severity::Warning,
+            title: title.into(),
+            detail: "It lasts 5.71 s.".into(),
+            start_us: Some(0),
+            end_us: Some(5_710_000),
+            fix_label: None,
+            fix: None,
+        };
+        assert_eq!(
+            finding_line(&finding("Chapter \"Intro\" is short")),
+            "- [warning] 0:00.0-0:05.7 chapter_too_short-0: Chapter \"Intro\" is short. It lasts 5.71 s."
+        );
+        assert!(finding_line(&finding("Is it short?")).contains("short? It"));
     }
 }
