@@ -38,8 +38,8 @@ impl AiProvider {
 
     pub fn default_model(self) -> &'static str {
         match self {
-            AiProvider::OpenAi => "gpt-4.1-mini",
-            AiProvider::OpenRouter => "openai/gpt-4.1-mini",
+            AiProvider::OpenAi => "gpt-6-luna",
+            AiProvider::OpenRouter => "openai/gpt-6-luna",
         }
     }
 
@@ -218,7 +218,7 @@ mod tests {
     fn settings_roundtrip_defaults_and_models() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(load_settings(dir.path()), AiSettings::default());
-        assert_eq!(AiSettings::default().model(), "gpt-4.1-mini");
+        assert_eq!(AiSettings::default().model(), "gpt-6-luna");
         let settings = AiSettings {
             filler_engine: FillerEngine::Cloud,
             provider: AiProvider::OpenRouter,
@@ -262,6 +262,6 @@ mod tests {
             settings.model_for(OpenRouter),
             "anthropic/claude-sonnet-4.5"
         );
-        assert_eq!(settings.model_for(OpenAi), "gpt-4.1-mini");
+        assert_eq!(settings.model_for(OpenAi), "gpt-6-luna");
     }
 }
