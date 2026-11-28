@@ -229,11 +229,10 @@ impl Lut {
             base[c] = (t.floor() as usize).min(n - 2);
             frac[c] = t - base[c] as f32;
         }
-        let out = trilinear(n, base, frac, |i| {
+        trilinear(n, base, frac, |i| {
             let p = &self.rgba[i * 4..i * 4 + 3];
             [p[0] as f32, p[1] as f32, p[2] as f32]
-        });
-        out
+        })
     }
 
     /// A BGRA pixel through the table.
