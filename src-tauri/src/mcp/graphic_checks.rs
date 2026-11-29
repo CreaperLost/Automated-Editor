@@ -280,6 +280,7 @@ fn times(moments: &[u64]) -> String {
 struct Seen {
     face_hidden: Vec<u64>,
     face_seen: bool,
+    /// A camera was in view under a graphic that leaves part of the frame showing.
     camera_seen: bool,
     captions_hidden: Vec<u64>,
     captions_split: Vec<u64>,
@@ -298,6 +299,16 @@ impl Seen {
         }
         bands
     }
+}
+
+/// Whether a camera shows under a graphic that leaves part of the frame showing: only then can
+/// a graphic cover part of a face. A card over the whole frame hides it on purpose.
+fn camera_under_part_of_a_graphic(scene: &Scene, overlays: &[(usize, &Layer)]) -> bool {
+    let whole = (0.0, 0.0, scene.width as f64, scene.height as f64);
+    scene.layers.iter().any(|l| l.role == LayerRole::Webcam)
+        && overlays
+            .iter()
+            .any(|(_, o)| opaque_share(o, whole) < CARD_SHARE)
 }
 
 /// Measures the scenes at `moments`.
@@ -341,7 +352,7 @@ fn look_at(
                 seen.unsafe_words.push((at, bands));
             }
         }
-        seen.camera_seen |= scene.layers.iter().any(|l| l.role == LayerRole::Webcam);
+        seen.camera_seen |= camera_under_part_of_a_graphic(&scene, &overlays);
         if let Some(face) = face_rect(root, document, at, &scene) {
             seen.face_seen = true;
             let covered = overlays.iter().any(|(_, o)| {
@@ -709,6 +720,38 @@ mod tests {
         // A mirrored layer (negative uv width) still maps into its picture.
         let mirrored = layer(LayerRole::Webcam, (0, 0, 100, 100), 255).mirrored();
         assert!(pixel(&mirrored, 10.0, 10.0).is_some());
+    }
+
+    /// A full card hides the camera on purpose, so there is no face to ask about; a lower
+    /// third leaves it in view.
+    #[test]
+    fn only_a_graphic_that_leaves_the_camera_in_view_raises_the_face() {
+        let scene = |overlay: Layer| Scene {
+            width: 100,
+            height: 100,
+            background: [0.0; 4],
+            layers: vec![
+                layer(LayerRole::Screen, (0, 0, 100, 100), 255),
+                layer(LayerRole::Webcam, (0, 60, 30, 40), 255),
+                overlay,
+            ],
+        };
+        let card = scene(layer(LayerRole::Overlay, (0, 0, 100, 100), 255));
+        assert!(!camera_under_part_of_a_graphic(
+            &card,
+            &[(2, &card.layers[2])]
+        ));
+        let third = scene(layer(LayerRole::Overlay, (0, 70, 100, 30), 255));
+        assert!(camera_under_part_of_a_graphic(
+            &third,
+            &[(2, &third.layers[2])]
+        ));
+        let mut no_camera = scene(layer(LayerRole::Overlay, (0, 70, 100, 30), 255));
+        no_camera.layers.remove(1);
+        assert!(!camera_under_part_of_a_graphic(
+            &no_camera,
+            &[(1, &no_camera.layers[1])]
+        ));
     }
 
     #[test]
