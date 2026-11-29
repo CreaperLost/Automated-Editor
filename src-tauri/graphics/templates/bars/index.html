@@ -173,8 +173,12 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
+          /* Above the source tag and the platform's bottom bar, off its buttons on the right. */
+          padding: 8vh 12vw calc(21vh + var(--look-label) * 3);
           gap: calc(var(--look-gap) * 1.2);
+        }
+        [data-mode="split"] .layout {
+          padding: 0 calc(var(--look-margin) * 0.8);
         }
         .pill {
           font-size: calc(var(--look-label) * 1.35);
@@ -227,7 +231,7 @@
       }
       @media (orientation: portrait) {
         .tag {
-          bottom: 14vh;
+          bottom: 21vh;
           font-size: calc(var(--look-label) * 1.05);
           max-width: 80vw;
         }

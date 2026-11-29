@@ -6,7 +6,8 @@ That pass made no application fixes. This is the canonical detailed issue report
 [Roadmap](ROADMAP.md) owns feature work and scheduling, not a second bug list.
 
 **No findings are open.** GAP-039 and GAP-040, found making the first full faceless short in a
-cloud session on 9 Nov, were fixed on 20 Nov. GAP-001/014 are superseded; GAP-005/006 are closed after focused
+cloud session on 9 Nov, were fixed on 20 Nov; GAP-044, found making the second on 22 Nov, was
+fixed on 29 Nov. GAP-001/014 are superseded; GAP-005/006 are closed after focused
 checks; GAP-032 was decided (keep old graphics); every other finding was fixed on 8–9 Nov.
 Records stay in place for their anchors.
 
@@ -73,6 +74,17 @@ in the script was flagged. `voice::tokens` now joins spelled numbers. Test:
 **Fixed (9 Nov, branch `claude/project-thread-51xq7g`):** An idea titled by a long X post failed
 with "Keep the topic under 200 characters", which does not tell the agent it may pass `topic`.
 The error now says to give a short `topic` with the `idea`.
+
+<a id="gap-044"></a>
+### GAP-044 — Fixed: Template words sat under a short's platform bars at 9:16
+
+**Fixed (29 Nov):** In the 22 Nov faceless short `check` flagged "words under the platform's
+bars" on every Broadsheet card: the source tag sat 14% up (inside the bottom 20%), and in
+`count-up`, `shortcut`, `quote`, `verdict`, `chart` and `picture` a centred or wide line reached
+the right 12% where the buttons are. The tag now sits 21% up with the content kept above it, and
+the portrait layouts keep 12% clear on the right. The gate measures the same thing on its 9:16
+frames (`platformBars`, a warning; `graphics_gate_real` requires every built-in template to pass).
+Test: `a_rendered_portrait_frame_with_a_low_line_is_under_the_bottom_bar`.
 
 <a id="gap-002"></a>
 ### GAP-002 — Fixed: Release changes are silently treated as retries of the old upload

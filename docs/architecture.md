@@ -289,7 +289,9 @@ export stay with the agent and the user.
   anywhere in the path (the graphic's folder included), like the project's `safe_path`.
 - **Library** (`library.rs`) and **gate** (`gate.rs`): saving to the library runs a no-model check
   (lint, network refs, kit colours, layout overflow and contrast at 16:9 and 9:16 with long text,
-  first/last-frame coverage, variable changes visible) in parallel headless Chromes, ~26–30 s, cached
+  first/last-frame coverage, variable changes visible, and at 9:16 words kept off a short's
+  platform bars as `check` measures them: a warning, but every built-in template must clear
+  them) in parallel headless Chromes, ~26–30 s, cached
   by source hash; pass → "template", fail → only "as is" at the user's word.
 
 ### Image library
