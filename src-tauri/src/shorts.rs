@@ -1141,6 +1141,15 @@ pub fn short_timeline(base: &EditDocument, short: &Short) -> Result<EditDocument
     if let Some(take) = &short.take {
         timeline.captions.track_id = Some(take.voice.clone());
     }
+    // The short's own caption choices: fewer words and lines suit a narrow frame. Here, so
+    // the caption track, its list for the agent and subtitles break lines as the export does.
+    if short.layout.caption_max_words > 0 {
+        timeline.captions.max_words = short.layout.caption_max_words;
+    }
+    timeline.captions.max_lines = short.layout.caption_lines.clamp(1, 3);
+    if short.layout.caption_size_pct > 0.0 {
+        timeline.captions.font_size_pct = short.layout.caption_size_pct;
+    }
     timeline.sequence = match &short.edit {
         Some(own) => {
             timeline.noise_mutes = own.noise_mutes.clone();
@@ -1291,14 +1300,6 @@ pub fn short_document(
     }
     document.layout.aspect_ratio = "9:16".into();
     document.captions.enabled = captions && short.layout.captions;
-    // The short's own caption choices: fewer words and lines suit a narrow frame.
-    if short.layout.caption_max_words > 0 {
-        document.captions.max_words = short.layout.caption_max_words;
-    }
-    document.captions.max_lines = short.layout.caption_lines.clamp(1, 3);
-    if short.layout.caption_size_pct > 0.0 {
-        document.captions.font_size_pct = short.layout.caption_size_pct;
-    }
     // Its camera clips are its own (the same ids can be the video's).
     document.layout.camera_clips = short.layout.camera_clips.clone();
     document.short_layout = Some(short.layout.clone());
@@ -1836,6 +1837,12 @@ pub(crate) mod tests {
         assert_eq!(document.duration_us(), 10 * S);
         assert_eq!(
             (document.captions.max_words, document.captions.max_lines),
+            (3, 1)
+        );
+        // The caption track and the agent's list of lines break them the same way.
+        let timeline = short_timeline(&base, &on_file).unwrap();
+        assert_eq!(
+            (timeline.captions.max_words, timeline.captions.max_lines),
             (3, 1)
         );
         on_file.layout.screen_pan_x = 2.0;

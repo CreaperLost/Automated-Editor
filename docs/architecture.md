@@ -86,6 +86,11 @@ mounted at `recordings/<asset id>/`.
   (`overFace`) adds a layout section for its time when the short's timeline is built
   (`shorts::graphic_sections`, never stored), and its render gets `data-mode`
   (`full`/`split`/`over`) on the root.
+  The short's caption words and lines per caption apply in `shorts::short_timeline`, so the
+  caption track, the agent's `captions` list, subtitles and the export break lines alike.
+- **Caption lines** (`captions::build_cues`) end at a sentence end, a pause of 0.7 s, the word
+  limit or 5 s. A line full one word before a sentence ends hands its last word on, so no word
+  flashes up alone ("you need.", not "need.").
 
 ## Transcription
 
