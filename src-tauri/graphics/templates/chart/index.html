@@ -174,8 +174,12 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
+          /* Above the source tag and the platform's bottom bar, off its buttons on the right. */
+          padding: 8vh 12vw calc(21vh + var(--look-label) * 3);
           gap: calc(var(--look-gap) * 1.2);
+        }
+        [data-mode="split"] .layout {
+          padding: 0 calc(var(--look-margin) * 0.8);
         }
         .pill {
           font-size: calc(var(--look-label) * 1.35);
@@ -228,7 +232,7 @@
       }
       @media (orientation: portrait) {
         .tag {
-          bottom: 14vh;
+          bottom: 21vh;
           font-size: calc(var(--look-label) * 1.05);
           max-width: 80vw;
         }
@@ -316,7 +320,9 @@
       }
       @media (orientation: portrait) {
         #layout {
-          padding-bottom: calc(14vh + var(--look-label) * 3);
+          /* The last month's label and the value hang past the plot's end. */
+          padding-right: 16vw;
+          padding-bottom: calc(21vh + var(--look-label) * 3);
         }
         .chart {
           width: 100%;
@@ -343,6 +349,7 @@
         }
       }
       [data-mode="split"] #layout {
+        padding-right: calc(var(--look-margin) * 0.8);
         padding-bottom: calc(var(--look-margin) * 0.55 + var(--look-label) * 2.5);
       }
       [data-mode="split"] .plot {

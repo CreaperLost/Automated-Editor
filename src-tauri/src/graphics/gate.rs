@@ -31,7 +31,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Bumped when the checks change, so older results are not reused.
-const GATE_VERSION: u32 = 2;
+const GATE_VERSION: u32 = 3;
 /// The two lengths the gate plays a graphic at.
 pub const SHORT_US: u64 = 3_000_000;
 pub const LONG_US: u64 = 8_000_000;
@@ -1097,6 +1097,8 @@ pub fn run(
         )
     });
 
+    checks.push(platform_bars(tall));
+
     // Follows the clip's length. A graphic that holds to the end (an end card) may stay shown.
     let holds = holds_end(&html);
     for (id, label, run, length_us) in [
@@ -1165,6 +1167,7 @@ pub fn run(
         "fitsWide",
         "fitsTall",
         "fitsSplit",
+        "platformBars",
         "lengthShort",
         "lengthLong",
         "cut",
@@ -1203,6 +1206,47 @@ pub fn run(
     std::fs::write(&json, text).map_err(|e| format!("{}: {e}", json.display()))?;
     report.sheet = Some(sheet_path.to_string_lossy().into_owned());
     Ok(report)
+}
+
+/// At 9:16, the shown frames keep words off where Shorts and TikTok draw their own bars and
+/// buttons (the check before export measures the same on the short).
+fn platform_bars(tall: &RunResult) -> Check {
+    const LABEL: &str = "Words clear of a short's platform bars";
+    if tall.frames.len() < 3 {
+        return check(
+            "platformBars",
+            LABEL,
+            Status::Warn,
+            "not checked: the 9:16 frames were not rendered",
+        );
+    }
+    let mut bands: Vec<&str> = Vec::new();
+    for frame in &tall.frames[1..3] {
+        for band in crate::mcp::graphic_checks::platform_bands_in(frame) {
+            if !bands.contains(&band) {
+                bands.push(band);
+            }
+        }
+    }
+    if bands.is_empty() {
+        check(
+            "platformBars",
+            LABEL,
+            Status::Pass,
+            "at 9:16 its words sit between 8% and 80% of the height, off the edges and buttons",
+        )
+    } else {
+        check(
+            "platformBars",
+            LABEL,
+            Status::Warn,
+            format!(
+                "at 9:16 words sit under {}: keep them between 8% and 80% of the height, 5% in \
+                 from the sides and, below the middle, off the right 12%",
+                bands.join(", ")
+            ),
+        )
+    }
 }
 
 /// Whether the root composition element says the graphic holds to the end of its clip
@@ -2024,6 +2068,8 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let mut quiet = |_: f64, _: &str| {};
         // `GATE_ONLY=headline,quote` checks only those.
         let only = std::env::var("GATE_ONLY").unwrap_or_default();
+        // Built-in templates keep their words off a short's platform bars at 9:16.
+        let mut under_bars = Vec::new();
         for template in super::super::templates::all() {
             if template.name == "blank"
                 || (!only.is_empty() && !only.split(',').any(|n| n.trim() == template.name))
@@ -2048,6 +2094,14 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 std::fs::copy(report.sheet.as_deref().unwrap(), to).unwrap();
             }
             assert!(report.passed, "{} fails the gate", template.name);
+            let bars = report
+                .checks
+                .iter()
+                .find(|c| c.id == "platformBars")
+                .unwrap();
+            if bars.status != Status::Pass {
+                under_bars.push(format!("{}: {}", template.name, bars.reason));
+            }
             assert!(Path::new(report.sheet.as_deref().unwrap()).is_file());
             // A picture part, and the device, with pictures in it: a library illustration and
             // a wide screenshot.
@@ -2118,6 +2172,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 );
             }
         }
+        assert!(under_bars.is_empty(), "{}", under_bars.join("\n"));
 
         let asset =
             super::super::create(root.path(), "blank", Some("Launch"), &Map::new()).unwrap();

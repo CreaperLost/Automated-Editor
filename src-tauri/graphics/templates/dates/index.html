@@ -173,8 +173,12 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
+          /* Above the source tag and the platform's bottom bar, off its buttons on the right. */
+          padding: 8vh 12vw calc(21vh + var(--look-label) * 3);
           gap: calc(var(--look-gap) * 1.2);
+        }
+        [data-mode="split"] .layout {
+          padding: 0 calc(var(--look-margin) * 0.8);
         }
         .pill {
           font-size: calc(var(--look-label) * 1.35);
@@ -227,7 +231,7 @@
       }
       @media (orientation: portrait) {
         .tag {
-          bottom: 14vh;
+          bottom: 21vh;
           font-size: calc(var(--look-label) * 1.05);
           max-width: 80vw;
         }
@@ -318,16 +322,18 @@
         color: var(--accent, #0071E3);
       }
       @media (orientation: portrait) {
-        /* The events stay above the source tag, which sits 14% up. */
+        /* The events stay above the source tag, which sits 21% up. */
         #layout {
-          padding-bottom: calc(14vh + var(--look-label) * 3);
+          padding-top: 0;
+          padding-left: calc(var(--look-margin) * 0.8);
+          padding-bottom: calc(21vh + var(--look-label) * 3);
         }
         .chart {
           --dot: 3.8vmin;
           --dgap: 1.8vmin;
           --date-size: calc(var(--look-label) * 1.7);
           width: 100%;
-          gap: calc(var(--look-gap) * 1.4);
+          gap: calc(var(--look-gap) * 1.1);
         }
         .chart .heading {
           font-size: calc(var(--look-heading) * 1.7);
@@ -345,7 +351,7 @@
         .events {
           grid-auto-flow: row;
           grid-auto-columns: auto;
-          gap: calc(var(--look-gap) * 1.5);
+          gap: calc(var(--look-gap) * 1.1);
         }
         .event {
           display: grid;

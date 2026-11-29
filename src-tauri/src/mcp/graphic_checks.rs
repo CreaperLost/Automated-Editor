@@ -183,8 +183,19 @@ fn split_line(scene: &Scene) -> Option<f64> {
 /// The rows of `area` (canvas pixels) where `layer` draws what looks like words: many sharp
 /// changes along the row, counting see-through to opaque as one. Rows are two pixels apart.
 fn word_rows(layer: &Layer, area: Rect) -> usize {
-    let (ax, ay, aw, ah) = area;
     let (lx, ly, lw, lh) = rect_of(layer);
+    word_rows_in(area, (lx, ly, lw, lh), |px, py| {
+        pixel(layer, px, py)
+            .filter(|p| p[3] >= OPAQUE_ALPHA)
+            .map(|p| (p[2] as i32 * 299 + p[1] as i32 * 587 + p[0] as i32 * 114) / 1000)
+    })
+}
+
+/// `word_rows` over whatever `look` draws inside `bounds`: the brightness of an opaque pixel at
+/// a canvas point, `None` where it is see-through.
+fn word_rows_in(area: Rect, bounds: Rect, look: impl Fn(f64, f64) -> Option<i32>) -> usize {
+    let (ax, ay, aw, ah) = area;
+    let (lx, ly, lw, lh) = bounds;
     let (x0, x1) = (ax.max(lx), (ax + aw).min(lx + lw));
     let (y0, y1) = (ay.max(ly), (ay + ah).min(ly + lh));
     if x1 - x0 < 4.0 || y1 <= y0 {
@@ -194,11 +205,6 @@ fn word_rows(layer: &Layer, area: Rect) -> usize {
         WORD_EDGES
     } else {
         WORD_EDGES_NARROW
-    };
-    let look = |px: f64, py: f64| {
-        pixel(layer, px, py)
-            .filter(|p| p[3] >= OPAQUE_ALPHA)
-            .map(|p| (p[2] as i32 * 299 + p[1] as i32 * 587 + p[0] as i32 * 114) / 1000)
     };
     let mut rows = 0;
     let mut py = y0 + 0.5;
@@ -229,6 +235,34 @@ fn bands_with_words(layer: &Layer, scene: &Scene) -> Vec<&'static str> {
     PLATFORM_BANDS
         .iter()
         .filter(|(_, (x, y, bw, bh))| word_rows(layer, (x * w, y * h, bw * w, bh * h)) >= WORD_ROWS)
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+/// The platform bands where a graphic rendered on its own at 9:16 (RGBA, see-through where it
+/// draws nothing) puts words, measured at the check's width as the check before export does.
+pub(crate) fn platform_bands_in(frame: &image::RgbaImage) -> Vec<&'static str> {
+    if frame.width() == 0 || frame.height() == 0 {
+        return Vec::new();
+    }
+    let height = (frame.height() as f64 * CHECK_WIDTH as f64 / frame.width() as f64).round() as u32;
+    let small = image::imageops::resize(
+        frame,
+        CHECK_WIDTH,
+        height.max(1),
+        image::imageops::FilterType::Triangle,
+    );
+    let (w, h) = (small.width() as f64, small.height() as f64);
+    let look = |px: f64, py: f64| {
+        let p = small.get_pixel_checked(px as u32, py as u32)?;
+        (p[3] >= OPAQUE_ALPHA)
+            .then(|| (p[0] as i32 * 299 + p[1] as i32 * 587 + p[2] as i32 * 114) / 1000)
+    };
+    PLATFORM_BANDS
+        .iter()
+        .filter(|(_, (x, y, bw, bh))| {
+            word_rows_in((x * w, y * h, bw * w, bh * h), (0.0, 0.0, w, h), look) >= WORD_ROWS
+        })
         .map(|(name, _)| *name)
         .collect()
 }
@@ -738,6 +772,30 @@ mod tests {
             bands_with_words(&card_with_words(2, 10), &scene),
             vec!["the top bar"]
         );
+    }
+
+    #[test]
+    fn a_rendered_portrait_frame_with_a_low_line_is_under_the_bottom_bar() {
+        // 1080x1920, see-through, a white strip with letter-like stripes at `from..to`.
+        let frame = |from: u32, to: u32| {
+            image::RgbaImage::from_fn(1080, 1920, |x, y| {
+                if (from..to).contains(&y) && (100..900).contains(&x) {
+                    if (x / 12) % 2 == 0 {
+                        image::Rgba([20, 20, 20, 255])
+                    } else {
+                        image::Rgba([255, 255, 255, 255])
+                    }
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            })
+        };
+        assert!(platform_bands_in(&frame(800, 900)).is_empty());
+        assert_eq!(
+            platform_bands_in(&frame(1600, 1660)),
+            vec!["the title and caption at the bottom"]
+        );
+        assert!(platform_bands_in(&image::RgbaImage::new(0, 0)).is_empty());
     }
 
     #[test]
