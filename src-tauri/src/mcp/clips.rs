@@ -242,7 +242,8 @@ pub struct ClipsArgs {
     /// left out is removed.
     #[serde(default)]
     pub order: Vec<usize>,
-    /// create: open on the loudest 3 s of its words (moved to the front).
+    /// create: open on its loudest sentence, or the loudest 3 s of a sentence over 6 s (moved to
+    /// the front).
     #[serde(default)]
     pub hook: Option<bool>,
     /// create: pick its layout sections right away. Default true.
