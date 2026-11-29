@@ -288,6 +288,18 @@ impl Facts {
                     facts
                         .graphics
                         .push((clip.start_us, clip.end_us(), asset.name.clone()));
+                    // A short's graphic shows by its slot: its own layout section is the
+                    // base split, which the frame alone reads as the camera.
+                    if let Some(layout) = &document.short_layout {
+                        use crate::shorts::GraphicSlot;
+                        let kind = match crate::shorts::graphic_slot(layout, &clip.id) {
+                            GraphicSlot::Full => "graphic",
+                            GraphicSlot::Camera | GraphicSlot::Screen => "split",
+                            GraphicSlot::OverFace => "camera",
+                            GraphicSlot::OverScreen => continue,
+                        };
+                        facts.scenes.insert(0, (clip.start_us, clip.end_us(), kind));
+                    }
                 }
             }
         }
@@ -1033,6 +1045,68 @@ mod tests {
             facts.tile(3, (30 * S, 34 * S), 32 * S, None).zoom,
             Some(2.0)
         );
+    }
+
+    #[test]
+    fn a_short_graphic_reads_as_its_slot_shows_it() {
+        use crate::sequence::edit::{apply, SequenceEdit};
+        use crate::sequence::{AssetKind, SourceRange, TrackKind};
+        use crate::shorts::{GraphicSlot, ShortLayout};
+        let mut document =
+            EditDocument::from_recording(crate::sequence::tests::recording("rec", 10 * S, &[]))
+                .unwrap();
+        let mut graphic = crate::sequence::tests::image("g");
+        graphic.kind = AssetKind::Graphic;
+        document.assets.push(graphic);
+        let edit = |seq: &crate::sequence::Sequence, edit: SequenceEdit| {
+            apply(seq, &document.assets, &edit).unwrap().0
+        };
+        let mut seq = edit(
+            &document.sequence,
+            SequenceEdit::AddTrack {
+                track_kind: TrackKind::Video,
+            },
+        );
+        let top = seq.video_tracks().last().unwrap().id.clone();
+        for at in [2, 6] {
+            seq = edit(
+                &seq,
+                SequenceEdit::PlaceAsset {
+                    asset_id: "g".into(),
+                    at_us: at * S,
+                    track_id: Some(top.clone()),
+                    streams: Vec::new(),
+                    range: Some(SourceRange {
+                        start_us: 0,
+                        end_us: 2 * S,
+                    }),
+                },
+            );
+        }
+        let clips: Vec<String> = seq
+            .video_tracks()
+            .last()
+            .unwrap()
+            .clips
+            .iter()
+            .map(|c| c.id.clone())
+            .collect();
+        document.sequence = seq;
+        let mut layout = ShortLayout::default();
+        layout
+            .graphic_slots
+            .insert(clips[0].clone(), GraphicSlot::Screen);
+        layout
+            .graphic_slots
+            .insert(clips[1].clone(), GraphicSlot::OverFace);
+        document.short_layout = Some(layout);
+        let facts = Facts::gather(&document, std::path::Path::new("/nonexistent"), None);
+        assert_eq!(facts.tile(1, (2 * S, 4 * S), 3 * S, None).kind, "split");
+        assert_eq!(facts.tile(2, (6 * S, 8 * S), 7 * S, None).kind, "camera");
+        // Full frame by default.
+        document.short_layout = Some(ShortLayout::default());
+        let facts = Facts::gather(&document, std::path::Path::new("/nonexistent"), None);
+        assert_eq!(facts.tile(1, (2 * S, 4 * S), 3 * S, None).kind, "graphic");
     }
 
     #[test]

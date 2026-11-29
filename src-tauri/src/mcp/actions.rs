@@ -4715,6 +4715,28 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Ok(open) => commands::graphics::project_graphics_list_impl(ctx.state, open.handle)?,
         Err(_) => Vec::new(),
     };
+    // Where each graphic plays in shorts and clips with a timeline of their own:
+    // (asset, short's title, clip, start, length) on the short's timeline.
+    let in_shorts: Vec<(String, String, String, u64, u64)> = with_reader(ctx.state, |reader| {
+        Ok(reader
+            .document()
+            .shorts
+            .iter()
+            .filter_map(|s| Some((s, s.edit.as_ref()?)))
+            .flat_map(|(s, own)| {
+                own.sequence.clips().map(move |(_, c)| {
+                    (
+                        c.asset.clone(),
+                        s.title.clone(),
+                        c.id.clone(),
+                        c.start_us,
+                        c.duration_us,
+                    )
+                })
+            })
+            .collect())
+    })
+    .unwrap_or_default();
     // Templates and the library as a line each (AI-1: about 40 % fewer characters than JSON):
     // the colours every one takes are said once, since the style sets them.
     let mut lines = vec![format!(
@@ -4782,6 +4804,16 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })).collect::<Vec<_>>(),
             "render": render_line(&g.graphic.render),
             });
+            let shorts: Vec<Value> = in_shorts
+                .iter()
+                .filter(|p| p.0 == g.graphic.asset_id)
+                .map(|(_, short, clip, start, length)| {
+                    json!({ "short": short, "clip": clip, "at": clock(*start), "lengthUs": length })
+                })
+                .collect();
+            if !shorts.is_empty() {
+                listed["playsInShorts"] = json!(shorts);
+            }
             // Look tokens of its own, only when it has some.
             if !g.graphic.look.is_empty() {
                 listed["look"] = json!(g.graphic.look);
@@ -7505,6 +7537,10 @@ mod tests {
         assert_eq!(in_short, 2);
         // The copy took the new text; the video's graphic is its own.
         assert_eq!(copy_title, Some(json!("In the short")));
+        // The list says where the copies play, so none reads as unused.
+        let listed = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert_eq!(listed.matches("\"playsInShorts\"").count(), 2, "{listed}");
+        assert!(listed.contains("\"short\":\"Take\""), "{listed}");
         // Graphics that would play over each other are refused, and nothing is left behind.
         let overlap = call(
             &ctx,
