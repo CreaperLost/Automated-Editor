@@ -1308,6 +1308,15 @@ pub fn short_document(
     Ok(document)
 }
 
+/// What the tools that take a short (`frame_render`, `storyboard`, `check`) accept for the
+/// whole video's 9:16 version, so an agent looks at it and checks it before it exports it.
+pub const VERTICAL: &str = "vertical";
+
+/// Whether `wanted` (a tool's `short`) names the whole video's 9:16 version.
+pub fn is_vertical(wanted: &str) -> bool {
+    wanted.trim().eq_ignore_ascii_case(VERTICAL)
+}
+
 /// The whole video as a 9:16 version (DLV-5): the same edit, its screen following the work
 /// ([`crate::reframe`]) and framed with a short's default look. Where the video shows both
 /// pictures by default (a bubble, side by side) they are stacked as in a short; its sections

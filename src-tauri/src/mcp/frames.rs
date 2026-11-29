@@ -25,7 +25,8 @@ pub fn trying<T>(version: &str, look: impl FnOnce() -> T) -> T {
 }
 
 /// The document frames are drawn from: the open project's current edit, or with `short` (an
-/// id or title) that short's 9:16 one, on its own timeline. With the project root and a key
+/// id or title) that short's 9:16 one, on its own timeline, or with `"vertical"` the whole
+/// video's 9:16 version (on the video's timeline). With the project root and a key
 /// that changes whenever the picture may.
 pub fn document(
     state: &AppState,
@@ -52,6 +53,10 @@ pub fn document(
     };
     let document = match short {
         None => base.clone(),
+        Some(wanted) if crate::shorts::is_vertical(wanted) => {
+            key.push_str(":vertical");
+            crate::shorts::vertical_document(base, crate::commands::has_speech_transcript(reader))
+        }
         Some(wanted) => {
             let short = base
                 .shorts
@@ -329,6 +334,53 @@ mod tests {
             .is_empty());
         let _ = std::fs::remove_file(path);
         assert!(sample_clip(&host.state, None, 9_000_000, 9_500_000, "x").is_err());
+    }
+
+    /// `short: "vertical"` shows and checks the whole video's 9:16 version before it is
+    /// exported: tall frames on the video's own timeline.
+    #[test]
+    fn the_vertical_version_is_seen_and_checked_before_export() {
+        use crate::mcp::tools::{find, Ctx, Output};
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let ctx = Ctx::new(&host, "agent", false);
+        let run = |tool: &str, args| (find(tool).unwrap().run)(&ctx, args);
+        let (video, _, _) = document(&host.state, None).unwrap();
+        let (vertical, _, key) = document(&host.state, Some("Vertical")).unwrap();
+        assert_eq!(vertical.layout.aspect_ratio, "9:16");
+        assert_eq!(vertical.duration_us(), video.duration_us());
+        assert!(key.ends_with(":vertical"), "{key}");
+        let out = run(
+            "frame_render",
+            serde_json::json!({ "atUs": 500_000, "short": "vertical" }),
+        )
+        .unwrap();
+        let Some(Output::Text(text)) = out.get(1) else {
+            panic!("no text");
+        };
+        assert!(text.contains("(540x960)"), "{text}");
+        let out = run("check", serde_json::json!({ "short": "vertical" })).unwrap();
+        let Some(Output::Text(text)) = out.first() else {
+            panic!("no text");
+        };
+        assert!(text.starts_with("The 9:16 version: "), "{text}");
+        let fix = run(
+            "check",
+            serde_json::json!({ "short": "vertical", "fix": ["all"] }),
+        );
+        assert!(fix.unwrap_err().contains("fix it on the video"));
+        let out = run("storyboard", serde_json::json!({ "short": "vertical" })).unwrap();
+        let text = out
+            .iter()
+            .find_map(|o| match o {
+                Output::Text(t) if t.starts_with("Storyboard") => Some(t.clone()),
+                _ => None,
+            })
+            .expect("a storyboard line");
+        assert!(text.contains("the video's 9:16 version"), "{text}");
     }
 
     #[test]

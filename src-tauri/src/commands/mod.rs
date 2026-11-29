@@ -1798,6 +1798,11 @@ pub fn project_check_of(
     let short_document;
     let document = match short_id {
         None => reader.document(),
+        Some(id) if crate::shorts::is_vertical(id) => {
+            short_document =
+                crate::shorts::vertical_document(reader.document(), has_speech_transcript(reader));
+            &short_document
+        }
         Some(id) => {
             let base = reader.document();
             let short = base

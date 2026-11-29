@@ -897,6 +897,7 @@ pub struct FrameParams {
     #[serde(default)]
     pub width: Option<u32>,
     /// A short or clip (id or title): its 9:16 frame at `atUs` on the short's own timeline.
+    /// "vertical": the video's 9:16 version.
     #[serde(default)]
     pub short: Option<String>,
 }

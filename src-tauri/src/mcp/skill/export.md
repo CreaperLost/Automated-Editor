@@ -39,3 +39,6 @@
 7. Shorts and clips: `export` with `short`: one's id or title, `"shorts"` (every short made
    from a take), `"clips"` (every clip), or `"all"` (both) only when the user asked for
    everything.
+8. The whole video at 9:16, only when the user asks: first `storyboard` and `check` with
+   `short: "vertical"` (its frames and findings; fixes go on the video), then `export` with
+   `vertical: true`.
