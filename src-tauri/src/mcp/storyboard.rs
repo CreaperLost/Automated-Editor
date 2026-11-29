@@ -48,7 +48,8 @@ const LINE_H: i64 = 14;
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct StoryboardArgs {
-    /// A short's or clip's id or title: its 9:16 frames, on its own timeline. Default: the video.
+    /// A short's or clip's id or title: its 9:16 frames, on its own timeline ("vertical": the
+    /// video's 9:16 version). Default: the video.
     #[serde(default)]
     pub short: Option<String>,
     /// Start of the stretch (edited microseconds). Default: the start.
@@ -764,6 +765,7 @@ fn board_answer(ctx: &Ctx, args: &StoryboardArgs, density: Density) -> Result<Ve
     )?;
     let every_s = density.every_us() / 1_000_000;
     let what = match &args.short {
+        Some(short) if crate::shorts::is_vertical(short) => "the video's 9:16 version".into(),
         Some(short) => format!("short {short}"),
         None => "the video".into(),
     };
@@ -893,15 +895,18 @@ pub fn storyboard(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ctx.progress(fraction, message)
     })?;
     let what = match &board.short {
+        Some(short) if crate::shorts::is_vertical(short) => {
+            "the video's 9:16 version (the video's timeline)".into()
+        }
         Some(short) => format!("short {short} (9:16, its own timeline)"),
         None => "the video".into(),
     };
     let header = format!(
-        "Storyboard of {what}, revision {}: {} tiles, {}x{}, read left to right in rows of {}. \
+        "Storyboard of {what}, revision {}: {}, {}x{}, read left to right in rows of {}. \
          A line a tile: its stretch (and in microseconds), the moment its frame shows, what the \
          frame shows (screen, screen+cam, camera, split, graphic, blank), then what is said.",
         board.revision,
-        board.tiles.len(),
+        super::actions::plural(board.tiles.len(), "tile"),
         board.width,
         board.height,
         board.cols

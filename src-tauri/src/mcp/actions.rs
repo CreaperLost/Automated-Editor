@@ -4263,7 +4263,7 @@ pub struct CheckArgs {
     /// nothing changes.
     #[serde(default)]
     pub fix: Option<Vec<String>>,
-    /// A short or clip (id or title) to check instead.
+    /// A short or clip (id or title) to check instead ("vertical": the video's 9:16 version).
     #[serde(default)]
     pub short: Option<String>,
 }
@@ -4273,11 +4273,27 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let before = opened(ctx)?;
     if let Some(wanted) = &args.short {
         if args.fix.as_ref().is_some_and(|ids| !ids.is_empty()) {
+            if crate::shorts::is_vertical(wanted) {
+                return Err("The 9:16 version is the video's edit: fix it on the video \
+                     (`check` with `fix`, no `short`), then check the 9:16 version again"
+                    .into());
+            }
             return Err(
                 "A short's findings are fixed on its own timeline, with the tools that \
                  take `short`; `fix` is for the video"
                     .into(),
             );
+        }
+        if crate::shorts::is_vertical(wanted) {
+            let report = commands::project_check_whole(
+                ctx.state,
+                before.handle,
+                Some(crate::shorts::VERTICAL),
+            )?;
+            return text(format!(
+                "The 9:16 version: {}",
+                crate::check::report_text(&report)
+            ));
         }
         let short = short_named(ctx, wanted)?;
         let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
