@@ -364,30 +364,56 @@ pub fn build_cues(
     }
     words.sort_by_key(|(word, _, _)| word.start_us);
 
+    // Whether a caption must end before word `i` whatever its length: a user's break, a
+    // reordered clip, a sentence end or a pause before it.
+    let natural_break = |i: usize| -> bool {
+        let Some(prev) = i.checked_sub(1).map(|p| &words[p]) else {
+            return true;
+        };
+        let (word, source_start, _) = &words[i];
+        let mark = settings.mark(transcript, &word.id);
+        mark.cue_break
+            || *source_start < prev.2
+            || (!mark.cue_join
+                && (ends_sentence(&prev.0.text)
+                    || word.start_us.saturating_sub(prev.0.end_us) >= CUE_PAUSE_US))
+    };
+    // How many words from `i` on until the next natural break (or the end).
+    let run_from = |i: usize| -> usize {
+        (i + 1..words.len())
+            .find(|&j| natural_break(j))
+            .unwrap_or(words.len())
+            - i
+    };
+
     let mut cues: Vec<CaptionCue> = Vec::new();
     let mut current: Vec<CueWord> = Vec::new();
-    let mut last_source_end = 0u64;
-    for (word, source_start, source_end) in words {
+    for i in 0..words.len() {
+        let word = &words[i].0;
         if let Some(last) = current.last() {
             let first_start = current[0].start_us;
-            // Playing earlier recording time next means a clip was reordered here: never
-            // join across it. (A cut jumps forward and keeps the cue together.)
-            let jumped = source_start < last_source_end;
             let mark = settings.mark(transcript, &word.id);
             // A user's break or join (from the caption track) wins over the automatic rules.
-            let breaks = mark.cue_break
-                || jumped
-                || (!mark.cue_join
-                    && (current.len() >= max_words
-                        || ends_sentence(&last.text)
-                        || word.start_us.saturating_sub(last.end_us) >= CUE_PAUSE_US
-                        || word.end_us.saturating_sub(first_start) > MAX_CUE_US));
-            if breaks {
+            let full = !mark.cue_join
+                && (current.len() >= max_words
+                    || word.end_us.saturating_sub(first_start) > MAX_CUE_US);
+            if natural_break(i) {
                 cues.push(cue_from(std::mem::take(&mut current)));
+            } else if full {
+                let mut next = Vec::new();
+                // Full one word before a sentence ends: that word would flash up alone
+                // ("need."), so the word before it goes along ("you need.").
+                if current.len() >= 3
+                    && current.len() >= max_words
+                    && run_from(i) == 1
+                    && !settings.mark(transcript, &last.id).cue_join
+                {
+                    next.extend(current.pop());
+                }
+                cues.push(cue_from(std::mem::replace(&mut current, next)));
             }
         }
-        last_source_end = source_end;
-        current.push(word);
+        current.push(word.clone());
     }
     if !current.is_empty() {
         cues.push(cue_from(current));
@@ -1257,14 +1283,56 @@ mod tests {
             texts,
             vec![
                 vec!["Hello", "there."],
-                vec!["This", "is", "a"],
-                vec!["test"],
+                // "test" alone before the pause would flash by: "a" goes with it.
+                vec!["This", "is"],
+                vec!["a", "test"],
                 vec!["Again"]
             ]
         );
         // Lingering stops where the next cue starts.
         assert_eq!(cues[0].end_us, 700_000);
         assert_eq!(cues[2].end_us, 1_800_000);
+    }
+
+    #[test]
+    fn a_sentence_never_ends_on_a_caption_of_one_word() {
+        let words: Vec<(&str, u64, u64)> =
+            "Here is one export tip you need. Then press Export and you are done"
+                .split(' ')
+                .enumerate()
+                .map(|(i, w)| (w, i as u64 * 200, i as u64 * 200 + 150))
+                .collect();
+        let t = transcript(&words);
+        let cues = build_cues(&t, &mapper(&[(0, 4000)]), &CaptionSettings::default());
+        let texts: Vec<String> = cues
+            .iter()
+            .map(|c| {
+                c.words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "Here is one export tip",
+                "you need.",
+                "Then press Export and you",
+                "are done"
+            ]
+        );
+        // A full caption with two or more words still to come is left as it was.
+        let t = transcript(
+            &words[..6]
+                .iter()
+                .chain(&words[8..])
+                .copied()
+                .collect::<Vec<_>>(),
+        );
+        let cues = build_cues(&t, &mapper(&[(0, 4000)]), &CaptionSettings::default());
+        assert_eq!(cues[0].words.len(), 6);
     }
 
     #[test]
