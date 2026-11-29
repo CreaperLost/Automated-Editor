@@ -242,8 +242,20 @@ fn listing(timeline: &EditDocument, label: &str) -> Vec<String> {
     if track.sections.is_empty() {
         lines.push("No sections: the base shows throughout.".into());
     }
-    for section in &track.sections {
-        let shown = resolved.pieces.iter().any(|p| p.section == section.id);
+    // In the order they play (a gathered clip's pieces can play out of the recording's order).
+    let mut sections: Vec<_> = track.sections.iter().collect();
+    sections.sort_by_key(|s| s.edited_ranges.first().map_or(u64::MAX, |r| r.start_us));
+    for section in sections {
+        // Back-to-back sections showing the same layout play as one piece, named after the
+        // first: the later ones show too.
+        let shown = resolved.pieces.iter().any(|p| {
+            p.section == section.id
+                || (section.layout.as_ref() == Some(&p.layout)
+                    && section
+                        .edited_ranges
+                        .iter()
+                        .any(|r| r.start_us < p.end_us && p.start_us < r.end_us))
+        });
         let place = match (section.edited_ranges.first(), section.edited_ranges.last()) {
             (Some(a), Some(b)) => format!("{}-{}", clock(a.start_us), clock(b.end_us)),
             _ => "cut".into(),
@@ -342,11 +354,21 @@ pub fn run_pick(
             .filter(|s| s.layout.as_ref().is_some_and(test))
             .count()
     };
-    let total: u64 = found
-        .sections
-        .iter()
-        .map(|s| s.source_end_us - s.source_start_us)
-        .sum();
+    // On the timeline the sections play on: the video's cuts inside them take no time.
+    let total: u64 = with_reader(ctx.state, |reader| {
+        let timeline = target(reader.document(), short.as_deref())?;
+        let mut track = LayoutTrack {
+            sections: found.sections.clone(),
+            ..LayoutTrack::default()
+        };
+        track.attach_edited_ranges(|media| timeline.anchor_clock(media));
+        Ok(track
+            .sections
+            .iter()
+            .flat_map(|s| &s.edited_ranges)
+            .map(|r| r.end_us - r.start_us)
+            .sum())
+    })?;
     let mut lines = vec![if found.sections.is_empty() {
         "Nothing to pick: the base layout shows throughout.".to_string()
     } else {

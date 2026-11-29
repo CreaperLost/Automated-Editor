@@ -242,6 +242,27 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
         .collect()
 }
 
+/// Auto sections for each of `pieces` (a gathered clip's, in play order; in the recording's
+/// time), with `input` giving what [`pick`] reads for a piece. Only the first piece opens the
+/// clip, so only it gets the hook.
+pub fn pick_pieces<'a>(
+    pieces: &[(u64, u64)],
+    settings: &PickSettings,
+    input: impl Fn(u64, u64) -> PickInput<'a>,
+) -> Vec<LayoutSection> {
+    let later = PickSettings {
+        hook: false,
+        ..settings.clone()
+    };
+    pieces
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &(start, end))| {
+            pick(&input(start, end), if i == 0 { settings } else { &later })
+        })
+        .collect()
+}
+
 /// One picked shot: where, what, and the rule that gave it.
 type Shot<'a> = (u64, u64, Layout, &'a str);
 
@@ -621,6 +642,35 @@ mod tests {
         let mut track = super::super::LayoutTrack::default();
         track.replace_auto(picked);
         track.validate().unwrap();
+    }
+
+    #[test]
+    fn a_gathered_clip_gets_the_hook_on_its_first_piece_only() {
+        // Talk with no mouse in two pieces, the later one played first.
+        let telemetry = stream(Vec::new());
+        let speech = [(10 * S, 30 * S), (60 * S, 80 * S)];
+        let picked = pick_pieces(
+            &[(60 * S, 80 * S), (10 * S, 30 * S)],
+            &PickSettings::for_short(),
+            |start_us, end_us| PickInput {
+                start_us,
+                end_us,
+                media: None,
+                telemetry: &telemetry,
+                speech: &speech,
+                move_us: MOVE,
+            },
+        );
+        let hooks: Vec<u64> = picked
+            .iter()
+            .filter(|s| s.rule.as_deref() == Some("hook"))
+            .map(|s| s.source_start_us)
+            .collect();
+        assert_eq!(hooks, vec![60 * S], "{picked:?}");
+        assert!(
+            picked.iter().any(|s| s.source_start_us == 10 * S),
+            "{picked:?}"
+        );
     }
 
     #[test]
