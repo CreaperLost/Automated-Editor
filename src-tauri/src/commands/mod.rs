@@ -1518,23 +1518,14 @@ pub fn layouts_find_impl(
         });
     }
     // Sections are in the recording's time, so a gathered clip's pieces each get their own.
-    let sections = plan
-        .pieces
-        .iter()
-        .flat_map(|&(start_us, end_us)| {
-            pick::pick(
-                &PickInput {
-                    start_us,
-                    end_us,
-                    media: Some(plan.media.clone()),
-                    telemetry: &telemetry,
-                    speech: &speech,
-                    move_us: plan.move_us,
-                },
-                &plan.settings,
-            )
-        })
-        .collect();
+    let sections = pick::pick_pieces(&plan.pieces, &plan.settings, |start_us, end_us| PickInput {
+        start_us,
+        end_us,
+        media: Some(plan.media.clone()),
+        telemetry: &telemetry,
+        speech: &speech,
+        move_us: plan.move_us,
+    });
     Ok(LayoutsFound {
         sections,
         settings: plan.settings,

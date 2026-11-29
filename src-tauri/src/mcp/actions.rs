@@ -8655,6 +8655,14 @@ mod tests {
             set.contains("s1 0:00.00-0:01.50 Camera only: Camera only (100 %) (by hand)"),
             "{set}"
         );
+        // A second camera section right after it plays as one piece with it: both show.
+        let set = call(
+            &ctx,
+            "layouts",
+            json!({ "short": "Next step", "op": "add", "sections": [{ "fromS": 1.5, "toS": 3, "layout": "Camera only" }] }),
+        )
+        .unwrap();
+        assert!(!set.contains("not shown"), "{set}");
         let listed = call(&ctx, "layouts", json!({ "short": "clip-0" })).unwrap();
         assert!(
             listed.contains("base Side by side (camera first, 35 %)"),
