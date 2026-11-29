@@ -172,10 +172,14 @@ pub fn moments(
 
 /// A hook opens on this much of the loudest speech.
 pub const HOOK_US: u64 = 3_000_000;
+/// A line up to this long is the hook whole, so neither it nor the rest of its line plays
+/// as half a sentence.
+pub const HOOK_LINE_US: u64 = 6_000_000;
 
 /// The loudest stretch of about [`HOOK_US`] in `words` (the clip's kept words, in play order)
-/// that sits inside one line, as its first and last word ids; `None` when nothing was
-/// measured or the loudest stretch is already where the clip starts.
+/// that sits inside one line, widened to the whole line when that is at most
+/// [`HOOK_LINE_US`], as its first and last word ids; `None` when nothing was measured or the
+/// hook is already where the clip starts.
 pub fn hook(
     words: &[TranscriptViewWord],
     level: impl Fn(u64, u64) -> Option<f64>,
@@ -204,7 +208,16 @@ pub fn hook(
             };
             let mean = energy / time;
             if best.is_none_or(|(b, _, _)| mean > b) {
-                best = Some((mean, start, end));
+                let (first, last) = (line.words[0], *line.words.last().unwrap());
+                let whole = words[last]
+                    .word
+                    .source_end_us
+                    .saturating_sub(words[first].word.source_start_us);
+                best = Some(if whole <= HOOK_LINE_US {
+                    (mean, first, last)
+                } else {
+                    (mean, start, end)
+                });
             }
         }
     }
@@ -295,5 +308,41 @@ mod tests {
         // Loudest at the start: no hook.
         assert_eq!(hook(&words, loud_from(0)), None);
         assert_eq!(hook(&words, |_, _| None), None);
+    }
+
+    #[test]
+    fn a_short_line_is_the_hook_whole_and_a_long_one_gives_three_seconds() {
+        // An opening line, then a 4.4 s line with its loud words in the middle.
+        let mut words: Vec<_> = (0..4)
+            .map(|i| word(i, if i == 3 { "end." } else { "word" }, i as f64 * 0.4))
+            .collect();
+        words.extend(
+            (4..15).map(|i| word(i, if i == 14 { "end." } else { "word" }, i as f64 * 0.4)),
+        );
+        let loud = |from: u64, _| {
+            Some(if (3_200_000..4_400_000).contains(&from) {
+                10.0
+            } else {
+                1.0
+            })
+        };
+        assert_eq!(hook(&words, loud), Some(("w-4".into(), "w-14".into())));
+        // One 20 s line: the loudest 3 s only.
+        let mut long: Vec<_> = (0..50).map(|i| word(i, "word", i as f64 * 0.4)).collect();
+        long[49].word.text = "end.".into();
+        let loud = |from: u64, _| {
+            Some(if (9_600_000..11_200_000).contains(&from) {
+                10.0
+            } else {
+                1.0
+            })
+        };
+        let (from, to) = hook(&long, loud).unwrap();
+        let n = |id: &str| id[2..].parse::<usize>().unwrap();
+        // About 3 s (eight words) around the loud ones, not the whole line.
+        assert!(
+            n(&from) <= 24 && n(&to) >= 27 && n(&to) - n(&from) <= 8,
+            "{from}..{to}"
+        );
     }
 }
