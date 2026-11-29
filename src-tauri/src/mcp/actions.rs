@@ -2894,14 +2894,10 @@ fn list_zooms(ctx: &Ctx) -> Result<String, String> {
                 crate::zoom::ZoomSource::Generated => "from the recording",
             };
             let fixed = if zoom.fixed { ", fixed" } else { "" };
-            let at = match zoom.edited_ranges.first() {
-                Some(r) => format!(
-                    "{}-{} ({}-{} us)",
-                    clock(r.start_us),
-                    clock(r.end_us),
-                    r.start_us,
-                    r.end_us
-                ),
+            let at = match zoom_span(&zoom.edited_ranges) {
+                Some((start, end)) => {
+                    format!("{}-{} ({start}-{end} us)", clock(start), clock(end))
+                }
                 None => "cut out".to_string(),
             };
             lines.push(format!(
@@ -3005,11 +3001,25 @@ fn single_zoom(ctx: &Ctx, before: &Open, args: ZoomArgs) -> Result<String, Strin
     applied(ctx, "zooms", before, vec![line])
 }
 
-/// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions.
+/// Where a zoom plays on the edited timeline: from its first kept stretch to its last. Its
+/// glide plays whole across the cuts between them, as `check` and the storyboard see it.
+fn zoom_span(ranges: &[crate::zoom::EditedRange]) -> Option<(u64, u64)> {
+    Some((ranges.first()?.start_us, ranges.last()?.end_us))
+}
+
+/// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions, each as long as it
+/// stays on screen in the edit (the recording's time cut out of it is not shown).
 fn describe_zooms(suggestions: &[crate::zoom::ZoomSuggestion]) -> String {
     let seconds: Vec<f64> = suggestions
         .iter()
-        .map(|s| s.source_end_us.saturating_sub(s.source_start_us) as f64 / 1e6)
+        .map(|s| {
+            let shown = if s.edited_ranges.is_empty() {
+                s.source_end_us.saturating_sub(s.source_start_us)
+            } else {
+                s.edited_ranges.iter().map(|r| r.end_us - r.start_us).sum()
+            };
+            shown as f64 / 1e6
+        })
         .collect();
     if seconds.is_empty() {
         return "no zooms".into();
@@ -7112,6 +7122,55 @@ mod tests {
         assert!(call(&ctx, "zooms", json!({ "op": "list" }))
             .unwrap()
             .contains("2.0x"));
+    }
+
+    /// A zoom over a cut is listed and measured where it plays in the edit: 22-37 s of the
+    /// recording with two pauses cut out plays 12.8-21.8 s, 9 s on screen, not 15.
+    #[test]
+    fn zooms_across_cuts_are_listed_and_measured_on_the_edit() {
+        use crate::zoom::{EditedRange, ZoomOrigin, ZoomSuggestion};
+        let ranges = vec![
+            EditedRange {
+                start_us: 12_800_000,
+                end_us: 15_900_000,
+            },
+            EditedRange {
+                start_us: 15_900_000,
+                end_us: 19_400_000,
+            },
+            EditedRange {
+                start_us: 19_400_000,
+                end_us: 21_800_000,
+            },
+        ];
+        assert_eq!(zoom_span(&ranges), Some((12_800_000, 21_800_000)));
+        assert_eq!(zoom_span(&[]), None);
+        let suggestion = |edited_ranges: Vec<EditedRange>| ZoomSuggestion {
+            id: "z".into(),
+            source_start_us: 22_200_000,
+            source_end_us: 37_200_000,
+            center_x: 0.3,
+            center_y: 0.4,
+            scale: 1.6,
+            transition_us: 1,
+            origin: ZoomOrigin::Cluster,
+            contributing_event_seqs: Vec::new(),
+            edited_ranges,
+            media: None,
+            path: Vec::new(),
+            score: 0.0,
+            kept: Vec::new(),
+            curve: Default::default(),
+        };
+        assert_eq!(
+            describe_zooms(&[suggestion(ranges)]),
+            "1 zoom, 9.0 s on average (9.0 to 9.0 s), 1.6x in"
+        );
+        // Nothing cut: the recording's own length.
+        assert_eq!(
+            describe_zooms(&[suggestion(Vec::new())]),
+            "1 zoom, 15.0 s on average (15.0 to 15.0 s), 1.6x in"
+        );
     }
 
     #[test]
