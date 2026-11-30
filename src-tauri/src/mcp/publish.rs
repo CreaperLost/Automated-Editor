@@ -11,7 +11,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "publish",
     description: "Any video's YouTube package (the user sees it on the Export page) and upload. \
         `target`: `video` (default) or a short's or clip's id. `op`: `read` (default); `set` \
-        with `package`; `thumbnail` with `atUs` (a frame of the edit; with `file`, of that \
+        with `package` (only the fields given change); `thumbnail` with `atUs` (a frame of the edit; with `file`, of that \
         export), `image`, or `brief` (drawn in the project's style by an image model, about 7 \
         cents on OpenRouter); `keywords` with `seed` (the subject): what people search around \
         it, monthly volume and trend (Treg, under a cent), for the title's wording and tags; \
@@ -43,9 +43,9 @@ pub struct PublishArgs {
     /// `video` (default) or a short's id.
     #[serde(default)]
     pub target: Option<String>,
-    /// set: the package.
+    /// set: the fields to change.
     #[serde(default)]
-    pub package: Option<Package>,
+    pub package: Option<PackageChange>,
     /// thumbnail, upload: a finished export (from export_status).
     #[serde(default)]
     pub file: Option<String>,
@@ -64,6 +64,66 @@ pub struct PublishArgs {
     /// keywords: the word or phrase to start from.
     #[serde(default)]
     pub seed: Option<String>,
+}
+
+/// `set`'s package: only the fields given change (the thumbnail has its own `op`).
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PackageChange {
+    /// At most 100 characters, the subject named early, the way people search it.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// What it covers, the chapters and the sources (no < or >).
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Names and spelling variants.
+    #[serde(default)]
+    pub tags: Option<Vec<String>>,
+    /// YouTube's "altered or synthetic content" label. On for faceless videos.
+    #[serde(default)]
+    pub ai_disclosure: Option<bool>,
+    /// YouTube category, 28 is Science & Technology, 27 Education.
+    #[serde(default)]
+    pub category_id: Option<String>,
+}
+
+impl PackageChange {
+    fn apply(self, mut package: Package) -> Package {
+        if let Some(title) = self.title {
+            package.title = title;
+        }
+        if let Some(description) = self.description {
+            package.description = description;
+        }
+        if let Some(tags) = self.tags {
+            package.tags = tags;
+        }
+        if let Some(on) = self.ai_disclosure {
+            package.ai_disclosure = on;
+        }
+        if let Some(category) = self.category_id {
+            package.category_id = Some(category).filter(|c| !c.trim().is_empty());
+        }
+        package
+    }
+}
+
+/// `read`'s fuller answer: the text itself, and the chapters when the description lacks them.
+fn describe_full(view: &pc::PackageView) -> String {
+    let mut out = describe(view);
+    let description = view.package.description.trim();
+    if !description.is_empty() {
+        out.push_str(&format!("\nDescription:\n{description}"));
+    }
+    if let Some(chapters) = &view.chapters {
+        let first = chapters.lines().next().unwrap_or_default();
+        if !view.package.description.contains(first) {
+            out.push_str(&format!(
+                "\nChapters, not in the description yet (add them at its end):\n{chapters}"
+            ));
+        }
+    }
+    out
 }
 
 fn describe(view: &pc::PackageView) -> String {
@@ -111,11 +171,13 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         _ => pc::open_handle(ctx.state)?,
     };
     match args.op {
-        PublishOp::Read => text(describe(&pc::publish_package_impl(
+        PublishOp::Read => text(describe_full(&pc::publish_package_impl(
             ctx.state, handle, target,
         )?)),
         PublishOp::Set => {
-            let package = args.package.ok_or("Give `package`")?;
+            let change = args.package.ok_or("Give `package`")?;
+            let now = pc::publish_package_impl(ctx.state, handle, target.clone())?.package;
+            let package = change.apply(now);
             let view = pc::publish_package_save_impl(ctx.state, handle, target, package)?;
             text(format!("Saved. {}", describe(&view)))
         }
@@ -218,5 +280,69 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 ctx.state, handle, target,
             )?))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::tests_support::lesson;
+    use serde_json::json;
+
+    fn call(ctx: &Ctx, args: Value) -> String {
+        match publish(ctx, args).unwrap().remove(0) {
+            Output::Text(text) => text,
+            _ => panic!("not text"),
+        }
+    }
+
+    /// Dogfood 30 Nov: setting the description alone wiped the title an earlier call set.
+    #[test]
+    fn set_changes_only_the_fields_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "test", false);
+        call(
+            &ctx,
+            json!({ "op": "set", "package": { "title": "Set up a project", "tags": ["editor"] } }),
+        );
+        let out = call(
+            &ctx,
+            json!({ "op": "set", "package": { "description": "How to start." } }),
+        );
+        assert!(out.contains("title \"Set up a project\""), "{out}");
+        assert!(out.contains("tags: editor;"), "{out}");
+        let out = call(&ctx, json!({ "op": "set", "package": { "tags": [] } }));
+        assert!(
+            out.contains("tags: none;") && out.contains("description 13 chars"),
+            "{out}"
+        );
+        let read = call(&ctx, json!({}));
+        assert!(read.contains("\nDescription:\nHow to start."), "{read}");
+        assert!(publish(&ctx, json!({ "op": "set", "package": { "titel": "x" } })).is_err());
+    }
+
+    #[test]
+    fn read_lists_the_chapters_until_the_description_has_them() {
+        let chapters = "0:00 Start\n0:12 Name it\n0:30 Add a recording".to_string();
+        let mut view = pc::PackageView {
+            target: "video".into(),
+            package: Package {
+                description: "How to start.".into(),
+                ..Package::default()
+            },
+            thumbnail_data: None,
+            thumbnail_size: None,
+            problem: None,
+            uploads: vec![],
+            chapters: Some(chapters.clone()),
+        };
+        let out = describe_full(&view);
+        assert!(
+            out.ends_with(&format!("(add them at its end):\n{chapters}")),
+            "{out}"
+        );
+        view.package.description = format!("How to start.\n\n{chapters}");
+        assert!(!describe_full(&view).contains("not in the description"));
     }
 }
