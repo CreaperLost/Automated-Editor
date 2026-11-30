@@ -191,7 +191,7 @@ export const PackageEditor: React.FC<{
               icon={busy === "keywords" ? Loader2 : Search}
               disabled={!!busy || !seed.trim()}
               onClick={() => void run("keywords", async () => setKeywords(await api.keywordSuggestions(seed.trim())))}
-              title="What people search around it, with monthly Google searches and trend (Treg, under a cent)"
+              title="What people search around it, with monthly Google searches and trend (Treg, about 2 cents)"
             >
               Suggest keywords
             </Button>
