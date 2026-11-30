@@ -941,7 +941,13 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
         lines.push(format!(
             "Zooms: {} in the edit. Layout: {}, {}. Captions: {}. Chapters: {}. Shorts (from a take): {}. Clips (cut from the video): {}.",
             document.zooms.len(),
-            super::layouts::describe(&document.layouts.base),
+            // With no camera the layout shows nothing of its own (a faceless video, a
+            // screen-only tutorial): naming the camera bubble would send the agent after one.
+            if crate::face::camera_streams(document).is_empty() {
+                "none (no camera)".to_string()
+            } else {
+                super::layouts::describe(&document.layouts.base)
+            },
             plural(document.layouts.sections.len(), "section"),
             if document.captions.enabled {
                 "on"
@@ -965,6 +971,26 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
             crate::preset::store::resolve(&document.clips_preset).name,
             crate::style::of(document).name,
         ));
+        if let Some(production) = crate::faceless::summary(reader.root()) {
+            let done: Vec<&str> = production
+                .stages
+                .iter()
+                .filter(|s| s.state == crate::faceless::StageState::Done)
+                .map(|s| s.id)
+                .collect();
+            lines.push(format!(
+                "Faceless {}: {}; {} (`more` `tool: faceless`, `op: status`).",
+                production.format.label(),
+                if done.is_empty() {
+                    "no stage done".to_string()
+                } else {
+                    format!("{} done", done.join(", "))
+                },
+                production
+                    .next
+                    .map_or("every stage done".to_string(), |n| format!("next: {n}"))
+            ));
+        }
         let checkpoints = reader.history().steps().checkpoints();
         if let Some(newest) = checkpoints.iter().rev().find(|c| !c.auto) {
             lines.push(format!(
@@ -6875,6 +6901,23 @@ mod tests {
             panic!("no text")
         };
         assert!(again.contains("don't describe it again"), "{again}");
+    }
+
+    #[test]
+    fn status_of_a_faceless_video_names_its_stage_and_no_camera_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root =
+            crate::faceless::create(dir.path(), "Status", crate::faceless::Format::Short, &[])
+                .unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        commands::open_project_impl(&host.state, root.to_string_lossy().into()).unwrap();
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let status = call(&ctx, "status", json!({})).unwrap();
+        assert!(status.contains("Layout: none (no camera)"), "{status}");
+        assert!(
+            status.contains("Faceless short: no stage done; next: research"),
+            "{status}"
+        );
     }
 
     #[test]
