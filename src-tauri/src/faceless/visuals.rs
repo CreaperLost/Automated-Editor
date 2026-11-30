@@ -3,8 +3,8 @@
 //! narration's words (`atWord`, `actionWord`); this reads what is there and says what fails:
 //! a stretch with nothing on screen, more than 12 seconds without a visual change, a card that
 //! needs more time to read than it shows, the same kind twice in a row, a graphic that starts
-//! between words, too few kinds in a long video. `fill` stretches each graphic to meet the
-//! next, so the picture never drops to the background.
+//! between words, too few kinds in a long video. `fill` starts the first graphic at 0:00 and
+//! stretches each to meet the next, so the picture never drops to the background.
 use super::Format;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -15,6 +15,8 @@ pub const MAX_HOLD_US: u64 = 12_000_000;
 pub const WORDS_PER_SECOND: f64 = 3.0;
 /// A stretch shorter than this with nothing on screen is a seam, not a gap.
 const SEAM_US: u64 = 400_000;
+/// The video's first frame is its own: empty for longer than about a frame is a gap.
+const OPENING_US: u64 = 40_000;
 /// A graphic starts on a word when it starts this close to one.
 const ON_WORD_US: u64 = 300_000;
 /// A long video uses at least this many kinds.
@@ -174,6 +176,20 @@ pub fn caption(beats: &mut [Beat], words: &[(u64, String)]) {
     }
 }
 
+/// The first graphic when it starts after 0:00, so the video would open on an empty frame:
+/// `(asset id, clip id, start)`. The narration's lead-in (an opening sound before the first
+/// word) is where this comes from.
+pub fn late_opening(beats: &[Beat]) -> Option<(String, String, u64)> {
+    let first = beats.iter().min_by_key(|b| (b.start_us, b.end_us))?;
+    (first.start_us > 0).then(|| {
+        (
+            first.asset_id.clone(),
+            first.clip_id.clone(),
+            first.start_us,
+        )
+    })
+}
+
 /// Each graphic's new end so it meets the next one (and the last the end of the video):
 /// `(clip id, end)` for those that fall short.
 pub fn fills(beats: &[Beat], duration_us: u64) -> Vec<(String, u64)> {
@@ -216,7 +232,8 @@ pub fn judge(
     let mut cursor = 0;
     let mut gaps = Vec::new();
     for beat in beats {
-        if beat.start_us > cursor + SEAM_US {
+        let seam = if cursor == 0 { OPENING_US } else { SEAM_US };
+        if beat.start_us > cursor + seam {
             gaps.push((cursor, beat.start_us));
         }
         cursor = cursor.max(beat.end_us);
@@ -225,6 +242,14 @@ pub fn judge(
         gaps.push((cursor, duration_us));
     }
     for (a, b) in &gaps {
+        if *a == 0 {
+            errors.push(format!(
+                "The video opens on an empty frame until {} ({:.2} s): start the first graphic at 0:00 (`fill: true` does, keeping its action on its word).",
+                clock(*b),
+                *b as f64 / 1e6
+            ));
+            continue;
+        }
         errors.push(format!(
             "Nothing on screen from {} to {} ({:.1} s): start a graphic there or stretch the one before (`fill: true`).",
             clock(*a),
@@ -387,6 +412,27 @@ mod tests {
             notes.iter().any(|n| n.contains("between words")),
             "{notes:?}"
         );
+    }
+
+    #[test]
+    fn an_opening_before_the_first_graphic_blocks_even_when_short() {
+        // The narration's lead-in: the first word, and the first graphic, at 0.34 s.
+        let mut beats = vec![beat("a", "headline", 0, 6), beat("b", "bars", 6, 12)];
+        beats[0].start_us = 340_000;
+        let (errors, _) = judge(&beats, &words(&[0, 6]), 12_000_000, Format::Short);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains("opens on an empty frame until 0:00.3"),
+            "{errors:?}"
+        );
+        assert_eq!(
+            late_opening(&beats),
+            Some(("a".to_string(), "c-a".to_string(), 340_000))
+        );
+        beats[0].start_us = 0;
+        assert_eq!(late_opening(&beats), None);
+        let (errors, _) = judge(&beats, &words(&[0, 6]), 12_000_000, Format::Short);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]

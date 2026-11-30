@@ -796,13 +796,16 @@ pub struct VisualsResult {
     pub visuals: faceless::visuals::Visuals,
     /// Graphics stretched to meet the next.
     pub filled: usize,
+    /// Where the first graphic started before `fill` moved it to 0:00.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_from_us: Option<u64>,
     pub done: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<OpenedProject>,
 }
 
 /// Checks the open production's graphics against its narration and, with `fill`, first
-/// stretches each to meet the next (one undo step). Records the stage when nothing blocks it.
+/// starts the first one at 0:00 and stretches each to meet the next (one undo step). Records the stage when nothing blocks it.
 pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResult, String> {
     use faceless::visuals;
     let root = production_root(state)?;
@@ -826,12 +829,48 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     }
     let mut project = None;
     let mut filled = 0;
+    let mut opening_from_us = None;
     if fill {
         let document = reader.document();
-        let beats = visuals::gather(document, &root);
-        let fills = visuals::fills(&beats, document.duration_us());
-        if !fills.is_empty() {
-            let mut next = document.clone();
+        let revision = document.revision;
+        let mut next = document.clone();
+        // The first graphic starts at 0:00, its action still on its word.
+        let mut kept_files = Vec::new();
+        if let Some((asset_id, clip_id, start_us)) =
+            visuals::late_opening(&visuals::gather(&next, &root))
+        {
+            next.sequence = crate::sequence::edit::apply(
+                &next.sequence,
+                &next.assets,
+                &crate::sequence::edit::SequenceEdit::MoveClips {
+                    clip_ids: vec![clip_id],
+                    delta_us: -(start_us as i64),
+                    track_id: None,
+                    anchor_id: None,
+                },
+            )?
+            .0;
+            let dir = crate::graphics::folder(&root, &asset_id);
+            let mut source = crate::graphics::read_source(&dir)?;
+            let declared = crate::graphics::declarations(&dir)?;
+            let cue = source.variables.get("cue").cloned().or_else(|| {
+                declared
+                    .iter()
+                    .find(|d| d.id == "cue")
+                    .map(|d| d.default.clone())
+            });
+            if let Some(cue) = cue.and_then(|v| v.as_f64()) {
+                let shifted = ((cue + start_us as f64 / 1e6) * 100.0).round() / 100.0;
+                kept_files.push((asset_id.clone(), reader.keep_graphic_files(&asset_id)?));
+                source
+                    .variables
+                    .insert("cue".into(), serde_json::json!(shifted));
+                crate::graphics::write_source(&dir, &source)?;
+            }
+            opening_from_us = Some(start_us);
+        }
+        let fills = visuals::fills(&visuals::gather(&next, &root), next.duration_us());
+        if opening_from_us.is_some() || !fills.is_empty() {
             for (clip_id, to_us) in &fills {
                 next.sequence = crate::sequence::edit::apply(
                     &next.sequence,
@@ -845,9 +884,13 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
                 )?
                 .0;
             }
-            let revision = document.revision;
-            reader.name_next_step("Graphics meet each other".into());
-            project = Some(reader.commit_document(revision, next)?);
+            let label = "Graphics meet each other".to_string();
+            project = if kept_files.is_empty() {
+                reader.name_next_step(label);
+                Some(reader.commit_document(revision, next)?)
+            } else {
+                reader.commit_graphic_files(revision, kept_files, Some(next), label)?
+            };
             state
                 .playback
                 .lock()
@@ -892,6 +935,7 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     Ok(VisualsResult {
         visuals: result,
         filled,
+        opening_from_us,
         done,
         opened: project,
     })
@@ -1042,8 +1086,8 @@ mod tests {
         check(&second, 5);
     }
 
-    /// A voiced production with two parts: visuals block on the gap between them until `fill`
-    /// closes it, and then the stage is done.
+    /// A voiced production with two parts: visuals block on the empty opening (the narration's
+    /// lead-in) and the gap between them until `fill` closes both, and then the stage is done.
     #[test]
     fn visuals_close_their_gaps_and_record_the_stage() {
         if !crate::media::ffmpeg::available() {
@@ -1096,7 +1140,7 @@ mod tests {
             handle.clone(),
             revision,
             vec![
-                graphic("headline", 0, Some("Source: test page")),
+                graphic("headline", 500_000, Some("Source: test page")),
                 graphic("bars", 6_000_000, Some("")),
             ],
         )
@@ -1105,14 +1149,26 @@ mod tests {
         assert!(!checked.done);
         assert_eq!(
             checked.visuals.errors.len(),
-            2,
+            3,
+            "{:?}",
+            checked.visuals.errors
+        );
+        assert!(
+            checked.visuals.errors[0].contains("opens on an empty frame"),
             "{:?}",
             checked.visuals.errors
         );
         let filled = faceless_visuals_impl(state, true).unwrap();
         assert_eq!(filled.filled, 2);
+        assert_eq!(filled.opening_from_us, Some(500_000));
         assert!(filled.done, "{:?}", filled.visuals.errors);
         let beats = &filled.visuals.beats;
+        assert_eq!(beats[0].start_us, 0);
+        assert_eq!(
+            beats[0].cue_us,
+            Some(1_700_000),
+            "the headline's action stays where it was (its own cue 1.2 s in)"
+        );
         assert_eq!(beats[0].end_us, beats[1].start_us);
         assert_eq!(beats[1].end_us, filled.visuals.duration_us);
         assert_eq!(beats[1].cue_us, Some(7_000_000), "bars' own cue, 1 s in");

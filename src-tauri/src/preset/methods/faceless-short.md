@@ -50,8 +50,8 @@ tools are behind `more`: `faceless` (stories, productions), `faceless_research`,
    plan (`graphic_add` with `plan: true`), then add them all in one call: `atWord` the entry
    word, `actionWord` the action word, the variables from the script's facts and
    `onScreen` (a source tag only where a claim, number or quote is on screen). Then `faceless`
-   `op: visuals` with `fill: true`: every graphic meets the next, and it says what blocks or
-   is worth a look. Fix those, look at it with `storyboard`, and fix what reads badly.
+   `op: visuals` with `fill: true`: the first graphic starts at 0:00 (never an empty first
+   frame), every graphic meets the next, and it says what blocks or is worth a look. Fix those, look at it with `storyboard`, and fix what reads badly.
 7. **Sound**, as the choices `music` and `opening` say. Music: `library` `kind: music`
    `op: list` with its `query`, pick a bed that suits the story, then `op: use` with
    `atUs: 0` (it fills the video; the preset keeps it well under the narration). Opening:
