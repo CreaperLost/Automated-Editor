@@ -100,7 +100,7 @@ pub static TOOLS: [ToolDef; 4] = [
         narration's words, `actionWord` for each action) and records the stage when nothing \
         blocks it: nothing on screen anywhere blocks; more than 12 s without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
-        noted; `fill: true` first stretches each graphic to meet the next.",
+        noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next.",
         schema: schema::<FacelessArgs>,
         read_only: false,
         run: faceless,
@@ -482,7 +482,7 @@ pub struct FacelessArgs {
     /// voice: scenes (1-based) to voice again although their words didn't change.
     #[serde(default)]
     pub scenes: Vec<usize>,
-    /// visuals: first stretch each graphic to meet the next (one undo step).
+    /// visuals: first start the first graphic at 0:00 and stretch each to meet the next (one undo step).
     #[serde(default)]
     pub fill: bool,
 }
@@ -490,6 +490,12 @@ pub struct FacelessArgs {
 fn visuals_text(result: &fc::VisualsResult) -> String {
     let v = &result.visuals;
     let mut out = String::new();
+    if let Some(from) = result.opening_from_us {
+        out.push_str(&format!(
+            "Started the first graphic at 0:00 (it started at {:.2} s), its action still on its word.\n",
+            from as f64 / 1e6
+        ));
+    }
     if result.filled > 0 {
         out.push_str(&format!(
             "Stretched {} graphic(s) to meet the next.\n",

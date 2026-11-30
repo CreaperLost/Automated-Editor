@@ -366,8 +366,10 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   (GAP-004); the normal replacement test does not cover it. Acceptance is by listening.
 - **Visuals** (`faceless/visuals.rs`): graphics stay separate timeline assets. `graphic_add`
   `actionWord` resolves the action cue against narration words. Visual checks block uncovered
-  time, note >12 s without change, reading load >3 words/s, repeated kinds/templates and
-  starts between words; `fill` stretches graphics to meet the next in one undo step. Results
+  time (any empty opening frame, as the narration's lead-in leaves one), note >12 s without
+  change, reading load >3 words/s, repeated kinds/templates and starts between words; `fill`
+  moves the first graphic to 0:00 (its `cue` later by as much, so the action stays on its
+  word) and stretches graphics to meet the next in one undo step. Results
   go to `faceless/beats.json`. Pictures from outside the image library come into a graphic
   through `library` `kind: image` (`graphics/pictures.rs`): `use` with a `file` (a screenshot or
   the user's picture, scaled to 2560 px at most, its credit as `source`) or `draw` (an image model
