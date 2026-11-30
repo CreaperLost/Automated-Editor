@@ -438,11 +438,12 @@ pub fn already_made<'a>(made: &'a [Made], topic: &str, link: Option<&str>) -> Op
 
 /// A production's package stage follows the video's publish package (the same for every
 /// video, PUB-1): `faceless/package.json` mirrors it, and the stage is done when it has a
-/// title, a description, tags and a thumbnail YouTube takes. Nothing for an ordinary project.
+/// title, a description, tags and, for a long video, a thumbnail YouTube takes (a short needs
+/// none: Shorts show a frame of the video). Nothing for an ordinary project.
 pub fn sync_package(root: &Path) -> Result<(), String> {
-    if load(root).is_none() {
+    let Some(production) = load(root) else {
         return Ok(());
-    }
+    };
     let package = crate::publish::package(root, "video");
     let thumbnail = crate::publish::thumbnail_path(root, &package)
         .and_then(|p| std::fs::read(p).ok())
@@ -460,7 +461,7 @@ pub fn sync_package(root: &Path) -> Result<(), String> {
     }
     let complete = crate::publish::package_problem(&package).is_none()
         && !package.tags.is_empty()
-        && thumbnail.is_some();
+        && (thumbnail.is_some() || production.format == Format::Short);
     // Written before the visuals exist, it waits: the stage is recorded once they do.
     let visuals = root.join(DIR).join(STAGES[4].file).is_file();
     if complete && visuals {
@@ -612,6 +613,14 @@ mod tests {
         crate::publish::save_package(&root, "video", package(&[])).unwrap();
         sync_package(&root).unwrap();
         assert_eq!(state(&root), StageState::Todo);
+        // A short needs no thumbnail.
+        let short = create(dir.path(), "Packaged short", Format::Short, &[]).unwrap();
+        for id in ["research", "script", "review", "voice", "visuals"] {
+            write_stage(&short, id, id);
+        }
+        crate::publish::save_package(&short, "video", package(&["ai"])).unwrap();
+        sync_package(&short).unwrap();
+        assert_eq!(state(&short), StageState::Done);
     }
 
     #[test]
