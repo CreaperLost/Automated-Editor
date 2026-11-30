@@ -234,7 +234,9 @@ export stay with the agent and the user.
   in; with the preset's method (`preset/methods/*.md` for the built-ins, `method.md` for the
   user's) it is served by the `preset` tool, as MCP prompts and server instructions, and installed
   into Claude Code / Codex skill folders (refreshed at launch while marked "Installed by
-  AeroEdits"). The user's answers are the preset's `choices`, saved with `library`.
+  AeroEdits"). The user's answers are the preset's `choices`, saved with `library`. A preset of
+  the user's own also lists the settings it gives each project after its choices, and they win
+  over its method (a copy of Tutorial with captions on keeps Tutorial's "no captions" method).
 - **`library`** (`mcp/library.rs`, `mcp/presets.rs`): one tool for styles, presets and favourite
   layouts (`kind`, `op`), instead of a tool per kind and operation.
 - **Events:** agent changes emit `aeroedits-project-updated`, `aeroedits-proposals-updated`,
