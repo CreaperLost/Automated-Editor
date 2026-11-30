@@ -315,6 +315,19 @@ fn ends_sentence(text: &str) -> bool {
     text.ends_with(['.', '?', '!', '\u{2026}', ';', '\u{37E}'])
 }
 
+/// `text` with its first letter a capital.
+fn capitalized(text: &str) -> String {
+    match text.char_indices().find(|(_, c)| c.is_alphabetic()) {
+        Some((at, c)) => format!(
+            "{}{}{}",
+            &text[..at],
+            c.to_uppercase(),
+            &text[at + c.len_utf8()..]
+        ),
+        None => text.to_string(),
+    }
+}
+
 /// Groups the transcript's kept words into cues. Cut words never appear; a cue breaks at a
 /// sentence end, a pause, `max_words`, or after [`MAX_CUE_US`].
 pub fn build_cues(
@@ -327,18 +340,26 @@ pub fn build_cues(
         .clamp(MAX_WORDS_RANGE.0, MAX_WORDS_RANGE.1) as usize;
     // (word, source start, source end), in playback order once clips are reordered.
     let mut words = Vec::new();
+    // Whether the transcript's next word starts a sentence, and whether a sentence's first
+    // words were cut or hidden: the first one kept then starts it with a capital ("Um, today"
+    // cut to "Today", not "today").
+    let mut sentence_start = true;
+    let mut capitalize = false;
     for word in &transcript.words {
-        let mark = settings.mark(transcript, &word.id);
-        if word.kind != WordKind::Word || word.text.trim().is_empty() || mark.hidden {
+        if word.kind != WordKind::Word || word.text.trim().is_empty() {
             continue;
         }
-        let Some((start_us, end_us)) =
-            mapper.edited_span_of(word.source_start_us, word.source_end_us)
-        else {
+        let starts = std::mem::replace(&mut sentence_start, ends_sentence(word.text.trim()));
+        let mark = settings.mark(transcript, &word.id);
+        let span = mapper.edited_span_of(word.source_start_us, word.source_end_us);
+        let Some((start_us, end_us)) = span.filter(|_| !mark.hidden) else {
+            capitalize |= starts;
             continue;
         };
         let text = if settings.uppercase {
             crate::transcript::language::to_caps(word.text.trim())
+        } else if std::mem::take(&mut capitalize) && !starts {
+            capitalized(word.text.trim())
         } else {
             word.text.trim().to_string()
         };
@@ -1134,6 +1155,51 @@ mod tests {
         crate::shorts::set_caption_mark(&mut short, &t, "w-2", |m| m.cue_break = false).unwrap();
         assert!(short.caption_marks.is_empty());
         assert!(crate::shorts::set_caption_mark(&mut short, &t, "w-9", |_| {}).is_err());
+    }
+
+    /// Dogfood 30 Nov: "Um, today I ..." with "Um," cut showed "today I ...".
+    #[test]
+    fn a_sentence_whose_first_words_are_cut_starts_with_a_capital() {
+        let t = transcript(&[
+            ("Um,", 0, 200),
+            ("today", 300, 500),
+            ("we", 550, 700),
+            ("start.", 750, 900),
+            ("Uh,", 1000, 1100),
+            ("so,", 1150, 1250),
+            ("so", 1300, 1400),
+            ("next", 1450, 1600),
+            ("and,", 1650, 1800),
+            ("um,", 1850, 1950),
+            ("then", 2000, 2100),
+            ("éna.", 2150, 2300),
+        ]);
+        // "Um,", "Uh, so," and the "um," mid-sentence are cut.
+        let map = mapper(&[(300, 1000), (1300, 1850), (1950, 2300)]);
+        let settings = CaptionSettings {
+            max_words: 8,
+            ..Default::default()
+        };
+        let words = |settings: &CaptionSettings| -> Vec<String> {
+            build_cues(&t, &map, settings)
+                .iter()
+                .flat_map(|c| c.words.iter().map(|w| w.text.clone()))
+                .collect()
+        };
+        assert_eq!(
+            words(&settings),
+            ["Today", "we", "start.", "So", "next", "and,", "then", "éna."]
+        );
+        // Hiding a sentence's first word does the same; the transcript keeps its text.
+        let mut t2 = t.clone();
+        t2.set_caption_mark("w-6", |m| m.hidden = true).unwrap();
+        let cues = build_cues(&t2, &map, &settings);
+        assert_eq!(
+            cues.iter().flat_map(|c| &c.words).nth(3).unwrap().text,
+            "Next"
+        );
+        assert_eq!(t2.words[1].text, "today");
+        assert_eq!(capitalized("\"éna"), "\"Éna");
     }
 
     #[test]
