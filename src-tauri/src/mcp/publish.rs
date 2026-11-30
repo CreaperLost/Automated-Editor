@@ -14,7 +14,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         with `package` (only the fields given change); `thumbnail` with `atUs` (a frame of the edit; with `file`, of that \
         export), `image`, or `brief` (drawn in the project's style by an image model, about 7 \
         cents on OpenRouter); `keywords` with `seed` (the subject): what people search around \
-        it, monthly volume and trend (Treg, under a cent), for the title's wording and tags; \
+        it, monthly volume and trend (Treg, about 2 cents), for the title's wording and tags; \
         `upload` with `file` (a finished export) and `release`, only when the user says so, \
         with the release they named; `uploads` reads their status again.",
     schema: schema::<PublishArgs>,

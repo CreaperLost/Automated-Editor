@@ -388,7 +388,8 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
 packages in `publish/package.json`, outside undo: main `video` or a short/clip ID. Metadata,
 chapter insertion, disclosure (default on for new faceless packages), image/export-frame/edit-
 playhead thumbnails, constraints and 160 px preview share one editor in Export and Publish.
-Ordinary upload can omit a thumbnail; a completed faceless package requires one and tags.
+Ordinary upload can omit a thumbnail; a completed faceless package requires tags, and a long
+one a thumbnail too (a short needs none: Shorts show a frame of the video).
 Generated thumbnails are still PUB-1. Autosave currently waits 600 ms and does not flush on
 unmount or synchronize Upload (GAP-015/016); “saved as you type” is intent, not a durable-save
 guarantee. Commands resolve the open root without a handle (GAP-011).

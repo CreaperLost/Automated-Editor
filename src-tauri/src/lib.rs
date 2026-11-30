@@ -281,7 +281,7 @@ async fn faceless_demand(
     .map_err(|e| e.to_string())?
 }
 
-/// Keywords around a seed with their Google volume and trend (Treg, under a cent).
+/// Keywords around a seed with their Google volume and trend (Treg, about 2 cents).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn keyword_suggestions(seed: String) -> Result<Vec<faceless::treg::Keyword>, String> {
