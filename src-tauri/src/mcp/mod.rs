@@ -71,6 +71,10 @@ pub trait Host: Send + Sync + 'static {
     fn autopilot(&self) -> bool {
         false
     }
+    /// Someone can accept proposals in an Agent panel (false for `aeroedits serve`).
+    fn has_window(&self) -> bool {
+        true
+    }
     /// The app's AI review can run (a key is set): fillers use it unless told not to.
     fn ai_review_ready(&self) -> bool {
         actions::ai_key_ready()
