@@ -345,10 +345,14 @@ fn work(shared: &Mutex<Shared>, gate: &EncoderGate) {
                     let request = &j.delivery.request;
                     let video =
                         request.short_id.is_none() && request.file.is_none() && !request.vertical;
-                    let edit = captured
-                        .as_ref()
-                        .filter(|_| video)
-                        .map(|c| c.document.clone());
+                    let edit = captured.as_ref().filter(|_| video).map(|c| {
+                        let words = if c.document.captions.enabled {
+                            super::changes::caption_words(&c.inputs.transcripts)
+                        } else {
+                            Default::default()
+                        };
+                        (c.document.clone(), words)
+                    });
                     (
                         captured,
                         Arc::clone(&j.cancel),
@@ -376,12 +380,15 @@ fn work(shared: &Mutex<Shared>, gate: &EncoderGate) {
         };
         if let Some((root, mut delivery)) = ended {
             delivery.finished_at = Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string());
-            if let (Some(document), ExportState::Completed) = (edit, delivery.state) {
+            if let (Some((document, caption_words)), ExportState::Completed) =
+                (edit, delivery.state)
+            {
                 let exported = super::changes::Exported {
                     job_id: delivery.job_id.clone(),
                     finished_at: delivery.finished_at.clone(),
                     output_path: delivery.output_path.clone(),
                     document,
+                    caption_words,
                 };
                 if let Err(e) = super::changes::save(&root, &exported) {
                     status.lock().log(

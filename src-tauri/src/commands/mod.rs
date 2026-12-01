@@ -3086,18 +3086,19 @@ pub fn export_changes_impl(
     keys.extend(now.captions.track_id.clone());
     keys.sort();
     keys.dedup();
+    // By sound key.
     let transcripts: Vec<(String, crate::transcript::Transcript)> = keys
         .into_iter()
         .filter_map(|key| {
             let found = crate::transcript::store::load_transcript(root, &key).ok()??;
-            let asset = crate::sequence::StreamRef::parse(&key)?.asset;
-            Some((asset, found))
+            Some((key, found))
         })
         .collect();
+    let asset_of = |key: &str| crate::sequence::StreamRef::parse(key).map(|s| s.asset);
     let words = |asset: &str, a: u64, b: u64| -> Vec<String> {
         transcripts
             .iter()
-            .find(|(id, _)| id == asset)
+            .find(|(key, _)| asset_of(key).as_deref() == Some(asset))
             .map(|(_, t)| {
                 t.words
                     .iter()
@@ -3111,7 +3112,12 @@ pub fn export_changes_impl(
             })
             .unwrap_or_default()
     };
-    Ok(crate::export::changes::view(exported, now, &words))
+    Ok(crate::export::changes::view(
+        exported,
+        now,
+        &words,
+        &transcripts,
+    ))
 }
 
 /// Makes export `job_id` again from the edit as it is now, with the same settings: a video
