@@ -377,6 +377,12 @@ pub(crate) fn propose(
     let batch = view.batches.iter().find(|b| b.id == id);
     let summary = batch.map(|b| b.summary.join("\n")).unwrap_or_default();
     let head = match accepted {
+        None if !ctx.host.has_window() => format!(
+            "Proposed {id}, but nobody can accept it here: `aeroedits serve` has no Agent \
+             panel. The edit is still at revision {}. Withdraw it (`proposal_withdraw`), \
+             restart with `aeroedits serve --autopilot` and propose it again.",
+            view.revision
+        ),
         None => format!(
             "Proposed {id}. It waits for the user in the Agent panel; the edit is still at \
              revision {}. Check proposals_list later to see what they decided.",
@@ -384,9 +390,13 @@ pub(crate) fn propose(
         ),
         Some(Ok(_)) => {
             ctx.changed_project();
+            let undo = if ctx.host.has_window() {
+                "The user can undo it from the Agent panel."
+            } else {
+                "`undo_batch` takes it back."
+            };
             format!(
-                "Proposed {id} and autopilot accepted it: the edit is now at revision {}. The \
-                 user can undo it from the Agent panel.",
+                "Proposed {id} and autopilot accepted it: the edit is now at revision {}. {undo}",
                 view.revision
             )
         }
