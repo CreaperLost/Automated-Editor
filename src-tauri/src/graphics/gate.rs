@@ -31,7 +31,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Bumped when the checks change, so older results are not reused.
-const GATE_VERSION: u32 = 3;
+const GATE_VERSION: u32 = 4;
 /// The two lengths the gate plays a graphic at.
 pub const SHORT_US: u64 = 3_000_000;
 pub const LONG_US: u64 = 8_000_000;
@@ -54,6 +54,10 @@ const OVERLAY_MAX: f64 = 0.6;
 const CUT_SHOWN_SHARE: f64 = 0.5;
 /// A variable changes the picture when this many pixels differ.
 const CHANGED_PIXELS: usize = 100;
+/// The accent shows in a shape when at least this share of the frame wears it...
+const ACCENT_MIN: f64 = 0.001;
+/// ...and is lost at another shape when less than this share of the 16:9 amount is left.
+const ACCENT_KEPT: f64 = 0.2;
 /// What a string variable is set to, to see that it changes the picture.
 const OTHER_VALUE: &str = "Wxyz 0123";
 /// Words long test values are made of when a variable's default is empty.
@@ -904,13 +908,14 @@ pub fn run(
         Run {
             key: "tl".into(),
             size: TALL,
-            length_us: LONG_US,
+            // As long as the 16:9 one, so their stills show the same moment.
+            length_us: SHORT_US,
             values: long,
             check: true,
             contrast: false,
             entrance: super::Entrance::Ease,
             split: false,
-            at: times(LONG_US, &[0.5], false),
+            at: times(SHORT_US, &[0.5], false),
         },
     ];
     for (n, decl) in strings.iter().enumerate() {
@@ -1098,6 +1103,21 @@ pub fn run(
     });
 
     checks.push(platform_bars(tall));
+    let colour = |id: &str| {
+        values
+            .get(id)
+            .and_then(Value::as_str)
+            .and_then(|hex| crate::project::layout::parse_hex_rgb(hex).ok())
+    };
+    if let Some(kept) = accent_kept(
+        colour("accent"),
+        [colour("background"), colour("text")],
+        (wide, wide_long),
+        tall_long,
+        split,
+    ) {
+        checks.push(kept);
+    }
 
     // Follows the clip's length. A graphic that holds to the end (an end card) may stay shown.
     let holds = holds_end(&html);
@@ -1168,6 +1188,7 @@ pub fn run(
         "fitsTall",
         "fitsSplit",
         "platformBars",
+        "accentKept",
         "lengthShort",
         "lengthLong",
         "cut",
@@ -1247,6 +1268,91 @@ fn platform_bars(tall: &RunResult) -> Check {
             ),
         )
     }
+}
+
+/// The share of `frame` that wears `colour`: opaque pixels within a little of it.
+fn wearing(frame: &RgbaImage, colour: [u8; 3]) -> f64 {
+    let total = (frame.width() as u64 * frame.height() as u64).max(1);
+    let near = frame
+        .pixels()
+        .filter(|p| p.0[3] >= 200 && (0..3).all(|i| p.0[i].abs_diff(colour[i]) <= 24))
+        .count() as u64;
+    near as f64 / total as f64
+}
+
+/// Whether what the graphic draws in its accent at 16:9 (a bar, a line, a mark) is still there
+/// at 9:16 and in a short's split part: a portrait rule that collapses a part to nothing passes
+/// every fit check, as nothing overflows. `None` when the accent can't be told apart (no
+/// accent, or one close to the background or text) or the graphic hardly uses it.
+fn accent_kept(
+    accent: Option<[u8; 3]>,
+    others: [Option<[u8; 3]>; 2],
+    (wide, wide_long): (&RunResult, &RunResult),
+    tall_long: &RunResult,
+    split: &RunResult,
+) -> Option<Check> {
+    const LABEL: &str = "Its accent parts show at 9:16";
+    let accent = accent?;
+    let close = |other: [u8; 3]| (0..3).all(|i| accent[i].abs_diff(other[i]) <= 48);
+    if others.into_iter().flatten().any(close) {
+        return None;
+    }
+    // Each shape against 16:9 at the same moment of a clip as long, with the same text: the
+    // middle of a 3 s one (the split part with its own text, 9:16 with long text).
+    let pairs = [
+        (
+            wide.frames.get(1),
+            split.frames.first(),
+            "in a short's split part",
+        ),
+        (
+            wide_long.frames.first(),
+            tall_long.frames.first(),
+            "at 9:16",
+        ),
+    ];
+    let mut judged = false;
+    let mut lost = Vec::new();
+    for (at_wide, other, which) in pairs {
+        let (Some(at_wide), Some(other)) = (at_wide, other) else {
+            continue;
+        };
+        let wide_share = wearing(at_wide, accent);
+        if wide_share < ACCENT_MIN {
+            continue;
+        }
+        judged = true;
+        let share = wearing(other, accent);
+        if share < wide_share * ACCENT_KEPT {
+            lost.push(format!(
+                "{which} ({:.1}% of the frame against {:.1}% at 16:9)",
+                share * 100.0,
+                wide_share * 100.0
+            ));
+        }
+    }
+    if !judged {
+        return None;
+    }
+    Some(if lost.is_empty() {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Pass,
+            "what it draws in the accent at 16:9 shows at 9:16 and in a split part too",
+        )
+    } else {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Warn,
+            format!(
+                "what it draws in the accent at 16:9 is gone {}: a portrait rule may squeeze a \
+                 part to nothing (a flex: 1 item in a column has no height); give it a size",
+                lost.join(" and ")
+            ),
+        )
+    })
 }
 
 /// Whether the root composition element says the graphic holds to the end of its clip
@@ -2102,6 +2208,12 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
             if bars.status != Status::Pass {
                 under_bars.push(format!("{}: {}", template.name, bars.reason));
             }
+            // And keep what they draw in the accent at 9:16.
+            if let Some(kept) = report.checks.iter().find(|c| c.id == "accentKept") {
+                if kept.status != Status::Pass {
+                    under_bars.push(format!("{}: {}", template.name, kept.reason));
+                }
+            }
             assert!(Path::new(report.sheet.as_deref().unwrap()).is_file());
             // A picture part, and the device, with pictures in it: a library illustration and
             // a wide screenshot.
@@ -2245,6 +2357,56 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(!holds_end(
             "<div data-composition-id=\"g\"><p data-holds-end></p>"
         ));
+    }
+
+    #[test]
+    fn accent_parts_lost_at_9_16_warn() {
+        let card = [250, 250, 250];
+        let accent = [0, 113, 227];
+        // A 10x10 card with `bar` pixels of its first row in the accent.
+        let frame = |bar: u32| {
+            let mut f = RgbaImage::from_pixel(10, 10, Rgba([250, 250, 250, 255]));
+            for x in 0..bar {
+                f.put_pixel(x, 0, Rgba([0, 113, 227, 255]));
+            }
+            f
+        };
+        let run = |frames: Vec<RgbaImage>| RunResult {
+            frames,
+            ..Default::default()
+        };
+        let wide = run(vec![frame(0), frame(8), frame(4), frame(0)]);
+        let wide_long = run(vec![frame(6)]);
+        let kept = run(vec![frame(3)]);
+        let gone = run(vec![frame(0)]);
+        let others = [Some(card), Some([29, 29, 31])];
+        let pass = accent_kept(Some(accent), others, (&wide, &wide_long), &kept, &kept).unwrap();
+        assert_eq!(pass.status, Status::Pass);
+        let warn = accent_kept(
+            Some(accent),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &run(vec![frame(1)]),
+        )
+        .unwrap();
+        assert_eq!(warn.status, Status::Warn);
+        assert!(
+            warn.reason.contains("at 9:16") && warn.reason.contains("split part"),
+            "{}",
+            warn.reason
+        );
+        // Not judged: a graphic with no accent drawn, or an accent like its background.
+        let plain = run(vec![frame(0), frame(0), frame(0), frame(0)]);
+        assert!(accent_kept(Some(accent), others, (&plain, &gone), &gone, &gone).is_none());
+        assert!(accent_kept(
+            Some([240, 245, 250]),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &gone
+        )
+        .is_none());
     }
 
     /// A 10x10 frame with its bottom two rows covered: a lower third.

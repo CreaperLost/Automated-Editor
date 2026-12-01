@@ -290,8 +290,9 @@ export stay with the agent and the user.
 - **Library** (`library.rs`) and **gate** (`gate.rs`): saving to the library runs a no-model check
   (lint, network refs, kit colours, layout overflow and contrast at 16:9 and 9:16 with long text,
   first/last-frame coverage, variable changes visible, and at 9:16 words kept off a short's
-  platform bars as `check` measures them: a warning, but every built-in template must clear
-  them) in parallel headless Chromes, ~26–30 s, cached
+  platform bars as `check` measures them, and what it draws in the accent at 16:9 still there
+  at 9:16 and in a split part (a portrait rule can squeeze a part to nothing without any
+  overflow): warnings, but every built-in template must clear both) in parallel headless Chromes, ~26–30 s, cached
   by source hash; pass → "template", fail → only "as is" at the user's word.
 
 ### Image library
