@@ -93,10 +93,10 @@ pub static TOOLS: [ToolDef; 4] = [
         makes a production and opens it; `list` the productions; `made` the videos already \
         made. You pick the story with the user: never one marked made. `voice` (after the \
         review) reads the script with the channel's voice through OpenRouter on the user's \
-        key, puts the narration on the timeline as speech, transcribes it and lists names and \
-        numbers the transcription heard differently; only changed scenes are paid for again, \
-        `scenes` redoes others. Ask the user to listen to those; `acceptVoice` only when they \
-        say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
+        key, puts the narration on the timeline as speech (graphics already placed move with \
+        their words), transcribes it and lists names and numbers the transcription heard \
+        differently; only changed scenes are paid for again, `scenes` redoes others. Ask the \
+        user to listen to those; `acceptVoice` only when they say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
         narration's words, `actionWord` for each action) and records the stage when nothing \
         blocks it: nothing on screen anywhere blocks; more than 12 s without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
@@ -542,6 +542,12 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     );
     for d in &result.diagnostics {
         out.push_str(&format!(" {d}"));
+    }
+    if result.graphics_moved > 0 {
+        out.push_str(&format!(
+            "\n{} graphic(s) moved to stay on their words, actions too; `op: visuals` checks them again.",
+            result.graphics_moved
+        ));
     }
     if let Some(problem) = &v.length_problem {
         out.push_str(&format!("\nLength: {problem}"));

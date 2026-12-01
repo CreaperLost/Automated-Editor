@@ -1878,6 +1878,8 @@ export interface FacelessVoiceResult {
   voice: FacelessVoice;
   done: boolean;
   diagnostics: string[];
+  /** Graphics moved to stay on their words in the new take. */
+  graphicsMoved?: number;
   opened?: OpenedProject;
 }
 
