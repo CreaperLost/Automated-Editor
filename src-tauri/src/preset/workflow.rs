@@ -122,6 +122,19 @@ fn choice(key: &str, value: &Value) -> String {
     }
 }
 
+/// The settings a preset gives each project that follows it, in words ("captions enabled on");
+/// `None` when it gives none.
+pub fn settings(preset: &Preset) -> Option<String> {
+    (!preset.values.is_empty()).then(|| {
+        preset
+            .values
+            .iter()
+            .map(|(key, value)| format!("{} {}", words(key), said(value)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
+}
+
 /// All of a preset in a few readable lines: what someone checks before trusting it with the next
 /// video. The method and rules are named only by size, as they have their own place to read.
 pub fn summary(preset: &Preset) -> String {
@@ -156,15 +169,8 @@ pub fn summary(preset: &Preset) -> String {
     if !preset.choices.is_empty() {
         lines.push(format!("Steps: {}", list(&preset.choices, &choice)));
     }
-    if !preset.values.is_empty() {
-        lines.push(format!(
-            "Settings: {}",
-            list(&preset.values, &|key, value| format!(
-                "{} {}",
-                words(key),
-                said(value)
-            ))
-        ));
+    if let Some(settings) = settings(preset) {
+        lines.push(format!("Settings: {settings}"));
     }
     if !preset.short.is_empty() {
         lines.push(format!(
