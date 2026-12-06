@@ -45,13 +45,19 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
     void api.playbackSeek(openedProject.projectHandle, us).then(applyPlaybackStatus).catch(() => undefined);
   };
 
-  const run = async (work: () => Promise<{ voice: FacelessVoice; diagnostics: string[]; opened?: unknown }>) => {
+  const run = async (
+    work: () => Promise<{ voice: FacelessVoice; diagnostics: string[]; graphicsMoved?: number; opened?: unknown }>,
+  ) => {
     setError(null);
     setBusy("Starting");
     try {
       const result = await work();
       setVoice(result.voice);
-      setNotes(result.diagnostics);
+      const moved = result.graphicsMoved ?? 0;
+      setNotes([
+        ...result.diagnostics,
+        ...(moved > 0 ? [`${moved} graphic${moved === 1 ? "" : "s"} moved to stay on their words.`] : []),
+      ]);
       const store = useProjectStore.getState();
       if (result.opened) await store.applyOpenedProject(result.opened as never);
       store.bumpCaptions();

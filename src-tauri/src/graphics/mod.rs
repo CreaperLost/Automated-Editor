@@ -828,7 +828,7 @@ pub const SPLIT_PORTRAIT_MAX: f64 = 1.5;
 /// `css` (a style sheet, or a page with its styles) for a `width` x `height` part of a short's
 /// split: a part of a portrait phone frame, so up to [`SPLIT_PORTRAIT_MAX`] wide its
 /// `(orientation: portrait)` rules apply and its landscape ones don't, as in the whole 9:16
-/// frame. The 16:9 layout would set it small, sized for a whole video frame. Wider parts keep
+/// frame, in its scripts' `matchMedia` too. The 16:9 layout would set it small, sized for a whole video frame. Wider parts keep
 /// their own orientation.
 pub fn as_split_part(css: &str, width: u32, height: u32) -> String {
     if width as f64 / height.max(1) as f64 > SPLIT_PORTRAIT_MAX {
@@ -840,6 +840,13 @@ pub fn as_split_part(css: &str, width: u32, height: u32) -> String {
         out.push_str(&rest[..open]);
         let query = &rest[open..];
         let close = query.find(')').map_or(query.len(), |c| c + 1);
+        // A bracket opened inside this one (a script's `matchMedia("(orientation: …)")`):
+        // read from the inner one.
+        if let Some(inner) = query[1..close].find('(') {
+            out.push_str(&query[..inner + 1]);
+            rest = &query[inner + 1..];
+            continue;
+        }
         let inside: String = query[1..close.saturating_sub(1).max(1)]
             .chars()
             .filter(|c| !c.is_whitespace())
@@ -957,6 +964,15 @@ mod tests {
             part,
             "a { width: calc(1vw * (2)); } @media (min-width: 0px) { b {} } \
              @media (max-width: 0px) and (min-height: 10px) { c {} }"
+        );
+        // A script's query too, so its layout matches the style sheet's.
+        assert_eq!(
+            as_split_part(
+                r#"matchMedia("(orientation: portrait)").matches"#,
+                1080,
+                864
+            ),
+            r#"matchMedia("(min-width: 0px)").matches"#
         );
         // A part wider than 3:2 keeps its own orientation.
         assert_eq!(as_split_part(css, 1080, 384), css);
