@@ -88,23 +88,7 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
     let mut choices = preset.choices.clone();
     forget_review(&mut choices);
     let thorough = choices.get("review").and_then(Value::as_str) == Some("thorough");
-    let chosen = if choices.is_empty() {
-        format!(
-            "## Choices\n\nNone in {} yet: ask the method's questions, then save the answers \
-             as its choices with `library` (`kind: preset`, `op: set`, `set: {{\"choices\": \
-             {{...}}}}`).",
-            preset.name
-        )
-    } else {
-        format!(
-            "## Choices ({})\n\nThe preset's choices: run them as set without asking, one line \
-             each on what ran. When the user answers otherwise, save them in this shape with \
-             `library` (`kind: preset`, `op: set`, `set: {{\"choices\": {{...}}}}`; a built-in \
-             preset goes into a copy the project then follows).\n\n```json\n{}\n```",
-            preset.name,
-            serde_json::to_string_pretty(&choices).unwrap_or_default()
-        )
-    };
+    let chosen = chosen(&preset, &choices);
     let own_rules = if preset.rules.trim().is_empty() {
         String::new()
     } else {
@@ -128,6 +112,37 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
     )
     .replace("\r\n", "\n");
     Ok(for_mode(&whole, auto, thorough, !choices.is_empty()))
+}
+
+/// The guide's last section: the preset's choices, and the settings a preset of the user's own
+/// gives each project (a copy of Tutorial with captions on keeps Tutorial's method, which says
+/// tutorials have none: the settings win, so the agent never turns them back off).
+fn chosen(preset: &Preset, choices: &serde_json::Map<String, Value>) -> String {
+    let section = if choices.is_empty() {
+        format!(
+            "## Choices\n\nNone in {} yet: ask the method's questions, then save the answers \
+         as its choices with `library` (`kind: preset`, `op: set`, `set: {{\"choices\": \
+         {{...}}}}`).",
+            preset.name
+        )
+    } else {
+        format!(
+            "## Choices ({})\n\nThe preset's choices: run them as set without asking, one line \
+         each on what ran. When the user answers otherwise, save them in this shape with \
+         `library` (`kind: preset`, `op: set`, `set: {{\"choices\": {{...}}}}`; a built-in \
+         preset goes into a copy the project then follows).\n\n```json\n{}\n```",
+            preset.name,
+            serde_json::to_string_pretty(&choices).unwrap_or_default()
+        )
+    };
+    match preset::workflow::settings(preset) {
+        Some(settings) if !preset::is_builtin(&preset.name) => format!(
+            "{section}\n\nThe settings {} gives each project, already applied: {settings}. \
+             Where the method says otherwise of one of them, keep the setting.",
+            preset.name
+        ),
+        _ => section,
+    }
 }
 
 /// Where the rules say whether agents may transcribe online.
@@ -568,6 +583,34 @@ mod tests {
             guide::is_err(super::guide("vlog")),
             "a preset that isn't there"
         );
+    }
+
+    #[test]
+    fn a_copy_s_own_settings_win_over_the_method_it_kept() {
+        let mut gaming = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == "Tutorial")
+            .unwrap();
+        gaming.name = "Gaming".into();
+        gaming
+            .values
+            .insert("captions".into(), serde_json::json!({ "enabled": true }));
+        let section = chosen(&gaming, &gaming.choices);
+        assert!(section.starts_with("## Choices (Gaming)"), "{section}");
+        assert!(
+            section.contains("The settings Gaming gives each project")
+                && section.contains("captions enabled on")
+                && section.contains("keep the setting"),
+            "{section}"
+        );
+        // The method says why it gives way.
+        assert!(gaming.method.contains("unless the preset's settings"));
+        // A built-in's settings are its method's own: not said twice.
+        let tutorial = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == "Tutorial")
+            .unwrap();
+        assert!(!chosen(&tutorial, &tutorial.choices).contains("The settings"));
     }
 
     mod guide {
