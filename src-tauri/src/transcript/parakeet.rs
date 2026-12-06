@@ -509,6 +509,7 @@ mod engine {
             Ok(ChunkResult {
                 words: super::group_word_tokens(words),
                 language: None,
+                cost_usd: None,
             })
         }
     }

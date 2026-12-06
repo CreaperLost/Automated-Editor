@@ -6138,10 +6138,14 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 Some(short) => crate::shorts::short_document(reader.document(), short, true)?,
                 None => reader.document().clone(),
             };
-            Ok((
-                document.captions.clone(),
-                crate::captions::CaptionLook::of(&document),
-            ))
+            // As they export: the style dresses them (its caption style, a short's own).
+            let mut captions = document.captions.clone();
+            crate::style::dress_captions(
+                &mut captions,
+                &crate::style::of(&document),
+                crate::style::is_portrait(&document),
+            );
+            Ok((captions, crate::captions::CaptionLook::of(&document)))
         })?;
         let mut lines = vec![format!(
             "{} caption lines ({}{}, {}; emphasis in {}, font {}).",
@@ -7368,6 +7372,22 @@ mod tests {
             listed.split(' ').next().unwrap().parse::<usize>().unwrap()
         };
         let (video, short) = (count(false), count(true));
+        // Each lists the caption style it exports with: the style's, a short's own.
+        let head = |args| {
+            call(&ctx, "captions", args)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            head(json!({})).contains(", karaoke;"),
+            "{}",
+            head(json!({}))
+        );
+        let short_head = head(json!({ "short": "Whole" }));
+        assert!(short_head.contains("in this short, pop;"), "{short_head}");
         // The first line's second word starts a new line, in the short only.
         let listed = call(&ctx, "captions", json!({ "short": "Whole" })).unwrap();
         let first = listed.lines().nth(1).unwrap();
