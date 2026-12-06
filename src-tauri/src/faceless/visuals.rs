@@ -214,6 +214,76 @@ pub fn fills(beats: &[Beat], duration_us: u64) -> Vec<(String, u64)> {
     out
 }
 
+/// How a new take of the narration lines up with the old one: `(old time, new time)` pairs,
+/// both rising, from 0:00 through each word both takes say in the same order to each take's
+/// end. `old`/`new`: each take's words with their start times; `*_len`: each take's length.
+/// Words only one take says (a rewritten scene) are passed over and fall between their
+/// neighbours.
+pub fn narration_map(
+    old: &[(u64, String)],
+    old_len: u64,
+    new: &[(u64, String)],
+    new_len: u64,
+) -> Vec<(u64, u64)> {
+    let key = |w: &str| -> String {
+        w.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let a: Vec<String> = old.iter().map(|(_, w)| key(w)).collect();
+    let b: Vec<String> = new.iter().map(|(_, w)| key(w)).collect();
+    // Longest common run of words, filled from the end so it reads forward.
+    let (n, m) = (a.len(), b.len());
+    let mut table = vec![0u32; (n + 1) * (m + 1)];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            table[at(i, j)] = if !a[i].is_empty() && a[i] == b[j] {
+                table[at(i + 1, j + 1)] + 1
+            } else {
+                table[at(i + 1, j)].max(table[at(i, j + 1)])
+            };
+        }
+    }
+    let mut pairs = vec![(0, 0)];
+    let (mut i, mut j) = (0, 0);
+    while i < n && j < m {
+        if !a[i].is_empty() && a[i] == b[j] {
+            let (o, w) = (old[i].0, new[j].0);
+            let last = *pairs.last().expect("starts with 0:00");
+            if o > last.0 && w > last.1 {
+                pairs.push((o, w));
+            }
+            i += 1;
+            j += 1;
+        } else if table[at(i + 1, j)] >= table[at(i, j + 1)] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let last = *pairs.last().expect("starts with 0:00");
+    if old_len > last.0 && new_len > last.1 {
+        pairs.push((old_len, new_len));
+    }
+    pairs
+}
+
+/// Where a moment of the old take falls in the new one (`pairs` from [`narration_map`]):
+/// between two matched words in proportion, after the last by the same distance.
+pub fn map_time(pairs: &[(u64, u64)], at: u64) -> u64 {
+    let after = pairs.partition_point(|&(o, _)| o <= at);
+    match (after.checked_sub(1).map(|i| pairs[i]), pairs.get(after)) {
+        (Some((o0, n0)), Some(&(o1, n1))) => {
+            let f = (at - o0) as f64 / (o1 - o0) as f64;
+            n0 + (f * (n1 - n0) as f64).round() as u64
+        }
+        (Some((o0, n0)), None) => n0 + (at - o0),
+        _ => at,
+    }
+}
+
 /// What blocks the visuals (errors) and what is worth a look (notes). `words`: the narration's
 /// words with their times on the timeline.
 pub fn judge(
@@ -359,6 +429,53 @@ mod tests {
         at.iter()
             .map(|&s| (s * 1_000_000, "word".to_string()))
             .collect()
+    }
+
+    fn said(text: &str, from_s: f64, gap_s: f64) -> Vec<(u64, String)> {
+        text.split_whitespace()
+            .enumerate()
+            .map(|(i, w)| (((from_s + i as f64 * gap_s) * 1e6) as u64, w.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_take_lines_up_on_the_words_both_say() {
+        // The second sentence is rewritten; the first and last are read again more slowly.
+        let mut old = said("One robot. Then it walked.", 0.5, 0.5);
+        old.extend(said("It works.", 5.0, 0.5));
+        let mut new = said("one robot, then it walked", 0.5, 0.6);
+        new.extend(said("Nothing else changed here at all.", 4.0, 0.5));
+        new.extend(said("It works.", 8.0, 0.5));
+        let pairs = narration_map(&old, 6_000_000, &new, 9_000_000);
+        let s = |x: f64| (x * 1e6) as u64;
+        assert_eq!(
+            pairs,
+            vec![
+                (0, 0),
+                (s(0.5), s(0.5)),
+                (s(1.0), s(1.1)),
+                (s(1.5), s(1.7)),
+                (s(2.0), s(2.3)),
+                (s(2.5), s(2.9)),
+                (s(5.0), s(8.0)),
+                (s(5.5), s(8.5)),
+                (s(6.0), s(9.0)),
+            ]
+        );
+        // On a word, between words, after the end.
+        assert_eq!(map_time(&pairs, s(2.0)), s(2.3));
+        assert_eq!(map_time(&pairs, s(3.75)), s(5.45));
+        assert_eq!(map_time(&pairs, s(7.0)), s(10.0));
+        assert_eq!(map_time(&pairs, 0), 0, "a graphic at 0:00 stays there");
+        // Nothing in common: only the ends line up.
+        let none = narration_map(
+            &said("a b", 0.0, 1.0),
+            4_000_000,
+            &said("c d", 0.0, 1.0),
+            2_000_000,
+        );
+        assert_eq!(none, vec![(0, 0), (4_000_000, 2_000_000)]);
+        assert_eq!(map_time(&none, 2_000_000), 1_000_000);
     }
 
     #[test]

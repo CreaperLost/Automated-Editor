@@ -3,7 +3,8 @@
 //! A general template takes any text, fits a 16:9 video and a 9:16 short, follows the length of
 //! its clip, takes the style's colours and needs no network. The gate looks at the graphic's
 //! files, then at staged copies of it rendered through the pinned HyperFrames:
-//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast) at 16:9 and 9:16,
+//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast, text under a
+//!   phone's reading size) at 16:9 and 9:16,
 //!   with the graphic's own values and again with long test values for every string variable,
 //!   and in a short's split part (1080x864, its portrait rules on, as the app renders it there);
 //! - stills of a 3 s copy and an 8 s copy, eased in and out as over the full-screen camera: the
@@ -31,7 +32,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Bumped when the checks change, so older results are not reused.
-const GATE_VERSION: u32 = 3;
+const GATE_VERSION: u32 = 4;
 /// The two lengths the gate plays a graphic at.
 pub const SHORT_US: u64 = 3_000_000;
 pub const LONG_US: u64 = 8_000_000;
@@ -54,6 +55,10 @@ const OVERLAY_MAX: f64 = 0.6;
 const CUT_SHOWN_SHARE: f64 = 0.5;
 /// A variable changes the picture when this many pixels differ.
 const CHANGED_PIXELS: usize = 100;
+/// The accent shows in a shape when at least this share of the frame wears it...
+const ACCENT_MIN: f64 = 0.001;
+/// ...and is lost at another shape when less than this share of the 16:9 amount is left.
+const ACCENT_KEPT: f64 = 0.2;
 /// What a string variable is set to, to see that it changes the picture.
 const OTHER_VALUE: &str = "Wxyz 0123";
 /// Words long test values are made of when a variable's default is empty.
@@ -778,6 +783,59 @@ fn overflows(report: &Value) -> Vec<String> {
         .collect()
 }
 
+/// HyperFrames' craft finding that text stays under what a phone can read (2.6% of the frame's
+/// short side, held 0.5 s or more). Its other craft findings judge a whole film, not a graphic
+/// the app places: the app brings it on (`first_frame_empty`), sets its length
+/// (`line_unread`) and holds it over the video (`dead_stretch`).
+fn small_text(report: &Value) -> Vec<String> {
+    report["craft"]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["code"].as_str() == Some("text_below_floor"))
+        .map(|f| {
+            let message = f["message"].as_str().unwrap_or("text under the type floor");
+            // The advice after the colon names HyperFrames' files; the measure is enough.
+            message
+                .split_once(": set ")
+                .map_or(message, |(measure, _)| measure)
+                .to_string()
+        })
+        .collect()
+}
+
+/// Text a phone can read in every checked run: a fail when the graphic's own text is too
+/// small, a warning when only very long text shrinks under the floor.
+fn text_size(runs: &[(&str, &RunResult, bool)]) -> Check {
+    let mut own = Vec::new();
+    let mut long = Vec::new();
+    for (which, run, long_text) in runs {
+        if let Some(report) = &run.check {
+            for line in small_text(report) {
+                let line = format!("{which}: {line}");
+                if *long_text {
+                    long.push(line);
+                } else {
+                    own.push(line);
+                }
+            }
+        }
+    }
+    let label = "Text a phone can read";
+    if !own.is_empty() {
+        check("textSize", label, Status::Fail, own.join("; "))
+    } else if !long.is_empty() {
+        check("textSize", label, Status::Warn, long.join("; "))
+    } else {
+        check(
+            "textSize",
+            label,
+            Status::Pass,
+            "no reading text under 2.6% of the frame's short side",
+        )
+    }
+}
+
 /// One staged copy of the graphic, rendered for the gate.
 struct Run {
     /// Short: it names the folder.
@@ -904,13 +962,14 @@ pub fn run(
         Run {
             key: "tl".into(),
             size: TALL,
-            length_us: LONG_US,
+            // As long as the 16:9 one, so their stills show the same moment.
+            length_us: SHORT_US,
             values: long,
             check: true,
             contrast: false,
             entrance: super::Entrance::Ease,
             split: false,
-            at: times(LONG_US, &[0.5], false),
+            at: times(SHORT_US, &[0.5], false),
         },
     ];
     for (n, decl) in strings.iter().enumerate() {
@@ -1097,7 +1156,29 @@ pub fn run(
         )
     });
 
+    checks.push(text_size(&[
+        ("16:9", wide, false),
+        ("9:16", tall, false),
+        ("a short's split part", split, false),
+        ("16:9 with long text", wide_long, true),
+        ("9:16 with long text", tall_long, true),
+    ]));
     checks.push(platform_bars(tall));
+    let colour = |id: &str| {
+        values
+            .get(id)
+            .and_then(Value::as_str)
+            .and_then(|hex| crate::project::layout::parse_hex_rgb(hex).ok())
+    };
+    if let Some(kept) = accent_kept(
+        colour("accent"),
+        [colour("background"), colour("text")],
+        (wide, wide_long),
+        tall_long,
+        split,
+    ) {
+        checks.push(kept);
+    }
 
     // Follows the clip's length. A graphic that holds to the end (an end card) may stay shown.
     let holds = holds_end(&html);
@@ -1167,7 +1248,9 @@ pub fn run(
         "fitsWide",
         "fitsTall",
         "fitsSplit",
+        "textSize",
         "platformBars",
+        "accentKept",
         "lengthShort",
         "lengthLong",
         "cut",
@@ -1247,6 +1330,91 @@ fn platform_bars(tall: &RunResult) -> Check {
             ),
         )
     }
+}
+
+/// The share of `frame` that wears `colour`: opaque pixels within a little of it.
+fn wearing(frame: &RgbaImage, colour: [u8; 3]) -> f64 {
+    let total = (frame.width() as u64 * frame.height() as u64).max(1);
+    let near = frame
+        .pixels()
+        .filter(|p| p.0[3] >= 200 && (0..3).all(|i| p.0[i].abs_diff(colour[i]) <= 24))
+        .count() as u64;
+    near as f64 / total as f64
+}
+
+/// Whether what the graphic draws in its accent at 16:9 (a bar, a line, a mark) is still there
+/// at 9:16 and in a short's split part: a portrait rule that collapses a part to nothing passes
+/// every fit check, as nothing overflows. `None` when the accent can't be told apart (no
+/// accent, or one close to the background or text) or the graphic hardly uses it.
+fn accent_kept(
+    accent: Option<[u8; 3]>,
+    others: [Option<[u8; 3]>; 2],
+    (wide, wide_long): (&RunResult, &RunResult),
+    tall_long: &RunResult,
+    split: &RunResult,
+) -> Option<Check> {
+    const LABEL: &str = "Its accent parts show at 9:16";
+    let accent = accent?;
+    let close = |other: [u8; 3]| (0..3).all(|i| accent[i].abs_diff(other[i]) <= 48);
+    if others.into_iter().flatten().any(close) {
+        return None;
+    }
+    // Each shape against 16:9 at the same moment of a clip as long, with the same text: the
+    // middle of a 3 s one (the split part with its own text, 9:16 with long text).
+    let pairs = [
+        (
+            wide.frames.get(1),
+            split.frames.first(),
+            "in a short's split part",
+        ),
+        (
+            wide_long.frames.first(),
+            tall_long.frames.first(),
+            "at 9:16",
+        ),
+    ];
+    let mut judged = false;
+    let mut lost = Vec::new();
+    for (at_wide, other, which) in pairs {
+        let (Some(at_wide), Some(other)) = (at_wide, other) else {
+            continue;
+        };
+        let wide_share = wearing(at_wide, accent);
+        if wide_share < ACCENT_MIN {
+            continue;
+        }
+        judged = true;
+        let share = wearing(other, accent);
+        if share < wide_share * ACCENT_KEPT {
+            lost.push(format!(
+                "{which} ({:.1}% of the frame against {:.1}% at 16:9)",
+                share * 100.0,
+                wide_share * 100.0
+            ));
+        }
+    }
+    if !judged {
+        return None;
+    }
+    Some(if lost.is_empty() {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Pass,
+            "what it draws in the accent at 16:9 shows at 9:16 and in a split part too",
+        )
+    } else {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Warn,
+            format!(
+                "what it draws in the accent at 16:9 is gone {}: a portrait rule may squeeze a \
+                 part to nothing (a flex: 1 item in a column has no height); give it a size",
+                lost.join(" and ")
+            ),
+        )
+    })
 }
 
 /// Whether the root composition element says the graphic holds to the end of its clip
@@ -1980,6 +2148,36 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
     }
 
     #[test]
+    fn small_text_fails_and_only_long_text_warns() {
+        let run = |code: &str| RunResult {
+            check: Some(serde_json::json!({"craft": {"findings": [
+                {"code": code, "severity": "warning", "message": "Type floor is 22 px (2.6% of the 864 px short side, what a phone can read) and \"Record\" renders at 3 px for 1.00 s: set reading text to at least 22 px, or put data-layout-ignore on it; see references/look.md."},
+                {"code": "first_frame_empty", "severity": "warning", "message": "Frame 0 shows only the background"}
+            ]}})),
+            ..Default::default()
+        };
+        let (small, unread, clean) = (
+            run("text_below_floor"),
+            run("line_unread"),
+            RunResult::default(),
+        );
+        // The app owns the entrance, length and hold: only the type floor counts.
+        let pass = text_size(&[("16:9", &unread, false), ("9:16", &clean, false)]);
+        assert_eq!(pass.status, Status::Pass);
+        let warn = text_size(&[
+            ("16:9", &clean, false),
+            ("16:9 with long text", &small, true),
+        ]);
+        assert_eq!(warn.status, Status::Warn);
+        let fail = text_size(&[("a short's split part", &small, false)]);
+        assert_eq!(fail.status, Status::Fail);
+        assert!(fail
+            .reason
+            .starts_with("a short's split part: Type floor is 22 px"));
+        assert!(fail.reason.ends_with("for 1.00 s"), "{}", fail.reason);
+    }
+
+    #[test]
     fn the_sheet_holds_every_tile() {
         let wide = RgbaImage::from_pixel(192, 108, Rgba([255, 0, 0, 255]));
         let tall = RgbaImage::from_pixel(108, 192, Rgba([0, 0, 255, 128]));
@@ -2101,6 +2299,12 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 .unwrap();
             if bars.status != Status::Pass {
                 under_bars.push(format!("{}: {}", template.name, bars.reason));
+            }
+            // And keep what they draw in the accent at 9:16.
+            if let Some(kept) = report.checks.iter().find(|c| c.id == "accentKept") {
+                if kept.status != Status::Pass {
+                    under_bars.push(format!("{}: {}", template.name, kept.reason));
+                }
             }
             assert!(Path::new(report.sheet.as_deref().unwrap()).is_file());
             // A picture part, and the device, with pictures in it: a library illustration and
@@ -2245,6 +2449,56 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(!holds_end(
             "<div data-composition-id=\"g\"><p data-holds-end></p>"
         ));
+    }
+
+    #[test]
+    fn accent_parts_lost_at_9_16_warn() {
+        let card = [250, 250, 250];
+        let accent = [0, 113, 227];
+        // A 10x10 card with `bar` pixels of its first row in the accent.
+        let frame = |bar: u32| {
+            let mut f = RgbaImage::from_pixel(10, 10, Rgba([250, 250, 250, 255]));
+            for x in 0..bar {
+                f.put_pixel(x, 0, Rgba([0, 113, 227, 255]));
+            }
+            f
+        };
+        let run = |frames: Vec<RgbaImage>| RunResult {
+            frames,
+            ..Default::default()
+        };
+        let wide = run(vec![frame(0), frame(8), frame(4), frame(0)]);
+        let wide_long = run(vec![frame(6)]);
+        let kept = run(vec![frame(3)]);
+        let gone = run(vec![frame(0)]);
+        let others = [Some(card), Some([29, 29, 31])];
+        let pass = accent_kept(Some(accent), others, (&wide, &wide_long), &kept, &kept).unwrap();
+        assert_eq!(pass.status, Status::Pass);
+        let warn = accent_kept(
+            Some(accent),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &run(vec![frame(1)]),
+        )
+        .unwrap();
+        assert_eq!(warn.status, Status::Warn);
+        assert!(
+            warn.reason.contains("at 9:16") && warn.reason.contains("split part"),
+            "{}",
+            warn.reason
+        );
+        // Not judged: a graphic with no accent drawn, or an accent like its background.
+        let plain = run(vec![frame(0), frame(0), frame(0), frame(0)]);
+        assert!(accent_kept(Some(accent), others, (&plain, &gone), &gone, &gone).is_none());
+        assert!(accent_kept(
+            Some([240, 245, 250]),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &gone
+        )
+        .is_none());
     }
 
     /// A 10x10 frame with its bottom two rows covered: a lower third.

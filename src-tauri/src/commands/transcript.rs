@@ -352,7 +352,7 @@ fn transcribe_online(
             progress,
         ) {
             Ok(mut output) => {
-                // The services don't say what a transcription cost: recorded as unknown.
+                // OpenRouter says what each chunk cost; ElevenLabs doesn't (unknown).
                 let seconds: u64 = ctx
                     .segments
                     .iter()
@@ -366,7 +366,7 @@ fn transcribe_online(
                         ProviderKind::ElevenLabs => "ElevenLabs",
                         _ => "OpenRouter",
                     },
-                    None,
+                    output.cost_usd,
                     &format!("{seconds} s of audio"),
                 );
                 if !failed.is_empty() {

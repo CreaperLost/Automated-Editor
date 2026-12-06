@@ -4832,7 +4832,7 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 } else {
                     ", as is (not general)"
                 },
-                item.item.use_when,
+                sentence(&item.item.use_when),
                 variable_list(&item.variables)
             )
         }));
@@ -4903,6 +4903,16 @@ fn seconds(us: u64) -> String {
 
 /// A graphic's variables in a line: `title "Setting up"`, `count 3`, `side (left|right) "left"`,
 /// without the colours the style sets.
+/// `text` ending as a sentence does, so what follows it on the line reads apart.
+fn sentence(text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.ends_with(['.', '!', '?']) {
+        text.to_string()
+    } else {
+        format!("{text}.")
+    }
+}
+
 fn variable_list(variables: &[crate::graphics::VariableDecl]) -> String {
     let listed: Vec<String> = variables
         .iter()
@@ -6138,10 +6148,14 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 Some(short) => crate::shorts::short_document(reader.document(), short, true)?,
                 None => reader.document().clone(),
             };
-            Ok((
-                document.captions.clone(),
-                crate::captions::CaptionLook::of(&document),
-            ))
+            // As they export: the style dresses them (its caption style, a short's own).
+            let mut captions = document.captions.clone();
+            crate::style::dress_captions(
+                &mut captions,
+                &crate::style::of(&document),
+                crate::style::is_portrait(&document),
+            );
+            Ok((captions, crate::captions::CaptionLook::of(&document)))
         })?;
         let mut lines = vec![format!(
             "{} caption lines ({}{}, {}; emphasis in {}, font {}).",
@@ -6297,6 +6311,13 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 mod tests {
     use super::*;
     use crate::mcp::tests_support::lesson;
+
+    #[test]
+    fn a_library_items_use_when_ends_as_a_sentence() {
+        assert_eq!(sentence("A share got smaller "), "A share got smaller.");
+        assert_eq!(sentence("For numbers."), "For numbers.");
+        assert_eq!(sentence(""), "");
+    }
 
     fn call(ctx: &Ctx, name: &str, args: Value) -> Result<String, String> {
         let tool = crate::mcp::tools::find(name).unwrap();
@@ -7368,6 +7389,22 @@ mod tests {
             listed.split(' ').next().unwrap().parse::<usize>().unwrap()
         };
         let (video, short) = (count(false), count(true));
+        // Each lists the caption style it exports with: the style's, a short's own.
+        let head = |args| {
+            call(&ctx, "captions", args)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            head(json!({})).contains(", karaoke;"),
+            "{}",
+            head(json!({}))
+        );
+        let short_head = head(json!({ "short": "Whole" }));
+        assert!(short_head.contains("in this short, pop;"), "{short_head}");
         // The first line's second word starts a new line, in the short only.
         let listed = call(&ctx, "captions", json!({ "short": "Whole" })).unwrap();
         let first = listed.lines().nth(1).unwrap();

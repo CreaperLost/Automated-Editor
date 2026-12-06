@@ -506,8 +506,15 @@ pub struct VoiceResult {
     pub done: bool,
     /// What the transcription said besides the words (provider fallbacks, language).
     pub diagnostics: Vec<String>,
+    /// Graphics moved to stay on their words in the new take.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub graphics_moved: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<OpenedProject>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Voices the open production's reviewed script with the channel's voice (OpenRouter, the
@@ -624,6 +631,27 @@ pub fn faceless_voice_impl(
         .map(|w| (w.text.clone(), w.source_start_us, w.source_end_us))
         .collect();
     made.heard_words = words.len();
+    // A new take moves its words: the graphics placed on the old one's go with them.
+    let mut opened = opened;
+    let mut graphics_moved = 0;
+    if !same_file {
+        let old = previous.as_ref().and_then(|p| {
+            let sound = p.sound.as_deref()?;
+            let transcript = crate::transcript::store::load_transcript(&root, sound).ok()??;
+            Some((narration_words(&transcript), p.duration_us))
+        });
+        if let Some((old, old_len)) = old {
+            let pairs = faceless::visuals::narration_map(
+                &old,
+                old_len,
+                &narration_words(&transcript),
+                made.duration_us,
+            );
+            let (project, moved) = graphics_follow_narration(state, &root, &pairs)?;
+            graphics_moved = moved;
+            opened = project.or(opened);
+        }
+    }
     made.issues = voice::heard_issues(&script, &made, &words);
     let spoken_words: usize = script
         .scenes
@@ -634,7 +662,105 @@ pub fn faceless_voice_impl(
     // A listen already given stays with the same audio.
     made.accepted = same_file && previous.as_ref().is_some_and(|p| p.accepted);
     made.inputs = inputs;
-    finish_voice(&root, made, diagnostics, opened)
+    let mut result = finish_voice(&root, made, diagnostics, opened)?;
+    result.graphics_moved = graphics_moved;
+    Ok(result)
+}
+
+/// The narration's words (start, text), in its own time: it plays from 0:00.
+fn narration_words(transcript: &crate::transcript::Transcript) -> Vec<(u64, String)> {
+    transcript
+        .words
+        .iter()
+        .filter(|w| w.kind == crate::transcript::WordKind::Word)
+        .map(|w| (w.source_start_us, w.text.clone()))
+        .collect()
+}
+
+/// Moves every graphic so it stays on the words it was placed on in the old take: its start,
+/// end and action (`cue`) go where those moments fall in the new take (`pairs`, from
+/// `visuals::narration_map`), as one undo step. Returns the project when anything moved, and
+/// how many graphics did.
+fn graphics_follow_narration(
+    state: &AppState,
+    root: &std::path::Path,
+    pairs: &[(u64, u64)],
+) -> Result<(Option<OpenedProject>, usize), String> {
+    use faceless::visuals;
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    if reader.root() != root {
+        return Err("The project changed while the narration was made".into());
+    }
+    let document = reader.document();
+    let revision = document.revision;
+    let mut next = document.clone();
+    let mut moved = 0;
+    let mut cues = Vec::new();
+    for beat in visuals::gather(&next, root) {
+        let start = visuals::map_time(pairs, beat.start_us);
+        let end = visuals::map_time(pairs, beat.end_us).max(start + 1);
+        let placed = (start, end) != (beat.start_us, beat.end_us);
+        if placed {
+            let clip = next
+                .sequence
+                .tracks
+                .iter_mut()
+                .flat_map(|t| t.clips.iter_mut())
+                .find(|c| c.id == beat.clip_id)
+                .ok_or("A graphic's clip is gone")?;
+            clip.start_us = start;
+            clip.duration_us = end - start;
+        }
+        let dir = crate::graphics::folder(root, &beat.asset_id);
+        let cue = beat
+            .cue_us
+            .map(|at| {
+                (visuals::map_time(pairs, at).saturating_sub(start) as f64 / 1e4).round() / 100.0
+            })
+            .filter(|&cue| {
+                crate::graphics::read_source(&dir)
+                    .ok()
+                    .and_then(|s| s.variables.get("cue").and_then(|v| v.as_f64()))
+                    != Some(cue)
+            });
+        if let Some(cue) = cue {
+            cues.push((beat.asset_id.clone(), cue));
+        }
+        if placed || cue.is_some() {
+            moved += 1;
+        }
+    }
+    if moved == 0 {
+        return Ok((None, 0));
+    }
+    for track in &mut next.sequence.tracks {
+        track.clips.sort_by_key(|c| c.start_us);
+    }
+    crate::sequence::validate_sequence(&next.sequence, &next.assets)?;
+    let mut kept_files = Vec::new();
+    for (asset_id, cue) in cues {
+        let dir = crate::graphics::folder(root, &asset_id);
+        let mut source = crate::graphics::read_source(&dir)?;
+        kept_files.push((asset_id.clone(), reader.keep_graphic_files(&asset_id)?));
+        source
+            .variables
+            .insert("cue".into(), serde_json::json!(cue));
+        crate::graphics::write_source(&dir, &source)?;
+    }
+    let label = "Graphics follow the new narration".to_string();
+    let project = if kept_files.is_empty() {
+        reader.name_next_step(label);
+        Some(reader.commit_document(revision, next)?)
+    } else {
+        reader.commit_graphic_files(revision, kept_files, Some(next), label)?
+    };
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    Ok((project, moved))
 }
 
 /// Whether the open project's timeline still plays asset `id`.
@@ -672,6 +798,7 @@ fn finish_voice(
         voice,
         done,
         diagnostics,
+        graphics_moved: 0,
         opened,
     })
 }
@@ -1206,6 +1333,82 @@ mod tests {
 
     /// GAP-008: narration made from script A never certifies script B, whether accepted late
     /// or finished after B's review.
+    #[test]
+    fn graphics_follow_a_new_take_of_the_narration() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = faceless::create(dir.path(), "Retake", Format::Short, &[]).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let voice_dir = faceless::voice::folder(&root);
+        std::fs::create_dir_all(&voice_dir).unwrap();
+        tone(&voice_dir.join("n.wav"), 12);
+        place_narration(state, &root, "voice/n.wav", None).unwrap();
+        let (handle, revision) = {
+            let opened = state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            (
+                reader.summary.project_handle.clone(),
+                reader.summary.revision,
+            )
+        };
+        let graphic = |template: &str, at_us: u64| super::super::graphics::VideoGraphic {
+            from: super::super::graphics::ShortGraphicFrom::Template {
+                template: template.into(),
+            },
+            at_us,
+            length_us: Some(3_000_000),
+            name: None,
+            variables: serde_json::Map::from_iter([("source".into(), "".into())]),
+        };
+        super::super::graphics::project_graphics_add_impl(
+            state,
+            handle,
+            revision,
+            vec![graphic("headline", 1_000_000), graphic("bars", 6_000_000)],
+        )
+        .unwrap();
+        // The new take says the words from 1 s on 40% slower until 6 s, then 2 s later.
+        let s = |x: f64| (x * 1e6) as u64;
+        let pairs = [
+            (0, 0),
+            (s(1.0), s(1.0)),
+            (s(6.0), s(8.0)),
+            (s(12.0), s(14.0)),
+        ];
+        let (opened, moved) = graphics_follow_narration(state, &root, &pairs).unwrap();
+        assert!(opened.is_some());
+        assert_eq!(moved, 2);
+        let document = state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .clone();
+        let beats = faceless::visuals::gather(&document, &root);
+        let at: Vec<_> = beats
+            .iter()
+            .map(|b| (b.start_us, b.end_us, b.cue_us))
+            .collect();
+        assert_eq!(
+            at,
+            vec![
+                // The headline's action, 1.2 s in, was at 2.2 s: now at 2.68 s.
+                (s(1.0), s(5.2), Some(s(2.68))),
+                (s(8.0), s(11.0), Some(s(9.0))),
+            ]
+        );
+        // The same take again moves nothing.
+        let (opened, moved) =
+            graphics_follow_narration(state, &root, &[(0, 0), (s(12.0), s(12.0))]).unwrap();
+        assert!(opened.is_none());
+        assert_eq!(moved, 0);
+    }
+
     #[test]
     fn old_narration_cannot_certify_a_newer_script() {
         let dir = tempfile::tempdir().unwrap();
