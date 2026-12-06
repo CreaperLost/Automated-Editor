@@ -5,8 +5,9 @@
 //! A finished video export keeps the edit it was made from (`exported-edit.json.gz`, the
 //! newest one only). The list compares that edit with the edit now, part by part: cuts and
 //! what was put back (with the words they took out), graphics and other clips added, removed,
-//! moved or changed, layout sections, zooms, screen effects, chapters, muted moments, then the
-//! settings that change the whole video.
+//! moved or changed, layout sections, zooms, screen effects, chapters, muted moments, caption
+//! words corrected since (the export keeps the words its captions showed), then the settings
+//! that change the whole video.
 use crate::project::revision::EditDocument;
 use crate::sequence::{AssetKind, Clip};
 use crate::timeline::TimelineMapper;
@@ -21,6 +22,31 @@ const MIN_US: u64 = 40_000;
 const MAX_CHANGES: usize = 200;
 /// Words quoted from a cut.
 const MAX_WORDS: usize = 12;
+/// More caption words changed than this in one sound: one line for all of them (it was
+/// transcribed again), not one per word.
+const MAX_WORD_FIXES: usize = 10;
+
+/// The words captions showed, by sound key: each word's id and text.
+pub type CaptionWords =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>;
+
+/// The words of `transcripts` (by sound key), as captions show them.
+pub fn caption_words<'a>(
+    transcripts: impl IntoIterator<Item = (&'a String, &'a crate::transcript::Transcript)>,
+) -> CaptionWords {
+    transcripts
+        .into_iter()
+        .map(|(key, transcript)| {
+            let words = transcript
+                .words
+                .iter()
+                .filter(|w| w.kind == crate::transcript::WordKind::Word)
+                .map(|w| (w.id.clone(), w.text.trim().to_string()))
+                .collect();
+            (key.clone(), words)
+        })
+        .collect()
+}
 
 /// The edit a video export was made from.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -32,6 +58,9 @@ pub struct Exported {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_path: Option<String>,
     pub document: EditDocument,
+    /// The words its captions showed (none when captions were off).
+    #[serde(default, skip_serializing_if = "CaptionWords::is_empty")]
+    pub caption_words: CaptionWords,
 }
 
 /// Keeps the edit of the video export that just finished, in place of the one before.
@@ -64,8 +93,8 @@ pub struct Change {
     /// Where it ends, for a change that lasts (a clip, a section, a zoom).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_us: Option<u64>,
-    /// `cut`, `restored`, `graphic`, `clip`, `layout`, `zoom`, `effect`, `chapter`, `mute` or
-    /// `setting`.
+    /// `cut`, `restored`, `graphic`, `clip`, `layout`, `zoom`, `effect`, `chapter`, `mute`,
+    /// `caption` or `setting`.
     pub kind: &'static str,
     pub text: String,
 }
@@ -149,13 +178,20 @@ fn seconds(us: u64) -> String {
 }
 
 /// The list for `exported` against the edit `now`. `words(asset, a, b)` gives the words spoken
-/// in that stretch of the asset's own time, for quoting cuts.
+/// in that stretch of the asset's own time, for quoting cuts; `transcripts` (by sound key) are
+/// the words captions show now.
 pub fn view(
     exported: Exported,
     now: &EditDocument,
     words: &dyn Fn(&str, u64, u64) -> Vec<String>,
+    transcripts: &[(String, crate::transcript::Transcript)],
 ) -> ChangesView {
     let mut changes = between(&exported.document, now, words);
+    if exported.document.captions.enabled && now.captions.enabled {
+        changes.extend(caption_fixes(&exported.caption_words, transcripts, now));
+        // Stable: the whole-video settings stay last, in their order.
+        changes.sort_by_key(|c| (c.at_us.is_none(), c.at_us.unwrap_or(0)));
+    }
     let more = changes.len().saturating_sub(MAX_CHANGES);
     changes.truncate(MAX_CHANGES);
     ChangesView {
@@ -166,6 +202,59 @@ pub fn view(
         changes,
         more,
     }
+}
+
+/// Caption words whose text changed since `was` (a transcript fix), each where it plays now;
+/// words cut out since are left to the cut. Many in one sound (transcribed again) are one
+/// whole-video line.
+fn caption_fixes(
+    was: &CaptionWords,
+    now: &[(String, crate::transcript::Transcript)],
+    document: &EditDocument,
+) -> Vec<Change> {
+    let mut out = Vec::new();
+    for (key, transcript) in now {
+        let Some(old) = was.get(key) else { continue };
+        let Ok(clock) = document.transcript_clock(key) else {
+            continue;
+        };
+        let fixes: Vec<Change> = transcript
+            .words
+            .iter()
+            .filter(|w| w.kind == crate::transcript::WordKind::Word)
+            .filter_map(|w| {
+                let text = w.text.trim();
+                let before = old.get(&w.id).map(String::as_str);
+                if before == Some(text) {
+                    return None;
+                }
+                let at = clock.source_to_edited_us(w.source_start_us)?;
+                let text = match before {
+                    Some(before) => {
+                        format!("Caption \u{201c}{before}\u{201d} \u{2192} \u{201c}{text}\u{201d}")
+                    }
+                    None => format!("Caption word \u{201c}{text}\u{201d} added"),
+                };
+                Some(Change {
+                    at_us: Some(at),
+                    end_us: None,
+                    kind: "caption",
+                    text,
+                })
+            })
+            .collect();
+        if fixes.len() > MAX_WORD_FIXES {
+            out.push(Change {
+                at_us: None,
+                end_us: None,
+                kind: "setting",
+                text: format!("Captions: {} words read differently", fixes.len()),
+            });
+        } else {
+            out.extend(fixes);
+        }
+    }
+    out
 }
 
 /// Every change from `was` to `now`: timed ones in time order, then the whole-video settings.
@@ -786,6 +875,110 @@ mod tests {
         assert_eq!((changes[0].at_us, changes[0].kind), (None, "setting"));
     }
 
+    fn transcript(texts: &[&str]) -> crate::transcript::Transcript {
+        let words = texts
+            .iter()
+            .enumerate()
+            .map(|(i, text)| crate::transcript::TranscriptWord {
+                id: String::new(),
+                text: (*text).into(),
+                kind: crate::transcript::WordKind::Word,
+                source_start_us: (i as u64 + 1) * 4 * S,
+                source_end_us: (i as u64 + 1) * 4 * S + S / 2,
+                confidence: None,
+                speaker: None,
+            })
+            .collect();
+        crate::transcript::Transcript::new(
+            "rec.mic".into(),
+            crate::transcript::ProviderKind::Parakeet,
+            "test".into(),
+            None,
+            words,
+        )
+    }
+
+    fn exported(document: EditDocument, words: CaptionWords) -> Exported {
+        Exported {
+            job_id: "j1".into(),
+            finished_at: None,
+            output_path: None,
+            document,
+            caption_words: words,
+        }
+    }
+
+    /// A transcript fix changes the captions the video shows: the word is listed where it
+    /// plays now, after a cut before it.
+    #[test]
+    fn a_corrected_caption_word_is_listed_where_it_plays_now() {
+        let mut was = document();
+        was.captions.enabled = true;
+        let old = transcript(&["one", "too", "three", "four"]);
+        let shown = caption_words([(&"rec.mic".to_string(), &old)]);
+        let now = cut(&was, 5 * S, 7 * S);
+        let fixed = transcript(&["one", "two", "three", "for"]);
+        let fixed = vec![("rec.mic".to_string(), fixed)];
+        let view = view(
+            exported(was.clone(), shown.clone()),
+            &now,
+            &no_words,
+            &fixed,
+        );
+        let captions: Vec<_> = view
+            .changes
+            .iter()
+            .filter(|c| c.kind == "caption")
+            .map(|c| (c.at_us, c.text.as_str()))
+            .collect();
+        assert_eq!(
+            captions,
+            vec![
+                (
+                    Some(6 * S),
+                    "Caption \u{201c}too\u{201d} \u{2192} \u{201c}two\u{201d}"
+                ),
+                (
+                    Some(14 * S),
+                    "Caption \u{201c}four\u{201d} \u{2192} \u{201c}for\u{201d}"
+                ),
+            ]
+        );
+        // In time order: the cut at 5 s first.
+        assert_eq!(view.changes[0].kind, "cut");
+        assert_eq!(view.changes.len(), 3);
+
+        // Captions off: the words don't show, so nothing to check.
+        let mut off = was.clone();
+        off.captions.enabled = false;
+        let view_off = view_of(exported(off.clone(), shown.clone()), &off, &fixed);
+        assert!(view_off.changes.is_empty(), "{:?}", view_off.changes);
+
+        // Transcribed again: one whole-video line, not a word each.
+        let many: Vec<String> = (0..12).map(|i| format!("w{i}")).collect();
+        let many_old = transcript(&many.iter().map(String::as_str).collect::<Vec<_>>());
+        let again: Vec<String> = (0..12).map(|i| format!("x{i}")).collect();
+        let again = transcript(&again.iter().map(String::as_str).collect::<Vec<_>>());
+        let view_again = view_of(
+            exported(
+                was.clone(),
+                caption_words([(&"rec.mic".to_string(), &many_old)]),
+            ),
+            &was,
+            &[("rec.mic".to_string(), again)],
+        );
+        let texts: Vec<_> = view_again.changes.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(texts, vec!["Captions: 12 words read differently"]);
+    }
+
+    fn view_of(
+        exported: Exported,
+        now: &EditDocument,
+        transcripts: &[(String, crate::transcript::Transcript)],
+    ) -> ChangesView {
+        view(exported, now, &no_words, transcripts)
+    }
+
     #[test]
     fn the_exported_edit_is_kept_and_read_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -795,11 +988,12 @@ mod tests {
             finished_at: Some("2026-11-28 15:00".into()),
             output_path: None,
             document: document(),
+            caption_words: Default::default(),
         };
         save(dir.path(), &exported).unwrap();
         let back = load(dir.path()).unwrap();
         assert_eq!(back.document, exported.document);
-        let view = view(back, &cut(&document(), 0, S), &no_words);
+        let view = view(back, &cut(&document(), 0, S), &no_words, &[]);
         assert!(!view.none_yet);
         assert!(
             view.as_text().contains("0:00.0 Cut 1.0 s"),

@@ -1205,7 +1205,7 @@ export interface ExportChange {
   /** Where to look in the edit now; none for a setting that changes the whole video. */
   atUs?: number;
   endUs?: number;
-  kind: "cut" | "restored" | "graphic" | "clip" | "layout" | "zoom" | "effect" | "chapter" | "mute" | "setting";
+  kind: "cut" | "restored" | "graphic" | "clip" | "layout" | "zoom" | "effect" | "chapter" | "mute" | "caption" | "setting";
   text: string;
 }
 
