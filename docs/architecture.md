@@ -414,7 +414,8 @@ need acceptance. Release-time source/time-word rechecks are FCL-9, not built gua
 Spend (`spend.rs`): each paid call the app makes for an open project is appended to the
 project's `spend.json` as it happens, outside the undo history: narration (OpenRouter), Treg
 web, YouTube and page-read costs (summed per call through `WithTreg`), release checks, drawn
-pictures, generated thumbnails and online transcription (cost unknown, so kept as unknown).
+pictures, generated thumbnails and online transcription (OpenRouter's `usage.cost` summed over
+the chunks; ElevenLabs reports none, so its runs stay unknown).
 The app's AI passes (filler and retake review, chapters, clips) add one entry per pass: the
 chat client asks OpenRouter for `usage.cost` and sums each answered request; OpenAI reports
 no cost, so its requests go in as one unknown entry. A pass that fails or is cancelled after

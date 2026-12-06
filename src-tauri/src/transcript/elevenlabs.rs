@@ -377,6 +377,8 @@ pub(crate) fn parse_response(body: &str) -> Result<ChunkResult, String> {
     Ok(ChunkResult {
         words,
         language: response.language_code,
+        // ElevenLabs doesn't say what a request cost.
+        cost_usd: None,
     })
 }
 
@@ -388,6 +390,15 @@ struct OpenRouterResponse {
     language: Option<String>,
     #[serde(default)]
     words: Vec<OpenRouterWord>,
+    #[serde(default)]
+    usage: Option<OpenRouterUsage>,
+}
+
+/// What OpenRouter charged for the request (`usage.cost`, in dollars).
+#[derive(Deserialize)]
+struct OpenRouterUsage {
+    #[serde(default)]
+    cost: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -437,6 +448,7 @@ pub(crate) fn parse_openrouter_response(body: &str) -> Result<ChunkResult, Strin
     Ok(ChunkResult {
         words,
         language: response.language,
+        cost_usd: response.usage.and_then(|u| u.cost),
     })
 }
 
@@ -504,6 +516,7 @@ mod tests {
         assert_eq!(result.words[0].source_start_us, 100_000);
         assert_eq!(result.words[0].speaker.as_deref(), Some("speaker_0"));
         assert_eq!(result.words[2].kind, WordKind::AudioEvent);
+        assert_eq!(result.cost_usd, Some(0.0001), "OpenRouter's charge is kept");
         assert!(parse_openrouter_response(r#"{"text": "hello"}"#).is_err());
         assert!(parse_openrouter_response(r#"{"text": ""}"#)
             .unwrap()
