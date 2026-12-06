@@ -3,7 +3,8 @@
 //! A general template takes any text, fits a 16:9 video and a 9:16 short, follows the length of
 //! its clip, takes the style's colours and needs no network. The gate looks at the graphic's
 //! files, then at staged copies of it rendered through the pinned HyperFrames:
-//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast) at 16:9 and 9:16,
+//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast, text under a
+//!   phone's reading size) at 16:9 and 9:16,
 //!   with the graphic's own values and again with long test values for every string variable,
 //!   and in a short's split part (1080x864, its portrait rules on, as the app renders it there);
 //! - stills of a 3 s copy and an 8 s copy, eased in and out as over the full-screen camera: the
@@ -782,6 +783,59 @@ fn overflows(report: &Value) -> Vec<String> {
         .collect()
 }
 
+/// HyperFrames' craft finding that text stays under what a phone can read (2.6% of the frame's
+/// short side, held 0.5 s or more). Its other craft findings judge a whole film, not a graphic
+/// the app places: the app brings it on (`first_frame_empty`), sets its length
+/// (`line_unread`) and holds it over the video (`dead_stretch`).
+fn small_text(report: &Value) -> Vec<String> {
+    report["craft"]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["code"].as_str() == Some("text_below_floor"))
+        .map(|f| {
+            let message = f["message"].as_str().unwrap_or("text under the type floor");
+            // The advice after the colon names HyperFrames' files; the measure is enough.
+            message
+                .split_once(": set ")
+                .map_or(message, |(measure, _)| measure)
+                .to_string()
+        })
+        .collect()
+}
+
+/// Text a phone can read in every checked run: a fail when the graphic's own text is too
+/// small, a warning when only very long text shrinks under the floor.
+fn text_size(runs: &[(&str, &RunResult, bool)]) -> Check {
+    let mut own = Vec::new();
+    let mut long = Vec::new();
+    for (which, run, long_text) in runs {
+        if let Some(report) = &run.check {
+            for line in small_text(report) {
+                let line = format!("{which}: {line}");
+                if *long_text {
+                    long.push(line);
+                } else {
+                    own.push(line);
+                }
+            }
+        }
+    }
+    let label = "Text a phone can read";
+    if !own.is_empty() {
+        check("textSize", label, Status::Fail, own.join("; "))
+    } else if !long.is_empty() {
+        check("textSize", label, Status::Warn, long.join("; "))
+    } else {
+        check(
+            "textSize",
+            label,
+            Status::Pass,
+            "no reading text under 2.6% of the frame's short side",
+        )
+    }
+}
+
 /// One staged copy of the graphic, rendered for the gate.
 struct Run {
     /// Short: it names the folder.
@@ -1102,6 +1156,13 @@ pub fn run(
         )
     });
 
+    checks.push(text_size(&[
+        ("16:9", wide, false),
+        ("9:16", tall, false),
+        ("a short's split part", split, false),
+        ("16:9 with long text", wide_long, true),
+        ("9:16 with long text", tall_long, true),
+    ]));
     checks.push(platform_bars(tall));
     let colour = |id: &str| {
         values
@@ -1187,6 +1248,7 @@ pub fn run(
         "fitsWide",
         "fitsTall",
         "fitsSplit",
+        "textSize",
         "platformBars",
         "accentKept",
         "lengthShort",
@@ -2083,6 +2145,36 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let skipped =
             serde_json::json!({"browserSkipped": true, "layout": {"findings": [], "samples": []}});
         assert!(overflows(&skipped)[0].starts_with("not measured"));
+    }
+
+    #[test]
+    fn small_text_fails_and_only_long_text_warns() {
+        let run = |code: &str| RunResult {
+            check: Some(serde_json::json!({"craft": {"findings": [
+                {"code": code, "severity": "warning", "message": "Type floor is 22 px (2.6% of the 864 px short side, what a phone can read) and \"Record\" renders at 3 px for 1.00 s: set reading text to at least 22 px, or put data-layout-ignore on it; see references/look.md."},
+                {"code": "first_frame_empty", "severity": "warning", "message": "Frame 0 shows only the background"}
+            ]}})),
+            ..Default::default()
+        };
+        let (small, unread, clean) = (
+            run("text_below_floor"),
+            run("line_unread"),
+            RunResult::default(),
+        );
+        // The app owns the entrance, length and hold: only the type floor counts.
+        let pass = text_size(&[("16:9", &unread, false), ("9:16", &clean, false)]);
+        assert_eq!(pass.status, Status::Pass);
+        let warn = text_size(&[
+            ("16:9", &clean, false),
+            ("16:9 with long text", &small, true),
+        ]);
+        assert_eq!(warn.status, Status::Warn);
+        let fail = text_size(&[("a short's split part", &small, false)]);
+        assert_eq!(fail.status, Status::Fail);
+        assert!(fail
+            .reason
+            .starts_with("a short's split part: Type floor is 22 px"));
+        assert!(fail.reason.ends_with("for 1.00 s"), "{}", fail.reason);
     }
 
     #[test]

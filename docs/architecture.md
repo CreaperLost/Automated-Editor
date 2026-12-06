@@ -294,7 +294,10 @@ export stay with the agent and the user.
   first/last-frame coverage, variable changes visible, and at 9:16 words kept off a short's
   platform bars as `check` measures them, and what it draws in the accent at 16:9 still there
   at 9:16 and in a split part (a portrait rule can squeeze a part to nothing without any
-  overflow): warnings, but every built-in template must clear both) in parallel headless Chromes, ~26–30 s, cached
+  overflow): warnings, but every built-in template must clear both; text under a phone's
+  reading size, 2.6% of the short side, from HyperFrames' craft check: a fail for the graphic's
+  own text, a warning when only long text shrinks that far; a split part's scripts see the
+  portrait `matchMedia` too) in parallel headless Chromes, ~26–30 s, cached
   by source hash; pass → "template", fail → only "as is" at the user's word.
 
 ### Image library

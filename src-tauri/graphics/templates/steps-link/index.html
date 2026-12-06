@@ -204,8 +204,8 @@
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: calc(var(--look-gap) * 0.6);
-        padding: calc(var(--look-pad) * 0.9);
+        gap: calc(var(--look-gap) * 0.6 * var(--s, 1));
+        padding: calc(var(--look-pad) * 0.9 * var(--s, 1));
         text-align: center;
       }
       .ring {
@@ -219,8 +219,8 @@
         flex: none;
         display: grid;
         place-items: center;
-        width: 5.6vmin;
-        height: 5.6vmin;
+        width: calc(5.6vmin * var(--s, 1));
+        height: calc(5.6vmin * var(--s, 1));
         border-radius: 50%;
         background: var(--look-tint);
         color: var(--accent, #0071E3);
@@ -280,7 +280,7 @@
           box-sizing: border-box;
           flex-direction: row;
           text-align: left;
-          gap: var(--look-gap);
+          gap: calc(var(--look-gap) * var(--s, 1));
         }
         .say {
           width: auto;
@@ -291,7 +291,7 @@
         }
         .link {
           width: 0.6vmin;
-          height: 3.4vh;
+          height: calc(3.4vh * var(--s, 1));
         }
         .line {
           inset: 0 0 1vmin 0;
@@ -405,14 +405,26 @@
       ["title", "label"].forEach((id) => fit(document.getElementById(id)));
       stepEls.forEach(({ say }) => fit(say));
       // The flow as a whole fits its share of the frame (a short's part is shorter than a
-      // phone): the steps' text shrinks together until it does.
+      // phone): the steps' text shrinks together down to what a phone can read (2.6% of the
+      // short side), then their padding, numbers and links do.
       {
         const unit = Math.min(innerWidth, innerHeight) / 100;
         const room = innerHeight * (portrait ? 0.55 : 0.5);
-        for (let n = 0; n < 30 && flow.offsetHeight > room; n++) {
+        const floor = 2.8;
+        let scale = 1;
+        for (let n = 0; n < 40 && flow.offsetHeight > room; n++) {
+          let shrunk = false;
           stepEls.forEach(({ say }) => {
-            say.style.fontSize = `${(parseFloat(getComputedStyle(say).fontSize) * 0.93) / unit}vmin`;
+            const now = parseFloat(getComputedStyle(say).fontSize) / unit;
+            if (now > floor) {
+              say.style.fontSize = `${Math.max(floor, now * 0.93)}vmin`;
+              shrunk = true;
+            }
           });
+          if (!shrunk && scale > 0.35) {
+            scale *= 0.9;
+            flow.style.setProperty("--s", scale);
+          } else if (!shrunk) break;
         }
       }
 
