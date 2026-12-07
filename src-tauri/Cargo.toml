@@ -114,4 +114,7 @@ lto = "off"
 
 [profile.dev.package."*"]
 opt-level = 3
-debug = "line-tables-only"
+# No debug info for dependencies: backtraces keep line numbers in AeroEdits' own frames. A dev
+# build is 3.2 GB instead of 3.6 and a clean one 8.4 min instead of 9.4; one-line rebuilds are
+# the same, 37-41 s against 38-43 (7 Dec 2026).
+debug = false
