@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Mic } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Mic } from "lucide-react";
 import { Button } from "../ui";
 import { api } from "../../lib/ipc";
 import { listenTo } from "../../lib/windowSync";
@@ -75,7 +75,7 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
         <Button
           size="sm"
           variant={voice ? "secondary" : "primary"}
-          icon={Mic}
+          icon={busy ? Loader2 : Mic}
           disabled={!ready || busy !== null}
           title={ready ? undefined : "Voice comes after the review"}
           onClick={() => void run(() => api.facelessVoice())}

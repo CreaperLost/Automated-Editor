@@ -39,7 +39,6 @@ export type LayoutPreset = keyof typeof LAYOUT_PRESETS;
  */
 export const WORKSPACES = {
   edit: { label: "Edit", preset: "editing" as LayoutPreset },
-  cleanup: { label: "Cleanup", preset: "transcript" as LayoutPreset },
   shorts: { label: "Shorts", preset: null },
   clips: { label: "Clips", preset: null },
   faceless: { label: "Faceless", preset: null },
@@ -129,8 +128,8 @@ function addJoins(api: DockviewApi) {
   api.addPanel({ ...panel("joins"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
 }
 
-/// The cleanup passes share the inspector's tab group too. In Cleanup they are its first tabs
-/// (never hidden in the tab overflow) and Jump cuts is in front.
+/// The cleanup passes share the inspector's tab group too. In the Transcript layout they are its
+/// first tabs (never hidden in the tab overflow) and Jump cuts is in front.
 function addCleanup(api: DockviewApi, inFront = false) {
   const at = (index: number) => (inFront ? { index } : {});
   api.addPanel({ ...panel("jumpCuts"), position: { referencePanel: "inspector", direction: "within", ...at(0) }, inactive: !inFront });
@@ -290,7 +289,7 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
       }
       // Layouts from before Jump cuts and Mouth noises were panels (they were a dialog).
       if (!ids.has("jumpCuts") && !ids.has("noises") && ids.has("inspector")) {
-        addCleanup(api, workspace === "cleanup");
+        addCleanup(api);
         ids.add("jumpCuts");
         ids.add("noises");
       }
@@ -335,16 +334,14 @@ export function applyPresetToWorkspace(preset: LayoutPreset) {
 let pendingPanel: DockPanelId | null = null;
 
 /// Brings panel `id` to the front where it is; a panel this workspace lacks in the one made
-/// for it (cleanup in Cleanup, shorts in Shorts, the rest in Edit).
+/// for it (shorts in Shorts, the rest in Edit).
 export function requestPanel(id: DockPanelId) {
   // Where it is, else the workspace made for it.
   const target: Workspace = workspacePanels(activeWorkspace).includes(id)
     ? activeWorkspace
-    : id === "jumpCuts" || id === "noises"
-      ? "cleanup"
-      : SHORTS_ONLY.includes(id)
-        ? "shorts"
-        : "edit";
+    : SHORTS_ONLY.includes(id)
+      ? "shorts"
+      : "edit";
   if (target !== activeWorkspace) {
     pendingPanel = id;
     switchWorkspace?.(target);

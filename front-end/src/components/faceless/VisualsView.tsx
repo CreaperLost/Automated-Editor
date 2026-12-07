@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, MoveHorizontal, ScanSearch } from "lucide-react";
+import { AlertTriangle, Loader2, MoveHorizontal, ScanSearch } from "lucide-react";
 import { Button } from "../ui";
 import { api } from "../../lib/ipc";
 import type { FacelessVisuals } from "../../lib/types";
@@ -18,7 +18,7 @@ export const VisualsView: React.FC<{ refreshKey: unknown; ready: boolean; onChan
   onChange,
 }) => {
   const [visuals, setVisuals] = useState<FacelessVisuals | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"check" | "fill" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -34,7 +34,7 @@ export const VisualsView: React.FC<{ refreshKey: unknown; ready: boolean; onChan
   }, [refreshKey]);
 
   const run = async (fill: boolean) => {
-    setBusy(true);
+    setBusy(fill ? "fill" : "check");
     setError(null);
     try {
       const result = await api.facelessVisuals(fill);
@@ -44,7 +44,7 @@ export const VisualsView: React.FC<{ refreshKey: unknown; ready: boolean; onChan
     } catch (e) {
       setError(String(e));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -57,14 +57,14 @@ export const VisualsView: React.FC<{ refreshKey: unknown; ready: boolean; onChan
   return (
     <div className="mt-2 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="secondary" icon={ScanSearch} disabled={!ready || busy} onClick={() => void run(false)}>
+        <Button size="sm" variant="secondary" icon={busy === "check" ? Loader2 : ScanSearch} disabled={!ready || busy !== null} onClick={() => void run(false)}>
           Check the graphics
         </Button>
         <Button
           size="sm"
           variant="secondary"
-          icon={MoveHorizontal}
-          disabled={!ready || busy}
+          icon={busy === "fill" ? Loader2 : MoveHorizontal}
+          disabled={!ready || busy !== null}
           title="Stretch each graphic to meet the next, so nothing drops to the background (one undo step)"
           onClick={() => void run(true)}
         >

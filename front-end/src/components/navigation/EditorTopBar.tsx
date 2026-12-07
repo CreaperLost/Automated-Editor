@@ -209,7 +209,6 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
             onChange={setWorkspace}
             items={[
               { value: "edit", label: "Edit", title: "Edit the video on the timeline" },
-              { value: "cleanup", label: "Cleanup", title: "Clean up: jump cuts, mouth noises and the transcript beside the preview and the timeline" },
               { value: "shorts", label: "Shorts", title: "Shorts from a take: your camera and voice, with footage and graphics from this video under it" },
               { value: "clips", label: "Clips", title: "Clips: the best moments cut out of this video, each with its own timeline and look" },
               ...(faceless

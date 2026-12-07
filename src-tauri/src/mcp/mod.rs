@@ -228,6 +228,20 @@ fn record(activity: Activity) {
     server.activity.truncate(ACTIVITY_KEPT);
 }
 
+/// The tool a call runs, as the app shows it: `more` calls show the tool behind them, so the
+/// app can tell what is working (the Faceless panel marks the stage being worked on).
+fn shown_tool_name(name: &str, args: &serde_json::Value) -> String {
+    if name == "more" {
+        if let Some(inner) = args.get("tool").and_then(|t| t.as_str()) {
+            let inner = inner.trim();
+            if tools::MORE.contains(&inner) {
+                return inner.to_string();
+            }
+        }
+    }
+    name.to_string()
+}
+
 fn this_program() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok()
 }
@@ -479,6 +493,7 @@ impl rmcp::ServerHandler for Handler {
         let started = std::time::Instant::now();
         let agent = client.clone().unwrap_or_else(|| "agent".into());
         let stop = Arc::new(tools::Stop::default());
+        let shown_name = shown_tool_name(tool.name, &args);
         let call = {
             let mut server = SERVER.lock();
             server.next_call += 1;
@@ -486,7 +501,7 @@ impl rmcp::ServerHandler for Handler {
             server.working.push(Working {
                 id,
                 client: client.clone(),
-                tool: tool.name.to_string(),
+                tool: shown_name.clone(),
                 fraction: None,
                 message: None,
                 stopping: false,
@@ -551,7 +566,7 @@ impl rmcp::ServerHandler for Handler {
         record(Activity {
             at: chrono::Local::now().format("%H:%M:%S").to_string(),
             client,
-            tool: tool.name.to_string(),
+            tool: shown_name,
             ok: outcome.is_ok(),
             millis: started.elapsed().as_millis() as u64,
             error: outcome.as_ref().err().cloned(),
@@ -775,6 +790,18 @@ mod tests {
     use crate::commands;
     use serde_json::{json, Value};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    #[test]
+    fn more_calls_show_the_tool_behind_them() {
+        let more = |tool: &str| shown_tool_name("more", &json!({ "tool": tool, "args": {} }));
+        assert_eq!(more("faceless_research"), "faceless_research");
+        assert_eq!(more("no_such_tool"), "more");
+        assert_eq!(shown_tool_name("more", &Value::Null), "more");
+        assert_eq!(
+            shown_tool_name("silence", &json!({ "tool": "faceless" })),
+            "silence"
+        );
+    }
 
     struct TestHost(
         AppState,

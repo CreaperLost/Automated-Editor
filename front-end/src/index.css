@@ -280,3 +280,16 @@
 .timeline-scroll::-webkit-scrollbar-thumb:hover {
   background: rgb(82 82 91);
 }
+
+/* A progress bar for work that has not said how far along it is: a block sweeping across. */
+@keyframes indeterminate-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.progress-sweep {
+  animation: indeterminate-sweep 1.2s ease-in-out infinite;
+}

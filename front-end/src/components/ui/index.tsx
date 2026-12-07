@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 
 /** Joins class names, skipping empty ones. */
 export function cn(...parts: (string | false | null | undefined)[]): string {
@@ -57,7 +57,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       )}
       {...rest}
     >
-      {Icon && <Icon className={cn(ICON_SIZES[size], "shrink-0")} aria-hidden />}
+      {Icon && <Icon className={cn(ICON_SIZES[size], "shrink-0", Icon === Loader2 && "animate-spin")} aria-hidden />}
       {children}
       {trailing}
     </button>
@@ -101,7 +101,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
       )}
       {...rest}
     >
-      <Icon className={ICON_SIZES[size]} aria-hidden />
+      <Icon className={cn(ICON_SIZES[size], Icon === Loader2 && "animate-spin")} aria-hidden />
     </button>
   ),
 );
