@@ -86,7 +86,9 @@ export const PreviewBar: React.FC<{
   aspectTitle?: string;
   /** Recorder notes worth a look, shown as a warning icon. */
   notes?: string[];
-}> = ({ aspect, aspectTitle, notes = [] }) => {
+  /** Tools for the picture (the screen effects), after the time. */
+  tools?: React.ReactNode;
+}> = ({ aspect, aspectTitle, notes = [], tools }) => {
   const project = useProjectStore((s) => s.openedProject);
   const durationUs = useProjectStore((s) => s.durationUs);
   const isPlaying = useProjectStore((s) => s.isPlaying);
@@ -112,6 +114,7 @@ export const PreviewBar: React.FC<{
         <span className="mx-1 text-studio-600">/</span>
         <span className="text-studio-400">{formatTimeUs(durationUs)}</span>
       </div>
+      {tools}
       <span className="flex-1" />
       <PreviewQualityControls />
       <span className="mx-1 h-5 w-px bg-studio-800" aria-hidden />

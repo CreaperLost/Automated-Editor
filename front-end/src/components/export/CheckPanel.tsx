@@ -110,7 +110,7 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
     <section aria-labelledby="export-check-title" className="space-y-2">
       <div className="flex items-center gap-2">
         <h3 id="export-check-title" className="text-label font-medium text-studio-200">
-          Check
+          {shortId ? "Check" : "Check of the edit"}
         </h3>
         <span className="text-label text-studio-400 flex items-center gap-1.5">
           {!report && !error && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />}

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { EyeOff, Grid3x3, Sun, X, ZoomIn } from "lucide-react";
+import { create } from "zustand";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import type { EffectArea, EffectAt, EffectKind } from "../../lib/types";
@@ -21,6 +22,37 @@ const KIND_LABEL: Record<EffectKind, string> = {
   magnify: "Magnifier",
   dim: "Dim",
   blurBehind: "Blur behind",
+};
+
+/** The effect tool in hand, shared by the tool buttons (in the preview bar) and the overlay. */
+const useEffectTool = create<{ tool: EffectKind | null; setTool: (tool: EffectKind | null) => void }>((set) => ({
+  tool: null,
+  setTool: (tool) => set({ tool }),
+}));
+
+/// The effect tools, for the bar under the preview: pick one, then drag a box over the screen.
+export const EffectTools: React.FC = () => {
+  const tool = useEffectTool((s) => s.tool);
+  const setTool = useEffectTool((s) => s.setTool);
+  return (
+    <div className="flex items-center gap-0.5 rounded-control bg-studio-950/70 p-0.5" role="group" aria-label="Screen effects">
+      {TOOLS.map(({ kind, label, icon: Icon, hint }) => (
+        <button
+          key={kind}
+          type="button"
+          title={tool === kind ? "Drag a box over the screen (Esc to stop)" : hint}
+          aria-pressed={tool === kind}
+          onClick={() => setTool(tool === kind ? null : kind)}
+          className={`flex items-center gap-1 h-6 px-1.5 rounded-[5px] text-meta transition-colors ${
+            tool === kind ? "bg-accent text-white" : "text-studio-400 hover:text-studio-100 hover:bg-studio-800"
+          }`}
+        >
+          <Icon className="w-3.5 h-3.5" />
+          <span className="hidden 2xl:inline">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
 };
 
 /** What dragging a box does: move it, or pull one of its corners. */
@@ -62,7 +94,10 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const ref = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [tool, setTool] = useState<EffectKind | null>(null);
+  const tool = useEffectTool((s) => s.tool);
+  const setTool = useEffectTool((s) => s.setTool);
+  // The tool is put down when the overlay goes (another workspace, a short on show).
+  useEffect(() => () => setTool(null), [setTool]);
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const [here, setHere] = useState<EffectAt[]>([]);
   const [error, setError] = useState<string>();
@@ -297,23 +332,6 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
           </div>
           );
         })}
-      <div className="absolute left-2 top-2 flex items-center gap-1 pointer-events-auto">
-        {TOOLS.map(({ kind, label, icon: Icon, hint }) => (
-          <button
-            key={kind}
-            type="button"
-            title={tool === kind ? "Drag a box over the screen (Esc to stop)" : hint}
-            aria-pressed={tool === kind}
-            onClick={() => setTool((t) => (t === kind ? null : kind))}
-            className={`flex items-center gap-1 h-6 px-1.5 rounded-control text-meta transition-colors ${
-              tool === kind ? "bg-accent text-white" : "bg-black/55 text-white/85 hover:bg-black/75"
-            }`}
-          >
-            <Icon className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">{label}</span>
-          </button>
-        ))}
-      </div>
       {error && (
         <button
           type="button"

@@ -1,6 +1,6 @@
 # Handoff for cloud sessions
 
-Reconciled 8 November 2026. The original PC handoff recorded George's move to phone-driven
+Updated 7 December 2026. The original PC handoff recorded George's move to phone-driven
 Claude Code cloud sessions and GitHub-app review; he cannot watch video or click the editor
 there. This document owns machine-only context, standing decisions and questions for George.
 Setup commands: [AGENTS.md](../AGENTS.md) and [README](../README.md#development).
@@ -8,20 +8,13 @@ Implementation: [Architecture](architecture.md). Work: [Roadmap](ROADMAP.md).
 
 ## Current inspected state
 
-- Local checkout: `claude/cloud-prep`, HEAD `be7179c`; no tracked or untracked changes before
-  this consolidation. These are local facts, not a fresh remote/PR status check.
-- Faceless/publish code and assets are already committed in this ancestry. Old “not committed”
-  labels were removed. The original handoff recorded `AI-Automation` and PR #57 as the base;
-  their current remote status has not been queried.
-- [gap.md](gap.md) is the canonical issue report: the P1s (GAP-004/008/011/016/017/037) were fixed
-  on 8 Nov (with GAP-015) and every other finding on 9 Nov. GAP-030/031 got a first fix (phone
-  text size check; reworded-restart flag tested on made-up sentences); GAP-032 was decided (keep). GAP-005/006 pass focused tests; GAP-001/014 describe
-  replaced implementations.
-- [Fresh focused results](verification.md#documentation-reconciliation-8-november-2026) and
-  [remaining FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) are separate.
-  No new full suite, native walkthrough, listening check, paid call or live upload was run.
-- Suggested work order now starts with persistence/export correctness. STY-2 still needs George's portrait references
-  (over-face is settled: captions may cover the mouth). The pending upload and voice checks are not completed by unit tests.
+- No bug is open: every GAP finding is fixed, closed or decided ([index](gap.md)).
+- Most features since 21 Nov are built and wait for George to judge them on real recordings
+  ([Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george)).
+  [FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) still needs a real
+  voice run and the first private upload.
+- Next: STY-2 needs George's portrait references (over-face is settled: captions may cover the
+  mouth); then the 7 Dec ideas from [skills for videos](skills-for-videos.md) in the Roadmap.
 
 ## Cloud setup and access
 
@@ -202,11 +195,10 @@ Size: one session for the mock + build mode, one for hosting, one for screenshot
 
 ## Questions for George
 
-These do not block documentation maintenance or unrelated mocked fixes. Finding-specific
-design questions stay beside their evidence in [gap.md](gap.md), not repeated here.
+These do not block documentation maintenance or unrelated mocked fixes.
 
-1. **Priority:** confirm P1 fixes → cloud tooling → remaining faceless work, with STY-2 once
-   references arrive. Does the long-form → shorts → gaming order still hold after faceless?
+1. **Priority:** STY-2 once references arrive, then the 7 Dec skills ideas (LAY-5 first) and the
+   remaining faceless work. Does the long-form → shorts → gaming order still hold after faceless?
 2. **Integration branch:** after fixes, should the recorded `AI-Automation` work merge into
    main or stay on that branch? Check current PR state before acting; this run did not publish.
 3. **Acceptance environment:** can George use a Windows/macOS machine later for listening,
@@ -224,5 +216,5 @@ design questions stay beside their evidence in [gap.md](gap.md), not repeated he
    only if its direct route is wanted. FIX-9 real-client transcription consent remains a check;
    the settled policy that online fillers apply directly is not reopened.
 
-Old branch cleanup is optional repository administration, not a documentation or P1 blocker.
+Old branch cleanup is optional repository administration, not a blocker.
 No branches should be deleted merely because the old handoff listed them.

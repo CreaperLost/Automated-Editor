@@ -150,33 +150,42 @@ pub(crate) fn stock_results(
 
 /// `tiles` side by side, [`BOARD_COLUMNS`] a row, each with its label, as a JPEG.
 fn board(tiles: &[(String, image::RgbaImage)]) -> Result<Vec<u8>, String> {
+    board_sized(tiles, TILE_HEIGHT, BOARD_COLUMNS)
+}
+
+/// `tiles` (each at most `tile_height` high) `columns` a row, each with its label, as a JPEG.
+pub(super) fn board_sized(
+    tiles: &[(String, image::RgbaImage)],
+    tile_height: u32,
+    columns: u32,
+) -> Result<Vec<u8>, String> {
     let width = tiles.iter().map(|(_, f)| f.width()).max().unwrap_or(1);
-    let columns = BOARD_COLUMNS.min(tiles.len() as u32).max(1);
+    let columns = columns.min(tiles.len() as u32).max(1);
     let rows = (tiles.len() as u32).div_ceil(columns);
     let mut board = image::RgbaImage::from_pixel(
         width * columns,
-        TILE_HEIGHT * rows,
+        tile_height * rows,
         image::Rgba([16, 16, 16, 255]),
     );
     for (i, (label, frame)) in tiles.iter().enumerate() {
         let (x, y) = (
             (i as u32 % columns) * width,
-            (i as u32 / columns) * TILE_HEIGHT,
+            (i as u32 / columns) * tile_height,
         );
         image::imageops::overlay(&mut board, frame, x as i64, y as i64);
-        let label_top = (y + TILE_HEIGHT) as i64 - 20;
+        let label_top = (y + tile_height) as i64 - 20;
         fill(
             &mut board,
             x as i64,
             label_top,
             x as i64 + 64,
-            (y + TILE_HEIGHT) as i64,
+            (y + tile_height) as i64,
             image::Rgba([0, 0, 0, 200]),
         );
         draw_text(
             &mut board,
             x as i64 + 4,
-            (y + TILE_HEIGHT) as i64 - 18,
+            (y + tile_height) as i64 - 18,
             label,
             14.0,
             image::Rgba([255, 255, 255, 255]),

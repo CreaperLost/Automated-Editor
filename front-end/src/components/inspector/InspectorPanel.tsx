@@ -123,10 +123,12 @@ export const InspectorPanel: React.FC = () => {
 
   return (
     <div className="studio-inspector min-w-0 h-full flex flex-col bg-studio-900 select-none">
-      <div className="shrink-0 h-10 px-1 flex items-stretch border-b border-studio-800">
+      <div className="shrink-0 p-2 flex border-b border-studio-800">
         <Tabs<InspectorTab>
           label="Inspector page"
           size="sm"
+          variant="segment"
+          className="flex-1 h-8"
           value={tab}
           onChange={chooseTab}
           items={[

@@ -66,6 +66,7 @@ pub mod telemetry;
 pub mod timeline;
 pub mod transcript;
 pub mod under_take;
+pub mod video_research;
 pub mod web_video;
 pub mod window_crop;
 pub mod zoom;

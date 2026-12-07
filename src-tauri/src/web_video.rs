@@ -42,11 +42,12 @@ pub struct Downloaded {
     pub licence: Licence,
 }
 
+/// What yt-dlp printed about the file it saved (the [`print_saved`] line).
 #[derive(Deserialize)]
-struct Info {
-    filepath: String,
+pub(crate) struct Info {
+    pub(crate) filepath: String,
     #[serde(default)]
-    title: Option<String>,
+    pub(crate) title: Option<String>,
     #[serde(default)]
     uploader: Option<String>,
     #[serde(default)]
@@ -159,6 +160,17 @@ fn install(progress: &dyn Fn(f64, &str)) -> Result<PathBuf, String> {
     Ok(to)
 }
 
+/// The arguments that make yt-dlp report its progress and the file it saved, which [`run`]
+/// reads.
+pub(crate) fn print_saved() -> Vec<String> {
+    vec![
+        "--progress-template".into(),
+        format!("download:{PROGRESS}%(progress._percent_str)s"),
+        "--print".into(),
+        format!("after_move:{FILE}%(.{{filepath,title,uploader,webpage_url,license}})j"),
+    ]
+}
+
 /// The arguments for `request`, saving into `dir`. `node` runs YouTube's player script
 /// (the graphics runtime's Node, when installed).
 fn args(request: &Request, dir: &Path, ffmpeg: Option<&Path>, node: Option<&Path>) -> Vec<String> {
@@ -176,12 +188,7 @@ fn args(request: &Request, dir: &Path, ffmpeg: Option<&Path>, node: Option<&Path
     // H.264 and AAC first: they decode fastest in the preview.
     args.push("-S".into());
     args.push(format!("res:{MAX_HEIGHT},vcodec:h264,acodec:aac"));
-    args.push("--progress-template".into());
-    args.push(format!("download:{PROGRESS}%(progress._percent_str)s"));
-    args.push("--print".into());
-    args.push(format!(
-        "after_move:{FILE}%(.{{filepath,title,uploader,webpage_url,license}})j"
-    ));
+    args.extend(print_saved());
     args.push("-o".into());
     args.push(
         dir.join("%(title).80B [%(id)s].%(ext)s")
@@ -264,7 +271,7 @@ fn reason_text(line: &str) -> String {
 }
 
 /// Runs `program` with `args`, reporting progress, and reads what it saved.
-fn run(
+pub(crate) fn run(
     program: &Path,
     args: &[String],
     progress: &dyn Fn(f64, &str),
@@ -373,20 +380,31 @@ pub fn download(
     stop: &dyn Fn() -> bool,
 ) -> Result<Downloaded, String> {
     validate(request)?;
+    with_ytdlp(progress, |program, node| {
+        download_with(program, root, request, node, progress, stop)
+    })
+}
+
+/// Runs `attempt` with yt-dlp and the Node that runs YouTube's player script (the graphics
+/// runtime's, when installed): yt-dlp is fetched first if there is none, and the app's own
+/// copy is updated once when the attempt fails.
+pub(crate) fn with_ytdlp<T>(
+    progress: &dyn Fn(f64, &str),
+    attempt: impl Fn(&Path, Option<&Path>) -> Result<T, String>,
+) -> Result<T, String> {
     let (program, own) = match find() {
         Some(found) => found,
         None => (install(progress)?, true),
     };
     let node = crate::graphics::runtime::paths().ok().map(|p| p.node);
-    let first = download_with(&program, root, request, node.as_deref(), progress, stop);
-    match first {
+    match attempt(&program, node.as_deref()) {
         Err(error) if own && error != "Stopped" => {
             progress(0.05, "Updating yt-dlp and trying again");
             let mut update = Command::new(&program);
             update.arg("-U").stdout(Stdio::null()).stderr(Stdio::null());
             crate::graphics::runtime::hide_window(&mut update);
             if update.status().is_ok_and(|s| s.success()) {
-                download_with(&program, root, request, node.as_deref(), progress, stop)
+                attempt(&program, node.as_deref())
                     .map_err(|again| format!("{again} (yt-dlp was updated and tried twice)"))
             } else {
                 Err(error)
@@ -394,6 +412,14 @@ pub fn download(
         }
         other => other,
     }
+}
+
+/// Checks a link before yt-dlp is given it.
+pub(crate) fn check_link(url: &str) -> Result<(), String> {
+    validate(&Request {
+        url: url.into(),
+        ..Default::default()
+    })
 }
 
 #[cfg(test)]

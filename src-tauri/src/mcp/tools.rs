@@ -193,9 +193,14 @@ pub fn destructive(name: &str) -> bool {
 }
 
 /// Tools that may reach the internet: online transcription, the filler and retake review,
-/// downloading the graphics renderer. Sent to clients as `openWorldHint: true`, so a client can
-/// ask the user to allow these once.
-pub const ONLINE: &[&str] = &["transcribe", "fillers", "graphics_install"];
+/// downloading the graphics renderer or a video to study. Sent to clients as
+/// `openWorldHint: true`, so a client can ask the user to allow these once.
+pub const ONLINE: &[&str] = &[
+    "transcribe",
+    "fillers",
+    "graphics_install",
+    "video_research",
+];
 
 pub fn online(name: &str) -> bool {
     ONLINE.contains(&name)
@@ -217,6 +222,7 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::plan::TOOLS.iter())
             .chain(super::faceless::TOOLS.iter())
             .chain(super::publish::TOOLS.iter())
+            .chain(super::video_research::TOOLS.iter())
             .copied()
             .collect()
     })
@@ -264,6 +270,8 @@ pub const MORE: &[&str] = &[
     "faceless_research",
     "faceless_script",
     "faceless_sources",
+    // RES-1 (7 Dec): studying someone else's video, not part of an edit.
+    "video_research",
     // PUB-1/2 (7 Nov) put `publish` here; on 8 Nov it went to the main list: every video
     // is packaged at export (George: "app wide").
 ];
@@ -390,6 +398,7 @@ static TOOLS: [ToolDef; 14] = [
             faceless_research (the open production's sources and checked facts); \
             faceless_script (its script and reviews, checked against the facts); \
             faceless_sources (the research watchlist: X accounts, YouTube, TikTok, Instagram). \
+            video_research (research a video from a link: what is said, shots, frames). \
             publish (a \
             video's YouTube title, description, tags and thumbnail; upload only on the user's go).",
         schema: schema::<MoreArgs>,
@@ -1321,7 +1330,7 @@ mod tests {
                 "source_search" => json!({ "query": "x" }),
                 "open" | "create" | "status" | "export_status" | "preset" | "graphics"
                 | "graphics_install" | "library_remove" | "more" | "faceless"
-                | "faceless_sources" => continue,
+                | "faceless_sources" | "video_research" => continue,
                 _ => json!({}),
             };
             let error = (tool.run)(&ctx, args).unwrap_err();

@@ -36,6 +36,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
+| `src-tauri/src/video_research.rs` | Research a video from a link (RES-1): download, transcript, shots, frames, notes (`video_research` tool) |
 | `src-tauri/src/smoke.rs` | Headless end-to-end smoke tests: silence cut, mouth-noise mute + loudness, portrait captions → `aeroedits render` → ffprobe |
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |

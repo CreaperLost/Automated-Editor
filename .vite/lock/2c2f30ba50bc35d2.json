@@ -1,0 +1,14 @@
+{
+  "command": "preview",
+  "root": "C:/Users/George/Desktop/Automated-Editor",
+  "configFile": null,
+  "mode": "production",
+  "pid": 15380,
+  "startTime": "win32:639322363168193599",
+  "urls": {
+    "local": [
+      "http://localhost:4175/"
+    ],
+    "network": []
+  }
+}

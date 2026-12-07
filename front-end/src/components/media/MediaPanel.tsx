@@ -49,7 +49,8 @@ export const MediaPanel: React.FC = () => {
       <Tabs<"media" | "graphics">
         label="Media pages"
         size="sm"
-        className="shrink-0 h-8 px-1 border-b border-studio-800"
+        variant="segment"
+        className="shrink-0 h-8 m-2"
         value={page}
         onChange={setPage}
         items={[

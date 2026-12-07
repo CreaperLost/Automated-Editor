@@ -46,6 +46,7 @@ export const ShortLookPanel: React.FC = () => {
   const selected = useSelectedShort();
   const draft = useShortsStore((s) => s.draft);
   const busy = useShortsStore((s) => s.busy);
+  const kind = useShortsStore((s) => s.kind);
   const shortsCount = project?.shorts?.length ?? 0;
   if (!project) return null;
   const ownMarks = Object.values(selected?.captionMarks ?? {}).reduce((n, marks) => n + Object.keys(marks).length, 0);
@@ -322,7 +323,7 @@ export const ShortLookPanel: React.FC = () => {
           </div>
         </aside>
       )}
-      {!selected && <p className="p-4 text-studio-500">Pick or create a short.</p>}
+      {!selected && <p className="p-4 text-studio-500">{kind === "clips" ? "Pick or make a clip to change its look." : "Pick or make a short to change its look."}</p>}
     </>
   );
 };

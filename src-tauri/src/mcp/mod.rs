@@ -31,6 +31,7 @@ pub mod storyboard;
 #[cfg(test)]
 pub(crate) mod tests_support;
 pub mod tools;
+mod video_research;
 mod views;
 
 use crate::commands::AppState;

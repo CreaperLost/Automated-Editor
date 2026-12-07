@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Captions, Check, Eye, EyeOff, Loader2, Pencil, Play, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
+import { AudioLines, Captions, Check, Eye, EyeOff, Loader2, Pencil, Play, RefreshCw, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { api } from "../../lib/ipc";
@@ -690,7 +690,7 @@ export const TranscriptPanel: React.FC = () => {
               aria-pressed={reviewOpen}
               onClick={() => setReviewOpen(!reviewOpen)}
               title="Review filler sounds and restarted sentences one by one, or find more with AI"
-              className={cn("text-suggest-fg", reviewOpen && "bg-suggest/15! border-suggest/50!")}
+              className={cn(pending.length > 0 && "text-suggest-fg", reviewOpen && "bg-suggest/15! border-suggest/50!")}
             >
               Review {pending.length}
             </Button>
@@ -721,9 +721,14 @@ export const TranscriptPanel: React.FC = () => {
               Cancel
             </Button>
           ) : (
-            <Button size="sm" variant={view ? "secondary" : "primary"} disabled={!trackId} onClick={() => void runTranscription()}>
-              {view ? "Re-transcribe" : "Transcribe"}
-            </Button>
+            // Re-transcribing is rare once there is a transcript: an icon, so a narrow panel keeps its row.
+            view ? (
+              <IconButton size="sm" icon={RefreshCw} label="Re-transcribe" disabled={!trackId} onClick={() => void runTranscription()} />
+            ) : (
+              <Button size="sm" variant="primary" disabled={!trackId} onClick={() => void runTranscription()}>
+                Transcribe
+              </Button>
+            )
           )}
           <IconButton size="sm" icon={Settings2} label="Transcription settings" onClick={() => setSettingsOpen(true)} />
         </div>

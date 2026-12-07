@@ -227,7 +227,7 @@ export function applyPreset(api: DockviewApi, preset: LayoutPreset) {
       addMedia(api);
       addCleanup(api);
       api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
-      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "below" }, initialHeight: 180 });
+      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "below" }, initialHeight: 150 });
       addChapters(api);
     }
   }

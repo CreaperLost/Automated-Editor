@@ -174,12 +174,6 @@ export const ShortsListPanel: React.FC = () => {
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5" aria-label={takes ? "Shorts" : "Clips"} role="list">
-        {shorts.length === 0 && !takes && (
-          <p className="p-2 text-studio-500 leading-relaxed">
-            No clips yet. Transcribe the video, then press Find with AI, or start one with New clip and shape it on its
-            timeline.
-          </p>
-        )}
         {shorts.map((s) => {
           const ok = s.editedStartUs !== undefined && s.editedEndUs !== undefined;
           const row = exports[s.id];

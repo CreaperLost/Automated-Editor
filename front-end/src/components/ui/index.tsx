@@ -284,6 +284,7 @@ export function Tabs<T extends string>({
   label,
   className,
   size = "md",
+  variant = "underline",
 }: {
   items: TabItem<T>[];
   value: T | null;
@@ -291,14 +292,17 @@ export function Tabs<T extends string>({
   label: string;
   className?: string;
   size?: "sm" | "md";
+  /** `segment`: a pill control, for pages inside a panel that already has a tab row. */
+  variant?: "underline" | "segment";
 }) {
+  const segment = variant === "segment";
   const current = items.findIndex((i) => i.value === value);
   const stop = Math.max(0, current);
   return (
     <div
       role="tablist"
       aria-label={label}
-      className={cn("flex items-stretch gap-1", className)}
+      className={cn(segment ? "flex items-stretch gap-0.5 rounded-control bg-studio-950/70 p-0.5" : "flex items-stretch gap-1", className)}
       onKeyDown={(event) =>
         groupKey(
           event,
@@ -324,7 +328,9 @@ export function Tabs<T extends string>({
             className={cn(
               "relative inline-flex items-center gap-1.5 px-3 font-medium transition-colors",
               size === "sm" ? "text-label" : "text-body",
+              segment && "flex-1 justify-center rounded-[5px] px-2",
               selected ? "text-studio-100" : "text-studio-400 hover:text-studio-100",
+              segment && selected && "bg-studio-700 shadow-sm",
             )}
           >
             {Icon && <Icon className="w-4 h-4" aria-hidden />}
@@ -333,7 +339,7 @@ export function Tabs<T extends string>({
               aria-hidden
               className={cn(
                 "absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-colors",
-                selected ? "bg-accent-hover" : "bg-transparent",
+                selected && !segment ? "bg-accent-hover" : "bg-transparent",
               )}
             />
           </button>
