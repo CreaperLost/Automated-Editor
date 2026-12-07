@@ -312,7 +312,7 @@ Still pictures for graphics, built into the app (`src-tauri/src/image_library.rs
   explainers, 245), `light`, `dark`, `editorial`, `neon` (the same 60 subjects each), and
   `sourced` (real flags, maps, wordmarks, portraits; shown with every look, marked `*`). A style
   takes the look whose `styles` list names it, else the nearest by background and accent colour.
-- **Images panel** (`ImagesPage.tsx`, beside Sounds and Music): the project's look (or another)
+- **Images page** (`ImagesPage.tsx`, a page of the Media panel after Media and Graphics): the project's look (or another)
   by group, the sourced set after it, search, and a picture's details, licence and Copy id. The
   agent puts a picture into a graphic; the panel doesn't. Commands `image_library_list`,
   `image_library_search`, `image_library_pictures` (`commands/images.rs`).

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Captions, Copy, Eye, FolderOpen, Frame, ImagePlus, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
 import { StyleFromReferences } from "./StyleFromReferences";
+import { CaptionSample, StyleSample, backgroundCss } from "./StyleSample";
 import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/CaptionsSection";
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
@@ -116,6 +117,26 @@ const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: Styl
     {value.type === "solid" && (
       <ColorRow label="Colour" value={value.colorStart} onChange={(colorStart) => onChange({ ...value, colorStart })} />
     )}
+  </div>
+);
+
+/// A caption on the frame's background, as the style draws it (a still of how its words appear).
+const CaptionPreview: React.FC<{
+  style: Style;
+  captionStyle?: CaptionStyle;
+  background: StyleBackground;
+  portrait?: boolean;
+}> = ({ style, captionStyle, background, portrait }) => (
+  <div
+    className={cn(
+      "flex items-end justify-center overflow-hidden rounded-control border border-studio-800 px-2 pb-3",
+      portrait ? "mx-auto aspect-[9/16] w-28" : "h-20 w-full",
+    )}
+    style={{ background: backgroundCss(background) }}
+    role="img"
+    aria-label="A caption in this style"
+  >
+    <CaptionSample style={style} captionStyle={captionStyle} scale={portrait ? 0.85 : 1.1} />
   </div>
 );
 
@@ -431,6 +452,7 @@ export const StylePanel: React.FC = () => {
             ? "Built in: a change makes your own copy."
             : "Changes save as you make them, for every project that wears this style."}
         </p>
+        <StyleSample style={s} />
       </div>
 
       <InspectorSection id="style-brand" title="Brand" icon={Palette}>
@@ -511,6 +533,7 @@ export const StylePanel: React.FC = () => {
       </InspectorSection>
 
       <InspectorSection id="style-captions" title="Captions" icon={Captions}>
+        <CaptionPreview style={s} background={s.frame.background} />
         <Field label="Words appear">
           <Segmented<CaptionStyle>
             label="Words appear"
@@ -696,6 +719,12 @@ export const StylePanel: React.FC = () => {
             />
           ))}
         </MoreSettings>
+        <CaptionPreview
+          style={s}
+          captionStyle={s.portrait.captionStyle ?? undefined}
+          background={s.portrait.background ?? s.frame.background}
+          portrait
+        />
         <Field label="Words appear">
           <Segmented<"same" | CaptionStyle>
             label="Caption words at 9:16"

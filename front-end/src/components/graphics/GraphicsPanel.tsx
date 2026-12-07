@@ -12,7 +12,7 @@ import type {
   GraphicsInstallProgress,
   GraphicsRuntimeStatus,
 } from "../../lib/types";
-import { formatSeconds, libraryChanged, useGraphicsLibrary, useGraphicsUpdates } from "./graphicsEvents";
+import { formatSeconds, libraryChanged, useGraphicsLibrary, useGraphicsUpdates, useStyles } from "./graphicsEvents";
 import { formatTime } from "../../lib/format";
 import { listenTo } from "../../lib/windowSync";
 
@@ -130,6 +130,10 @@ export const GraphicsPanel: React.FC = () => {
 
   const ready = runtime?.installed ?? false;
   const shown = templates.filter((t) => t.name !== "blank");
+  // Template stills are drawn in the project's style: a new style draws them again.
+  const styles = useStyles(handle, revision);
+  const projectStyle = styles?.styles.find((s) => s.name === styles.projectStyle)?.style;
+  const styleKey = projectStyle ? JSON.stringify(projectStyle) : "";
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-3">
@@ -190,9 +194,7 @@ export const GraphicsPanel: React.FC = () => {
             key={template.name}
             className="group flex items-center gap-2.5 rounded-control border border-transparent px-2 py-2 hover:border-studio-700 hover:bg-studio-850"
           >
-            <span className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-control bg-accent/15 text-accent-fg">
-              <Sparkles className="w-4 h-4" />
-            </span>
+            <TemplateStill template={template.name} handle={handle} ready={ready} styleKey={styleKey} />
             <div className="min-w-0 flex-1">
               <div className="truncate text-label font-medium text-studio-100">{template.label}</div>
               <div className="text-meta text-studio-500 line-clamp-2" title={template.description}>
@@ -275,6 +277,64 @@ export const GraphicsPanel: React.FC = () => {
         </div>
       )}
     </div>
+  );
+};
+
+/** Template stills already drawn, by project, style and template. */
+const templateStills = new Map<string, string | null>();
+/** One still at a time: each starts the renderer's Chrome. */
+let stillQueue: Promise<unknown> = Promise.resolve();
+
+/// A template's still in the project's style, drawn once (kept in the project) when the
+/// renderer is installed; the graphics icon until then.
+const TemplateStill: React.FC<{ template: string; handle?: string; ready: boolean; styleKey: string }> = ({
+  template,
+  handle,
+  ready,
+  styleKey,
+}) => {
+  const key = `${handle}:${template}:${styleKey}`;
+  const [url, setUrl] = useState<string | null | undefined>(() => templateStills.get(key));
+  useEffect(() => {
+    if (!handle || !ready || !styleKey) return;
+    if (templateStills.has(key)) {
+      setUrl(templateStills.get(key));
+      return;
+    }
+    let stale = false;
+    const next = stillQueue.then(() =>
+      stale
+        ? undefined
+        : api
+            .graphicsTemplateStill(handle, template)
+            .then((got) => {
+              templateStills.set(key, got);
+              if (!stale) setUrl(got);
+            })
+            .catch(() => {
+              templateStills.set(key, null);
+              if (!stale) setUrl(null);
+            }),
+    );
+    stillQueue = next;
+    return () => {
+      stale = true;
+    };
+  }, [key, handle, ready, styleKey, template]);
+  return (
+    <span className="relative h-12 w-20 shrink-0 overflow-hidden rounded-control border border-studio-800 bg-accent/15 text-accent-fg">
+      {url ? (
+        <img src={url} alt="" className="h-full w-full object-cover" draggable={false} />
+      ) : (
+        <span className="absolute inset-0 inline-flex items-center justify-center">
+          {url === undefined && ready && handle ? (
+            <Loader2 className="w-4 h-4 animate-spin opacity-70" />
+          ) : (
+            <Sparkles className="w-4 h-4" />
+          )}
+        </span>
+      )}
+    </span>
   );
 };
 

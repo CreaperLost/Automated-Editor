@@ -53,6 +53,14 @@ const CHANGES = {
   more: 0,
 };
 
+/** The Graphics page: the renderer installed, a few templates (their stills the canned frame). */
+const GRAPHICS_RUNTIME = { installed: true, outdated: false, dir: "/home/george/.aeroedits/graphics", downloadMb: 180, hyperframes: "0.4.0", node: "22", chrome: "130" };
+const TEMPLATES = [
+  { name: "title", label: "Section title", description: "A chapter or section opener: a small line above, the title, a subtitle.", lengthUs: 4000000, variables: [] },
+  { name: "step", label: "Step card", description: "\"Step 3 of 5\" with a big number, the step's title and a detail line.", lengthUs: 4000000, variables: [] },
+  { name: "shortcut", label: "Keyboard shortcut", description: "Keycaps for a shortcut (Ctrl+Shift+P) that press down, with what it does.", lengthUs: 4000000, variables: [] },
+];
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -90,6 +98,10 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "graphics_runtime_status") return GRAPHICS_RUNTIME;
+  if (cmd === "graphics_templates") return TEMPLATES;
+  if (cmd === "graphics_template_still") return frameUrl;
+  if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
   // The Style panel: no graphics plan their look in line in the canned project.
   if (cmd === "graphics_in_line_plan") return [];
   const name = SAME_AS[cmd] ?? cmd;

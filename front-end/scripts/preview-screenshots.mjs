@@ -1,6 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, the Images panel and the
-// Export dialog and its list of changes since the last export.
+// desktop widths: the start screen, the editor with the canned project, the Media panel's pages
+// (media, graphics, images), the Style page and the Export dialog with its changes since the last
+// export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
 //
@@ -64,15 +65,25 @@ try {
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
-    // The image library, with a picture picked.
-    await page.locator(".dv-tab", { hasText: /^Images$/ }).first().click();
+    // The media with their thumbnails, then its Graphics page (template stills) and its
+    // Images page (the image library, a picture picked).
+    await page.locator(".dv-tab", { hasText: /^Media$/ }).first().click();
+    await shot("3-media");
+    const mediaPages = page.getByRole("tablist", { name: "Media pages" });
+    await mediaPages.getByRole("tab", { name: "Graphics" }).click();
+    await shot("4-graphics");
+    await mediaPages.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();
-    await shot("3-images");
+    await shot("5-images");
+    // The style, with its sketch of the frame, a graphic card and a caption.
+    await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
+    await shot("6-style");
     await page.getByRole("button", { name: /export/i }).first().click();
-    await shot("4-export");
+    await shot("7-export");
     // What changed since the last video export (DLV-6).
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
-    await shot("5-export-changes");
+    await shot("8-export-changes");
     } catch (error) {
       problems.push(`${name}: ${error.message.split("\n")[0]}`);
       await shot("failed");

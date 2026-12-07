@@ -992,6 +992,141 @@ pub fn style_preview_impl(
     Ok(out)
 }
 
+/// The widest template still kept: the Graphics tab draws them at about 100 px.
+const TEMPLATE_STILL_WIDTH: u32 = 320;
+
+/// A still of template `template` with its own example text, in the project's style and the
+/// video's shape: what the Graphics tab shows for each template. Kept in the project's
+/// `cache/template-stills`, so only the first look (a few seconds, needs the renderer) draws.
+pub fn graphics_template_still_impl(
+    state: &AppState,
+    project_handle: String,
+    template: String,
+) -> Result<String, String> {
+    let found = templates::find(&template)?;
+    let (root, style, portrait, canvas) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        let document = reader.document();
+        (
+            reader.root().to_path_buf(),
+            crate::style::of(document),
+            crate::style::is_portrait(document),
+            document.layout.preview_dimensions()?,
+        )
+    };
+    let (width, height) = render::render_size(canvas.0, canvas.1);
+    let mut spec = render::Spec {
+        asset_id: format!("template-{}", found.name),
+        name: found.label.into(),
+        dir: std::path::PathBuf::new(),
+        cache: std::path::PathBuf::new(),
+        width,
+        height,
+        density: 1,
+        fps: render::RENDER_FPS,
+        length_us: found.length_us,
+        entrance: graphics::Entrance::Cut,
+        style_name: String::new(),
+        style_json: String::new(),
+        look: String::new(),
+        mode: "full",
+    };
+    spec.dress(&style, portrait);
+    let key = template_still_key(found, &spec);
+    let cached = root
+        .join("cache")
+        .join("template-stills")
+        .join(format!("{}-{key}.png", found.name));
+    let png = match std::fs::read(&cached) {
+        Ok(bytes) if !bytes.is_empty() => bytes,
+        _ => {
+            // The template's files with a source naming it, outside the project.
+            let dir = runtime::runtime_dir()
+                .join("work")
+                .join(format!("template-{}-{key}", found.name));
+            let _ = std::fs::remove_dir_all(&dir);
+            spec.dir = dir.clone();
+            spec.cache = dir.join("cache");
+            let drawn = draw_template_still(found, &spec);
+            let _ = std::fs::remove_dir_all(&dir);
+            let png = drawn?;
+            // Not kept is only slower next time.
+            if let Some(parent) = cached.parent() {
+                let _ = std::fs::create_dir_all(parent).and_then(|_| std::fs::write(&cached, &png));
+            }
+            png
+        }
+    };
+    use base64::Engine;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
+}
+
+/// What a template still depends on: the template's files, the render size and the look.
+fn template_still_key(template: &templates::Template, spec: &render::Spec) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for (path, contents) in template.files {
+        hash.update(path.as_bytes());
+        hash.update(contents.as_bytes());
+    }
+    hash.update(
+        format!(
+            "v1\n{}x{}\n{}\n{}",
+            spec.width, spec.height, spec.look, spec.style_json
+        )
+        .as_bytes(),
+    );
+    hash.finalize()[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Writes `template` into `spec.dir` and draws it there, as a small PNG.
+fn draw_template_still(
+    template: &templates::Template,
+    spec: &render::Spec,
+) -> Result<Vec<u8>, String> {
+    for (path, contents) in template.files {
+        let target = spec.dir.join(path);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&target, contents).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    let source = graphics::GraphicSource {
+        name: template.label.into(),
+        template: Some(template.name.into()),
+        variables: Map::new(),
+        style: None,
+        look: Default::default(),
+        version_of: None,
+        note: None,
+    };
+    let path = spec.dir.join(graphics::SOURCE_FILE);
+    std::fs::write(
+        &path,
+        serde_json::to_string(&source).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("{}: {e}", path.display()))?;
+    // Past the entrance and the cue, before any exit.
+    let at = (template.length_us as f64 / 1e6 * 0.6).min(2.5);
+    let full = render::still(spec, at, &AtomicBool::new(false))?;
+    let small = image::load_from_memory(&full)
+        .map_err(|e| e.to_string())?
+        .thumbnail(TEMPLATE_STILL_WIDTH, TEMPLATE_STILL_WIDTH);
+    let mut out = std::io::Cursor::new(Vec::new());
+    small
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(out.into_inner())
+}
+
 pub fn graphics_library_impl() -> Vec<library::LibraryView> {
     library::list(&library::dir())
 }
@@ -1199,6 +1334,37 @@ pub fn graphics_library_remove_impl(id: String) -> Result<(), String> {
 pub(crate) mod tests {
     use super::*;
     use crate::sequence::edit::SequenceEdit;
+
+    #[test]
+    fn a_template_still_is_drawn_again_for_another_style_or_shape() {
+        let template = templates::find("title").unwrap();
+        let key = |style: &crate::style::Style, width: u32| {
+            let mut spec = render::Spec {
+                asset_id: "t".into(),
+                name: "t".into(),
+                dir: Default::default(),
+                cache: Default::default(),
+                width,
+                height: 1080,
+                density: 1,
+                fps: render::RENDER_FPS,
+                length_us: template.length_us,
+                entrance: graphics::Entrance::Cut,
+                style_name: String::new(),
+                style_json: String::new(),
+                look: String::new(),
+                mode: "full",
+            };
+            spec.dress(style, false);
+            template_still_key(template, &spec)
+        };
+        let light = crate::style::Style::default();
+        let mut other = light.clone();
+        other.brand.colors.accent = "#FF0055".into();
+        assert_eq!(key(&light, 1920), key(&light, 1920));
+        assert_ne!(key(&light, 1920), key(&other, 1920));
+        assert_ne!(key(&light, 1920), key(&light, 608));
+    }
 
     #[test]
     fn the_shorts_tab_names_where_a_graphic_comes_from() {
