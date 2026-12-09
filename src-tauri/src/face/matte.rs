@@ -570,7 +570,11 @@ mod tests {
             return;
         };
         let parts: Vec<&str> = spec.split(';').collect();
-        let (video, bin, out) = (Path::new(parts[0]), Path::new(parts[1]), Path::new(parts[2]));
+        let (video, bin, out) = (
+            Path::new(parts[0]),
+            Path::new(parts[1]),
+            Path::new(parts[2]),
+        );
         let track = MatteTrack::from_bytes(&std::fs::read(bin).unwrap()).unwrap();
         let times: Vec<f64> = std::env::var("AEROEDITS_MATTE_TIMES")
             .unwrap_or_else(|_| "5,15,30,45".into())
@@ -587,7 +591,11 @@ mod tests {
             for y in 0..h.min(cam.height()) {
                 for x in 0..w {
                     let p = *cam.get_pixel(x, y);
-                    let a = alpha_at(&matte, (x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                    let a = alpha_at(
+                        &matte,
+                        (x as f32 + 0.5) / w as f32,
+                        (y as f32 + 0.5) / h as f32,
+                    );
                     let mix = |c: u8, m: f32| (c as f32 * a + m * (1.0 - a)).round() as u8;
                     sheet.put_pixel(x, row as u32 * h + y, p);
                     sheet.put_pixel(
