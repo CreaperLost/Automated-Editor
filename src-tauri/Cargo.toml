@@ -70,6 +70,10 @@ quick-xml = "0.42"
 url = "2"
 # SND-5: RNNoise (BSD-3), pure Rust, its model built in: noise that changes (keys, fans).
 nnnoiseless = { version = "0.5", default-features = false }
+# SND-9: DeepFilterNet3 (MIT or Apache-2.0) on its own Rust runtime (tract), model built in;
+# vendored from v0.5.6 (see its Cargo.toml).
+deep_filter = { path = "vendor/deep_filter" }
+ndarray-df = { package = "ndarray", version = "0.15" }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
@@ -114,4 +118,7 @@ lto = "off"
 
 [profile.dev.package."*"]
 opt-level = 3
-debug = "line-tables-only"
+# No debug info for dependencies: backtraces keep line numbers in AeroEdits' own frames. A dev
+# build is 3.2 GB instead of 3.6 and a clean one 8.4 min instead of 9.4; one-line rebuilds are
+# the same, 37-41 s against 38-43 (7 Dec 2026).
+debug = false

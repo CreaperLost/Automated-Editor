@@ -39,17 +39,17 @@ looks wrong (step 4). The review is fast unless the choices say thorough.
 - Only when the choices have no `review`: ask the review depth, fast (default) or thorough
   (see the top).
 - Two or more microphones, and the choices' `silence.microphones` unset: ask which to
-  transcribe: the presenter's (default), or all of them (needed to cut gaps between words
-  across all of them).
+  transcribe: the presenter's (default), or all of them (the gap pass then cuts only where
+  none of them speaks).
 <!-- /steps -->
 - `transcribe` (with `stream` for each microphone). It can take a few minutes, so tell the
   user, and pass on the language it heard.
 
 ## 3. Cleanup, one pass at a time
 
-The passes below, in this order: each changes what the next finds (muted noises count as
-silence; cut silence changes the gaps), so each is measured right before it runs. A pass the
-choices hold runs as set (or is skipped), the gap pass and zooms included.
+The passes below, in this order: each changes what the next finds, so each is measured right
+before it runs. A pass the choices hold runs as set (or is skipped), the silence pass and zooms
+included. Cutting passes also cut the blips they leave (setting `blipMaxMs`).
 <!-- steps -->
 For every other pass, the rules' one pass at a time, asked like "Silence (balanced): 112
 pauses, 1:42 in all, 12:04 → 10:22. Cut? yes / gentler / tighter / skip", always offering "do
@@ -67,13 +67,15 @@ The passes:
    pops and breaths clear of words; the length stays. Noises close together count as one
    place; give the places and how many are left next to words. The user reviews and unmutes
    them in the app's Mouth noises panel. Choices: yes / gentle / tight / skip.
-2. **Silence from the audio:** `silence` with `preset` (gentle / balanced default / tight /
-   aggressive). Two or more microphones: ask once whether to listen to all of them (default,
-   `stream: speech`: cuts only where every one is quiet) or the presenter's only (that
-   sound's key). Choices: yes / gentler / tighter / skip.
-3. **Gaps between words:** `silence` with `mode: gaps` and `preset`: cuts the breaths and
-   noises between transcribed words that the audio pass left. Choices: no (default) / yes /
-   gentler / tighter.
+2. **Gaps between words, the jump cut:** `silence` with `mode: gaps` and `preset` (gentle /
+   balanced default / tight / aggressive): cuts pauses, breaths and noises between words.
+   Several transcribed microphones: `stream: speech`. It can also cut moments worth keeping,
+   such as typing or a page loading: say so, and offer to keep tagged sounds
+   (`keepSoundEvents: true`, saved in the choices' `gaps`). Choices: yes / gentler / tighter /
+   keep tagged sounds / skip.
+3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when
+   there is no transcript or the user wants it tighter. Several microphones: all (default,
+   `stream: speech`) or the presenter's key. Choices: no / yes / gentler / tighter.
 4. **Fillers and retakes (rules and AI):** always both, in English or Greek: the rules and the
    review follow the language the track was transcribed in. `status` says whether an AI key is
    set.
@@ -104,13 +106,15 @@ The passes:
    by side / no camera (`layouts` `op: base` with `layout` "Side by side" or "Screen only");
    **picked sections**, `layouts` `op: pick` with `apply: false` first (the camera alone where
    the speaker talks and the mouse rests: sections and their total). Choices: yes (`op: pick`) /
-   skip.
+   skip. Scenes change with a hard cut; a move only if the user asks (`settings` `transitionMs`).
 6. **Zooms** (only with mouse data): `zooms` with `apply: false` (count, average length, how
    far in; add `settings` to try others: nothing is saved). Choices: yes / fewer and longer /
    shorter / skip. "Fewer and longer" raises `minHoldMs` and `mergeGapMs` (default 5000 each),
    "shorter" lowers them; how far in is `clickScale` (1.6 default); with a `transitionMs`, the
    glide is `curve` (smooth, snappy, gentle or linear). Then `zooms` with the
    same `settings`. A cut never makes a zoom jump: its glide plays whole on the edited video.
+   A zoom goes in once, follows calmly and comes out once: two zooms close together are one
+   (raise `mergeGapMs`), not out and in again. When unsure, leave the shot still.
 
 <!-- thorough -->
 ### 3b. Thorough review (only when the user chose thorough)
@@ -143,11 +147,11 @@ copy the project then follows):
 {
   "review": "fast",
   "mouthNoises": { "apply": true, "preset": "balanced" },
-  "silence": { "apply": true, "preset": "balanced", "microphones": "all" },
-  "gaps": { "apply": false, "preset": "balanced" },
+  "gaps": { "apply": true, "preset": "balanced" },
+  "silence": { "apply": false, "preset": "balanced", "microphones": "all" },
   "fillers": { "apply": true },
   "zooms": { "apply": true, "settings": { "minHoldMs": 5000, "mergeGapMs": 5000, "clickScale": 1.6 } },
-  "graphics": { "apply": false },
+  "graphics": { "apply": false, "perMinute": 1, "fullScreenShare": 0.25 },
   "export": { "resolution": "1080p", "quality": "high" }
 }
 ```
@@ -181,9 +185,10 @@ no choice, ask whether the user wants graphics (automatic: no). If yes:
    (`status`; `library` `kind: style`) gives every graphic its colours, fonts and look, so
    leave `background`, `text` and `accent` unset. If the user has styles of their own and the
    project wears a built-in one, ask which (`library` `op: use`).
-2. Read `transcript_get` and propose them as a table, one row each (the graphics rules say how
-   to pick between showing and a card; `graphic_add` with `plan: true` checks the items and
-   gives the times and words):
+2. Read `transcript_get`, mark where the style's scene types' triggers fire, and propose them
+   with `graphic_add` `plan: true` (each with its `kind`): show its picture
+   board with a table, one row each (the graphics rules say how to pick between showing and a
+   card):
 
    | Start | End | Kind, from | What the viewer sees | Said there |
    |---|---|---|---|---|
@@ -197,8 +202,10 @@ no choice, ask whether the user wants graphics (automatic: no). If yes:
    `prompt-reply` when the speaker asks an agent or app something, `count-up` for a number
    worth seeing, `before-after` for a result or two states, `app-click` for a click the
    screen doesn't show clearly, `steps-link` for a process told step by step, `items-stack` for
-   things that add up. Few (about one a minute at most), cards 3–5 s, a demonstration as long as
-   its action needs; never over a part where the screen must be seen. Ask: add them all / pick
+   things that add up. Few: at most the choices' `graphics.perMinute` a minute (default 1) and
+   `graphics.fullScreenShare` of the video full screen (default a quarter); leave the speaker on
+   screen where nothing adds to the words. Cards 3–5 s, a demonstration as long as its action
+   needs; never over a part where the screen must be seen. Ask: add them all / pick
    / skip.
 3. One `graphic_add` with `items`, each with `atWord` (the word it starts at) and its
    `variables` (`library` with the item's name for a library one), then `graphic_render`, and

@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  AudioLines,
   Clapperboard,
   Film,
   FolderInput,
@@ -17,7 +18,7 @@ import { Badge, Button, IconButton, Notice, Segmented, Tabs } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { listenTo } from "../../lib/windowSync";
-import type { Asset } from "../../lib/types";
+import type { Asset, Clip } from "../../lib/types";
 import { GraphicsPanel } from "../graphics/GraphicsPanel";
 import { useBusyRun } from "../../hooks/useBusyRun";
 
@@ -40,24 +41,119 @@ function formatLength(asset: Asset): string {
 
 const KIND_ICON = { recording: Clapperboard, video: Film, image: ImageIcon, audio: Music, graphic: Sparkles } as const;
 
-/// The Media panel: imported media and a Graphics page for motion graphics. The sound effects
-/// and music libraries are panels of their own (Sounds, Music).
+/** Thumbnails already made, by what they show. */
+const thumbnails = new Map<string, string | null>();
+/** A graphic's thumbnail is a PNG of some tens of kB: only the latest are kept. */
+const KEPT_THUMBNAILS = 200;
+function keepThumbnail(key: string, url: string | null) {
+  thumbnails.delete(key);
+  thumbnails.set(key, url);
+  for (const oldest of thumbnails.keys()) {
+    if (thumbnails.size <= KEPT_THUMBNAILS) break;
+    thumbnails.delete(oldest);
+  }
+}
+
+/// A small picture of an asset: a video's middle frame, an image itself, a graphic where it
+/// first plays (as it looks there). The kind's icon until it comes, or when there is none.
+const AssetThumbnail: React.FC<{ asset: Asset; clip?: Clip; icon: React.ComponentType<{ className?: string }> }> = ({
+  asset,
+  clip,
+  icon: Icon,
+}) => {
+  const handle = useProjectStore((s) => s.openedProject?.projectHandle);
+  const graphic = asset.kind === "graphic";
+  const picture = asset.streams.find((s) => s.kind === "picture")?.id;
+  // A graphic's picture is drawn where it first plays (the Graphics page follows its edits).
+  const key = graphic
+    ? clip
+      ? `${handle}:${asset.id}:${clip.startUs}:${clip.durationUs}`
+      : ""
+    : `${handle}:${asset.id}:${asset.path}`;
+  const [url, setUrl] = useState<string | null | undefined>(() => thumbnails.get(key));
+  useEffect(() => {
+    if (!handle || !key || asset.missing || (!graphic && !picture)) {
+      setUrl(null);
+      return;
+    }
+    if (thumbnails.has(key)) {
+      setUrl(thumbnails.get(key));
+      return;
+    }
+    let stale = false;
+    const made: Promise<string | null> = graphic
+      ? // Halfway in: past the fade in, before the fade out.
+        api.projectFrameThumbnail(handle, clip!.startUs + Math.floor(clip!.durationUs / 2), 160)
+      : api
+          .projectClipThumbnails(handle, asset.id, picture!, [asset.kind === "image" ? 0 : Math.floor(asset.durationUs / 2)], 72)
+          .then(([got]) => (typeof got === "string" ? got : null));
+    void made
+      .then((got) => {
+        keepThumbnail(key, got);
+        if (!stale) setUrl(got);
+      })
+      .catch(() => !stale && setUrl(null));
+    return () => {
+      stale = true;
+    };
+    // `clip` is part of `key`.
+  }, [key, handle, graphic, picture, asset.missing]);
+  return (
+    <span
+      className={`relative h-9 w-16 shrink-0 overflow-hidden rounded-control border border-studio-800 ${
+        graphic ? "bg-accent/15 text-accent-fg" : "bg-video/20 text-video-fg"
+      }`}
+    >
+      {url ? (
+        <img src={url} alt="" className="h-full w-full object-cover" draggable={false} />
+      ) : (
+        <span className="absolute inset-0 inline-flex items-center justify-center">
+          <Icon className="w-4 h-4" />
+        </span>
+      )}
+    </span>
+  );
+};
+
+type MediaPage = "media" | "graphics" | "sounds" | "music" | "images";
+
+const SoundsPage = React.lazy(() => import("./SoundsPage").then((m) => ({ default: m.SoundsPage })));
+const MusicPage = React.lazy(() => import("./MusicPage").then((m) => ({ default: m.MusicPage })));
+const ImagesPage = React.lazy(() => import("./ImagesPage").then((m) => ({ default: m.ImagesPage })));
+
+/// The Media panel: imported media, a Graphics page for motion graphics, and the sound effects,
+/// music and image libraries (UI-9: pages here, not panels of their own).
 export const MediaPanel: React.FC = () => {
-  const [page, setPage] = useState<"media" | "graphics">("media");
+  const [page, setPage] = useState<MediaPage>("media");
   return (
     <div className="h-full flex flex-col min-h-0 bg-studio-900 text-label select-none">
-      <Tabs<"media" | "graphics">
-        label="Media pages"
-        size="sm"
-        className="shrink-0 h-8 px-1 border-b border-studio-800"
-        value={page}
-        onChange={setPage}
-        items={[
-          { value: "media", label: "Media", icon: Film },
-          { value: "graphics", label: "Graphics", icon: Sparkles },
-        ]}
-      />
-      {page === "media" ? <MediaList /> : <GraphicsPanel />}
+      <div className="shrink-0 m-2 @container">
+        <Tabs<MediaPage>
+          label="Media pages"
+          size="sm"
+          variant="segment"
+          iconsWhenNarrow
+          className="h-8"
+          value={page}
+          onChange={setPage}
+          items={[
+            { value: "media", label: "Media", icon: Film },
+            { value: "graphics", label: "Graphics", icon: Sparkles },
+            { value: "sounds", label: "Sounds", icon: AudioLines },
+            { value: "music", label: "Music", icon: Music },
+            { value: "images", label: "Images", icon: ImageIcon },
+          ]}
+        />
+      </div>
+      {page === "media" ? (
+        <MediaList />
+      ) : page === "graphics" ? (
+        <GraphicsPanel />
+      ) : (
+        <Suspense fallback={null}>
+          {page === "sounds" ? <SoundsPage /> : page === "music" ? <MusicPage /> : <ImagesPage />}
+        </Suspense>
+      )}
     </div>
   );
 };
@@ -71,7 +167,13 @@ const MediaList: React.FC = () => {
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<"all" | Asset["kind"]>("all");
   const assets = openedProject?.assets ?? [];
-  const placed = new Set(openedProject?.sequence.tracks.flatMap((t) => t.clips.map((c) => c.asset)) ?? []);
+  // Each asset's first clip on the timeline (a graphic's picture is drawn where it plays).
+  const firstClip = new Map<string, Clip>();
+  for (const clip of openedProject?.sequence.tracks.flatMap((t) => t.clips) ?? []) {
+    const had = firstClip.get(clip.asset);
+    if (!had || clip.startUs < had.startUs) firstClip.set(clip.asset, clip);
+  }
+  const placed = new Set(firstClip.keys());
 
   const importFrom = (pick: () => Promise<string[]>) =>
     run("Importing…", async () => {
@@ -303,13 +405,13 @@ const MediaList: React.FC = () => {
                 soundCount(asset) > 1 ? ` (sound: ${asset.streams.filter((s) => s.kind === "sound").map((s) => s.name).join(", ")})` : ""
               }. Drag onto a track: its picture and sound go on as linked clips.`}
             >
-              <span
-                className={`h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-control ${
-                  sound ? "bg-audio/15 text-audio-fg" : "bg-video/20 text-video-fg"
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-              </span>
+              {sound ? (
+                <span className="h-9 w-16 shrink-0 inline-flex items-center justify-center rounded-control bg-audio/15 text-audio-fg">
+                  <Icon className="w-4 h-4" />
+                </span>
+              ) : (
+                <AssetThumbnail asset={asset} clip={firstClip.get(asset.id)} icon={Icon} />
+              )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 min-w-0">
                   {asset.kind === "recording" && (

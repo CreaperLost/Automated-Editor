@@ -6,9 +6,6 @@ export const DOCK_PANELS = {
   transcript: { title: "Transcript", minimumWidth: 260, minimumHeight: 110 },
   inspector: { title: "Inspector", minimumWidth: 240, minimumHeight: 200 },
   media: { title: "Media", minimumWidth: 220, minimumHeight: 110 },
-  sounds: { title: "Sounds", minimumWidth: 220, minimumHeight: 160 },
-  music: { title: "Music", minimumWidth: 220, minimumHeight: 160 },
-  images: { title: "Images", minimumWidth: 220, minimumHeight: 160 },
   zoom: { title: "Zoom", minimumWidth: 220, minimumHeight: 160 },
   chapters: { title: "Chapters", minimumWidth: 220, minimumHeight: 110 },
   agent: { title: "Agent", minimumWidth: 260, minimumHeight: 160 },
@@ -39,7 +36,6 @@ export type LayoutPreset = keyof typeof LAYOUT_PRESETS;
  */
 export const WORKSPACES = {
   edit: { label: "Edit", preset: "editing" as LayoutPreset },
-  cleanup: { label: "Cleanup", preset: "transcript" as LayoutPreset },
   shorts: { label: "Shorts", preset: null },
   clips: { label: "Clips", preset: null },
   faceless: { label: "Faceless", preset: null },
@@ -62,9 +58,6 @@ const SHORTS_PANELS: readonly DockPanelId[] = [
   "jumpCuts",
   "noises",
   "media",
-  "sounds",
-  "music",
-  "images",
   "agent",
 ];
 
@@ -78,9 +71,6 @@ const FACELESS_PANELS: readonly DockPanelId[] = [
   "search",
   "inspector",
   "media",
-  "sounds",
-  "music",
-  "images",
   "agent",
 ];
 
@@ -103,20 +93,36 @@ function panel(id: DockPanelId) {
   return { id, component: id, title, minimumWidth, minimumHeight };
 }
 
-/// The media bin, the sound and music libraries, the zoom panel and the agent's proposals share
-/// the inspector's tab group, behind it.
+/// The media bin (with the sound, music and image libraries as its pages), the zoom panel and
+/// the agent's proposals share the inspector's tab group, behind it.
 function addMedia(api: DockviewApi) {
   api.addPanel({ ...panel("media"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  addLibraries(api, "inspector");
   addZoom(api);
   addAgent(api);
 }
 
-/// The sound effects, music and image libraries, behind `beside`.
-function addLibraries(api: DockviewApi, beside: DockPanelId) {
-  for (const id of ["sounds", "music", "images"] as const) {
-    api.addPanel({ ...panel(id), position: { referencePanel: beside, direction: "within" }, inactive: true });
-  }
+/// Panels that were once their own and are now pages of another (UI-9: Sounds, Music and
+/// Images under Media). A saved layout opens without them.
+const GONE = ["sounds", "music", "images"];
+
+/// `layout` (dockview's JSON) without the panels in GONE; null when a group would be left empty.
+function withoutGone(layout: unknown): unknown | null {
+  const json = layout as { panels?: Record<string, unknown>; grid?: { root?: unknown } };
+  let emptied = false;
+  const walk = (node: unknown) => {
+    const n = node as { type?: string; data?: unknown };
+    if (n?.type === "branch" && Array.isArray(n.data)) n.data.forEach(walk);
+    if (n?.type === "leaf" && n.data && typeof n.data === "object") {
+      const group = n.data as { views?: string[]; activeView?: string };
+      if (!Array.isArray(group.views)) return;
+      group.views = group.views.filter((id) => !GONE.includes(id));
+      if (group.views.length === 0) emptied = true;
+      if (group.activeView && GONE.includes(group.activeView)) group.activeView = group.views[0];
+    }
+  };
+  walk(json.grid?.root);
+  for (const id of GONE) delete json.panels?.[id];
+  return emptied ? null : json;
 }
 
 function addAgent(api: DockviewApi) {
@@ -129,8 +135,8 @@ function addJoins(api: DockviewApi) {
   api.addPanel({ ...panel("joins"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
 }
 
-/// The cleanup passes share the inspector's tab group too. In Cleanup they are its first tabs
-/// (never hidden in the tab overflow) and Jump cuts is in front.
+/// The cleanup passes share the inspector's tab group too. In the Transcript layout they are its
+/// first tabs (never hidden in the tab overflow) and Jump cuts is in front.
 function addCleanup(api: DockviewApi, inFront = false) {
   const at = (index: number) => (inFront ? { index } : {});
   api.addPanel({ ...panel("jumpCuts"), position: { referencePanel: "inspector", direction: "within", ...at(0) }, inactive: !inFront });
@@ -162,7 +168,7 @@ function applyShortsLayout(api: DockviewApi) {
   api.addPanel({ ...panel("shorts"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 340 });
   api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 420 });
   api.addPanel({ ...panel("shortLook"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
-  for (const id of ["shortStyle", "jumpCuts", "noises", "media", "sounds", "music", "images", "agent"] as const) {
+  for (const id of ["shortStyle", "jumpCuts", "noises", "media", "agent"] as const) {
     api.addPanel({ ...panel(id), position: { referencePanel: "shortLook", direction: "within" }, inactive: true });
   }
   api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
@@ -181,7 +187,6 @@ function applyFacelessLayout(api: DockviewApi) {
   addChapters(api);
   api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
   api.addPanel({ ...panel("media"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  addLibraries(api, "inspector");
   api.addPanel({ ...panel("agent"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
   api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 240 });
   api.getPanel("transcript")?.api.setActive();
@@ -228,7 +233,7 @@ export function applyPreset(api: DockviewApi, preset: LayoutPreset) {
       addMedia(api);
       addCleanup(api);
       api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
-      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "below" }, initialHeight: 180 });
+      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "below" }, initialHeight: 150 });
       addChapters(api);
     }
   }
@@ -241,14 +246,11 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
   try {
     const stored = window.localStorage.getItem(storageKey(workspace));
     if (stored) {
-      api.fromJSON(JSON.parse(stored));
+      const layout = withoutGone(JSON.parse(stored));
+      if (!layout) throw new Error("A saved group held only panels that are pages now");
+      api.fromJSON(layout as Parameters<DockviewApi["fromJSON"]>[0]);
       const ids = new Set(api.panels.map((p) => p.id));
       const wanted = workspacePanels(workspace);
-      // Layouts from before the image library was a panel: beside the music.
-      if (!ids.has("images") && ids.has("music")) {
-        api.addPanel({ ...panel("images"), position: { referencePanel: "music", direction: "within" }, inactive: true });
-        ids.add("images");
-      }
       if (isShortsWorkspace(workspace) || workspace === "faceless") {
         if (wanted.every((id) => ids.has(id)) && ids.size === wanted.length) return;
         throw new Error("Workspace layout without its panels");
@@ -258,13 +260,6 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
         addMedia(api);
         ids.add("media");
         ids.add("zoom");
-      }
-      // Layouts from before the sound and music libraries were panels.
-      if (!ids.has("sounds") && !ids.has("music") && ids.has("inspector")) {
-        addLibraries(api, "inspector");
-        ids.add("sounds");
-        ids.add("music");
-        ids.add("images");
       }
       if (!ids.has("zoom") && ids.has("inspector")) {
         addZoom(api);
@@ -290,14 +285,15 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
       }
       // Layouts from before Jump cuts and Mouth noises were panels (they were a dialog).
       if (!ids.has("jumpCuts") && !ids.has("noises") && ids.has("inspector")) {
-        addCleanup(api, workspace === "cleanup");
+        addCleanup(api);
         ids.add("jumpCuts");
         ids.add("noises");
       }
       if (wanted.every((id) => ids.has(id)) && !SHORTS_ONLY.some((id) => ids.has(id)) && !ids.has("faceless")) return;
     }
   } catch {
-    // Unreadable storage or an old layout format: start from the default.
+    // Unreadable storage or an old layout format (one with a panel gone, such as Images, now
+    // a page of Media): start from the default.
   }
   applyWorkspaceDefault(api, workspace);
 }
@@ -335,16 +331,14 @@ export function applyPresetToWorkspace(preset: LayoutPreset) {
 let pendingPanel: DockPanelId | null = null;
 
 /// Brings panel `id` to the front where it is; a panel this workspace lacks in the one made
-/// for it (cleanup in Cleanup, shorts in Shorts, the rest in Edit).
+/// for it (shorts in Shorts, the rest in Edit).
 export function requestPanel(id: DockPanelId) {
   // Where it is, else the workspace made for it.
   const target: Workspace = workspacePanels(activeWorkspace).includes(id)
     ? activeWorkspace
-    : id === "jumpCuts" || id === "noises"
-      ? "cleanup"
-      : SHORTS_ONLY.includes(id)
-        ? "shorts"
-        : "edit";
+    : SHORTS_ONLY.includes(id)
+      ? "shorts"
+      : "edit";
   if (target !== activeWorkspace) {
     pendingPanel = id;
     switchWorkspace?.(target);

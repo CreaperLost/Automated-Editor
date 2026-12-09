@@ -66,8 +66,9 @@ function paint(
   const middle = canvas.height / 2;
   const reach = middle - Math.max(1, dpr);
   const barsPerUs = peaks.length / durationUs;
-  const peakColor = speech ? "rgba(110, 231, 183, 0.55)" : "rgba(94, 234, 212, 0.5)";
-  const rmsColor = speech ? "rgba(209, 250, 229, 0.95)" : "rgba(204, 251, 241, 0.9)";
+  // Emerald, not near-white: a loud stretch reads as sound without outshining the pictures.
+  const peakColor = speech ? "rgba(16, 185, 129, 0.5)" : "rgba(20, 184, 166, 0.45)";
+  const rmsColor = speech ? "rgba(110, 231, 183, 0.8)" : "rgba(94, 234, 212, 0.75)";
   // The silence line, so pauses show as a flat line rather than nothing.
   ctx.fillStyle = "rgba(167, 243, 208, 0.35)";
   ctx.fillRect(0, Math.floor(middle), columns, Math.max(1, Math.round(dpr / 2)));

@@ -152,6 +152,12 @@ fn put_all(
                 variables,
                 mode,
             } => {
+                // Made at the size it plays at in the short: the frame or its part of the split.
+                let canvas = crate::shorts::graphic_box(
+                    &done.document,
+                    &shorts[index],
+                    mode.unwrap_or_default(),
+                );
                 let (asset, length, said) = make_graphic(
                     root,
                     into,
@@ -160,6 +166,7 @@ fn put_all(
                     *length_us,
                     name,
                     variables,
+                    canvas,
                 )
                 .map_err(at)?;
                 done.folders.push(graphics::folder(into, &asset.id));
@@ -256,6 +263,7 @@ fn asset_name(document: &EditDocument, id: &str) -> String {
 
 /// Makes graphic `from` in `into` with its name and values; returns it, how long it plays and
 /// where it came from.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn make_graphic(
     root: &Path,
     into: &Path,
@@ -264,10 +272,16 @@ pub(crate) fn make_graphic(
     length_us: Option<u64>,
     name: &Option<String>,
     variables: &Map<String, Value>,
+    canvas: (u32, u32),
 ) -> Result<(crate::sequence::Asset, u64, String), String> {
     let (mut asset, length, said) = match from {
         GraphicFrom::Template { template } => {
-            let asset = graphics::create(into, template, name.as_deref(), variables)?;
+            let mut asset = graphics::create(into, template, name.as_deref(), variables)?;
+            let dir = graphics::folder(into, &asset.id);
+            if let Err(error) = graphics::design_for(&dir, &mut asset, canvas) {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(error);
+            }
             let length = length_us.unwrap_or(templates::find(template)?.length_us);
             return Ok((asset, length, format!("template {template}")));
         }
@@ -306,6 +320,7 @@ pub(crate) fn make_graphic(
     // A copy's name and values are set on it after.
     let dir = graphics::folder(into, &asset.id);
     let set = (|| {
+        graphics::design_for(&dir, &mut asset, canvas)?;
         let name = name.as_deref().map(str::trim).filter(|n| !n.is_empty());
         if variables.is_empty() && name.is_none() {
             return Ok(());
@@ -366,4 +381,43 @@ pub fn check(
         ));
     }
     Ok(done.lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A take short's graphic starts at its box (a part of the split here), template or copy.
+    #[test]
+    fn a_shorts_graphic_is_made_at_its_box() {
+        let dir = tempfile::tempdir().unwrap();
+        let document = EditDocument::default();
+        let template = GraphicFrom::Template {
+            template: "key-point".into(),
+        };
+        let (asset, _, _) = make_graphic(
+            dir.path(),
+            dir.path(),
+            &document,
+            &template,
+            None,
+            &None,
+            &Map::new(),
+            (1080, 1248),
+        )
+        .unwrap();
+        assert_eq!((asset.width, asset.height), (1080, 1248));
+        let html =
+            std::fs::read_to_string(graphics::folder(dir.path(), &asset.id).join(graphics::ENTRY))
+                .unwrap();
+        assert_eq!(
+            graphics::root_attribute(&html, "data-height").as_deref(),
+            Some("1248")
+        );
+        assert!(html.contains("width=1080, height=1248"));
+        // Read again from its folder, it keeps the size it was made at.
+        let again =
+            graphics::asset_for(&asset.id, &graphics::folder(dir.path(), &asset.id)).unwrap();
+        assert_eq!((again.width, again.height), (1080, 1248));
+    }
 }

@@ -35,9 +35,11 @@ pub mod lively;
 pub mod mcp;
 pub mod media;
 pub mod media_bin;
+pub mod models;
 pub mod music_library;
 pub mod own_library;
 mod perf;
+pub mod photo_library;
 pub mod playback;
 pub mod preset;
 #[cfg(test)]
@@ -50,6 +52,7 @@ pub mod reframe;
 pub mod render;
 pub mod render_cli;
 pub mod secrets;
+pub mod self_test;
 pub mod sequence;
 pub mod shorts;
 #[cfg(test)]
@@ -66,6 +69,7 @@ pub mod telemetry;
 pub mod timeline;
 pub mod transcript;
 pub mod under_take;
+pub mod video_research;
 pub mod web_video;
 pub mod window_crop;
 pub mod zoom;
@@ -378,6 +382,7 @@ fn faceless_dossier(
 async fn faceless_voice(
     app: tauri::AppHandle,
     redo: Option<Vec<usize>>,
+    draft: Option<bool>,
 ) -> Result<commands::faceless::VoiceResult, String> {
     use tauri::Emitter;
     blocking(move || {
@@ -386,6 +391,7 @@ async fn faceless_voice(
             &app.state::<AppState>(),
             &app.state::<commands::transcript::TranscriptState>(),
             &redo.unwrap_or_default(),
+            draft.unwrap_or(false),
             &mut |fraction, message| {
                 let _ = emitter.emit(
                     "faceless-voice-progress",
@@ -576,6 +582,26 @@ async fn publish_thumbnail_edit(
     .await
 }
 
+/// The photo library: the user's pictures for thumbnails (PUB-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn photos_list() -> Vec<photo_library::Photo> {
+    photo_library::list(&photo_library::dir())
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_add(path: String, label: String) -> Result<photo_library::Photo, String> {
+    blocking(move || photo_library::add(&photo_library::dir(), std::path::Path::new(&path), &label))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn photo_remove(id: String) -> Result<photo_library::Photo, String> {
+    photo_library::remove(&photo_library::dir(), &id)
+}
+
 /// A thumbnail drawn from a brief in the project's style by an image model (paid, OpenRouter).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -584,6 +610,7 @@ async fn publish_thumbnail_generate(
     project_handle: String,
     target: String,
     brief: String,
+    photos: Option<Vec<String>>,
     model: Option<String>,
 ) -> Result<commands::publish::ThumbnailGenerated, String> {
     blocking(move || {
@@ -592,6 +619,7 @@ async fn publish_thumbnail_generate(
             &project_handle,
             target,
             brief,
+            photos.unwrap_or_default(),
             model,
         )
     })
@@ -3191,6 +3219,23 @@ fn project_style_set(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn project_color_set(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    set: style::parts::ColorSet,
+) -> Result<project::OpenedProject, String> {
+    commands::style::project_color_set_impl(&state, project_handle, expected_revision, set)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn style_part_save(input: style::parts::PartInput) -> Result<String, String> {
+    style::parts::save(&input)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn graphics_in_line_plan(
     state: State<'_, AppState>,
     project_handle: String,
@@ -3224,6 +3269,39 @@ async fn style_preview(
 ) -> Result<Vec<commands::graphics::LookStill>, String> {
     blocking(move || {
         commands::graphics::style_preview_impl(&app.state::<AppState>(), project_handle, style)
+    })
+    .await
+}
+
+/// A template's or library graphic's card on the Graphics page (UI-12), in the project's look.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphic_card(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+    library_item: bool,
+) -> Result<commands::graphics::GraphicCard, String> {
+    blocking(move || {
+        commands::graphics::graphic_card_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            id,
+            library_item,
+        )
+    })
+    .await
+}
+
+/// The look check (KIT-9): this video in its style and up to two more, light and dark.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_look_check(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<commands::style::LookBoard, String> {
+    blocking(move || {
+        commands::style::style_look_check_impl(&app.state::<AppState>(), project_handle)
     })
     .await
 }
@@ -3716,7 +3794,11 @@ pub fn run() {
             style_save,
             style_remove,
             project_style_set,
+            project_color_set,
+            style_part_save,
             style_preview,
+            graphic_card,
+            style_look_check,
             graphics_in_line_plan,
             project_graphics_in_line,
             pick_brand_file,
@@ -3921,6 +4003,9 @@ pub fn run() {
             publish_thumbnail_frame,
             publish_thumbnail_edit,
             publish_thumbnail_generate,
+            photos_list,
+            photo_add,
+            photo_remove,
             publish_upload,
             publish_refresh,
             open_url,

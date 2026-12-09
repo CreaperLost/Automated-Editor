@@ -5,6 +5,9 @@ import { useJumpCutStore } from "../stores/jumpCutStore";
 import { useNoiseStore } from "../stores/noiseStore";
 import { useProjectStore } from "../stores/projectStore";
 
+/** A blip length picked and not saved yet. */
+let pendingBlipMaxMs: number | undefined;
+
 /** The panels' settings as the project keeps them (what its preset gives unless changed). */
 function fromPanels(current: CleanupSettings): CleanupSettings {
   const { silenceConfig, gapConfig } = useJumpCutStore.getState();
@@ -20,9 +23,17 @@ function fromPanels(current: CleanupSettings): CleanupSettings {
       paddingMs: gapConfig.paddingMs,
       refineWordEdges: gapConfig.refineWordEdges ?? current.gaps.refineWordEdges,
       edgeThresholdDb: gapConfig.edgeThresholdDb ?? current.gaps.edgeThresholdDb,
+      keepSoundEvents: gapConfig.keepSoundEvents ?? current.gaps.keepSoundEvents,
     },
     mouthNoiseSensitivity: sensitivity,
+    blipMaxMs: pendingBlipMaxMs ?? current.blipMaxMs,
   };
+}
+
+/** Sets the project's blip length (0 turns blip removal off), saved with the panels' settings. */
+export function changeBlipMaxMs(ms: number) {
+  pendingBlipMaxMs = ms;
+  saveCleanupSoon();
 }
 
 /** Puts the project's cleanup settings into the Cleanup panels whenever they change (a new
@@ -56,6 +67,9 @@ export function saveCleanupSoon() {
     void api
       .projectCleanupSet(project.projectHandle, project.revision, next)
       .then((updated) => useProjectStore.getState().applyOpenedProject(updated))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (pendingBlipMaxMs === next.blipMaxMs) pendingBlipMaxMs = undefined;
+      });
   }, 600);
 }

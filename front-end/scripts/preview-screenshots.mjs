@@ -1,6 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, the Images panel and the
-// Export dialog and its list of changes since the last export.
+// desktop widths: the start screen, the editor with the canned project, its Preset menu, the timeline's right-click menu, Zoom,
+// Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
+// changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
 //
@@ -64,15 +65,81 @@ try {
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
-    // The image library, with a picture picked.
-    await page.locator(".dv-tab", { hasText: /^Images$/ }).first().click();
+    // The Preset menu (UI-14): every name whole, long hints on their own line.
+    const preset = page.getByTitle("What the app and the agent do for this kind of video").first();
+    if (await preset.isVisible()) {
+      await preset.click();
+      await shot("2-preset-menu");
+      await page.keyboard.press("Escape");
+    }
+    // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
+    const clip = page.locator("[data-clip]").first();
+    if (await clip.isVisible()) {
+      await clip.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await shot("2-timeline-menu-clip");
+      await page.keyboard.press("Escape");
+      const box = await clip.boundingBox();
+      await page.keyboard.down("Shift");
+      await page.mouse.move(box.x + 4, box.y - 30);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
+      if (await page.getByRole("menu", { name: "Range" }).isVisible()) await shot("2-timeline-menu-range");
+      await page.keyboard.press("Escape");
+    }
+    // A dock tab, also when it sits in the tab overflow.
+    const openTab = async (name) => {
+      const tab = page.locator(".dv-tab", { hasText: new RegExp(`^${name}$`) }).first();
+      if (await tab.isVisible()) return tab.click();
+      await page.evaluate((title) => {
+        const tab = [...document.querySelectorAll(".dv-tab")].find((t) => t.textContent.trim() === title);
+        tab?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        tab?.click();
+      }, name);
+    };
+    // The Zoom panel (UI-11): the mock has two zooms and two suggestions.
+    await openTab("Zoom");
+    await shot("2-zoom");
+    // Jump cuts (UI-10) before and after Find (the mock finds four pauses).
+    await openTab("Jump cuts");
+    await shot("2-jump-cuts");
+    await page.getByRole("button", { name: "Find", exact: true }).click();
+    await page.getByRole("listbox", { name: "Quiet parts found" }).waitFor();
+    await shot("2-jump-cuts-found");
+    // Every other panel in the shared kit (UI-13).
+    for (const [tab, step] of [
+      ["Inspector", "2-inspector"],
+      ["Mouth noises", "2-noises"],
+      ["Chapters", "2-chapters"],
+      ["Transcript", "2-transcript"],
+      ["Agent", "2-agent"],
+      ["Joins", "2-joins"],
+      ["Search", "2-search"],
+    ]) {
+      await openTab(tab);
+      await shot(step);
+    }
+    // The Graphics page of Media (UI-12): template cards drawn in the project's look.
+    await openTab("Media");
+    await page.getByRole("tab", { name: "Graphics" }).click();
+    await page.getByRole("list", { name: "Graphics to add" }).waitFor();
+    await shot("3-graphics");
+    // The image library (a page of Media), with a picture picked.
+    await page.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();
-    await shot("3-images");
+    await shot("5-images");
+    // The style, with its sketch of the frame, a graphic card and a caption.
+    await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
+    await shot("6-style");
     await page.getByRole("button", { name: /export/i }).first().click();
-    await shot("4-export");
+    await shot("7-export");
     // What changed since the last video export (DLV-6).
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
-    await shot("5-export-changes");
+    await shot("8-export-changes");
     } catch (error) {
       problems.push(`${name}: ${error.message.split("\n")[0]}`);
       await shot("failed");

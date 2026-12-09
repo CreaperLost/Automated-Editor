@@ -175,6 +175,45 @@ pub struct Sound {
     pub path: String,
     pub built_in: bool,
     pub licence: Licence,
+    /// Where its loudest point is, from its start (SND-10: it is placed so that point lands
+    /// on the moment). Measured once per file and kept in [`PEAKS`].
+    #[serde(default)]
+    pub peak_us: u64,
+}
+
+/// Each sound file's measured peak, by id, with the file's size it was measured on.
+const PEAKS: &str = "peaks.json";
+
+/// Fills each sound's `peak_us` from [`PEAKS`], measuring the files not in it (or changed
+/// since) once and keeping what was measured. A file that can't be read keeps 0.
+fn with_peaks(root: &Path, sounds: &mut [Sound]) {
+    use std::collections::BTreeMap;
+    let path = root.join(PEAKS);
+    let mut known: BTreeMap<String, (u64, u64)> =
+        crate::files::load_json(&path).unwrap_or_default();
+    let mut changed = false;
+    for sound in sounds.iter_mut() {
+        let Ok(size) = fs::metadata(&sound.path).map(|m| m.len()) else {
+            continue;
+        };
+        match known.get(&sound.id) {
+            Some(&(measured, peak)) if measured == size => sound.peak_us = peak,
+            _ => {
+                // Any format the library holds (the built-in set is FLAC).
+                let Ok(mono) =
+                    crate::media::ffmpeg::decode_mono(Path::new(&sound.path), 48_000, 31)
+                else {
+                    continue;
+                };
+                sound.peak_us = crate::graphic_cues::peak_offset_us(&mono, 1, 48_000);
+                known.insert(sound.id.clone(), (size, sound.peak_us));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let _ = crate::files::save_json(&path, &known);
+    }
 }
 
 /// The library's folder: the app's, or a test run's own.
@@ -216,6 +255,7 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
                 kind: LicenceKind::Cc0,
                 source: Some(b.source.into()),
             },
+            peak_us: 0,
         })
         .collect();
     let mine_dir = root.join("mine");
@@ -227,7 +267,9 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
         duration_us: m.duration_us,
         built_in: false,
         licence: m.licence,
+        peak_us: 0,
     }));
+    with_peaks(root, &mut sounds);
     Ok(sounds)
 }
 

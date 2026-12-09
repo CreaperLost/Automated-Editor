@@ -1258,8 +1258,8 @@ impl SceneEvaluator {
 
     /// Graphics in their slots: each one's render for its slot and length, an older render while
     /// a new one is made, or a placeholder until there is one. `over_screen` picks the pass: the
-    /// graphics a short shows over its screen (pushed before the captions), or the rest (over
-    /// everything: the whole canvas, or a part of a short's split).
+    /// graphics a short shows over its screen and those behind the person (pushed before the
+    /// captions), or the rest (over everything: the whole canvas, or a part of a short's split).
     fn push_graphics(
         &self,
         scene: &mut Scene,
@@ -1269,15 +1269,21 @@ impl SceneEvaluator {
     ) -> Result<(), String> {
         use crate::shorts::GraphicSlot;
         for clip in &shown.graphics {
+            // Behind the person (LAY-5): under the captions, the person drawn again over it.
+            let behind_person = shown.webcam.is_some()
+                && self.document.effects.iter().any(|e| {
+                    e.kind == crate::effects::EffectKind::BehindPerson
+                        && e.graphic.as_deref() == Some(clip.id.as_str())
+                });
             let rect = match &self.document.short_layout {
                 Some(short) => {
                     let slot = crate::shorts::graphic_slot(short, &clip.id);
-                    if (slot == GraphicSlot::OverScreen) != over_screen {
+                    if (slot == GraphicSlot::OverScreen || behind_person) != over_screen {
                         continue;
                     }
                     crate::shorts::graphic_rect(&self.document, &clip.id, self.width, self.height)
                 }
-                None if over_screen => continue,
+                None if over_screen != behind_person => continue,
                 None => (0, 0, self.width, self.height),
             };
             let local = clip.local_us(edited_us).unwrap_or(clip.in_us);
@@ -1323,6 +1329,13 @@ impl SceneEvaluator {
                 scene.push_dim(rect, amount)?;
             }
             scene.push_graphic(frame, rect, key);
+            if behind_person {
+                let matte = shown.webcam.and_then(|camera| {
+                    let local = camera.local_us(edited_us).unwrap_or(camera.in_us);
+                    self.camera_matte(camera, local)
+                });
+                scene.person_over(matte);
+            }
         }
         Ok(())
     }
@@ -2210,7 +2223,7 @@ fn decode_layer(
 /// The H.264/AAC writer for whichever media backend is active.
 enum ExportWriter {
     Native(NativeExport),
-    Ffmpeg(FfmpegExport),
+    Ffmpeg(Box<FfmpegExport>),
 }
 
 /// Work for the export's writer thread.
@@ -2260,7 +2273,7 @@ impl ExportWriter {
                 rate,
                 input,
             )
-            .map(Self::Ffmpeg),
+            .map(|session| Self::Ffmpeg(Box::new(session))),
         }
     }
 
@@ -5594,6 +5607,103 @@ mod tests {
             .graphic_slots
             .insert("g1".into(), GraphicSlot::Screen);
         assert_eq!(camera_rect(&document), (0, 0, 1080, 672));
+    }
+
+    /// A graphic marked behind the person (LAY-5) goes over the camera's room and under its
+    /// person: the person is drawn again over it from the camera's matte, under the captions.
+    #[test]
+    fn a_graphic_behind_the_person_has_the_person_drawn_over_it() {
+        use crate::render::LayerRole;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, mut document) = off_centre_face_short(dir.path());
+        for track in &mut document.sequence.tracks {
+            track.clips.retain(|c| c.stream != "screen");
+        }
+        let graphic =
+            crate::graphics::create(&root, "title", None, &serde_json::Map::new()).unwrap();
+        let mut track =
+            crate::sequence::Track::new("tg".to_string(), crate::sequence::TrackKind::Video);
+        track.clips.push(Clip {
+            mix: Default::default(),
+            id: "g1".into(),
+            asset: graphic.id.clone(),
+            stream: "picture".into(),
+            start_us: 0,
+            in_us: 0,
+            duration_us: 800_000,
+            link: None,
+            fit: crate::sequence::Fit::Contain,
+            speed: 1.0,
+        });
+        document.assets.push(graphic);
+        document.sequence.tracks.push(track);
+        document.captions.enabled = true;
+        // The person is the left half of every camera picture.
+        let (asset, stream) = crate::face::camera_streams(&document).remove(0);
+        let camera = document.asset(&asset).unwrap().clone();
+        let mut mattes = crate::face::matte::MatteTrack {
+            asset: asset.clone(),
+            stream: stream.clone(),
+            source: format!("{}|{}", camera.path, camera.duration_us),
+            frames: Vec::new(),
+        };
+        let side = crate::face::matte::SIZE;
+        let left: Vec<u8> = (0..side * side)
+            .map(|i| if i % side < side / 2 { 255 } else { 0 })
+            .collect();
+        for i in 0..30 {
+            mattes.push(i * 100_000, &left);
+        }
+        crate::face::matte::save_track(&root, &mattes).unwrap();
+
+        let roles = |document: &EditDocument| {
+            let scene = scenes(&root, document.clone(), 540, 960)
+                .scene_at(400_000)
+                .unwrap();
+            scene
+                .layers
+                .iter()
+                .map(|l| (l.role, l.shares.is_some(), l.matte.is_some()))
+                .collect::<Vec<_>>()
+        };
+        let plain = roles(&document);
+        assert_eq!(
+            plain.iter().filter(|r| r.0 == LayerRole::Webcam).count(),
+            1,
+            "{plain:?}"
+        );
+        document.effects.push(crate::effects::ScreenEffect {
+            id: "e1".into(),
+            kind: crate::effects::EffectKind::BehindPerson,
+            asset: None,
+            start_us: 0,
+            end_us: 0,
+            area: crate::effects::Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: None,
+            graphic: Some("g1".into()),
+        });
+        let behind = roles(&document);
+        let at = |role: LayerRole, shared: bool| {
+            behind
+                .iter()
+                .position(|r| r.0 == role && r.1 == shared)
+                .unwrap_or_else(|| panic!("{role:?} in {behind:?}"))
+        };
+        let (camera, graphic, person) = (
+            at(LayerRole::Webcam, false),
+            at(LayerRole::Overlay, false),
+            at(LayerRole::Webcam, true),
+        );
+        assert!(camera < graphic && graphic < person, "{behind:?}");
+        assert!(behind[person].2, "the person is cut out by the matte");
+        if let Some(caption) = behind.iter().position(|r| r.0 == LayerRole::Caption) {
+            assert!(caption > person, "captions stay on top: {behind:?}");
+        }
     }
 
     /// The document with its camera clips framed by hand, in the middle.

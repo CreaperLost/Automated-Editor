@@ -117,13 +117,23 @@ cargo tauri dev --features tauri-app
 
 Without `--features tauri-app` the binary builds the editor core only, with no window.
 
+A dev build takes about 3.2 GB in `src-tauri/target`. Cargo never deletes old builds: each
+feature set, test build and settings change adds another 0.5-4 GB copy of the app, and the folder
+had reached 118 GB by December 2026. Every few weeks, with no build running:
+
+```powershell
+.\scripts\clean-rust-target.ps1              # dev builds; the next build takes about 9 min
+.\scripts\clean-rust-target.ps1 -Incremental # only the incremental caches; libraries stay built
+.\scripts\clean-rust-target.ps1 -All         # also release builds under src-tauri/target
+```
+
 ### Installer builder scripts
 
 The VibeRunner **Build** action calls a builder for the current platform:
 
 | Platform | Command from the repository root | Installer output |
 |---|---|---|
-| Windows | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` | `C:\aeb\release\bundle\nsis\` (the short target folder the local model needs; with `-NoLocalLlm`, `src-tauri/target/release/bundle/nsis/`) |
+| Windows | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1` | `C:\aeb\release\bundle\nsis\` (the short target folder the local model needs, used for every installer build) |
 | macOS | `bash scripts/build-macos.sh` | `src-tauri/target/release/bundle/dmg/` |
 | Linux | `bash scripts/build-linux.sh` | `src-tauri/target/release/bundle/deb/` and `appimage/` |
 

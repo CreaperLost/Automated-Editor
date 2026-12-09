@@ -12,6 +12,7 @@ pub mod demand;
 pub mod discover;
 pub mod evidence;
 pub mod ideas;
+pub mod kokoro;
 pub mod profile;
 pub mod release;
 pub mod script;

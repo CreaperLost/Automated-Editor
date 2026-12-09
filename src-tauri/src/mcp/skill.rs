@@ -686,12 +686,14 @@ mod tests {
             "{auto}"
         );
         // Under 80 % before AI-1's trims (24 Oct), which took most from the step-by-step parts.
-        assert!(
-            auto.len() * 100 < guide.len() * 85,
-            "{} vs {}",
-            auto.len(),
-            guide.len()
+        // Without the online rule, which reads this computer's settings: the ratio is the same
+        // on every machine.
+        let online = online_rule();
+        let (auto_len, guide_len) = (
+            auto.replace(&online, "").len(),
+            guide.replace(&online, "").len(),
         );
+        assert!(auto_len * 100 < guide_len * 85, "{auto_len} vs {guide_len}");
         let export = call(
             "preset",
             serde_json::json!({ "name": "tutorial", "part": "export" }),

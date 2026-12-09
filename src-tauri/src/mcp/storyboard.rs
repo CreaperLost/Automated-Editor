@@ -639,6 +639,72 @@ pub fn sheet(
     })
 }
 
+/// A board of options (KIT-3): `frames` side by side in rows of `cols`, each with its number
+/// large under it and a few words, readable at phone width.
+pub fn options_board(
+    frames: &[(crate::media::VideoFrame, String)],
+    cols: u32,
+) -> Result<Vec<u8>, String> {
+    let tiles: Vec<(RgbaImage, String, String)> = frames
+        .iter()
+        .enumerate()
+        .map(|(i, (frame, note))| {
+            let mut tile = RgbaImage::new(frame.width, frame.height);
+            blit_bgra(&mut tile, frame, 0, 0);
+            (tile, format!("{}", i + 1), note.clone())
+        })
+        .collect();
+    labelled_board(&tiles, cols)
+}
+
+/// `tiles` (a picture, a large tag and a few words under it) in rows of `cols`, every cell the
+/// first tile's size: an options board, or a reference beside its copy (KIT-10).
+pub fn labelled_board(tiles: &[(RgbaImage, String, String)], cols: u32) -> Result<Vec<u8>, String> {
+    const TAG_PX: f32 = 30.0;
+    const NOTE_PX: f32 = 18.0;
+    const BAND_H: u32 = 44;
+    let Some((first, _, _)) = tiles.first() else {
+        return Err("Nothing to show".into());
+    };
+    let (tile_w, tile_h) = (first.width(), first.height());
+    let cols = cols.clamp(1, tiles.len() as u32);
+    let rows = (tiles.len() as u32).div_ceil(cols);
+    let pad = GAP * 3;
+    let cell_h = tile_h + BAND_H;
+    let width = pad + cols * (tile_w + pad);
+    let height = pad + rows * (cell_h + pad);
+    let mut image = RgbaImage::from_pixel(width, height, BACKGROUND);
+    for (i, (tile, tag, note)) in tiles.iter().enumerate() {
+        let (col, row) = (i as u32 % cols, i as u32 / cols);
+        let x = (pad + col * (tile_w + pad)) as i64;
+        let y = (pad + row * (cell_h + pad)) as i64;
+        let tile = if tile.dimensions() == (tile_w, tile_h) {
+            std::borrow::Cow::Borrowed(tile)
+        } else {
+            std::borrow::Cow::Owned(image::imageops::resize(
+                tile,
+                tile_w,
+                tile_h,
+                image::imageops::FilterType::Triangle,
+            ))
+        };
+        image::imageops::overlay(&mut image, tile.as_ref(), x, y);
+        let band = y + tile_h as i64 + 6;
+        draw_text(&mut image, x + 4, band, tag, TAG_PX, ACCENT);
+        let left = 4.0 + text_width(tag, TAG_PX) + 12.0;
+        let mut note = note.clone();
+        while !note.is_empty() && text_width(&note, NOTE_PX) > tile_w as f32 - left - 4.0 {
+            note.pop();
+        }
+        draw_text(&mut image, x + left as i64, band + 8, &note, NOTE_PX, TITLE);
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|e| format!("Could not encode the board: {e}"))?;
+    Ok(png.into_inner())
+}
+
 /// The tile starts of a review board over `from..to`, one every `every`, and where each
 /// image's tiles begin: `per_image` a board, `most` boards at most.
 fn board_plan(from: u64, to: u64, every: u64, per_image: usize, most: usize) -> Vec<Vec<u64>> {

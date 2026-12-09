@@ -7,6 +7,14 @@ import { Button, Menu, MenuButton, type MenuEntry, DialogBackdrop } from "../ui"
 import { presetsChanged, usePresets } from "./usePresets";
 import { listenTo } from "../../lib/windowSync";
 
+/// A preset's description cut to a few words for a menu line: up to its first stop, at most
+/// six words.
+export const fewWords = (description: string) => {
+  const first = description.split(/[.:;,(]/)[0].trim();
+  const words = first.split(/\s+/);
+  return words.length > 6 ? `${words.slice(0, 6).join(" ")}…` : first;
+};
+
 /// The project's preset: what the app and the agent do for this kind of video. Following
 /// another is one undo step (what was changed here stays changed); the project's settings can
 /// be saved into its preset (every project following it follows) or as a new preset; the
@@ -43,80 +51,9 @@ export const PresetMenu: React.FC<{ onError: (message: string) => void }> = ({ o
       .catch((err) => onError(String(err)));
   };
 
-  const entries: MenuEntry[] = [
-    {
-      label: `Run ${view.projectPreset}…`,
-      icon: Play,
-      hint: "The app runs its first steps (transcribe, clean up) up to where the agent takes over",
-      onSelect: () => setRunOpen(true),
-    },
-    { kind: "separator" },
-    { kind: "heading", label: "This video follows" },
-    ...view.presets.map(
-      (p): MenuEntry => ({
-        label: p.name,
-        icon: p.name === view.projectPreset ? Check : undefined,
-        hint: p.preset.description,
-        onSelect: () => run(`Follows ${p.name}`, (h, r) => api.projectPresetSet(h, r, p.name)),
-      }),
-    ),
-    { kind: "separator" },
-    {
-      kind: "submenu",
-      label: `New shorts start from: ${view.shortsPreset ?? "Shorts"}`,
-      icon: Smartphone,
-      entries: view.presets.map(
-        (p): MenuEntry => ({
-          label: p.name,
-          icon: p.name === view.shortsPreset ? Check : undefined,
-          onSelect: () => run(`Shorts start from ${p.name}`, (h, r) => api.projectPresetSet(h, r, p.name, "shorts")),
-        }),
-      ),
-    },
-    {
-      kind: "submenu",
-      label: `New clips start from: ${view.clipsPreset ?? "Clips"}`,
-      icon: Smartphone,
-      entries: view.presets.map(
-        (p): MenuEntry => ({
-          label: p.name,
-          icon: p.name === view.clipsPreset ? Check : undefined,
-          onSelect: () => run(`Clips start from ${p.name}`, (h, r) => api.projectPresetSet(h, r, p.name, "clips")),
-        }),
-      ),
-    },
-    { kind: "separator" },
-    {
-      label: `Save changes to ${view.projectPreset}`,
-      icon: Save,
-      disabled: !current || current.builtin || view.changed === 0,
-      hint: current?.builtin
-        ? "Built in: save as a new preset"
-        : view.changed === 0
-          ? "Nothing changed here"
-          : "Every project following it follows",
-      onSelect: () => run(`Saved to ${view.projectPreset}`, (h, r) => api.presetSaveFromProject(h, r)),
-    },
-    { label: "Save as a new preset…", icon: Copy, onSelect: () => setNaming(true) },
-    {
-      label: "Save this edit as a workflow…",
-      icon: BadgeCheck,
-      hint: "This edit's settings, with your exceptions and checks, for the next video of this kind",
-      onSelect: () => setWorkflowOpen(true),
-    },
-    {
-      label: "Take every change back",
-      icon: RotateCcw,
-      disabled: view.changed === 0,
-      hint: `Back to ${view.projectPreset}'s values`,
-      onSelect: () => run("Back to the preset", (h, r) => api.projectPresetReset(h, r)),
-    },
-    { kind: "separator" },
-    { label: `What ${view.projectPreset} does…`, icon: History, hint: "A summary, and earlier versions to go back to", onSelect: () => setSummaryOpen(true) },
-    { label: "Method and rules…", icon: BookOpen, onSelect: () => current && setEditing(current) },
-    { label: "Open the presets folder", icon: FolderOpen, onSelect: () => void api.showInFinder(view.folder) },
-    ...(current && !current.builtin
-      ? ([
+  const removeEntries: MenuEntry[] =
+    current && !current.builtin
+      ? [
           { label: `Rename ${current.name}…`, icon: Pencil, onSelect: () => setRenaming(true) },
           {
             label: `Remove ${current.name}`,
@@ -135,8 +72,74 @@ export const PresetMenu: React.FC<{ onError: (message: string) => void }> = ({ o
                 .catch((err) => onError(String(err)));
             },
           },
-        ] as MenuEntry[])
-      : []),
+        ]
+      : [];
+  const startsFrom = (kind: "shorts" | "clips", chosen: string | undefined | null): MenuEntry => ({
+    kind: "submenu",
+    label: kind === "shorts" ? `New shorts: ${chosen ?? "Shorts"}` : `New clips: ${chosen ?? "Clips"}`,
+    icon: Smartphone,
+    entries: view.presets.map(
+      (p): MenuEntry => ({
+        label: p.name,
+        icon: p.name === chosen ? Check : undefined,
+        hint: fewWords(p.preset.description),
+        onSelect: () =>
+          run(`${kind === "shorts" ? "Shorts" : "Clips"} start from ${p.name}`, (h, r) => api.projectPresetSet(h, r, p.name, kind)),
+      }),
+    ),
+  });
+
+  const entries: MenuEntry[] = [
+    { kind: "heading", label: view.projectPreset, detail: current?.preset.description },
+    {
+      label: `Run ${view.projectPreset}…`,
+      icon: Play,
+      hint: "Transcribe and clean up, then the agent takes over",
+      onSelect: () => setRunOpen(true),
+    },
+    { kind: "separator" },
+    { kind: "heading", label: "This video follows" },
+    ...view.presets.map(
+      (p): MenuEntry => ({
+        label: p.name,
+        icon: p.name === view.projectPreset ? Check : undefined,
+        hint: fewWords(p.preset.description),
+        onSelect: () => run(`Follows ${p.name}`, (h, r) => api.projectPresetSet(h, r, p.name)),
+      }),
+    ),
+    startsFrom("shorts", view.shortsPreset),
+    startsFrom("clips", view.clipsPreset),
+    { kind: "separator" },
+    {
+      label: `Save changes to ${view.projectPreset}`,
+      icon: Save,
+      disabled: !current || current.builtin || view.changed === 0,
+      hint: current?.builtin
+        ? "Built in: save as a new preset"
+        : view.changed === 0
+          ? "Nothing changed here"
+          : "Every project following it follows",
+      onSelect: () => run(`Saved to ${view.projectPreset}`, (h, r) => api.presetSaveFromProject(h, r)),
+    },
+    { label: "Save as a new preset…", icon: Copy, onSelect: () => setNaming(true) },
+    {
+      label: "Save as a workflow…",
+      icon: BadgeCheck,
+      hint: "This edit's settings and checks, for the next video of this kind",
+      onSelect: () => setWorkflowOpen(true),
+    },
+    {
+      label: "Take every change back",
+      icon: RotateCcw,
+      disabled: view.changed === 0,
+      hint: `Back to ${view.projectPreset}'s values`,
+      onSelect: () => run("Back to the preset", (h, r) => api.projectPresetReset(h, r)),
+    },
+    { kind: "separator" },
+    { label: `What ${view.projectPreset} does…`, icon: History, hint: "Summary and earlier versions", onSelect: () => setSummaryOpen(true) },
+    { label: "Method and rules…", icon: BookOpen, onSelect: () => current && setEditing(current) },
+    ...removeEntries,
+    { label: "Open the presets folder", icon: FolderOpen, onSelect: () => void api.showInFinder(view.folder) },
   ];
 
   return (
@@ -144,7 +147,7 @@ export const PresetMenu: React.FC<{ onError: (message: string) => void }> = ({ o
       <Menu
         label="Preset"
         entries={entries}
-        width={320}
+        width={340}
         trigger={({ open, toggle, ref }) => (
           <MenuButton
             ref={ref}

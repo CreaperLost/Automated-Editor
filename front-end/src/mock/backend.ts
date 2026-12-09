@@ -3,6 +3,14 @@
 // (`cd src-tauri && cargo test --lib preview_mock -- --ignored` writes them).
 import data from "./backend.json";
 import frameUrl from "./frame.jpg";
+import keyPoint0 from "./cards/key-point-0.jpg";
+import keyPoint1 from "./cards/key-point-1.jpg";
+import keyPoint2 from "./cards/key-point-2.jpg";
+import keyPoint3 from "./cards/key-point-3.jpg";
+import quote0 from "./cards/quote-0.jpg";
+import quote1 from "./cards/quote-1.jpg";
+import quote2 from "./cards/quote-2.jpg";
+import quote3 from "./cards/quote-3.jpg";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
@@ -53,6 +61,61 @@ const CHANGES = {
   more: 0,
 };
 
+/** Four pauses in the 6 s smoke project, so Jump cuts shows a list after Find. */
+function silences(trackId: string): unknown {
+  const pause = (n: number, startUs: number, endUs: number) => ({
+    id: `preview-pause-${n}`,
+    startUs,
+    endUs,
+    durationMs: (endUs - startUs) / 1000,
+    selected: n !== 3,
+  });
+  return {
+    trackId,
+    sampleRate: 48000,
+    channels: 1,
+    channelPolicy: "mono",
+    suggestions: [pause(1, 0, 280_000), pause(2, 1_900_000, 2_600_000), pause(3, 3_400_000, 3_700_000), pause(4, 5_100_000, 6_000_000)],
+    diagnostics: [],
+    thresholds: [{ trackId, thresholdDb: -46.2 }],
+    transcriptDependencies: [],
+  };
+}
+
+/** A zoom or suggestion in the smoke project, so the Zoom panel shows both kinds of row. */
+function zoom(id: string, startUs: number, endUs: number, scale: number, origin: string, source?: string) {
+  return {
+    id,
+    sourceStartUs: startUs,
+    sourceEndUs: endUs,
+    centerX: 0.4,
+    centerY: 0.45,
+    scale,
+    transitionUs: 400_000,
+    origin,
+    contributingEventSeqs: [],
+    editedRanges: [{ startUs, endUs }],
+    ...(source ? { source } : {}),
+  };
+}
+const ZOOMS = [zoom("preview-zoom-1", 300_000, 1_800_000, 1.5, "click", "generated"), zoom("preview-zoom-2", 4_000_000, 5_600_000, 2, "click", "manual")];
+const ZOOM_SUGGESTIONS = [zoom("preview-suggest-1", 2_000_000, 3_200_000, 1.8, "cluster"), zoom("preview-suggest-2", 3_300_000, 3_900_000, 1.4, "dwell")];
+
+/** The Graphics page (UI-12): a few templates, the renderer installed, and two real cards
+ * (key-point and quote in the App style, from `graphic_card`); the rest show the video's frame. */
+const TEMPLATES = [
+  ["key-point", "Key point", "One sentence to remember"],
+  ["quote", "Quote", "A sourced quote with its point marked"],
+  ["step", "Step", "A numbered step"],
+  ["headline", "Headline", "A big line over the video"],
+  ["count-up", "Count up", "A number that counts up"],
+].map(([name, label, description]) => ({ name, label, description, lengthUs: 4_000_000, variables: [] }));
+const CARDS: Record<string, string[]> = {
+  "key-point": [keyPoint0, keyPoint1, keyPoint2, keyPoint3],
+  quote: [quote0, quote1, quote2, quote3],
+};
+const RUNTIME = { installed: true, outdated: false, dir: "/preview", downloadMb: 180, hyperframes: "0.4", node: "22", chrome: "1" };
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -82,7 +145,38 @@ function thumbnails(timesUs: number[]): unknown[] {
   });
 }
 
+/** Five mouth noises in the canned microphone: one near words, one breath. */
+function mouthNoises(key: string, config: unknown): unknown {
+  const noise = (at: number, kind: string, ms: number, nearSpeech = false) => ({
+    sourceStartUs: at,
+    sourceEndUs: at + ms * 1000,
+    startUs: at,
+    endUs: at + ms * 1000,
+    kind,
+    contrastDb: 14,
+    nearSpeech,
+    count: 1,
+    parts: [{ startUs: at, endUs: at + ms * 1000 }],
+    muted: false,
+  });
+  return {
+    key,
+    revision: 1,
+    config,
+    guarded: true,
+    diagnostics: [],
+    noises: [
+      noise(420_000, "click", 80),
+      noise(1_190_000, "mouth", 120),
+      noise(2_350_000, "breath", 410, true),
+      noise(3_100_000, "knock", 60),
+      noise(4_760_000, "mouth", 100),
+    ],
+  };
+}
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
   if (cmd === "project_clip_thumbnails") return thumbnails((args.timesUs as number[]) ?? []);
   if (cmd === "pick_project_folder") return PROJECT_PATH;
@@ -90,9 +184,23 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "graphics_templates") return TEMPLATES;
+  if (cmd === "graphics_runtime_status") return RUNTIME;
+  if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
+  if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl] };
+  if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
   // The Style panel: no graphics plan their look in line in the canned project.
   if (cmd === "graphics_in_line_plan") return [];
+  // The Export page: two photos in the photo library (PUB-1).
+  if (cmd === "photos_list")
+    return [
+      { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z" },
+      { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z" },
+    ];
+  if (cmd === "project_zoom_suggestions")
+    return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
+  if (name === "open_project") return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS) };
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;

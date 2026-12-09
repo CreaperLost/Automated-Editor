@@ -116,10 +116,10 @@ impl Typeface {
     }
 }
 
-/// The typeface for `style`'s title font at `weight`.
-pub fn resolve(style: &crate::style::Style, weight: u16) -> Typeface {
-    let folder = crate::style::store::folder_of(style).unwrap_or_default();
-    resolve_in(&style.brand.fonts.title, &folder, &style.name, weight)
+/// The typeface for `kit`'s title font (its type part's) at `weight`.
+pub fn resolve(kit: &crate::style::parts::Kit, weight: u16) -> Typeface {
+    let folder = kit.type_folder().unwrap_or_default();
+    resolve_in(&kit.type_.fonts.title, &folder, &kit.type_.name, weight)
 }
 
 /// The typeface for `font` (its file in `folder`) of style `owner` at `weight`.

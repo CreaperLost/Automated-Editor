@@ -296,15 +296,36 @@ pub fn start(app: tauri::AppHandle) {
         {
             let state = app.state::<AppState>();
             let before = last_frame;
-            let result = tick(
-                &app,
-                &state,
-                &encoder,
-                &mut runtime,
-                &mut underlay,
-                &pending,
-                &mut last_frame,
-            );
+            // A panic here used to end this thread, and playback with it, until the app was
+            // restarted. It fails the current playback instead, which Play starts again.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                tick(
+                    &app,
+                    &state,
+                    &encoder,
+                    &mut runtime,
+                    &mut underlay,
+                    &pending,
+                    &mut last_frame,
+                )
+            }))
+            .unwrap_or_else(|panic| {
+                let what = panic
+                    .downcast_ref::<&str>()
+                    .map(|s| s.to_string())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap_or_else(|| "unknown".into());
+                eprintln!("[playback] the media worker panicked: {what}");
+                runtime = None;
+                underlay = Underlay::default();
+                last_frame = None;
+                pending.store(false, Ordering::Release);
+                let generation = state.playback.lock().status().map_or(0, |s| s.generation);
+                Err((
+                    generation,
+                    format!("Playback stopped on an internal error: {what}"),
+                ))
+            });
             let playing = matches!(result, Ok(true));
             if let Err((generation, error)) = result {
                 state.playback.lock().fail(generation, error);

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { BUILT_IN_LAYOUTS } from "../lib/types";
 
 /**
  * Editor keyboard shortcuts. A binding is "Mod+Shift+Alt+<KeyboardEvent.code>" (modifiers in
@@ -112,15 +113,21 @@ function saveBindings(bindings: Bindings) {
 }
 
 /**
- * Keys that switch layouts (LAY-2), by layout: `builtin:<name>` or `fav:<favourite id>`. None
- * by default: people bind the layouts they use (George, 21 Oct).
+ * Keys that switch layouts (LAY-2), by layout: `builtin:<name>` or `fav:<favourite id>`. By
+ * default 1–6 switch to the six built-in layouts in order (George, 8 Dec); any can be rebound.
  */
 export type LayoutKeys = Record<string, string[]>;
-const LAYOUT_KEYS_STORAGE_KEY = "aeroedits.layoutKeys.v1";
+const LAYOUT_KEYS_STORAGE_KEY = "aeroedits.layoutKeys.v2";
+
+function defaultLayoutKeys(): LayoutKeys {
+  return Object.fromEntries(BUILT_IN_LAYOUTS.map((b, i) => [`builtin:${b.name}`, [`Digit${i + 1}`]]));
+}
 
 function loadLayoutKeys(): LayoutKeys {
   try {
-    const saved = JSON.parse(window.localStorage.getItem(LAYOUT_KEYS_STORAGE_KEY) ?? "{}") as unknown;
+    const raw = window.localStorage.getItem(LAYOUT_KEYS_STORAGE_KEY);
+    if (raw === null) return defaultLayoutKeys();
+    const saved = JSON.parse(raw) as unknown;
     if (!saved || typeof saved !== "object") return {};
     return Object.fromEntries(
       Object.entries(saved as Record<string, unknown>).filter(
@@ -210,7 +217,7 @@ interface HotkeyStore {
   setBindings: (action: HotkeyAction, bindings: string[]) => void;
   /** Sets the keys of one layout, taking them from any action or other layout. */
   setLayoutKeys: (layout: string, bindings: string[]) => void;
-  /** One action back to its defaults, or every shortcut (layouts then have no keys). */
+  /** One action back to its defaults, or every shortcut (layouts back on 1–6). */
   reset: (action?: HotkeyAction) => void;
   /** The action a key press triggers, if any. */
   actionFor: (event: KeyboardEvent) => HotkeyAction | null;
@@ -253,12 +260,13 @@ export const useHotkeyStore = create<HotkeyStore>((set, get) => ({
     set((state) => {
       const defaults = defaultBindings();
       let next: Bindings;
-      let layoutKeys: LayoutKeys = {};
+      let layoutKeys: LayoutKeys;
       if (action) {
         next = { ...withoutBindings(state.bindings, defaults[action], action), [action]: defaults[action] };
         layoutKeys = withoutKeys(state.layoutKeys, defaults[action]);
       } else {
         next = defaults;
+        layoutKeys = defaultLayoutKeys();
       }
       saveBindings(next);
       saveLayoutKeys(layoutKeys);

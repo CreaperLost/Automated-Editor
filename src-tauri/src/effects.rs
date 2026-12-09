@@ -1,6 +1,6 @@
 //! Tutorial effects on the screen (FX-2): blur or hide a part of it (API keys, emails,
-//! balances), a spotlight that dims all but a part, a magnifier, and dimming or blurring
-//! behind a graphic.
+//! balances), a spotlight that dims all but a part, a magnifier, dimming or blurring
+//! behind a graphic, and a graphic drawn behind the camera's person (LAY-5).
 //!
 //! A screen effect is a rectangle of a screen recording's own picture (0..1 of its frame) for a
 //! stretch of its own clock, like chapters and shorts are anchored in an asset's time. Crops,
@@ -37,6 +37,9 @@ pub enum EffectKind {
     Dim,
     /// The screen and camera behind a graphic blur while it plays.
     BlurBehind,
+    /// The graphic sits behind the camera's person (in front of their room), from the
+    /// camera's matte (FX-1): words and shapes stand behind the head (LAY-5).
+    BehindPerson,
 }
 
 impl EffectKind {
@@ -47,7 +50,7 @@ impl EffectKind {
 
     /// Follows a graphic clip rather than a stretch of a recording.
     pub fn behind_graphic(self) -> bool {
-        matches!(self, Self::Dim | Self::BlurBehind)
+        matches!(self, Self::Dim | Self::BlurBehind | Self::BehindPerson)
     }
 
     /// Never eased: shown whole for its stretch.
@@ -63,6 +66,7 @@ impl EffectKind {
             Self::Magnify => "magnifier",
             Self::Dim => "dim behind graphic",
             Self::BlurBehind => "blur behind graphic",
+            Self::BehindPerson => "graphic behind the person",
         }
     }
 }
@@ -141,7 +145,7 @@ impl ScreenEffect {
             EffectKind::Dim => (0.5, 0.1, 0.95),
             EffectKind::Magnify => (2.0, 1.5, 4.0),
             EffectKind::Blur | EffectKind::BlurBehind => (0.5, 0.0, 1.0),
-            EffectKind::Hide => (1.0, 1.0, 1.0),
+            EffectKind::Hide | EffectKind::BehindPerson => (1.0, 1.0, 1.0),
         };
         self.amount
             .filter(|a| a.is_finite())

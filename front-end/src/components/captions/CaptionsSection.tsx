@@ -12,6 +12,7 @@ export const CAPTION_STYLES: [CaptionStyle, string, string][] = [
   ["pop", "Pop in", "Each word pops in as it is said"],
   ["karaoke", "Karaoke", "The whole caption shows dim, and each word lights up as it is said"],
   ["static", "Static", "The whole caption shows at once and stays still"],
+  ["rise", "Rise", "Each word rises into place as it is said, sharpening and fading in"],
 ];
 
 export const CAPTION_WEIGHTS: [number, string][] = [
@@ -95,6 +96,7 @@ export const CaptionsSection: React.FC = () => {
       id="captions"
       title="Captions"
       icon={Captions}
+      help="Captions come from the transcript, so transcribe a track first. Cut words disappear from them and fixed words show corrected. How they look (pop, karaoke or still, colours, outline, box, font) is the project's style: the Style page."
       extra={
         <input
           type="checkbox"
@@ -112,10 +114,6 @@ export const CaptionsSection: React.FC = () => {
         </p>
       )}
       <PresetMarks part="captions" />
-      <p className="text-meta text-studio-500">
-        Captions come from the transcript, so transcribe a track first. Cut words disappear from them and fixed words
-        show corrected.
-      </p>
       <fieldset disabled={!draft.enabled} className="space-y-4 disabled:opacity-50">
         {audioTracks.length > 1 && (
           <label className="flex items-center justify-between text-label text-studio-400">
@@ -189,10 +187,6 @@ export const CaptionsSection: React.FC = () => {
             onChange={(maxLines) => update({ maxLines })}
           />
         </MoreSettings>
-        <p className="text-meta text-studio-500 leading-relaxed">
-          How they look (pop, karaoke or still, colours, outline, box, font) is the project&apos;s style: the Style
-          page.
-        </p>
         <Toggle label="ALL CAPS" checked={draft.uppercase} onChange={(uppercase) => update({ uppercase })} />
       </fieldset>
     </InspectorSection>

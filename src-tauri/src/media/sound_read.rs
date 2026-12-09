@@ -1,0 +1,278 @@
+//! Music and sound effects under a video's voice, measured for research (RES-7): how loud the
+//! voice is, whether a bed (music or another steady sound) plays, how far under the voice it
+//! sits, whether it ducks while someone speaks, and where short sounds hit. It splits nothing:
+//! levels come from the sound as it is, in 20 ms frames, against when the transcript says
+//! someone speaks. A bed is measured where nobody speaks and in the dips between words.
+use std::io::Read;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+/// Frame length.
+const FRAME_US: u64 = 20_000;
+const RATE: u32 = 16_000;
+const FRAME_SAMPLES: usize = (RATE as u64 * FRAME_US / 1_000_000) as usize;
+/// The longest stretch read at once.
+pub const MAX_US: u64 = 600_000_000;
+/// A frame this far from any speech is in a pause.
+const PAUSE_GAP_US: u64 = 400_000;
+/// Under this level, in dBFS, is quiet: room tone, not a bed.
+const BED_FLOOR_DB: f32 = -50.0;
+/// The dips between words count when they sit this far under the voice.
+const DIP_DB: f32 = 8.0;
+/// A sound hits when a frame jumps this far over the frames just before it.
+const HIT_DB: f32 = 8.0;
+/// The frames before a hit it is measured against.
+const HIT_BEFORE: usize = 15;
+/// The window a bed is looked for in: it plays when even its quietest frame is above the floor.
+const BED_WINDOW: usize = 50;
+
+/// What was measured. Levels are dBFS, differences dB.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    pub from_us: u64,
+    pub to_us: u64,
+    /// The voice's median level while someone speaks; None with no speech.
+    pub voice_db: Option<f32>,
+    /// The level where nobody speaks; None with no pauses.
+    pub pause_db: Option<f32>,
+    /// The level in the dips between words; None when the voice never dips far enough to show it.
+    pub dip_db: Option<f32>,
+    /// Where a bed plays, (from, to).
+    pub bed: Vec<(u64, u64)>,
+    /// Short sounds that hit: when, how loud against the voice (or the level before), how long.
+    pub hits: Vec<Hit>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub at_us: u64,
+    /// Its peak against the voice's level, else against the level before it.
+    pub over_db: f32,
+    pub length_us: u64,
+    /// Whether it lands while someone speaks.
+    pub in_speech: bool,
+}
+
+impl Reading {
+    /// How far under the voice the bed sits: in the dips between words if they show it, else
+    /// in the pauses.
+    pub fn bed_under_voice_db(&self) -> Option<f32> {
+        let voice = self.voice_db?;
+        let bed = self.dip_db.or(self.pause_db)?;
+        (bed > BED_FLOOR_DB).then_some(voice - bed)
+    }
+
+    /// How much the bed is lowered while someone speaks: the pauses against the dips.
+    pub fn ducks_db(&self) -> Option<f32> {
+        let (pause, dip) = (self.pause_db?, self.dip_db?);
+        (pause > BED_FLOOR_DB).then_some(pause - dip)
+    }
+}
+
+/// Reads the sound of `path` from `from_us` to `to_us`; `speech` holds when someone speaks
+/// (seconds from the video's start, as the transcript has it).
+pub fn read(
+    path: &Path,
+    from_us: u64,
+    to_us: u64,
+    speech: &[(u64, u64)],
+    stop: &dyn Fn() -> bool,
+) -> Result<Reading, String> {
+    let to_us = to_us.min(from_us + MAX_US);
+    let mut child = Command::new(super::ffmpeg::ffmpeg_path()?)
+        .args(["-v", "error", "-ss"])
+        .arg(format!("{:.3}", from_us as f64 / 1e6))
+        .arg("-t")
+        .arg(format!("{:.3}", to_us.saturating_sub(from_us) as f64 / 1e6))
+        .arg("-i")
+        .arg(path)
+        .args(["-vn", "-ac", "1", "-ar"])
+        .arg(RATE.to_string())
+        .args(["-f", "f32le", "-"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Couldn't start FFmpeg: {e}"))?;
+    let mut out = child.stdout.take().ok_or("FFmpeg gave no output")?;
+    let mut levels = Vec::new();
+    let mut buf = vec![0u8; FRAME_SAMPLES * 4];
+    loop {
+        if stop() {
+            let _ = child.kill();
+            return Err("Stopped".into());
+        }
+        if out.read_exact(&mut buf).is_err() {
+            break;
+        }
+        let power = buf
+            .chunks_exact(4)
+            .map(|b| {
+                let s = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                s * s
+            })
+            .sum::<f32>()
+            / FRAME_SAMPLES as f32;
+        levels.push(10.0 * power.max(1e-12).log10());
+    }
+    let _ = child.wait();
+    if levels.is_empty() {
+        return Err("No sound there: the video may have none.".into());
+    }
+    Ok(analyse(&levels, from_us, speech))
+}
+
+/// The reading from frame levels (dBFS, one per 20 ms from `from_us`).
+pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
+    let at = |i: usize| from_us + i as u64 * FRAME_US;
+    let speaking = |t: u64| speech.iter().any(|&(a, b)| t >= a && t < b);
+    let near_speech = |t: u64| {
+        speech
+            .iter()
+            .any(|&(a, b)| t + PAUSE_GAP_US >= a && t < b + PAUSE_GAP_US)
+    };
+    let mut voiced = Vec::new();
+    let mut paused = Vec::new();
+    for (i, &level) in levels.iter().enumerate() {
+        let t = at(i);
+        if speaking(t) {
+            voiced.push(level);
+        } else if !near_speech(t) {
+            paused.push(level);
+        }
+    }
+    // At least a quarter second of each to say anything.
+    let enough = |v: &Vec<f32>| v.len() * FRAME_US as usize >= 250_000;
+    let voice_db = enough(&voiced).then(|| percentile(&voiced, 0.5));
+    let pause_db = enough(&paused).then(|| percentile(&paused, 0.5));
+    let dip_db = voice_db.and_then(|voice| {
+        let dip = percentile(&voiced, 0.1);
+        (voice - dip >= DIP_DB).then_some(dip)
+    });
+
+    // A bed plays where a window's quietest frames stay over the floor.
+    let mut bed: Vec<(u64, u64)> = Vec::new();
+    for start in (0..levels.len()).step_by(BED_WINDOW / 2) {
+        let end = (start + BED_WINDOW).min(levels.len());
+        if end - start < BED_WINDOW / 2 {
+            break;
+        }
+        if percentile(&levels[start..end], 0.05) > BED_FLOOR_DB {
+            let (a, b) = (at(start), at(end));
+            match bed.last_mut() {
+                Some(last) if last.1 >= a => last.1 = b,
+                _ => bed.push((a, b)),
+            }
+        }
+    }
+
+    // Hits: a jump over the frames before, outside speech or louder than the voice.
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut i = HIT_BEFORE;
+    while i < levels.len() {
+        let before = percentile(&levels[i - HIT_BEFORE..i], 0.5);
+        let level = levels[i];
+        let in_speech = speaking(at(i));
+        let loud_enough = !in_speech || voice_db.is_some_and(|v| level >= v + 3.0);
+        if level - before >= HIT_DB && level > BED_FLOOR_DB && loud_enough {
+            // Not a word starting: speech starting within 100 ms is the voice.
+            let starts_speech = speech
+                .iter()
+                .any(|&(a, _)| at(i) + 100_000 >= a && at(i) < a + 100_000);
+            let mut end = i;
+            let mut peak = level;
+            while end + 1 < levels.len() && levels[end + 1] > before + 3.0 && end - i < 150 {
+                end += 1;
+                peak = peak.max(levels[end]);
+            }
+            if !starts_speech {
+                hits.push(Hit {
+                    at_us: at(i),
+                    over_db: peak - voice_db.unwrap_or(before),
+                    length_us: (end + 1 - i) as u64 * FRAME_US,
+                    in_speech,
+                });
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    Reading {
+        from_us,
+        to_us: at(levels.len()),
+        voice_db,
+        pause_db,
+        dip_db,
+        bed,
+        hits,
+    }
+}
+
+fn percentile(values: &[f32], share: f32) -> f32 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    sorted[((sorted.len() - 1) as f32 * share).round() as usize]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Frames for `secs` seconds where `level(t)` gives each frame's level.
+    fn frames(secs: f64, level: impl Fn(f64, usize) -> f32) -> Vec<f32> {
+        (0..(secs * 50.0) as usize)
+            .map(|i| level(i as f64 * 0.02, i))
+            .collect()
+    }
+
+    #[test]
+    fn a_ducked_bed_and_a_hit_in_the_pause_are_found() {
+        // Speech 0-3 s and 5-8 s at -20 with dips every 5th frame down to the bed, a bed at
+        // -44 under speech and -32 in the pause, a hit at 4 s.
+        let speech = [(0, 3_000_000), (5_000_000, 8_000_000)];
+        let levels = frames(8.0, |t, i| {
+            let talking = t < 3.0 || t >= 5.0;
+            if talking {
+                if i % 5 == 0 {
+                    -44.0
+                } else {
+                    -20.0
+                }
+            } else if (4.0..4.2).contains(&t) {
+                -10.0
+            } else {
+                -32.0
+            }
+        });
+        let read = analyse(&levels, 0, &speech);
+        assert_eq!(read.voice_db, Some(-20.0));
+        assert_eq!(read.dip_db, Some(-44.0));
+        assert_eq!(read.bed_under_voice_db(), Some(24.0));
+        assert_eq!(read.ducks_db(), Some(12.0));
+        assert_eq!(read.bed, vec![(0, 8_000_000)]);
+        assert_eq!(read.hits.len(), 1, "{:?}", read.hits);
+        let hit = &read.hits[0];
+        assert_eq!(hit.at_us, 4_000_000);
+        assert_eq!(hit.length_us, 200_000);
+        assert!(!hit.in_speech);
+        assert_eq!(hit.over_db, 10.0);
+    }
+
+    #[test]
+    fn quiet_pauses_are_no_bed_and_speech_starting_is_no_hit() {
+        let speech = [(1_000_000, 3_000_000), (5_000_000, 7_000_000)];
+        let levels = frames(8.0, |t, i| {
+            let talking = (1.0..3.0).contains(&t) || (5.0..7.0).contains(&t);
+            match (talking, i % 6) {
+                (true, 0) => -70.0,
+                (true, _) => -18.0,
+                _ => -70.0,
+            }
+        });
+        let read = analyse(&levels, 0, &speech);
+        assert!(read.bed.is_empty(), "{:?}", read.bed);
+        assert_eq!(read.bed_under_voice_db(), None);
+        assert_eq!(read.ducks_db(), None);
+        assert!(read.hits.is_empty(), "{:?}", read.hits);
+    }
+}

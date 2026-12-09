@@ -4,7 +4,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import { SearchHit, SearchResults } from "../../lib/types";
-import { Badge, cn } from "../ui";
+import { Badge, EmptyState, List, Panel, RowTime, Summary, TopBar, cn, useListKeysFor } from "../ui";
 import { formatTime } from "../../lib/format";
 
 /** The excerpt with the hit (between `[` and `]`) in bold. */
@@ -59,61 +59,79 @@ export const SearchPanel: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [handle, query, revision, captionsVersion]);
 
-  if (!handle) return <p className="p-3 text-label text-studio-500">Open a project to search what was said.</p>;
-
+  const hits = results?.hits ?? [];
   const go = (hit: SearchHit) => {
     if (hit.editedUs === undefined) return;
     seekPlayback(hit.editedUs);
     useProjectStore.getState().revealPlayhead();
   };
+  const keys = useListKeysFor(hits, { onMove: go, onPlay: go });
+
+  if (!handle) return <EmptyState>Open a project to search what was said.</EmptyState>;
 
   return (
-    <div className="h-full flex flex-col min-h-0">
-      <div className="shrink-0 p-2 border-b border-studio-800">
-        <label className="flex items-center gap-2 h-8 px-2 rounded-control bg-studio-850 border border-studio-700 focus-within:border-accent/60">
-          <Search className="w-4 h-4 text-studio-400 shrink-0" aria-hidden />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search what was said, cut parts too"
-            aria-label="Search every transcript"
-            className="flex-1 min-w-0 bg-transparent text-label text-studio-100 placeholder:text-studio-500 outline-hidden"
-          />
-        </label>
-        {results && (
-          <p className="mt-1 text-meta text-studio-500">
-            {results.total} hit{results.total === 1 ? "" : "s"} in {results.streams} transcript{results.streams === 1 ? "" : "s"}
-            {results.total > results.hits.length ? ` (first ${results.hits.length})` : ""}
-          </p>
-        )}
-      </div>
+    <Panel
+      top={
+        <TopBar
+          lead={
+            <label className="flex flex-1 items-center gap-2 h-8 px-2 rounded-control bg-studio-850 border border-studio-700 focus-within:border-accent/60">
+              <Search className="w-4 h-4 text-studio-400 shrink-0" aria-hidden />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown" && hits.length > 0) {
+                    e.preventDefault();
+                    keys.listRef.current?.focus();
+                  }
+                }}
+                placeholder="Search what was said, cut parts too"
+                aria-label="Search every transcript"
+                className="flex-1 min-w-0 bg-transparent text-label text-studio-100 placeholder:text-studio-500 outline-hidden"
+              />
+            </label>
+          }
+        >
+          {results && (
+            <Summary className="text-studio-400">
+              {results.total} hit{results.total === 1 ? "" : "s"} in {results.streams} transcript{results.streams === 1 ? "" : "s"}
+              {results.total > results.hits.length ? ` (first ${results.hits.length})` : ""}
+            </Summary>
+          )}
+        </TopBar>
+      }
+    >
       {error && <p role="alert" className="px-3 py-2 text-label text-danger-fg">{error}</p>}
-      <ul className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
-        {results?.hits.map((hit) => (
-          <li
-            key={`${hit.stream}:${hit.firstWord}`}
-            onClick={() => go(hit)}
-            title={hit.editedUs === undefined ? `In ${hit.media}, not on the timeline` : undefined}
-            className={cn(
-              "rounded-control border border-studio-800 px-2 py-1.5 space-y-0.5 transition-colors",
-              hit.editedUs !== undefined ? "cursor-pointer hover:bg-studio-850" : "opacity-70",
-            )}
-          >
-            <div className="flex items-center gap-2 text-meta text-studio-500">
-              <span className="font-mono tabular-nums text-studio-300">
-                {hit.editedUs !== undefined ? formatTime(hit.editedUs) : formatTime(hit.sourceStartUs)}
-              </span>
-              <span className="flex-1 min-w-0 truncate">{hit.short ?? hit.media}</span>
-              {!hit.exact && <span>close</span>}
-              {where(hit)}
-            </div>
-            <p className="text-label text-studio-400">
-              <Excerpt text={hit.excerpt} />
-            </p>
-          </li>
-        ))}
-        {results && results.hits.length === 0 && <li className="p-2 text-label text-studio-500">Not said in any transcript.</li>}
-      </ul>
-    </div>
+      {results && hits.length === 0 && <EmptyState>Not said in any transcript.</EmptyState>}
+      {hits.length > 0 && (
+        <List label="Search hits" keys={keys} hint="Up and down move and go there, Enter goes there">
+          {hits.map((hit, index) => (
+            <li
+              key={`${hit.stream}:${hit.firstWord}`}
+              role="option"
+              aria-selected={index === keys.cursor}
+              onPointerDown={keys.rowProps(index).onPointerDown}
+              onClick={() => go(hit)}
+              title={hit.editedUs === undefined ? `In ${hit.media}, not on the timeline` : undefined}
+              className={cn(
+                "mx-1 rounded-control px-2 py-1.5 space-y-0.5 transition-colors",
+                index === keys.cursor && "ring-1 ring-inset ring-accent/50",
+                hit.editedUs !== undefined ? "cursor-pointer hover:bg-studio-850" : "opacity-70",
+              )}
+            >
+              <div className="flex items-center gap-2 text-meta text-studio-500">
+                <RowTime>{hit.editedUs !== undefined ? formatTime(hit.editedUs) : formatTime(hit.sourceStartUs)}</RowTime>
+                <span className="flex-1 min-w-0 truncate">{hit.short ?? hit.media}</span>
+                {!hit.exact && <span>close</span>}
+                {where(hit)}
+              </div>
+              <p className="text-label text-studio-400">
+                <Excerpt text={hit.excerpt} />
+              </p>
+            </li>
+          ))}
+        </List>
+      )}
+    </Panel>
   );
 };

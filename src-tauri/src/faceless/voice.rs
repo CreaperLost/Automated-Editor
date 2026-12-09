@@ -58,6 +58,10 @@ pub trait Speak: Sync {
     fn price_per_char(&self, _model: &str) -> Option<f64> {
         None
     }
+    /// The audio's file type: `mp3`, or `wav` for the local draft voice.
+    fn extension(&self) -> &'static str {
+        "mp3"
+    }
 }
 
 /// OpenRouter's speech endpoint on the key the app already keeps for transcription and review.
@@ -317,7 +321,7 @@ pub fn make(
             i + 1
         ));
     }
-    let raw = |i: usize| dir.join(format!("raw{i}.mp3"));
+    let raw = |i: usize| dir.join(format!("raw{i}.{}", speak.extension()));
     let prints: Vec<String> = spoken.iter().map(|s| fingerprint(settings, s)).collect();
     let todo: Vec<usize> = (0..spoken.len())
         .filter(|&i| {

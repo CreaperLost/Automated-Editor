@@ -86,6 +86,7 @@ pub enum Kind {
     GraphicTextSmall,
     GraphicSampleText,
     GraphicCoversFace,
+    GraphicWordsBehindPerson,
     GraphicHidesCaptions,
     CaptionsCrossSplit,
     GraphicUnderPlatformUi,
@@ -543,6 +544,76 @@ fn cuts(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
             );
         }
     }
+}
+
+/// The blips a cutting pass leaves once `cuts` (ranges of `document`'s edited time) are cut:
+/// what plays between two cuts, shorter than `max_us`, with no part of a transcribed word in
+/// it (any microphone's), and with `keep_sound_events` no tagged sound either. Ranges of the
+/// edit before the cuts, to cut with them; none when `max_us` is 0. Without a transcript only
+/// a piece too short to hold a word is a blip, as in the check.
+pub(crate) fn blips_after(
+    root: &Path,
+    document: &EditDocument,
+    cuts: &[(u64, u64)],
+    max_us: u64,
+    keep_sound_events: bool,
+) -> Vec<(u64, u64)> {
+    if max_us == 0 {
+        return Vec::new();
+    }
+    let Some((_, mapper)) = edit_clock(document) else {
+        return Vec::new();
+    };
+    let speech = speech_transcripts(root, document);
+    let max_us = match speech.is_empty() {
+        true => max_us.min(FRAGMENT_NO_WORDS_MAX_US),
+        false => max_us,
+    };
+    let kept: Vec<(u64, u64)> = speech
+        .iter()
+        .flat_map(|(transcript, mapper)| {
+            transcript
+                .words
+                .iter()
+                .filter(|w| {
+                    w.kind == WordKind::Word
+                        || (keep_sound_events && w.kind == WordKind::AudioEvent)
+                })
+                .flat_map(|w| mapper.source_range_to_edited(w.source_start_us, w.source_end_us))
+        })
+        .collect();
+    let cuts = crate::ranges::merge(cuts.iter().copied().filter(|(a, b)| a < b).collect());
+    // What plays once the cuts are made, with whether a cut comes right before and after it.
+    let mut left: Vec<(u64, u64, bool, bool)> = Vec::new();
+    for piece in pieces(&mapper) {
+        let (from, to) = (piece.edited_start, piece.edited_end);
+        let mut start = from;
+        let mut cut_before = piece.cut_before || cuts.iter().any(|&(_, b)| b == from);
+        for &(a, b) in cuts.iter().filter(|&&(a, b)| a < to && b > from) {
+            if a > start {
+                left.push((start, a, cut_before, true));
+            }
+            start = start.max(b);
+            cut_before = true;
+        }
+        if start < to {
+            let cut_after = piece.cut_after || cuts.iter().any(|&(a, _)| a == to);
+            left.push((start, to, cut_before, cut_after));
+        }
+    }
+    // The video's first and last moments have nothing on their other side.
+    if let Some(first) = left.first_mut() {
+        first.2 = false;
+    }
+    if let Some(last) = left.last_mut() {
+        last.3 = false;
+    }
+    left.into_iter()
+        .filter(|&(a, b, before, after)| {
+            before && after && b - a < max_us && !kept.iter().any(|&(s, e)| s < b && a < e)
+        })
+        .map(|(a, b, _, _)| (a, b))
+        .collect()
 }
 
 /// Kept words that lost more than word-edge refinement trims: cut partway through.
@@ -1032,9 +1103,8 @@ fn brought_pictures(out: &mut Builder, root: &Path, document: &EditDocument) {
             crate::graphics::pictures::recorded(&crate::graphics::folder(root, &asset.id));
         let uncredited: Vec<&str> = pictures
             .iter()
-            .filter(|p| p.origin == crate::graphics::pictures::Origin::File)
-            .map(|p| p.source.as_str())
-            .filter(|s| !s.is_empty() && !description.contains(&s.to_lowercase()))
+            .filter_map(|p| p.credit())
+            .filter(|s| !description.contains(&s.to_lowercase()))
             .collect();
         if !uncredited.is_empty() {
             out.push(
@@ -1085,7 +1155,7 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
             .and_then(|s| s.style)
             .unwrap_or_else(|| document.style.clone());
         let style = crate::style::store::resolve(&style_name);
-        let look = crate::image_library::look_for(&style);
+        let look = crate::image_library::look_for(&style, document.color_set);
         let strangers = crate::image_library::other_looks_in(&dir, &look.id);
         if !strangers.is_empty() {
             let names: Vec<String> = strangers.iter().map(|i| i.file_name()).collect();
@@ -1231,8 +1301,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
                 file: None,
             };
             // A family the style carries as a file is loaded by the render.
-            let style = crate::style::store::resolve(&style_name);
-            let fonts = &style.brand.fonts;
+            let kit = crate::style::store::resolve(&style_name).kit();
+            let fonts = &kit.type_.fonts;
             if [&fonts.title, &fonts.body]
                 .iter()
                 .any(|f| f.family.eq_ignore_ascii_case(&family) && f.file.is_some())
@@ -1246,8 +1316,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
                     format!("\"{}\" asks for a font that isn't there", asset.name),
                     format!(
                         "{family} is not installed on this computer, so it renders in a \
-                         fallback. Use the style's fonts (var(--brand-font), \
-                         var(--brand-body-font)) or one that is installed."
+                         fallback. Use the style's fonts (var(--type-font-title), \
+                         var(--type-font-body)) or one that is installed."
                     ),
                 )
                 .at(clip.start_us, clip.end_us());
@@ -1372,8 +1442,8 @@ fn graphic_reading_time(out: &mut Builder, root: &Path, document: &EditDocument)
 const MIN_TEXT_SHARE: f64 = 0.028;
 
 /// A CSS `font-size` value in vmin of a composition whose short side is `short_px`, with the
-/// look's `--look-*` tokens: `8vmin`, `40px`, `var(--look-body)`, `calc(var(--look-label) *
-/// 0.8)`. `None` for what can't be told from the file alone (em, %, clamp...).
+/// look's tokens (`--type-*`...): `8vmin`, `40px`, `var(--type-text)`, `calc(var(--type-label)
+/// * 0.8)`. `None` for what can't be told from the file alone (em, %, clamp...).
 fn font_size_vmin(
     value: &str,
     tokens: &std::collections::BTreeMap<String, String>,
@@ -1391,7 +1461,7 @@ fn font_size_vmin(
         return n.trim().parse::<f64>().ok().map(|px| px / short_px * 100.0);
     }
     if let Some(name) = value
-        .strip_prefix("var(--look-")
+        .strip_prefix("var(--")
         .and_then(|v| v.strip_suffix(')'))
     {
         let name = name.split(',').next()?.trim();
@@ -1439,7 +1509,7 @@ fn graphic_text_size(out: &mut Builder, root: &Path, document: &EditDocument) {
             .look
             .lines()
             .filter_map(|line| {
-                let (name, value) = line.trim().strip_prefix("--look-")?.split_once(':')?;
+                let (name, value) = line.trim().strip_prefix("--")?.split_once(':')?;
                 Some((
                     name.trim().to_string(),
                     value.trim().trim_end_matches(';').to_string(),
@@ -1859,6 +1929,107 @@ mod tests {
         );
     }
 
+    /// Cuts `cuts` with the blips they leave, as a pass does.
+    fn cut_as_a_pass(root: &Path, doc: &mut EditDocument, cuts: &[(u64, u64)], max_us: u64) {
+        let mut all = cuts.to_vec();
+        all.extend(blips_after(root, doc, cuts, max_us, false));
+        cut(doc, &all);
+    }
+
+    fn fragments(root: &Path, doc: &EditDocument) -> usize {
+        run(root, doc, &[])
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::Fragment)
+            .count()
+    }
+
+    #[test]
+    fn a_pass_cuts_the_blip_its_two_cuts_leave() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("hello", 1000, 2000), ("there", 5000, 5500)]);
+        let mut doc = document(20);
+        // Two cuts 0.15 s apart: 2.0-3.0 s and 3.15-4.9 s.
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &cuts, 300 * MS, false),
+            vec![(3 * S, 3150 * MS)]
+        );
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 300 * MS);
+        assert_eq!(fragments(dir.path(), &doc), 0);
+        // 2 s, the blip and 1.75 s are gone.
+        assert_eq!(doc.duration_us(), 20 * S - 2900 * MS);
+        // A blip an earlier edit left goes with the next pass, wherever it cuts.
+        let mut doc = document(20);
+        cut(&mut doc, &cuts);
+        assert_eq!(fragments(dir.path(), &doc), 1);
+        let later = [(10 * S, 11 * S)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &later, 300 * MS, false),
+            vec![(2 * S, 2150 * MS)]
+        );
+    }
+
+    #[test]
+    fn a_short_piece_with_a_word_in_it_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        // "so" at 3.0-3.1 s sits in the 0.15 s left between the cuts.
+        save_words(
+            dir.path(),
+            &[
+                ("hello", 1000, 2000),
+                ("so", 3000, 3100),
+                ("there", 5000, 5500),
+            ],
+        );
+        let mut doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert!(blips_after(dir.path(), &doc, &cuts, 300 * MS, false).is_empty());
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 300 * MS);
+        assert_eq!(doc.duration_us(), 20 * S - 2750 * MS);
+    }
+
+    #[test]
+    fn a_tagged_sound_keeps_its_piece_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut words: Vec<_> = [("hello", 1000, 2000), ("[typing]", 3000, 3100)]
+            .iter()
+            .map(|(t, s, e)| test_word(t, *s, *e))
+            .collect();
+        words[1].kind = WordKind::AudioEvent;
+        for (i, w) in words.iter_mut().enumerate() {
+            w.id = format!("w-{i}");
+        }
+        let transcript = Transcript::new(
+            "rec.mic".into(),
+            ProviderKind::Parakeet,
+            "test".into(),
+            None,
+            words,
+        );
+        store::save_transcript(dir.path(), &transcript).unwrap();
+        let doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &cuts, 300 * MS, false).len(),
+            1
+        );
+        assert!(blips_after(dir.path(), &doc, &cuts, 300 * MS, true).is_empty());
+    }
+
+    #[test]
+    fn a_blip_length_of_zero_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("hello", 1000, 2000), ("there", 5000, 5500)]);
+        let mut doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert!(blips_after(dir.path(), &doc, &cuts, 0, false).is_empty());
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 0);
+        assert_eq!(doc.duration_us(), 20 * S - 2750 * MS);
+        // The check still flags what is left.
+        assert_eq!(fragments(dir.path(), &doc), 1);
+    }
+
     #[test]
     fn a_word_cut_beyond_edge_refinement_is_flagged() {
         let dir = tempfile::tempdir().unwrap();
@@ -2150,14 +2321,14 @@ mod tests {
     #[test]
     fn graphic_text_too_small_for_a_phone_is_flagged() {
         let tokens: std::collections::BTreeMap<String, String> = [
-            ("label".to_string(), "3vmin".to_string()),
-            ("body".to_string(), "var(--look-label)".to_string()),
+            ("type-label".to_string(), "3vmin".to_string()),
+            ("type-text".to_string(), "var(--type-label)".to_string()),
         ]
         .into();
         let size = |v: &str| font_size_vmin(v, &tokens, 1080.0, 0);
-        assert_eq!(size("var(--look-body)"), Some(3.0));
-        assert!((size("calc(var(--look-label) * 0.8)").unwrap() - 2.4).abs() < 1e-9);
-        assert!((size("calc(0.5 * var(--look-label))").unwrap() - 1.5).abs() < 1e-9);
+        assert_eq!(size("var(--type-text)"), Some(3.0));
+        assert!((size("calc(var(--type-label) * 0.8)").unwrap() - 2.4).abs() < 1e-9);
+        assert!((size("calc(0.5 * var(--type-label))").unwrap() - 1.5).abs() < 1e-9);
         assert_eq!(size("54px"), Some(5.0));
         assert_eq!(size("1.2em"), None);
 
@@ -2251,7 +2422,7 @@ mod tests {
     fn a_composition_asks_for_the_first_family_of_each_list() {
         let html = r#"<style>body{font-family:-apple-system,"Segoe UI",sans-serif}
             .title { font-family: 'Fancy Display', Inter, serif; }
-            .note{font-family:var(--brand-font),sans-serif}
+            .note{font-family:var(--type-font-body),sans-serif}
             .tag{font-family: "Fancy Display"}</style>
             <div style="font-family: Mono Pro; color: red">x</div>"#;
         assert_eq!(wanted_families(html), ["Fancy Display", "Mono Pro"]);

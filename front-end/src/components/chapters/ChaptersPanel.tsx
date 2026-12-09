@@ -5,6 +5,23 @@ import { api } from "../../lib/ipc";
 import { clipAt, clipSourceAt, soundSources } from "../../lib/sequence";
 import type { Chapter, Marker, OpenedProject } from "../../lib/types";
 import { errorMessage } from "../../lib/format";
+import {
+  BottomBar,
+  Button,
+  EmptyState,
+  Help,
+  IconButton,
+  List,
+  Panel,
+  Row,
+  RowTime,
+  Summary,
+  Tabs,
+  TopBar,
+  cn,
+  useListKeysFor,
+} from "../ui";
+import { requestPanel } from "../layout/dockLayout";
 
 /** YouTube's rules for description chapters. */
 const YOUTUBE_MIN_CHAPTERS = 3;
@@ -48,6 +65,7 @@ export const ChaptersPanel: React.FC = () => {
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
+  const [chosenPage, setPage] = useState<"chapters" | "markers">("chapters");
 
   const chapters = openedProject?.chapters ?? [];
   // Unfinished titles survive unrelated revisions (GAP-036): a draft goes when another project
@@ -133,111 +151,158 @@ export const ChaptersPanel: React.FC = () => {
     }
   };
 
+  const rows = [...list.map((id) => placed.find((p) => p.chapter.id === id)!), ...cut.map((chapter) => ({ chapter, atUs: null as number | null }))];
+  const keys = useListKeysFor(rows, {
+    onMove: ({ chapter }) => chapter.editedUs != null && seek(chapter.editedUs),
+    onPlay: ({ chapter }) => chapter.editedUs != null && seek(chapter.editedUs),
+    onRemove: ({ chapter }) => !busy && void save(chapters.filter((c) => c.id !== chapter.id)),
+  });
+  const markers = openedProject?.markers ?? [];
+  const page = markers.length > 0 ? chosenPage : "chapters";
+
   if (!openedProject) return null;
 
-  const button =
-    "flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border disabled:opacity-40";
+  const findWithAi = () =>
+    speechKey && void run("Finding chapters", (project) => api.projectChaptersGenerate(project.projectHandle, speechKey));
+  const total = Math.max(durationUs, 1);
 
   return (
-    <div className="h-full overflow-y-auto p-3 space-y-3 bg-studio-900/95 text-label select-none">
-      <div className="grid grid-cols-3 gap-2">
-        <button
-          type="button"
-          disabled={!!busy || !speechKey}
-          onClick={() =>
-            speechKey &&
-            void run("Finding chapters", (project) =>
-              api.projectChaptersGenerate(project.projectHandle, speechKey),
-            )
+    <Panel
+      className="select-none"
+      top={
+        <TopBar
+          title="Chapters"
+          actions={
+            <>
+              <Button size="sm" variant="secondary" icon={Plus} disabled={!!busy} onClick={addAtPlayhead} title="Add a chapter where the playhead is">
+                Add
+              </Button>
+              {chapters.length > 0 && (
+                <IconButton
+                  icon={busy === "Finding chapters" ? Loader2 : Sparkles}
+                  size="sm"
+                  label="Find again with AI: the AI provider from Transcription and AI settings splits the transcript into chapters. Replaces these (undoable)."
+                  disabled={!!busy || !speechKey}
+                  className={cn(busy === "Finding chapters" && "[&>svg]:animate-spin")}
+                  onClick={findWithAi}
+                />
+              )}
+            </>
           }
-          className={`${button} bg-studio-800/40 border-studio-600/40 text-studio-100 hover:bg-studio-700/50`}
-          title="Ask the AI provider from Transcription and AI settings to split the transcript into chapters. Replaces the current chapters (undoable)."
         >
-          {busy === "Finding chapters" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-          Find with AI
-        </button>
-        <button
-          type="button"
-          disabled={placed.length === 0}
-          onClick={() => void copy()}
-          className={`${button} bg-accent border-accent text-white hover:bg-accent-hover`}
-          title="Copy the chapters as a YouTube description list (0:00 Title, one per line)"
-        >
-          {copied ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-          {copied ? "Copied" : "Copy"}
-        </button>
-        <button
-          type="button"
-          disabled={!!busy}
-          onClick={addAtPlayhead}
-          className={`${button} bg-studio-850 border-studio-700 text-studio-200 hover:bg-studio-800`}
-        >
-          <Plus className="w-3.5 h-3.5" /> Add at playhead
-        </button>
-      </div>
-      {problems.length > 0 &&
-        placed.length > 0 &&
-        problems.map((p) => (
-          <p key={p} className="text-meta text-suggest-fg">
-            {p}
-          </p>
-        ))}
-      {!speechKey && <p className="text-meta text-studio-500">Finding chapters needs speech on the timeline, transcribed.</p>}
+          {markers.length > 0 && (
+            <Tabs<"chapters" | "markers">
+              label="Chapters or markers"
+              size="sm"
+              value={page}
+              onChange={setPage}
+              items={[
+                { value: "chapters", label: `Chapters ${placed.length}` },
+                { value: "markers", label: `Markers ${markers.length}` },
+              ]}
+            />
+          )}
+          {page === "chapters" && placed.length > 1 && (
+            <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+              {placed.map((p, i) => (
+                <i key={p.chapter.id} className="bg-video/80" style={{ flex: Math.max(1, (placed[i + 1]?.atUs ?? total) - p.atUs) }} />
+              ))}
+            </div>
+          )}
+        </TopBar>
+      }
+      bottom={
+        page === "chapters" &&
+        placed.length > 0 && (
+          <BottomBar>
+            <Summary className="flex-1" title={problems.join(" ")}>
+              {problems.length > 0 ? problems[0] : `${placed.length} chapters, written into the MP4`}
+            </Summary>
+            <Button
+              size="sm"
+              variant="primary"
+              icon={copied ? Check : ClipboardCopy}
+              onClick={() => void copy()}
+              title="Copy the chapters as a YouTube description list (0:00 Title, one per line)"
+            >
+              {copied ? "Copied" : "Copy for YouTube"}
+            </Button>
+          </BottomBar>
+        )
+      }
+    >
       {error && (
-        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-sm p-2">
+        <p role="alert" className="m-2 text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-control p-2">
           {error}
         </p>
       )}
-
-      {chapters.length === 0 ? (
-        <p className="text-meta text-studio-500 leading-relaxed">
-          No chapters yet. Transcribe the video, then press Find with AI, or add them at the playhead. Chapters are
-          written into exported MP4 files, and you can copy them as a YouTube description list.
-        </p>
+      {page === "markers" ? (
+        <MarkerNotes markers={markers} busy={!!busy} run={run} seek={seek} />
+      ) : chapters.length === 0 ? (
+        speechKey ? (
+          <EmptyState
+            action={{ label: busy === "Finding chapters" ? "Finding…" : "Find with AI", icon: Sparkles, disabled: !!busy, onClick: findWithAi }}
+          >
+            No chapters yet.
+            <Help>Chapters are written into exported MP4 files, and you can copy them as a YouTube description list.</Help>
+          </EmptyState>
+        ) : (
+          <EmptyState action={{ label: "Transcript", onClick: () => requestPanel("transcript") }}>
+            Finding chapters needs speech on the timeline, transcribed.
+          </EmptyState>
+        )
       ) : (
-        <ul className="space-y-1">
-          {[...list.map((id) => placed.find((p) => p.chapter.id === id)!), ...cut.map((chapter) => ({ chapter, atUs: null }))].map(
-            ({ chapter, atUs }) => (
-              <li key={chapter.id} className="flex items-center gap-1.5 rounded-md border border-studio-800 bg-studio-850 px-2 py-1">
-                <button
-                  type="button"
-                  disabled={atUs === null}
-                  onClick={() => chapter.editedUs != null && seek(chapter.editedUs)}
-                  className={`w-12 shrink-0 text-left font-mono ${atUs === null ? "text-studio-600 line-through" : "text-studio-400 hover:text-accent-fg"}`}
-                  title={atUs === null ? "This moment was cut; the chapter is left out" : "Jump here"}
-                >
+        <List label="Chapters" keys={keys} hint="Up and down move and seek, Enter jumps, Delete removes; click a title to rename">
+          {rows.map(({ chapter, atUs }, index) => (
+            <Row
+              key={chapter.id}
+              {...keys.rowProps(index)}
+              dim={atUs === null}
+              title={atUs === null ? "This moment was cut; the chapter is left out" : undefined}
+              onClick={() => chapter.editedUs != null && seek(chapter.editedUs)}
+              lead={
+                <RowTime className={atUs === null ? "text-studio-600 line-through" : "text-accent-fg"}>
                   {atUs === null ? "cut" : formatChapterTime(atUs)}
-                </button>
-                <input
-                  aria-label="Chapter title"
-                  value={titles[chapter.id] ?? chapter.title}
-                  maxLength={100}
+                </RowTime>
+              }
+              value={atUs === null ? undefined : formatChapterTime((placed[index + 1]?.atUs ?? durationUs) - atUs)}
+              actions={
+                <IconButton
+                  icon={Trash2}
+                  size="sm"
+                  tabIndex={-1}
+                  label={`Delete chapter ${chapter.title}`}
                   disabled={!!busy}
-                  onChange={(e) => setTitles({ ...titles, [chapter.id]: e.target.value })}
-                  onBlur={() => commitTitle(chapter)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                    if (e.key === "Escape") setTitles(({ [chapter.id]: _, ...rest }) => rest);
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void save(chapters.filter((c) => c.id !== chapter.id));
                   }}
-                  className="flex-1 min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded-sm px-1 py-0.5 text-studio-100 outline-hidden"
                 />
-                <button
-                  type="button"
-                  aria-label={`Delete chapter ${chapter.title}`}
-                  disabled={!!busy}
-                  onClick={() => void save(chapters.filter((c) => c.id !== chapter.id))}
-                  className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
+              }
+            >
+              <input
+                aria-label="Chapter title"
+                value={titles[chapter.id] ?? chapter.title}
+                maxLength={100}
+                disabled={!!busy}
+                onClick={(e) => e.stopPropagation()}
+                onChange={(e) => setTitles({ ...titles, [chapter.id]: e.target.value })}
+                onBlur={() => commitTitle(chapter)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") setTitles(({ [chapter.id]: _, ...rest }) => rest);
+                }}
+                className={cn(
+                  "w-full min-w-0 bg-transparent border border-transparent hover:border-studio-700 focus:border-accent-hover rounded-sm px-1 py-0.5 text-studio-100 outline-hidden",
+                  atUs === null && "line-through text-studio-500",
+                )}
+              />
+            </Row>
+          ))}
+        </List>
       )}
-
-      <MarkerNotes markers={openedProject.markers ?? []} busy={!!busy} run={run} seek={seek} />
-    </div>
+    </Panel>
   );
 };
 
@@ -260,13 +325,12 @@ const MarkerNotes: React.FC<{
   };
   const shown = [...markers].sort((a, b) => (a.editedUs ?? Infinity) - (b.editedUs ?? Infinity));
   return (
-    <section className="space-y-1 pt-2 border-t border-studio-800" aria-label="Markers">
-      <h3 className="text-meta font-semibold text-studio-300">Markers</h3>
-      <ul className="space-y-1">
+    <section className="p-2" aria-label="Markers">
+      <ul className="space-y-0.5">
         {shown.map((marker) => {
           const at = marker.editedUs ?? null;
           return (
-            <li key={marker.id} className="flex items-center gap-1.5 rounded-md border border-studio-800 bg-studio-850 px-2 py-1">
+            <li key={marker.id} className="group flex items-center gap-1.5 rounded-control px-2 min-h-[32px] hover:bg-studio-850">
               <button
                 type="button"
                 disabled={at === null}

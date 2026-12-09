@@ -1,6 +1,6 @@
 # Handoff for cloud sessions
 
-Reconciled 8 November 2026. The original PC handoff recorded George's move to phone-driven
+Updated 10 December 2026. The original PC handoff recorded George's move to phone-driven
 Claude Code cloud sessions and GitHub-app review; he cannot watch video or click the editor
 there. This document owns machine-only context, standing decisions and questions for George.
 Setup commands: [AGENTS.md](../AGENTS.md) and [README](../README.md#development).
@@ -8,20 +8,14 @@ Implementation: [Architecture](architecture.md). Work: [Roadmap](ROADMAP.md).
 
 ## Current inspected state
 
-- Local checkout: `claude/cloud-prep`, HEAD `be7179c`; no tracked or untracked changes before
-  this consolidation. These are local facts, not a fresh remote/PR status check.
-- Faceless/publish code and assets are already committed in this ancestry. Old “not committed”
-  labels were removed. The original handoff recorded `AI-Automation` and PR #57 as the base;
-  their current remote status has not been queried.
-- [gap.md](gap.md) is the canonical issue report: the P1s (GAP-004/008/011/016/017/037) were fixed
-  on 8 Nov (with GAP-015) and every other finding on 9 Nov. GAP-030/031 got a first fix (phone
-  text size check; reworded-restart flag tested on made-up sentences); GAP-032 was decided (keep). GAP-005/006 pass focused tests; GAP-001/014 describe
-  replaced implementations.
-- [Fresh focused results](verification.md#documentation-reconciliation-8-november-2026) and
-  [remaining FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) are separate.
-  No new full suite, native walkthrough, listening check, paid call or live upload was run.
-- Suggested work order now starts with persistence/export correctness. STY-2 still needs George's portrait references
-  (over-face is settled: captions may cover the mouth). The pending upload and voice checks are not completed by unit tests.
+- No bug is open: every GAP finding is fixed, closed or decided ([index](gap.md)).
+- Most features since 21 Nov are built and wait for George to judge them on real recordings
+  ([Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george)).
+  [FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) still needs a real
+  voice run and the first private upload.
+- Next: [STY-2 / KIT-5](ROADMAP.md#sty-2), the first style copied, once George names or drops
+  his shorts references (`Desktop\Youtube\Shorts` is empty); then the Scarlet pages (UI-15..17)
+  and the leftovers listed in the [Roadmap](ROADMAP.md).
 
 ## Cloud setup and access
 
@@ -72,7 +66,7 @@ again here. Recreate what matters in scratch. None is needed for the core fixtur
 | Real recordings (EVAL-1 tutorial 22 Oct, takes 25 Oct, 16 Oct test, 11 Oct, 29 Oct) | `C:\Users\George\Documents\AeroShootRec\*.aero` | Private, large media |
 | Projects and review renders (GFX-8 rerun shorts, etc.) | `C:\Users\George\Documents\AeroEdits\`, `Documents\AeroEdits reviews\` | Large media |
 | App data: saved styles ("My library"), presets, looks, mcp.json, faceless stories, made list, watchlist, history | `%APPDATA%\AeroEdits\` | Per-user state, partly private |
-| API keys: OpenRouter, ElevenLabs (rejected), Zernio (channel Aero), Treg | Windows Credential Manager, service "AeroEdits" | Secrets; re-enter in a new machine or cloud env |
+| API keys: OpenRouter, Zernio (channel Aero), Treg | Windows Credential Manager, service "AeroEdits" | Secrets; re-enter in a new machine or cloud env |
 | Claude Code memory notes (the source of the decisions below) | `~/.claude/projects/C--Users-George-Desktop-Automated-Editor/memory/` | Machine config; durable parts copied here |
 | UI revamp mockups (style references, not specs) | `output/ui-review/` (7.4 MB) | Git-ignored images |
 | GSAP before/after demo, caption frames, quality comparisons | `output/gsap-demo`, `output/quality`, `output/*.png` | Git-ignored images |
@@ -102,6 +96,8 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - Milestones: long-form tutorials → tutorial shorts → gaming shorts and videos (21 Oct).
   Faceless explainers (FCL) and publishing (PUB) were added 7 Nov and were the active work.
 - App first: improve the app, exposing each feature as an MCP tool/action as it is built.
+- OpenRouter is the main way for everything in AI (9 Dec). Never mention the ElevenLabs key
+  again: no reminders to renew it, no questions about it.
 - MCP only (no built-in chat), via `aeroedits --mcp-stdio` and a per-user pipe/socket; no HTTP
   mode (it would need a token). HyperFrames only for graphics; GSAP vendored locally.
 - The app is free and open source; licences must allow commercial use by its users (no
@@ -114,7 +110,9 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - Four saved things, one rule: Style (looks), Preset (what the app/agent does for a kind of
   video, incl. method and rules), Layout (where things sit), Project (only this video's changes).
 - A choice the preset holds runs as set; the agent never asks about it. Layouts and webcam are
-  raised by the agent only when the user brings them up.
+  raised by the agent only when the user brings them up. Exception (7 Dec): the preset, style
+  and colour set (light or dark) are asked at the start of every video, with a look board, even
+  when saved ([KIT-9](ROADMAP.md#kit-9)).
 - Agent correctness (right tools, right arguments, right workflow) beats token savings
   (24 Oct); cost still matters ("99% of the quality for 10% of the price").
 - Graphics: one look for every graphic in a video (GFX-5, "very important"); default look is his
@@ -122,6 +120,11 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
   Graphics are never chopped by cuts. Text cards and demonstration graphics are equals. No Accept
   card for graphics: apply as one undo step. References belong to the style, not the preset.
   Sounds on graphics only when asked.
+- Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows (its job
+  and what in the words calls for it) as a playbook; saved graphics are examples under each
+  reason, not the starting point ([KIT-13](architecture.md#kit-13)). Proposed graphics are shown as a
+  picture board before they are added, not only a table ([KIT-12](ROADMAP.md#kit-12)). A style
+  copied or suggested for a video goes on the project before its first graphic.
 - Shorts vs clips are different products: `shorts` = made from a fresh take, `clips` = cut from
   the long video; never one word for both. Finding clips only adds.
 - Captions: off in long-form, on in shorts; never under a full-frame graphic.
@@ -182,31 +185,19 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 
 ## Proposal: preview builds of the front end
 
-So George can look at UI changes on his phone without the desktop app. Steps 1, 2 and 4 are
-built (CL-10, 9 Nov): `npm run build:preview` runs the UI on canned answers that the real commands
-wrote for the fixture project, the preview shows a real exported frame, and CI uploads phone and
-desktop screenshots as `ui-screenshots`. Hosting (step 3) is not set up: no accounts were created.
-
-1. Add a mock for `@tauri-apps/api`'s `invoke` and `listen` in `front-end/src/lib/ipc.ts`
-   behind `import.meta.env.VITE_MOCK_IPC`: canned answers for `open_project`, `project_status`,
-   transcript, timeline and export lists, from JSON in `front-end/mock/` (a small fixture project
-   made from `test/fixtures`). The wgpu preview area shows a still frame PNG.
-2. `npm run build -- --mode preview` produces a static site.
-3. Host per PR on **Cloudflare Pages** (free, preview URL per branch, comment on the PR) or
-   **GitHub Pages** via an Actions artifact (no new account, one URL, no per-PR previews).
-   Cloudflare needs an account and an API token stored as a repo secret: George's call.
-4. A Playwright job takes screenshots of the main screens at phone and desktop widths and
-   uploads them as an artifact, so even without hosting the PR shows images.
-
-Size: one session for the mock + build mode, one for hosting, one for screenshots.
+Built (CL-10, 9 Nov): `npm run build:preview` runs the UI on canned answers, and CI uploads phone
+and desktop screenshots as `ui-screenshots`. Left: hosting a preview per PR, George's call
+(question 6): **Cloudflare Pages** (free, a preview URL per branch, needs an account and an API
+token as a repo secret) or **GitHub Pages** via an Actions artifact (no new account, one URL, no
+per-PR previews). No accounts were created.
 
 ## Questions for George
 
-These do not block documentation maintenance or unrelated mocked fixes. Finding-specific
-design questions stay beside their evidence in [gap.md](gap.md), not repeated here.
+These do not block documentation maintenance or unrelated mocked fixes.
 
-1. **Priority:** confirm P1 fixes → cloud tooling → remaining faceless work, with STY-2 once
-   references arrive. Does the long-form → shorts → gaming order still hold after faceless?
+1. **Priority:** answered 7 Dec: [copying styles from videos](ROADMAP.md#style-copying) first,
+   STY-2 as its first run (KIT-5), then the rest of KIT, the 7 Dec skills ideas and the remaining
+   faceless work. Does the long-form → shorts → gaming order still hold after faceless?
 2. **Integration branch:** after fixes, should the recorded `AI-Automation` work merge into
    main or stay on that branch? Check current PR state before acting; this run did not publish.
 3. **Acceptance environment:** can George use a Windows/macOS machine later for listening,
@@ -220,9 +211,8 @@ design questions stay beside their evidence in [gap.md](gap.md), not repeated he
 6. **Preview delivery:** choose Cloudflare Pages, GitHub Pages, or CI screenshot artifacts
    only (CL-10). Accounts/secrets are needed only for the chosen hosting path.
 7. **Pending creative/setup checks:** supply STY-2 references (over-face settled 22 Nov: captions may cover the mouth),
-   listen to the music/take matching, provide longer real Greek speech, and renew ElevenLabs
-   only if its direct route is wanted. FIX-9 real-client transcription consent remains a check;
-   the settled policy that online fillers apply directly is not reopened.
+   and a longer real Greek recording later. His 9 Dec review answered the rest: see
+   [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
 
-Old branch cleanup is optional repository administration, not a documentation or P1 blocker.
+Old branch cleanup is optional repository administration, not a blocker.
 No branches should be deleted merely because the old handoff listed them.

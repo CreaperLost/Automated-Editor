@@ -1,11 +1,15 @@
 import React from "react";
 import { NativePreviewHost } from "../canvas/NativePreviewHost";
-import { EffectsOverlay } from "../canvas/EffectsOverlay";
+import { EffectTools, EffectsOverlay } from "../canvas/EffectsOverlay";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { api } from "../../lib/ipc";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { PreviewBar } from "./PreviewBar";
+import { Plus, Scissors, Sparkles, Video } from "lucide-react";
+import { findShorts, newShort, useShortsStore } from "../../stores/shortsStore";
+import { soundSources } from "../../lib/sequence";
+import { Button } from "../ui";
 
 export { PreviewQualityControls } from "./PreviewBar";
 
@@ -21,6 +25,37 @@ function aspectValue(ratio: string): number {
       return 16 / 9;
   }
 }
+
+/// What the preview shows in Shorts or Clips before there is one: what the tab is for, and on
+/// Clips the two ways to start.
+const NoShortsYet: React.FC<{ clips: boolean; canFind: boolean }> = ({ clips, canFind }) => {
+  const busy = useShortsStore((s) => s.busy);
+  const hasMain = useShortsStore((s) => !!s.main);
+  const Icon = clips ? Scissors : Video;
+  return (
+    <div className="max-w-sm flex flex-col items-center gap-3 text-center">
+      <span className="h-12 w-12 rounded-full bg-studio-850 border border-studio-700 inline-flex items-center justify-center">
+        <Icon className="w-5 h-5 text-accent-fg" aria-hidden />
+      </span>
+      <h2 className="text-body font-semibold text-studio-100">{clips ? "No clips yet" : "No shorts yet"}</h2>
+      <p className="text-label text-studio-400 leading-relaxed">
+        {clips
+          ? "A clip is a part of this video cut out to stand on its own. Find them with AI once the video is transcribed, or start one by hand."
+          : "A short is you, on camera, telling one part of this video, with its footage under you. Record the take, then add it with the form on the left."}
+      </p>
+      {clips && (
+        <div className="flex gap-2 pt-1">
+          <Button variant="primary" icon={Sparkles} disabled={!!busy || !canFind} onClick={findShorts}>
+            Find with AI
+          </Button>
+          <Button variant="secondary" icon={Plus} disabled={!!busy || !hasMain} onClick={newShort}>
+            New clip
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 /// The preview stage: the video (in Shorts, the picked short, 9:16), and under it the playback
 /// bar.
@@ -70,13 +105,9 @@ export const StagePanel: React.FC = () => {
         </p>
       )}
 
-      <div className="flex-1 min-h-0 overflow-hidden m-2 rounded-control bg-studio-950 flex items-center justify-center p-2">
+      <div className="flex-1 min-h-0 overflow-hidden m-1.5 rounded-control bg-studio-950 flex items-center justify-center">
         {noShorts ? (
-          <p className="max-w-xs text-center text-label text-studio-500 leading-relaxed">
-            {workspace === "shorts"
-              ? "No shorts yet. Record yourself telling one part of this video, then add the take in the Shorts panel."
-              : "No clips yet. Make one in the Clips panel: New clip, or Find with AI once the video is transcribed."}
-          </p>
+          <NoShortsYet clips={workspace === "clips"} canFind={soundSources(project).length > 0} />
         ) : (
           <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsShort ? 9 / 16 : aspectValue(aspectRatio)}>
             {!showsShort && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
@@ -88,6 +119,7 @@ export const StagePanel: React.FC = () => {
         aspect={showsShort ? "9:16" : aspectRatio}
         aspectTitle={showsShort ? "Shorts are vertical: 1080 × 1920" : "The canvas shape (change it in Inspector › Video)"}
         notes={project.diagnostics}
+        tools={!showsShort && !noShorts ? <EffectTools /> : undefined}
       />
     </div>
   );

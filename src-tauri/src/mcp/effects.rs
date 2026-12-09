@@ -1,5 +1,5 @@
 //! `effects`: screen effects (FX-2): blur or hide what must not be seen, a spotlight, a
-//! magnifier, and dimming or blurring behind a graphic. Boxes are given as seen in a rendered frame, and
+//! magnifier, dimming or blurring behind a graphic, and a graphic behind the person. Boxes are given as seen in a rendered frame, and
 //! stay on what the recording shows there through zooms, crops, layouts and cuts.
 use super::actions::{applied, opened, plural};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
@@ -15,8 +15,8 @@ const DEFAULT_LENGTH_US: u64 = 5_000_000;
 pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "effects",
     description: "Blur or hide (solid block, safest) what must not be seen: API keys, \
-        tokens, emails, balances. Spotlight and magnify only when asked; dim or blur_behind \
-        under a graphic clip (`graphic`). add: `kind`, `box` (0..1 of the frame as frame_render shows it at \
+        tokens, emails, balances. Spotlight and magnify only when asked; dim, blur_behind or \
+        behind_person (person in front) on a graphic clip (`graphic`). add: `kind`, `box` (0..1 of the frame as frame_render shows it at \
         `atUs`/`atWord`) until `untilUs` (default +5 s); it stays on what the recording shows \
         there. Also list, move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
@@ -44,6 +44,7 @@ pub enum Kind {
     Magnify,
     Dim,
     BlurBehind,
+    BehindPerson,
 }
 
 impl From<Kind> for EffectKind {
@@ -55,6 +56,7 @@ impl From<Kind> for EffectKind {
             Kind::Magnify => Self::Magnify,
             Kind::Dim => Self::Dim,
             Kind::BlurBehind => Self::BlurBehind,
+            Kind::BehindPerson => Self::BehindPerson,
         }
     }
 }

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Mic, MousePointerClick, Music, Sparkles, Volume2, VolumeX, Wand2, Wind } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
 import { PresetMarks } from "../presets/PresetMarks";
-import { Button, Notice, Segmented, Switch } from "../ui";
+import { Button, Help, Notice, Segmented, Switch } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { saveTrackMix } from "../../lib/trackMix";
@@ -76,8 +76,9 @@ const EffectRow: React.FC<EffectRowProps> = ({
 }) => (
   <div className="space-y-2">
     <div className="flex items-center justify-between gap-3">
-      <span className="text-label text-studio-200" title={hint}>
+      <span className="text-label text-studio-200">
         {label}
+        <Help>{hint}</Help>
       </span>
       <Switch checked={enabled} onChange={onToggle} title={hint} />
     </div>
@@ -98,7 +99,6 @@ const EffectRow: React.FC<EffectRowProps> = ({
         </div>
       </MoreSettings>
     )}
-    <p className="text-meta text-studio-500">{hint}</p>
   </div>
 );
 
@@ -314,10 +314,12 @@ const MouthClickCleanup: React.FC = () => {
   };
   return <fieldset disabled={busy} className="space-y-2 py-3 border-b border-studio-800" aria-busy={busy}>
     <div className="flex items-center justify-between gap-3">
-      <span className="text-label text-studio-200">Reduce mouth clicks</span>
+      <span className="text-label text-studio-200">
+        Reduce mouth clicks
+        <Help>Repairs short clicks on tracks marked Speech, keeping timing intact. Turn off to compare with the original. Strong settings can soften consonants.</Help>
+      </span>
       <Switch checked={enabled} onChange={(value) => void save(value)} title="Reduce mouth clicks on speech tracks" />
     </div>
-    <p className="text-meta text-studio-500">Repairs short clicks on tracks marked Speech, keeping timing intact. Turn off to compare with the original. Strong settings can soften consonants.</p>
     <MoreSettings>
       <RangeRow label="Cleanup strength" value={strength} min={1} max={100} unit="%" onChange={setStrength} />
       {enabled && strength !== savedStrength && <Button variant="secondary" size="sm" onClick={() => void save(true)}>Apply strength</Button>}
@@ -468,21 +470,22 @@ export const AudioSection: React.FC = () => {
             />
           </div>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-label text-studio-200" title="Steady removes a constant hiss or hum. Neural (RNNoise) also removes noise that changes, like keys and fans.">
+            <span className="text-label text-studio-200">
               Noise reduction
+              <Help>Deep (DeepFilterNet3) removes noise that changes, like keys and fans, and keeps the voice best. Light (RNNoise) is faster. Steady removes only a constant hiss or hum. Applies where noise reduction is on (the track's noise button).</Help>
             </span>
-            <Segmented<"spectral" | "neural">
+            <Segmented<"deepFilter" | "neural" | "spectral">
               label="Noise reduction method"
               size="sm"
-              value={draft.noiseModel ?? "spectral"}
+              value={draft.noiseModel ?? "deepFilter"}
               onChange={(noiseModel) => update({ noiseModel })}
               options={[
+                { value: "deepFilter", label: "Deep" },
+                { value: "neural", label: "Light" },
                 { value: "spectral", label: "Steady" },
-                { value: "neural", label: "Neural" },
               ]}
             />
           </div>
-          <p className="text-meta text-studio-500">Applies where noise reduction is on (the track's noise button).</p>
         </div>
       )}
       {lanes.some((lane) => lane.track.role === "music" || (openedProject && lane.track.clips.some((c) => clipRole(openedProject, lane.track, c) === "music"))) && (

@@ -8,7 +8,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { selectShort } from "../../stores/shortsStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { formatTimeUs } from "../../hooks/useTimeline";
-import { Badge, Button, IconButton, Notice, PanelHeader, Segmented, Switch, cn, type Tone } from "../ui";
+import { Badge, Button, EmptyState, Help, IconButton, Notice, Segmented, Switch, TopBar, cn, type Tone } from "../ui";
 import { errorMessage } from "../../lib/format";
 
 const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", retake: "Retake", drink: "Drink", cut: "Cut" };
@@ -339,10 +339,13 @@ export const AgentPanel: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col min-h-0 bg-studio-900">
-      <PanelHeader
-        title="Agent"
+      <TopBar
+        title={
+          <>
+            Agent <span className="ml-1 font-normal text-meta text-studio-500">{detail}</span>
+          </>
+        }
         icon={Bot}
-        detail={detail}
         actions={
           <>
             <Switch
@@ -360,7 +363,19 @@ export const AgentPanel: React.FC = () => {
             <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => setDialogOpen(true)} />
           </>
         }
-      />
+      >
+        <Segmented<"waiting" | "history">
+          label="Show"
+          size="sm"
+          className="w-full [&>button]:flex-1"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "waiting", label: `Waiting ${waiting.length}` },
+            { value: "history", label: "History" },
+          ]}
+        />
+      </TopBar>
       {error && (
         <Notice tone="danger" onDismiss={() => setError(null)}>
           {error}
@@ -444,39 +459,27 @@ export const AgentPanel: React.FC = () => {
         </div>
       )}
 
-      <div className="shrink-0 px-3 pt-2.5">
-        <Segmented<"waiting" | "history">
-          label="Show"
-          size="sm"
-          className="w-full"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "waiting", label: `Waiting ${waiting.length}` },
-            { value: "history", label: "History" },
-          ]}
-        />
-      </div>
-
       <ul className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
         {!openedProject ? (
-          <li className="text-studio-500 text-body">Open a project to see what agents propose.</li>
+          <li>
+            <EmptyState className="m-0">Open a project to see what agents propose.</EmptyState>
+          </li>
         ) : shown.length === 0 ? (
-          <li className="text-studio-500 text-body space-y-2">
+          <li>
             {filter === "history" ? (
-              <p>Nothing decided yet.</p>
+              <EmptyState className="m-0">Nothing decided yet.</EmptyState>
             ) : !status?.enabled ? (
-              <>
-                <p>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</p>
-                <Button size="sm" variant="secondary" icon={Bot} onClick={() => setDialogOpen(true)}>
-                  Set up agents
-                </Button>
-              </>
+              <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => setDialogOpen(true) }}>
+                Your own AI agent proposes edits here.
+                <Help>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</Help>
+              </EmptyState>
             ) : (
-              <p>
-                Nothing waiting. Ask your agent, for example: &ldquo;Clean up the open AeroEdits project: mouth noises, silences,
-                fillers and zooms.&rdquo; What it runs shows under History, each with Undo.
-              </p>
+              <EmptyState className="m-0">
+                Nothing waiting.
+                <Help>
+                  Ask your agent, for example: "Clean up the open AeroEdits project: mouth noises, silences, fillers and zooms." What it runs shows under History, each with Undo.
+                </Help>
+              </EmptyState>
             )}
           </li>
         ) : (

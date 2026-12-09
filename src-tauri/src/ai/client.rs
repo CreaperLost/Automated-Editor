@@ -17,6 +17,10 @@ pub trait JsonModel {
     fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String>;
     /// `provider/model`, recorded with the results.
     fn describe(&self) -> String;
+    /// What its answered requests cost so far, in dollars, when known.
+    fn spent_usd(&self) -> Option<f64> {
+        None
+    }
 }
 
 pub struct ChatClient {
@@ -160,6 +164,10 @@ pub fn parse_reply(content: &str) -> Result<Value, String> {
 }
 
 impl JsonModel for ChatClient {
+    fn spent_usd(&self) -> Option<f64> {
+        Some(self.spent.known_usd)
+    }
+
     fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String> {
         let mut body = json!({
             "model": self.model,

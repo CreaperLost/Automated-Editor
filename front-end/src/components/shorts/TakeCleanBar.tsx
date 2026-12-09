@@ -4,7 +4,7 @@ import { assetById } from "../../lib/sequence";
 import type { OpenedProject } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { cleanTake, useSelectedShort, useShortsStore } from "../../stores/shortsStore";
-import { Button } from "../ui";
+import { Button, Help } from "../ui";
 
 /** "Recording · Microphone" for a stream key, else the key. */
 export function streamName(project: OpenedProject, key: string | undefined): string {
@@ -42,11 +42,8 @@ export const TakeCleanBar: React.FC = () => {
         >
           {busy === "Cleaning the take" ? "Cleaning…" : "Clean the take"}
         </Button>
+        <Help>Transcribe the take, clean it (or by hand: Jump cuts, Mouth noises), then put footage under it in Look, or ask the agent.</Help>
       </div>
-      <p className="text-meta text-studio-500">
-        Transcribe the take, clean it (or by hand: Jump cuts, Mouth noises), then put footage under it in Look, or ask the
-        agent.
-      </p>
     </div>
   );
 };

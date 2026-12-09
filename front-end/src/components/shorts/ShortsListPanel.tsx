@@ -18,7 +18,7 @@ import {
   useSelectedShort,
   useShortsStore,
 } from "../../stores/shortsStore";
-import { Button, DialogBackdrop, IconButton, Notice } from "../ui";
+import { BottomBar, Button, DialogBackdrop, IconButton, Notice, Panel, Summary, useListKeysFor } from "../ui";
 import type { Short } from "../../lib/types";
 import { TakeForm } from "./TakeForm";
 import { CheckPanel } from "../export/CheckPanel";
@@ -63,9 +63,35 @@ export const ShortsListPanel: React.FC = () => {
   const hasMain = useShortsStore((s) => !!s.main);
   const [takeOpen, setTakeOpen] = useState(false);
   const [checking, setChecking] = useState(false);
+  const shorts = (project?.shorts ?? []).filter((s) => ofKind(s, kind));
+  const open = (s: Short) => {
+    if (!project) return;
+    if (s.id !== selected?.id) {
+      switchStarted(s.id);
+      // The engine starts on the short now, while the panels redraw.
+      void focusShortPlayback(project.projectHandle, s.id, 0).then(() => switchStage("engine focused", s.id));
+    }
+    selectShort(s.id);
+  };
+  const toggleChecked = (id: string, on: boolean) => {
+    const next = new Set(checked);
+    if (on) next.add(id);
+    else next.delete(id);
+    useShortsStore.setState({ checked: next });
+  };
+  const keys = useListKeysFor(shorts, {
+    onMove: open,
+    onPlay: open,
+    onSelect: (s) => toggleChecked(s.id, !checked.has(s.id)),
+    onRemove: (s) => !busy && removeShort(s.id),
+    extra: (event, s) => {
+      if (event.key !== "F2") return false;
+      useShortsStore.setState({ renaming: s.id });
+      return true;
+    },
+  });
   if (!project) return null;
 
-  const shorts = (project.shorts ?? []).filter((s) => ofKind(s, kind));
   const takes = kind === "shorts";
   const hasSpeech = soundSources(project).length > 0;
   const toExport = shorts.some((s) => checked.has(s.id)) ? shorts.filter((s) => checked.has(s.id)) : shorts;
@@ -74,8 +100,26 @@ export const ShortsListPanel: React.FC = () => {
   // A Shorts tab with nothing in it opens on what it is for.
   const showTake = takes && (takeOpen || shorts.length === 0);
 
+  const anyChecked = shorts.some((s) => checked.has(s.id));
+  const word = takes ? "short" : "clip";
   return (
-    <div className="h-full flex flex-col min-h-0 text-label">
+    <Panel
+      className="text-label"
+      scroll={false}
+      bodyClassName="flex flex-col"
+      bottom={
+        shorts.length > 0 && (
+          <BottomBar>
+            <Summary className="flex-1">
+              {anyChecked ? `${toExport.length} of ${shorts.length} chosen` : `${shorts.length} ${word}${shorts.length === 1 ? "" : "s"}`}
+            </Summary>
+            <Button size="sm" variant="primary" icon={Download} disabled={exporting} onClick={() => void exportShorts(toExport.map((s) => s.id))}>
+              Export {anyChecked ? toExport.length : "all"}
+            </Button>
+          </BottomBar>
+        )
+      }
+      top={
       <div className="shrink-0 flex flex-wrap gap-1.5 p-2 border-b border-studio-800">
         {takes ? (
           <>
@@ -115,18 +159,6 @@ export const ShortsListPanel: React.FC = () => {
             </Button>
           </>
         )}
-        {shorts.length > 0 && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={Download}
-            className="w-full"
-            disabled={exporting}
-            onClick={() => void exportShorts(toExport.map((s) => s.id))}
-          >
-            Export {shorts.some((s) => checked.has(s.id)) ? `${toExport.length} selected` : `all ${shorts.length}`}
-          </Button>
-        )}
         {selected && ofKind(selected, kind) && (
           <Button
             size="sm"
@@ -140,6 +172,8 @@ export const ShortsListPanel: React.FC = () => {
           </Button>
         )}
       </div>
+      }
+    >
       {checking && selected && ofKind(selected, kind) && (
         <DialogBackdrop onClose={() => setChecking(false)} selectable>
           <div
@@ -173,33 +207,31 @@ export const ShortsListPanel: React.FC = () => {
         </Notice>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5" aria-label={takes ? "Shorts" : "Clips"} role="list">
-        {shorts.length === 0 && !takes && (
-          <p className="p-2 text-studio-500 leading-relaxed">
-            No clips yet. Transcribe the video, then press Find with AI, or start one with New clip and shape it on its
-            timeline.
-          </p>
-        )}
-        {shorts.map((s) => {
+      <ul
+        ref={keys.listRef}
+        tabIndex={0}
+        onKeyDown={keys.onKeyDown}
+        className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1.5 outline-none"
+        aria-label={takes ? "Shorts" : "Clips"}
+        role="listbox"
+        aria-multiselectable
+        title="Up and down: open · Space: choose for export · F2: rename · Delete: remove"
+      >
+        {shorts.map((s, index) => {
           const ok = s.editedStartUs !== undefined && s.editedEndUs !== undefined;
           const row = exports[s.id];
           return (
-            <div
+            <li
               key={s.id}
-              role="listitem"
-              onClick={() => {
-                if (s.id !== selected?.id) {
-                  switchStarted(s.id);
-                  // The engine starts on the short now, while the panels redraw.
-                  void focusShortPlayback(project.projectHandle, s.id, 0).then(() => switchStage("engine focused", s.id));
-                }
-                selectShort(s.id);
-              }}
+              role="option"
+              aria-selected={checked.has(s.id)}
+              onPointerDown={keys.rowProps(index).onPointerDown}
+              onClick={() => open(s)}
               className={`group rounded-control border px-3 py-2.5 cursor-pointer transition-colors ${
                 s.id === selected?.id
                   ? "border-accent-hover/70 bg-accent/10 shadow-[inset_2px_0_0_rgb(var(--accent-hover))]"
                   : "border-studio-800 bg-studio-850 hover:border-studio-600"
-              }`}
+              } ${index === keys.cursor ? "ring-1 ring-inset ring-accent/50" : ""}`}
             >
               <div className="flex items-center gap-2 min-h-7">
                 <input
@@ -207,12 +239,7 @@ export const ShortsListPanel: React.FC = () => {
                   aria-label={`Select ${s.title} for export`}
                   checked={checked.has(s.id)}
                   onClick={(e) => e.stopPropagation()}
-                  onChange={(e) => {
-                    const next = new Set(checked);
-                    if (e.target.checked) next.add(s.id);
-                    else next.delete(s.id);
-                    useShortsStore.setState({ checked: next });
-                  }}
+                  onChange={(e) => toggleChecked(s.id, e.target.checked)}
                   className="w-4 h-4"
                 />
                 {renaming === s.id ? (
@@ -315,10 +342,10 @@ export const ShortsListPanel: React.FC = () => {
                   )}
                 </div>
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
-    </div>
+      </ul>
+    </Panel>
   );
 };
