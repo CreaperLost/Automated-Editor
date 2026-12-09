@@ -12,9 +12,9 @@
   quote below is checked against the caption text. **Nothing was run here.**
 
 > **This reference is already in the repo.** The full transcript was captured in the earlier wave
-> ([`research/evidence/transcripts-wave2-2026-10-21.md` §11](../research/evidence/transcripts-wave2-2026-10-21.md))
+> (`research/evidence/transcripts-wave2-2026-10-21.md` §11)
 > and the product is already written up in
-> [`research/competitors.md`](../research/competitors.md) (the *Higgsfield and After Effects*
+> `research/competitors.md` (the *Higgsfield and After Effects*
 > section). **Nothing in this file corrects that write-up.** What this wave adds is the part the
 > earlier note did not carry: **the presenter reports his own numbers**, and the numbers name
 > three defect classes that our gate cannot see at all.
@@ -240,7 +240,7 @@ want to change elsewhere — **none of it has been applied**:
 - **"Astra got about 80% of it right"** is a self-assessment with no rubric attached, and the same
   presenter made three structural notes on the trailer.
 - **The earlier wave's write-up stands.** Nothing here corrects
-  [`research/competitors.md`](../research/competitors.md); this file adds the numbers and the
+  `research/competitors.md`; this file adds the numbers and the
   defect list to it.
 - **The generator classes do not apply to us.** "The agent's on the wrong side of the desk" is a
   defect in *generated video*, and our `decisions.md` refuses generative video as a core

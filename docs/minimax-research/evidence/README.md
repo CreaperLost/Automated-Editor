@@ -24,8 +24,8 @@ it. Captions are speech recognition and mangle brand names; the description is w
 artefact usually is — the skill, the prompt pack, the repo, the MCP server.
 
 **What happens next.** Read the capture, add what is new to the right section of
-[../../research/competitors.md](../../research/competitors.md) or
-[../../research/creator-workflows.md](../../research/creator-workflows.md),
+../../research/competitors.md or
+../../research/creator-workflows.md,
 turn anything actionable into a roadmap item in [../../roadmap.md](../../roadmap.md),
-and add a decision to [../../decisions.md](../../decisions.md) only when something
+and add a decision to ../../decisions.md only when something
 genuinely blocks the work.

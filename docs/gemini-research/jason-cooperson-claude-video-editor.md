@@ -13,7 +13,7 @@
 
 In *"I Finally Solved AI Video Editing,"* Jason Cooperson reveals how he automated his entire end-to-end video editing process using **Claude Code**. The entire 21-minute YouTube video was edited autonomously by Claude in Adobe Premiere Pro in 2 hours 42 minutes from a single prompt, multi-take raw footage, and a background music track.
 
-Coupled with the video is his public Claude Artifact ([`BYH6Mcma5to3kt2KogkEzB`](https://claude.ai/artifact/BYH6Mcma5to3kt2KogkEzB)), containing the foundational **System Map & Blueprint Starter Prompt**. Furthermore, open-source production implementations by creators in his ecosystem (notably Lana Epifanova's [`lanayepifanova/Claude-Editor`](https://github.com/lanayepifanova/Claude-Editor)) provide 860+ lines of empirical field notes ([`WORKING-NOTES.md`](file:///Users/georgepaterakis/.gemini/antigravity/brain/52a78260-43b1-4cf1-b797-a0767bbca0c7/scratch/lanaye_working_notes.md)) and refined system rules ([`CLAUDE.md`](file:///Users/georgepaterakis/.gemini/antigravity/brain/52a78260-43b1-4cf1-b797-a0767bbca0c7/scratch/lanaye_claude.md)).
+Coupled with the video is his public Claude Artifact ([`BYH6Mcma5to3kt2KogkEzB`](https://claude.ai/artifact/BYH6Mcma5to3kt2KogkEzB)), containing the foundational **System Map & Blueprint Starter Prompt**. Furthermore, open-source production implementations by creators in his ecosystem (notably Lana Epifanova's [`lanayepifanova/Claude-Editor`](https://github.com/lanayepifanova/Claude-Editor)) provide 860+ lines of empirical field notes (`WORKING-NOTES.md`) and refined system rules (`CLAUDE.md`).
 
 This research report dissects the complete ecosystem:
 1. **The Official Blueprint Starter Prompt** from the Claude artifact.
@@ -115,7 +115,7 @@ flowchart TD
 ```
 
 ### Why Lana Epifanova Dropped the Premiere Bridge
-In [`CLAUDE.md`](file:///Users/georgepaterakis/.gemini/antigravity/brain/52a78260-43b1-4cf1-b797-a0767bbca0c7/scratch/lanaye_claude.md) (line 19):
+In `CLAUDE.md` (line 19):
 > *"There is no NLE, on purpose. Premiere Pro and its MCP bridge were removed on 2026-09-21 — she asked for the studio to have no reliance on it. The cut is computed by `edit/preprocess.py`, graphics are rendered by HyperFrames, and `edit/burn.py` composites and encodes the finished video into `output/` with ffmpeg. The whole pipeline is scripts and files; nothing needs an application to be open, and nothing needs a human to touch a timeline."*
 
 Key reasons for abandoning external NLE bridges:
@@ -145,7 +145,7 @@ Claude updates the JSON/YAML configuration files in `presets/`. Over 5–10 iter
 
 ## 5. Empirical Post-Production Engineering Rules
 
-Synthesized from Cooperson’s video and Lana Epifanova’s 860 lines of field notes ([`WORKING-NOTES.md`](file:///Users/georgepaterakis/.gemini/antigravity/brain/52a78260-43b1-4cf1-b797-a0767bbca0c7/scratch/lanaye_working_notes.md)):
+Synthesized from Cooperson’s video and Lana Epifanova’s 860 lines of field notes (`WORKING-NOTES.md`):
 
 ### Rule 1: The Exact Silence Removal Recipe
 Do not use NLE built-in silence detection (too conservative). Measure the RMS audio envelope and apply this locked recipe:

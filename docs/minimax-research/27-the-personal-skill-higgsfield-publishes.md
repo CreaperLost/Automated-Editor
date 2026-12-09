@@ -36,7 +36,7 @@ the public has a licence; the one that is actually their working method does not
 The blog says *"Get the editing skill and sound library below to follow along"* and then embeds
 exactly one asset: the skill zip — 11 markdown and yaml files, **no sounds**.
 
-**This corrects the earlier wave.** [`research/competitors.md`](../research/competitors.md)
+**This corrects the earlier wave.** `research/competitors.md`
 records the Higgsfield motion story as *"Its Editing Skill + SFX Library is sold as one download,
 the clearest signal that taste and assets travel together."* The public download is the **skill
 alone**. Either the sound library is delivered another way (the MCP, the app) or the promise and
