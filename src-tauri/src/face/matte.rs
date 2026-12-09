@@ -510,7 +510,11 @@ pub fn wait_for_mattes(
     progress: &mut dyn FnMut(f32),
 ) -> bool {
     let needed = document.layout.webcam_backdrop != crate::style::CameraBackdrop::None
-        || document.layouts.has_presenter();
+        || document.layouts.has_presenter()
+        || document
+            .effects
+            .iter()
+            .any(|e| e.kind == crate::effects::EffectKind::BehindPerson);
     if !needed || !compiled_in() {
         return false;
     }
@@ -542,6 +546,62 @@ pub fn wait_for_mattes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A matte at `u`, `v` (0 to 1), bilinear as the compositor samples it.
+    fn alpha_at(matte: &[u8], u: f32, v: f32) -> f32 {
+        let x = u * SIZE as f32 - 0.5;
+        let y = v * SIZE as f32 - 0.5;
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let c = |n: f32| (n as i64).clamp(0, SIZE as i64 - 1) as usize;
+        let at = |sx: usize, sy: usize| matte[sy * SIZE + sx] as f32 / 255.0;
+        let top = at(c(x0), c(y0)) * (1.0 - fx) + at(c(x0 + 1.0), c(y0)) * fx;
+        let bottom = at(c(x0), c(y0 + 1.0)) * (1.0 - fx) + at(c(x0 + 1.0), c(y0 + 1.0)) * fx;
+        top * (1.0 - fy) + bottom * fy
+    }
+
+    /// Looks at a camera's saved mattes on a real recording: each frame beside its cut-out
+    /// over magenta, as `matte-sheet.png`. `AEROEDITS_MATTE_PROBE="<camera piece .mp4>;<mattes
+    /// .bin>;<out dir>"` (the piece that starts the stream), `AEROEDITS_MATTE_TIMES=5,15,30`.
+    #[test]
+    #[ignore]
+    fn matte_probe() {
+        let Ok(spec) = std::env::var("AEROEDITS_MATTE_PROBE") else {
+            return;
+        };
+        let parts: Vec<&str> = spec.split(';').collect();
+        let (video, bin, out) = (Path::new(parts[0]), Path::new(parts[1]), Path::new(parts[2]));
+        let track = MatteTrack::from_bytes(&std::fs::read(bin).unwrap()).unwrap();
+        let times: Vec<f64> = std::env::var("AEROEDITS_MATTE_TIMES")
+            .unwrap_or_else(|_| "5,15,30,45".into())
+            .split(',')
+            .map(|t| t.trim().parse().unwrap())
+            .collect();
+        let (w, h) = (640u32, 360u32);
+        let mut sheet = image::RgbImage::new(w * 2, h * times.len() as u32);
+        for (row, t) in times.iter().enumerate() {
+            let t_us = (t * 1e6) as u64;
+            let jpg = crate::media::ffmpeg::frame_jpeg(video, t_us, w).unwrap();
+            let cam = image::load_from_memory(&jpg).unwrap().to_rgb8();
+            let matte = track.at(t_us).expect("a matte at that time");
+            for y in 0..h.min(cam.height()) {
+                for x in 0..w {
+                    let p = *cam.get_pixel(x, y);
+                    let a = alpha_at(&matte, (x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                    let mix = |c: u8, m: f32| (c as f32 * a + m * (1.0 - a)).round() as u8;
+                    sheet.put_pixel(x, row as u32 * h + y, p);
+                    sheet.put_pixel(
+                        w + x,
+                        row as u32 * h + y,
+                        image::Rgb([mix(p[0], 255.0), mix(p[1], 0.0), mix(p[2], 255.0)]),
+                    );
+                }
+            }
+        }
+        std::fs::create_dir_all(out).unwrap();
+        sheet.save(out.join("matte-sheet.png")).unwrap();
+        eprintln!("{}", out.join("matte-sheet.png").display());
+    }
 
     /// Says the left half of every picture is the person.
     struct LeftHalf;

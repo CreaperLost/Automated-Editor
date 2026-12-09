@@ -983,6 +983,7 @@ export const TranscriptPanel: React.FC = () => {
                 variant="danger"
                 icon={Scissors}
                 className="w-full"
+                title="Every track loses the same time. Undo brings it back."
                 onClick={() =>
                   void cutWords(
                     reviewed.flatMap((s) => s.wordIds),
@@ -992,7 +993,6 @@ export const TranscriptPanel: React.FC = () => {
               >
                 Cleanup {reviewed.length}
               </Button>
-              <p className="text-meta text-studio-500 text-center">Every track loses the same time. Undo brings it back.</p>
             </div>
           )}
         </aside>

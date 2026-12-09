@@ -15,11 +15,13 @@ mod effects;
 mod faceless;
 pub mod first_steps;
 pub(crate) mod frames;
+mod graphic_board;
 pub(crate) mod graphic_checks;
 pub mod headless;
 pub mod ipc;
 mod layouts;
 mod library;
+pub(crate) mod look_check;
 mod plan;
 mod presets;
 mod propose;
@@ -1562,8 +1564,22 @@ mod tests {
         // moved to 52,000. 22 Nov (FTG-8, SND-6): `media_import` `url` with `fromS`/`toS`
         // and the silence pass's `speechGuard`, 52,046; the budget moved to 52,100. 29 Nov
         // (DLV-5): `short: "vertical"` on `frame_render`, `storyboard` and `check` (the 9:16
-        // version seen and checked before export), 52,211; the budget moved to 52,300.
+        // version seen and checked before export), 52,211; the budget moved to 52,300. 7 Dec
+        // (KIT-1): `library` style `op: part` and `colorSet`, trimmed elsewhere to 52,359; the
+        // budget moved to 52,400. 8 Dec (KIT-3): `graphic_add` `options`, `graphic_set`
+        // `colours` and `motion`, `frame_render` `options`, 52,808; the budget moved to 52,900.
+        // Then KIT-6: `graphic_add` items take a style's `kind`, 52,918; the budget moved to
+        // 53,000. Then RES-2 and KIT-9: `more` names `video_research`'s recipe and `library`
+        // style `op: look` (the look check at every video's start), 53,018; the budget moved
+        // to 53,100. KIT-8's `op: kit` was trimmed to fit under it. Then QUAL-8: `status`
+        // `selfTest` (a 4 s export proving a new computer works); the budget moved to 53,300.
+        // Then LAY-5 and FCL-12: `effects` `behind_person` and faceless `voice` `draft`,
+        // 53,332; the budget moved to 53,400. 9 Dec (KIT-13): `graphic_add` `kind` beside a
+        // template or library item names its scene type; the budget moved to 53,500. 9 Dec
+        // (PUB-1): `library` photos and `publish` `photos` for thumbnails, 53,667; 53,700.
+        // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
+        // 53,971; 54,000.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 52_300, "the tool list grew to {size} characters");
+        assert!(size < 54_000, "the tool list grew to {size} characters");
     }
 }

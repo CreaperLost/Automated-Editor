@@ -2,11 +2,14 @@
 //! what it says and how it is made. yt-dlp downloads it into the app's data folder (never into
 //! a project), up to 720p. The transcript comes from the site's own subtitles when it has them
 //! (free and instant), else from Parakeet on this computer, else from Scribe online when the
-//! agent asks. Shot changes come from FFmpeg's `scdet`; frames are read at exact times. The
+//! agent asks. Cuts, dissolves and the picture's change come from one pass
+//! ([`transitions`], RES-3); frames are read at exact times. The
 //! agent's notes are kept beside the video, for the style work that reads them later.
 //!
 //! One folder per video, named by the site's id: `video.*`, `video.info.json` (yt-dlp's),
 //! the subtitle file, `research.json` (what the tool knows), `transcript.json` and `notes.md`.
+pub use crate::media::transitions::CHANGE_STEP_US;
+use crate::media::transitions::{self, Move, Transition};
 use crate::project::reader::SegmentSummary;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -55,9 +58,20 @@ pub struct Research {
     /// Where the transcript came from, once there is one.
     #[serde(default)]
     pub transcript: Option<String>,
-    /// Where shots start (µs), first shot not included, once found.
+    /// Cuts and dissolves, once found ([`transitions::measure`]).
     #[serde(default)]
-    pub shots: Option<Vec<u64>>,
+    pub transitions: Option<Vec<Transition>>,
+    /// Zooms and pans inside shots, found with the transitions (RES-4).
+    #[serde(default)]
+    pub moves: Option<Vec<Move>>,
+    /// How much the picture changes, one value every [`CHANGE_STEP_US`] (0 still to 255),
+    /// found with the transitions.
+    #[serde(default)]
+    pub change: Option<Vec<u8>>,
+    /// Each shot's type as the agent named it from the frames (RES-8), one of [`SHOT_TYPES`],
+    /// in order; `None` for a shot not named yet. Dropped when the shots are found again.
+    #[serde(default)]
+    pub shot_types: Option<Vec<Option<String>>>,
     /// When it was downloaded (RFC 3339).
     #[serde(default)]
     pub researched: String,
@@ -209,10 +223,11 @@ pub fn get(
             Err(error) => problems.push(error),
         }
     }
-    if research.shots.is_none() && research.duration_us <= shots_up_to_us {
-        progress(0.9, "Finding the shot changes");
-        match crate::media::shots::detect(&dir.join(&research.video)) {
-            Ok(shots) => research.shots = Some(shots),
+    if !is_measured(&research) && research.duration_us <= shots_up_to_us {
+        progress(0.9, "Finding cuts, dissolves and camera moves");
+        match transitions::measure(&dir.join(&research.video), stop) {
+            Ok(found) => keep(&mut research, found),
+            Err(error) if stop() => return Err(error),
             Err(error) => problems.push(error),
         }
     }
@@ -225,17 +240,136 @@ pub fn get(
     })
 }
 
-/// Finds and keeps the shots of research `id`.
-pub fn shots(root: &Path, id: &str) -> Result<Vec<u64>, String> {
+/// Research `id` with its cuts, dissolves, camera moves and change curve, finding and keeping them when
+/// missing.
+pub fn measured(root: &Path, id: &str, stop: &dyn Fn() -> bool) -> Result<Research, String> {
     let mut research = load(root, id)?;
-    if let Some(shots) = &research.shots {
-        return Ok(shots.clone());
+    if is_measured(&research) {
+        return Ok(research);
     }
     let dir = folder(root, id)?;
-    let shots = crate::media::shots::detect(&dir.join(&research.video))?;
-    research.shots = Some(shots.clone());
+    let found = transitions::measure(&dir.join(&research.video), stop)?;
+    keep(&mut research, found);
     save(&dir, &research)?;
-    Ok(shots)
+    Ok(research)
+}
+
+fn is_measured(research: &Research) -> bool {
+    research.transitions.is_some() && research.change.is_some() && research.moves.is_some()
+}
+
+fn keep(research: &mut Research, found: transitions::Measured) {
+    // Named for the shots found before: they may not line up with these.
+    research.shot_types = None;
+    research.transitions = Some(found.transitions);
+    research.moves = Some(found.moves);
+    research.change = Some(found.change);
+}
+
+impl Research {
+    /// Where shots start (µs), first shot not included, once the transitions are found.
+    pub fn shot_starts(&self) -> Option<Vec<u64>> {
+        self.transitions
+            .as_ref()
+            .map(|all| all.iter().map(Transition::shot_start).collect())
+    }
+
+    /// Every shot as `[start, end)` (µs), in order, once the transitions are found.
+    pub fn shot_spans(&self) -> Option<Vec<(u64, u64)>> {
+        let end = self.duration_us.max(1);
+        let mut edges = vec![0];
+        edges.extend(
+            self.shot_starts()?
+                .into_iter()
+                .filter(|&s| s > 0 && s < end),
+        );
+        edges.push(end);
+        Some(edges.windows(2).map(|w| (w[0], w[1])).collect())
+    }
+}
+
+/// The types a shot is named as (RES-8): a few, so videos compare.
+pub const SHOT_TYPES: [&str; 9] = [
+    "talking head",
+    "screen",
+    "card",
+    "word card",
+    "map",
+    "picture",
+    "diagram",
+    "b-roll",
+    "other",
+];
+
+/// `name` as one of [`SHOT_TYPES`].
+pub fn shot_type(name: &str) -> Result<&'static str, String> {
+    let name = name.trim().to_lowercase().replace(['_', '-'], " ");
+    SHOT_TYPES
+        .iter()
+        .find(|t| t.replace('-', " ") == name)
+        .copied()
+        .ok_or_else(|| {
+            format!(
+                "\"{name}\" is not a shot type; use one of: {}",
+                SHOT_TYPES.join(", ")
+            )
+        })
+}
+
+/// One shot type's count, share of the running time and average length.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShotMix {
+    pub kind: &'static str,
+    pub shots: usize,
+    /// Of the whole video's running time.
+    pub share: f64,
+    pub average_us: u64,
+}
+
+/// The mix of shot types in `spans` named `types` (in order), most time first, and the
+/// average shot length over every shot.
+pub fn shot_mix(spans: &[(u64, u64)], types: &[Option<String>]) -> (Vec<ShotMix>, u64) {
+    let total: u64 = spans.iter().map(|(a, b)| b - a).sum::<u64>().max(1);
+    let mut mix: Vec<ShotMix> = SHOT_TYPES
+        .iter()
+        .filter_map(|&kind| {
+            let lengths: Vec<u64> = spans
+                .iter()
+                .zip(types)
+                .filter(|(_, t)| t.as_deref() == Some(kind))
+                .map(|((a, b), _)| b - a)
+                .collect();
+            let time: u64 = lengths.iter().sum();
+            (!lengths.is_empty()).then(|| ShotMix {
+                kind,
+                shots: lengths.len(),
+                share: time as f64 / total as f64,
+                average_us: time / lengths.len() as u64,
+            })
+        })
+        .collect();
+    mix.sort_by(|a, b| b.share.total_cmp(&a.share));
+    (mix, total / spans.len().max(1) as u64)
+}
+
+/// Names the shots of research `id` starting at `first` (an index) as `types`, in order.
+pub fn name_shots(root: &Path, id: &str, first: usize, types: &[&str]) -> Result<Research, String> {
+    let dir = folder(root, id)?;
+    let mut research = load(root, id)?;
+    let count = research
+        .shot_spans()
+        .ok_or("Its shots are not found yet")?
+        .len();
+    if first + types.len() > count {
+        return Err(format!("It has {count} shots"));
+    }
+    let named = research.shot_types.get_or_insert_with(|| vec![None; count]);
+    named.resize(count, None);
+    for (n, kind) in types.iter().enumerate() {
+        named[first + n] = Some(kind.to_string());
+    }
+    save(&dir, &research)?;
+    Ok(research)
 }
 
 /// Downloads `url` into its own folder under `root`, with yt-dlp's info file.
@@ -740,6 +874,56 @@ pub fn frame_times(from_us: u64, to_us: u64, count: usize, shots: Option<&[u64]>
     }
 }
 
+/// Notes split at `## ` headings into (name, body), names in lower case; text before the
+/// first heading has the name "".
+pub fn sections(notes: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    let mut name = String::new();
+    let mut body = String::new();
+    for line in notes.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            if !name.is_empty() || !body.trim().is_empty() {
+                out.push((name, body.trim().to_string()));
+            }
+            name = heading.trim().to_lowercase();
+            body = String::new();
+        } else {
+            body.push_str(line);
+            body.push('\n');
+        }
+    }
+    if !name.is_empty() || !body.trim().is_empty() {
+        out.push((name, body.trim().to_string()));
+    }
+    out
+}
+
+/// `notes` with section `name` replaced by `body` (added when missing; `card` goes first,
+/// after any untitled lead).
+pub fn set_section(notes: &str, name: &str, body: &str) -> String {
+    let name = name.trim().trim_start_matches('#').trim().to_lowercase();
+    let mut all = sections(notes);
+    match all.iter_mut().find(|(n, _)| *n == name) {
+        Some(found) => found.1 = body.trim().to_string(),
+        // After an untitled lead, which would otherwise read as the card's.
+        None if name == "card" => {
+            let at = usize::from(all.first().is_some_and(|(n, _)| n.is_empty()));
+            all.insert(at, (name, body.trim().to_string()))
+        }
+        None => all.push((name, body.trim().to_string())),
+    }
+    all.iter()
+        .map(|(n, b)| {
+            if n.is_empty() {
+                format!("{b}\n")
+            } else {
+                format!("## {n}\n{b}\n")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The frame of research `id` at `at_us`, `width` pixels wide.
 pub fn frame(root: &Path, research: &Research, at_us: u64, width: u32) -> Result<Vec<u8>, String> {
     let dir = folder(root, &research.id)?;
@@ -872,6 +1056,68 @@ mod tests {
         assert_eq!(
             frame_times(1_000_000, 8_000_000, 10, Some(&shots)),
             [1_500_000, 3_500_000, 6_500_000]
+        );
+    }
+
+    #[test]
+    fn notes_sections_are_replaced_in_place_and_the_card_comes_first() {
+        let notes = "Lead line.
+
+## Shots
+0:00 face
+
+## palette
+blue
+";
+        assert_eq!(
+            sections(notes),
+            vec![
+                ("".into(), "Lead line.".into()),
+                ("shots".into(), "0:00 face".into()),
+                ("palette".into(), "blue".into()),
+            ]
+        );
+        let with_card = set_section(
+            notes,
+            "## Card",
+            "A tutorial.
+",
+        );
+        assert_eq!(
+            with_card,
+            "Lead line.
+
+## card
+A tutorial.
+
+## shots
+0:00 face
+
+## palette
+blue
+"
+        );
+        let shots = set_section(
+            &with_card,
+            "shots",
+            "0:00 face
+0:04 screen",
+        );
+        assert_eq!(
+            sections(&shots)[2],
+            (
+                "shots".into(),
+                "0:00 face
+0:04 screen"
+                    .into()
+            )
+        );
+        assert_eq!(sections(&shots).len(), 4);
+        assert_eq!(
+            set_section("", "music", "quiet"),
+            "## music
+quiet
+"
         );
     }
 }

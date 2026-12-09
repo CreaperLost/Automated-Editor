@@ -627,14 +627,17 @@ impl ProjectReader {
         Ok(reader)
     }
 
-    /// A new project's document: its recording on the timeline, saved at once so the
-    /// recording keeps its id (transcripts are kept under it).
+    /// A new project's document: its preset's settings, and its recording on the timeline,
+    /// saved at once so the recording keeps its id (transcripts are kept under it).
     fn starting_document(root: &Path, file: &ProjectFile) -> Result<EditDocument, String> {
         let Some(recording) = &file.recording else {
-            return Ok(EditDocument {
-                audio: crate::project::AudioSettings::for_new_project(),
-                ..EditDocument::default()
-            });
+            return crate::preset::reset(
+                &EditDocument {
+                    audio: crate::project::AudioSettings::for_new_project(),
+                    ..EditDocument::default()
+                },
+                None,
+            );
         };
         let folder = dunce::canonicalize(recording).map_err(|_| {
             format!(
@@ -651,6 +654,7 @@ impl ProjectReader {
         )?;
         let mut document = EditDocument::from_recording(asset)?;
         document.audio = crate::project::AudioSettings::for_new_project();
+        let document = crate::preset::reset(&document, None)?;
         revision::save_edit_document(root, &document)?;
         Ok(document)
     }
@@ -1614,6 +1618,10 @@ mod tests {
         let asset = reader.summary.assets[0].clone();
         assert!(asset.is_recording() && !asset.missing);
         assert_eq!(asset.pauses.len(), 1);
+        // It starts with its preset's settings (Tutorial: the screen at 95%), none changed.
+        assert_eq!(reader.document().layout.screen_scale_pct, 95.0);
+        assert!(reader.document().audio.normalize);
+        assert_eq!(crate::preset::changed_count(reader.document()), 0);
         let v1 = &reader.summary.sequence.tracks[0];
         let spans: Vec<_> = v1
             .clips

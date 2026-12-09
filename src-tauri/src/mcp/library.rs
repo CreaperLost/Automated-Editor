@@ -17,6 +17,7 @@ pub enum Kind {
     Sound,
     Music,
     Image,
+    Photo,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
@@ -39,12 +40,15 @@ pub enum Op {
     Restore,
     Draw,
     Cues,
+    Part,
+    Look,
+    Kit,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryArgs {
-    /// style, preset, layout, sound, music or image.
+    /// style, preset, layout, sound, music, image or photo.
     pub kind: Kind,
     /// list (default), show, use (in this project), set, remove; each kind's others are in
     /// the tool's description.
@@ -54,9 +58,11 @@ pub struct LibraryArgs {
     #[serde(default)]
     pub name: Option<String>,
     /// set / preview: only the fields to change, as in `show` (null takes one back to the
-    /// built-in value), such as {"brand": {"colors": {"accent": "#FF5500"}}}.
+    /// built-in value), such as {"parts": {"motion": "snappy"}}; part: the whole part.
     #[serde(default)]
     pub set: Option<Value>,
+    #[serde(default)]
+    pub color_set: Option<String>,
     /// set / save: save as a new one under this name (a built-in is never changed: without
     /// it the change goes into a copy, "My <name>").
     #[serde(default)]
@@ -87,8 +93,8 @@ pub struct LibraryArgs {
     /// Presets, reset: only this part (captions, layout, zoomSettings, audio, layouts).
     #[serde(default)]
     pub part: Option<String>,
-    /// Styles, propose: image or clip files (full paths), or graphics library items (id or
-    /// name), to make a style from.
+    /// Styles, propose: image or clip files (full paths), graphics library items (id or
+    /// name) or `video_research` ids, to make a style from.
     #[serde(default)]
     pub references: Vec<String>,
     /// Styles, propose: the user's own words about the look they want.
@@ -97,7 +103,7 @@ pub struct LibraryArgs {
     /// Sounds and music, list: words its name or tags hold (`whoosh`, `riser hit`, `calm`).
     #[serde(default)]
     pub query: Option<String>,
-    /// Sounds and music, use: where it starts (edited microseconds)...
+    /// Sounds (their peak) and music, use: where it lands (edited microseconds)...
     #[serde(default)]
     pub at_us: Option<u64>,
     /// ...or at a word (id from transcript_get).
@@ -112,6 +118,12 @@ pub struct LibraryArgs {
     /// the user's.
     #[serde(default)]
     pub file: Option<String>,
+    /// Images, use: a web `file`'s own page, its licence read there (PD, CC0, CC BY).
+    #[serde(default)]
+    pub page: Option<String>,
+    /// Images, draw: recreation or illustration, shown on it, for a real person, place, document.
+    #[serde(default)]
+    pub mark: Option<String>,
     /// Images, use a `file`: who to credit ("" for the user's own).
     #[serde(default)]
     pub source: Option<String>,
@@ -126,16 +138,19 @@ pub struct LibraryArgs {
 pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "library",
     description: "The user's styles (how graphics, captions and the frame look, move and \
-        sound: brand, motion, kinds, examples, look rules, references), presets (what the app does for a kind of video: cleanup, \
+        sound), presets (what the app does for a kind of video: cleanup, \
         captions, zooms, layouts, shorts, export, the method you follow) and favourite \
         layouts, kept for every project. `op`: list, show (a style's brief: read it before \
-        making graphics), use (this project takes it: one undo step), set (change fields \
+        making graphics), use (this project takes it, `colorSet` light or dark: one undo step), set (change fields \
         app-wide, every project using it follows: ask the user first; a built-in goes into a \
         copy), remove (at the user's word). Styles also: preview (stills of the video's \
         graphics with `set` applied, changing nothing: show the user before set), check (the \
-        style's fonts, examples and sounds; with a project, graphics not following it), \
-        bring_in_line (one batch rewriting those graphics) and propose (a new style from \
-        `references`: shows them to you and the steps; saves nothing). \
+        style's fonts, graphics and sounds; with a project, graphics not following it), \
+        bring_in_line (one batch rewriting those graphics), propose (a new style from \
+        `references`: shows them to you and the steps; saves nothing), look (the look check: \
+        the video in its style and 2 more, or `references` names), kit (`references`: a folder of HTML graphics, measured \
+        into parts) and part (`part` \
+        colours, type, motion or ground: list, show, save with `set`). \
         Presets also: save (the project's settings into its preset, or a new one: \
         `saveAs`; with `exceptions`, `checks`, `note` it is a workflow the user approved on this \
         edit: only at their word), versions and restore (`version`: each change to one is a new \
@@ -148,8 +163,11 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
         unless `look`; no `query`: its groups; `query`: what the beat shows), show (`name` = \
         a picture or a group: a board of them), use (`name` into `graphic`: copied into its \
-        folder as one undo step; or a `file` and its `source`), draw (`brief`: drawn in the \
-        look, paid, about 7 cents, only where no library picture fits).",
+        folder as one undo step; or a `file` and its `source`; or a web `file` and its `page`), \
+        draw (`brief`: drawn in the look, paid, about 7 cents, only where no library picture \
+        fits; `mark`). Photos (the user's \
+        own, for thumbnails): list/show (a board), save (`file`, `note` what it is: only the \
+        user's), remove.",
     schema: schema::<LibraryArgs>,
     read_only: false,
     run: library,
@@ -164,6 +182,53 @@ fn library(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Kind::Sound => sound(ctx, args),
         Kind::Music => music(ctx, args),
         Kind::Image => image(ctx, args),
+        Kind::Photo => photo(args),
+    }
+}
+
+/// `kind: photo` (PUB-1): the user's own pictures for thumbnails.
+fn photo(args: LibraryArgs) -> Result<Vec<Output>, String> {
+    use crate::photo_library as photos;
+    let dir = photos::dir();
+    match args.op {
+        Op::List | Op::Show => {
+            let shown: Vec<photos::Photo> = match &args.name {
+                Some(which) => vec![photos::find(&dir, which)?],
+                None => photos::list(&dir),
+            };
+            if shown.is_empty() {
+                return text(
+                    "The photo library is empty: ask the user for pictures of themselves, their \
+                     product or screens (`op: save` with `file` and `note`, what it is)."
+                        .to_string(),
+                );
+            }
+            let mut lines = vec!["Photos, numbered as on the board:".to_string()];
+            lines.extend(
+                shown
+                    .iter()
+                    .enumerate()
+                    .map(|(n, p)| format!("{}. {}: {}", n + 1, p.id, p.label)),
+            );
+            Ok(vec![
+                Output::Png(photos::board(&dir, &shown)?),
+                Output::Text(lines.join("\n")),
+            ])
+        }
+        Op::Save => {
+            let file = args.file.ok_or("Give `file`, the picture (full path)")?;
+            let label = args
+                .note
+                .ok_or("Give `note`: what the picture is, as the image model will read it")?;
+            let added = photos::add(&dir, std::path::Path::new(&file), &label)?;
+            text(format!("Saved photo {}: {}.", added.id, added.label))
+        }
+        Op::Remove => {
+            let which = args.name.ok_or("Give `name`, the photo's id")?;
+            let gone = photos::remove(&dir, &which)?;
+            text(format!("Removed photo {}.", gone.id))
+        }
+        _ => Err("Photos take list, show, save or remove".into()),
     }
 }
 
@@ -207,7 +272,9 @@ fn image_looks(ctx: &Ctx, look: Option<&str>) -> Result<(Vec<String>, String), S
         None => match project_style(ctx) {
             Some(name) => {
                 let style = crate::style::store::resolve(&name);
-                let found = images::look_for(&style);
+                let set = with_reader(ctx.state, |reader| Ok(reader.document().color_set))
+                    .unwrap_or_default();
+                let found = images::look_for(&style, set);
                 Ok((
                     vec![found.id.clone()],
                     format!(
@@ -305,6 +372,36 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let board = images::board(&shown)?;
             Ok(vec![Output::Text(lines.join("\n")), Output::Jpeg(board)])
         }
+        Op::Use if args.page.is_some() => {
+            let graphic = args
+                .graphic
+                .ok_or("Give the `graphic` (id) the picture goes into")?;
+            let url = args
+                .file
+                .ok_or("Give the picture's web address as `file` (the image itself)")?;
+            let page = args.page.unwrap_or_default();
+            let before = opened(ctx)?;
+            let (brought, licence) = commands::graphics::project_graphic_picture_web_impl(
+                ctx.state,
+                before.handle.clone(),
+                before.revision,
+                graphic.clone(),
+                &url,
+                &page,
+                &commands::graphics::Web,
+            )?;
+            let mut lines = brought_lines(&graphic, &brought, true);
+            lines.pop();
+            lines.push(if licence.credit.is_empty() {
+                format!("{} on its page: no credit needed.", licence.name)
+            } else {
+                format!(
+                    "{} on its page: \"{}\" goes into the description at upload.",
+                    licence.name, licence.credit
+                )
+            });
+            text(applied(ctx, "library", &before, lines)?)
+        }
         Op::Use if args.file.is_some() => {
             let graphic = args
                 .graphic
@@ -343,6 +440,7 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 before.revision,
                 graphic.clone(),
                 brief,
+                args.mark,
                 None,
             )?;
             text(applied(
@@ -460,13 +558,10 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let styles: Vec<Value> = store::list()
                 .iter()
                 .map(|s| {
-                    let c = &s.brand.colors;
                     json!({
                         "name": s.name,
                         "builtIn": crate::style::is_builtin(&s.name),
-                        "colors": [c.background, c.text, c.accent, c.muted],
-                        "font": s.brand.fonts.title.family,
-                        "graphics": s.graphics.preset,
+                        "parts": s.parts,
                         "captions": s.captions.style.label(),
                         "thisProject": ours.as_deref() == Some(s.name.as_str()),
                     })
@@ -476,36 +571,51 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
         }
         Op::Show => text(brief(&store::load(&named())?)),
         Op::Use => {
-            let name = args.name.ok_or("Give the style's `name`")?;
+            if args.name.is_none() && args.color_set.is_none() {
+                return Err("Give the style's `name`, or `colorSet` (light or dark)".into());
+            }
             let before = opened(ctx)?;
-            let name = store::load(&name)?.name;
-            commands::style::project_style_set_impl(
-                ctx.state,
-                before.handle.clone(),
-                before.revision,
-                name.clone(),
-            )?;
-            text(applied(
-                ctx,
-                "library",
-                &before,
-                vec![
-                    format!("The project is dressed in style {name}."),
-                    "Graphics render again by themselves.".into(),
-                ],
-            )?)
+            let mut lines = Vec::new();
+            let mut revision = before.revision;
+            if let Some(name) = &args.name {
+                let name = store::load(name)?.name;
+                revision = commands::style::project_style_set_impl(
+                    ctx.state,
+                    before.handle.clone(),
+                    revision,
+                    name.clone(),
+                )?
+                .revision;
+                lines.push(format!("The project is dressed in style {name}."));
+            }
+            if let Some(set) = &args.color_set {
+                let set = crate::style::parts::ColorSet::parse(set)?;
+                commands::style::project_color_set_impl(
+                    ctx.state,
+                    before.handle.clone(),
+                    revision,
+                    set,
+                )?;
+                lines.push(format!("It wears the {} colour set.", set.as_str()));
+            }
+            lines.push("Graphics render again by themselves.".into());
+            text(applied(ctx, "library", &before, lines)?)
         }
+        Op::Part => part(args),
         Op::Set => {
             let patch = args.set.ok_or("Give the fields to change in `set`")?;
             // A style can't name a font it doesn't carry: a font changed here must be there.
             let current = store::load(&named())?;
             let next = current.patched(&patch)?;
-            let folder = store::folder_of(&current);
-            for ((which, font, weights), (_, before, _)) in
-                next.font_weights().into_iter().zip(current.font_weights())
+            let kit = next.kit();
+            let folder = kit.type_folder();
+            for ((which, font, weights), (_, before, _)) in next
+                .font_weights(&kit)
+                .into_iter()
+                .zip(current.font_weights(&current.kit()))
             {
                 if font != before {
-                    crate::captions::fonts::availability(font, folder.as_deref(), &weights)
+                    crate::captions::fonts::availability(&font, folder.as_deref(), &weights)
                         .map_err(|why| format!("Not saved: the {which} font. {why}"))?;
                 }
             }
@@ -523,6 +633,13 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                     saved.name
                 ));
             }
+            if copied && opened(ctx).is_ok() {
+                return text(format!(
+                    "Saved style {} for every project. This project wears it now (one undo \
+                     step): graphics you add are made in it.",
+                    saved.name
+                ));
+            }
             text(format!(
                 "Saved style {} for every project. Projects using it redraw; graphics render \
                  again by themselves.",
@@ -533,9 +650,12 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let name = args.name.ok_or("Give the style's `name`")?;
             commands::style::style_remove_impl(ctx.state, name.clone())?;
             text(format!(
-                "Removed style {name}. Projects that used it take Light."
+                "Removed style {name}. Projects that used it take {}.",
+                crate::style::DEFAULT
             ))
         }
+        Op::Look => super::look_check::look(ctx, &args.references),
+        Op::Kit => kit_intake(&args.references),
         Op::Preview => {
             let before = opened(ctx)?;
             let base = store::load(&named())?;
@@ -634,6 +754,34 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
     }
 }
 
+/// How a style is copied from references (KIT-10): seven steps, each with the tool it uses.
+const COPY_STEPS: &str = "\nNothing is made yet. Copy the style in seven steps. Every number \
+you write says where it was measured; a guess is marked a guess.\n\
+1. Collect: a video link goes through `video_research` `get` (behind `more`), then its id \
+here.\n\
+2. Find the graphics: `video_research` `frames` with `atS` every 0.5 to 1 s where graphics \
+show; name each graphic stretch with a kind.\n\
+3. Measure: `colours` with `atS` (`region` for one graphic) for the colour roles; corners, \
+shadows, grounds and text from `frames` `sharp: true`; fonts matched by setting candidates at \
+the text's measured width (a guess until then); motion from `rhythm`.\n\
+4. Read every graphic stretch as an editor would: its job for the viewer (show the thing \
+named, make an idea concrete, compare, count, pin a number, signpost, recap, prove, a joke, \
+bridge), its trigger in the words, its timing against speech; the rhythm (`video_research` \
+`shots` names shot types) and running devices; what it never does. Show the user a table of \
+scene types (job, trigger, timing, look, 2-3 timestamped examples) before making anything.\n\
+5. Rebuild 3 signature graphics on the parts: a palette, type and motion pack (`op: part` \
+with `set`), then `op: set` with `saveAs` (a working name) and `parts`: the project wears it \
+from then on, so every graphic is made in it. Show `video_research` `compare` (the reference \
+beside ours at the same moments), fix what differs, show it again.\n\
+6. Make it the user's own: `graphic_add` `options: 3` on one of them; they pick by number.\n\
+7. On the user's pick only: grow it to 8 to 12 graphics across its kinds, then `op: set` on \
+that style (`name`) with `kinds` (the scene types: name, job, trigger, timing, look, \
+examples; library graphics in their `graphics`), `playbook` ({\"from\": research id, \
+\"lengthS\", \"timeline\": every graphic stretch [{\"startS\", \"endS\", \"kind\", \"full\"}], \
+\"rhythm\", \"devices\", \"never\"}), `references` ([{\"file\": full path, \"note\": what it \
+gives}]) and `design` (its design.md), then `op: check`. After each video, offer the picks and fixes as lines for its design.md; add \
+them only on the user's yes.";
+
 const MAX_REFERENCES: usize = 8;
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 const CLIP_EXTENSIONS: &[&str] = &["mp4", "mov", "webm", "mkv", "m4v"];
@@ -679,6 +827,17 @@ fn propose(references: &[String], brief: Option<&str>) -> Result<Vec<Output>, St
             images.extend(sheet.map(Output::Png));
             continue;
         }
+        if let Ok(found) = crate::video_research::load(&crate::video_research::root(), reference) {
+            lines.push(format!(
+                "{n}. Researched video \"{}\" ({}, {}): read it with `video_research` `id: {}` \
+                 (`frames`, `colours`, `rhythm`, `compare`)",
+                found.title,
+                found.id,
+                super::tools::clock(found.duration_us),
+                found.id
+            ));
+            continue;
+        }
         let path = std::path::Path::new(reference);
         let ext = path
             .extension()
@@ -715,34 +874,142 @@ fn propose(references: &[String], brief: Option<&str>) -> Result<Vec<Output>, St
     if let Some(brief) = brief.map(str::trim).filter(|b| !b.is_empty()) {
         lines.push(format!("\nThe user's words: {brief}"));
     }
-    lines.push(
-        "\nNothing is made yet. Next:\n\
-         1. Breakdown: a short table of what you see (palette, type, motion moves, kinds of \
-         graphics, what to leave out and why). Show it to the user before making anything.\n\
-         2. Up to three styles that differ in a named way (one when the references agree), \
-         each a `set` patch on the closest style: colours, fonts that are there, the look, \
-         motion rules, kinds, look rules. Show each with `op: preview` on this video's \
-         graphics; with none, add one at a typical moment first.\n\
-         3. On the user's pick only: `op: set` with `saveAs` (a new name), `references` \
-         ([{\"file\": full path, \"note\": what it gives}]; library graphics go in `examples`) \
-         and `breakdown`. Then `op: check`."
-            .into(),
-    );
+    lines.push(COPY_STEPS.into());
     let mut out = vec![Output::Text(lines.join("\n"))];
     out.extend(images);
     Ok(out)
 }
 
-/// A library item as an example line: what it is, its kind, when to use it and its source.
-fn example_line(example: &crate::style::Example) -> String {
-    let kind = if example.kind.is_empty() {
-        String::new()
-    } else {
-        format!(", {}", example.kind)
+/// Intake into parts (KIT-8): a folder of HTML graphics measured into the four parts' terms,
+/// each graphic checked on its files, and the steps to convert them. Nothing is saved.
+fn kit_intake(references: &[String]) -> Result<Vec<Output>, String> {
+    use crate::style::{intake, parts};
+    let folder = match references {
+        [one] => std::path::PathBuf::from(one.trim()),
+        _ => return Err("Give one folder (full path) of HTML graphics in `references`".into()),
     };
-    match crate::graphics::library::view(&crate::graphics::library::dir(), &example.graphic) {
+    let graphics = intake::find(&folder)?;
+    let found = intake::measure(&graphics);
+    let mut lines = vec![format!(
+        "Intake of {}: {} graphic(s){}.",
+        folder.display(),
+        graphics.len(),
+        if graphics.len() >= intake::MOST {
+            format!(" (the first {})", intake::MOST)
+        } else {
+            String::new()
+        }
+    )];
+    lines.push(format!(
+        "Colours (graphics using each, likely role): {}.",
+        found
+            .colours
+            .iter()
+            .map(|(s, n, role)| match role {
+                Some(role) => format!("{} {n} {role}", s.hex()),
+                None => format!("{} {n}", s.hex()),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    lines.push(if found.fonts.is_empty() {
+        "Fonts: none written.".into()
+    } else {
+        format!(
+            "Fonts: {}.",
+            found
+                .fonts
+                .iter()
+                .take(6)
+                .map(|(f, n)| format!("{f} ({n})"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    });
+    let packs: Vec<(String, f32)> = parts::names(parts::Kind::Motion)
+        .into_iter()
+        .filter_map(|name| parts::motion(&name).ok().map(|p| (name, p.duration)))
+        .collect();
+    lines.push(match intake::median(&found.durations) {
+        Some(d) => format!(
+            "Motion: {} timing(s), {d:.2} s at the median{}; nearest motion pack `{}`.",
+            found.durations.len(),
+            if found.eases.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    ", eases {}",
+                    found
+                        .eases
+                        .iter()
+                        .take(4)
+                        .map(|(e, n)| format!("{e} ({n})"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            },
+            intake::nearest_pack(d, &packs).unwrap_or_default()
+        ),
+        None => "Motion: no timings written (by eye from a `sample`).".into(),
+    });
+    let blocked = found
+        .graphics
+        .iter()
+        .filter(|g| !g.blockers().is_empty())
+        .count();
+    lines.push(format!(
+        "Each graphic ({} convert as they are; {blocked} have a problem converting won't fix):",
+        found.graphics.len() - blocked
+    ));
+    for g in &found.graphics {
+        let raw = format!(
+            "{} raw colour(s), {} other raw value(s){}",
+            g.raw_colours,
+            g.raw_other,
+            if g.on_contract { ", on the parts" } else { "" }
+        );
+        let convert = g.to_convert();
+        let convert = if convert.is_empty() {
+            "nothing to convert".to_string()
+        } else {
+            format!("to convert: {}", convert.join(", ").to_lowercase())
+        };
+        let blockers = g.blockers();
+        lines.push(if blockers.is_empty() {
+            format!("- {}: {raw}; {convert}.", g.name)
+        } else {
+            format!(
+                "- {}: {raw}; {convert}; fails: {}.",
+                g.name,
+                blockers
+                    .iter()
+                    .map(|c| c.reason.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )
+        });
+    }
+    lines.push(
+        "Nothing is saved. Next: 1. Show the user the colours as roles (light and dark), the \
+         fonts and the pack; on their yes save them with `op: part` (`colours`, `type`, \
+         `motion`, `set`). 2. Convert each graphic in a project (`graphic_write_file`): raw \
+         colours to `var(--color-<role>)`, fonts and tweens to the type and motion parts; what \
+         can't convert goes in its manifest `signature` with why. `graphic_check` each and list \
+         those that still fail, with the reason. 3. Keep them in the user's library \
+         (`library_save`), never bundled: their licences are unknown."
+            .into(),
+    );
+    Ok(vec![Output::Text(lines.join("\n"))])
+}
+
+/// One of a kind's graphics: a bundled template by name, else a library item with its source.
+fn graphic_line(graphic: &str) -> String {
+    if crate::graphics::templates::find(graphic).is_ok() {
+        return format!("  - template {graphic}");
+    }
+    match crate::graphics::library::view(&crate::graphics::library::dir(), graphic) {
         Ok(item) => format!(
-            "- {} ({}{kind}): {} Source: {}",
+            "  - {} ({}): {} Source: {}",
             item.item.label,
             item.id,
             item.item.use_when,
@@ -750,16 +1017,135 @@ fn example_line(example: &crate::style::Example) -> String {
                 .join(crate::graphics::ENTRY)
                 .display()
         ),
-        Err(_) => format!("- {}{kind}: not in the graphics library", example.graphic),
+        Err(_) => format!("  - {graphic}: not in the graphics library"),
     }
 }
 
-fn kind_line(kind: &crate::style::GraphicKind) -> String {
+fn kind_lines(kind: &crate::style::GraphicKind) -> Vec<String> {
     let short = kind
         .shorts
         .map(|slot| format!(" In a short: {}.", slot.describe()))
         .unwrap_or_default();
-    format!("- {}: {}{short}", kind.name, kind.when)
+    let mut head = format!("- {}:", kind.name);
+    for (what, text) in [
+        ("job", &kind.job),
+        ("trigger", &kind.trigger),
+        ("timing", &kind.timing),
+        ("look", &kind.look),
+    ] {
+        if !text.is_empty() {
+            head.push_str(&format!(" {what}: {text};"));
+        }
+    }
+    let mut out = vec![format!("{}.{short}", head.trim_end_matches(';'))];
+    out.extend(
+        kind.examples
+            .iter()
+            .map(|e| format!("  - in the reference: {e}")),
+    );
+    out.extend(kind.graphics.iter().map(|g| graphic_line(g)));
+    out
+}
+
+/// A rhythm in words: graphics a minute, full-screen share, longest gap, per scene type.
+pub(crate) fn rhythm_line(r: &crate::style::Rhythm) -> String {
+    format!(
+        "{:.1} graphics a minute, {:.0}% of the time full screen, at most {:.0} s with none; \
+         a minute: {}",
+        r.per_minute,
+        r.full_share * 100.0,
+        r.longest_gap_s,
+        r.by_kind
+            .iter()
+            .map(|(k, n)| format!("{k} {n:.1}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+/// The playbook's lines for the brief: the reference's rhythm (with its shot types, RES-8),
+/// devices and what it never does.
+fn playbook_lines(p: &crate::style::Playbook) -> Vec<String> {
+    let mut out = Vec::new();
+    if !p.timeline.is_empty() {
+        out.push(format!(
+            "Rhythm over the reference's {}: {}.",
+            super::graphic_board::seconds(p.length_s),
+            rhythm_line(&crate::style::rhythm(&p.spans(), p.length_s))
+        ));
+    }
+    if !p.rhythm.is_empty() {
+        out.push(format!("Where they cluster: {}", p.rhythm));
+    }
+    if let Some(mix) = p.from.as_deref().and_then(|id| {
+        let found = crate::video_research::load(&crate::video_research::root(), id).ok()?;
+        super::video_research::mix_line(&found)
+    }) {
+        out.push(mix);
+    }
+    out.extend(p.devices.iter().map(|d| format!("- running device: {d}")));
+    out.extend(p.never.iter().map(|d| format!("- never: {d}")));
+    out
+}
+
+/// `library kind: style op: part`: every part, one part, or a part saved.
+fn part(args: LibraryArgs) -> Result<Vec<Output>, String> {
+    use crate::style::parts;
+    let Some(kind) = args.part.as_deref() else {
+        let view = parts::view();
+        let names = |v: Vec<String>| v.join(", ");
+        return text(format!(
+            "Parts (name them in a style's `parts`; `part` + `name` shows one):\n\
+             - colours: {}\n- type: {}\n- motion: {}\n- grounds (a type part's `ground`): {}\n\
+             Roles: {}. Verbs: {}.",
+            names(view.colours.into_iter().map(|p| p.name).collect()),
+            names(view.type_.into_iter().map(|p| p.name).collect()),
+            names(view.motion.into_iter().map(|p| p.name).collect()),
+            names(view.grounds),
+            parts::ROLES.join(", "),
+            parts::VERBS.join(", "),
+        ));
+    };
+    let kind_of = parts::Kind::parse(kind)?;
+    let name = args.name.ok_or("Give the part's `name`")?;
+    if let Some(mut part) = args.set {
+        // A motion pack's own verbs come as its `script`.
+        let script = part
+            .as_object_mut()
+            .and_then(|o| o.remove("script"))
+            .and_then(|s| s.as_str().map(str::to_string));
+        let saved = parts::save(&parts::PartInput {
+            kind: kind.into(),
+            name,
+            part,
+            script,
+        })?;
+        return text(format!(
+            "Saved the {kind} part {saved}. Styles naming it change with it; graphics render again by themselves."
+        ));
+    }
+    let shown = match kind_of {
+        parts::Kind::Colours => serde_json::to_string_pretty(&parts::palette(&name)?),
+        parts::Kind::Type => serde_json::to_string_pretty(&parts::type_part(&name)?),
+        parts::Kind::Motion => {
+            let pack = parts::motion(&name)?;
+            let mut shown = serde_json::to_string_pretty(&pack).map_err(|e| e.to_string())?;
+            if let Some(script) = &pack.script {
+                shown.push_str(&format!("\n\nIts own verbs:\n{script}"));
+            }
+            Ok(shown)
+        }
+        parts::Kind::Ground => Ok(parts::ground(&name)?.css),
+    }
+    .map_err(|e| e.to_string())?;
+    text(format!(
+        "The {kind} part {name}{}:\n{shown}",
+        if parts::is_builtin(kind_of, &name) {
+            " (built in: save a change under a name of your own)"
+        } else {
+            ""
+        }
+    ))
 }
 
 fn section(out: &mut Vec<String>, title: &str, lines: Vec<String>) {
@@ -774,10 +1160,19 @@ fn bullets(items: &[String]) -> Vec<String> {
 }
 
 /// What an agent reads before it makes a graphic in `style`: its settings, how its graphics
-/// move, the kinds it uses, its examples, its rules and sounds, then its fields for `set`.
+/// move, its parts, its kinds and their graphics, its rules and sounds, then its `set` fields.
 fn brief(style: &crate::style::Style) -> String {
     use crate::style::store;
-    let c = &style.brand.colors;
+    let kit = style.kit();
+    let roles = |set: crate::style::parts::ColorSet| {
+        kit.colours
+            .set(set)
+            .named()
+            .iter()
+            .map(|(role, value)| format!("{role} {value}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let fonts: Vec<String> = style
         .fonts_status()
         .into_iter()
@@ -788,9 +1183,8 @@ fn brief(style: &crate::style::Style) -> String {
         .collect();
     let look = &style.graphics;
     let tokens = look
-        .values()
+        .values(&kit)
         .into_iter()
-        .filter(|(name, _)| *name != "font")
         .map(|(name, value)| format!("{name} {value}"))
         .collect::<Vec<_>>()
         .join("; ");
@@ -805,42 +1199,51 @@ fn brief(style: &crate::style::Style) -> String {
             }
         ),
         format!(
-            "Colours: background {}, text {}, accent {}, muted {}. Fonts: {}. Logo: {}.",
-            c.background,
-            c.text,
-            c.accent,
-            c.muted,
+            "Parts: colours {}, type {}, motion {} (ground {}). Fonts: {}. Logo: {}.",
+            kit.colours.name,
+            kit.type_.name,
+            kit.motion.name,
+            kit.ground.name,
             if fonts.is_empty() {
                 "the system's".to_string()
             } else {
                 fonts.join("; ")
             },
-            style.brand.logo.as_deref().unwrap_or("none")
+            style.logo.as_deref().unwrap_or("none")
         ),
         format!(
-            "Graphics look: {} (size {}, roundness {}, speed {}, energy {}, density {}). \
-             Tokens, as var(--look-NAME): {tokens}.",
-            look.preset, look.size, look.roundness, look.speed, look.energy, look.density
+            "Colour roles, as var(--color-ROLE). Light: {}. Dark: {}.",
+            roles(crate::style::parts::ColorSet::Light),
+            roles(crate::style::parts::ColorSet::Dark)
+        ),
+        format!(
+            "Motion ({}): {}; verbs from motion.js: {}.",
+            kit.motion.name,
+            kit.motion.description,
+            crate::style::parts::VERBS.join(", ")
+        ),
+        format!(
+            "Tuning: size {}, roundness {}, speed {}, energy {}, density {}. Tokens (read \
+             as --type-*, --surface-*, --motion-*): {tokens}.",
+            look.size, look.roundness, look.speed, look.energy, look.density
         ),
     ];
-    if style.motion.is_empty() && style.kinds.is_empty() && style.examples.is_empty() {
+    if style.motion.is_empty() && style.kinds.is_empty() {
         out.push(
-            "It has no motion rules, kinds or examples yet: only a look. Adding them changes \
-             the user's style, so ask first."
+            "It has no motion rules or kinds yet: only its parts. Adding them changes the \
+             user's style, so ask first."
                 .into(),
         );
     }
     section(&mut out, "Motion", bullets(&style.motion));
     section(
         &mut out,
-        "Kinds of graphics (pick per moment from these)",
-        style.kinds.iter().map(kind_line).collect(),
+        "Scene types (`kinds`): mark where each trigger fires in the transcript, then fill a \
+         graphic of its own when one fits (read its source and adapt it) or write a new one \
+         from it",
+        style.kinds.iter().flat_map(kind_lines).collect(),
     );
-    section(
-        &mut out,
-        "Examples (read their source and adapt it)",
-        style.examples.iter().map(example_line).collect(),
-    );
+    section(&mut out, "Playbook", playbook_lines(&style.playbook));
     section(&mut out, "Look rules", bullets(&style.rules));
     let mut sound = Vec::new();
     if !style.sound.policy.is_empty() {
@@ -888,8 +1291,8 @@ fn brief(style: &crate::style::Style) -> String {
             })
             .collect(),
     );
-    if !style.breakdown.is_empty() {
-        section(&mut out, "Breakdown", vec![style.breakdown.clone()]);
+    if !style.design.is_empty() {
+        section(&mut out, "Design (design.md)", vec![style.design.clone()]);
     }
     let p = &style.portrait;
     let mut short = vec![format!(
@@ -900,41 +1303,34 @@ fn brief(style: &crate::style::Style) -> String {
         p.caption_style.unwrap_or(style.captions.style).label()
     )];
     short.extend(bullets(&p.motion));
-    short.extend(p.kinds.iter().map(kind_line));
-    short.extend(p.examples.iter().map(example_line));
+    short.extend(p.kinds.iter().flat_map(kind_lines));
     section(&mut out, "In a short (9:16)", short);
     // The parts written out above aren't repeated as fields.
     let settings = crate::style::Style {
         motion: Vec::new(),
         kinds: Vec::new(),
-        examples: Vec::new(),
+        playbook: Default::default(),
         rules: Vec::new(),
         references: Vec::new(),
-        breakdown: String::new(),
+        design: String::new(),
         sound: Default::default(),
         portrait: crate::style::Portrait {
             motion: Vec::new(),
             kinds: Vec::new(),
-            examples: Vec::new(),
             ..style.portrait.clone()
         },
         ..style.clone()
     };
     out.push(format!(
-        "\nFields, for `set` (motion, kinds, examples, rules, references, breakdown and sound \
-         as above; a list given replaces the whole list): {}\nLook presets: {}. Backgrounds: {}.",
+        "\nFields, for `set` (motion, kinds, playbook, rules, references, design and sound as \
+         above; a list given replaces the whole list): {}\nParts: `op: part`. Backgrounds: {}.",
         serde_json::to_string(&settings).unwrap_or_default(),
-        crate::graphics::look::presets()
-            .iter()
-            .map(|p| p.name)
-            .collect::<Vec<_>>()
-            .join(", "),
         crate::project::layout::BACKGROUND_PRESETS.join(", ")
     ));
     out.join("\n")
 }
 
-/// What is wrong with `style` itself: fonts that aren't there, examples and sounds missing
+/// What is wrong with `style` itself: fonts that aren't there, graphics and sounds missing
 /// from their libraries, reference files gone.
 fn problems(style: &crate::style::Style) -> Vec<String> {
     let mut out: Vec<String> = style
@@ -943,14 +1339,19 @@ fn problems(style: &crate::style::Style) -> Vec<String> {
         .filter_map(|(which, status)| status.err().map(|why| format!("The {which} font: {why}")))
         .collect();
     let library = crate::graphics::library::dir();
-    for example in style.examples.iter().chain(&style.portrait.examples) {
-        match crate::graphics::library::view(&library, &example.graphic) {
+    for graphic in style
+        .kinds
+        .iter()
+        .chain(&style.portrait.kinds)
+        .flat_map(|k| &k.graphics)
+        .filter(|g| crate::graphics::templates::find(g).is_err())
+    {
+        match crate::graphics::library::view(&library, graphic) {
             Err(_) => out.push(format!(
-                "The example {} is not in the graphics library",
-                example.graphic
+                "The graphic {graphic} is not in the graphics library"
             )),
             Ok(item) if !item.item.general => out.push(format!(
-                "The example {} was saved as is (failed: {})",
+                "The graphic {} was saved as is (failed: {})",
                 item.item.label,
                 item.item.failed.join(", ")
             )),
@@ -1233,9 +1634,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (host, _) = crate::mcp::tests_support::lesson(dir.path());
         let ctx = Ctx::new(&host, "agent", false);
-        // The lesson wears Light, so it sees the light look and the sourced pictures.
+        // The lesson wears App, so it sees the light look and the sourced pictures.
         let groups = said(library(&ctx, json!({ "kind": "image" })).unwrap());
-        assert!(groups.contains("look light (style Light's"), "{groups}");
+        assert!(groups.contains("look light (style App's"), "{groups}");
         assert!(groups.contains("\n  light/devices 6: "), "{groups}");
         assert!(groups.contains("\n  sourced/people 4*: "), "{groups}");
         assert!(!groups.contains("broadsheet/"), "{groups}");
@@ -1360,12 +1761,63 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("3. nothing.png: no such file"), "{text}");
-        assert!(text.contains("Breakdown") && text.contains("On the user's pick only"));
+        assert!(text.contains("seven steps") && text.contains("On the user's pick only"));
         let jpegs = out[1..]
             .iter()
             .filter(|o| matches!(o, Output::Jpeg(b) if b.starts_with(&[0xFF, 0xD8])))
             .count();
         assert_eq!(jpegs, 2, "the image and the clip's board");
         assert!(library(&ctx, json!({ "kind": "style", "op": "propose" })).is_err());
+    }
+
+    #[test]
+    fn a_folder_of_ten_graphics_comes_in_as_parts_each_passing_or_listed_with_its_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..10 {
+            let folder = dir.path().join(format!("g{i}"));
+            std::fs::create_dir_all(&folder).unwrap();
+            let extra = if i == 3 {
+                "<link rel=\"stylesheet\" href=\"https://fonts.example.com/x.css\">"
+            } else {
+                ""
+            };
+            std::fs::write(
+                folder.join("index.html"),
+                format!(
+                    "<html><head>{extra}<style>body {{ background: #101820; color: #F2F2F2; \
+                     font-family: 'Space Grotesk'; }} b {{ color: #FEE715; }}</style></head>\
+                     <body><b>Hi</b><script>gsap.from('b', {{ duration: 0.35, ease: \
+                     \"back.out\" }})</script></body></html>"
+                ),
+            )
+            .unwrap();
+        }
+        let host = crate::mcp::tests_support::BareHost::default();
+        let ctx = Ctx::new(&host, "agent", false);
+        let out = library(
+            &ctx,
+            json!({ "kind": "style", "op": "kit",
+                "references": [dir.path().display().to_string()] }),
+        )
+        .unwrap();
+        let Output::Text(said) = &out[0] else {
+            panic!("text")
+        };
+        for line in [
+            "10 graphic(s).",
+            "#FEE715 10 accent",
+            "Fonts: Space Grotesk (10).",
+            "0.35 s at the median, eases back.out (10); nearest motion pack `",
+            "(9 convert as they are; 1 have a problem converting won't fix)",
+            "- g3: ",
+            "fonts.example.com",
+        ] {
+            assert!(said.contains(line), "{line:?} in:\n{said}");
+        }
+        // Every graphic is listed: passing, or with its reason.
+        for i in 0..10 {
+            assert!(said.contains(&format!("- g{i}: ")), "g{i} in:\n{said}");
+        }
+        assert!(library(&ctx, json!({ "kind": "style", "op": "kit" })).is_err());
     }
 }

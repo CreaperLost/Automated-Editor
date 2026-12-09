@@ -127,11 +127,12 @@ export const ShortLookPanel: React.FC = () => {
           </InspectorSection>
 
           {shortGraphics.length > 0 && (
-            <InspectorSection id="short-graphics" title="Graphics" icon={Shapes}>
-              <p className="text-meta text-studio-500">
-                Where each graphic plays: the whole frame, the camera's or the screen's part of the split, or over the
-                screen under the captions. It renders for that space.
-              </p>
+            <InspectorSection
+              id="short-graphics"
+              title="Graphics"
+              icon={Shapes}
+              help="Where each graphic plays: the whole frame, the camera's or the screen's part of the split, or over the screen under the captions. It renders for that space."
+            >
               <ul className="space-y-2">
                 {shortGraphics.map((clip) => {
                   const slot = layout.graphicSlots?.[clip.id] ?? "full";
@@ -236,6 +237,7 @@ export const ShortLookPanel: React.FC = () => {
             id="short-captions"
             title="Captions"
             icon={Captions}
+            help="Colours come from the editor's Captions settings, the font and accent from the brand kit. On the short's caption track, splits, joins, hidden words and emphasis are this short's own; text fixes reach the video too."
             extra={<Switch checked={layout.captions} onChange={(captions) => changeLayout({ captions })} title="Show captions in this short" />}
           >
             {layout.captions && (
@@ -297,10 +299,6 @@ export const ShortLookPanel: React.FC = () => {
                 </button>
               </div>
             )}
-            <p className="text-meta text-studio-500">
-              Colours come from the editor's Captions settings, the font and accent from the brand kit. On the short's caption track, splits, joins, hidden words and
-              emphasis are this short's own; text fixes reach the video too.
-            </p>
           </InspectorSection>
 
           <div className="flex flex-col gap-2 p-4">

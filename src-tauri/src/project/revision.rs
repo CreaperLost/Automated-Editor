@@ -83,6 +83,10 @@ pub struct EditDocument {
     /// The style it is dressed in: graphics, captions and the frame (see `crate::style`).
     #[serde(default = "default_style")]
     pub style: String,
+    /// Which of its palette's sets the video wears throughout: light or dark. Its shorts and
+    /// clips take the same.
+    #[serde(default, skip_serializing_if = "crate::style::parts::is_light")]
+    pub color_set: crate::style::parts::ColorSet,
     /// The preset it follows: what its settings are unless changed here (see `crate::preset`;
     /// stored, only the changes are written).
     #[serde(default = "default_preset")]
@@ -145,6 +149,7 @@ impl Default for EditDocument {
         Self {
             schema_version: EDIT_SCHEMA_VERSION,
             revision: 0,
+            color_set: Default::default(),
             assets: Vec::new(),
             sequence: Sequence::default(),
             layout: EditLayout::default(),

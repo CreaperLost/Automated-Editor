@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Film, ImagePlus, Loader2, Search, Sparkles } from "lucide-react";
+import { Film, ImagePlus, Loader2, Search, Sparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
-import type { PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
+import type { Photo, PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { Button, Switch, cn } from "../ui";
 
@@ -47,6 +47,12 @@ export const PackageEditor: React.FC<{
   const [frameAt, setFrameAt] = useState(1);
   const [brief, setBrief] = useState("");
   const [drawn, setDrawn] = useState<string[] | null>(null);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [photoLabel, setPhotoLabel] = useState("");
+  useEffect(() => {
+    void api.photosList().then((all) => setPhotos(all ?? [])).catch(() => setPhotos([]));
+  }, []);
   const editing = useRef(false);
 
   const show = (v: PublishPackageView, fields = true) => {
@@ -280,7 +286,7 @@ export const PackageEditor: React.FC<{
             title="Drawn in the project's style by an image model on your OpenRouter key"
             onClick={() =>
               void run("draw", async () => {
-                const made = await api.publishThumbnailGenerate(projectHandle, target, brief.trim());
+                const made = await api.publishThumbnailGenerate(projectHandle, target, brief.trim(), chosen);
                 show(made.view, false);
                 const cost = made.costUsd != null ? `$${made.costUsd.toFixed(2)}` : "cost not reported";
                 setDrawn([`Drawn by ${made.model} (${cost}).`, ...made.notes]);
@@ -289,6 +295,75 @@ export const PackageEditor: React.FC<{
           >
             Draw it (about 7 cents)
           </Button>
+          <div className="space-y-1" aria-label="Photos to put in it">
+            <p className="text-meta text-studio-500">Photos to put in it (yours: a face, a product, a screen):</p>
+            <div className="flex flex-wrap gap-1">
+              {photos.map((photo) => {
+                const on = chosen.includes(photo.id);
+                return (
+                  <span
+                    key={photo.id}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-meta",
+                      on ? "border-accent-500 text-studio-100" : "border-studio-700 text-studio-400",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      disabled={locked || (!on && chosen.length >= 4)}
+                      aria-pressed={on}
+                      title={on ? "Leave it out" : "Put it in the thumbnail"}
+                      onClick={() => setChosen(on ? chosen.filter((id) => id !== photo.id) : [...chosen, photo.id])}
+                    >
+                      {photo.label}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${photo.label} from the photo library`}
+                      disabled={!!busy || locked}
+                      onClick={() =>
+                        void run("photo", async () => {
+                          await api.photoRemove(photo.id);
+                          setChosen(chosen.filter((id) => id !== photo.id));
+                          setPhotos((await api.photosList()) ?? []);
+                        })
+                      }
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                value={photoLabel}
+                onChange={(e) => setPhotoLabel(e.target.value)}
+                disabled={locked}
+                placeholder="What it is, e.g. my face, smiling"
+                className={cn(field, "h-7 flex-1")}
+                aria-label="What the photo is"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={busy === "photo" ? Loader2 : ImagePlus}
+                disabled={!!busy || locked || photoLabel.trim().length < 3}
+                onClick={() =>
+                  void run("photo", async () => {
+                    const path = await api.pickWallpaperSource();
+                    if (!path) return;
+                    const added = await api.photoAdd(path, photoLabel.trim());
+                    setPhotoLabel("");
+                    setPhotos((await api.photosList()) ?? []);
+                    if (chosen.length < 4) setChosen([...chosen, added.id]);
+                  })
+                }
+              >
+                Add photo…
+              </Button>
+            </div>
+          </div>
           {drawn?.map((line) => (
             <p key={line} className="text-meta text-studio-500">
               {line}

@@ -33,7 +33,7 @@ pub static TOOLS: [ToolDef; 4] = [
             default): the script, the app's check and the review. `check` with `script` only \
             checks a draft; `write` with `script` checks and keeps it when nothing blocks it. \
             The script: {title, titleOptions, titleFactIds, hooks, spine, firstFrame, scenes: \
-            [{narration, factIds, analysis, onScreen, source}], leftOut}. Blocking: a scene \
+            [{narration, factIds, analysis, onScreen, source, chapter, chapterSeconds}], leftOut}. Blocking: a scene \
             citing no fact unless `analysis`, unknown fact ids, a number in a scene or the \
             title that none of its cited quotes has (write measured numbers in digits), a \
             sentence said twice, a length outside the format (long 875-1400 words, short \
@@ -95,10 +95,11 @@ pub static TOOLS: [ToolDef; 4] = [
         review) reads the script with the channel's voice through OpenRouter on the user's \
         key, puts the narration on the timeline as speech (graphics already placed move with \
         their words), transcribes it and lists names and numbers the transcription heard \
-        differently; only changed scenes are paid for again, `scenes` redoes others. Ask the \
+        differently; only changed scenes are paid for again, `scenes` redoes others; `draft` \
+        uses a free local voice to check timing first. Ask the \
         user to listen to those; `acceptVoice` only when they say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
         narration's words, `actionWord` for each action) and records the stage when nothing \
-        blocks it: nothing on screen anywhere blocks; more than 12 s without a change, too \
+        blocks it: nothing on screen anywhere blocks; too long without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
         noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next.",
         schema: schema::<FacelessArgs>,
@@ -482,6 +483,8 @@ pub struct FacelessArgs {
     /// voice: scenes (1-based) to voice again although their words didn't change.
     #[serde(default)]
     pub scenes: Vec<usize>,
+    #[serde(default)]
+    pub draft: bool,
     /// visuals: first start the first graphic at 0:00 and stretch each to meet the next (one undo step).
     #[serde(default)]
     pub fill: bool,
@@ -530,7 +533,12 @@ fn visuals_text(result: &fc::VisualsResult) -> String {
 fn voice_text(result: &fc::VoiceResult) -> String {
     let v = &result.voice;
     let mut out = format!(
-        "Narration: {} scenes, {:.1} s ({} voiced now{}), {} words heard, on the timeline as {}.",
+        "{}: {} scenes, {:.1} s ({} voiced now{}), {} words heard, on the timeline as {}.",
+        if v.model == crate::faceless::kokoro::MODEL {
+            "Draft narration (local voice; `voice` without `draft` for the real take)"
+        } else {
+            "Narration"
+        },
         v.scenes.len(),
         v.duration_us as f64 / 1e6,
         v.generated,
@@ -645,6 +653,7 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     ctx.state,
                     ctx.host.transcripts(),
                     &args.scenes,
+                    args.draft,
                     &mut |f, m| ctx.progress(f, m),
                 )
             })?;

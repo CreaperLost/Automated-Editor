@@ -8,7 +8,7 @@ roadmap, fixed bug records cut to an index, historical review snapshots removed.
 |---|---|
 | [Handoff](HANDOFF.md) | Current state, machine-only context, cloud access, standing decisions, ideas turned down, questions for George |
 | [Product](product.md) | Purpose, capabilities, settled scope and acceptance principles |
-| [Roadmap](ROADMAP.md) | Work left to do, checks waiting on George, deferred work; IDs stay stable |
+| [Roadmap](ROADMAP.md) | Work left to do (including the four-part graphics plan, KIT), checks waiting on George, deferred work; IDs stay stable |
 | [Architecture](architecture.md) | Current implementation, invariants, recorder contracts, features built since 21 Nov |
 | [Verification](verification.md) | Measured results, procedures and acceptance still missing |
 | [Fixed bugs](gap.md) | One line per GAP ID, so code comments that cite one still resolve |

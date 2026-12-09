@@ -4,6 +4,7 @@ use crate::export::SceneEvaluator;
 use crate::media::{ffmpeg::DecodeLimit, PixelFormat, VideoFrame};
 use crate::project::revision::EditDocument;
 use crate::render::Scene;
+use crate::style::parts::ColorSet;
 use parking_lot::Mutex;
 
 /// The renderer for the last project revision, transcripts and size asked for: an agent
@@ -14,6 +15,10 @@ thread_local! {
     /// A graphic version drawn in place of the one of its family that plays (GFX-4), while a
     /// frame tool looks at it before it is used.
     static TRYING: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// A style and colour set drawn in place of the project's, captions on, while the look
+    /// check (KIT-9) shows them before one is picked.
+    static LOOK: std::cell::RefCell<Option<(String, ColorSet)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Runs `look` with frames drawn as if graphic `version` played where its family plays.
@@ -21,6 +26,14 @@ pub fn trying<T>(version: &str, look: impl FnOnce() -> T) -> T {
     let before = TRYING.with(|t| t.replace(Some(version.to_string())));
     let out = look();
     TRYING.with(|t| *t.borrow_mut() = before);
+    out
+}
+
+/// Runs `look` with frames drawn in `style` and `set`, with captions on.
+pub fn trying_look<T>(style: &str, set: ColorSet, look: impl FnOnce() -> T) -> T {
+    let before = LOOK.with(|t| t.replace(Some((style.to_string(), set))));
+    let out = look();
+    LOOK.with(|t| *t.borrow_mut() = before);
     out
 }
 
@@ -51,7 +64,7 @@ pub fn document(
         }
         None => base,
     };
-    let document = match short {
+    let mut document = match short {
         None => base.clone(),
         Some(wanted) if crate::shorts::is_vertical(wanted) => {
             key.push_str(":vertical");
@@ -83,6 +96,12 @@ pub fn document(
             )?
         }
     };
+    if let Some((style, set)) = LOOK.with(|t| t.borrow().clone()) {
+        key.push_str(&format!(":look {style} {set:?}"));
+        document.style = style;
+        document.color_set = set;
+        document.captions.enabled = true;
+    }
     Ok((document, reader.root().to_path_buf(), key))
 }
 

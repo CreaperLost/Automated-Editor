@@ -13,8 +13,11 @@ Implementation: [Architecture](architecture.md). Work: [Roadmap](ROADMAP.md).
   ([Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george)).
   [FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) still needs a real
   voice run and the first private upload.
-- Next: STY-2 needs George's portrait references (over-face is settled: captions may cover the
-  mouth); then the 7 Dec ideas from [skills for videos](skills-for-videos.md) in the Roadmap.
+- Next: [copying styles from videos](ROADMAP.md#style-copying) (George, 7 Dec), in its order:
+  RES-5, RES-3, RES-4, KIT-3, KIT-10, KIT-7, KIT-6, RES-6, RES-7, RES-2, GFX-10. KIT-1, 2 and 4
+  RES-5, RES-3, RES-4, KIT-3 and KIT-10's tools (8 Dec) are built; KIT-10's first run is KIT-5: no shorts references are on this computer (`Desktop\Youtube\Shorts` is empty), so it waits for him to name or drop them. KIT-7 is built (stacked lines of different sizes included, 8 Dec); KIT-6 is built but for its EVAL-1 runs; RES-6 is built (no OCR); RES-7 is built (no split model); RES-2 is built as a drafted preset (`video_research` `recipe`, one video); GFX-10 is built (text). KIT-9's look check is built for agents (`library` style `op: look`, asked before every video's first pass; also the Style panel's grid button). KIT-8's intake is built (`library` style `op: kit` on a folder of HTML graphics); its first real run needs a folder George likes. QUAL-8 (`status` `selfTest`), FCL-13 (hook and payoff check), UI-14 (menus show their names, Preset menu), UI-9 (Sounds, Music and Images as Media pages), UI-10 (Jump cuts), UI-11 (Zoom) and UI-12 (Graphics page as cards) are built (8 Dec). SND-9 (DeepFilterNet3, now the default noise model) is built and approved by George (8 Dec). LAY-5 (a graphic's "Behind the person", from the camera's matte) and FCL-12 (`voice` `draft`: Kokoro, free and local) are built (8 Dec); LAY-5 waits for an STY-2 sample he keeps, FCL-12 for his listen on a full faceless short. FCL-11 (a slow 3D camera push on a picture, from a depth map made on this computer) is built (8 Dec) and waits for his look at a faceless short. UI-13 steps 2 and 3 (the shared panel kit, every dock panel on it) are built (8 Dec) and wait for his look in the app. KIT-12 (the picture board of planned graphics, `graphic_add` `plan: true`) is built (9 Dec), and so are RES-8 (shot types counted) and KIT-13's tools (the scene playbook on a style, the plan compared with it; 9 Dec). KIT-13 was accepted on its first run (9 Dec). The style-copying order is done but for its runs on George's references (KIT-5) and the leftovers in each row. STY-2 is the first style copied (KIT-5, KIT-10's first run) once
+  George's portrait references arrive (over-face is settled: captions may cover the mouth); then
+  the 7 Dec ideas from [skills for videos](skills-for-videos.md) in the Roadmap.
 
 ## Cloud setup and access
 
@@ -65,7 +68,7 @@ again here. Recreate what matters in scratch. None is needed for the core fixtur
 | Real recordings (EVAL-1 tutorial 22 Oct, takes 25 Oct, 16 Oct test, 11 Oct, 29 Oct) | `C:\Users\George\Documents\AeroShootRec\*.aero` | Private, large media |
 | Projects and review renders (GFX-8 rerun shorts, etc.) | `C:\Users\George\Documents\AeroEdits\`, `Documents\AeroEdits reviews\` | Large media |
 | App data: saved styles ("My library"), presets, looks, mcp.json, faceless stories, made list, watchlist, history | `%APPDATA%\AeroEdits\` | Per-user state, partly private |
-| API keys: OpenRouter, ElevenLabs (rejected), Zernio (channel Aero), Treg | Windows Credential Manager, service "AeroEdits" | Secrets; re-enter in a new machine or cloud env |
+| API keys: OpenRouter, Zernio (channel Aero), Treg | Windows Credential Manager, service "AeroEdits" | Secrets; re-enter in a new machine or cloud env |
 | Claude Code memory notes (the source of the decisions below) | `~/.claude/projects/C--Users-George-Desktop-Automated-Editor/memory/` | Machine config; durable parts copied here |
 | UI revamp mockups (style references, not specs) | `output/ui-review/` (7.4 MB) | Git-ignored images |
 | GSAP before/after demo, caption frames, quality comparisons | `output/gsap-demo`, `output/quality`, `output/*.png` | Git-ignored images |
@@ -95,6 +98,8 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - Milestones: long-form tutorials → tutorial shorts → gaming shorts and videos (21 Oct).
   Faceless explainers (FCL) and publishing (PUB) were added 7 Nov and were the active work.
 - App first: improve the app, exposing each feature as an MCP tool/action as it is built.
+- OpenRouter is the main way for everything in AI (9 Dec). Never mention the ElevenLabs key
+  again: no reminders to renew it, no questions about it.
 - MCP only (no built-in chat), via `aeroedits --mcp-stdio` and a per-user pipe/socket; no HTTP
   mode (it would need a token). HyperFrames only for graphics; GSAP vendored locally.
 - The app is free and open source; licences must allow commercial use by its users (no
@@ -107,7 +112,9 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - Four saved things, one rule: Style (looks), Preset (what the app/agent does for a kind of
   video, incl. method and rules), Layout (where things sit), Project (only this video's changes).
 - A choice the preset holds runs as set; the agent never asks about it. Layouts and webcam are
-  raised by the agent only when the user brings them up.
+  raised by the agent only when the user brings them up. Exception (7 Dec): the preset, style
+  and colour set (light or dark) are asked at the start of every video, with a look board, even
+  when saved ([KIT-9](ROADMAP.md#kit-9)).
 - Agent correctness (right tools, right arguments, right workflow) beats token savings
   (24 Oct); cost still matters ("99% of the quality for 10% of the price").
 - Graphics: one look for every graphic in a video (GFX-5, "very important"); default look is his
@@ -115,6 +122,11 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
   Graphics are never chopped by cuts. Text cards and demonstration graphics are equals. No Accept
   card for graphics: apply as one undo step. References belong to the style, not the preset.
   Sounds on graphics only when asked.
+- Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows (its job
+  and what in the words calls for it) as a playbook; saved graphics are examples under each
+  reason, not the starting point ([KIT-13](ROADMAP.md#kit-13)). Proposed graphics are shown as a
+  picture board before they are added, not only a table ([KIT-12](ROADMAP.md#kit-12)). A style
+  copied or suggested for a video goes on the project before its first graphic.
 - Shorts vs clips are different products: `shorts` = made from a fresh take, `clips` = cut from
   the long video; never one word for both. Finding clips only adds.
 - Captions: off in long-form, on in shorts; never under a full-frame graphic.
@@ -197,8 +209,9 @@ Size: one session for the mock + build mode, one for hosting, one for screenshot
 
 These do not block documentation maintenance or unrelated mocked fixes.
 
-1. **Priority:** STY-2 once references arrive, then the 7 Dec skills ideas (LAY-5 first) and the
-   remaining faceless work. Does the long-form → shorts → gaming order still hold after faceless?
+1. **Priority:** answered 7 Dec: [copying styles from videos](ROADMAP.md#style-copying) first,
+   STY-2 as its first run (KIT-5), then the rest of KIT, the 7 Dec skills ideas and the remaining
+   faceless work. Does the long-form → shorts → gaming order still hold after faceless?
 2. **Integration branch:** after fixes, should the recorded `AI-Automation` work merge into
    main or stay on that branch? Check current PR state before acting; this run did not publish.
 3. **Acceptance environment:** can George use a Windows/macOS machine later for listening,
@@ -212,9 +225,8 @@ These do not block documentation maintenance or unrelated mocked fixes.
 6. **Preview delivery:** choose Cloudflare Pages, GitHub Pages, or CI screenshot artifacts
    only (CL-10). Accounts/secrets are needed only for the chosen hosting path.
 7. **Pending creative/setup checks:** supply STY-2 references (over-face settled 22 Nov: captions may cover the mouth),
-   listen to the music/take matching, provide longer real Greek speech, and renew ElevenLabs
-   only if its direct route is wanted. FIX-9 real-client transcription consent remains a check;
-   the settled policy that online fillers apply directly is not reopened.
+   and a longer real Greek recording later. His 9 Dec review answered the rest: see
+   [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
 
 Old branch cleanup is optional repository administration, not a blocker.
 No branches should be deleted merely because the old handoff listed them.

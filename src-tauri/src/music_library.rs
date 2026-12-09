@@ -725,8 +725,7 @@ fn store(root: &Path, b: &Builtin, bytes: &[u8]) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
     let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
     std::io::Write::write_all(&mut temp, bytes).map_err(|e| e.to_string())?;
-    temp.persist(&path).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::files::persist(temp, &path)
 }
 
 /// Copies a music file of the user's into the library with its tags and licence. A licence

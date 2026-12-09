@@ -158,20 +158,28 @@ pub fn plan(preset: &str, choices: &Map<String, Value>, ready: Ready) -> Plan {
             args: json!({ "sensitivity": sensitivity, "guard": true }),
         });
     }
+    // The gap pass is the jump cut; the audio silence pass, when on, takes what it left.
+    if on("gaps") {
+        let mut args = json!({ "mode": "gaps", "preset": strength("gaps"), "guard": true });
+        if let Some(keep) = choices["gaps"]
+            .get("keepSoundEvents")
+            .and_then(Value::as_bool)
+        {
+            args["keepSoundEvents"] = json!(keep);
+        }
+        steps.push(Step {
+            label: format!("Cut gaps between words ({})", strength("gaps")),
+            online: false,
+            tool: "silence",
+            args,
+        });
+    }
     if on("silence") {
         steps.push(Step {
             label: format!("Cut pauses ({})", strength("silence")),
             online: false,
             tool: "silence",
             args: json!({ "preset": strength("silence"), "guard": true }),
-        });
-    }
-    if on("gaps") {
-        steps.push(Step {
-            label: format!("Cut gaps between words ({})", strength("gaps")),
-            online: false,
-            tool: "silence",
-            args: json!({ "mode": "gaps", "preset": strength("gaps"), "guard": true }),
         });
     }
     if on("fillers") {
@@ -220,7 +228,7 @@ pub fn plan(preset: &str, choices: &Map<String, Value>, ready: Ready) -> Plan {
         });
     }
     if on("graphics") {
-        left.push("Graphics: the agent proposes them as a table first.".into());
+        left.push("Graphics: the agent shows them on a picture board first.".into());
     }
     left.push("Chapters and the export (only when you say go): the agent.".into());
     Plan {
@@ -334,7 +342,7 @@ pub fn plan_faceless(
                  long); the agent voices it when you say, then you listen and accept it."
             }
             Some("visuals") if production.graphics == 0 => {
-                "Graphics: the agent plans them as a table first."
+                "Graphics: the agent shows them on a picture board first."
             }
             Some("visuals") => "What the visuals check finds: the agent fixes it.",
             Some("package") => {

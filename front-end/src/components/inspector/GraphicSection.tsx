@@ -10,9 +10,6 @@ import { RenderBadge } from "../graphics/GraphicsPanel";
 import { LibrarySave } from "../graphics/LibrarySave";
 import { useGraphicsUpdates, useStyles } from "../graphics/graphicsEvents";
 
-/** The variables a style's brand fills where a graphic has not set them. */
-const KIT_VARIABLES = ["background", "text", "accent"] as const;
-
 const fieldClass =
   "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
@@ -71,9 +68,9 @@ export const GraphicSection: React.FC = () => {
   const { clip, track } = found;
 
   // Dimming or blurring the video behind this clip while it plays (FX-2).
-  const behind = (kind: "dim" | "blurBehind") =>
+  const behind = (kind: "dim" | "blurBehind" | "behindPerson") =>
     (openedProject.effects ?? []).find((e) => e.kind === kind && e.graphic === clip.id);
-  const setBehind = async (kind: "dim" | "blurBehind", on: boolean) => {
+  const setBehind = async (kind: "dim" | "blurBehind" | "behindPerson", on: boolean) => {
     const project = useProjectStore.getState().openedProject;
     if (!project) return;
     const others = (project.effects ?? []).filter((e) => !(e.kind === kind && e.graphic === clip.id));
@@ -108,7 +105,20 @@ export const GraphicSection: React.FC = () => {
   };
   // The style this graphic takes its colours from: its own, else the project's.
   const styleName = graphic?.style ?? styles?.projectStyle ?? null;
-  const kit = styles?.styles.find((s) => s.name === styleName)?.style.brand.colors;
+  // Its palette's roles in the project's colour set.
+  const paletteName = styles?.styles.find((s) => s.name === styleName)?.style.parts.colours;
+  const roles = styles?.parts.colours.find((p) => p.name === paletteName)?.part[styles?.colorSet ?? "light"];
+  /** Sets (or with null takes back) look tokens of its own: a role is `color-<role>`. */
+  const setLook = (tokens: Record<string, string | null>) => {
+    if (!graphic) return;
+    void api
+      .projectGraphicLookSet(openedProject.projectHandle, graphic.assetId, tokens)
+      .then((updated) => {
+        take(updated.graphic, `${openedProject.projectHandle}:${graphic.assetId}`);
+        if (updated.project) applyOpenedProject(updated.project);
+      })
+      .catch((err) => setError(String(err)));
+  };
   const setLength = async (seconds: number) => {
     const lengthUs = Math.round(seconds * 1e6);
     if (!Number.isFinite(lengthUs) || lengthUs < 500_000 || lengthUs === clip.durationUs) return;
@@ -162,6 +172,16 @@ export const GraphicSection: React.FC = () => {
               title="Blur the video behind this graphic"
             />
           </div>
+          <div className="flex items-center justify-between gap-2 text-label text-studio-300">
+            <span title="The graphic sits behind the camera's person and in front of their room, so words can stand behind the head">
+              Behind the person
+            </span>
+            <Switch
+              checked={!!behind("behindPerson")}
+              onChange={(on) => void setBehind("behindPerson", on)}
+              title="Draw the camera's person over this graphic"
+            />
+          </div>
           <label className="flex items-center justify-between gap-2 text-label text-studio-300">
             <span className="shrink-0">Style</span>
             <select
@@ -171,7 +191,7 @@ export const GraphicSection: React.FC = () => {
               onChange={(e) => void save({}, undefined, e.target.value)}
               className={fieldClass}
             >
-              <option value="project">The project&apos;s ({styles?.projectStyle ?? "Light"})</option>
+              <option value="project">The project&apos;s ({styles?.projectStyle ?? "App"})</option>
               {(styles?.styles ?? []).map((s) => (
                 <option key={s.name} value={s.name}>
                   {s.name}
@@ -189,38 +209,37 @@ export const GraphicSection: React.FC = () => {
                 type="button"
                 className="hover:text-white hover:underline"
                 disabled={track.locked}
-                onClick={() => {
-                  const tokens = Object.fromEntries(Object.keys(graphic.look ?? {}).map((k) => [k, null]));
-                  void api
-                    .projectGraphicLookSet(openedProject.projectHandle, graphic.assetId, tokens)
-                    .then((updated) => {
-                      take(updated.graphic, `${openedProject.projectHandle}:${graphic.assetId}`);
-                      if (updated.project) applyOpenedProject(updated.project);
-                    })
-                    .catch((err) => setError(String(err)));
-                }}
+                onClick={() => setLook(Object.fromEntries(Object.keys(graphic.look ?? {}).map((k) => [k, null])))}
               >
                 Take the style&apos;s
               </button>
             </div>
           )}
+          {/* On the parts its colours are roles: each one the palette's until set here. */}
+          {graphic.onParts &&
+            roles &&
+            (styles?.parts.roles ?? []).map((role) => {
+              const token = `color-${role}`;
+              const own = graphic.look?.[token];
+              return (
+                <ColorField
+                  key={`${graphic.assetId}-${token}`}
+                  label={role}
+                  value={own ?? roles[role]}
+                  note={own ? undefined : "from the style"}
+                  onReset={own ? () => setLook({ [token]: null }) : undefined}
+                  disabled={!!track.locked}
+                  onChange={(value) => setLook({ [token]: String(value) })}
+                />
+              );
+            })}
           {graphic.declarations.map((decl) => {
             const own = decl.id in graphic.variables;
-            const fromKit =
-              !own && kit && (KIT_VARIABLES as readonly string[]).includes(decl.id)
-                ? kit[decl.id as (typeof KIT_VARIABLES)[number]]
-                : undefined;
             return (
               <VariableField
                 key={`${graphic.assetId}-${decl.id}`}
                 decl={decl}
-                value={own ? graphic.variables[decl.id] : (fromKit ?? decl.default)}
-                note={fromKit ? "from the style" : undefined}
-                onReset={
-                  own && kit && (KIT_VARIABLES as readonly string[]).includes(decl.id)
-                    ? () => void save({ [decl.id]: null })
-                    : undefined
-                }
+                value={own ? graphic.variables[decl.id] : decl.default}
                 disabled={!!track.locked}
                 onChange={(value) => void save({ [decl.id]: value })}
               />
@@ -395,9 +414,9 @@ const ColorField: React.FC<{
             onReset();
           }}
           className="text-meta text-studio-500 hover:text-studio-200"
-          title="Use the brand kit's colour"
+          title="Use the style's colour"
         >
-          Use kit
+          Use style's
         </button>
       )}
       <input

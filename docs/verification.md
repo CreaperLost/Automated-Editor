@@ -3,6 +3,50 @@
 Measured results, procedures and the acceptance runs still missing.
 [Roadmap](ROADMAP.md) owns the work left to do.
 
+## George's checks
+
+How to try each check his 9 Dec review asked about. Each needs a project with a screen and camera
+recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
+
+- **FCL-11, a slow 3D push on a picture.** Ask your agent: "add a Picture graphic with <a picture
+  or a frame of the recording> and give it a depth push". The app makes a depth map of the
+  picture on this computer (a 27 MB download the first time), then the graphic plays with the
+  camera slowly moving in: near things grow and drift more than far ones. Select it: Inspector →
+  Clip → "Camera push" (0 flat, 1 default, 2 strong). Judge: does it look like a camera move
+  or like a warp; any tearing at edges (hair, thin objects)?
+- **FCL-12, free draft voice.** Open a faceless production with a reviewed script → Voice →
+  "Free draft". It reads the script on this computer with a free voice (Kokoro, about 98 MB the
+  first time, 30 s to load), then places and times it like the paid voice. Play it. Judge: good
+  enough only to check timing and pictures before paying for the real voice, or good enough to
+  publish? Voicing again without "Free draft" replaces it with the channel's paid voice.
+- **LAY-5, a graphic behind the person.** Have the camera on screen (the bubble, side by side,
+  Presenter or the camera full screen) with a graphic playing over it. Select the graphic on the
+  timeline → Inspector → Clip → switch "Behind the person". The first time it waits a moment
+  for the person's outline. Judge: the person stands in front of the graphic; are the edges
+  (hair, shoulders, hands) clean?
+- **FX-1, the room behind you.** Inspector → Style → Frame → "Behind the person": None, Blur,
+  Remove or Colour. Play a part with the camera showing. Judge: Blur leaves a dark halo round the
+  hair: is it acceptable? With Remove and Colour, are the edges clean?
+- **GFX-9, the two 3D graphics.** Media → Graphics: "Scene title" (a title over turning 3D
+  blocks in the style's colours) and "Device" (a picture or a frame of the recording on a 3D
+  laptop, or a phone in a short). Add each with + and play it. Judge: would you use them in a
+  real video? Say what looks off.
+- **SND-2, sounds on graphics.** No sounds are chosen yet, so first: Media → Sounds, listen, and
+  tell your agent which sound to play when a graphic comes on, which for a pop inside it and
+  which when it goes off. Then ask: "add sound cues to the graphics". They go on their own
+  "Graphic cues" track, quieter under speech, one undo step. Judge: do they help or distract,
+  and which sounds to keep.
+- **LAY-3, short camera and screen shots.** Inspector → Video → Layouts → Rules → switch "Short
+  shots: screen 2-8 s, camera 2-5 s, then a punch-in" (and "Shots a minute", 3 by default) →
+  "Pick from the recording". Play it. Judge: does the switching feel paced or restless? "Clear
+  picks" takes it away.
+- **FTG-2, B-roll from your own footage.** B-roll is other footage laid over your voice: while
+  you say "I opened the dashboard", a clip of the dashboard; a product close-up; a shot of you
+  at the desk. Import such a video into Media, then ask your agent: "put B-roll from <that file>
+  over the part where I talk about <topic>". It proposes the placements; accept them. Its
+  picture plays above the recording with its own sound off; your voice and the cuts don't move.
+  Judge: are the moments it picks right?
+
 ## Faceless and publish acceptance
 
 Implementation present is not production acceptance. No live calls were made in this pass.
@@ -374,7 +418,7 @@ run the gate on every bundled template and compare rerenders; for review models,
 cases. A major migration is explicit work, never a side effect. Keep changes only with evidence
 of compatibility and worthwhile benefit. Recheck licences, including GSAP redistribution
 terms before bundling it differently. Candidate reviews include the Tailwind major
-([DEP-3](ROADMAP.md#dep-3)), ONNX Runtime leaving release candidates ([DEP-4](ROADMAP.md#dep-4))
+([DEP-3](architecture.md#dep-3)), ONNX Runtime leaving release candidates ([DEP-4](ROADMAP.md#dep-4))
 and newer HyperFrames; their existence is not a reason to upgrade during unrelated work.
 
 **28 Nov 2026 round** (early, for advisories; `cargo audit`, `npm audit`):

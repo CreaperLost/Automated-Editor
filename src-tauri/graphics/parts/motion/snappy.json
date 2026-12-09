@@ -1,0 +1,21 @@
+{
+  "label": "Snappy",
+  "description": "Fast, with a little overshoot: things scale in and land with a bounce.",
+  "duration": 520,
+  "out": 280,
+  "stagger": 70,
+  "ease": "back.out(1.6)",
+  "easeIn": "back.in(1.4)",
+  "cssEase": "cubic-bezier(0.34, 1.4, 0.64, 1)",
+  "entry": "scale",
+  "distance": 3.0,
+  "blur": 0,
+  "overshoot": 0.92,
+  "emphasis": 1.1,
+  "draw": 600,
+  "count": 900,
+  "turn": 1000,
+  "turnDeg": 35,
+  "idle": 0.6,
+  "idlePeriod": 2400
+}

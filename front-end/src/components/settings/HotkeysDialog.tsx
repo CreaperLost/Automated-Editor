@@ -17,7 +17,7 @@ interface Row {
   label: string;
   list: string[];
   set: (list: string[]) => void;
-  /** Back to the default; layouts have none. */
+  /** Back to the default (actions only; Reset all puts layouts back on 1–6). */
   reset?: () => void;
 }
 

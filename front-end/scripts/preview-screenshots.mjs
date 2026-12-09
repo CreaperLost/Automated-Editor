@@ -1,6 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, the Images panel and the
-// Export dialog and its list of changes since the last export.
+// desktop widths: the start screen, the editor with the canned project, its Preset menu, Zoom,
+// Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
+// changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
 //
@@ -64,8 +65,52 @@ try {
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
-    // The image library, with a picture picked.
-    await page.locator(".dv-tab", { hasText: /^Images$/ }).first().click();
+    // The Preset menu (UI-14): every name whole, long hints on their own line.
+    const preset = page.getByTitle("What the app and the agent do for this kind of video").first();
+    if (await preset.isVisible()) {
+      await preset.click();
+      await shot("2-preset-menu");
+      await page.keyboard.press("Escape");
+    }
+    // A dock tab, also when it sits in the tab overflow.
+    const openTab = async (name) => {
+      const tab = page.locator(".dv-tab", { hasText: new RegExp(`^${name}$`) }).first();
+      if (await tab.isVisible()) return tab.click();
+      await page.evaluate((title) => {
+        const tab = [...document.querySelectorAll(".dv-tab")].find((t) => t.textContent.trim() === title);
+        tab?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        tab?.click();
+      }, name);
+    };
+    // The Zoom panel (UI-11): the mock has two zooms and two suggestions.
+    await openTab("Zoom");
+    await shot("2-zoom");
+    // Jump cuts (UI-10) before and after Find (the mock finds four pauses).
+    await openTab("Jump cuts");
+    await shot("2-jump-cuts");
+    await page.getByRole("button", { name: "Find", exact: true }).click();
+    await page.getByRole("listbox", { name: "Quiet parts found" }).waitFor();
+    await shot("2-jump-cuts-found");
+    // Every other panel in the shared kit (UI-13).
+    for (const [tab, step] of [
+      ["Inspector", "2-inspector"],
+      ["Mouth noises", "2-noises"],
+      ["Chapters", "2-chapters"],
+      ["Transcript", "2-transcript"],
+      ["Agent", "2-agent"],
+      ["Joins", "2-joins"],
+      ["Search", "2-search"],
+    ]) {
+      await openTab(tab);
+      await shot(step);
+    }
+    // The Graphics page of Media (UI-12): template cards drawn in the project's look.
+    await openTab("Media");
+    await page.getByRole("tab", { name: "Graphics" }).click();
+    await page.getByRole("list", { name: "Graphics to add" }).waitFor();
+    await shot("3-graphics");
+    // The image library (a page of Media), with a picture picked.
+    await page.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();
     await shot("3-images");
     await page.getByRole("button", { name: /export/i }).first().click();

@@ -1,11 +1,15 @@
 //! Shared decoder/encoder adapters. Frames are owned on the native/Rust side.
 pub mod audio;
+pub mod caption_read;
 pub mod declick;
 pub mod ffmpeg;
+pub mod motion;
 mod native;
 pub mod polish;
 pub mod room_tone;
 pub mod shots;
+pub mod sound_read;
+pub mod transitions;
 
 use crate::project::pcm::PcmReader;
 use serde::{Deserialize, Serialize};

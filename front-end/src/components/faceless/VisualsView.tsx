@@ -71,7 +71,7 @@ export const VisualsView: React.FC<{ refreshKey: unknown; ready: boolean; onChan
           Close the gaps
         </Button>
       </div>
-      {!ready && <p className="text-meta text-studio-500">Graphics come after the voice: they land on its words.</p>}
+      {!ready && <p className="text-meta text-studio-500">After the voice: graphics land on its words.</p>}
       {error && <p className="text-meta text-danger-fg">{error}</p>}
       {visuals && (
         <div className="space-y-1.5 text-meta text-studio-400">

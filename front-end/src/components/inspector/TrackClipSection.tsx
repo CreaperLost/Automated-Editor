@@ -19,7 +19,7 @@ import {
 import { layoutFromSettings } from "../../lib/types";
 import type { Fit, LicenceKind, OpenedProject, Role, ScreenLook, SeqTrack, SequenceEdit } from "../../lib/types";
 import { cropOffFor, setCropFor } from "../../lib/windowCrop";
-import { Switch } from "../ui";
+import { Help, Switch } from "../ui";
 
 const FITS: { value: Fit; label: string }[] = [
   { value: "contain", label: "Fit inside the frame" },
@@ -258,6 +258,9 @@ export const TrackClipSection: React.FC = () => {
       )}
       {track.kind === "audio" && (
         <div className="space-y-1">
+          <p className="text-label text-studio-400">
+            Sound<Help>On top of the track's volume (Audio page); fades start from silence at the clip's ends.</Help>
+          </p>
           <NumberField
             label="Clip gain (dB)"
             value={clip.mix?.gainDb ?? 0}
@@ -287,7 +290,6 @@ export const TrackClipSection: React.FC = () => {
             disabled={busy || track.locked}
             onCommit={(s) => Number.isFinite(s) && s >= 0 && void edit({ kind: "setSound", clipIds: [clip.id], fadeOutUs: Math.round(s * 1e6) })}
           />
-          <p className="text-meta text-studio-500">On top of the track's volume (Audio page); fades start from silence at the clip's ends.</p>
         </div>
       )}
       {asset && stream?.kind === "sound" && (role === "music" || role === "effects" || asset.licence) && (
@@ -370,7 +372,16 @@ export const TrackClipSection: React.FC = () => {
       {asset?.kind !== "image" && asset?.kind !== "graphic" && (
         <div className="space-y-1">
           <label className="flex items-center justify-between text-label text-studio-300">
-            <span>Speed (%)</span>
+            <span>
+              Speed (%)
+              <Help>
+                {`Plays the same media faster or slower${partners > 0 ? ", with what it is linked to" : ""}; sound keeps its pitch. ${
+                  openedProject.sequence.magnetic
+                    ? "What follows moves up or along."
+                    : "Magnetic is off: faster leaves a gap, slower stops at the next clip."
+                }`}
+              </Help>
+            </span>
             <input
               key={`${clip.id}-${speed}`}
               aria-label="Clip speed in percent"
@@ -400,16 +411,13 @@ export const TrackClipSection: React.FC = () => {
               </button>
             ))}
           </div>
-          <p className="text-meta text-studio-500">
-            Plays the same media faster or slower{partners > 0 ? ", with what it is linked to" : ""}; sound keeps its pitch.{" "}
-            {openedProject.sequence.magnetic
-              ? "What follows moves up or along."
-              : "Magnetic is off: faster leaves a gap, slower stops at the next clip."}
-          </p>
         </div>
       )}
       <label className="flex items-center justify-between text-label text-studio-300">
-        <span>Starts at (s)</span>
+        <span>
+          Starts at (s)
+          <Help>{`Drag the clip to move it along or between ${track.kind} tracks, its edges to trim it. Alt+click picks it without what it is linked to.`}</Help>
+        </span>
         <input
           key={`${clip.id}-${clip.startUs}`}
           aria-label="Clip start in seconds"
@@ -425,9 +433,6 @@ export const TrackClipSection: React.FC = () => {
           className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
         />
       </label>
-      <p className="text-meta text-studio-500">
-        Drag the clip to move it along or between {track.kind} tracks, its edges to trim it. Alt+click picks it without what it is linked to.
-      </p>
       <button
         disabled={busy || track.locked}
         onClick={() => {

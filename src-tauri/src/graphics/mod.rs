@@ -8,6 +8,7 @@
 //! canvas size and length, so the same graphic plays full screen in a 16:9 video and in a 9:16
 //! short. On the timeline a graphic is drawn over everything (captions too) and is never cut
 //! into (see `sequence::edit`).
+pub mod depth;
 pub mod gate;
 pub mod gsap;
 pub mod library;
@@ -50,12 +51,90 @@ pub struct GraphicSource {
     /// Look tokens of its own over the video's (`radius`, `ease`...): shown as overrides.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub look: std::collections::BTreeMap<String, String>,
+    /// A palette of its own over its style's (KIT-3's options): a colours part's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<String>,
+    /// A motion pack of its own over its style's: a motion part's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
     /// The graphic this is a version of: its family's first ([`versions`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_of: Option<String>,
     /// What this version changes, in a few words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// How it joins the style's parts: its layouts, verbs and signature marks.
+    #[serde(flatten)]
+    pub manifest: Manifest,
+}
+
+/// What a graphic declares about itself (KIT-1): the shapes it lays itself out for, the motion
+/// verbs it uses, and what it keeps of its own when the parts are swapped.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    /// `wide` (16:9), `tall` (9:16), `split` (a part of a short's split).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layouts: Vec<String>,
+    /// The verbs of `motion.js` it uses.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub verbs: Vec<String>,
+    /// A colour, font or move of its own that won't follow a swap, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signature: Vec<Signature>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Signature {
+    /// What it keeps: `#E11D48`, `font: Bebas Neue`, `ease: elastic.out`.
+    pub mark: String,
+    /// Why it is part of the graphic, in a few words.
+    pub why: String,
+}
+
+impl Manifest {
+    pub fn validate(&self) -> Result<(), String> {
+        use crate::style::parts::{LAYOUTS, VERBS};
+        if let Some(bad) = self.layouts.iter().find(|l| !LAYOUTS.contains(&l.as_str())) {
+            return Err(format!(
+                "A graphic's layout is one of {}, not \"{bad}\"",
+                LAYOUTS.join(", ")
+            ));
+        }
+        if let Some(bad) = self.verbs.iter().find(|v| !VERBS.contains(&v.as_str())) {
+            return Err(format!(
+                "A graphic's verb is one of {}, not \"{bad}\"",
+                VERBS.join(", ")
+            ));
+        }
+        if self.signature.len() > 6 {
+            return Err("Keep at most 6 signature marks".into());
+        }
+        for mark in &self.signature {
+            if mark.mark.trim().is_empty()
+                || mark.mark.chars().count() > 80
+                || mark.why.chars().count() > 160
+            {
+                return Err(
+                    "Give each signature mark its `mark` (up to 80 characters) and `why` (up to 160)"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// `self` with the verbs `html` uses filled in when none are declared.
+    pub fn with_verbs_of(mut self, html: &str) -> Self {
+        if self.verbs.is_empty() {
+            self.verbs = crate::style::parts::verbs_in(html)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        }
+        self
+    }
 }
 
 /// One variable a composition declares in `data-composition-variables`.
@@ -103,6 +182,7 @@ pub fn read_source(dir: &Path) -> Result<GraphicSource, String> {
 }
 
 pub fn write_source(dir: &Path, source: &GraphicSource) -> Result<(), String> {
+    source.manifest.validate()?;
     let text = serde_json::to_string_pretty(source).map_err(|e| e.to_string())?;
     let path = dir.join(SOURCE_FILE);
     write_shared(&path, (text + "\n").as_bytes())
@@ -271,9 +351,17 @@ pub struct GraphicView {
     pub render: render::RenderState,
     /// Its own style: absent for the project's.
     pub style: Option<String>,
-    /// Look tokens of its own over the video's.
+    /// Look tokens of its own over the video's (a role as `color-accent`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub look: std::collections::BTreeMap<String, String>,
+    /// Its own palette and motion pack over its style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colours: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<String>,
+    /// Written on the parts (KIT-1): its colours are the palette's roles.
+    #[serde(default)]
+    pub on_parts: bool,
     /// The graphic this is a version of, and what the version changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version_of: Option<String>,
@@ -297,6 +385,10 @@ pub fn view(root: &Path, asset: &Asset) -> Result<GraphicView, String> {
             .style
             .map(|s| crate::style::store::current_name(&crate::style::store::dir(), &s)),
         look: source.look,
+        colours: source.colours,
+        motion: source.motion,
+        on_parts: std::fs::read_to_string(dir.join(ENTRY))
+            .is_ok_and(|html| gate::on_contract(&html)),
         version_of: source.version_of,
         note: source.note,
     })
@@ -349,8 +441,11 @@ pub fn create(
                 variables,
                 style: None,
                 look: Default::default(),
+                colours: None,
+                motion: None,
                 version_of: None,
                 note: None,
+                manifest: found.manifest(),
             },
         )
     })();
@@ -385,6 +480,15 @@ pub fn create_from_folder(root: &Path, from: &Path, name: Option<&str>) -> Resul
 /// The asset for graphic folder `dir` (already in the project's `graphics/`).
 pub fn asset_for(id: &str, dir: &Path) -> Result<Asset, String> {
     let source = read_source(dir)?;
+    // The size it was made for ([`design_for`]); 16:9 when it says none.
+    let html = std::fs::read_to_string(dir.join(ENTRY)).unwrap_or_default();
+    let size = |name: &str, or: u32| {
+        root_attribute(&html, name)
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .filter(|&v| v > 0)
+            .unwrap_or(or)
+    };
+    let (width, height) = (size("data-width", 1920), size("data-height", 1080));
     let dir = dunce::canonicalize(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     Ok(Asset {
         licence: None,
@@ -401,8 +505,8 @@ pub fn asset_for(id: &str, dir: &Path) -> Result<Asset, String> {
             fps: None,
         }],
         duration_us: IMAGE_MAX_US,
-        width: 1920,
-        height: 1080,
+        width,
+        height,
         pauses: Vec::new(),
         missing: false,
     })
@@ -606,6 +710,19 @@ pub fn write_file(dir: &Path, relative: &str, contents: &[u8]) -> Result<(), Str
         });
     let contents = localized.as_ref().map_or(contents, |html| html.as_bytes());
     write_shared(&target, contents).map_err(|e| format!("{}: {e}", target.display()))?;
+    // Its manifest's verbs follow what its script calls.
+    if path == Path::new(ENTRY) {
+        if let (Ok(mut source), Ok(html)) = (read_source(dir), std::str::from_utf8(contents)) {
+            let verbs: Vec<String> = crate::style::parts::verbs_in(html)
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+            if source.manifest.verbs != verbs {
+                source.manifest.verbs = verbs;
+                write_source(dir, &source)?;
+            }
+        }
+    }
     render::sources_changed();
     Ok(())
 }
@@ -810,6 +927,44 @@ pub fn size_composition(
     html
 }
 
+/// Makes the graphic in `dir` start at the size it plays at (`canvas`: the video's 9:16 or 16:9,
+/// or a short's part of the split), so whoever writes it designs for that shape: its root's
+/// `data-width`/`data-height` and the viewport say so. Renders still size it to their canvas.
+pub fn design_for(dir: &Path, asset: &mut Asset, canvas: (u32, u32)) -> Result<(), String> {
+    let path = dir.join(ENTRY);
+    let html = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut sized = html.clone();
+    if let Some(at) = root_at(&sized) {
+        let start = sized[..at].rfind('<').unwrap_or(0);
+        let end = sized[at..].find('>').map_or(sized.len(), |e| at + e);
+        let mut tag = set_attribute(&sized[start..end], "data-width", &canvas.0.to_string());
+        tag = set_attribute(&tag, "data-height", &canvas.1.to_string());
+        sized.replace_range(start..end, &tag);
+    }
+    if let Some(at) = sized.find("name=\"viewport\"") {
+        let start = sized[..at].rfind('<').unwrap_or(0);
+        let end = sized[at..].find('>').map_or(sized.len(), |e| at + e);
+        let tag = set_attribute(
+            &sized[start..end],
+            "content",
+            &format!("width={}, height={}", canvas.0, canvas.1),
+        );
+        sized.replace_range(start..end, &tag);
+    }
+    if sized != html {
+        std::fs::write(&path, sized).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    asset.width = canvas.0;
+    asset.height = canvas.1;
+    Ok(())
+}
+
+/// The size a graphic on `document`'s own timeline plays at: its frame's render size.
+pub fn video_canvas(document: &crate::project::revision::EditDocument) -> (u32, u32) {
+    let (width, height) = document.layout.preview_dimensions().unwrap_or((1920, 1080));
+    render::render_size(width, height)
+}
+
 /// `html` with attribute `name` set to `value` on the root composition element.
 pub fn with_root_attribute(html: &str, name: &str, value: &str) -> String {
     let mut html = html.to_string();
@@ -940,7 +1095,7 @@ mod tests {
 
     #[test]
     fn the_root_is_found_past_the_looks_selector() {
-        let html = "<style>[data-composition-id] { --look-radius: 1vmin; }</style>\n\
+        let html = "<style>[data-composition-id] { --surface-radius: 1vmin; }</style>\n\
                     <div id=\"root\" data-composition-id=\"graphic\" data-overlay>";
         let marked = with_root_attribute(html, "data-mode", "over");
         assert!(marked.contains("data-composition-id=\"graphic\" data-overlay data-mode=\"over\""));

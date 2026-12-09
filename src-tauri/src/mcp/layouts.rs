@@ -26,7 +26,7 @@ pub const DESCRIPTION: &str = "Layouts: how the screen and the camera share the 
     from the recording, no AI (camera while the mouse rests as you talk, screen while busy, \
     the opening line in a short; `settings` changes the rules first (`paced` too); `apply: false` only reports; sections made by hand stay); `settings` (`transitionMs`, rules); `save` a \
     favourite `name` from `id`, `layout` or the base; `forget` a favourite. Transitions: auto \
-    (a cut between full-frame shots and on cuts, else a short move), cut or move. Seconds are \
+    (a cut between full-frame shots and on cuts, else a move of `transitionMs`, 0 in Tutorial), cut or move. Seconds are \
     on the target's own timeline.";
 
 #[derive(Deserialize, JsonSchema, Default, Clone, Copy, PartialEq)]

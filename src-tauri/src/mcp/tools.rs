@@ -379,7 +379,8 @@ static TOOLS: [ToolDef; 14] = [
         name: "more",
         description: "Tools an edit rarely needs, left out of this list to save tokens: `tool` \
             alone gives one's description and arguments; with `args` it runs, as if called \
-            directly. plan (the edit's plan, kept in the project: read it first when \n            `status` names one). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
+            directly. plan (the edit's plan, kept in the project: read it first when \
+            `status` names one). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
             files in), short_from_take (make one), short_footage (the video's footage, B-roll \
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \
             video, the Clips tab): clips (list, create, find, range, rename, remove). Both: \
@@ -398,7 +399,7 @@ static TOOLS: [ToolDef; 14] = [
             faceless_research (the open production's sources and checked facts); \
             faceless_script (its script and reviews, checked against the facts); \
             faceless_sources (the research watchlist: X accounts, YouTube, TikTok, Instagram). \
-            video_research (research a video from a link: what is said, shots, frames). \
+            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it). \
             publish (a \
             video's YouTube title, description, tags and thumbnail; upload only on the user's go).",
         schema: schema::<MoreArgs>,
@@ -909,6 +910,9 @@ pub struct FrameParams {
     /// "vertical": the video's 9:16 version.
     #[serde(default)]
     pub short: Option<String>,
+    /// With `graphic`: it and its versions at one moment, numbered on one board.
+    #[serde(default)]
+    pub options: bool,
 }
 
 /// The longest sample clip of `moments` (a style trial of a few beats).
@@ -923,6 +927,9 @@ pub struct AtParams {
 
 fn frame_render(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: FrameParams = params(args)?;
+    if args.options {
+        return options_of(ctx, &args);
+    }
     // A version that doesn't play yet is shown in place of the graphic of its family that does.
     if let Some(version) = args.graphic.clone() {
         let (document, root, _) = super::frames::document(ctx.state, args.short.as_deref())?;
@@ -955,6 +962,80 @@ fn frame_render(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     }
     frames_of(ctx, args)
+}
+
+/// Where an options board looks into a graphic: after it has come in, before it goes.
+const OPTIONS_AT: f64 = 0.6;
+
+/// A graphic's options (KIT-3): every graphic of its family drawn at the same moment where
+/// the family plays, numbered on one board.
+fn options_of(ctx: &Ctx, args: &FrameParams) -> Result<Vec<Output>, String> {
+    let graphic = args
+        .graphic
+        .as_deref()
+        .ok_or("`options` goes with `graphic`")?;
+    if args.sample || args.moments.is_some() {
+        return Err("`options` takes only `graphic` (and `short`)".into());
+    }
+    let short = args.short.as_deref();
+    let (document, root, _) = super::frames::document(ctx.state, short)?;
+    let family = crate::graphics::versions::family(&document, &root, graphic);
+    if family.len() < 2 {
+        return Err(format!(
+            "Graphic {graphic} has no options: graphic_add `options`, or graphic_set `newVersion`"
+        ));
+    }
+    let clip = document
+        .sequence
+        .video_tracks()
+        .flat_map(|t| &t.clips)
+        .filter(|c| family.contains(&c.asset))
+        .min_by_key(|c| c.start_us)
+        .ok_or_else(|| format!("No graphic of {graphic}'s family is on the timeline"))?;
+    let at = clip.start_us + (clip.duration_us as f64 * OPTIONS_AT) as u64;
+    let canvas = document.layout.preview_dimensions()?;
+    // Read at phone width: two across for a wide video, three for a tall one.
+    let (width, cols) = if canvas.1 > canvas.0 {
+        (360, 3)
+    } else {
+        (640, 2)
+    };
+    let mut frames = Vec::with_capacity(family.len());
+    let mut lines = Vec::with_capacity(family.len());
+    for (n, id) in family.iter().enumerate() {
+        let source = crate::graphics::read_source(&crate::graphics::folder(&root, id))?;
+        let note = match (&source.colours, &source.motion) {
+            (None, None) if n == 0 => "as made".to_string(),
+            (None, None) => source.note.clone().unwrap_or_else(|| "a version".into()),
+            (c, m) => [
+                c.as_ref().map(|c| format!("palette {c}")),
+                m.as_ref().map(|m| format!("motion {m}")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", "),
+        };
+        let (frame, _) = super::frames::trying(id, || {
+            super::frames::wait_for_graphics(ctx.state, short, at, at)?;
+            super::frames::render(ctx.state, short, at, width)
+        })?;
+        let plays = crate::graphics::versions::plays(&document, id);
+        lines.push(format!(
+            "{}: {id}, {note}{}",
+            n + 1,
+            if plays { " (plays now)" } else { "" }
+        ));
+        frames.push((frame, note));
+    }
+    let png = super::storyboard::options_board(&frames, cols)?;
+    lines.push(format!(
+        "All at {}. Motion differs too: a frame shows only its colours and layout, so a \
+         `sample` of the one picked shows it moving. The user picks by number: graphic_set \
+         `use: true` on it; the others stay as versions.",
+        clock(at)
+    ));
+    Ok(vec![Output::Png(png), Output::Text(lines.join("\n"))])
 }
 
 fn frames_of(ctx: &Ctx, args: FrameParams) -> Result<Vec<Output>, String> {

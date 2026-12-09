@@ -266,12 +266,18 @@ pub fn publish_thumbnail_generate_impl(
     project_handle: &str,
     target: String,
     brief: String,
+    photos: Vec<String>,
     model: Option<String>,
 ) -> Result<ThumbnailGenerated, String> {
     let draw = publish::generate::OpenRouter::from_keychain().ok_or(
         "Generating a thumbnail needs an OpenRouter key: set it in transcription settings",
     )?;
-    thumbnail_generate_with(state, project_handle, target, &brief, model, &draw)
+    let photos = crate::photo_library::chosen(&crate::photo_library::dir(), &photos)?;
+    let (mut made, note) = publish::generate::improving(&draw, |draw| {
+        thumbnail_generate_with(state, project_handle, target, &brief, &photos, model, draw)
+    })?;
+    made.notes.insert(0, note);
+    Ok(made)
 }
 
 fn thumbnail_generate_with(
@@ -279,6 +285,7 @@ fn thumbnail_generate_with(
     project_handle: &str,
     target: String,
     brief: &str,
+    photos: &[(String, String, Vec<u8>)],
     model: Option<String>,
     draw: &dyn publish::generate::Draw,
 ) -> Result<ThumbnailGenerated, String> {
@@ -300,7 +307,7 @@ fn thumbnail_generate_with(
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| publish::generate::DEFAULT_MODEL.into());
     let folder = crate::style::store::folder_of(&style);
-    let made = publish::generate::generate(brief, &style, folder.as_deref(), &model, draw)?;
+    let made = publish::generate::generate(brief, &style, folder.as_deref(), photos, &model, draw)?;
     crate::spend::record(&root, "Thumbnail", "OpenRouter", made.cost_usd, brief);
     // Kept only if the project is still the one it was drawn for (GAP-011).
     let view = save_thumbnail(state, project_handle, &target, &made.bytes)?;
@@ -558,6 +565,7 @@ mod tests {
             &handle,
             "video".into(),
             "A robot mid-stride; WALKS FROM VIDEO",
+            &[],
             None,
             &Drawer,
         )
@@ -573,6 +581,7 @@ mod tests {
             "other",
             "video".into(),
             "A robot and two words",
+            &[],
             None,
             &Drawer,
         );

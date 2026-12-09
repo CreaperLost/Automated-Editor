@@ -407,8 +407,8 @@ export interface AudioSettings {
   noiseReduction: boolean;
   /** How far background noise is lowered, 3 to 30 dB. */
   noiseReductionDb: number;
-  /** spectral: a steady noise profile; neural: RNNoise, also noise that changes. */
-  noiseModel?: "spectral" | "neural";
+  /** deepFilter: DeepFilterNet3 (default); neural: RNNoise, lighter; spectral: a steady noise profile. */
+  noiseModel?: "deepFilter" | "neural" | "spectral";
   /** High-pass, compressor and de-esser on speech. */
   voiceChain?: boolean;
   duckSystemAudio: boolean;
@@ -449,7 +449,7 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
 };
 
 /** How caption words come on screen: popping in as said, lighting up as said, or still. */
-export type CaptionStyle = "pop" | "karaoke" | "static";
+export type CaptionStyle = "pop" | "karaoke" | "static" | "rise";
 
 /** Captions burned into playback and export from a track's transcript. */
 export interface CaptionSettings {
@@ -751,6 +751,8 @@ export interface LibrarySound {
   path: string;
   builtIn: boolean;
   licence: Licence;
+  /** Where its loudest point is, from its start: placing puts that point on the moment. */
+  peakUs?: number;
 }
 
 export interface SoundPlaced {
@@ -760,7 +762,7 @@ export interface SoundPlaced {
 }
 
 /** A screen effect's kind (FX-2). */
-export type EffectKind = "blur" | "hide" | "spotlight" | "magnify" | "dim" | "blurBehind";
+export type EffectKind = "blur" | "hide" | "spotlight" | "magnify" | "dim" | "blurBehind" | "behindPerson";
 
 /** A rectangle, each value 0 to 1 of a picture's width or height. */
 export interface EffectArea {
@@ -902,8 +904,13 @@ export interface GraphicView {
   render: GraphicRenderState;
   /** Its own style: null follows the project's. */
   style: string | null;
-  /** Graphics look tokens of its own over its style's. */
+  /** Graphics look tokens of its own over its style's; a colour role as `color-accent`. */
   look?: Record<string, string>;
+  /** Its own palette and motion pack over its style's (KIT-3's options). */
+  colours?: string;
+  motion?: string;
+  /** Written on the parts (KIT-1): its colours are the palette's roles, set below as its own. */
+  onParts?: boolean;
   /** The graphic this is a version of (GFX-4), and what the version changes. */
   versionOf?: string;
   note?: string;
@@ -911,15 +918,13 @@ export interface GraphicView {
 
 /** A style's graphics look: design tokens every graphic takes (src-tauri graphics/look.rs). */
 export interface GraphicsLook {
-  /** app, calm or bold. */
-  preset: string;
-  /** Multiples of the preset's: type size, corner radius, speed, travel, spacing. */
+  /** Multiples of the parts': type size, corner radius, speed, travel, spacing. */
   size: number;
   roundness: number;
   speed: number;
   energy: number;
   density: number;
-  /** Tokens set by hand, by name without `--look-`. */
+  /** Tokens set by hand, by name (`radius`, a role as `color-accent`). */
   tokens?: Record<string, string>;
 }
 
@@ -955,10 +960,61 @@ export const LOOK_CONTROLS = [
   { id: "density", label: "Density", min: 0.7, max: 1.4, hint: "Padding, gaps and margins" },
 ] as const;
 
-export interface LookPreset {
-  name: string;
+/** Which of a palette's two sets a video wears (KIT-1). */
+export type ColorSet = "light" | "dark";
+
+/** One set of colour roles, #RRGGBB (src-tauri style/parts.rs). */
+export interface ColorRoles {
+  ground: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  line: string;
+  accent: string;
+  "accent-2": string;
+  "on-accent": string;
+  good: string;
+  bad: string;
+}
+
+export interface Palette {
   label: string;
   description: string;
+  light: ColorRoles;
+  dark: ColorRoles;
+}
+
+/** Type and surface: fonts, the type scale, corners, shadows, spacing and the ground. */
+export interface TypePart {
+  label: string;
+  description: string;
+  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont };
+  ground: string;
+  [token: string]: unknown;
+}
+
+export interface MotionPack {
+  label: string;
+  description: string;
+  duration: number;
+  ease: string;
+  entry: string;
+  [number: string]: unknown;
+}
+
+export interface PartView<T> {
+  name: string;
+  builtin: boolean;
+  part: T;
+}
+
+export interface PartsView {
+  colours: PartView<Palette>[];
+  type: PartView<TypePart>[];
+  motion: PartView<MotionPack>[];
+  grounds: string[];
+  roles: (keyof ColorRoles)[];
+  verbs: string[];
 }
 
 /** A background a style's frame draws (a project's wallpaper image wins over it). */
@@ -976,22 +1032,26 @@ export interface StyleFont {
   file?: string | null;
 }
 
-/** How a video looks: brand, graphics, captions, frame and the 9:16 variant (src-tauri style/mod.rs). */
+/** How a video looks: its parts, graphics tuning, captions, frame and the 9:16 variant (src-tauri style/mod.rs). */
 export interface Style {
-  brand: {
-    colors: { background: string; text: string; accent: string; muted: string };
-    fonts: { title: StyleFont; body: StyleFont };
-    /** The style's own logo file, or a full path to copy in when saving. */
-    logo?: string | null;
-  };
+  /** The parts it joins, by name. */
+  parts: { colours: string; type: string; motion: string };
+  /** The style's own logo file, or a full path to copy in when saving. */
+  logo?: string | null;
   graphics: GraphicsLook;
   captions: {
     style: CaptionStyle;
     /** 100 to 900; 0 takes the graphics' title weight. */
     weight: number;
     emphasis: boolean;
-    /** Empty takes the brand's accent. */
+    /** Empty takes the palette's accent. */
     emphasisColor: string;
+    /** The emphasis word's size, 1 to 1.6 times the caption's. */
+    emphasisSize: number;
+    /** A pill in the emphasis colour behind the emphasis word. */
+    emphasisPill: boolean;
+    /** Above 1, the emphasis words take a line of their own this many times the caption's size (1 to 2.2). */
+    stackSize: number;
     textColor: string;
     outline: boolean;
     box: { on: boolean; color: string; opacity: number };
@@ -1025,37 +1085,33 @@ export interface Style {
     background?: StyleBackground | null;
     motion?: string[];
     kinds?: StyleGraphicKind[];
-    examples?: StyleExample[];
   };
   /** How its graphics move, in words; the look's tokens are the numbers. */
   motion?: string[];
-  /** The kinds of graphics it uses, and when. */
+  /** The kinds of graphics it uses, when, and its graphics for each. */
   kinds?: StyleGraphicKind[];
-  /** Graphics library items that show it done well. */
-  examples?: StyleExample[];
   /** Rules about the look ("never an opaque card over the face"). */
   rules?: string[];
   /** Images and clips it was made from: files in its folder, or full paths to copy in. */
   /** `thumbnail`: an example thumbnail, shown to the image model when one is generated. */
   references?: { file: string; note?: string; thumbnail?: boolean }[];
-  /** What was taken from the references and what was left out. */
-  breakdown?: string;
   sound?: { policy?: string; cues?: { role: string; sound: string }[] };
   /** How a generated thumbnail looks, in a few rules (PUB-1). */
   thumbnail?: string[];
 }
 
+/** A scene type (KIT-13): the graphic's job and what in the words calls for it, then its look. */
 export interface StyleGraphicKind {
   name: string;
-  when: string;
+  job?: string;
+  trigger: string;
+  timing?: string;
+  look?: string;
+  examples?: string[];
   /** Where it shows in a short. */
   shorts?: "full" | "camera" | "screen" | "overScreen" | "overFace" | null;
-}
-
-export interface StyleExample {
-  /** A graphics library item's id or name. */
-  graphic: string;
-  kind?: string;
+  /** Library items (id or name) or templates, the first the usual. */
+  graphics?: string[];
 }
 
 export interface StyleView {
@@ -1064,13 +1120,17 @@ export interface StyleView {
   style: Style;
   folder: string | null;
   logoPath: string | null;
+  /** Its design.md. */
+  design: string;
 }
 
 export interface StylesView {
   styles: StyleView[];
   /** The open project's style. */
   projectStyle: string | null;
-  lookPresets: LookPreset[];
+  /** The open project's colour set. */
+  colorSet: ColorSet | null;
+  parts: PartsView;
   tokenNames: string[];
   backgrounds: BackgroundPreset[];
   /** The project's graphics with a style or tokens of their own: [name, style, tokens]. */
@@ -1265,11 +1325,24 @@ export interface StyleInput {
   style: Style;
 }
 
+/** A graphic's card on the Graphics page (UI-12): `frames[0]` its fullest moment, the rest its entrance (played on hover); JPEG data URLs. */
+export interface GraphicCard {
+  key: string;
+  frames: string[];
+}
+
 export interface LookStill {
   assetId: string;
   name: string;
   /** A PNG data URL. */
   image: string;
+}
+
+/** The look check (KIT-9): the video in its style and up to two more, and what it asks. */
+export interface LookBoard {
+  /** A PNG data URL. */
+  image: string;
+  text: string;
 }
 
 /** A graphic saved to the app's library to use in other projects. */
@@ -1476,9 +1549,11 @@ export type SequenceEdit =
 /** What the cleanup passes start from (src-tauri preset/settings.rs). */
 export interface CleanupSettings {
   silence: { thresholdDb: number; minDurationMs: number; paddingMs: number };
-  gaps: { minDurationMs: number; paddingMs: number; refineWordEdges: boolean; edgeThresholdDb: number };
+  gaps: { minDurationMs: number; paddingMs: number; refineWordEdges: boolean; edgeThresholdDb: number; keepSoundEvents: boolean };
   /** 0 to 1. */
   mouthNoiseSensitivity: number;
+  /** A cutting pass also cuts wordless pieces it leaves between two cuts shorter than this; 0 is off. */
+  blipMaxMs: number;
 }
 
 /** What the Export dialog starts with. */
@@ -1527,6 +1602,15 @@ export interface PublishUpload {
 }
 
 /** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
+/** One of the user's own pictures for drawn thumbnails (the photo library, PUB-1). */
+export interface Photo {
+  id: string;
+  file: string;
+  /** What it is, as the image model reads it. */
+  label: string;
+  added: string;
+}
+
 export interface ThumbnailGenerated {
   view: PublishPackageView;
   model: string;
@@ -1791,6 +1875,10 @@ export interface FacelessScene {
   analysis: boolean;
   onScreen: string;
   source: string;
+  /** Long: this scene starts a chapter, called this (FCL-15). */
+  chapter?: string;
+  /** Its planned length in seconds. */
+  chapterSeconds?: number | null;
 }
 
 export interface FacelessFinding {

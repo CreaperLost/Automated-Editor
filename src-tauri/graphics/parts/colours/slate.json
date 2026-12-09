@@ -1,0 +1,28 @@
+{
+  "label": "Slate",
+  "description": "Cool grey-blue with a deep teal and an amber second accent; calm for long technical videos.",
+  "light": {
+    "ground": "#F4F6FA",
+    "surface": "#FFFFFF",
+    "ink": "#0F172A",
+    "muted": "#5B6478",
+    "line": "#E1E6EE",
+    "accent": "#0B7A70",
+    "accent-2": "#C27803",
+    "on-accent": "#FFFFFF",
+    "good": "#15803D",
+    "bad": "#C62828"
+  },
+  "dark": {
+    "ground": "#0B1120",
+    "surface": "#151E31",
+    "ink": "#E8EDF5",
+    "muted": "#94A0B8",
+    "line": "#26324A",
+    "accent": "#2DD4BF",
+    "accent-2": "#FBBF24",
+    "on-accent": "#04201D",
+    "good": "#4ADE80",
+    "bad": "#F87171"
+  }
+}

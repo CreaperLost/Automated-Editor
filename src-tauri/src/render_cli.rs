@@ -211,7 +211,7 @@ pub fn snapshot(video: &Path, count: u32) -> Result<(Vec<PathBuf>, PathBuf), Str
     Ok((stills, sheet))
 }
 
-fn duration_s(video: &Path) -> Result<f64, String> {
+pub fn duration_s(video: &Path) -> Result<f64, String> {
     let output = std::process::Command::new(crate::media::ffmpeg::ffprobe_path()?)
         .args(["-v", "error", "-show_entries", "format=duration"])
         .args(["-of", "default=nw=1:nk=1"])

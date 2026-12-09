@@ -1,10 +1,11 @@
 //! `video_research`: study a video from a link (RES-1, [`crate::video_research`]): what it
 //! says, how it is cut, what is on screen, and notes kept for later.
 use super::tools::{clock, params, schema, text, Ctx, Output, ToolDef};
+use crate::media::transitions::{Kind, Move, MoveKind, Transition};
 use crate::video_research::{self as research, Line, Research};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Videos up to this long get their shots found by `get`; longer ones when frames ask.
 const SHOTS_IN_GET_US: u64 = 20 * 60 * 1_000_000;
@@ -18,16 +19,36 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "video_research",
     description: "Study a video from a link (YouTube and the other sites yt-dlp reads) to \
         understand what it says and how it is made. Nothing goes into the project. `op`: `get` \
-        with `url` downloads it (720p, kept in the app's research folder) and answers with its \
-        title, channel, chapters, description, shot count and pace, and the transcript when it \
-        is short; asking again for the same link reuses it. The transcript is the site's own \
+        with `url` downloads it (720p, kept in the app's research folder) and answers in \
+        layers: title, chapters, description, the rhythm (shots, changes a minute, shot lengths, \
+        dissolves, zooms and pans, how much the picture changes), your notes' `card`, the \
+        transcript when it is \
+        short, and a map of what else is kept with rough token sizes: open only what the task \
+        needs. Asking again for the same link reuses it. The transcript is the site's own \
         subtitles, else Parakeet on this computer; with neither, `online: true` uses Scribe \
-        (about $0.40 an hour of sound): ask the user first. `transcript` with `id` gives \
-        `[m:ss]` lines (`fromS`, `toS` for a part). `frames` with `id` shows a board of \
-        `count` frames (default 12, up to 24) spread over `fromS`..`toS` (default the whole \
-        video), each with what is said then; `shots: true` shows one frame per shot instead. \
-        `notes` with `id` and `text` keeps what you learned (it replaces earlier notes; `get` \
-        shows them). `list`: every video researched.",
+        (about $0.40 an hour of sound): ask the user first. `transcript` with `id` gives `[m:ss]` \
+        lines (`fromS`, `toS` for a part). `rhythm` with `id` gives the cuts, dissolves, zooms (how \
+        far, toward where, eased or not), pans and the change every half second (`fromS`, `toS`). `colours` with `id` and `atS` gives the \
+        main colours and the palette roles they likely play (`region` [left, top, width, \
+        height] as shares: one box only). `compare` with `id`, `atS` and `atUs` (the open \
+        project's same moments; `short`) shows each reference frame beside ours, a pair a \
+        row. `captions` with `id` and `region` (where captions sit; `fromS`, `toS`, up to 2 \
+        min) measures them: place, size, lines, words at once, colours, word by word or by \
+        phrase. `sound` with `id` (`fromS`, `toS`) measures the voice, a bed under it (how \
+        far under, ducked or not) and where short sounds hit. `recipe` with `id` (`region` for \
+        its captions) drafts a preset and caption look to edit like it, for the user to \
+        approve. `frames` with `id` shows a board of `count` \
+        frames (default 12, up to 24) spread over `fromS`..`toS`, each with what is said then; \
+        `shots: true` one per shot; `atS: [s, ...]` exact moments, e.g. where the transcript \
+        points at something on screen or the change peaks; `sharp: true` 1024 px frames (at \
+        most 2) to read text on screen. `notes` with `id` keeps what you learned in sections: \
+        `card` (what it is, how it is made, how sure you are; under 10 lines), `shots` (one \
+        line per shot: time, what is seen, camera, overlay), others as you need. `text` \
+        replaces the `section` (no `section`: all notes); without `text` it reads them. \
+        `list`: every video researched. `shots` with `id` lists the shots of `fromS`..`toS` \
+        to name from a `frames` `shots: true` board of the same part; with `types` (one per \
+        shot, in order: talking head, screen, card, word card, map, picture, diagram, b-roll, \
+        other) it keeps them and counts each type's shots, share of the time and length.",
     schema: schema::<VideoResearchArgs>,
     read_only: false,
     run: video_research,
@@ -42,6 +63,13 @@ pub enum Op {
     Transcript,
     Frames,
     Notes,
+    Rhythm,
+    Colours,
+    Compare,
+    Captions,
+    Sound,
+    Recipe,
+    Shots,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -72,6 +100,28 @@ pub struct VideoResearchArgs {
     /// The notes (`notes`).
     #[serde(default)]
     pub text: Option<String>,
+    /// The notes' section, e.g. `card` or `shots` (`notes`).
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Exact moments, seconds from the start (`frames`).
+    #[serde(default)]
+    pub at_s: Vec<f64>,
+    /// 1024 px frames, at most 2, to read text on screen (`frames`).
+    #[serde(default)]
+    pub sharp: bool,
+    /// Measure only this part of each frame (`colours`): [left, top, width, height] as shares
+    /// of the frame, e.g. a graphic's box.
+    #[serde(default)]
+    pub region: Option<[f64; 4]>,
+    /// The open project's moments, edited microseconds, one per `atS` (`compare`).
+    #[serde(default)]
+    pub at_us: Vec<u64>,
+    /// A short or clip of the open project (id or title) for `compare`.
+    #[serde(default)]
+    pub short: Option<String>,
+    /// Each shot's type in `fromS`..`toS`, in order (`shots`).
+    #[serde(default)]
+    pub types: Vec<String>,
 }
 
 fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -158,17 +208,70 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             let (from, to) = range(&args, found.duration_us)?;
             text(transcript_page(&lines, from, to, TRANSCRIPT_PAGE))
         }
-        Op::Frames => frames(&root, id()?, &args),
+        Op::Frames => frames(&root, id()?, &args, &|| ctx.stopped()),
         Op::Notes => {
             let id = id()?;
-            let notes = args
-                .text
+            let section = args
+                .section
                 .as_deref()
-                .filter(|t| !t.trim().is_empty())
-                .ok_or("Give the notes as `text`")?;
-            let path = research::save_notes(&root, id, notes)?;
-            text(format!("Notes kept in {}.", path.display()))
+                .map(|s| s.trim().trim_start_matches('#').trim().to_lowercase())
+                .filter(|s| !s.is_empty());
+            let old = research::notes(&root, id)?.unwrap_or_default();
+            let Some(new) = args.text.as_deref().filter(|t| !t.trim().is_empty()) else {
+                return text(read_notes(&old, section.as_deref()));
+            };
+            let all = match &section {
+                Some(name) => research::set_section(&old, name, new),
+                None => new.to_string(),
+            };
+            let path = research::save_notes(&root, id, &all)?;
+            text(format!(
+                "{} kept in {}.",
+                section
+                    .map(|s| format!("Section `{s}`"))
+                    .unwrap_or_else(|| "Notes".into()),
+                path.display()
+            ))
         }
+        Op::Colours => text(colours(&root, id()?, &args)?),
+        Op::Compare => compare(ctx, &root, id()?, &args),
+        Op::Captions => text(captions(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Sound => text(sound(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Recipe => text(recipe(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Rhythm => {
+            let id = id()?;
+            let found = research::measured(&root, id, &|| ctx.stopped())?;
+            let (from, to) = range(&args, found.duration_us)?;
+            text(rhythm_page(
+                found.transitions.as_deref().unwrap_or_default(),
+                found.moves.as_deref().unwrap_or_default(),
+                found.change.as_deref().unwrap_or_default(),
+                from,
+                to,
+            ))
+        }
+    }
+}
+
+/// The notes, or one section of them; when it is missing, which sections there are.
+fn read_notes(notes: &str, section: Option<&str>) -> String {
+    if notes.trim().is_empty() {
+        return "No notes yet: `notes` with `text` keeps them.".into();
+    }
+    let Some(name) = section else {
+        return notes.trim().to_string();
+    };
+    let all = research::sections(notes);
+    match all.iter().find(|(n, _)| n == name) {
+        Some((_, body)) if !body.is_empty() => body.clone(),
+        _ => format!(
+            "No section `{name}`. Sections: {}.",
+            all.iter()
+                .map(|(n, _)| if n.is_empty() { "(untitled lead)" } else { n })
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 
@@ -234,9 +337,18 @@ fn summary(
                 .join("; ")
         ));
     }
-    match &r.shots {
-        Some(shots) => out.push(pace(shots, r.duration_us)),
-        None => out.push("Shots: not found yet (`frames` with `shots: true` finds them).".into()),
+    match &r.transitions {
+        Some(transitions) => out.push(pace(transitions, r.duration_us)),
+        None => out.push("Shots: not found yet (`rhythm` finds them).".into()),
+    }
+    if let Some(mix) = mix_line(r) {
+        out.push(mix);
+    }
+    if let Some(moves) = &r.moves {
+        out.push(camera_summary(moves));
+    }
+    if let Some(change) = &r.change {
+        out.push(change_summary(change));
     }
     match (lines, &r.transcript) {
         (Some(lines), Some(source)) => {
@@ -264,33 +376,474 @@ fn summary(
         };
         out.push(format!("Description: {short}{more}"));
     }
-    if let Some(notes) = notes {
-        out.push(format!("Your notes:\n{}", notes.trim()));
+    // Kept, not shown: (what, rough tokens, how to open it).
+    let mut kept: Vec<(String, usize, &str)> = Vec::new();
+    let sections = notes.map(research::sections).unwrap_or_default();
+    let named = sections.iter().any(|(n, _)| !n.is_empty());
+    for (name, body) in &sections {
+        if named && name == "card" {
+            out.push(format!("Your card:\n{body}"));
+        } else if !named && body.len() <= NOTES_IN_GET {
+            out.push(format!("Your notes (no sections yet):\n{body}"));
+        } else {
+            let what = if name.is_empty() {
+                "notes, untitled lead".to_string()
+            } else {
+                format!("notes `{name}`")
+            };
+            kept.push((what, tokens(body.len()), "`notes` with `section`"));
+        }
+    }
+    if named && !sections.iter().any(|(n, _)| n == "card") {
+        out.push("No `card` yet: write one in `notes` once you know the video.".into());
     }
     if let Some(lines) = lines {
         let page = transcript_page(lines, 0, r.duration_us.max(1), TRANSCRIPT_IN_GET + 1);
         if page.len() <= TRANSCRIPT_IN_GET {
             out.push(format!("Transcript:\n{page}"));
         } else {
-            out.push("`transcript` reads it (fromS/toS for a part).".into());
+            let all: usize = lines.iter().map(|l| l.text.len() + 8).sum();
+            kept.insert(
+                0,
+                (
+                    "transcript".into(),
+                    tokens(all),
+                    "`transcript`, fromS/toS for a part",
+                ),
+            );
         }
     }
-    out.push(
-        "`frames` shows moments (shots: true, one per shot); `notes` keeps what you learned."
-            .into(),
-    );
+    if let Some(change) = &r.change {
+        kept.push((
+            "change every half second".into(),
+            tokens(change.len() * 5 / 4),
+            "`rhythm`, fromS/toS",
+        ));
+    }
+    kept.push(("frames at any moment".into(), 0, "`frames`"));
+    out.push(format!(
+        "Kept, open what the task needs: {}.",
+        kept.iter()
+            .map(|(what, size, how)| if *size > 0 {
+                format!("{what} ~{size} tokens ({how})")
+            } else {
+                format!("{what} ({how})")
+            })
+            .collect::<Vec<_>>()
+            .join("; ")
+    ));
     out.join("\n")
 }
 
-/// How the video is cut: shots, their average length, and cuts a minute.
-fn pace(shots: &[u64], duration_us: u64) -> String {
-    let count = shots.len() + 1;
+/// `shots` (RES-8): the shots of a part to name, or, with `types`, names them and answers with
+/// the mix of shot types so far.
+fn shots(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let found = research::measured(root, id, stop)?;
+    let spans = found.shot_spans().ok_or("Its shots are not found yet")?;
+    let (from, to) = range(args, found.duration_us)?;
+    let inside: Vec<usize> = (0..spans.len())
+        .filter(|&n| spans[n].0 >= from && spans[n].0 < to)
+        .collect();
+    let (Some(&first), Some(&last)) = (inside.first(), inside.last()) else {
+        return Err("No shot starts in that part".into());
+    };
+    if args.types.is_empty() {
+        let named = found.shot_types.clone().unwrap_or_default();
+        let mut out = vec![format!(
+            "{} shots start in {}..{} (shots {}..{} of {}). Name each from a `frames` `shots: \
+             true` board of the same part (one frame a shot up to 24; split a longer part), \
+             then `shots` again with `types`, one per shot in this order:",
+            inside.len(),
+            short_clock(from),
+            short_clock(to),
+            first + 1,
+            last + 1,
+            spans.len()
+        )];
+        for &n in &inside {
+            let (a, b) = spans[n];
+            out.push(format!(
+                "{}. {} ({:.1} s){}",
+                n + 1,
+                short_clock(a),
+                (b - a) as f64 / 1e6,
+                named
+                    .get(n)
+                    .cloned()
+                    .flatten()
+                    .map(|t| format!(": {t}"))
+                    .unwrap_or_default()
+            ));
+        }
+        return Ok(out.join("\n"));
+    }
+    if args.types.len() != inside.len() {
+        return Err(format!(
+            "{} shots start in {}..{} (shots {}..{}): give {} types, in order",
+            inside.len(),
+            short_clock(from),
+            short_clock(to),
+            first + 1,
+            last + 1,
+            inside.len()
+        ));
+    }
+    let types = args
+        .types
+        .iter()
+        .enumerate()
+        .map(|(n, t)| research::shot_type(t).map_err(|e| format!("Shot {}: {e}", first + n + 1)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let named = research::name_shots(root, id, first, &types)?;
+    Ok(mix_line(&named).unwrap_or_default())
+}
+
+/// The mix of shot types named so far (RES-8), for KIT-13's playbook and the faceless pace.
+pub(crate) fn mix_line(r: &Research) -> Option<String> {
+    let types = r.shot_types.as_ref()?;
+    let spans = r.shot_spans()?;
+    let named = types.iter().filter(|t| t.is_some()).count();
+    if named == 0 {
+        return None;
+    }
+    let (mix, average) = research::shot_mix(&spans, types);
+    Some(format!(
+        "Shot types ({named} of {} shots named): {}. Average shot {:.1} s.",
+        spans.len(),
+        mix.iter()
+            .map(|m| format!(
+                "{} {} {}, {:.0}% of the time, {:.1} s each on average",
+                m.kind,
+                m.shots,
+                if m.shots == 1 { "shot" } else { "shots" },
+                m.share * 100.0,
+                m.average_us as f64 / 1e6
+            ))
+            .collect::<Vec<_>>()
+            .join("; "),
+        average as f64 / 1e6
+    ))
+}
+
+/// Notes without sections up to this long are shown whole by `get`.
+const NOTES_IN_GET: usize = 4_000;
+/// The most half-second values one `rhythm` call gives.
+const RHYTHM_PAGE: usize = 240;
+
+/// Rough tokens in `chars` characters of English.
+fn tokens(chars: usize) -> usize {
+    chars.div_ceil(4).max(1)
+}
+
+/// How the video is cut: shots, cuts a minute, the spread of shot lengths, and dissolves.
+fn pace(transitions: &[Transition], duration_us: u64) -> String {
+    let mut edges = vec![0];
+    edges.extend(
+        transitions
+            .iter()
+            .map(Transition::shot_start)
+            .filter(|&s| s > 0 && s < duration_us),
+    );
+    edges.push(duration_us.max(1));
+    let mut lengths: Vec<f64> = edges
+        .windows(2)
+        .map(|w| (w[1] - w[0]) as f64 / 1e6)
+        .collect();
+    lengths.sort_by(f64::total_cmp);
+    let count = lengths.len();
+    let at = |share: f64| lengths[((count - 1) as f64 * share).round() as usize];
     let minutes = (duration_us as f64 / 60e6).max(1.0 / 60.0);
+    let kinds: Vec<String> = [
+        (Kind::Cut, "cut", "cuts"),
+        (Kind::Dissolve, "dissolve or fade", "dissolves or fades"),
+        (
+            Kind::Fast,
+            "fast transition (a whip, flash or very short shot)",
+            "fast transitions (whips, flashes, very short shots)",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(kind, one, many)| {
+        let name = |n: usize| if n == 1 { one } else { many };
+        let lengths: Vec<f64> = transitions
+            .iter()
+            .filter(|t| t.kind == kind)
+            .map(|t| (t.end_us - t.start_us) as f64 / 1e6)
+            .collect();
+        match lengths.len() {
+            0 => None,
+            n if kind == Kind::Cut => Some(format!("{n} {}", name(n))),
+            n => Some(format!(
+                "{n} {}, {:.1}–{:.1} s long",
+                name(n),
+                lengths.iter().copied().fold(f64::MAX, f64::min),
+                lengths.iter().copied().fold(0.0, f64::max)
+            )),
+        }
+    })
+    .collect();
+    let dissolved = if kinds.is_empty() {
+        String::new()
+    } else {
+        format!(" Changes: {}.", kinds.join("; "))
+    };
     format!(
-        "Shots: {count} (one every {:.1} s on average, {:.1} cuts a minute).",
+        "Shots: {count} (one every {:.1} s on average, {:.1} changes a minute); lengths: median {:.1} s, middle half {:.1}–{:.1} s, shortest {:.1} s, longest {:.1} s.{dissolved}",
         duration_us as f64 / 1e6 / count as f64,
-        shots.len() as f64 / minutes
+        (count - 1) as f64 / minutes,
+        at(0.5),
+        at(0.25),
+        at(0.75),
+        lengths[0],
+        lengths[count - 1]
     )
+}
+
+/// `values` as digits 0 (still) to 9 (`scale` or more).
+fn digits(values: impl Iterator<Item = f64>, scale: f64) -> String {
+    values
+        .map(|v| {
+            char::from_digit(
+                (9.0 * v / scale.max(1.0)).round().clamp(0.0, 9.0) as u32,
+                10,
+            )
+            .unwrap_or('9')
+        })
+        .collect()
+}
+
+/// The value below which `share` of `values` lie.
+fn level(values: &[f64], share: f64) -> f64 {
+    let mut sorted = values.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    sorted
+        .get(((sorted.len().max(1) - 1) as f64 * share).round() as usize)
+        .copied()
+        .unwrap_or(0.0)
+}
+
+/// The change curve in about 60 digits (a stretch's mean, scaled to this video), rows of 12
+/// with their start times, and the busiest moments.
+fn change_summary(change: &[u8]) -> String {
+    if change.len() < 2 {
+        return "Picture change: too short to measure.".into();
+    }
+    let step_s = research::CHANGE_STEP_US as f64 / 1e6;
+    // Values a digit: at least 5 s, a whole number of 5 s, about 60 digits in all.
+    let per_5s = (5.0 / step_s) as usize;
+    let per = change.len().div_ceil(60).div_ceil(per_5s).max(1) * per_5s;
+    let means: Vec<f64> = change
+        .chunks(per)
+        .map(|c| c.iter().map(|&v| v as f64).sum::<f64>() / c.len() as f64)
+        .collect();
+    let row = digits(means.iter().copied(), level(&means, 0.9));
+    let rows: Vec<String> = row
+        .as_bytes()
+        .chunks(12)
+        .enumerate()
+        .map(|(i, chunk)| {
+            format!(
+                "{} {}",
+                short_clock((i * 12 * per) as u64 * research::CHANGE_STEP_US),
+                String::from_utf8_lossy(chunk)
+            )
+        })
+        .collect();
+    let mut order: Vec<usize> = (1..change.len()).collect();
+    order.sort_by(|a, b| change[*b].cmp(&change[*a]).then(a.cmp(b)));
+    // A peak counts when it stands well above the video's usual change.
+    let all: Vec<f64> = change.iter().map(|&v| v as f64).collect();
+    let usual = level(&all, 0.5);
+    let mut busiest: Vec<usize> = Vec::new();
+    for i in order {
+        if busiest.len() == 5 || (change[i] as f64) < (2.0 * usual).max(4.0) {
+            break;
+        }
+        if busiest.iter().all(|&b| b.abs_diff(i) >= per) {
+            busiest.push(i);
+        }
+    }
+    busiest.sort_unstable();
+    let peaks = if busiest.is_empty() {
+        "No change stands out.".to_string()
+    } else {
+        format!(
+            "Biggest changes at {}.",
+            busiest
+                .iter()
+                .map(|&i| short_clock(i as u64 * research::CHANGE_STEP_US))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    format!(
+        "Picture change, 0 still to 9 busiest, one digit a {:.0} s:\n{}\n{peaks}",
+        per as f64 * step_s,
+        rows.join("\n"),
+    )
+}
+
+/// The cuts in `from_us..to_us` and the change every half second there, 20 a row.
+fn rhythm_page(
+    transitions: &[Transition],
+    moves: &[Move],
+    change: &[u8],
+    from_us: u64,
+    to_us: u64,
+) -> String {
+    let step = research::CHANGE_STEP_US;
+    let first = from_us.div_ceil(step) as usize;
+    let end = (to_us.div_ceil(step) as usize).min(change.len());
+    let last = end.min(first + RHYTHM_PAGE);
+    let all: Vec<f64> = change.iter().map(|&v| v as f64).collect();
+    let scale = level(&all, 0.98);
+    let mut out = Vec::new();
+    let page_end = if last < end {
+        last as u64 * step
+    } else {
+        to_us
+    };
+    let inside = |kind: Kind| {
+        transitions
+            .iter()
+            .filter(move |t| t.kind == kind && t.start_us >= from_us && t.start_us < page_end)
+    };
+    let span = |t: &Transition| format!("{}–{}", tenths(t.start_us), tenths(t.end_us));
+    let cuts: Vec<String> = inside(Kind::Cut).map(|t| tenths(t.start_us)).collect();
+    let dissolves: Vec<String> = inside(Kind::Dissolve).map(span).collect();
+    let fast: Vec<String> = inside(Kind::Fast).map(span).collect();
+    out.push(if cuts.is_empty() {
+        "No cuts here.".to_string()
+    } else {
+        format!("Cuts at {}.", cuts.join(", "))
+    });
+    if !dissolves.is_empty() {
+        out.push(format!("Dissolves or fades {}.", dissolves.join(", ")));
+    }
+    if !fast.is_empty() {
+        out.push(format!(
+            "Fast transitions (whips, flashes, very short shots) {}.",
+            fast.join(", ")
+        ));
+    }
+    out.extend(
+        moves
+            .iter()
+            .filter(|m| m.start_us >= from_us && m.start_us < page_end)
+            .map(move_line),
+    );
+    if first >= last {
+        out.push("No change measured here.".into());
+        return out.join("\n");
+    }
+    out.push("Change every half second, 0 still to 9 (this video's busiest), 10 s a row:".into());
+    for start in (first..last).step_by(20) {
+        let stop = (start + 20).min(last);
+        out.push(format!(
+            "{} {}",
+            short_clock(start as u64 * step),
+            digits(change[start..stop].iter().map(|&v| v as f64), scale)
+        ));
+    }
+    if last < end {
+        out.push(format!(
+            "… more: `rhythm` with fromS: {:.0}",
+            (last as u64 * step / 1_000_000) as f64
+        ));
+    }
+    out.join("\n")
+}
+
+/// Where the camera went, in words.
+fn direction((x, y): (f32, f32)) -> &'static str {
+    let (side, up) = (x.abs(), y.abs());
+    let h = if x < 0.0 { "left" } else { "right" };
+    let v = if y < 0.0 { "up" } else { "down" };
+    match (side >= 0.5 * up, up >= 0.5 * side) {
+        (true, true) => match (v, h) {
+            ("up", "left") => "up and left",
+            ("up", _) => "up and right",
+            (_, "left") => "down and left",
+            _ => "down and right",
+        },
+        (true, false) => h,
+        _ => v,
+    }
+}
+
+/// One camera move: what, how far, when, how long, and how it moves.
+fn move_line(m: &Move) -> String {
+    let seconds = (m.end_us - m.start_us) as f64 / 1e6;
+    let feel = if m.eased { ", eased" } else { "" };
+    let when = format!("{}–{}", tenths(m.start_us), tenths(m.end_us));
+    match m.kind {
+        MoveKind::ZoomIn | MoveKind::ZoomOut => {
+            let (word, by) = if m.kind == MoveKind::ZoomIn {
+                ("in", m.scale)
+            } else {
+                ("out", 1.0 / m.scale.max(0.01))
+            };
+            let toward = m
+                .toward
+                .map(|(x, y)| format!(", toward {:.0}%, {:.0}% of the frame", x * 100.0, y * 100.0))
+                .unwrap_or_default();
+            format!("Zoom {word} {by:.2}× at {when} ({seconds:.1} s{feel}){toward}.")
+        }
+        MoveKind::Pan => format!(
+            "Pan {} {:.0}% of the frame at {when} ({seconds:.1} s{feel}).",
+            direction(m.shift),
+            m.shift.0.hypot(m.shift.1) * 100.0
+        ),
+    }
+}
+
+/// The camera in one line: how many zooms and pans, how far, how long, how many eased.
+fn camera_summary(moves: &[Move]) -> String {
+    if moves.is_empty() {
+        return "Camera: holds still in every shot (no zoom or pan found).".into();
+    }
+    let zooms: Vec<&Move> = moves.iter().filter(|m| m.kind != MoveKind::Pan).collect();
+    let pans = moves.len() - zooms.len();
+    let ins = zooms.iter().filter(|m| m.kind == MoveKind::ZoomIn).count();
+    let mut parts = Vec::new();
+    if !zooms.is_empty() {
+        let by: Vec<f32> = zooms
+            .iter()
+            .map(|m| m.scale.max(1.0 / m.scale.max(0.01)))
+            .collect();
+        let long: Vec<f64> = zooms
+            .iter()
+            .map(|m| (m.end_us - m.start_us) as f64 / 1e6)
+            .collect();
+        parts.push(format!(
+            "{} zooms ({ins} in, {} out; {:.2}–{:.2}×, {:.1}–{:.1} s)",
+            zooms.len(),
+            zooms.len() - ins,
+            by.iter().copied().fold(f32::MAX, f32::min),
+            by.iter().copied().fold(0.0, f32::max),
+            long.iter().copied().fold(f64::MAX, f64::min),
+            long.iter().copied().fold(0.0, f64::max)
+        ));
+    }
+    if pans > 0 {
+        parts.push(format!("{pans} pans"));
+    }
+    let eased = moves.iter().filter(|m| m.eased).count();
+    format!(
+        "Camera: {}; {eased} of {} eased. `rhythm` lists them.",
+        parts.join(", "),
+        moves.len()
+    )
+}
+
+/// `m:ss.t`.
+fn tenths(us: u64) -> String {
+    format!("{}.{}", short_clock(us), us / 100_000 % 10)
 }
 
 /// The lines starting in `from_us..to_us`, at most `limit` characters; past it, where to go on.
@@ -326,25 +879,771 @@ fn short_clock(us: u64) -> String {
     }
 }
 
-fn frames(
+/// The most frames a `sharp` board shows.
+const SHARP_FRAMES: usize = 2;
+
+/// `atS` as µs inside the video, in order, at most `most`.
+fn cue_times(at_s: &[f64], duration_us: u64, most: usize) -> Result<Vec<u64>, String> {
+    if at_s.len() > most {
+        return Err(format!("At most {most} moments in `atS` here"));
+    }
+    let mut times = Vec::new();
+    for &s in at_s {
+        if !s.is_finite() || s < 0.0 || s * 1e6 >= duration_us as f64 {
+            return Err(format!(
+                "`atS` {s} is not inside the video ({})",
+                clock(duration_us)
+            ));
+        }
+        times.push((s * 1e6) as u64);
+    }
+    times.sort_unstable();
+    times.dedup();
+    Ok(times)
+}
+
+/// An exact moment as `m:ss`, with tenths when it is not a whole second.
+fn moment(at: u64) -> String {
+    if at.is_multiple_of(1_000_000) {
+        short_clock(at)
+    } else {
+        format!("{}.{}", short_clock(at), at / 100_000 % 10)
+    }
+}
+
+/// The frames `colours` measures at most.
+const COLOUR_FRAMES: usize = 12;
+
+/// The main colours of the frames at `atS` (in `region`), with the palette roles they most
+/// likely play: step 3 of copying a style (KIT-10).
+fn colours(root: &std::path::Path, id: &str, args: &VideoResearchArgs) -> Result<String, String> {
+    use crate::style::measure;
+    let found = research::load(root, id)?;
+    if args.at_s.is_empty() {
+        return Err(
+            "Give `atS`: moments where the graphics or captions to copy are on screen".into(),
+        );
+    }
+    let times = cue_times(&args.at_s, found.duration_us, COLOUR_FRAMES)?;
+    let region = args.region.unwrap_or([0.0, 0.0, 1.0, 1.0]);
+    if region.iter().any(|v| !(0.0..=1.0).contains(v))
+        || region[2] <= 0.0
+        || region[3] <= 0.0
+        || region[0] + region[2] > 1.0001
+        || region[1] + region[3] > 1.0001
+    {
+        return Err("`region` is [left, top, width, height], shares of the frame inside it".into());
+    }
+    let mut all = Vec::new();
+    let mut lines = Vec::new();
+    for at in &times {
+        let jpeg = research::frame(root, &found, *at, 480)?;
+        let picture = image::load_from_memory(&jpeg)
+            .map_err(|e| format!("Could not read a frame: {e}"))?
+            .to_rgb8();
+        let pixels = region_pixels(&picture, region);
+        let main = measure::swatches(pixels.iter().copied());
+        lines.push(format!(
+            "{}: {}",
+            moment(*at),
+            main.iter()
+                .take(5)
+                .map(|s| format!("{} {:.0}%", s.hex(), s.share * 100.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        all.extend(pixels);
+    }
+    let main = measure::swatches(all);
+    let mut out = vec![format!(
+        "Main colours of {} frame(s){}, biggest first:",
+        times.len(),
+        if args.region.is_some() {
+            " in the region"
+        } else {
+            ""
+        }
+    )];
+    for s in &main {
+        out.push(format!(
+            "- {} {:.1}% (lightness {:.0}, colourful {:.0})",
+            s.hex(),
+            s.share * 100.0,
+            s.lightness(),
+            s.chroma()
+        ));
+    }
+    let roles = measure::guess_roles(&main);
+    if !roles.is_empty() {
+        out.push(format!(
+            "Likely roles (a guess from area, contrast and colour: check by eye, and write it \
+             as measured at {}): {}.",
+            times
+                .iter()
+                .map(|t| moment(*t))
+                .collect::<Vec<_>>()
+                .join(", "),
+            roles
+                .iter()
+                .map(|(role, i)| format!("{role} {}", main[*i].hex()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    out.push("Per frame:".into());
+    out.extend(lines);
+    Ok(out.join("\n"))
+}
+
+/// The pixels of `picture` inside `region` ([left, top, width, height] as shares).
+fn region_pixels(picture: &image::RgbImage, region: [f64; 4]) -> Vec<[u8; 3]> {
+    let (w, h) = (picture.width() as f64, picture.height() as f64);
+    let x0 = (region[0] * w) as u32;
+    let y0 = (region[1] * h) as u32;
+    let x1 = (((region[0] + region[2]) * w) as u32).min(picture.width());
+    let y1 = (((region[1] + region[3]) * h) as u32).min(picture.height());
+    (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .map(|(x, y)| picture.get_pixel(x, y).0)
+        .collect()
+}
+
+/// The most pairs a compare board shows.
+const COMPARE_PAIRS: usize = 6;
+
+/// The reference's frames at `atS` beside the open project's at `atUs`, a pair a row, on one
+/// board: step 5 of copying a style (KIT-10), for the user to judge the copy.
+fn compare(
+    ctx: &Ctx,
     root: &std::path::Path,
     id: &str,
     args: &VideoResearchArgs,
 ) -> Result<Vec<Output>, String> {
     let found = research::load(root, id)?;
+    if args.at_s.is_empty() || args.at_s.len() != args.at_us.len() {
+        return Err(
+            "Give `atS` (the reference's moments) and `atUs` (the same moments in the open \
+             project, edited microseconds), as many of each"
+                .into(),
+        );
+    }
+    if args.at_s.len() > COMPARE_PAIRS {
+        return Err(format!("At most {COMPARE_PAIRS} pairs"));
+    }
+    let times = cue_times(&args.at_s, found.duration_us, COMPARE_PAIRS)?;
+    let short = args.short.as_deref();
+    let tall = {
+        let (document, _, _) = super::frames::document(ctx.state, short)?;
+        let (w, h) = document.layout.preview_dimensions()?;
+        h > w
+    };
+    let width = if tall { 360 } else { 640 };
+    let mut tiles = Vec::with_capacity(times.len() * 2);
+    let mut lines = Vec::new();
+    for (n, (&reference, &ours)) in times.iter().zip(&args.at_us).enumerate() {
+        let jpeg = research::frame(root, &found, reference, width)?;
+        let picture = image::load_from_memory(&jpeg)
+            .map_err(|e| format!("Could not read a frame: {e}"))?
+            .to_rgba8();
+        super::frames::wait_for_graphics(ctx.state, short, ours, ours)?;
+        let (frame, at) = super::frames::render(ctx.state, short, ours, width)?;
+        let mut copy = image::RgbaImage::new(frame.width, frame.height);
+        super::views::blit_bgra(&mut copy, &frame, 0, 0);
+        // The reference's tile takes the copy's size, so a pair lines up.
+        let picture = image::imageops::resize(
+            &picture,
+            copy.width(),
+            copy.height(),
+            image::imageops::FilterType::Triangle,
+        );
+        let n = n + 1;
+        tiles.push((
+            picture,
+            format!("{n}"),
+            format!("reference {}", moment(reference)),
+        ));
+        tiles.push((copy, format!("{n}"), format!("ours {}", clock(at))));
+        lines.push(format!(
+            "{n}: reference {} beside ours {}",
+            moment(reference),
+            clock(at)
+        ));
+    }
+    let png = super::storyboard::labelled_board(&tiles, 2)?;
+    lines.push(
+        "The reference on the left, ours on the right. Say what differs, fix it, and show the \
+         user this board before the style is saved."
+            .into(),
+    );
+    Ok(vec![Output::Png(png), Output::Text(lines.join("\n"))])
+}
+
+/// Captions read from the frames in `region` over `fromS`..`toS` (RES-6): where they sit, their
+/// size, lines and words at once, colours and how words come on against what is said.
+fn captions(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    use crate::media::caption_read;
+    let found = research::load(root, id)?;
+    let region = args.region.ok_or(
+        "Give `region` [left, top, width, height] as shares: the part of the frame the \
+         captions are in (look at `frames` first)",
+    )?;
+    if region.iter().any(|v| !(0.0..=1.0).contains(v))
+        || region[2] <= 0.0
+        || region[3] <= 0.0
+        || region[0] + region[2] > 1.0001
+        || region[1] + region[3] > 1.0001
+    {
+        return Err("`region` is [left, top, width, height], shares of the frame inside it".into());
+    }
+    let (from, to) = range(args, found.duration_us)?;
+    let to = to.min(from + caption_read::MAX_US);
+    let dir = research::folder(root, id)?;
+    // When each word is said: a line's words spread evenly over it.
+    let lines = research::transcript(root, id)?.unwrap_or_default();
+    let said: Vec<u64> = lines
+        .iter()
+        .flat_map(|l| {
+            let n = l.text.split_whitespace().count().max(1) as u64;
+            let step = l.end_us.saturating_sub(l.start_us) / n;
+            (0..n).map(move |i| l.start_us + i * step)
+        })
+        .collect();
+    let read = caption_read::read(&dir.join(&found.video), region, from, to, &said, stop)?;
+    let pct = |v: f32| format!("{:.0}%", v * 100.0);
+    let mut out = vec![format!(
+        "Captions in the region from {} to {} ({} frames at {} a second):",
+        moment(from),
+        moment(to),
+        read.frames,
+        caption_read::FPS
+    )];
+    if read.shown < 0.02 {
+        out.push(
+            "No caption found there: check the region on `frames`, or the captions may be \
+             part of the footage (moving with it)."
+                .into(),
+        );
+        return Ok(out.join("\n"));
+    }
+    out.push(format!(
+        "- On screen {} of the time, centred at {}, {} of the frame; from {} to {} down.",
+        pct(read.shown),
+        pct(read.centre.0),
+        pct(read.centre.1),
+        pct(read.top),
+        pct(read.bottom)
+    ));
+    out.push(format!(
+        "- {} line(s) and about {} word(s) at once; a line {} of the frame's height.",
+        read.lines,
+        read.words,
+        pct(read.line_height)
+    ));
+    let colour = |s: &Option<crate::style::measure::Swatch>| {
+        s.as_ref().map_or("none".to_string(), |s| s.hex())
+    };
+    out.push(format!(
+        "- Letters {}, outline {}, emphasis {}, box {}.",
+        colour(&read.fill),
+        colour(&read.outline),
+        colour(&read.emphasis),
+        colour(&read.boxed)
+    ));
+    // How words come on: changes against the words said while captions show.
+    let (first, last) = (
+        read.changes.first().copied().unwrap_or(from),
+        read.changes.last().copied().unwrap_or(to),
+    );
+    let said: f64 = lines
+        .iter()
+        .filter(|l| l.end_us > first && l.start_us < last)
+        .map(|l| {
+            let length = l.end_us.saturating_sub(l.start_us).max(1) as f64;
+            let inside = l.end_us.min(last).saturating_sub(l.start_us.max(first)) as f64;
+            l.text.split_whitespace().count() as f64 * inside / length
+        })
+        .sum();
+    let changes = read.changes.len().max(1) as f64;
+    out.push(if said < 1.0 {
+        format!(
+            "- {} changes; no transcript words in that time to compare with.",
+            read.changes.len()
+        )
+    } else {
+        let per = said / changes;
+        let way = if per <= 1.6 {
+            "word by word"
+        } else if per <= 4.0 {
+            "a few words at a time"
+        } else {
+            "a phrase at a time"
+        };
+        format!(
+            "- {} changes for about {said:.0} words said: {way} ({per:.1} words a change).",
+            read.changes.len()
+        )
+    });
+    out.push(format!(
+        "Changes at: {}.",
+        read.changes
+            .iter()
+            .take(40)
+            .map(|t| moment(*t))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    out.push(
+        "Measured, not read: the words come from `frames` `sharp: true`. Note it under the \
+         `captions` section with the region and times."
+            .into(),
+    );
+    Ok(out.join("\n"))
+}
+
+/// What `recipe` works from: one researched video's measures.
+struct Measures {
+    id: String,
+    title: String,
+    duration_us: u64,
+    portrait: bool,
+    /// Words said and the time from the first line's start to the last one's end.
+    words: usize,
+    spoken_us: u64,
+    transitions: Vec<Transition>,
+    moves: Vec<Move>,
+    /// Captions read in the `region` given, with words said a change.
+    captions: Option<(crate::media::caption_read::Reading, Option<f64>)>,
+    sound: Option<crate::media::sound_read::Reading>,
+}
+
+/// Edit like a researched video (RES-2): its measures as a draft preset (pace, zooms, captions,
+/// music and sounds) and a draft caption look for the style, each number saying where it came
+/// from. Nothing is saved: the agent shows the draft and saves it on the user's yes.
+fn recipe(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    use crate::media::{caption_read, sound_read};
+    let found = research::measured(root, id, stop)?;
+    let dir = research::folder(root, id)?;
+    let video = dir.join(&found.video);
+    let lines = research::transcript(root, id)?.unwrap_or_default();
+    let words = lines
+        .iter()
+        .map(|l| l.text.split_whitespace().count())
+        .sum();
+    let spoken_us = match (lines.first(), lines.last()) {
+        (Some(a), Some(b)) => b.end_us.saturating_sub(a.start_us),
+        _ => 0,
+    };
+    let portrait = crate::media::ffmpeg::probe_video(&video)
+        .map(|v| v.height > v.width)
+        .unwrap_or(false);
+    let captions = match args.region {
+        Some(region) => {
+            // The first two minutes with speech in them.
+            let from = lines.first().map_or(0, |l| l.start_us);
+            let to = (from + caption_read::MAX_US).min(found.duration_us);
+            let said: Vec<u64> = lines
+                .iter()
+                .flat_map(|l| {
+                    let n = l.text.split_whitespace().count().max(1) as u64;
+                    let step = l.end_us.saturating_sub(l.start_us) / n;
+                    (0..n).map(move |i| l.start_us + i * step)
+                })
+                .collect();
+            let read = caption_read::read(&video, region, from, to, &said, stop)?;
+            let (first, last) = (
+                read.changes.first().copied().unwrap_or(from),
+                read.changes.last().copied().unwrap_or(to),
+            );
+            let in_span = said.iter().filter(|&&t| t >= first && t < last).count();
+            let per = (in_span > 0 && !read.changes.is_empty())
+                .then(|| in_span as f64 / read.changes.len() as f64);
+            Some((read, per))
+        }
+        None => None,
+    };
+    let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
+    let sound = sound_read::read(&video, 0, found.duration_us, &speech, stop).ok();
+    let measures = Measures {
+        id: id.to_string(),
+        title: found.title.clone(),
+        duration_us: found.duration_us,
+        portrait,
+        words,
+        spoken_us,
+        transitions: found.transitions.clone().unwrap_or_default(),
+        moves: found.moves.clone().unwrap_or_default(),
+        captions,
+        sound,
+    };
+    Ok(recipe_text(&measures))
+}
+
+/// The recipe's lines, its draft preset and its draft caption look (when captions were read).
+fn recipe_draft(m: &Measures) -> (Vec<String>, Value, Option<Value>) {
+    let minutes = (m.duration_us as f64 / 60e6).max(1.0 / 60.0);
+    let mut said = vec![format!("Recipe from {} ({}):", m.title, m.id)];
+    let mut values = serde_json::Map::new();
+    let mut choices = serde_json::Map::new();
+    let mut rules = vec![format!(
+        "Edited like {} (`video_research` {}): pace, zooms, captions and sound as measured there.",
+        m.title, m.id
+    )];
+    if m.portrait {
+        values.insert("layout".into(), json!({ "aspectRatio": "9:16" }));
+        said.push("- Shape: portrait, so 9:16.".into());
+    }
+
+    // Pace: words a minute picks how hard silence is cut.
+    if m.words >= 30 && m.spoken_us > 0 {
+        let wpm = m.words as f64 / (m.spoken_us as f64 / 60e6);
+        let preset = if wpm >= 190.0 {
+            "tight"
+        } else if wpm >= 155.0 {
+            "balanced"
+        } else {
+            "gentle"
+        };
+        said.push(format!(
+            "- Pace: {wpm:.0} words a minute (transcript), so silence cuts `{preset}` (a guess \
+             from the pace)."
+        ));
+        choices.insert(
+            "silence".into(),
+            json!({ "apply": true, "preset": preset, "microphones": "all" }),
+        );
+    } else {
+        said.push("- Pace: too few words in the transcript to say.".into());
+    }
+
+    // Cuts.
+    let starts: Vec<u64> = m.transitions.iter().map(Transition::shot_start).collect();
+    if starts.is_empty() {
+        said.push("- Shots: one shot, no cuts.".into());
+    } else {
+        let mut lengths: Vec<f64> = std::iter::once(0)
+            .chain(starts.iter().copied())
+            .chain(std::iter::once(m.duration_us))
+            .collect::<Vec<_>>()
+            .windows(2)
+            .map(|w| w[1].saturating_sub(w[0]) as f64 / 1e6)
+            .collect();
+        lengths.sort_by(f64::total_cmp);
+        let dissolves = m
+            .transitions
+            .iter()
+            .filter(|t| t.kind == Kind::Dissolve)
+            .count();
+        said.push(format!(
+            "- Shots: {:.1} cuts a minute, a shot {:.1} s at the median ({} dissolves) \
+             (rhythm). No setting holds this: match it with layout switches and b-roll.",
+            starts.len() as f64 / minutes,
+            lengths[lengths.len() / 2],
+            dissolves
+        ));
+        rules.push(format!(
+            "A shot lasts about {:.0} s: switch layouts or cut to b-roll that often.",
+            lengths[lengths.len() / 2].max(1.0)
+        ));
+    }
+
+    // Zooms.
+    let zooms: Vec<&Move> = m
+        .moves
+        .iter()
+        .filter(|v| v.kind == MoveKind::ZoomIn)
+        .collect();
+    if zooms.is_empty() {
+        said.push("- Zooms: none, so no zooms.".into());
+        choices.insert("zooms".into(), json!({ "apply": false }));
+    } else {
+        let mut scales: Vec<f32> = zooms.iter().map(|v| v.scale).collect();
+        scales.sort_by(f32::total_cmp);
+        let scale = (scales[scales.len() / 2] as f64).clamp(1.1, 2.5);
+        let eased = zooms.iter().filter(|v| v.eased).count() * 2 >= zooms.len();
+        let per_minute = zooms.len() as f64 / minutes;
+        // A zoom is held at least until the next is due, at most 5 s.
+        let hold_ms = ((60_000.0 / per_minute.max(0.1)) as u32 / 2).clamp(1500, 5000);
+        said.push(format!(
+            "- Zooms: {per_minute:.1} zoom-ins a minute to {scale:.2}x at the median, {} \
+             (rhythm).",
+            if eased { "eased" } else { "not eased" }
+        ));
+        choices.insert(
+            "zooms".into(),
+            json!({ "apply": true, "settings": {
+                "clickScale": (scale * 100.0).round() / 100.0,
+                "minHoldMs": hold_ms,
+                "mergeGapMs": hold_ms
+            }}),
+        );
+        rules.push(format!(
+            "About {per_minute:.0} zooms a minute, one clean move each{}.",
+            if eased { ", eased" } else { "" }
+        ));
+    }
+
+    // Captions.
+    let mut style = None;
+    match &m.captions {
+        None => said.push(
+            "- Captions: not measured; give `region` (where they sit, from `frames`) to measure them.".into(),
+        ),
+        Some((read, _)) if read.shown < 0.05 => {
+            said.push("- Captions: none in the region, so captions off.".into());
+            values.insert("captions".into(), json!({ "enabled": false }));
+        }
+        Some((read, per)) => {
+            let (position, offset) = if read.centre.1 > 0.66 {
+                ("bottom", (1.0 - read.bottom) * 100.0)
+            } else if read.centre.1 < 0.33 {
+                ("top", read.top * 100.0)
+            } else {
+                ("middle", 0.0)
+            };
+            // A line with its outline is about 1.25 of the font's size.
+            let font = read.line_height * 100.0 / 1.25;
+            let way = match per {
+                Some(p) if *p <= 1.6 => "pop",
+                Some(p) if *p <= 4.0 => "static",
+                Some(_) => "static",
+                None => "karaoke",
+            };
+            said.push(format!(
+                "- Captions: on {:.0}% of the time, {position} ({offset:.0}% from the edge), font \
+                 {font:.1}% of the height, {} line(s), about {} words at once, {} (captions).",
+                read.shown * 100.0,
+                read.lines,
+                read.words,
+                match per {
+                    Some(p) => format!("{p:.1} words a change, so `{way}`"),
+                    None => "no words to time changes against, so `karaoke` (a guess)".into(),
+                }
+            ));
+            values.insert(
+                "captions".into(),
+                json!({
+                    "enabled": true,
+                    "position": position,
+                    "offsetPct": (offset * 10.0).round() / 10.0,
+                    "fontSizePct": (font * 10.0).round() / 10.0,
+                    "maxWords": read.words.clamp(1, 12),
+                    "maxLines": read.lines.clamp(1, 3)
+                }),
+            );
+            let mut look = json!({ "style": way, "outline": read.outline.is_some() });
+            if let Some(fill) = &read.fill {
+                look["textColor"] = json!(fill.hex());
+            }
+            if let Some(emphasis) = &read.emphasis {
+                look["emphasis"] = json!(true);
+                look["emphasisColor"] = json!(emphasis.hex());
+            }
+            if let Some(boxed) = &read.boxed {
+                look["boxed"] = json!({ "on": true, "color": boxed.hex(), "opacity": 1.0 });
+            }
+            style = Some(json!({ "captions": look }));
+        }
+    }
+
+    // Sound.
+    match &m.sound {
+        None => said.push("- Sound: not measured (no sound read).".into()),
+        Some(read) => {
+            let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
+            let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
+            if share >= 0.5 {
+                let under = read.bed_under_voice_db();
+                said.push(format!(
+                    "- Music: a bed {:.0}% of the time{} (sound).",
+                    share * 100.0,
+                    under.map_or(String::new(), |u| format!(", {u:.0} dB under the voice"))
+                ));
+                choices.insert("music".into(), json!({ "apply": true }));
+                if let Some(under) = under {
+                    values.insert(
+                        "audio".into(),
+                        json!({ "normalize": true,
+                                "musicUnderSpeechDb": under.round().clamp(6.0, 30.0) }),
+                    );
+                }
+            } else {
+                said.push(format!(
+                    "- Music: a bed only {:.0}% of the time, so none (sound).",
+                    share * 100.0
+                ));
+                choices.insert("music".into(), json!({ "apply": false }));
+            }
+            let per_minute = read.hits.len() as f64 / minutes;
+            said.push(format!(
+                "- Sound effects: {per_minute:.1} a minute (sound); look at their moments to \
+                 say what they go with."
+            ));
+            choices.insert(
+                "sounds".into(),
+                json!({ "apply": per_minute >= 0.5,
+                        "perMinute": (per_minute * 10.0).round() / 10.0 }),
+            );
+        }
+    }
+    said.push(
+        "- Graphics: not measured here: count them on `frames` (step 2 of copying a style) and \
+         set `choices.graphics.perMinute`."
+            .into(),
+    );
+    let preset = json!({
+        "description": format!("Edited like {}.", m.title),
+        "values": values,
+        "choices": choices,
+        "rules": rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n"),
+    });
+    (said, preset, style)
+}
+
+fn recipe_text(m: &Measures) -> String {
+    let (mut said, preset, style) = recipe_draft(m);
+    said.push(format!(
+        "\nDraft preset, for `library` `kind: preset` `op: set` `set` (name: the preset to start \
+         from; `saveAs`: a new name):\n{}",
+        serde_json::to_string_pretty(&preset).unwrap_or_default()
+    ));
+    if let Some(style) = style {
+        said.push(format!(
+            "\nDraft caption look, for `library` `kind: style` `op: set` `set` (`saveAs`):\n{}",
+            serde_json::to_string_pretty(&style).unwrap_or_default()
+        ));
+    }
+    said.push(
+        "\nShow the user this recipe and change what they say. Save nothing before their yes; \
+         then `library` `op: use` the preset, and edit with it."
+            .into(),
+    );
+    said.join("\n")
+}
+
+/// The sound under the voice over `fromS`..`toS` (RES-7): the voice's level, a bed under it and
+/// whether it ducks, and short sounds that hit, against when the transcript says someone speaks.
+fn sound(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    use crate::media::sound_read;
+    let found = research::load(root, id)?;
+    let (from, to) = range(args, found.duration_us)?;
+    let to = to.min(from + sound_read::MAX_US);
+    let lines = research::transcript(root, id)?.unwrap_or_default();
+    let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
+    let dir = research::folder(root, id)?;
+    let read = sound_read::read(&dir.join(&found.video), from, to, &speech, stop)?;
+    Ok(sound_text(&read, !lines.is_empty()))
+}
+
+fn sound_text(read: &crate::media::sound_read::Reading, transcript: bool) -> String {
+    let db = |v: Option<f32>| v.map_or("not measured".to_string(), |v| format!("{v:.0} dBFS"));
+    let mut out = vec![format!(
+        "Sound from {} to {}:",
+        moment(read.from_us),
+        moment(read.to_us)
+    )];
+    if !transcript {
+        out.push("- No transcript, so speech and pauses are not told apart.".into());
+    }
+    out.push(format!(
+        "- Voice {}, pauses {}, dips between words {}.",
+        db(read.voice_db),
+        db(read.pause_db),
+        db(read.dip_db)
+    ));
+    let total = read.to_us.saturating_sub(read.from_us).max(1) as f64;
+    let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
+    out.push(if read.bed.is_empty() {
+        "- No bed: the pauses are quiet.".into()
+    } else {
+        format!(
+            "- A bed (music or a steady sound) plays {:.0}% of the time: {}.",
+            bed as f64 * 100.0 / total,
+            read.bed
+                .iter()
+                .take(12)
+                .map(|(a, b)| format!("{}-{}", moment(*a), moment(*b)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    });
+    if let Some(under) = read.bed_under_voice_db() {
+        out.push(format!("- The bed sits {under:.0} dB under the voice."));
+    }
+    match read.ducks_db() {
+        Some(d) if d >= 3.0 => {
+            out.push(format!("- It ducks about {d:.0} dB while someone speaks."))
+        }
+        Some(_) => out.push("- It does not duck while someone speaks.".into()),
+        None => {}
+    }
+    if read.hits.is_empty() {
+        out.push("- No short sounds hit.".into());
+    } else {
+        out.push(format!(
+            "- {} short sound(s) hit ({} in pauses):",
+            read.hits.len(),
+            read.hits.iter().filter(|h| !h.in_speech).count()
+        ));
+        for hit in read.hits.iter().take(30) {
+            out.push(format!(
+                "  {} for {:.1} s, {:+.0} dB against the voice{}",
+                moment(hit.at_us),
+                hit.length_us as f64 / 1e6,
+                hit.over_db,
+                if hit.in_speech { ", over speech" } else { "" }
+            ));
+        }
+    }
+    out.push(
+        "Measured, not heard: look at a hit's moment with `frames` `atS` to see what it goes \
+         with. Note it under the `sound` section."
+            .into(),
+    );
+    out.join("\n")
+}
+
+fn frames(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<Output>, String> {
+    let found = if args.shots {
+        research::measured(root, id, stop)?
+    } else {
+        research::load(root, id)?
+    };
     let (from, to) = range(args, found.duration_us)?;
     let shots = if args.shots {
-        Some(research::shots(root, id)?)
+        found.shot_starts()
     } else {
         None
     };
-    let count = args
-        .count
-        .map(|c| c as usize)
-        .unwrap_or(12)
-        .clamp(1, MAX_FRAMES);
-    let times = research::frame_times(from, to, count, shots.as_deref());
+    let most = if args.sharp { SHARP_FRAMES } else { MAX_FRAMES };
+    let count = args.count.map(|c| c as usize).unwrap_or(12).clamp(1, most);
+    let times = if args.at_s.is_empty() {
+        research::frame_times(from, to, count, shots.as_deref())
+    } else {
+        cue_times(&args.at_s, found.duration_us, most)?
+    };
     let (width, height, columns) = match times.len() {
+        // Stacked, so a client shrinking the board to its longest side keeps them readable.
+        _ if args.sharp => (1024, 576, 1),
         1 | 2 => (960, 540, times.len() as u32),
         3..=6 => (640, 360, 3),
         _ => (480, 270, 4),
@@ -366,7 +1665,11 @@ fn frames(
                 image::imageops::FilterType::Triangle,
             );
         }
-        let label = short_clock(*at);
+        let label = if args.at_s.is_empty() {
+            short_clock(*at)
+        } else {
+            moment(*at)
+        };
         let line = lines
             .iter()
             .rev()
@@ -438,11 +1741,26 @@ mod tests {
             }
         }
         let dir = research::root().join(&id);
+        for args in [
+            serde_json::json!({ "op": "rhythm", "id": id }),
+            serde_json::json!({ "op": "notes", "id": id, "section": "card", "text": "Probe card." }),
+            serde_json::json!({ "op": "notes", "id": id, "section": "card" }),
+        ] {
+            for out in run(args) {
+                if let Output::Text(t) = out {
+                    eprintln!("{t}");
+                }
+            }
+        }
         for (name, args) in [
             ("even", serde_json::json!({ "op": "frames", "id": id })),
             (
                 "shots",
                 serde_json::json!({ "op": "frames", "id": id, "shots": true, "toS": 120 }),
+            ),
+            (
+                "sharp",
+                serde_json::json!({ "op": "frames", "id": id, "atS": [4.5, 1.0], "sharp": true }),
             ),
         ] {
             for out in run(args) {
@@ -456,6 +1774,22 @@ mod tests {
                     Output::Png(_) => {}
                 }
             }
+        }
+    }
+
+    fn cut(at_us: u64) -> Transition {
+        Transition {
+            kind: Kind::Cut,
+            start_us: at_us,
+            end_us: at_us,
+        }
+    }
+
+    fn dissolve(start_us: u64, end_us: u64) -> Transition {
+        Transition {
+            kind: Kind::Dissolve,
+            start_us,
+            end_us,
         }
     }
 
@@ -481,11 +1815,379 @@ mod tests {
     }
 
     #[test]
-    fn pace_counts_shots_and_cuts_a_minute() {
+    fn pace_counts_shots_and_dissolves() {
         assert_eq!(
-            pace(&[10_000_000, 20_000_000, 30_000_000], 120_000_000),
-            "Shots: 4 (one every 30.0 s on average, 1.5 cuts a minute)."
+            pace(&[cut(10_000_000), cut(20_000_000), cut(30_000_000)], 120_000_000),
+            "Shots: 4 (one every 30.0 s on average, 1.5 changes a minute); lengths: median 10.0 s, middle half 10.0–10.0 s, shortest 10.0 s, longest 90.0 s. Changes: 3 cuts."
         );
+        let with_dissolve = pace(
+            &[cut(10_000_000), dissolve(29_000_000, 31_000_000)],
+            60_000_000,
+        );
+        assert!(
+            with_dissolve.ends_with(
+                "shortest 10.0 s, longest 30.0 s. Changes: 1 cut; 1 dissolve or fade, 2.0–2.0 s long."
+            ),
+            "{with_dissolve}"
+        );
+    }
+
+    /// A 2 s reference: a cream ground with a red box, kept as research `made`.
+    fn made_reference(root: &std::path::Path) -> Research {
+        let dir = root.join("made");
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap())
+            .args([
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=0xF4EEE2:s=640x360:d=2:r=10,drawbox=x=160:y=120:w=320:h=120:color=0xD62828:t=fill",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(dir.join("video.mp4"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let research = Research {
+            id: "made".into(),
+            title: "Made".into(),
+            duration_us: 2_000_000,
+            video: "video.mp4".into(),
+            ..Default::default()
+        };
+        crate::files::save_json(&dir.join("research.json"), &research).unwrap();
+        research
+    }
+
+    fn args(op: Op) -> VideoResearchArgs {
+        VideoResearchArgs {
+            op,
+            url: None,
+            id: Some("made".into()),
+            from_s: None,
+            to_s: None,
+            count: None,
+            shots: false,
+            online: false,
+            text: None,
+            section: None,
+            at_s: vec![0.5, 1.5],
+            sharp: false,
+            region: None,
+            at_us: Vec::new(),
+            short: None,
+            types: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_recipe_drafts_a_preset_and_caption_look_that_save() {
+        use crate::media::{caption_read, sound_read};
+        use crate::style::measure::Swatch;
+        let swatch = |rgb| Some(Swatch { rgb, share: 0.3 });
+        let zoom = |at: u64| Move {
+            kind: MoveKind::ZoomIn,
+            start_us: at,
+            end_us: at + 600_000,
+            scale: 1.5,
+            toward: Some((0.5, 0.5)),
+            shift: (0.0, 0.0),
+            eased: true,
+        };
+        let measures = Measures {
+            id: "abc".into(),
+            title: "Fast tips".into(),
+            duration_us: 120_000_000,
+            portrait: true,
+            words: 400,
+            spoken_us: 120_000_000,
+            transitions: (1..=10)
+                .map(|i| Transition {
+                    kind: Kind::Cut,
+                    start_us: i * 11_000_000,
+                    end_us: i * 11_000_000,
+                })
+                .collect(),
+            moves: (0..4).map(|i| zoom(5_000_000 + i * 25_000_000)).collect(),
+            captions: Some((
+                caption_read::Reading {
+                    frames: 1200,
+                    shown: 0.9,
+                    centre: (0.5, 0.7),
+                    top: 0.66,
+                    bottom: 0.74,
+                    line_height: 0.05,
+                    lines: 1,
+                    words: 2,
+                    changes: vec![1_000_000, 2_000_000],
+                    fill: swatch([255, 255, 255]),
+                    outline: swatch([0, 0, 0]),
+                    emphasis: swatch([255, 210, 0]),
+                    boxed: None,
+                },
+                Some(1.1),
+            )),
+            sound: Some(sound_read::Reading {
+                from_us: 0,
+                to_us: 120_000_000,
+                voice_db: Some(-20.0),
+                pause_db: Some(-34.0),
+                dip_db: None,
+                bed: vec![(0, 120_000_000)],
+                hits: Vec::new(),
+            }),
+        };
+        let (said, preset, style) = recipe_draft(&measures);
+        let said = said.join("\n");
+        for line in [
+            "200 words a minute (transcript), so silence cuts `tight`",
+            "5.0 cuts a minute, a shot 11.0 s",
+            "2.0 zoom-ins a minute to 1.50x at the median, eased",
+            "bottom (26% from the edge), font 4.0% of the height, 1 line(s), about 2 words",
+            "1.1 words a change, so `pop`",
+            "a bed 100% of the time, 14 dB under the voice",
+        ] {
+            assert!(said.contains(line), "{line:?} in:\n{said}");
+        }
+        assert_eq!(preset["values"]["layout"]["aspectRatio"], "9:16");
+        assert_eq!(preset["values"]["audio"]["musicUnderSpeechDb"], 14.0);
+        assert_eq!(preset["choices"]["zooms"]["settings"]["clickScale"], 1.5);
+
+        // Both drafts save: the preset over the tutorial's, the look over the default style's.
+        let tutorial = crate::preset::builtin().remove(0);
+        let mut value = serde_json::to_value(&tutorial).unwrap();
+        crate::preset::merge(&mut value, &preset);
+        let saved: crate::preset::Preset = serde_json::from_value(value).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.values["captions"]["maxWords"], 2);
+        let mut look = serde_json::to_value(crate::style::builtin().remove(0)).unwrap();
+        crate::preset::merge(&mut look, &style.expect("a caption look"));
+        let look: crate::style::Style = serde_json::from_value(look).unwrap();
+        look.validate().unwrap();
+        assert_eq!(look.captions.style, crate::captions::CaptionStyle::Pop);
+        assert_eq!(look.captions.text_color, "#FFFFFF");
+    }
+
+    #[test]
+    fn sound_says_the_bed_its_ducking_and_the_hits() {
+        use crate::media::sound_read::{Hit, Reading};
+        let read = Reading {
+            from_us: 0,
+            to_us: 10_000_000,
+            voice_db: Some(-20.0),
+            pause_db: Some(-32.0),
+            dip_db: Some(-44.0),
+            bed: vec![(0, 10_000_000)],
+            hits: vec![Hit {
+                at_us: 4_000_000,
+                over_db: 4.0,
+                length_us: 300_000,
+                in_speech: false,
+            }],
+        };
+        let text = sound_text(&read, true);
+        for said in [
+            "Voice -20 dBFS, pauses -32 dBFS, dips between words -44 dBFS.",
+            "plays 100% of the time: 0:00-0:10.",
+            "sits 24 dB under the voice.",
+            "ducks about 12 dB",
+            "1 short sound(s) hit (1 in pauses):",
+            "0:04 for 0.3 s, +4 dB against the voice",
+        ] {
+            assert!(text.contains(said), "{said:?} in:\n{text}");
+        }
+    }
+
+    #[test]
+    fn colours_are_measured_with_their_likely_roles() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        made_reference(root.path());
+        let out = colours(root.path(), "made", &args(Op::Colours)).unwrap();
+        // The box is a sixth of the frame; video compression moves colours by a few steps.
+        let role = |name: &str| {
+            let at = out
+                .find(&format!("{name} #"))
+                .unwrap_or_else(|| panic!("{out}"));
+            crate::project::layout::parse_hex_rgb(&out[at + name.len() + 1..at + name.len() + 8])
+                .unwrap()
+        };
+        let near = |got: [u8; 3], want: [u8; 3]| {
+            got.iter()
+                .zip(want)
+                .all(|(g, w)| (*g as i32 - w as i32).abs() <= 12)
+        };
+        assert!(near(role("ground"), [0xF4, 0xEE, 0xE2]), "{out}");
+        assert!(near(role("accent"), [0xD6, 0x28, 0x28]), "{out}");
+        assert!(out.contains("measured at 0:00.5, 0:01.5"), "{out}");
+        // Only the box: red is all there is.
+        let mut boxed = args(Op::Colours);
+        boxed.region = Some([0.3, 0.38, 0.4, 0.24]);
+        let inside = colours(root.path(), "made", &boxed).unwrap();
+        assert!(inside.contains("in the region"), "{inside}");
+        let first = inside.lines().nth(1).unwrap();
+        assert!(first.contains("100") || first.contains(" 9"), "{inside}");
+        boxed.region = Some([0.8, 0.0, 0.4, 1.0]);
+        assert!(colours(root.path(), "made", &boxed).is_err());
+    }
+
+    #[test]
+    fn compare_puts_each_reference_frame_beside_ours() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let root = tempfile::tempdir().unwrap();
+        made_reference(root.path());
+        let mut pair = args(Op::Compare);
+        assert!(
+            compare(&ctx, root.path(), "made", &pair).is_err(),
+            "atUs is missing"
+        );
+        pair.at_us = vec![500_000, 1_500_000];
+        let out = compare(&ctx, root.path(), "made", &pair).unwrap();
+        let Output::Png(png) = &out[0] else {
+            panic!("the board first")
+        };
+        if let Ok(path) = std::env::var("COMPARE_BOARD_OUT") {
+            std::fs::write(path, png).unwrap();
+        }
+        let board = image::load_from_memory(png).unwrap();
+        // Two 640-pixel tiles across, two rows.
+        assert!(
+            board.width() > 1280 && board.width() < 1400,
+            "{}",
+            board.width()
+        );
+        assert!(board.height() > 720, "{}", board.height());
+        let Output::Text(lines) = &out[1] else {
+            panic!("then the lines")
+        };
+        assert!(lines.contains("2: reference 0:01.5 beside ours"), "{lines}");
+    }
+
+    #[test]
+    fn the_description_reads_as_one_paragraph() {
+        assert!(
+            !TOOLS[0].description.contains("  "),
+            "{}",
+            TOOLS[0].description
+        );
+    }
+
+    /// RES-8's acceptance: on a video of known shots (hard cuts between plain pictures), the
+    /// shots named part by part come back with their counts and lengths within 10%.
+    #[test]
+    fn shot_types_are_counted_with_their_share_and_length() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("cuts");
+        std::fs::create_dir_all(&dir).unwrap();
+        // (colour, seconds, type)
+        let known = [
+            ("0x202020", 3.0, "talking head"),
+            ("0xF4EEE2", 2.0, "card"),
+            ("0x1E6FD9", 4.0, "screen"),
+            ("0x202020", 1.5, "talking head"),
+            ("0xD62828", 2.5, "word card"),
+            ("0x1E6FD9", 3.0, "screen"),
+        ];
+        let mut command = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap());
+        command.args(["-y", "-loglevel", "error"]);
+        for (colour, seconds, _) in &known {
+            command.args([
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=c={colour}:s=320x180:d={seconds}:r=25"),
+            ]);
+        }
+        let inputs: String = (0..known.len()).map(|n| format!("[{n}:v]")).collect();
+        command.args([
+            "-filter_complex",
+            &format!("{inputs}concat=n={}:v=1:a=0[v]", known.len()),
+            "-map",
+            "[v]",
+            "-pix_fmt",
+            "yuv420p",
+        ]);
+        assert!(command
+            .arg(dir.join("video.mp4"))
+            .status()
+            .unwrap()
+            .success());
+        let total: f64 = known.iter().map(|s| s.1).sum();
+        crate::files::save_json(
+            &dir.join("research.json"),
+            &Research {
+                id: "cuts".into(),
+                title: "Cuts".into(),
+                duration_us: (total * 1e6) as u64,
+                video: "video.mp4".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut ask = args(Op::Shots);
+        ask.id = Some("cuts".into());
+        // The first part lists its shots to name.
+        ask.to_s = Some(8.0);
+        let listed = shots_op(root.path(), &ask);
+        assert!(listed.starts_with("3 shots start in"), "{listed}");
+        ask.types = vec!["Talking head".into(), "card".into(), "screen".into()];
+        shots_op(root.path(), &ask);
+        // Then the rest; a wrong count or name is refused.
+        ask.from_s = Some(8.0);
+        ask.to_s = None;
+        ask.types = vec!["talking_head".into(), "word card".into()];
+        assert!(shots(root.path(), "cuts", &ask, &|| false)
+            .unwrap_err()
+            .contains("give 3 types"));
+        ask.types = vec!["talking head".into(), "word card".into(), "slide".into()];
+        assert!(shots(root.path(), "cuts", &ask, &|| false)
+            .unwrap_err()
+            .starts_with("Shot 6: \"slide\" is not a shot type"));
+        ask.types = vec!["talking_head".into(), "word-card".into(), "screen".into()];
+        let mix = shots_op(root.path(), &ask);
+        assert!(mix.starts_with("Shot types (6 of 6 shots named)"), "{mix}");
+        let found = research::load(root.path(), "cuts").unwrap();
+        let (mix, average) = research::shot_mix(
+            &found.shot_spans().unwrap(),
+            found.shot_types.as_ref().unwrap(),
+        );
+        let near = |got: f64, want: f64| (got - want).abs() <= want * 0.1;
+        assert!(near(average as f64 / 1e6, total / 6.0), "{average}");
+        for kind in ["talking head", "card", "screen", "word card"] {
+            let want: Vec<f64> = known.iter().filter(|s| s.2 == kind).map(|s| s.1).collect();
+            let got = mix.iter().find(|m| m.kind == kind).unwrap();
+            assert_eq!(got.shots, want.len(), "{kind}");
+            let time: f64 = want.iter().sum();
+            assert!(near(got.share, time / total), "{kind}: {got:?}");
+            assert!(
+                near(got.average_us as f64 / 1e6, time / want.len() as f64),
+                "{kind}: {got:?}"
+            );
+        }
+        // `get` shows the mix with the rhythm.
+        let line = mix_line(&found).unwrap();
+        assert!(
+            line.contains("screen 2 shots, 44% of the time, 3.5 s each"),
+            "{line}"
+        );
+    }
+
+    fn shots_op(root: &std::path::Path, args: &VideoResearchArgs) -> String {
+        shots(root, "cuts", args, &|| false).unwrap()
     }
 
     #[test]
@@ -500,6 +2202,13 @@ mod tests {
             shots: false,
             online: false,
             text: None,
+            section: None,
+            at_s: Vec::new(),
+            sharp: false,
+            region: None,
+            at_us: Vec::new(),
+            short: None,
+            types: Vec::new(),
         };
         assert_eq!(range(&args(None, None), 9_000_000), Ok((0, 9_000_000)));
         assert_eq!(
@@ -508,5 +2217,202 @@ mod tests {
         );
         assert!(range(&args(Some(5.0), Some(1.0)), 9_000_000).is_err());
         assert!(range(&args(Some(-1.0), None), 9_000_000).is_err());
+    }
+
+    #[test]
+    fn the_change_curve_reads_as_rows_of_digits_with_its_peaks() {
+        // Two minutes: still, a cut at 30 s, busy from 60 s to 75 s.
+        let mut change = vec![2u8; 240];
+        change[60] = 120;
+        for v in &mut change[120..150] {
+            *v = 40;
+        }
+        let summary = change_summary(&change);
+        assert!(summary.starts_with(
+            "Picture change, 0 still to 9 busiest, one digit a 5 s:
+0:00 "
+        ));
+        let rows: Vec<&str> = summary.lines().skip(1).take(2).collect();
+        assert_eq!(rows, ["0:00 000000300000", "1:00 999000000000"]);
+        assert!(
+            summary.ends_with("Biggest changes at 0:30, 1:00, 1:05, 1:10."),
+            "{summary}"
+        );
+        assert_eq!(
+            change_summary(&[0]),
+            "Picture change: too short to measure."
+        );
+    }
+
+    #[test]
+    fn rhythm_pages_cuts_and_half_seconds() {
+        let change: Vec<u8> = (0..600)
+            .map(|i| if i % 20 == 0 { 100 } else { 1 })
+            .collect();
+        let all = [
+            cut(5_250_000),
+            dissolve(9_000_000, 10_000_000),
+            cut(200_000_000),
+        ];
+        let page = rhythm_page(&all, &[], &change, 0, 300_000_000);
+        let lines: Vec<&str> = page.lines().collect();
+        assert_eq!(lines[0], "Cuts at 0:05.2.");
+        assert_eq!(lines[1], "Dissolves or fades 0:09.0–0:10.0.");
+        assert_eq!(lines[3], "0:00 90000000000000000000");
+        assert_eq!(lines.len(), 3 + 12 + 1);
+        assert_eq!(lines[15], "… more: `rhythm` with fromS: 120");
+        let tail = rhythm_page(&all, &[], &change, 190_000_000, 300_000_000);
+        assert!(
+            tail.starts_with(
+                "Cuts at 3:20.0.
+"
+            ),
+            "{tail}"
+        );
+        assert!(!tail.contains("more"));
+    }
+
+    #[test]
+    fn camera_moves_read_as_words() {
+        let zoom = Move {
+            kind: MoveKind::ZoomIn,
+            start_us: 1_400_000,
+            end_us: 1_900_000,
+            scale: 1.8,
+            toward: Some((0.33, 0.4)),
+            shift: (-0.25, -0.16),
+            eased: true,
+        };
+        let pan = Move {
+            kind: MoveKind::Pan,
+            start_us: 57_500_000,
+            end_us: 62_300_000,
+            scale: 0.95,
+            toward: None,
+            shift: (-0.82, -0.01),
+            eased: false,
+        };
+        let out = Move {
+            kind: MoveKind::ZoomOut,
+            scale: 1.0 / 1.8,
+            toward: Some((0.8, 0.69)),
+            eased: true,
+            ..zoom
+        };
+        assert_eq!(
+            move_line(&zoom),
+            "Zoom in 1.80× at 0:01.4–0:01.9 (0.5 s, eased), toward 33%, 40% of the frame."
+        );
+        assert_eq!(
+            move_line(&pan),
+            "Pan left 82% of the frame at 0:57.5–1:02.3 (4.8 s)."
+        );
+        assert_eq!(
+            camera_summary(&[zoom, out, pan]),
+            "Camera: 2 zooms (1 in, 1 out; 1.80–1.80×, 0.5–0.5 s), 1 pans; 2 of 3 eased. `rhythm` lists them."
+        );
+        assert_eq!(direction((0.1, -0.3)), "up");
+        assert_eq!(direction((0.2, 0.15)), "down and right");
+        assert!(camera_summary(&[]).starts_with("Camera: holds still"));
+        let page = rhythm_page(&[], &[zoom], &[0; 20], 0, 10_000_000);
+        assert!(
+            page.contains(
+                "
+Zoom in 1.80×"
+            ),
+            "{page}"
+        );
+    }
+
+    #[test]
+    fn notes_are_read_whole_or_by_section() {
+        let notes = "Lead.
+
+## card
+A tutorial.
+
+## shots
+0:00 face
+";
+        assert_eq!(read_notes(notes, Some("shots")), "0:00 face");
+        assert_eq!(
+            read_notes(notes, Some("palette")),
+            "No section `palette`. Sections: (untitled lead), card, shots."
+        );
+        assert_eq!(read_notes(notes, None), notes.trim());
+        assert!(read_notes("", None).starts_with("No notes yet"));
+    }
+
+    #[test]
+    fn cue_frames_stay_inside_and_in_order() {
+        assert_eq!(
+            cue_times(&[3.5, 1.0, 1.0], 9_000_000, 24),
+            Ok(vec![1_000_000, 3_500_000])
+        );
+        assert!(cue_times(&[9.0], 9_000_000, 24).is_err());
+        assert!(cue_times(&[1.0, 2.0, 3.0], 9_000_000, SHARP_FRAMES).is_err());
+    }
+
+    #[test]
+    fn get_shows_the_card_and_maps_the_rest() {
+        let r = Research {
+            id: "abc".into(),
+            title: "How to".into(),
+            duration_us: 1_200_000_000,
+            transitions: Some(vec![cut(60_000_000)]),
+            change: Some(vec![3; 240]),
+            transcript: Some("subtitles".into()),
+            ..Default::default()
+        };
+        let lines: Vec<Line> = (0..1000)
+            .map(|i| line(i, "a fairly long line of words"))
+            .collect();
+        let notes = "## card
+A calm tutorial.
+
+## shots
+0:00 screen, no zoom
+";
+        let out = summary(
+            &r,
+            std::path::Path::new("x"),
+            true,
+            &[],
+            Some(&lines),
+            Some(notes),
+        );
+        assert!(
+            out.contains(
+                "Your card:
+A calm tutorial."
+            ),
+            "{out}"
+        );
+        assert!(!out.contains("screen, no zoom"));
+        assert!(
+            out.contains("Kept, open what the task needs: transcript ~"),
+            "{out}"
+        );
+        assert!(
+            out.contains("notes `shots` ~5 tokens (`notes` with `section`)"),
+            "{out}"
+        );
+        assert!(out.contains("change every half second ~75 tokens (`rhythm`, fromS/toS)"));
+        assert!(out.contains("No change stands out."), "{out}");
+        let plain = summary(
+            &r,
+            std::path::Path::new("x"),
+            true,
+            &[],
+            None,
+            Some("Old notes."),
+        );
+        assert!(
+            plain.contains(
+                "Your notes (no sections yet):
+Old notes."
+            ),
+            "{plain}"
+        );
     }
 }

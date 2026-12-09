@@ -22,6 +22,7 @@ const KIND_LABEL: Record<EffectKind, string> = {
   magnify: "Magnifier",
   dim: "Dim",
   blurBehind: "Blur behind",
+  behindPerson: "Behind the person",
 };
 
 /** The effect tool in hand, shared by the tool buttons (in the preview bar) and the overlay. */

@@ -1,0 +1,28 @@
+{
+  "label": "Broadsheet",
+  "description": "Warm paper, ink and one vermilion, like a printed newspaper.",
+  "light": {
+    "ground": "#F0E9DA",
+    "surface": "#F0E9DA",
+    "ink": "#1C1A16",
+    "muted": "#5F584C",
+    "line": "#3A362F",
+    "accent": "#C8321F",
+    "accent-2": "#1F4E79",
+    "on-accent": "#F0E9DA",
+    "good": "#2F6B3A",
+    "bad": "#C8321F"
+  },
+  "dark": {
+    "ground": "#1C1A16",
+    "surface": "#26231E",
+    "ink": "#F0E9DA",
+    "muted": "#B5AC9A",
+    "line": "#D9D0BE",
+    "accent": "#E0533E",
+    "accent-2": "#7FA7CC",
+    "on-accent": "#1C1A16",
+    "good": "#7DB386",
+    "bad": "#E0533E"
+  }
+}

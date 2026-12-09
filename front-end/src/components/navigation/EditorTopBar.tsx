@@ -179,7 +179,10 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
         <>
           <div className="h-6 w-px bg-studio-800 mx-1 shrink-0" aria-hidden />
           <ProjectName />
-          <SaveIndicator />
+          {/* Fixed width, so Saving… and Saved don't move undo and redo. */}
+          <div className="shrink-0 w-8 lg:w-[6.5rem] flex items-center">
+            <SaveIndicator />
+          </div>
           <div className="h-6 w-px bg-studio-800 mx-1 shrink-0" aria-hidden />
           <div className="flex items-center gap-0.5 shrink-0">
             <IconButton
@@ -333,9 +336,9 @@ const SaveIndicator: React.FC = () => {
         type="button"
         onClick={clearFailure}
         title={`The last change was not saved: ${failed}\nClick to dismiss.`}
-        className="inline-flex items-center gap-1.5 h-control px-2 rounded-control text-label text-danger-fg hover:bg-danger/10 shrink-0"
+        className="inline-flex items-center gap-1.5 h-control px-1.5 rounded-control text-label text-danger-fg hover:bg-danger/10 shrink-0 whitespace-nowrap"
       >
-        <AlertCircle className="w-4 h-4" /> Not saved
+        <AlertCircle className="w-4 h-4" /> <span className="hidden lg:inline">Not saved</span>
       </button>
     );
   }

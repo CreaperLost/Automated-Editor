@@ -1,4 +1,4 @@
-//! Videos from a link (YouTube, archive.org and the other sites yt-dlp reads), downloaded into
+//! Videos from a link (YouTube, X, archive.org and the other sites yt-dlp reads), downloaded into
 //! the project's `media/downloads/` folder and imported like any file. yt-dlp is one program
 //! from its GitHub releases, fetched on first use into the app's data folder and checked
 //! against the release's SHA-256 sums; a copy next to the app, on PATH or in
@@ -614,5 +614,27 @@ mod tests {
         .unwrap();
         eprintln!("{got:?}");
         assert!(got.path.is_file());
+    }
+
+    /// Live: 5 s of a public X post (references are often found there; George, 9 Dec).
+    /// `cargo test --lib web_video_live_x -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn web_video_live_x() {
+        let dir = tempfile::tempdir().unwrap();
+        let got = download(
+            dir.path(),
+            &Request {
+                url: "https://x.com/SpaceX/status/1732824684683784516".into(),
+                from_s: Some(5.0),
+                to_s: Some(10.0),
+            },
+            &|p, m| eprintln!("{p:.2} {m}"),
+            &|| false,
+        )
+        .unwrap();
+        eprintln!("{got:?}");
+        assert!(got.path.is_file());
+        assert_eq!(got.licence.kind, LicenceKind::Unknown);
     }
 }
