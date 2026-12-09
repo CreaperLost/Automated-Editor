@@ -521,10 +521,13 @@ fn is_zero(n: &usize) -> bool {
 /// user's key), puts the narration on the timeline as speech in place of an earlier one (one
 /// undo step), transcribes it with the saved transcription settings and checks the names and
 /// numbers heard. `redo`: scenes (1-based) to voice again even though they didn't change.
+/// `draft`: the free local voice (Kokoro, FCL-12) instead, for checking timing and visuals
+/// before a paid take.
 pub fn faceless_voice_impl(
     state: &AppState,
     transcripts: &super::transcript::TranscriptState,
     redo: &[usize],
+    draft: bool,
     progress: &mut dyn FnMut(f64, &str),
 ) -> Result<VoiceResult, String> {
     use faceless::voice;
@@ -550,27 +553,40 @@ pub fn faceless_voice_impl(
         return Err("The review is not of this script, or a blocker is still open".into());
     }
     let profile = faceless::profile::load(&crate::transcript::settings::config_dir())?;
-    let speak = voice::OpenRouter::from_keychain().ok_or(
-        "Voice needs an OpenRouter key: add it in Settings → Transcription (it is the same key)",
-    )?;
+    let mut settings = profile.profile.voice.clone();
+    let speak: Box<dyn voice::Speak> = if draft {
+        settings.model = faceless::kokoro::MODEL.into();
+        settings.voice = faceless::kokoro::VOICE.into();
+        progress(0.0, "Loading the draft voice");
+        let downloading = std::sync::Mutex::new(&mut *progress);
+        Box::new(faceless::kokoro::Kokoro::load(
+            &faceless::kokoro::model_dir(),
+            &|f| {
+                if let Ok(mut p) = downloading.lock() {
+                    p(
+                        0.0,
+                        &format!("Downloading the draft voice, once: {:.0}%", f * 100.0),
+                    );
+                }
+            },
+        )?)
+    } else {
+        Box::new(voice::OpenRouter::from_keychain().ok_or(
+            "Voice needs an OpenRouter key: add it in Settings → Transcription (it is the same \
+             key), or use the free draft voice",
+        )?)
+    };
     let redo: Vec<usize> = redo.iter().filter_map(|n| n.checked_sub(1)).collect();
     let previous = voice::load(&root);
     let mut made = {
         let progress = std::sync::Mutex::new(&mut *progress);
-        voice::make(
-            &root,
-            &script,
-            &profile.profile.voice,
-            &speak,
-            &redo,
-            &|f, m| {
-                if let Ok(mut p) = progress.lock() {
-                    p(f * 0.7, m)
-                }
-            },
-        )?
+        voice::make(&root, &script, &settings, speak.as_ref(), &redo, &|f, m| {
+            if let Ok(mut p) = progress.lock() {
+                p(f * 0.7, m)
+            }
+        })?
     };
-    if made.generated > 0 {
+    if made.generated > 0 && !draft {
         crate::spend::record(
             &root,
             "Narration",
@@ -1043,7 +1059,14 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     let duration_us = document.duration_us();
     let mut beats = visuals::gather(document, &root);
     visuals::caption(&mut beats, &words);
-    let (errors, notes) = visuals::judge(&beats, &words, duration_us, production.format);
+    let hold = visuals::hold_for(&crate::style::of(document));
+    let (errors, notes) = visuals::judge(
+        &beats,
+        &words,
+        duration_us,
+        production.format,
+        (hold.0, &hold.1),
+    );
     let result = visuals::Visuals {
         beats,
         duration_us,

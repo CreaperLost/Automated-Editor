@@ -117,7 +117,7 @@ pub struct SoundPlaced {
     pub clip_id: String,
 }
 
-/// Puts library sound `sound_id` at `at_us` on the timeline shown (the video's, or short
+/// Puts library sound `sound_id` with its loudest point at `at_us` (SND-10) on the timeline shown (the video's, or short
 /// `short_id`'s), on an effects track: one undo step, importing it into the project (with its
 /// licence) the first time.
 pub fn project_sound_place_impl(
@@ -135,7 +135,9 @@ pub fn project_sound_place_impl(
         expected_revision,
         short_id.as_deref(),
         |document, root| library::asset_for(document, root, &sound),
-        |shown, asset, taken| library::place(shown, asset, at_us, taken),
+        |shown, asset, taken| {
+            library::place(shown, asset, at_us.saturating_sub(sound.peak_us), taken)
+        },
     )?;
     Ok(SoundPlaced {
         project,
@@ -239,12 +241,9 @@ pub fn project_graphic_cues_impl(
             }
             let sound = library::find(&lib, &p.sound)?;
             let (asset, new) = library::asset_for(&next, &root, &sound)?;
-            let peak = crate::media::decode_pcm(Path::new(&sound.path), 48_000 * 10)
-                .map(|b| gc::peak_offset_us(&b.samples, b.channels, b.sample_rate))
-                .unwrap_or(0);
             sounds.insert(
                 p.sound.clone(),
-                (asset.id.clone(), asset.duration_us.max(1), peak),
+                (asset.id.clone(), asset.duration_us.max(1), sound.peak_us),
             );
             if new {
                 imported.push(asset.clone());
@@ -428,11 +427,106 @@ mod tests {
             .iter()
             .all(|s| s.role == crate::sequence::Role::Effects));
         let (track, clip) = document.sequence.clip(&second.clip_id).unwrap();
-        assert_eq!(clip.start_us, 1_000_000);
+        // Placed so its loudest point lands at 1 s (SND-10).
+        let peak = library::find(&library::dir(), "pop").unwrap().peak_us;
+        assert_eq!(clip.start_us, 1_000_000 - peak);
         assert_eq!(track.name, library::TRACK_NAME);
         assert_eq!(track.role, Some(crate::sequence::Role::Effects));
         // Both on the one track: the pop is short, so the second fits after the first.
         assert_eq!(track.clips.len(), 2);
+    }
+
+    /// SND-10 acceptance: a sound whose loudest point is 180 ms in starts 180 ms before its
+    /// word, and in the mix its peak falls within a frame of the word.
+    #[test]
+    fn a_sound_s_peak_lands_on_its_word() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let state = &host.state;
+        // 0.4 s of a quiet hum with one loud spike 180 ms in.
+        let rate = 48_000usize;
+        let samples: Vec<i16> = (0..rate * 2 / 5)
+            .map(|i| {
+                if i == rate * 180 / 1000 {
+                    29_000
+                } else {
+                    ((i as f64 * 330.0 * std::f64::consts::TAU / rate as f64).sin() * 1_500.0)
+                        as i16
+                }
+            })
+            .collect();
+        let file = dir.path().join("thud.wav");
+        std::fs::write(
+            &file,
+            crate::fixtures::generate_pcm16_wav(rate as u32, 1, &samples),
+        )
+        .unwrap();
+        let lib = library::dir();
+        let sound = library::add(
+            &lib,
+            &file,
+            Some("Peak test thud".into()),
+            vec!["test".into()],
+            crate::sequence::Licence {
+                kind: crate::sequence::LicenceKind::NoCredit,
+                source: None,
+            },
+        )
+        .unwrap();
+        assert!(
+            sound.peak_us.abs_diff(180_000) <= 1_000,
+            "{}",
+            sound.peak_us
+        );
+        let (handle, revision) = {
+            let opened = state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            (
+                reader.summary.project_handle.clone(),
+                reader.summary.revision,
+            )
+        };
+        // The word: 2.6 s, in the pause between the second and third phrases.
+        let word_us = 2_600_000;
+        let placed =
+            project_sound_place_impl(state, handle, revision, sound.id.clone(), word_us, None);
+        library::remove(&lib, &sound.id).unwrap();
+        let placed = placed.unwrap();
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        let mut document = reader.document().clone();
+        let (_, clip) = document.sequence.clip(&placed.clip_id).unwrap();
+        assert!(
+            clip.start_us.abs_diff(word_us - 180_000) <= 1_000,
+            "{}",
+            clip.start_us
+        );
+        // Only the sound, mixed.
+        for track in document.sequence.tracks.iter_mut() {
+            if !track.clips.iter().any(|c| c.id == placed.clip_id) {
+                track.muted = true;
+            }
+        }
+        let mixer = crate::media::audio::AudioMixer::new(reader.root(), &document).unwrap();
+        let from = 2_000_000u64 * 48 / 1_000;
+        let mut pcm = Vec::new();
+        for chunk in 0..12u64 {
+            pcm.extend(mixer.read_frames(from + chunk * 4_000, 4_000).unwrap());
+        }
+        let loudest = pcm
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, s)| s.unsigned_abs())
+            .map(|(i, _)| i / 2)
+            .unwrap();
+        let peak_us = (from + loudest as u64) * 1_000 / 48;
+        assert!(
+            peak_us.abs_diff(word_us) <= 1_000_000 / 30,
+            "the mixed peak is at {peak_us} µs, the word at {word_us}"
+        );
     }
 
     #[test]

@@ -14,6 +14,17 @@ const MAX_HOOK_WORDS: usize = 20;
 const MAX_SENTENCE_WORDS: usize = 28;
 const FRAGMENT_WORDS: usize = 4;
 const LENGTH_TOLERANCE: f64 = 0.05;
+/// FCL-15: a chapter opens its question within this many seconds.
+const CHAPTER_QUESTION_S: f64 = 10.0;
+/// FCL-15: where a long video re-hooks (and at its middle), give or take [`REHOOK_SLACK_S`].
+const REHOOK_AT_S: f64 = 120.0;
+const REHOOK_SLACK_S: f64 = 20.0;
+/// FCL-15: a chapter this much over its word budget is noted.
+const BUDGET_OVER: f64 = 0.25;
+/// Words that open a turn in the story: a sentence starting with one re-hooks.
+const TURNS: [&str; 8] = [
+    "but", "yet", "however", "except", "instead", "until", "still", "unless",
+];
 
 pub fn seconds(format: Format) -> (f64, f64) {
     match format {
@@ -49,6 +60,12 @@ pub struct Scene {
     /// "Source: <publisher>" when the scene states a specific claim, number or quote.
     #[serde(default)]
     pub source: String,
+    /// Long: this scene starts a chapter, called this.
+    #[serde(default)]
+    pub chapter: String,
+    /// With `chapter`: its planned length in seconds (else the video's target, split evenly).
+    #[serde(default)]
+    pub chapter_seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
@@ -117,6 +134,148 @@ fn number_set(text: &str) -> Vec<String> {
     found.sort();
     found.dedup();
     found
+}
+
+/// The words that carry meaning, cut to a 5-letter stem so "cost" meets "costs".
+fn content_stems(text: &str) -> std::collections::BTreeSet<String> {
+    const COMMON: [&str; 32] = [
+        "about", "after", "again", "being", "could", "does", "doing", "from", "have", "into",
+        "just", "more", "much", "only", "over", "some", "than", "that", "their", "them", "then",
+        "they", "this", "what", "when", "where", "which", "while", "will", "with", "would", "your",
+    ];
+    normalize(text)
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4 && !COMMON.contains(w))
+        .map(|w| w.chars().take(5).collect())
+        .collect()
+}
+
+/// FCL-13: the ending shares no meaning words with the question the opening asks (the spine,
+/// else the first question the narration asks), so it may not pay the opening off.
+fn payoff_note(script: &Script) -> Option<String> {
+    let opening = if script.spine.trim().is_empty() {
+        let first = &script.scenes.first()?.narration;
+        sentences(first).into_iter().find(|s| s.ends_with('?'))?
+    } else {
+        script.spine.trim().to_string()
+    };
+    let asked = content_stems(&opening);
+    if asked.len() < 2 || script.scenes.len() < 2 {
+        return None;
+    }
+    let last = sentences(&script.scenes.last()?.narration);
+    let ending = last[last.len().saturating_sub(2)..].join(" ");
+    if content_stems(&ending).is_disjoint(&asked) {
+        Some(format!(
+            "The ending shares no words with the opening question \"{opening}\": make sure it \
+             answers it (the attention review's `payoff`)."
+        ))
+    } else {
+        None
+    }
+}
+
+/// FCL-15: the story's shape, as far as code can see it, at `speed`. Chapters (scenes with
+/// `chapter`; the first chapter runs from the first scene) each open a question within
+/// [`CHAPTER_QUESTION_S`] (the first is the opening's, judged by the payoff check) and keep to
+/// a word budget; a long video re-hooks near 2:00 and at its middle. Notes only.
+fn shape_notes(script: &Script, format: Format, speed: f64) -> Vec<String> {
+    let pace = WORDS_PER_SECOND * speed;
+    let mut notes = Vec::new();
+    // Every sentence with the second it starts at and its scene.
+    let mut said = Vec::new();
+    let mut at = 0usize;
+    for (i, scene) in script.scenes.iter().enumerate() {
+        for s in sentences(&scene.narration) {
+            said.push((at as f64 / pace, i, s.clone()));
+            at += words(&s);
+        }
+    }
+    let total = at;
+    if format == Format::Long && total > 0 {
+        let length = total as f64 / pace;
+        let mut marks = vec![("2:00", REHOOK_AT_S)];
+        if length / 2.0 - REHOOK_AT_S > REHOOK_SLACK_S * 2.0 {
+            marks.push(("the middle", length / 2.0));
+        }
+        for (name, mark) in marks {
+            if mark + REHOOK_SLACK_S > length {
+                continue;
+            }
+            let near: Vec<&(f64, usize, String)> = said
+                .iter()
+                .filter(|(t, _, _)| (t - mark).abs() <= REHOOK_SLACK_S)
+                .collect();
+            let rehooks = near.iter().any(|(_, _, s)| {
+                let first = s
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase();
+                s.trim_end().ends_with('?') || TURNS.contains(&first.as_str())
+            });
+            if let (false, Some((t, scene, s))) = (rehooks, near.first()) {
+                notes.push(format!(
+                    "No re-hook near {name} (about {}:{:02}, scene {}, \"{}\"): a new question or a turn from the story there (a sentence asking, or opening with \"but\").",
+                    (*t as u64) / 60,
+                    (*t as u64) % 60,
+                    scene + 1,
+                    s.split_whitespace().take(8).collect::<Vec<_>>().join(" ")
+                ));
+            }
+        }
+    }
+    // Chapters: the scenes each starts at.
+    let starts: Vec<usize> = script
+        .scenes
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| *i == 0 || !s.chapter.trim().is_empty())
+        .map(|(i, _)| i)
+        .collect();
+    if starts.len() < 2 {
+        return notes;
+    }
+    let (low, high) = word_limits(format, speed);
+    let even = (low + high) as f64 / 2.0 / starts.len() as f64;
+    for (n, &start) in starts.iter().enumerate() {
+        let end = starts.get(n + 1).copied().unwrap_or(script.scenes.len());
+        let name = match script.scenes[start].chapter.trim() {
+            "" => format!("Chapter {}", n + 1),
+            title => format!("Chapter {} (\"{title}\")", n + 1),
+        };
+        let lines: Vec<&(f64, usize, String)> = said
+            .iter()
+            .filter(|(_, scene, _)| (start..end).contains(scene))
+            .collect();
+        if n > 0 {
+            let opened = lines.first().map_or(0.0, |l| l.0);
+            let asks = lines
+                .iter()
+                .any(|(t, _, s)| t - opened <= CHAPTER_QUESTION_S && s.trim_end().ends_with('?'));
+            if !asks {
+                notes.push(format!(
+                    "{name} opens no question in its first {CHAPTER_QUESTION_S:.0} s: ask what it answers (or what the last one left open) early."
+                ));
+            }
+        }
+        let used: usize = lines.iter().map(|(_, _, s)| words(s)).sum();
+        let budget = script.scenes[start]
+            .chapter_seconds
+            .filter(|s| *s > 0.0)
+            .map_or(even, |s| s * pace);
+        if used as f64 > budget * (1.0 + BUDGET_OVER) {
+            notes.push(format!(
+                "{name} has {used} words, {:.0}% over its budget of {:.0} (about {:.0} s at this pace): cut it, or give the time back elsewhere.",
+                (used as f64 / budget - 1.0) * 100.0,
+                budget,
+                budget / pace
+            ));
+        }
+    }
+    notes
 }
 
 /// What blocks a script (`errors`) and what only asks for a look (`notes`).
@@ -346,6 +505,10 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
             ));
         }
     }
+    if let Some(note) = payoff_note(script) {
+        notes.push(note);
+    }
+    notes.extend(shape_notes(script, format, speed));
     let analysis = script.scenes.iter().filter(|s| s.analysis).count();
     if format == Format::Long && analysis < 2 && !script.scenes.is_empty() {
         notes.push("A long video should have at least two analysis passages.".into());
@@ -494,6 +657,104 @@ mod tests {
             words.push("so".into());
         }
         words.join(" ")
+    }
+
+    /// FCL-15 acceptance: a chapter that opens no question and runs 40% over its budget gets
+    /// both notes; a long video with no turn near 2:00 gets the re-hook note.
+    #[test]
+    fn a_chapter_with_no_question_over_its_budget_and_a_missing_re_hook_are_noted() {
+        // 1.2× speed: 2.916 words a second. Chapter 2 is planned at 60 s (175 words).
+        let pace = WORDS_PER_SECOND * DEFAULT_SPEED;
+        let mut opening = scene(
+            &padded("Binance said one installer hit $6.34 billion.", 300),
+            &["f1"],
+            false,
+        );
+        opening.chapter = "The breach".into();
+        let mut middle = scene(
+            &padded("The installer reached staff in 40 countries.", 245),
+            &["f2"],
+            false,
+        );
+        middle.chapter = "How it spread".into();
+        middle.chapter_seconds = Some(60.0);
+        let mut last = scene(
+            &padded("Who pays for it? The answer is not known yet.", 300),
+            &[],
+            true,
+        );
+        last.chapter = "Who pays".into();
+        let script = short(vec![opening, middle, last]);
+        let notes = shape_notes(&script, Format::Long, DEFAULT_SPEED);
+        let chapter: Vec<&String> = notes.iter().filter(|n| n.contains("Chapter 2")).collect();
+        assert_eq!(chapter.len(), 2, "{notes:#?}");
+        assert!(chapter[0].contains("opens no question"), "{}", chapter[0]);
+        assert!(
+            chapter[1].contains("40% over its budget of 175"),
+            "{}",
+            chapter[1]
+        );
+        // Chapter 3 asks at once and keeps to its even share; chapter 1 is the opening's.
+        assert!(
+            !notes
+                .iter()
+                .any(|n| n.contains("Chapter 3") || n.contains("Chapter 1")),
+            "{notes:#?}"
+        );
+        // Nothing turns near 2:00 (word 350, inside chapter 2's padding).
+        assert!(
+            notes.iter().any(|n| n.starts_with("No re-hook near 2:00")),
+            "{notes:#?}"
+        );
+        assert!(350.0 / pace > 100.0 && 350.0 / pace < 140.0);
+        // A question there clears it.
+        let mut fixed = script.clone();
+        let mut words: Vec<String> = fixed.scenes[1]
+            .narration
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
+        words[40] = "so. But why did nobody notice?".into();
+        words[0] = "How did it spread? The installer reached staff in 40 countries.".into();
+        fixed.scenes[1].narration = words.join(" ");
+        let notes = shape_notes(&fixed, Format::Long, DEFAULT_SPEED);
+        assert!(
+            !notes.iter().any(|n| n.contains("re-hook near 2:00")),
+            "{notes:#?}"
+        );
+        assert!(
+            !notes.iter().any(|n| n.contains("opens no question")),
+            "{notes:#?}"
+        );
+        // Shorts and scripts without chapters get none of the chapter notes.
+        assert!(shape_notes(
+            &short(vec![scene("A line.", &[], true)]),
+            Format::Short,
+            1.2
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn an_ending_that_never_meets_the_opening_question_is_flagged() {
+        let mut script = short(vec![
+            scene(
+                "Why did one installer reach $6.34 billion in assets? Binance says it did.",
+                &["f1"],
+                false,
+            ),
+            scene("Then the market moved on. Stay tuned.", &[], true),
+        ]);
+        let note = payoff_note(&script).expect("the ending says nothing of the question");
+        assert!(note.contains("Why did one installer"), "{note}");
+        script.scenes[1].narration =
+            "Then the market moved on. One installer was enough to put the assets at risk.".into();
+        assert_eq!(payoff_note(&script), None);
+        // The spine, when written, is the question.
+        script.spine = "Who pays for the breach?".into();
+        assert!(payoff_note(&script).is_some_and(|n| n.contains("Who pays")));
+        script.scenes[1].narration = "In the end the customers pay for the breach.".into();
+        assert_eq!(payoff_note(&script), None);
     }
 
     #[test]

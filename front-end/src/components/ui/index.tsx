@@ -4,7 +4,7 @@
  */
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 
 /** Joins class names, skipping empty ones. */
 export function cn(...parts: (string | false | null | undefined)[]): string {
@@ -57,7 +57,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       )}
       {...rest}
     >
-      {Icon && <Icon className={cn(ICON_SIZES[size], "shrink-0")} aria-hidden />}
+      {Icon && <Icon className={cn(ICON_SIZES[size], "shrink-0", Icon === Loader2 && "animate-spin")} aria-hidden />}
       {children}
       {trailing}
     </button>
@@ -101,7 +101,7 @@ export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
       )}
       {...rest}
     >
-      <Icon className={ICON_SIZES[size]} aria-hidden />
+      <Icon className={cn(ICON_SIZES[size], Icon === Loader2 && "animate-spin")} aria-hidden />
     </button>
   ),
 );
@@ -284,6 +284,8 @@ export function Tabs<T extends string>({
   label,
   className,
   size = "md",
+  variant = "underline",
+  iconsWhenNarrow = false,
 }: {
   items: TabItem<T>[];
   value: T | null;
@@ -291,14 +293,19 @@ export function Tabs<T extends string>({
   label: string;
   className?: string;
   size?: "sm" | "md";
+  /** `segment`: a pill control, for pages inside a panel that already has a tab row. */
+  variant?: "underline" | "segment";
+  /** Inside a narrow `@container`, the tabs not selected show only their icon. */
+  iconsWhenNarrow?: boolean;
 }) {
+  const segment = variant === "segment";
   const current = items.findIndex((i) => i.value === value);
   const stop = Math.max(0, current);
   return (
     <div
       role="tablist"
       aria-label={label}
-      className={cn("flex items-stretch gap-1", className)}
+      className={cn(segment ? "flex items-stretch gap-0.5 rounded-control bg-studio-950/70 p-0.5" : "flex items-stretch gap-1", className)}
       onKeyDown={(event) =>
         groupKey(
           event,
@@ -319,21 +326,23 @@ export function Tabs<T extends string>({
             data-choice=""
             tabIndex={index === stop ? 0 : -1}
             aria-selected={selected}
-            title={title}
+            title={title ?? (iconsWhenNarrow && typeof text === "string" ? text : undefined)}
             onClick={() => onChange(item)}
             className={cn(
               "relative inline-flex items-center gap-1.5 px-3 font-medium transition-colors",
               size === "sm" ? "text-label" : "text-body",
+              segment && "flex-1 justify-center rounded-[5px] px-2",
               selected ? "text-studio-100" : "text-studio-400 hover:text-studio-100",
+              segment && selected && "bg-studio-700 shadow-sm",
             )}
           >
             {Icon && <Icon className="w-4 h-4" aria-hidden />}
-            {text}
+            {iconsWhenNarrow && Icon && !selected ? <span className="@max-[420px]:sr-only">{text}</span> : text}
             <span
               aria-hidden
               className={cn(
                 "absolute left-2 right-2 -bottom-px h-0.5 rounded-full transition-colors",
-                selected ? "bg-accent-hover" : "bg-transparent",
+                selected && !segment ? "bg-accent-hover" : "bg-transparent",
               )}
             />
           </button>
@@ -360,7 +369,8 @@ export type MenuEntry =
       danger?: boolean;
     }
   | { kind: "separator" }
-  | { kind: "heading"; label: string }
+  /** A section title; `detail` is a line under it in body text. */
+  | { kind: "heading"; label: string; detail?: string }
   | { kind: "submenu"; label: string; icon?: LucideIcon; entries: MenuEntry[]; disabled?: boolean };
 
 /** A dropdown menu on a button: Escape closes it, arrows move, Enter chooses. */
@@ -432,14 +442,19 @@ export const Menu: React.FC<{
   );
 };
 
+/** A hint short enough to sit on the right of its label (a key or a few characters); longer
+ * ones go on their own line under it, so the label is never cut. */
+export const isShortcut = (hint: string) => hint.length <= 12;
+
 const MenuEntries: React.FC<{ entries: MenuEntry[]; onDone: () => void }> = ({ entries, onDone }) => (
   <>
     {entries.map((entry, index) => {
       if (entry.kind === "separator") return <div key={index} role="separator" className="my-1 h-px bg-studio-700/70" />;
       if (entry.kind === "heading")
         return (
-          <div key={index} className="px-2.5 pt-2 pb-1 text-meta font-semibold uppercase tracking-wide text-studio-500">
-            {entry.label}
+          <div key={index} className="px-2.5 pt-2 pb-1">
+            <div className="text-meta font-semibold uppercase tracking-wide text-studio-500">{entry.label}</div>
+            {entry.detail && <div className="text-meta text-studio-400 break-words">{entry.detail}</div>}
           </div>
         );
       if (entry.kind === "submenu") return <SubMenu key={index} entry={entry} onDone={onDone} />;
@@ -465,12 +480,17 @@ const MenuEntries: React.FC<{ entries: MenuEntry[]; onDone: () => void }> = ({ e
             {entry.checked ? <Check className="w-4 h-4 text-accent-fg" /> : Icon ? <Icon className="w-4 h-4 text-studio-400" /> : null}
           </span>
           <span className="flex-1 min-w-0">
-            <span className="block truncate">{entry.label}</span>
+            <span className="block break-words">{entry.label}</span>
+            {entry.hint && !isShortcut(entry.hint) && (
+              <span className="block text-meta text-studio-500 break-words">{entry.hint}</span>
+            )}
             {entry.disabled && entry.disabledReason && (
               <span className="block text-meta text-studio-500">{entry.disabledReason}</span>
             )}
           </span>
-          {entry.hint && <span className="text-meta text-studio-500 whitespace-nowrap pt-px">{entry.hint}</span>}
+          {entry.hint && isShortcut(entry.hint) && (
+            <span className="text-meta text-studio-500 whitespace-nowrap pt-px">{entry.hint}</span>
+          )}
         </button>
       );
     })}
@@ -503,7 +523,7 @@ const SubMenu: React.FC<{
         <span className="w-4 h-4 flex items-center justify-center shrink-0">
           {Icon && <Icon className="w-4 h-4 text-studio-400" />}
         </span>
-        <span className="flex-1 truncate">{entry.label}</span>
+        <span className="flex-1 min-w-0 break-words">{entry.label}</span>
         <ChevronRight className="w-3.5 h-3.5 text-studio-500" />
       </button>
       {open && (
@@ -519,6 +539,54 @@ const SubMenu: React.FC<{
           }}
         >
           <MenuEntries entries={entry.entries} onDone={onDone} />
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Settings that are not used every time, behind a button: outside click and Escape close it. */
+export const Popover: React.FC<{
+  trigger: (props: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;
+  children: React.ReactNode;
+  label: string;
+  align?: "left" | "right";
+  width?: number;
+}> = ({ trigger, children, label, align = "right", width = 300 }) => {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }}
+    >
+      {trigger({ open, toggle: () => setOpen((value) => !value), ref: triggerRef })}
+      {open && (
+        <div
+          role="dialog"
+          aria-label={label}
+          style={{ width }}
+          className={cn(
+            "absolute top-full mt-1.5 z-1000 max-h-[70vh] overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-3",
+            align === "right" ? "right-0" : "left-0",
+          )}
+        >
+          {children}
         </div>
       )}
     </div>
@@ -602,7 +670,7 @@ export const PanelHeader: React.FC<{
   actions?: React.ReactNode;
   className?: string;
 }> = ({ title, icon: Icon, detail, actions, className }) => (
-  <div className={cn("flex items-center gap-2 min-h-[40px] px-3 border-b border-studio-800", className)}>
+  <div className={cn("shrink-0 flex items-center gap-1.5 min-h-[48px] px-3 py-2 border-b border-studio-800", className)}>
     {Icon && <Icon className="w-4 h-4 text-studio-400 shrink-0" aria-hidden />}
     <div className="min-w-0 flex-1 flex items-baseline gap-2">
       <h2 className="text-label font-semibold text-studio-100 truncate">{title}</h2>
@@ -744,3 +812,5 @@ export const Notice: React.FC<{
     )}
   </div>
 );
+
+export * from "./panel";

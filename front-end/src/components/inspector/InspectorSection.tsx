@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, LucideIcon } from "lucide-react";
 import { useUiMode } from "../../stores/uiModeStore";
+import { Help } from "../ui";
 
 const SECTION_STATE_KEY = "aeroedits.inspector.sections";
 
@@ -18,8 +19,10 @@ export const InspectorSection: React.FC<{
   title: string;
   icon: LucideIcon;
   extra?: React.ReactNode;
+  /** What the section is for: an (i) beside the title, not a paragraph in it. */
+  help?: string;
   children: React.ReactNode;
-}> = ({ id, title, icon: Icon, extra, children }) => {
+}> = ({ id, title, icon: Icon, extra, help, children }) => {
   const [open, setOpen] = useState(() => readOpenSections()[id] ?? true);
   const advanced = useUiMode((s) => s.advanced);
   // Basic mode: the fine-tuning rows inside, and whether they are shown here.
@@ -44,7 +47,7 @@ export const InspectorSection: React.FC<{
   };
   return (
     <section className="border-b border-studio-800">
-      <div className="flex items-center gap-2 h-11 pl-2 pr-3">
+      <div className="flex items-center gap-2 h-10 pl-2 pr-3">
         <button
           type="button"
           onClick={toggle}
@@ -57,10 +60,11 @@ export const InspectorSection: React.FC<{
           <Icon className="w-4 h-4 shrink-0 text-studio-400" />
           <span className="truncate">{title}</span>
         </button>
+        {help && <Help>{help}</Help>}
         {extra}
       </div>
       {open && (
-        <div className="space-y-3 px-4 pb-4 pt-1">
+        <div className="space-y-2.5 px-3 pb-3 pt-0.5">
           <MoreContext.Provider value={context}>{children}</MoreContext.Provider>
           {!advanced && rows > 0 && <MoreToggle open={more} onToggle={() => setMore(!more)} />}
         </div>

@@ -112,6 +112,10 @@ pub fn load_in(styles: &Path, name: &str) -> Result<Style, String> {
     let text = std::fs::read_to_string(&path).map_err(|_| no_style(styles, wanted))?;
     let mut style: Style =
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    style.design = std::fs::read_to_string(styles.join(&name).join(super::DESIGN_FILE))
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     style.name = name;
     style
         .validate()
@@ -150,6 +154,10 @@ pub fn cached(name: &str) -> Option<Style> {
         let style = std::fs::metadata(folder.join(FILE))
             .and_then(|m| m.modified())
             .ok();
+        let design = std::fs::metadata(folder.join(super::DESIGN_FILE))
+            .and_then(|m| m.modified())
+            .ok();
+        let style = style.max(design);
         let renames = std::fs::metadata(styles.join(RENAMES_FILE))
             .and_then(|m| m.modified())
             .ok();
@@ -197,6 +205,9 @@ pub struct StyleInput {
     #[serde(default)]
     pub previous: Option<String>,
     pub style: Style,
+    /// Its `design.md`; absent keeps the one it has.
+    #[serde(default)]
+    pub design: Option<String>,
 }
 
 /// Saves a style (new, changed, renamed, or a copy of a built-in) and returns it.
@@ -246,15 +257,28 @@ pub fn save_in(styles: &Path, input: &StyleInput) -> Result<Style, String> {
     };
     let mut style = input.style.clone().normalized();
     style.name = name.clone();
+    style.design = match &input.design {
+        Some(design) => design.trim().to_string(),
+        None if input.style.design.is_empty() => source
+            .as_ref()
+            .and_then(|dir| std::fs::read_to_string(dir.join(super::DESIGN_FILE)).ok())
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
+        None => input.style.design.clone(),
+    };
     // Checked without its files, which are taken in below.
     style.validate_parts()?;
+    super::parts::palette(&style.parts.colours)?;
+    super::parts::type_part(&style.parts.type_)?;
+    super::parts::motion(&style.parts.motion)?;
     std::fs::create_dir_all(styles).map_err(|e| format!("{}: {e}", styles.display()))?;
     let stage = styles.join(format!(".saving-{}", uuid::Uuid::new_v4().simple()));
     std::fs::create_dir_all(&stage).map_err(|e| format!("{}: {e}", stage.display()))?;
     let made = (|| {
         let src = source.as_deref();
-        style.brand.logo = take_file(
-            input.style.brand.logo.as_deref(),
+        style.logo = take_file(
+            input.style.logo.as_deref(),
             src,
             &stage,
             "logo",
@@ -270,27 +294,13 @@ pub fn save_in(styles: &Path, input: &StyleInput) -> Result<Style, String> {
             )?
             .ok_or("Give each reference its `file`")?;
         }
-        style.brand.fonts.title.file = take_file(
-            input.style.brand.fonts.title.file.as_deref(),
-            src,
-            &stage,
-            "title-font",
-            FONT_EXTENSIONS,
-        )?;
-        style.brand.fonts.body.file = take_file(
-            input.style.brand.fonts.body.file.as_deref(),
-            src,
-            &stage,
-            "body-font",
-            FONT_EXTENSIONS,
-        )?;
-        style.brand.fonts.data.file = take_file(
-            input.style.brand.fonts.data.file.as_deref(),
-            src,
-            &stage,
-            "data-font",
-            FONT_EXTENSIONS,
-        )?;
+        if !style.design.is_empty() {
+            std::fs::write(
+                stage.join(super::DESIGN_FILE),
+                format!("{}\n", style.design),
+            )
+            .map_err(|e| e.to_string())?;
+        }
         let text = serde_json::to_string_pretty(&style).map_err(|e| e.to_string())?;
         std::fs::write(stage.join(FILE), text + "\n").map_err(|e| e.to_string())
     })();
@@ -406,6 +416,40 @@ pub fn current_name(styles: &Path, name: &str) -> String {
 
 /// The style's file for `given`: its own file kept (linked or copied from `from`), a full path
 /// copied in as `<stem>.<ext>`, or none.
+/// A type part's font file: its own file in `folder` (kept), or a full path copied in as
+/// `<stem>.<ext>`.
+pub(crate) fn take_part_file(
+    given: Option<&str>,
+    folder: &Path,
+    stem: &str,
+) -> Result<Option<String>, String> {
+    let Some(given) = given.map(str::trim).filter(|g| !g.is_empty()) else {
+        return Ok(None);
+    };
+    if plain_file(given) && !Path::new(given).is_absolute() {
+        return if folder.join(given).is_file() {
+            Ok(Some(given.to_string()))
+        } else {
+            Err(format!("The type part has no file \"{given}\""))
+        };
+    }
+    let path = PathBuf::from(given);
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .filter(|e| FONT_EXTENSIONS.contains(&e.as_str()))
+        .ok_or_else(|| format!("A font is a {} file", FONT_EXTENSIONS.join(", ")))?;
+    let size = std::fs::metadata(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .len();
+    if size > MAX_FILE_BYTES {
+        return Err("That font file is too big".into());
+    }
+    let name = format!("{stem}.{ext}");
+    std::fs::copy(&path, folder.join(&name)).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(name))
+}
+
 fn take_file(
     given: Option<&str>,
     from: Option<&Path>,
@@ -455,6 +499,7 @@ mod tests {
             name: name.into(),
             previous: None,
             style: Style::default(),
+            design: None,
         }
     }
 
@@ -465,33 +510,45 @@ mod tests {
         let logo = dir.path().join("mark.svg");
         std::fs::write(&logo, "<svg/>").unwrap();
         let mut first = input("Acme");
-        first.style.brand.logo = Some(logo.display().to_string());
-        first.style.brand.colors.accent = "#ff5500".into();
+        first.style.logo = Some(logo.display().to_string());
+        first.style.parts.colours = "broadsheet".into();
+        first.design = Some("Warm and printed.".into());
         let saved = save_in(styles, &first).unwrap();
-        assert_eq!(saved.brand.logo.as_deref(), Some("logo.svg"));
-        assert_eq!(saved.brand.colors.accent, "#FF5500");
+        assert_eq!(saved.logo.as_deref(), Some("logo.svg"));
+        assert_eq!(saved.parts.colours, "broadsheet");
         assert!(styles.join("Acme").join("logo.svg").is_file());
+        assert_eq!(load_in(styles, "Acme").unwrap().design, "Warm and printed.");
+        let mut gone = input("Gone");
+        gone.style.parts.motion = "no-such-pack".into();
+        assert!(save_in(styles, &gone)
+            .unwrap_err()
+            .contains("no motion part"));
         assert!(save_in(styles, &input("Acme"))
             .unwrap_err()
             .contains("already"));
         // Renamed, keeping its logo by its own file name.
         let mut renamed = input("Acme Dark");
         renamed.previous = Some("Acme".into());
-        renamed.style.brand.logo = Some("logo.svg".into());
+        renamed.style.logo = Some("logo.svg".into());
         assert_eq!(
-            save_in(styles, &renamed).unwrap().brand.logo.as_deref(),
+            save_in(styles, &renamed).unwrap().logo.as_deref(),
             Some("logo.svg")
+        );
+        // Its design comes with it when not given.
+        assert_eq!(
+            load_in(styles, "Acme Dark").unwrap().design,
+            "Warm and printed."
         );
         assert!(!styles.join("Acme").exists());
         assert_eq!(load_in(styles, "Acme").unwrap().name, "Acme Dark");
         let names: Vec<String> = list_in(styles).into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["Light", "Dark", "Broadsheet", "Acme Dark"]);
-        for bad in ["", "../x", "a/b", "Light", "dark"] {
+        assert_eq!(names, ["App", "Broadsheet", "Acme Dark"]);
+        for bad in ["", "../x", "a/b", "App", "broadsheet"] {
             assert!(save_in(styles, &input(bad)).is_err(), "{bad:?}");
         }
         remove_in(styles, "Acme").unwrap();
         assert!(load_in(styles, "Acme Dark").is_err());
-        assert!(remove_in(styles, "Light").is_err());
+        assert!(remove_in(styles, "App").is_err());
     }
 
     #[test]
@@ -531,18 +588,18 @@ mod tests {
     #[test]
     fn a_builtin_is_copied_never_changed() {
         let dir = tempfile::tempdir().unwrap();
-        let mut copy = input("My dark");
-        copy.previous = Some("Dark".into());
-        copy.style = load_in(dir.path(), "dark").unwrap();
-        copy.style.brand.colors.accent = "#00FF00".into();
+        let mut copy = input("My paper");
+        copy.previous = Some("Broadsheet".into());
+        copy.style = load_in(dir.path(), "broadsheet").unwrap();
+        copy.style.parts.motion = "snappy".into();
         save_in(dir.path(), &copy).unwrap();
         assert_eq!(
-            load_in(dir.path(), "My dark").unwrap().brand.colors.accent,
-            "#00FF00"
+            load_in(dir.path(), "My paper").unwrap().parts.motion,
+            "snappy"
         );
         assert_eq!(
-            load_in(dir.path(), "Dark").unwrap().brand.colors.accent,
-            "#0A84FF"
+            load_in(dir.path(), "Broadsheet").unwrap().parts.motion,
+            "firm"
         );
     }
 

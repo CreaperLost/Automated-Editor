@@ -1,12 +1,11 @@
-import React, { useState } from "react";
-import { Check, Crosshair, Plus, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Check, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { api } from "../../lib/ipc";
 import { DEFAULT_ZOOM_SETTINGS, type OpenedProject, type ProjectZoom, type ZoomCurve, type ZoomSettings, type ZoomSuggestion } from "../../lib/types";
-import { InspectorSection, MoreSettings } from "../inspector/InspectorSection";
 import { PresetMarks } from "../presets/PresetMarks";
-import { Notice, Segmented, Switch } from "../ui";
+import { Button, IconButton, Notice, Popover, Segmented, Switch, cn } from "../ui";
 import { formatTime } from "../../lib/format";
 
 const ORIGIN_LABEL = { click: "Click", dwell: "Hover", cluster: "Clicks", typing: "Typing" } as const;
@@ -19,6 +18,9 @@ function editedSpan(zoom: { editedRanges: { startUs: number; endUs: number }[] }
   if (ranges.length === 0) return null;
   return [Math.min(...ranges.map((r) => r.startUs)), Math.max(...ranges.map((r) => r.endUs))];
 }
+
+/** A row of the one list: a zoom on the timeline or a suggestion to accept. */
+type Row = { kind: "zoom"; item: ProjectZoom } | { kind: "suggestion"; item: ZoomSuggestion };
 
 function Slider(props: {
   label: string;
@@ -48,9 +50,10 @@ function Slider(props: {
   );
 }
 
-/// Everything about zooms in one place: auto-zoom options, the suggestions to review, the zooms
-/// on the timeline, and adding a manual one. The timeline's zoom lane still shows them and lets
-/// you drag their timing.
+/// Everything about zooms in one place (UI-11): a top bar to add one, reload them and set the
+/// amount (the other auto-zoom settings and help in a popover); one list in time order where
+/// suggestions wait to be accepted; the selected zoom's amount and follow in a row under it.
+/// The timeline's zoom lane still shows them and lets you drag their timing.
 export const ZoomPanel: React.FC = () => {
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
@@ -83,6 +86,7 @@ export const ZoomPanel: React.FC = () => {
   };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const listRef = useRef<HTMLUListElement>(null);
 
   const zooms = [...(openedProject?.zooms ?? [])].sort(
     (a, b) => (editedSpan(a)?.[0] ?? Infinity) - (editedSpan(b)?.[0] ?? Infinity),
@@ -138,17 +142,203 @@ export const ZoomPanel: React.FC = () => {
   };
 
   const optionsChanged = JSON.stringify(settings) !== JSON.stringify(DEFAULT_ZOOM_SETTINGS);
-  const rowClass = (selected: boolean) =>
-    `group flex items-center gap-2 rounded-md border px-2 py-1.5 cursor-pointer ${
-      selected ? "border-accent-fg/70 bg-accent-hover/15" : "border-studio-800 bg-studio-850 hover:border-accent-hover/40"
-    }`;
 
   if (!openedProject) return null;
 
+  /** Zooms and suggestions in one list, in time order (a cut one last). */
+  const rows: Row[] = [
+    ...zooms.map((zoom): Row => ({ kind: "zoom", item: zoom })),
+    ...suggestions.map((item): Row => ({ kind: "suggestion", item })),
+  ].sort((a, b) => (editedSpan(a.item)?.[0] ?? Infinity) - (editedSpan(b.item)?.[0] ?? Infinity));
+  const selectedRow = rows.find((row) => row.item.id === selectedZoomId);
+  const selectedZoom = selectedRow?.kind === "zoom" ? (selectedRow.item as ProjectZoom) : undefined;
+
+  const accept = (ids: string[]) => void run((project) => api.projectZoomAccept(project.projectHandle, project.revision, ids));
+  const dismiss = (ids: string[]) => void run((project) => api.projectZoomDismiss(project.projectHandle, project.revision, ids));
+  const remove = (id: string) => void run((project) => api.projectZoomDelete(project.projectHandle, project.revision, id));
+  const setScale = (zoom: ProjectZoom, scale: number) =>
+    void run((project) => api.projectZoomUpdate(project.projectHandle, project.revision, { ...zoom, scale }));
+
+  const onListKey = (event: React.KeyboardEvent) => {
+    const at = rows.findIndex((row) => row.item.id === selectedZoomId);
+    const row = rows[at];
+    const key = event.key.toLowerCase();
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const next = rows[Math.max(0, Math.min(rows.length - 1, at < 0 ? 0 : at + (event.key === "ArrowDown" ? 1 : -1)))];
+      if (next) {
+        focus(next.item);
+        listRef.current?.querySelector<HTMLElement>(`[data-zoom="${next.item.id}"]`)?.scrollIntoView({ block: "nearest" });
+      }
+    } else if (key === "a" && row?.kind === "suggestion") accept([row.item.id]);
+    else if (key === "d" && row?.kind === "suggestion") dismiss([row.item.id]);
+    else if ((event.key === "Delete" || event.key === "Backspace") && row?.kind === "zoom") remove(row.item.id);
+    else if (/^[1-6]$/.test(event.key) && row?.kind === "zoom") setScale(row.item as ProjectZoom, SCALES[Number(event.key) - 1]);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  const scaleChoices: number[] = SCALES.includes(settings.clickScale as (typeof SCALES)[number])
+    ? [...SCALES]
+    : [...SCALES, settings.clickScale].sort((a, b) => a - b);
+
+  const moreSettings = (
+    <div className="space-y-3">
+      <p className="text-meta text-studio-400 leading-relaxed">
+        A few strong zooms, not many: activity close together is one zoom, the camera follows the mouse through it, and
+        only the strongest moments are kept. These settings belong to the project; changing an amount changes every
+        automatic zoom. Drag a zoom on the timeline's zoom lane to retime it.
+      </p>
+      <Slider
+        label="Zoom amount"
+        value={settings.clickScale}
+        min={1.1}
+        max={4}
+        step={0.05}
+        format={(v) => `${v.toFixed(2)}×`}
+        onChange={(clickScale) => setSettings({ clickScale })}
+      />
+      <Slider
+        label="Hover zoom (mouse resting)"
+        value={settings.hoverScale}
+        min={1}
+        max={4}
+        step={0.05}
+        format={(v) => (v <= 1 ? "Off" : `${v.toFixed(2)}×`)}
+        onChange={(hoverScale) => setSettings({ hoverScale })}
+      />
+      <Slider
+        label="Zooms per 5 minutes of edit"
+        value={settings.zoomsPerFiveMinutes}
+        min={1}
+        max={30}
+        step={1}
+        format={(v) => `${v}`}
+        onChange={(zoomsPerFiveMinutes) => setSettings({ zoomsPerFiveMinutes })}
+      />
+      <Slider
+        label="Join activity closer than"
+        value={settings.mergeGapMs}
+        min={0}
+        max={10000}
+        step={250}
+        format={(v) => `${(v / 1000).toFixed(1)} s`}
+        onChange={(mergeGapMs) => setSettings({ mergeGapMs })}
+      />
+      <Slider
+        label="Transition"
+        value={settings.transitionMs}
+        min={0}
+        max={3000}
+        step={50}
+        format={(v) => (v ? `${v} ms` : "cut")}
+        onChange={(transitionMs) => setSettings({ transitionMs })}
+      />
+      {settings.transitionMs > 0 && (
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-label text-studio-200" title="How the zoom moves over its transition">
+            Glide
+          </span>
+          <Segmented<ZoomCurve>
+            label="How zooms glide in and out"
+            size="sm"
+            value={settings.curve ?? "smooth"}
+            onChange={(curve) => setSettings({ curve })}
+            options={[
+              { value: "smooth", label: "Smooth" },
+              { value: "snappy", label: "Snappy" },
+              { value: "gentle", label: "Gentle" },
+              { value: "linear", label: "Even" },
+            ]}
+          />
+        </div>
+      )}
+      <Slider
+        label="Shortest zoom"
+        value={settings.minHoldMs}
+        min={500}
+        max={20000}
+        step={100}
+        format={(v) => `${(v / 1000).toFixed(1)} s`}
+        onChange={(minHoldMs) => setSettings({ minHoldMs })}
+      />
+      <Switch checked={settings.follow} onChange={(follow) => setSettings({ follow })} label="Follow the mouse while zoomed" />
+      {settings.follow && (
+        <Slider
+          label="Camera"
+          value={settings.followMs}
+          min={100}
+          max={3000}
+          step={50}
+          format={(v) => (v < 450 ? "Snappy" : v < 1100 ? "Smooth" : "Calm") + ` · ${v} ms`}
+          onChange={(followMs) => setSettings({ followMs })}
+        />
+      )}
+      {optionsChanged && (
+        <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setSettings(DEFAULT_ZOOM_SETTINGS)}>
+          Reset to the defaults
+        </Button>
+      )}
+      <PresetMarks part="zoomSettings" />
+      {diagnostics.length > 0 && (
+        <ul className="space-y-0.5 list-disc pl-4 text-meta text-studio-500">
+          {diagnostics.map((note, index) => (
+            <li key={index}>{note}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+
   return (
-    <div className="h-full overflow-y-auto bg-studio-900 text-label select-none">
-      <div className="px-3 pt-2">
-        <PresetMarks part="zoomSettings" />
+    <div className="h-full flex flex-col min-h-0 bg-studio-900 text-label select-none">
+      <div className="shrink-0 p-2 flex items-center gap-1.5 border-b border-studio-800">
+        <Button
+          variant="primary"
+          size="sm"
+          icon={Plus}
+          disabled={busy || durationUs < 3}
+          onClick={addZoom}
+          title="Zoom into the timeline selection, or around the playhead when nothing is selected"
+        >
+          {selection ? "On selection" : "Add"}
+        </Button>
+        <IconButton
+          icon={RefreshCw}
+          size="sm"
+          disabled={busy}
+          label="Reload zooms from the recording: the automatic ones are found again with these settings (dismissed ones too); zooms you added or changed stay; undo brings the old ones back"
+          onClick={() => void run((project) => api.projectZoomReload(project.projectHandle, project.revision))}
+        />
+        <select
+          aria-label="Zoom amount for automatic zooms"
+          title="Zoom amount: every automatic zoom"
+          value={settings.clickScale}
+          onChange={(e) => setSettings({ clickScale: Number(e.target.value) })}
+          className="ui-field min-w-0 flex-1"
+        >
+          {scaleChoices.map((scale) => (
+            <option key={scale} value={scale}>
+              {Number(scale.toFixed(2))}×
+            </option>
+          ))}
+        </select>
+        <Popover
+          label="Auto-zoom settings"
+          trigger={({ open, toggle, ref }) => (
+            <IconButton
+              ref={ref}
+              icon={SlidersHorizontal}
+              size="sm"
+              label="Auto-zoom settings and help"
+              aria-expanded={open}
+              className={cn(open && "bg-studio-800")}
+              onClick={toggle}
+            />
+          )}
+        >
+          {moreSettings}
+        </Popover>
       </div>
       {error && (
         <Notice tone="danger" onDismiss={() => setError(undefined)}>
@@ -156,317 +346,151 @@ export const ZoomPanel: React.FC = () => {
         </Notice>
       )}
 
-      <div className="p-3 border-b border-studio-800">
-      <button
-        type="button"
-        disabled={busy || durationUs < 3}
-        onClick={addZoom}
-        className="w-full h-control-lg flex items-center justify-center gap-2 rounded-control bg-accent hover:bg-accent-hover border border-accent-hover/40 text-white text-body font-medium disabled:opacity-40 transition-colors"
-        title="Zoom into the timeline selection, or around the playhead when nothing is selected"
-      >
-        <Plus className="w-4 h-4" />
-        {selection ? "Add zoom on the selection" : "Add zoom at the playhead"}
-      </button>
-      </div>
-
-      <InspectorSection
-        id="zoom-auto"
-        title="Auto-zoom"
-        icon={RefreshCw}
-        extra={
-          optionsChanged ? (
-            <button
-              type="button"
-              onClick={() => setSettings(DEFAULT_ZOOM_SETTINGS)}
-              className="text-meta text-studio-400 hover:text-studio-200"
-            >
-              Reset
-            </button>
-          ) : undefined
-        }
-      >
-        <p className="text-meta text-studio-500 leading-relaxed">
-          A few strong zooms, not many: activity close together is one zoom, the camera follows the mouse through
-          it, and only the strongest moments are kept. These settings belong to the project; changing an amount
-          changes every automatic zoom.
-        </p>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void run((project) => api.projectZoomReload(project.projectHandle, project.revision))}
-          className="w-full flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md border border-accent-hover/40 text-accent-fg hover:bg-accent/25 disabled:opacity-40"
-          title="Take the automatic zooms off and find the recording's zooms again with these settings (dismissed ones too). Zooms you added or changed stay. Undo brings the old ones back."
-        >
-          <RefreshCw className="w-3.5 h-3.5" /> Reload zooms from the recording
-        </button>
-        <Slider
-          label="Zoom amount"
-          value={settings.clickScale}
-          min={1.1}
-          max={4}
-          step={0.05}
-          format={(v) => `${v.toFixed(2)}×`}
-          onChange={(clickScale) => setSettings({ clickScale })}
-        />
-        <MoreSettings>
-          <Slider
-            label="Hover zoom (mouse resting)"
-            value={settings.hoverScale}
-            min={1}
-            max={4}
-            step={0.05}
-            format={(v) => (v <= 1 ? "Off" : `${v.toFixed(2)}×`)}
-            onChange={(hoverScale) => setSettings({ hoverScale })}
-          />
-          <Slider
-            label="Zooms per 5 minutes of edit"
-            value={settings.zoomsPerFiveMinutes}
-            min={1}
-            max={30}
-            step={1}
-            format={(v) => `${v}`}
-            onChange={(zoomsPerFiveMinutes) => setSettings({ zoomsPerFiveMinutes })}
-          />
-          <Slider
-            label="Join activity closer than"
-            value={settings.mergeGapMs}
-            min={0}
-            max={10000}
-            step={250}
-            format={(v) => `${(v / 1000).toFixed(1)} s`}
-            onChange={(mergeGapMs) => setSettings({ mergeGapMs })}
-          />
-          <Slider
-            label="Transition"
-            value={settings.transitionMs}
-            min={0}
-            max={3000}
-            step={50}
-            format={(v) => (v ? `${v} ms` : "cut")}
-            onChange={(transitionMs) => setSettings({ transitionMs })}
-          />
-          {settings.transitionMs > 0 && <div className="flex items-center justify-between gap-3">
-            <span className="text-label text-studio-200" title="How the zoom moves over its transition">
-              Glide
-            </span>
-            <Segmented<ZoomCurve>
-              label="How zooms glide in and out"
-              size="sm"
-              value={settings.curve ?? "smooth"}
-              onChange={(curve) => setSettings({ curve })}
-              options={[
-                { value: "smooth", label: "Smooth" },
-                { value: "snappy", label: "Snappy" },
-                { value: "gentle", label: "Gentle" },
-                { value: "linear", label: "Even" },
-              ]}
-            />
-          </div>}
-          <Slider
-            label="Shortest zoom"
-            value={settings.minHoldMs}
-            min={500}
-            max={20000}
-            step={100}
-            format={(v) => `${(v / 1000).toFixed(1)} s`}
-            onChange={(minHoldMs) => setSettings({ minHoldMs })}
-          />
-        </MoreSettings>
-        <Switch
-          checked={settings.follow}
-          onChange={(follow) => setSettings({ follow })}
-          label="Follow the mouse while zoomed"
-        />
-        {settings.follow && (
-          <MoreSettings>
-            <Slider
-              label="Camera"
-              value={settings.followMs}
-              min={100}
-              max={3000}
-              step={50}
-              format={(v) => (v < 450 ? "Snappy" : v < 1100 ? "Smooth" : "Calm") + ` · ${v} ms`}
-              onChange={(followMs) => setSettings({ followMs })}
-            />
-          </MoreSettings>
-        )}
-      </InspectorSection>
-
-      <InspectorSection
-        id="zoom-suggestions"
-        title={`Suggestions${suggestions.length ? ` (${suggestions.length})` : ""}`}
-        icon={Crosshair}
-      >
-        {suggestions.length === 0 ? (
-          <p className="text-meta text-studio-500">
-            {diagnostics.length > 0 && zooms.length === 0
-              ? `No auto-zoom: ${diagnostics[diagnostics.length - 1]}`
-              : "Nothing new to review."}
-          </p>
-        ) : (
+      <div className="shrink-0 px-2 h-8 flex items-center gap-1 border-b border-studio-800/60">
+        <span className="flex-1 min-w-0 truncate text-meta text-studio-400">
+          {zooms.length} zoom{zooms.length === 1 ? "" : "s"}
+          {suggestions.length > 0 && <span className="text-suggest-fg"> · {suggestions.length} suggested</span>}
+        </span>
+        {suggestions.length > 0 && (
           <>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run((project) =>
-                    api.projectZoomAccept(project.projectHandle, project.revision, suggestions.map((s) => s.id)),
-                  )
-                }
-                className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-md bg-accent/30 hover:bg-accent/40 text-accent-fg disabled:opacity-40"
-              >
-                <Check className="w-3.5 h-3.5" /> Accept all
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void run((project) =>
-                    api.projectZoomDismiss(project.projectHandle, project.revision, suggestions.map((s) => s.id)),
-                  )
-                }
-                className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded-md border border-studio-700 text-studio-300 hover:bg-studio-800 disabled:opacity-40"
-              >
-                <X className="w-3.5 h-3.5" /> Dismiss all
-              </button>
-            </div>
-            <div className="space-y-1">
-              {suggestions.map((s) => {
-                const span = editedSpan(s);
-                return (
-                  <div key={s.id} className={rowClass(s.id === selectedZoomId)} onClick={() => focus(s)}>
-                    <span className="font-mono text-studio-400 w-11 shrink-0">{span ? formatTime(span[0]) : "cut"}</span>
-                    <span className="flex-1 min-w-0 truncate text-studio-200">
-                      {ORIGIN_LABEL[s.origin]} · {s.scale.toFixed(1)}×
-                      {span && <span className="text-studio-500"> · {((span[1] - span[0]) / 1e6).toFixed(1)}s</span>}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Accept this zoom"
-                      title="Accept"
-                      disabled={busy}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void run((project) => api.projectZoomAccept(project.projectHandle, project.revision, [s.id]));
-                      }}
-                      className="p-1 rounded-sm text-accent-fg hover:bg-accent/30 disabled:opacity-40"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Dismiss this zoom"
-                      title="Dismiss"
-                      disabled={busy}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void run((project) => api.projectZoomDismiss(project.projectHandle, project.revision, [s.id]));
-                      }}
-                      className="p-1 rounded-sm text-studio-400 hover:text-white hover:bg-studio-700 disabled:opacity-40"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+            <Button size="sm" variant="ghost" icon={Check} disabled={busy} onClick={() => accept(suggestions.map((s) => s.id))}>
+              All
+            </Button>
+            <IconButton
+              icon={X}
+              size="sm"
+              disabled={busy}
+              label="Dismiss all suggestions"
+              onClick={() => dismiss(suggestions.map((s) => s.id))}
+            />
           </>
         )}
-      </InspectorSection>
+      </div>
 
-      <InspectorSection id="zoom-list" title={`Zooms${zooms.length ? ` (${zooms.length})` : ""}`} icon={Plus}>
-        {zooms.length === 0 ? (
-          <p className="text-meta text-studio-500">
-            No zooms yet. Accept a suggestion or add one; drag a zoom on the timeline's zoom lane to retime it.
+      <div className="flex-1 min-h-0 overflow-y-auto p-1">
+        {rows.length === 0 ? (
+          <p className="p-2 text-meta text-studio-500">
+            {diagnostics.length > 0 ? `No auto-zoom: ${diagnostics[diagnostics.length - 1]}` : "No zooms yet. Add one, or reload them from the recording."}
           </p>
         ) : (
-          <div className="space-y-1">
-            {zooms.map((zoom) => {
-              const span = editedSpan(zoom);
-              const selected = zoom.id === selectedZoomId;
+          <ul
+            ref={listRef}
+            role="listbox"
+            aria-label="Zooms and suggestions"
+            tabIndex={0}
+            onKeyDown={onListKey}
+            className="outline-none"
+            title="Up and down move, A accepts, D dismisses, Delete removes, 1–6 pick the amount"
+          >
+            {rows.map((row) => {
+              const span = editedSpan(row.item);
+              const selected = row.item.id === selectedZoomId;
+              const suggestion = row.kind === "suggestion";
+              const zoom = row.item as ProjectZoom;
+              const origin = !suggestion && zoom.source === "manual" ? "Manual" : ORIGIN_LABEL[row.item.origin];
               return (
-                <div key={zoom.id} className="space-y-1.5">
-                  <div className={rowClass(selected)} onClick={() => focus(zoom)}>
-                    <span className="font-mono text-studio-400 w-11 shrink-0">{span ? formatTime(span[0]) : "cut"}</span>
-                    <span className="flex-1 min-w-0 truncate text-studio-200">
-                      {zoom.source === "manual" ? "Manual" : ORIGIN_LABEL[zoom.origin]} · {zoom.scale.toFixed(1)}×
-                      {span && <span className="text-studio-500"> · {((span[1] - span[0]) / 1e6).toFixed(1)}s</span>}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label="Delete this zoom"
-                      title="Delete (undoable)"
+                <li
+                  key={row.item.id}
+                  data-zoom={row.item.id}
+                  role="option"
+                  aria-selected={selected}
+                  onClick={() => {
+                    focus(row.item);
+                    window.setTimeout(() => listRef.current?.focus({ preventScroll: true }));
+                  }}
+                  className={cn(
+                    "group flex items-center gap-2 rounded-control px-2 h-8 cursor-pointer",
+                    selected ? "bg-accent-hover/15 ring-1 ring-inset ring-accent/50" : "hover:bg-studio-850",
+                    suggestion && "text-suggest-fg",
+                  )}
+                >
+                  <span className="font-mono tabular-nums text-studio-400 w-14 shrink-0">{span ? formatTime(span[0]) : "cut"}</span>
+                  <span className={cn("flex-1 min-w-0 truncate", suggestion ? "italic" : "text-studio-200")}>
+                    {origin} · {row.item.scale.toFixed(1)}×
+                    {span && <span className="text-studio-500 not-italic"> · {((span[1] - span[0]) / 1e6).toFixed(1)}s</span>}
+                  </span>
+                  {suggestion ? (
+                    <>
+                      <IconButton
+                        icon={Check}
+                        size="sm"
+                        tabIndex={-1}
+                        disabled={busy}
+                        label="Accept this zoom (A)"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          accept([row.item.id]);
+                        }}
+                      />
+                      <IconButton
+                        icon={X}
+                        size="sm"
+                        tabIndex={-1}
+                        disabled={busy}
+                        label="Dismiss this zoom (D)"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          dismiss([row.item.id]);
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <IconButton
+                      icon={Trash2}
+                      size="sm"
+                      tabIndex={-1}
                       disabled={busy}
+                      label="Delete this zoom (Delete; undoable)"
+                      className="opacity-0 group-hover:opacity-100 focus:opacity-100"
                       onClick={(event) => {
                         event.stopPropagation();
-                        void run((project) => api.projectZoomDelete(project.projectHandle, project.revision, zoom.id));
+                        remove(row.item.id);
                       }}
-                      className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-700 disabled:opacity-40"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  {selected && settings.follow && (
-                    <label className="pl-2 flex items-center gap-2 text-meta text-studio-300">
-                      <input
-                        type="checkbox"
-                        checked={!zoom.fixed}
-                        disabled={busy}
-                        onChange={(e) =>
-                          void run((project) =>
-                            api.projectZoomUpdate(project.projectHandle, project.revision, { ...zoom, fixed: !e.target.checked }),
-                          )
-                        }
-                        className=""
-                      />
-                      Follow the mouse (off: stays on its center)
-                    </label>
+                    />
                   )}
-                  {selected && (
-                    <div className="pl-2 pr-1 pb-1 flex items-center gap-1" role="group" aria-label="Zoom amount">
-                      <span className="text-studio-400 mr-1">Zoom</span>
-                      {SCALES.map((scale) => (
-                        <button
-                          key={scale}
-                          type="button"
-                          disabled={busy}
-                          aria-pressed={Math.abs(zoom.scale - scale) < 0.01}
-                          onClick={() =>
-                            void run((project) =>
-                              api.projectZoomUpdate(project.projectHandle, project.revision, { ...zoom, scale }),
-                            )
-                          }
-                          className={`flex-1 py-0.5 rounded font-mono text-meta disabled:opacity-40 ${
-                            Math.abs(zoom.scale - scale) < 0.01
-                              ? "bg-accent text-white"
-                              : "bg-studio-850 text-studio-300 hover:bg-studio-800"
-                          }`}
-                        >
-                          {scale}×
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                </li>
               );
             })}
-          </div>
-        )}
-      </InspectorSection>
-
-      {diagnostics.length > 1 && (
-        <details className="text-meta text-studio-500">
-          <summary className="cursor-pointer">
-            <RotateCcw className="inline w-3 h-3 mr-1" />
-            Auto-zoom notes
-          </summary>
-          <ul className="mt-1 space-y-0.5 list-disc pl-4">
-            {diagnostics.map((note, index) => (
-              <li key={index}>{note}</li>
-            ))}
           </ul>
-        </details>
+        )}
+      </div>
+
+      {selectedZoom && (
+        <div className="shrink-0 p-2 space-y-1.5 border-t border-studio-800">
+          <div className="flex items-center gap-1" role="group" aria-label="Zoom amount">
+            {SCALES.map((scale, index) => (
+              <button
+                key={scale}
+                type="button"
+                disabled={busy}
+                title={`${scale}× (${index + 1})`}
+                aria-pressed={Math.abs(selectedZoom.scale - scale) < 0.01}
+                onClick={() => setScale(selectedZoom, scale)}
+                className={cn(
+                  "flex-1 h-7 rounded-control font-mono text-meta disabled:opacity-40",
+                  Math.abs(selectedZoom.scale - scale) < 0.01 ? "bg-accent text-white" : "bg-studio-850 text-studio-300 hover:bg-studio-800",
+                )}
+              >
+                {scale}×
+              </button>
+            ))}
+          </div>
+          {settings.follow && (
+            <label className="flex items-center gap-2 text-meta text-studio-300">
+              <input
+                type="checkbox"
+                checked={!selectedZoom.fixed}
+                disabled={busy}
+                onChange={(e) =>
+                  void run((project) =>
+                    api.projectZoomUpdate(project.projectHandle, project.revision, { ...selectedZoom, fixed: !e.target.checked }),
+                  )
+                }
+              />
+              Follow the mouse (off: stays on its center)
+            </label>
+          )}
+        </div>
       )}
     </div>
   );

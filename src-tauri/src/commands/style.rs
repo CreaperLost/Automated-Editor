@@ -13,8 +13,10 @@ pub struct StylesView {
     pub styles: Vec<StyleView>,
     /// The open project's style (by its name now), if a project is open.
     pub project_style: Option<String>,
-    /// The graphics look's presets (app, calm, bold).
-    pub look_presets: Vec<crate::graphics::look::PresetView>,
+    /// The parts styles join: palettes, type and surface, motion packs, grounds.
+    pub parts: crate::style::parts::PartsView,
+    /// The open project's colour set, if a project is open.
+    pub color_set: Option<crate::style::parts::ColorSet>,
     /// Every graphics look token's name.
     pub token_names: Vec<&'static str>,
     /// The background presets a frame can use.
@@ -31,7 +33,7 @@ pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<S
     let dir = store::dir();
     // Made before a style of the user's own is saved, so "Open the styles folder" has one.
     let _ = std::fs::create_dir_all(&dir);
-    let (project_style, own, luts) = match project_handle {
+    let (project_style, color_set, own, luts) = match project_handle {
         Some(handle) => {
             let opened = state.opened_project.lock();
             let reader = opened.as_ref().ok_or("No opened project")?;
@@ -52,14 +54,20 @@ pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<S
                 })
                 .collect();
             let luts = crate::render::grade::list(reader.root());
-            (Some(store::current_name(&dir, &document.style)), own, luts)
+            (
+                Some(store::current_name(&dir, &document.style)),
+                Some(document.color_set),
+                own,
+                luts,
+            )
         }
-        None => (None, Vec::new(), Vec::new()),
+        None => (None, None, Vec::new(), Vec::new()),
     };
     Ok(StylesView {
         styles: store::list_in(&dir).iter().map(style::view).collect(),
         project_style,
-        look_presets: crate::graphics::look::presets(),
+        parts: crate::style::parts::view(),
+        color_set,
         token_names: crate::graphics::look::token_names(),
         backgrounds: crate::project::layout::BACKGROUND_PRESETS.to_vec(),
         own,
@@ -150,24 +158,29 @@ pub fn style_patch_impl(
             store::StyleInput {
                 name: target.to_string(),
                 previous: None,
+                design: Some(next.design.clone()),
                 style: next,
             }
         }
         None => store::StyleInput {
             name: current.name.clone(),
             previous: Some(current.name.clone()),
+            design: Some(next.design.clone()),
             style: next,
         },
     };
     let saved = style_save_impl(state, input)?;
-    if copied && save_as.is_none() {
+    // The open project wears a copy made for it: one saved under a new name (a style copied
+    // or suggested for this video), or a built-in's copy when it wore the built-in. Its
+    // graphics are then made in it from the start, not in the old style and changed after.
+    if copied {
         let wore = {
             let opened = state.opened_project.lock();
             opened.as_ref().map(|r| {
                 (
                     r.summary.project_handle.clone(),
                     r.document().revision,
-                    r.document().style.eq_ignore_ascii_case(&current.name),
+                    save_as.is_some() || r.document().style.eq_ignore_ascii_case(&current.name),
                 )
             })
         };
@@ -185,6 +198,61 @@ pub fn style_remove_impl(state: &AppState, name: String) -> Result<(), String> {
 }
 
 /// Dresses the open project in style `name`, one undo step; every graphic renders again.
+/// Puts the open project in its palette's light or dark set; every graphic renders again.
+pub fn project_color_set_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    set: crate::style::parts::ColorSet,
+) -> Result<OpenedProject, String> {
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    if reader.document().color_set == set {
+        return Ok(reader.view_or_summary(None));
+    }
+    let mut next = reader.document().clone();
+    next.color_set = set;
+    let project = reader.commit_document(expected_revision, next)?;
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    crate::graphics::render::request_all(reader.root(), &reader.history().current);
+    Ok(project)
+}
+
+/// The look check (KIT-9) for the Style panel: the board of this video in its style and up to
+/// two more, and what it asks.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LookBoard {
+    /// A PNG data URL.
+    pub image: String,
+    pub text: String,
+}
+
+pub fn style_look_check_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<LookBoard, String> {
+    {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+    }
+    let (png, text) = crate::mcp::look_check::board(state, &[])?;
+    use base64::Engine;
+    Ok(LookBoard {
+        image: format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        ),
+        text,
+    })
+}
+
 pub fn project_style_set_impl(
     state: &AppState,
     project_handle: String,

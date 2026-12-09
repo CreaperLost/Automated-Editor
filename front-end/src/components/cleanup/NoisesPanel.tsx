@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, ChevronDown, Loader2, Play, Volume2, VolumeX } from "lucide-react";
+import { AlertCircle, Loader2, Play, Search, Volume2, VolumeX } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { noiseId, useNoiseStore, type NoiseFilter } from "../../stores/noiseStore";
 import { useJumpCutStore } from "../../stores/jumpCutStore";
@@ -7,7 +7,24 @@ import { api } from "../../lib/ipc";
 import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import { soundSources } from "../../lib/sequence";
 import type { FoundNoise, NoiseKind } from "../../lib/types";
-import { Button, IconButton, Segmented, cn } from "../ui";
+import {
+  BottomBar,
+  Button,
+  EmptyState,
+  Help,
+  IconButton,
+  List,
+  Panel,
+  Row,
+  RowTime,
+  Segmented,
+  SettingsPopover,
+  SliderField,
+  Summary,
+  TopBar,
+  cn,
+  useListKeysFor,
+} from "../ui";
 import { requestPanel } from "../layout/dockLayout";
 import { saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
 import { formatTime } from "../../lib/format";
@@ -37,7 +54,6 @@ export const NoisesPanel: React.FC = () => {
   // The sensitivity starts from the project's (its preset's unless changed there).
   useCleanupFromProject(openedProject);
   const [applying, setApplying] = React.useState(false);
-  const [settingsOpen, setSettingsOpen] = React.useState(false);
 
   const sounds = soundSources(openedProject).filter((sound) => sound.placed);
   const soundKey = key && sounds.some((sound) => sound.key === key) ? key : (sounds.find((s) => s.speech) ?? sounds[0])?.key;
@@ -121,219 +137,226 @@ export const NoisesPanel: React.FC = () => {
     if (!useProjectStore.getState().isPlaying) window.setTimeout(() => togglePlayback(), 60);
   };
 
-  const slider = (label: string, aria: string, value: number, shownValue: string, min: number, max: number, step: number,
-    onChange: (value: number) => void, hint: string) => (
-    <label className="block space-y-1.5">
-      <div className="flex justify-between text-label">
-        <span className="text-studio-300">{label}</span>
-        <span className="font-mono text-meta tabular-nums text-studio-200">{shownValue}</span>
-      </div>
-      <input type="range" aria-label={aria} min={min} max={max} step={step} value={value}
-        onChange={(e) => onChange(Number(e.target.value))} className="w-full h-1.5 cursor-pointer" />
-      <p className="text-meta text-studio-500">{hint}</p>
-    </label>
-  );
+  const kinds: Record<NoiseKind, string> = { click: "text-danger-fg", knock: "text-danger-fg", mouth: "text-danger-fg", breath: "text-caption" };
+  const keys = useListKeysFor(shown, {
+    onMove: (noise) => seekPlayback(noise.startUs),
+    onSelect: (noise) => !noise.muted && noise.kind !== null && useNoiseStore.getState().toggle(noiseId(noise)),
+    onPlay: audition,
+    onRemove: (noise) => void setMuted([noise], !noise.muted),
+  });
+  const lastScan = scan?.config
+    ? `Last scan at ${Math.round(scan.config.sensitivity * 100)}% sensitivity, ${scan.config.paddingMs} ms room${
+        scan.guarded ? "; the transcript's words are never muted" : ""
+      }. Noises close together are one place.`
+    : undefined;
 
-  if (!openedProject) return <p className="p-3 text-label text-studio-500">Open a project to find mouth noises.</p>;
+  if (!openedProject) return <EmptyState>Open a project to find mouth noises.</EmptyState>;
 
   return (
-    <div className="h-full flex flex-col min-h-0 bg-studio-900/95 select-none">
-      <div className="shrink-0 p-3 space-y-3 border-b border-studio-800">
-        {sounds.length > 1 && (
-          <label className="flex items-center justify-between gap-3 text-label text-studio-300">
-            <span>Sound</span>
-            <select
-              aria-label="Sound to find noises in"
-              value={soundKey ?? ""}
-              onChange={(e) => useNoiseStore.getState().chooseSound(e.target.value)}
-              className="ui-field min-w-0 max-w-56 truncate"
-            >
-              {sounds.map((sound) => (
-                <option key={sound.key} value={sound.key}>
-                  {sound.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant={noises.length > 0 ? "secondary" : "primary"}
-            icon={busy ? Loader2 : undefined}
-            className={cn("flex-1", busy && "[&>svg]:animate-spin")}
-            onClick={() => void find()}
-            disabled={busy || applying || !soundKey}
-            title="Listen to the whole sound for clicks, lip smacks, pops and breaths"
-          >
-            {busy ? "Listening…" : scan?.config ? "Find again" : "Find noises"}
-          </Button>
-          <IconButton
-            icon={ChevronDown}
-            label={settingsOpen ? "Hide the settings" : "Settings: sensitivity and room"}
-            active={settingsOpen}
-            onClick={() => setSettingsOpen(!settingsOpen)}
-            className={cn("transition-transform", !settingsOpen && "-rotate-90")}
-          />
-        </div>
-
-        {settingsOpen && (
-          <div className="space-y-3">
-            {slider("Sensitivity", "Noise sensitivity", sensitivity, `${Math.round(sensitivity * 100)}%`, 0, 1, 0.05,
-              (value) => {
-                useNoiseStore.getState().configure({ sensitivity: value });
-                saveCleanupSoon();
-              },
-              "Higher also finds fainter noises; listen before muting them.")}
-            {slider("Room around each noise", "Room muted around each noise", paddingMs, `${paddingMs} ms`, 0, 100, 5,
-              (value) => useNoiseStore.getState().configure({ paddingMs: value }),
-              "Each noise is muted from where it rises out of the room to where it fades, plus this. Never into a word.")}
-            <p className="text-meta text-studio-500">Settings apply to the next Find.</p>
-          </div>
-        )}
-
-        {scan?.config && (
-          <p className="text-meta text-studio-500">
-            Last scan at {Math.round(scan.config.sensitivity * 100)}% sensitivity, {scan.config.paddingMs} ms room
-            {scan.guarded ? "; the transcript's words are never muted." : "."} Noises close together are one place.
-          </p>
-        )}
-        {scan?.config && !scan.guarded && (
-          <p className="text-meta text-suggest-fg">
-            This sound had no transcript then, so nothing guarded the words. Transcribe it and find again.
-          </p>
-        )}
-        {!scan?.config && noises.length === 0 && (
-          <p className="text-meta text-studio-500">
-            Found in the sound itself, even where a word's timing covers them, and muted in place: timing and every other track
-            stay. Transcribe first: the transcript's words are never muted.
-          </p>
-        )}
-
-        {notice && (
-          <div role="status" className="flex items-center justify-between gap-2 rounded-control bg-studio-850 px-3 py-2">
-            <span className="text-meta text-studio-300">{notice}</span>
-            <Button
+    <Panel
+      className="select-none"
+      top={
+        <TopBar
+          title="Mouth noises"
+          lead={
+            sounds.length > 1 && (
+              <select
+                aria-label="Sound to find noises in"
+                value={soundKey ?? ""}
+                onChange={(e) => useNoiseStore.getState().chooseSound(e.target.value)}
+                className="ui-field h-8 min-w-0 max-w-40 truncate"
+              >
+                {sounds.map((sound) => (
+                  <option key={sound.key} value={sound.key}>
+                    {sound.label}
+                  </option>
+                ))}
+              </select>
+            )
+          }
+          actions={
+            <>
+              <SettingsPopover label="Settings: sensitivity and room">
+                <SliderField
+                  label="Sensitivity"
+                  value={Math.round(sensitivity * 100)}
+                  min={0}
+                  max={100}
+                  step={5}
+                  unit="%"
+                  help="Higher also finds fainter noises; listen before muting them."
+                  onChange={(value) => {
+                    useNoiseStore.getState().configure({ sensitivity: value / 100 });
+                    saveCleanupSoon();
+                  }}
+                />
+                <SliderField
+                  label="Room"
+                  value={paddingMs}
+                  min={0}
+                  max={100}
+                  step={5}
+                  unit="ms"
+                  help="Each noise is muted from where it rises out of the room to where it fades, plus this. Never into a word."
+                  onChange={(value) => useNoiseStore.getState().configure({ paddingMs: value })}
+                />
+                <p className="text-meta text-studio-500">Settings apply to the next Find.</p>
+              </SettingsPopover>
+              <Button
+                variant={noises.length > 0 ? "secondary" : "primary"}
+                size="sm"
+                icon={busy ? Loader2 : Search}
+                className={cn(busy && "[&>svg]:animate-spin")}
+                onClick={() => void find()}
+                disabled={busy || applying || !soundKey}
+                title="Listen to the whole sound for clicks, lip smacks, pops and breaths"
+              >
+                {busy ? "Listening…" : scan?.config ? "Again" : "Find"}
+              </Button>
+            </>
+          }
+        >
+          {noises.length > 0 && (
+            <Segmented<NoiseFilter>
+              label="Places shown"
               size="sm"
-              variant="ghost"
-              onClick={() => {
-                useJumpCutStore.getState().setActivePass("silence");
-                requestPanel("jumpCuts");
-              }}
-            >
-              Jump cuts
-            </Button>
-          </div>
-        )}
-        {error && (
-          <div role="alert" className="px-3 py-2 rounded-control bg-danger/10 border border-danger/30 flex items-start gap-2 text-label text-danger-fg">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-            <span className="flex-1">{error}</span>
-            <button type="button" className="text-meta underline" onClick={() => useNoiseStore.setState({ error: null })}>
-              Dismiss
-            </button>
-          </div>
-        )}
-        {scan && scan.diagnostics.length > 0 && !error && (
-          <div className="px-3 py-2 rounded-control bg-suggest/10 border border-suggest/30 text-meta text-suggest-fg space-y-1">
-            {scan.diagnostics.map((item) => (
-              <p key={item}>{item}</p>
-            ))}
-          </div>
-        )}
-
-        {noises.length > 0 && (
-          <Segmented<NoiseFilter>
-            label="Places shown"
-            size="sm"
-            className="w-full [&>button]:flex-1"
-            value={filter}
-            onChange={(next) => useNoiseStore.getState().setFilter(next)}
-            options={[
-              { value: "found", label: `Clear ${counts.found}`, title: "Clear of words: chosen to mute" },
-              { value: "near", label: `Near words ${counts.near}`, title: "Right next to speech: may be part of a word, listen first" },
-              { value: "muted", label: `Muted ${counts.muted}`, title: `Muted now (${(mutedMs / 1000).toFixed(1)} s in all)` },
-              { value: "all", label: "All" },
-            ]}
-          />
-        )}
-      </div>
-
-      <ul className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1" aria-label="Mouth noises">
-        {noises.length > 0 && shown.length === 0 && (
-          <li className="px-1 text-meta text-studio-500">
-            {filter === "muted" ? "Nothing is muted." : filter === "near" ? "None right next to words." : "Nothing left here."}
-          </li>
-        )}
-        {scan?.config && noises.length === 0 && !busy && (
-          <li className="px-1 text-meta text-studio-500">No noises found at this sensitivity.</li>
-        )}
-        {shown.map((noise) => {
-          const id = noiseId(noise);
-          const on = !!selected[id] && !noise.muted;
-          const ms = Math.round((noise.sourceEndUs - noise.sourceStartUs) / 1000);
-          return (
-            <li
-              key={id}
-              onClick={() => seekPlayback(noise.startUs)}
-              className={cn(
-                "flex items-center gap-2 rounded-control border px-2 h-9 cursor-pointer transition-colors",
-                playingId === id ? "border-accent/60 bg-accent/10" : on ? "bg-studio-850 border-studio-700" : "bg-transparent border-studio-800",
-                noise.muted && "text-studio-500",
-              )}
-              title={noise.nearSpeech && !noise.muted ? "Right next to speech: it may be part of a word. Listen first." : undefined}
-            >
+              className="w-full [&>button]:flex-1"
+              value={filter}
+              onChange={(next) => useNoiseStore.getState().setFilter(next)}
+              options={[
+                { value: "found", label: `Clear ${counts.found}`, title: "Clear of words: chosen to mute" },
+                { value: "near", label: `Near words ${counts.near}`, title: "Right next to speech: may be part of a word, listen first" },
+                { value: "muted", label: `Muted ${counts.muted}`, title: `Muted now (${(mutedMs / 1000).toFixed(1)} s in all)` },
+                { value: "all", label: "All" },
+              ]}
+            />
+          )}
+          {scan?.config && !scan.guarded && (
+            <p className="text-meta text-suggest-fg">This sound had no transcript then, so nothing guarded the words. Transcribe it and find again.</p>
+          )}
+        </TopBar>
+      }
+      bottom={
+        noises.length > 0 && (
+          <BottomBar>
+            {filter === "muted" ? (
+              <Button variant="ghost" size="sm" disabled={applying || shown.length === 0} onClick={() => void setMuted(shown, false)}>
+                Unmute all {shown.length}
+              </Button>
+            ) : (
               <input
                 type="checkbox"
-                checked={on}
-                disabled={noise.muted || noise.kind === null}
-                onClick={(e) => e.stopPropagation()}
-                onChange={() => useNoiseStore.getState().toggle(id)}
-                aria-label={`Choose the ${kindLabel(noise).toLowerCase()} at ${formatTime(noise.startUs, 2)}`}
-                className="w-4 h-4 cursor-pointer shrink-0"
+                checked={allShownChosen}
+                disabled={choosable.length === 0}
+                onChange={() => useNoiseStore.getState().selectAll(choosable.map(noiseId), !allShownChosen)}
+                aria-label={allShownChosen ? "Choose none" : "Choose all"}
+                title={allShownChosen ? "Choose none" : "Choose all"}
+                className="w-4 h-4 cursor-pointer"
               />
-              <span className="font-mono text-meta tabular-nums text-studio-200">{formatTime(noise.startUs, 2)}</span>
-              <span className={cn("min-w-0 flex-1 truncate text-label", noise.muted ? "text-studio-500" : "text-studio-300")}>
-                {kindLabel(noise)}
-                {noise.count > 1 && <span className="text-studio-500"> ×{noise.count}</span>}
-                {noise.nearSpeech && !noise.muted && <span className="text-suggest-fg"> · near words</span>}
-              </span>
-              <span className="font-mono text-meta tabular-nums text-studio-500 shrink-0">{ms} ms</span>
-              <span className="flex shrink-0" onClick={(e) => e.stopPropagation()}>
-                <IconButton icon={Play} size="sm" label="Listen: play from just before it" onClick={() => audition(noise)} />
-                {noise.muted ? (
-                  <IconButton icon={Volume2} size="sm" label="Unmute it" disabled={applying} onClick={() => void setMuted([noise], false)} />
-                ) : (
-                  <IconButton icon={VolumeX} size="sm" label="Mute it" disabled={applying} onClick={() => void setMuted([noise], true)} />
-                )}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-
-      {noises.length > 0 && (
-        <div className="shrink-0 px-3 py-2 border-t border-studio-800 flex items-center gap-2">
-          {filter === "muted" ? (
-            <Button variant="ghost" size="sm" disabled={applying || shown.length === 0} onClick={() => void setMuted(shown, false)}>
-              Unmute all {shown.length}
+            )}
+            <Summary className="flex-1" title={lastScan}>
+              {chosen.length} chosen · {(mutedMs / 1000).toFixed(1)} s muted
+            </Summary>
+            <Button variant="primary" size="sm" icon={VolumeX} disabled={busy || applying || chosen.length === 0} onClick={() => void setMuted(chosen, true)}>
+              Mute {chosen.length}
             </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={choosable.length === 0}
-              onClick={() => useNoiseStore.getState().selectAll(choosable.map(noiseId), !allShownChosen)}
-            >
-              {allShownChosen ? "Choose none" : "Choose all"}
-            </Button>
-          )}
-          <span className="flex-1" />
-          <Button variant="primary" size="sm" icon={VolumeX} disabled={busy || applying || chosen.length === 0} onClick={() => void setMuted(chosen, true)}>
-            Mute {chosen.length}
+          </BottomBar>
+        )
+      }
+    >
+      {notice && (
+        <div role="status" className="m-2 flex items-center justify-between gap-2 rounded-control bg-studio-850 px-3 py-2">
+          <span className="text-meta text-studio-300">{notice}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              useJumpCutStore.getState().setActivePass("silence");
+              requestPanel("jumpCuts");
+            }}
+          >
+            Jump cuts
           </Button>
         </div>
       )}
-    </div>
+      {error && (
+        <div role="alert" className="m-2 px-3 py-2 rounded-control bg-danger/10 border border-danger/30 flex items-start gap-2 text-label text-danger-fg">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="flex-1">{error}</span>
+          <button type="button" className="text-meta underline" onClick={() => useNoiseStore.setState({ error: null })}>
+            Dismiss
+          </button>
+        </div>
+      )}
+      {scan && scan.diagnostics.length > 0 && !error && (
+        <div className="m-2 px-3 py-2 rounded-control bg-suggest/10 border border-suggest/30 text-meta text-suggest-fg space-y-1">
+          {scan.diagnostics.map((item) => (
+            <p key={item}>{item}</p>
+          ))}
+        </div>
+      )}
+      {!scan?.config && noises.length === 0 && !busy && (
+        <EmptyState>
+          Clicks, smacks and breaths, muted in place.
+          <Help>
+            Found in the sound itself, even where a word's timing covers them, and muted in place: timing and every other track stay. Transcribe first: the transcript's words are never muted.
+          </Help>
+        </EmptyState>
+      )}
+      {scan?.config && noises.length === 0 && !busy && <EmptyState>No noises found at this sensitivity.</EmptyState>}
+      {noises.length > 0 && shown.length === 0 && (
+        <EmptyState>{filter === "muted" ? "Nothing is muted." : filter === "near" ? "None right next to words." : "Nothing left here."}</EmptyState>
+      )}
+      {shown.length > 0 && (
+        <List label="Mouth noises" keys={keys} multiselect hint="Up and down move, Space chooses, Enter listens, Delete mutes or unmutes">
+          {shown.map((noise, index) => {
+            const id = noiseId(noise);
+            const on = !!selected[id] && !noise.muted;
+            const ms = Math.round((noise.sourceEndUs - noise.sourceStartUs) / 1000);
+            return (
+              <Row
+                key={id}
+                {...keys.rowProps(index)}
+                chosen={on}
+                selected={playingId === id}
+                dim={noise.muted}
+                onClick={() => seekPlayback(noise.startUs)}
+                title={noise.nearSpeech && !noise.muted ? "Right next to speech: it may be part of a word. Listen first." : undefined}
+                lead={
+                  <>
+                    <input
+                      type="checkbox"
+                      tabIndex={-1}
+                      checked={on}
+                      disabled={noise.muted || noise.kind === null}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={() => useNoiseStore.getState().toggle(id)}
+                      aria-label={`Choose the ${kindLabel(noise).toLowerCase()} at ${formatTime(noise.startUs, 2)}`}
+                      className="w-4 h-4 cursor-pointer shrink-0"
+                    />
+                    <RowTime>{formatTime(noise.startUs, 2)}</RowTime>
+                  </>
+                }
+                value={`${ms} ms`}
+                actions={
+                  <span className="flex" onClick={(e) => e.stopPropagation()}>
+                    <IconButton icon={Play} size="sm" tabIndex={-1} label="Listen: play from just before it" onClick={() => audition(noise)} />
+                    {noise.muted ? (
+                      <IconButton icon={Volume2} size="sm" tabIndex={-1} label="Unmute it" disabled={applying} onClick={() => void setMuted([noise], false)} />
+                    ) : (
+                      <IconButton icon={VolumeX} size="sm" tabIndex={-1} label="Mute it" disabled={applying} onClick={() => void setMuted([noise], true)} />
+                    )}
+                  </span>
+                }
+              >
+                <span className={cn(noise.muted ? "text-studio-500" : noise.kind ? kinds[noise.kind] : "text-studio-300")}>{kindLabel(noise)}</span>
+                {noise.count > 1 && <span className="text-studio-500"> ×{noise.count}</span>}
+                {noise.nearSpeech && !noise.muted && <span className="text-suggest-fg"> · near words</span>}
+              </Row>
+            );
+          })}
+        </List>
+      )}
+    </Panel>
   );
 };

@@ -34,6 +34,14 @@ const POP_US: f32 = 240_000.0;
 const POP_OVERSHOOT: f32 = 1.70158;
 /// How bright a word not yet said is in karaoke, as a share of its full opacity.
 const UNSAID: f32 = 0.45;
+/// The emphasis word's size, as a multiple of the caption's.
+pub const EMPHASIS_SIZE_RANGE: (f32, f32) = (1.0, 1.6);
+/// A stacked emphasis line's size, as a multiple of the caption's; 1 is no stacking.
+pub const STACK_SIZE_RANGE: (f32, f32) = (1.0, 2.2);
+/// How far a rising word starts below its place, as a share of its line, at energy 1.
+const RISE_DROP: f32 = 0.45;
+/// How blurred a rising word starts, as a share of its line.
+const RISE_BLUR: f32 = 0.08;
 
 /// How a caption's words come on screen.
 #[derive(
@@ -48,6 +56,9 @@ pub enum CaptionStyle {
     Karaoke,
     /// The whole caption shows at once and stays still.
     Static,
+    /// Each word rises into place as it is said, sharpening and fading in, timed by the
+    /// style's motion pack.
+    Rise,
 }
 
 impl CaptionStyle {
@@ -56,6 +67,7 @@ impl CaptionStyle {
             Self::Pop => "pop",
             Self::Karaoke => "karaoke",
             Self::Static => "static",
+            Self::Rise => "rise",
         }
     }
 }
@@ -80,6 +92,9 @@ fn default_background_color() -> String {
 }
 fn default_background_opacity() -> f32 {
     0.55
+}
+fn default_one() -> f32 {
+    1.0
 }
 fn default_max_words() -> u32 {
     6
@@ -123,6 +138,17 @@ pub struct CaptionSettings {
     /// The emphasis colour; empty takes the style's accent.
     #[serde(skip)]
     pub emphasis_color: String,
+    /// The emphasis word's size, a multiple of the caption's (1 to 1.6).
+    #[serde(skip, default = "default_one")]
+    pub emphasis_size: f32,
+    /// A pill in the emphasis colour behind the emphasis word, its letters in the palette's
+    /// on-accent colour.
+    #[serde(skip)]
+    pub emphasis_pill: bool,
+    /// Stacked lines of different sizes: above 1, the emphasis words take a line of their own
+    /// at this multiple of the caption's size (1 to 2.2), the words around them lines at 1.
+    #[serde(skip, default = "default_one")]
+    pub stack_size: f32,
     /// The font weight (100 to 900); 0 takes the graphics' title weight.
     #[serde(skip)]
     pub weight: u16,
@@ -159,6 +185,9 @@ impl Default for CaptionSettings {
             style: CaptionStyle::default(),
             emphasis: true,
             emphasis_color: String::new(),
+            emphasis_size: 1.0,
+            emphasis_pill: false,
+            stack_size: 1.0,
             weight: 0,
             outline: true,
             background: false,
@@ -226,31 +255,41 @@ impl CaptionSettings {
     }
 }
 
-/// What captions take from the style beyond their settings: the typeface (the brand's title
-/// font at the caption weight), the accent the emphasis words are drawn in, and how fast and
-/// far a word pops (the graphics look's speed and energy).
+/// What captions take from the style beyond their settings: the typeface (the type part's
+/// title font at the caption weight), the accent the emphasis words are drawn in (the
+/// palette's, in the video's colour set), and how fast and far a word pops (the graphics
+/// look's speed and energy).
 #[derive(Clone)]
 pub struct CaptionLook {
     pub face: Typeface,
     /// The emphasis colour, `#RRGGBB`.
     pub accent: String,
+    /// The letters on the emphasis pill, `#RRGGBB`: the palette's on-accent.
+    pub on_accent: String,
     pub weight: u16,
     pop_us: f32,
+    /// How long a rising word takes: the motion pack's duration at the look's speed.
+    rise_us: f32,
+    /// How far it rises, as a multiple of [`RISE_DROP`]: the look's energy.
+    rise_energy: f32,
     /// The size a popping word starts at, as a share of its own.
     pop_from: f32,
 }
 
 impl CaptionLook {
-    /// `settings` as dressed by `style` (its weight and emphasis colour), with `look`'s motion.
+    /// `settings` as dressed by `style` (its weight and emphasis colour), with `look`'s motion,
+    /// in colour set `set`.
     pub fn new(
         settings: &CaptionSettings,
         style: &crate::style::Style,
         look: &crate::graphics::look::Look,
+        set: crate::style::parts::ColorSet,
     ) -> Self {
+        let kit = style.kit();
         let weight = if settings.weight > 0 {
             settings.weight
         } else {
-            look.values()
+            look.values(&kit)
                 .get("title-weight")
                 .and_then(|w| w.trim().parse::<u16>().ok())
                 .unwrap_or(700)
@@ -259,15 +298,21 @@ impl CaptionLook {
         let accent = if !settings.emphasis_color.is_empty() {
             settings.emphasis_color.clone()
         } else {
-            Some(style.brand.colors.accent.clone())
+            Some(kit.colours.set(set).accent.clone())
                 .filter(|a| parse_hex_rgb(a).is_ok())
                 .unwrap_or_else(|| crate::graphics::look::ACCENT.into())
         };
+        let on_accent = Some(kit.colours.set(set).on_accent.clone())
+            .filter(|a| parse_hex_rgb(a).is_ok())
+            .unwrap_or_else(|| "#FFFFFF".into());
         Self {
-            face: fonts::resolve(style, weight),
+            face: fonts::resolve(&kit, weight),
             accent,
+            on_accent,
             weight,
             pop_us: POP_US / look.speed.max(0.1),
+            rise_us: kit.motion.duration.max(60.0) * 1000.0 / look.speed.max(0.1),
+            rise_energy: look.energy.clamp(0.0, 2.0),
             pop_from: (1.0 - 0.15 * look.energy).clamp(0.6, 1.0),
         }
     }
@@ -278,7 +323,12 @@ impl CaptionLook {
         let portrait = crate::style::is_portrait(document);
         let mut settings = document.captions.clone();
         crate::style::dress_captions(&mut settings, &style, portrait);
-        Self::new(&settings, &style, &style.graphics_for(portrait))
+        Self::new(
+            &settings,
+            &style,
+            &style.graphics_for(portrait),
+            document.color_set,
+        )
     }
 
     /// The Light style's look, for `settings` as they are.
@@ -287,6 +337,7 @@ impl CaptionLook {
             settings,
             &crate::style::Style::default(),
             &crate::graphics::look::Look::default(),
+            Default::default(),
         )
     }
 }
@@ -474,6 +525,8 @@ pub struct WordState {
     pub scale: f32,
     /// How much of it, from the left, is lit (karaoke): 0 to 1.
     pub lit: f32,
+    /// How far it is from its place, lowered and blurred (rise): 0 in place, 1 the start.
+    pub rise: f32,
 }
 
 impl WordState {
@@ -481,6 +534,7 @@ impl WordState {
         alpha: 1.0,
         scale: 1.0,
         lit: 1.0,
+        rise: 0.0,
     };
 
     /// Rounded, so frames a hair apart compare equal and a still caption is drawn once.
@@ -489,6 +543,7 @@ impl WordState {
             alpha: (self.alpha * 255.0).round() / 255.0,
             scale: (self.scale * 1000.0).round() / 1000.0,
             lit: (self.lit * 1000.0).round() / 1000.0,
+            rise: (self.rise * 1000.0).round() / 1000.0,
         }
     }
 }
@@ -522,6 +577,18 @@ pub fn word_states(
                         alpha: if since < 0.0 { 0.0 } else { (t * 3.0).min(1.0) },
                         scale: look.pop_from + (1.0 - look.pop_from) * back_out(t),
                         lit: 1.0,
+                        rise: 0.0,
+                    }
+                }
+                CaptionStyle::Rise => {
+                    let t = (since / look.rise_us).clamp(0.0, 1.0);
+                    // Ease out: quick at first, settling into place.
+                    let eased = 1.0 - (1.0 - t).powi(3);
+                    WordState {
+                        alpha: if since < 0.0 { 0.0 } else { eased.sqrt() },
+                        scale: 1.0,
+                        lit: 1.0,
+                        rise: (1.0 - eased) * look.rise_energy,
                     }
                 }
             }
@@ -548,6 +615,10 @@ struct WordRaster {
     ink_x: f32,
     ink_w: f32,
     emphasis: bool,
+    /// The pill behind it (an emphasis word with a pill); empty without.
+    pill: Vec<u8>,
+    /// Its line's height, for how far a rising word drops.
+    line_h: f32,
     /// Its line, where it starts on it and the line's whole width: a line shown in part is
     /// centred on the words shown so far.
     line: usize,
@@ -568,7 +639,13 @@ pub struct CueRaster {
 struct PlacedWord {
     index: usize,
     x: f32,
+    /// Its slot on the line, its pill's padding included.
     width: f32,
+    /// Its letters' own width and size.
+    ink_w: f32,
+    px: f32,
+    /// Where its letters start in its slot (after a pill's padding).
+    pad: f32,
     line: usize,
 }
 
@@ -593,8 +670,10 @@ struct CueFit {
     px: f32,
     placed: Vec<PlacedWord>,
     line_widths: Vec<f32>,
-    ascent: f32,
-    line_height: f32,
+    /// Each line's ascent, height and top (from the box's top).
+    line_ascents: Vec<f32>,
+    line_heights: Vec<f32>,
+    line_tops: Vec<f32>,
     outline_px: f32,
     pad_y: f32,
     width: u32,
@@ -625,15 +704,53 @@ fn fit_cue(
     let face = &look.face;
     let main = face.main();
     let max_line = canvas_w as f32 * MAX_LINE_WIDTH;
-    let max_lines = (settings.max_lines as usize).clamp(1, MAX_LINES);
+    // Stacked: the emphasis words take a line of their own at the stack size.
+    let stacked = settings.emphasis
+        && settings.stack_size > 1.0
+        && cue.words.iter().any(|word| word.emphasis);
+    let max_lines = if stacked {
+        MAX_LINES
+    } else {
+        (settings.max_lines as usize).clamp(1, MAX_LINES)
+    };
+    // An emphasis word may be bigger, and have a pill with room either side.
+    let standout = |word: &CueWord| settings.emphasis && word.emphasis;
+    let size_of = |word: &CueWord| {
+        if !standout(word) {
+            1.0
+        } else if stacked {
+            settings
+                .stack_size
+                .clamp(STACK_SIZE_RANGE.0, STACK_SIZE_RANGE.1)
+        } else {
+            settings
+                .emphasis_size
+                .clamp(EMPHASIS_SIZE_RANGE.0, EMPHASIS_SIZE_RANGE.1)
+        }
+    };
+    let pad_of = |word: &CueWord, px: f32| {
+        if standout(word) && settings.emphasis_pill {
+            px * size_of(word) * 0.28
+        } else {
+            0.0
+        }
+    };
+    let slot = |word: &CueWord, px: f32| {
+        word_width(face, &word.text, px * size_of(word)) + 2.0 * pad_of(word, px)
+    };
+    // Stacked, a line ends where the words change between emphasis and not.
+    let breaks_before = |index: usize| {
+        stacked && index > 0 && standout(&cue.words[index]) != standout(&cue.words[index - 1])
+    };
+    let tallest = cue.words.iter().map(size_of).fold(1.0f32, f32::max);
     // Lines the words need at `px`, wrapping greedily.
     let lines_at = |px: f32| {
         let space = main.metrics(' ', px).advance_width;
         let mut lines = 1;
         let mut current = 0.0f32;
-        for word in &cue.words {
-            let width = word_width(face, &word.text, px);
-            if current > 0.0 && current + space + width > max_line {
+        for (index, word) in cue.words.iter().enumerate() {
+            let width = slot(word, px);
+            if current > 0.0 && (breaks_before(index) || current + space + width > max_line) {
                 lines += 1;
                 current = width;
             } else {
@@ -642,27 +759,29 @@ fn fit_cue(
         }
         lines
     };
+    // The lines a stack needs at any size, wrapping aside.
+    let runs = 1 + (1..cue.words.len()).filter(|&i| breaks_before(i)).count();
+    let limit = max_lines.max(runs.min(MAX_LINES));
     let wanted = (settings.font_size_pct / 100.0 * canvas_h as f32).clamp(6.0, 400.0);
     let mut px = wanted;
     // Too many lines for the limit: smaller text, down to half size.
-    while lines_at(px) > max_lines && px > (wanted * 0.5).max(6.0) {
+    while lines_at(px) > limit && px > (wanted * 0.5).max(6.0) {
         px *= 0.92;
     }
     let space = main.metrics(' ', px).advance_width;
-    let line_metrics = main.horizontal_line_metrics(px)?;
-    let ascent = line_metrics.ascent;
-    let line_height = (line_metrics.ascent - line_metrics.descent) * 1.12;
 
     // Greedy wrap; the widths of each line center it later.
     let mut placed = Vec::with_capacity(cue.words.len());
     let mut line_widths = vec![0.0f32];
     for (index, word) in cue.words.iter().enumerate() {
-        let width = word_width(face, &word.text, px);
+        let width = slot(word, px);
         let line = line_widths.len() - 1;
         let current = line_widths[line];
         let x = if current == 0.0 {
             0.0
-        } else if current + space + width <= max_line || line_widths.len() >= max_lines {
+        } else if line_widths.len() >= max_lines
+            || (!breaks_before(index) && current + space + width <= max_line)
+        {
             current + space
         } else {
             line_widths.push(0.0);
@@ -670,21 +789,51 @@ fn fit_cue(
         };
         let line = line_widths.len() - 1;
         line_widths[line] = x + width;
+        let pad = pad_of(word, px);
         placed.push(PlacedWord {
             index,
             x,
             width,
+            ink_w: width - 2.0 * pad,
+            px: px * size_of(word),
+            pad,
             line,
         });
     }
+    // A line holds its biggest word: the others sit on the same baseline. Stacked, each line
+    // is as tall as its own words; otherwise every line is as tall as the cue's biggest.
+    let mut line_ascents = Vec::with_capacity(line_widths.len());
+    let mut line_heights = Vec::with_capacity(line_widths.len());
+    let mut line_tops = Vec::with_capacity(line_widths.len());
+    let mut lines_h = 0.0f32;
+    for line in 0..line_widths.len() {
+        let scale = if stacked {
+            placed
+                .iter()
+                .filter(|p| p.line == line)
+                .map(|p| size_of(&cue.words[p.index]))
+                .fold(1.0f32, f32::max)
+        } else {
+            tallest
+        };
+        let metrics = main.horizontal_line_metrics(px * scale)?;
+        let height = (metrics.ascent - metrics.descent) * 1.12;
+        line_ascents.push(metrics.ascent);
+        line_tops.push(lines_h);
+        line_heights.push(height);
+        lines_h += height;
+    }
+    let line_height = line_heights.iter().cloned().fold(0.0f32, f32::max);
     let text_w = line_widths.iter().cloned().fold(0.0f32, f32::max);
     let outline_px = if settings.outline {
         (px * 0.085).clamp(1.0, 12.0)
     } else {
         0.0
     };
-    // Room for a popping word to grow past its size.
-    let pop = if settings.style == CaptionStyle::Pop {
+    // Room for a popping word to grow past its size, or a rising one to start below it.
+    let pop = if settings.style == CaptionStyle::Rise {
+        line_height * RISE_DROP * 2.0 + line_height * RISE_BLUR * 2.0
+    } else if settings.style == CaptionStyle::Pop {
         let widest = placed.iter().map(|p| p.width).fold(0.0f32, f32::max);
         (widest * 0.04).max(px * 0.1)
     } else {
@@ -693,14 +842,14 @@ fn fit_cue(
     let pad_x = if settings.background { px * 0.45 } else { 0.0 } + outline_px + 2.0 + pop;
     let pad_y = if settings.background { px * 0.22 } else { 0.0 } + outline_px + 2.0 + pop;
     let width = ((text_w + pad_x * 2.0).ceil() as u32).clamp(1, canvas_w);
-    let height =
-        ((line_height * line_widths.len() as f32 + pad_y * 2.0).ceil() as u32).clamp(1, canvas_h);
+    let height = ((lines_h + pad_y * 2.0).ceil() as u32).clamp(1, canvas_h);
     Some(CueFit {
         px,
         placed,
         line_widths,
-        ascent,
-        line_height,
+        line_ascents,
+        line_heights,
+        line_tops,
         outline_px,
         pad_y,
         width,
@@ -717,28 +866,31 @@ pub fn rasterize_cue(
     canvas_h: u32,
 ) -> Option<CueRaster> {
     let CueFit {
-        px,
+        px: cue_px,
         placed,
         line_widths,
-        ascent,
-        line_height,
+        line_ascents,
+        line_heights,
+        line_tops,
         outline_px,
         pad_y,
         width,
         height,
     } = fit_cue(cue, settings, look, canvas_w, canvas_h)?;
     let face = &look.face;
-    // Each word's box holds its outline and a little more.
-    let margin = outline_px.ceil() + 2.0;
     let mut words = Vec::with_capacity(placed.len());
     for word in &placed {
+        // Each word's box holds its outline (or its pill) and a little more.
+        let margin = outline_px.ceil().max(word.pad.ceil()) + 2.0;
+        let px = word.px;
         let line_w = line_widths[word.line];
-        let origin_x = (width as f32 - line_w) / 2.0 + word.x;
-        let top = pad_y + line_height * word.line as f32;
+        let origin_x = (width as f32 - line_w) / 2.0 + word.x + word.pad;
+        let (ascent, line_height) = (line_ascents[word.line], line_heights[word.line]);
+        let top = pad_y + line_tops[word.line];
         let box_x = (origin_x - margin).floor();
         let box_y = (top - margin).floor();
         let (bw, bh) = (
-            (word.width + margin * 2.0 + 2.0).ceil() as u32,
+            (word.ink_w + margin * 2.0 + 2.0).ceil() as u32,
             (line_height + margin * 2.0 + 2.0).ceil() as u32,
         );
         let ink_x = origin_x - box_x;
@@ -776,7 +928,20 @@ pub fn rasterize_cue(
             pen += metrics.advance_width;
             previous = Some((ch, font));
         }
-        let outline = if outline_px > 0.0 {
+        let pill = if word.pad > 0.0 {
+            pill(
+                bw,
+                bh,
+                ink_x - word.pad,
+                top - box_y + line_height * 0.06,
+                word.ink_w + 2.0 * word.pad,
+                line_height * 0.88,
+            )
+        } else {
+            Vec::new()
+        };
+        // A word on a pill needs no outline: the pill is its ground.
+        let outline = if outline_px > 0.0 && pill.is_empty() {
             dilate(&fill, bw, bh, outline_px)
         } else {
             Vec::new()
@@ -789,15 +954,17 @@ pub fn rasterize_cue(
             fill,
             outline,
             ink_x,
-            ink_w: word.width.max(1.0),
+            ink_w: word.ink_w.max(1.0),
             emphasis: cue.words[word.index].emphasis,
+            pill,
+            line_h: line_height,
             line: word.line,
-            line_x: word.x,
+            line_x: word.x + word.pad,
             line_w,
         });
     }
     let boxed = if settings.background {
-        rounded_box(width, height, px * 0.3)
+        rounded_box(width, height, cue_px * 0.3)
     } else {
         Vec::new()
     };
@@ -807,6 +974,24 @@ pub fn rasterize_cue(
         boxed,
         words,
     })
+}
+
+/// Coverage in a `width` x `height` box of a pill (fully round ends) at `x`, `y`, `w` x `h`.
+fn pill(width: u32, height: u32, x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
+    let inner = rounded_box(w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32, h / 2.0);
+    let (iw, ih) = (w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32);
+    let mut out = vec![0u8; (width * height) as usize];
+    let (ox, oy) = (x.round() as i64, y.round() as i64);
+    for row in 0..ih as i64 {
+        for col in 0..iw as i64 {
+            let (tx, ty) = (ox + col, oy + row);
+            if tx < 0 || ty < 0 || tx >= width as i64 || ty >= height as i64 {
+                continue;
+            }
+            out[(ty * width as i64 + tx) as usize] = inner[(row * iw as i64 + col) as usize];
+        }
+    }
+    out
 }
 
 /// Coverage of a rounded box filling `width` x `height`, anti-aliased at the corners.
@@ -913,23 +1098,34 @@ fn paint(
     word: &WordRaster,
     mask: &[u8],
     scale: f32,
-    dx: f32,
+    (dx, dy): (f32, f32),
+    blur: f32,
     shade: impl Fn(f32) -> ([f32; 3], f32),
 ) {
     if mask.is_empty() || scale <= 0.01 {
         return;
     }
     let (half_w, half_h) = (word.width as f32 / 2.0, word.height as f32 / 2.0);
-    let (cx, cy) = (word.x as f32 + dx + half_w, word.y as f32 + half_h);
+    let (cx, cy) = (word.x as f32 + dx + half_w, word.y as f32 + dy + half_h);
     let x0 = ((cx - half_w * scale).floor() as i64).max(0);
     let x1 = ((cx + half_w * scale).ceil() as i64).min(width as i64);
-    let y0 = ((cy - half_h * scale).floor() as i64).max(0);
-    let y1 = ((cy + half_h * scale).ceil() as i64).min(height as i64);
+    let y0 = ((cy - (half_h + blur) * scale).floor() as i64).max(0);
+    let y1 = ((cy + (half_h + blur) * scale).ceil() as i64).min(height as i64);
+    // A blur along its way: the mean of five samples up and down.
+    let taps: &[f32] = if blur >= 0.5 {
+        &[-1.0, -0.5, 0.0, 0.5, 1.0]
+    } else {
+        &[0.0]
+    };
     for y in y0..y1 {
         let sy = (y as f32 + 0.5 - cy) / scale + half_h - 0.5;
         for x in x0..x1 {
             let sx = (x as f32 + 0.5 - cx) / scale + half_w - 0.5;
-            let coverage = sample(mask, word.width, word.height, sx, sy);
+            let coverage = taps
+                .iter()
+                .map(|t| sample(mask, word.width, word.height, sx, sy + t * blur))
+                .sum::<f32>()
+                / taps.len() as f32;
             if coverage <= 0.0 {
                 continue;
             }
@@ -950,6 +1146,7 @@ pub fn colorize(
     let (w, h) = (raster.width, raster.height);
     let text = rgb(&settings.text_color);
     let accent = rgb(&look.accent);
+    let on_accent = rgb(&look.on_accent);
     let background = rgb(&settings.background_color);
     let outline_color = [0.0, 0.0, 0.0];
     let mut px = vec![[0.0f32; 4]; (w * h) as usize];
@@ -981,10 +1178,35 @@ pub fn colorize(
             .max(0.0)
             .round()
     };
-    // Every outline goes under every word's letters.
+    // A rising word is lower and softer until it settles.
+    let moved = |word: &WordRaster, state: WordState| {
+        (
+            (shift(word), (state.rise * RISE_DROP * word.line_h).round()),
+            state.rise.min(1.0) * RISE_BLUR * word.line_h,
+        )
+    };
+    // Pills, then every outline, go under every word's letters.
+    for (i, word) in raster.words.iter().enumerate() {
+        let state = shown(i);
+        if state.alpha > 0.0 && settings.emphasis {
+            let (at, blur) = moved(word, state);
+            paint(
+                &mut px,
+                w,
+                h,
+                word,
+                &word.pill,
+                state.scale,
+                at,
+                blur,
+                |_| (accent, state.alpha),
+            );
+        }
+    }
     for (i, word) in raster.words.iter().enumerate() {
         let state = shown(i);
         if state.alpha > 0.0 {
+            let (at, blur) = moved(word, state);
             paint(
                 &mut px,
                 w,
@@ -992,7 +1214,8 @@ pub fn colorize(
                 word,
                 &word.outline,
                 state.scale,
-                shift(word),
+                at,
+                blur,
                 |_| (outline_color, 0.9 * state.alpha),
             );
         }
@@ -1002,11 +1225,14 @@ pub fn colorize(
         if state.alpha <= 0.0 {
             continue;
         }
-        let color = if settings.emphasis && word.emphasis {
+        let color = if settings.emphasis && word.emphasis && !word.pill.is_empty() {
+            on_accent
+        } else if settings.emphasis && word.emphasis {
             accent
         } else {
             text
         };
+        let (at, blur) = moved(word, state);
         // Lit up to here, with a soft edge of a pixel and a half. The emphasis word is bright
         // before it is said, so its accent reads on a dark screen.
         let edge = word.ink_x + state.lit * word.ink_w;
@@ -1018,7 +1244,8 @@ pub fn colorize(
             word,
             &word.fill,
             state.scale,
-            shift(word),
+            at,
+            blur,
             |sx| {
                 let lit = if state.lit >= 1.0 || bright {
                     1.0
@@ -1474,10 +1701,21 @@ mod tests {
         let frame = colorize(&raster, &plain, &look, &states);
         assert_eq!(count(&frame, [255, 0, 0]), 0);
         // Without its own colour, the emphasis is the style's accent.
-        let mut style = crate::style::Style::default();
-        style.brand.colors.accent = "#123456".into();
-        let look = CaptionLook::new(&CaptionSettings::default(), &style, &Default::default());
-        assert_eq!(look.accent, "#123456");
+        let style = crate::style::builtin().remove(1);
+        let look = CaptionLook::new(
+            &CaptionSettings::default(),
+            &style,
+            &Default::default(),
+            Default::default(),
+        );
+        assert_eq!(look.accent, "#C8321F");
+        let dark = CaptionLook::new(
+            &CaptionSettings::default(),
+            &style,
+            &Default::default(),
+            crate::style::parts::ColorSet::Dark,
+        );
+        assert_eq!(dark.accent, "#E0533E");
     }
 
     #[test]
@@ -1532,6 +1770,195 @@ mod tests {
         assert_eq!(count(&frame, [255, 255, 255]), 0, "the others are dim");
     }
 
+    /// The mean row of `frame`'s pixels close to `rgb`, and how many there are.
+    fn rows_of(frame: &VideoFrame, rgb: [u8; 3]) -> (f32, usize) {
+        let mut sum = 0.0;
+        let mut n = 0;
+        for (i, p) in frame.data.chunks_exact(4).enumerate() {
+            if p[3] > 120
+                && (p[2] as i32 - rgb[0] as i32).abs() < 40
+                && (p[1] as i32 - rgb[1] as i32).abs() < 40
+                && (p[0] as i32 - rgb[2] as i32).abs() < 40
+            {
+                sum += (i as u32 / frame.width) as f32;
+                n += 1;
+            }
+        }
+        (sum / n.max(1) as f32, n)
+    }
+
+    #[test]
+    fn a_rising_word_comes_up_into_place_as_the_motion_pack_times_it() {
+        let t = transcript(&[("Rise", 0, 400), ("up", 500, 900)]);
+        let settings = CaptionSettings {
+            text_color: "#00FF00".into(),
+            style: CaptionStyle::Rise,
+            outline: false,
+            ..Default::default()
+        };
+        let cues = build_cues(&t, &mapper(&[(0, 2000)]), &settings);
+        let look = CaptionLook::plain(&settings);
+        let at = |us| word_states(&cues[0], CaptionStyle::Rise, &look, us);
+        // "up" is not there before it is said; "Rise" starts low and faint, then settles.
+        assert_eq!(at(450_000)[1].alpha, 0.0);
+        let start = at(20_000)[0];
+        assert!(start.rise > 0.5 && start.alpha < 0.6, "{start:?}");
+        let pack = crate::style::Style::default().kit().motion.duration;
+        let settled = at((pack * 1000.0) as u64 + 1000)[0];
+        assert_eq!((settled.rise, settled.alpha), (0.0, 1.0), "{pack}");
+
+        // Drawn: the word is lower while it rises than once it has.
+        let raster = rasterize_cue(&cues[0], &settings, &look, 1280, 720).unwrap();
+        let rising = colorize(&raster, &settings, &look, &at((pack * 350.0) as u64));
+        let still = colorize(&raster, &settings, &look, &at(1_500_000));
+        let (low, _) = rows_of(&rising, [0, 255, 0]);
+        let (high, n) = rows_of(&still, [0, 255, 0]);
+        assert!(n > 50 && low > high + 2.0, "{low} vs {high}");
+    }
+
+    #[test]
+    fn the_emphasis_word_can_be_bigger_and_sit_on_a_pill() {
+        let mut t = transcript(&[("Hi", 0, 300), ("you", 350, 600)]);
+        t.set_caption_mark("w-1", |m| m.emphasis = true).unwrap();
+        let plain = CaptionSettings {
+            text_color: "#00FF00".into(),
+            emphasis_color: "#FF0000".into(),
+            style: CaptionStyle::Static,
+            ..Default::default()
+        };
+        let cues = build_cues(&t, &mapper(&[(0, 2000)]), &plain);
+        let look = CaptionLook::plain(&plain);
+        let small = rasterize_cue(&cues[0], &plain, &look, 1280, 720).unwrap();
+        let bigger = CaptionSettings {
+            emphasis_size: 1.4,
+            ..plain.clone()
+        };
+        let big = rasterize_cue(&cues[0], &bigger, &look, 1280, 720).unwrap();
+        assert!(big.height > small.height && big.width > small.width);
+
+        let pilled = CaptionSettings {
+            emphasis_pill: true,
+            ..plain.clone()
+        };
+        let raster = rasterize_cue(&cues[0], &pilled, &look, 1280, 720).unwrap();
+        let frame = colorize(&raster, &pilled, &look, &[]);
+        let red = count(&frame, [255, 0, 0]);
+        let on_red = count(&frame, [255, 255, 255]);
+        let flat = colorize(&small, &plain, &look, &[]);
+        // The pill is far more red than the word's letters alone, with white letters on it.
+        assert!(red > count(&flat, [255, 0, 0]) * 3, "{red}");
+        assert!(on_red > 30, "{on_red}");
+        assert!(
+            count(&frame, [0, 255, 0]) > 30,
+            "the other word stays in the text colour"
+        );
+        assert!(raster.width > small.width, "room for the pill");
+        if let Ok(dir) = std::env::var("CAPTIONS_OUT") {
+            let both = CaptionSettings {
+                emphasis_size: 1.3,
+                ..pilled.clone()
+            };
+            let raster = rasterize_cue(&cues[0], &both, &look, 1280, 720).unwrap();
+            let frame = colorize(&raster, &both, &look, &[]);
+            let mut image = image::RgbaImage::from_pixel(
+                frame.width,
+                frame.height,
+                image::Rgba([40, 44, 52, 255]),
+            );
+            for (i, p) in frame.data.chunks_exact(4).enumerate() {
+                let (x, y) = (i as u32 % frame.width, i as u32 / frame.width);
+                let a = p[3] as f32 / 255.0;
+                let under = image.get_pixel(x, y).0;
+                let mix = |c: u8, u: u8| (c as f32 * a + u as f32 * (1.0 - a)) as u8;
+                image.put_pixel(
+                    x,
+                    y,
+                    image::Rgba([
+                        mix(p[2], under[0]),
+                        mix(p[1], under[1]),
+                        mix(p[0], under[2]),
+                        255,
+                    ]),
+                );
+            }
+            image.save(format!("{dir}/pill.png")).unwrap();
+        }
+    }
+
+    #[test]
+    fn stacked_the_emphasis_word_takes_a_bigger_line_of_its_own() {
+        let mut t = transcript(&[
+            ("you", 0, 200),
+            ("need", 250, 450),
+            ("STOP", 500, 800),
+            ("doing", 850, 1100),
+            ("this", 1150, 1400),
+        ]);
+        t.set_caption_mark("w-2", |m| m.emphasis = true).unwrap();
+        let flat = CaptionSettings {
+            text_color: "#00FF00".into(),
+            emphasis_color: "#FF0000".into(),
+            style: CaptionStyle::Static,
+            outline: false,
+            ..Default::default()
+        };
+        let cues = build_cues(&t, &mapper(&[(0, 2000)]), &flat);
+        assert_eq!(cues[0].words.len(), 5);
+        let look = CaptionLook::plain(&flat);
+        let stacked = CaptionSettings {
+            stack_size: 1.8,
+            ..flat.clone()
+        };
+        // Rows where a colour shows, top and bottom.
+        let span = |settings: &CaptionSettings, rgb: [u8; 3]| {
+            let raster = rasterize_cue(&cues[0], settings, &look, 1280, 720).unwrap();
+            let frame = colorize(&raster, settings, &look, &[]);
+            let rows: Vec<u32> = frame
+                .data
+                .chunks_exact(4)
+                .enumerate()
+                .filter(|(_, p)| {
+                    p[3] > 120
+                        && (p[2] as i32 - rgb[0] as i32).abs() < 40
+                        && (p[1] as i32 - rgb[1] as i32).abs() < 40
+                        && (p[0] as i32 - rgb[2] as i32).abs() < 40
+                })
+                .map(|(i, _)| i as u32 / frame.width)
+                .collect();
+            (*rows.iter().min().unwrap(), *rows.iter().max().unwrap())
+        };
+        let (red_top, red_bottom) = span(&stacked, [255, 0, 0]);
+        let (green_top, green_bottom) = span(&stacked, [0, 255, 0]);
+        // Words above it and below it, each on a line of their own.
+        assert!(green_top < red_top && green_bottom > red_bottom);
+        // "STOP" is drawn 1.8 times as tall as on one flat line.
+        let (flat_top, flat_bottom) = span(&flat, [255, 0, 0]);
+        let ratio = (red_bottom - red_top) as f32 / (flat_bottom - flat_top) as f32;
+        assert!((1.6..2.0).contains(&ratio), "{ratio}");
+        let one = rasterize_cue(&cues[0], &flat, &look, 1280, 720).unwrap();
+        let three = rasterize_cue(&cues[0], &stacked, &look, 1280, 720).unwrap();
+        assert!(
+            three.height > one.height * 3,
+            "{} vs {}",
+            three.height,
+            one.height
+        );
+        assert!(
+            three.width < one.width,
+            "the lines are shorter than one long one"
+        );
+
+        // No emphasis word in the caption: drawn as usual.
+        let plain_cues = build_cues(
+            &transcript(&[("just", 0, 300), ("words", 350, 600)]),
+            &mapper(&[(0, 2000)]),
+            &flat,
+        );
+        let a = rasterize_cue(&plain_cues[0], &flat, &look, 1280, 720).unwrap();
+        let b = rasterize_cue(&plain_cues[0], &stacked, &look, 1280, 720).unwrap();
+        assert_eq!((a.width, a.height), (b.width, b.height));
+    }
+
     #[test]
     fn the_three_styles_over_time() {
         let t = transcript(&[("one", 0, 400), ("two", 500, 900)]);
@@ -1565,6 +1992,7 @@ mod tests {
                 speed: 2.0,
                 ..Default::default()
             },
+            Default::default(),
         );
         assert_eq!(
             word_states(&cues[0], CaptionStyle::Pop, &quick, 130_000)[0],

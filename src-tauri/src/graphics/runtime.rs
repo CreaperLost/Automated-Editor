@@ -147,6 +147,11 @@ pub fn runtime_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("AEROEDITS_GRAPHICS_RUNTIME") {
         return PathBuf::from(dir);
     }
+    // Tests never use the computer's own renderer: real renders take minutes when many run at
+    // once. A test that needs one sets the variable above, as `graphics-gate.yml` does.
+    if cfg!(test) {
+        return std::env::temp_dir().join("aeroedits-test-no-renderer");
+    }
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("AeroEdits")

@@ -115,16 +115,20 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
                   {note}
                 </div>
                 {row.state === "completed" && (row.findings?.length ?? 0) > 0 && (
-                  <ul className="mt-1 space-y-0.5" aria-label="What the file check found">
-                    {row.findings!.map((f, i) => (
-                      <li key={i} className="flex gap-1 text-meta text-zoom-fg" title={f.detail}>
-                        <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-                        <span className="min-w-0">
-                          <span className="font-medium">{f.title}</span> <span className="text-studio-400">{f.detail}</span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="mt-2 rounded-control border border-suggest/30 bg-suggest/5 px-2.5 py-2">
+                    <div className="text-meta font-medium text-studio-300">The exported file&apos;s check found</div>
+                    <ul className="mt-1.5 space-y-1.5" aria-label="What the file check found">
+                      {row.findings!.map((f, i) => (
+                        <li key={i} className="flex gap-1.5 text-meta" title={f.detail}>
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px text-suggest-fg" />
+                          <span className="min-w-0">
+                            <span className="block font-medium text-suggest-fg">{f.title}</span>
+                            <span className="block text-studio-400 leading-snug">{f.detail}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
               {(waiting || running) && (

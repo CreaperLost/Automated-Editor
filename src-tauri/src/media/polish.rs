@@ -584,8 +584,8 @@ impl PolishPlan {
             let Some(db) = settings.lane_denoise_db(&lane.id, lane.speech) else {
                 continue;
             };
-            // Neural noise removal is in the lane's cleaned copy already.
-            if settings.noise_model == crate::project::audio::NoiseModel::Neural {
+            // A noise model already cleaned the lane's copy.
+            if settings.noise_model.is_model() {
                 continue;
             }
             // Only the segments a clip plays: a short clip of a long recording does not

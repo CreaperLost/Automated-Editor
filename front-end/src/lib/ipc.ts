@@ -5,12 +5,14 @@ import {
   PresetVersion,
   PresetWorkflow,
   OpenedProject,
+  ColorSet,
   PublishAccounts,
   PublishPackage,
   PublishPackageView,
   PublishRelease,
   PublishUpload,
   ThumbnailGenerated,
+  Photo,
   FacelessCreated,
   FacelessDiscovered,
   FacelessDossier,
@@ -99,7 +101,9 @@ import {
   GraphicView,
   CleanupSettings,
   ExportPreferences,
+  LookBoard,
   LookStill,
+  GraphicCard,
   PresetInput,
   PresetPart,
   PresetsView,
@@ -563,8 +567,12 @@ export const api = {
   publishThumbnailEdit: (projectHandle: string, target: string, atUs: number) =>
     invokeTauri<PublishPackageView>("publish_thumbnail_edit", { projectHandle, target, atUs }),
   /** A thumbnail drawn from `brief` in the project's style by an image model (paid, OpenRouter). */
-  publishThumbnailGenerate: (projectHandle: string, target: string, brief: string, model?: string) =>
-    invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, model: model ?? null }),
+  publishThumbnailGenerate: (projectHandle: string, target: string, brief: string, photos: string[] = [], model?: string) =>
+    invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, photos, model: model ?? null }),
+  /** The photo library: the user's own pictures (a face, a product) for drawn thumbnails. */
+  photosList: () => invokeTauri<Photo[]>("photos_list"),
+  photoAdd: (path: string, label: string) => invokeTauri<Photo>("photo_add", { path, label }),
+  photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
   /** Uploads a finished export to YouTube through Zernio. Never public without the user's click. */
   publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
     invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),
@@ -577,7 +585,9 @@ export const api = {
   /** The open production's script with its check, cited facts and review, or null before one. */
   facelessScriptGet: () => invokeTauri<FacelessScriptView | null>("faceless_script_get"),
   /** Voices the reviewed script (OpenRouter), puts it on the timeline and transcribes it. */
-  facelessVoice: (redo?: number[]) => invokeTauri<FacelessVoiceResult>("faceless_voice", { redo: redo ?? null }),
+  /** `draft`: the free local voice (Kokoro), for timing and visuals before a paid take. */
+  facelessVoice: (redo?: number[], draft = false) =>
+    invokeTauri<FacelessVoiceResult>("faceless_voice", { redo: redo ?? null, draft }),
   facelessVoiceGet: () => invokeTauri<FacelessVoice | null>("faceless_voice_get"),
   /** Checks the production's graphics; `fill` first stretches each to meet the next. */
   facelessVisuals: (fill = false) => invokeTauri<FacelessVisualsResult>("faceless_visuals", { fill }),
@@ -718,6 +728,12 @@ export const api = {
   /** Saves a style app-wide (new, changed, renamed, or a copy of a built-in). */
   styleSave: (input: StyleInput) => invokeTauri<StyleView>("style_save", { input }),
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
+  /** Saves a user part (KIT-1): colours, type, motion or ground. Answers where it went. */
+  stylePartSave: (input: { kind: "colours" | "type" | "motion" | "ground"; name: string; part: unknown; script?: string }) =>
+    invokeTauri<string>("style_part_save", { input }),
+  /** The project's colour set, light or dark; one undo step. */
+  projectColorSet: (projectHandle: string, expectedRevision: number, set: ColorSet) =>
+    invokeTauri<OpenedProject>("project_color_set", { projectHandle, expectedRevision, set }),
   /** Picks a logo or font file for a style; null when cancelled. */
   pickBrandFile: (kind: "logo" | "font") => invokeTauri<string | null>("pick_brand_file", { kind }),
   /** Keeps a style asked for from references for the agent (STY-3); answers it as a prompt to paste. */
@@ -728,9 +744,15 @@ export const api = {
   /** Dresses the project in style `name`, one undo step. */
   projectStyleSet: (projectHandle: string, expectedRevision: number, name: string) =>
     invokeTauri<OpenedProject>("project_style_set", { projectHandle, expectedRevision, name }),
+  /** A template's (or, with `libraryItem`, a library graphic's) card stills in the project's look (UI-12). */
+  graphicCard: (projectHandle: string, id: string, libraryItem: boolean) =>
+    invokeTauri<GraphicCard>("graphic_card", { projectHandle, id, libraryItem }),
   /** Stills of up to three of the video's graphics in `style`, changing nothing (a few seconds). */
   stylePreview: (projectHandle: string, style: Style) =>
     invokeTauri<LookStill[]>("style_preview", { projectHandle, style }),
+  /** The look check: the video in its style and up to two more, a graphic light and dark. */
+  styleLookCheck: (projectHandle: string) =>
+    invokeTauri<LookBoard>("style_look_check", { projectHandle }),
   /** Look tokens of a graphic's own over its style's (null takes one back). */
   /** Look tokens of a graphic's own; one undo step (the project comes back with it). */
   projectGraphicLookSet: (projectHandle: string, assetId: string, tokens: Record<string, string | null>) =>

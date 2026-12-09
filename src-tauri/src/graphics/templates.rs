@@ -23,6 +23,19 @@ impl Template {
             .find(|(path, _)| *path == super::ENTRY)
             .map_or("", |(_, html)| html)
     }
+
+    /// What it declares: every template lays itself out at 16:9, 9:16 and in a split part;
+    /// its verbs are the ones its script calls.
+    pub fn manifest(&self) -> super::Manifest {
+        super::Manifest {
+            layouts: crate::style::parts::LAYOUTS
+                .iter()
+                .map(|l| l.to_string())
+                .collect(),
+            ..Default::default()
+        }
+        .with_verbs_of(self.html())
+    }
 }
 
 macro_rules! template {
@@ -179,7 +192,7 @@ static TEMPLATES: &[Template] = &[
         5000,
         "One picture as a paper prints it: a kicker, the picture as large as the frame allows, \
          a caption under it and a source tag; on `cue` the caption lands. `library` \
-         `kind: image` `use` or `draw` into it sets `picture`. For what something looks like."
+         `kind: image` `use` or `draw` into it sets `picture` and `depth` (a slow 3D push). For \n         what something looks like."
     ),
     template!(
         "scene-title",

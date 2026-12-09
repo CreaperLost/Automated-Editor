@@ -7,6 +7,12 @@
   under it saying what it shows, and a source tag. It lands and holds still; on `cue` the
   caption lands. With no picture yet it shows an empty picture box, which the visuals check
   blocks. For "this is what it looks like", the screen a story is about, an idea drawn.
+  A made picture standing in for a real person, place or document carries a small label in
+  its corner (`mark`: "Recreation" or "Illustration"), set when it is drawn with one.
+  With a depth map (`depth`, which AeroEdits makes beside the picture when it comes in) the
+  camera pushes slowly into the picture in 3D for the whole clip, near things growing faster
+  than far ones; `push` sets how far (0 holds it flat). The picture is drawn with WebGL on
+  HyperFrames' hf-seek event from its time; with no WebGL it holds flat.
   Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
 -->
 <html
@@ -14,12 +20,12 @@
   data-composition-variables='[
     {"id": "label", "type": "string", "label": "Kicker", "default": "The new settings page"},
     {"id": "picture", "type": "string", "label": "Picture (its file in the graphic)", "default": ""},
+    {"id": "depth", "type": "string", "label": "Depth map (its file in the graphic)", "default": ""},
+    {"id": "push", "type": "number", "label": "Camera push", "default": 1, "min": 0, "max": 2},
     {"id": "caption", "type": "string", "label": "Caption", "default": "Memory now has its own switch, off by default"},
     {"id": "source", "type": "string", "label": "Source tag", "default": ""},
-    {"id": "cue", "type": "number", "label": "Caption at (s)", "default": 0.9, "min": 0, "max": 60},
-    {"id": "background", "type": "color", "label": "Background", "default": "#FFFFFF"},
-    {"id": "text", "type": "color", "label": "Text", "default": "#1D1D1F"},
-    {"id": "accent", "type": "color", "label": "Accent", "default": "#0071E3"}
+    {"id": "mark", "type": "string", "label": "Label on the picture (Recreation, Illustration)", "default": ""},
+    {"id": "cue", "type": "number", "label": "Caption at (s)", "default": 0.9, "min": 0, "max": 60}
   ]'
 >
   <head>
@@ -32,58 +38,19 @@
         margin: 0;
         background: transparent;
       }
-      /* The look: AeroEdits sets these for the whole video after this block (the defaults here
-         are its "App" look). Sizes, corners, gaps and motion come from them, colours from the
-         background, text and accent variables (the brand kit's). */
-      [data-composition-id] {
-        --look-font: var(--brand-font, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif);
-        --look-align: center;
-        --look-body: 3.8vmin;
-        --look-border: 0.12vmin;
-        --look-distance: 1.8vmin;
-        --look-duration: 700;
-        --look-ease: cubic-bezier(0.22, 1, 0.36, 1);
-        --look-entry: rise;
-        --look-gap: 2.2vmin;
-        --look-gsap-ease: expo.out;
-        --look-heading: 5.2vmin;
-        --look-label: 3vmin;
-        --look-label-case: none;
-        --look-label-tracking: 0em;
-        --look-leading: 1.15;
-        --look-line-mix: 8%;
-        --look-margin: 8vw;
-        --look-muted-mix: 62%;
-        --look-out: 350;
-        --look-pad: 2.6vmin;
-        --look-radius: 2.6vmin;
-        --look-radius-small: 1.4vmin;
-        --look-shadow-mix: 5%;
-        --look-stagger: 90;
-        --look-tint-mix: 10%;
-        --look-title: 8vmin;
-        --look-title-tracking: -0.035em;
-        --look-title-weight: 650;
-        --look-wash-mix: 5%;
-        --look-muted: color-mix(in srgb, var(--text, #1D1D1F) var(--look-muted-mix), var(--background, #FFFFFF));
-        --look-line: color-mix(in srgb, var(--text, #1D1D1F) var(--look-line-mix), var(--background, #FFFFFF));
-        --look-tint: color-mix(in srgb, var(--accent, #0071E3) var(--look-tint-mix), var(--background, #FFFFFF));
-        --look-wash: color-mix(in srgb, var(--accent, #0071E3) var(--look-wash-mix), transparent);
-        --look-shadow: 0 1vmin 3vmin color-mix(in srgb, var(--text, #1D1D1F) var(--look-shadow-mix), transparent);
-      }
       #root {
         position: relative;
         width: 100%;
         height: 100%;
         overflow: hidden;
-        color: var(--text, #1d1d1f);
-        font-family: var(--look-font);
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
         -webkit-font-smoothing: antialiased;
       }
       #card-back {
         position: absolute;
         inset: 0;
-        background: var(--background, #ffffff);
+        background-color: var(--color-ground);
       }
       #layout {
         position: absolute;
@@ -93,19 +60,19 @@
         flex-direction: column;
         justify-content: center;
         align-items: center;
-        gap: calc(var(--look-gap) * 0.8);
-        padding: 6vh var(--look-margin) calc(6vh + var(--look-label) * 2.2);
+        gap: calc(var(--surface-gap) * 0.8);
+        padding: 6vh var(--surface-margin) calc(6vh + var(--type-label) * 2.2);
         text-align: center;
       }
       .kicker {
         flex: none;
-        font-family: var(--brand-data-font, var(--brand-body-font, var(--look-font)));
-        font-size: var(--look-label);
-        letter-spacing: var(--look-label-tracking);
-        text-transform: var(--look-label-case);
-        color: var(--accent, #0071E3);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+        color: var(--color-accent);
         max-width: 80vw;
-        max-height: calc(var(--look-label) * 1.3 * 2);
+        max-height: calc(var(--type-label) * 1.3 * 2);
         line-height: 1.3;
         overflow-wrap: anywhere;
       }
@@ -131,7 +98,7 @@
         position: absolute;
         inset: 0;
         box-sizing: border-box;
-        border: calc(var(--look-border) * 2) solid var(--look-muted);
+        border: calc(var(--surface-border) * 2) solid var(--color-muted);
         display: none;
       }
       #empty svg {
@@ -141,7 +108,7 @@
         height: 100%;
       }
       #empty line {
-        stroke: var(--look-line);
+        stroke: var(--color-line);
         stroke-width: 1;
         vector-effect: non-scaling-stroke;
       }
@@ -151,16 +118,34 @@
         top: 50%;
         transform: translate(-50%, -50%);
         padding: 0.4vmin 1.4vmin;
-        background: var(--background, #ffffff);
-        font-family: var(--brand-data-font, var(--brand-body-font, var(--look-font)));
-        font-size: var(--look-label);
-        color: var(--look-muted);
+        background: var(--color-ground);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        color: var(--color-muted);
         max-width: 80%;
         overflow-wrap: anywhere;
       }
       [data-edged] #picture {
         box-sizing: border-box;
-        border: var(--look-border) solid var(--look-muted);
+        border: var(--surface-border) solid var(--color-muted);
+      }
+      /* The picture in 3D (a depth map): the canvas takes the picture's place. */
+      #deep {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: none;
+      }
+      [data-deep] #deep {
+        display: block;
+      }
+      [data-deep] #picture {
+        visibility: hidden;
+      }
+      [data-edged] #deep {
+        box-sizing: border-box;
+        border: var(--surface-border) solid var(--color-muted);
       }
       [data-empty] #picture {
         display: none;
@@ -173,11 +158,11 @@
         box-sizing: border-box;
         width: min(100%, 150vmin);
         margin: 0;
-        padding-top: calc(var(--look-gap) * 0.6);
-        border-top: var(--look-border) solid var(--look-line);
-        font-size: var(--look-body);
+        padding-top: calc(var(--surface-gap) * 0.6);
+        border-top: var(--surface-border) solid var(--color-line);
+        font-size: var(--type-text);
         line-height: 1.3;
-        max-height: calc(var(--look-body) * 1.3 * 2 + var(--look-gap) * 0.6);
+        max-height: calc(var(--type-text) * 1.3 * 2 + var(--surface-gap) * 0.6);
         overflow-wrap: anywhere;
       }
       .caption:empty {
@@ -186,50 +171,70 @@
       @media (orientation: portrait) {
         #layout {
           /* Above the source tag and the platform's bottom bar, off its buttons on the right. */
-          padding: 10vh 12vw calc(21vh + var(--look-label) * 3.2);
-          gap: calc(var(--look-gap) * 1.1);
+          padding: 10vh 12vw calc(21vh + var(--type-label) * 3.2);
+          gap: calc(var(--surface-gap) * 1.1);
         }
         .kicker {
-          font-size: calc(var(--look-label) * 1.3);
-          max-height: calc(var(--look-label) * 1.3 * 1.3 * 2);
+          font-size: calc(var(--type-label) * 1.3);
+          max-height: calc(var(--type-label) * 1.3 * 1.3 * 2);
         }
         #frame {
           max-width: none;
         }
         .caption {
           width: 100%;
-          font-size: calc(var(--look-body) * 1.4);
-          max-height: calc(var(--look-body) * 1.4 * 1.3 * 3 + var(--look-gap) * 0.6);
+          font-size: calc(var(--type-text) * 1.4);
+          max-height: calc(var(--type-text) * 1.4 * 1.3 * 3 + var(--surface-gap) * 0.6);
         }
         #empty span {
-          font-size: calc(var(--look-label) * 1.3);
+          font-size: calc(var(--type-label) * 1.3);
         }
       }
       /* The screen's part of a short's split: less room, no platform buttons below. */
       [data-mode="split"] #layout {
-        padding: 5vh calc(var(--look-margin) * 0.7) calc(5vh + var(--look-label) * 2.6);
-        gap: calc(var(--look-gap) * 0.8);
+        padding: 5vh calc(var(--surface-margin) * 0.7) calc(5vh + var(--type-label) * 2.6);
+        gap: calc(var(--surface-gap) * 0.8);
       }
       [data-mode="split"] .kicker {
-        font-size: var(--look-label);
+        font-size: var(--type-label);
       }
       [data-mode="split"] .caption {
-        font-size: var(--look-body);
-        max-height: calc(var(--look-body) * 1.3 * 2 + var(--look-gap) * 0.6);
+        font-size: var(--type-text);
+        max-height: calc(var(--type-text) * 1.3 * 2 + var(--surface-gap) * 0.6);
       }
 
+      /* A made picture's label, in the picture's top left corner, readable at feed size. */
+      .mark {
+        position: absolute;
+        left: calc(var(--surface-border) * 3 + 0.8vmin);
+        top: calc(var(--surface-border) * 3 + 0.8vmin);
+        padding: 0.3vmin 1vmin;
+        background: var(--color-ground);
+        color: var(--color-ink);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+        line-height: 1.3;
+        max-width: 60%;
+        overflow-wrap: anywhere;
+        z-index: 2;
+      }
+      .mark:empty {
+        display: none;
+      }
       /* A source tag: where a claim, number or quote on screen comes from. */
       .tag {
         position: absolute;
-        left: var(--look-margin);
-        bottom: calc(var(--look-margin) * 0.55);
-        font-family: var(--brand-data-font, var(--brand-body-font, var(--look-font)));
-        font-size: var(--look-label);
+        left: var(--surface-margin);
+        bottom: calc(var(--surface-margin) * 0.55);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
         letter-spacing: 0.04em;
-        color: var(--look-muted);
+        color: var(--color-muted);
         line-height: 1.3;
         max-width: 70vw;
-        max-height: calc(var(--look-label) * 1.3 * 2);
+        max-height: calc(var(--type-label) * 1.3 * 2);
         overflow-wrap: anywhere;
       }
       .tag:empty {
@@ -237,14 +242,14 @@
       }
       /* In a short's split part the camera is below, not the platform's buttons. */
       [data-mode="split"] .tag {
-        bottom: calc(var(--look-margin) * 0.55);
+        bottom: calc(var(--surface-margin) * 0.55);
       }
       .kicker {
-        font-family: var(--brand-data-font, var(--brand-body-font, var(--look-font)));
-        font-size: var(--look-label);
-        letter-spacing: var(--look-label-tracking);
-        text-transform: var(--look-label-case);
-        color: var(--accent, #0071E3);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+        color: var(--color-accent);
         max-width: 80vw;
         overflow-wrap: anywhere;
       }
@@ -254,16 +259,17 @@
       @media (orientation: portrait) {
         .tag {
           bottom: 21vh;
-          font-size: calc(var(--look-label) * 1.05);
+          font-size: calc(var(--type-label) * 1.05);
           max-width: 80vw;
         }
         .kicker {
-          font-size: calc(var(--look-label) * 1.3);
+          font-size: calc(var(--type-label) * 1.3);
         }
       }
 
     </style>
     <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
   </head>
   <body>
     <div
@@ -279,6 +285,8 @@
         <span class="kicker" id="label" data-var-text="label">The new settings page</span>
         <div id="frame">
           <img id="picture" alt="" />
+          <canvas id="deep"></canvas>
+          <span class="mark" id="mark" data-var-text="mark"></span>
           <div id="empty">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
               <line x1="0" y1="0" x2="100" y2="100" />
@@ -306,11 +314,10 @@
       const text = (id, fallback = "") => String(vars[id] ?? fallback);
       // The video's look: durations, easing and travel for every tween.
       const style = getComputedStyle(root);
-      const token = (name, fallback) => style.getPropertyValue(`--look-${name}`).trim() || fallback;
-      const seconds = parseFloat(token("duration", "700")) / 1000;
-      const out = parseFloat(token("out", "350")) / 1000;
-      const rise = token("distance", "1.8vmin");
-      gsap.defaults({ duration: seconds, ease: token("gsap-ease", "expo.out") });
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const seconds = m.n.duration / 1000;
+      const out = m.n.out / 1000;
       // Text a long value would push out of its box gets smaller until it fits (see count-up).
       function fit(el, wide = false) {
         const unit = Math.min(innerWidth, innerHeight) / 100;
@@ -349,6 +356,7 @@
           // The caption's rule matches the picture, unless that leaves the words too little room.
           caption.style.width = `${Math.max(picture.naturalWidth * scale, room.width * 0.6)}px`;
           fit(caption);
+          deepen();
         });
         // A screenshot or a picture of the user's (not drawn for the look) gets a hairline
         // edge, so a white page doesn't run into the ground.
@@ -357,25 +365,116 @@
       } else {
         missing();
       }
+      // The 3D camera (a depth map, near white): each pixel looks up the picture where the
+      // camera, pushed in by `along`, sees it, near pixels scaled up more than far ones and
+      // drifting a little against them. A few steps find the depth under the moved point.
+      const depthFile = text("depth").trim();
+      const push = Math.min(Math.max(num("push", 1), 0), 2);
+      let paint = null;
+      let seen = 0;
+      function deepen() {
+        if (!depthFile || !(push > 0) || !/^[\w./-]+\.png$/i.test(depthFile) || depthFile.includes("..")) return;
+        const depthImage = new Image();
+        depthImage.addEventListener("load", () => {
+          const canvas = document.getElementById("deep");
+          const box = frame.getBoundingClientRect();
+          const ratio = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.max(1, Math.round(box.width * ratio));
+          canvas.height = Math.max(1, Math.round(box.height * ratio));
+          const gl = canvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false });
+          if (!gl) return;
+          const shader = (type, source) => {
+            const made = gl.createShader(type);
+            gl.shaderSource(made, source);
+            gl.compileShader(made);
+            return made;
+          };
+          const program = gl.createProgram();
+          gl.attachShader(program, shader(gl.VERTEX_SHADER, `
+            attribute vec2 corner;
+            varying vec2 uv;
+            void main() {
+              uv = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
+              gl_Position = vec4(corner, 0.0, 1.0);
+            }`));
+          gl.attachShader(program, shader(gl.FRAGMENT_SHADER, `
+            precision highp float;
+            uniform sampler2D picture;
+            uniform sampler2D depth;
+            uniform float along;
+            uniform float strength;
+            varying vec2 uv;
+            void main() {
+              vec2 centre = vec2(0.5, 0.48);
+              float go = along * strength;
+              vec2 at = uv;
+              for (int i = 0; i < 6; i++) {
+                float near = texture2D(depth, at).r;
+                float grow = 1.02 + go * (0.05 + 0.09 * near);
+                at = centre + (uv - centre) / grow + vec2(0.012, 0.004) * go * (near - 0.5);
+              }
+              gl_FragColor = texture2D(picture, clamp(at, 0.0, 1.0));
+            }`));
+          gl.linkProgram(program);
+          if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+          gl.useProgram(program);
+          const corners = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, corners);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+          const corner = gl.getAttribLocation(program, "corner");
+          gl.enableVertexAttribArray(corner);
+          gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+          const texture = (unit, image, name) => {
+            gl.activeTexture(gl.TEXTURE0 + unit);
+            gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+            gl.uniform1i(gl.getUniformLocation(program, name), unit);
+          };
+          try {
+            texture(0, picture, "picture");
+            texture(1, depthImage, "depth");
+          } catch (error) {
+            return;
+          }
+          gl.uniform1f(gl.getUniformLocation(program, "strength"), push);
+          const along = gl.getUniformLocation(program, "along");
+          gl.viewport(0, 0, canvas.width, canvas.height);
+          // An even push for the whole clip.
+          paint = (time) => {
+            gl.uniform1f(along, Math.min(Math.max(time / length, 0), 1));
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          };
+          paint(seen);
+          root.dataset.deep = "";
+        });
+        depthImage.src = depthFile;
+      }
+      // HyperFrames seeks every frame: draw that moment, and nothing on a clock of its own.
+      window.addEventListener("hf-seek", (event) => {
+        seen = Number(event.detail?.time) || 0;
+        if (paint) paint(seen);
+      });
       fit(document.getElementById("label"));
       fit(document.getElementById("caption"));
       fit(document.getElementById("source"));
       // When the caption lands: the cue, kept inside the clip.
       const cue = Math.min(Math.max(num("cue", 0.9), 0.3), Math.max(0.3, length - 1.2));
-      const tl = gsap.timeline({ paused: true });
-      tl.from("#label", { y: rise, opacity: 0 }, 0.05);
-      tl.from("#frame", { y: rise, opacity: 0 }, 0.1);
-      tl.from("#caption", { y: rise, opacity: 0 }, cue);
+      const tl = m.tl;
+      m.enter("#label", 0.05);
+      m.enter("#frame", 0.1);
+      m.enter("#caption", cue);
       tl.from("#source", { opacity: 0 }, cue + 0.15);
       // Full screen: cut in and out unless AeroEdits asks for an ease.
       if (root.dataset.entrance === "ease") {
-        tl.from(["#card-back", "#layout"], { opacity: 0, duration: 0.3, ease: "power1.out" }, 0);
-        tl.to(["#card-back", "#layout"], { opacity: 0, duration: out, ease: "power1.in" }, Math.max(1.2, length - out));
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - out), { entry: "fade" });
       }
       // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
-      tl.set({}, {}, length);
-      window.__timelines = window.__timelines || {};
-      window.__timelines["graphic"] = tl;
+      m.done();
     </script>
   </body>
 </html>

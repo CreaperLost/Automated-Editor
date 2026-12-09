@@ -1,80 +1,51 @@
 # Verification and maintenance
 
-Historical measurements consolidated 1 November; documentation reconciled 8 November 2026.
-The fresh focused checks below are separate from retained historical logs.
-[Roadmap](ROADMAP.md) owns feature work; [gap.md](gap.md) owns detailed open defects.
+Measured results, procedures and the acceptance runs still missing.
+[Roadmap](ROADMAP.md) owns the work left to do.
 
-## Documentation reconciliation, 8 November 2026
+## George's checks
 
-Snapshot: `be7179c`, `claude/cloud-prep`, clean tracked/untracked tree before documentation
-edits. Entire `docs/` inventory retained or consolidated, including runners and labelled JSON.
-Source inspection covered current callers/tests for GAP-002..028 and the retained follow-ups;
-it was targeted, not a new exhaustive code audit. No source or user media was changed.
+How to try each check his 9 Dec review asked about. Each needs a project with a screen and camera
+recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
 
-| Fresh check | Result and limit |
-|---|---|
-| `cargo test --lib --offline styles_are_saved_listed_renamed_and_removed -- --nocapture` | 1 passed after workspace TEMP/TMP override; closes GAP-005. First default-temp attempt failed on access before the catalog assertion. |
-| `cargo test --lib --offline the_tool_list_stays_small -- --nocapture` | 1 passed; current budget <51,000 UTF-8 bytes. Closes GAP-006's old-budget failure; no client token/latency measurement. |
-| `cargo test --lib --offline faceless::tests -- --nocapture` | 6 passed, 1 ignored (`live_voice`). Includes package-stage wiring, narration placement and visual gap fill; does not cover same-text redo or stale acceptance. |
-| `cargo test --lib --offline publish::tests -- --nocapture` | 6 passed, including fake-service lost-reply retry, request modes and thumbnail validation. Does not cover release changes, concurrent UI saves, wrong-project dialogs or a real upload. |
-| `npm run test:cleanup` in `front-end` | 52 passed, zero failed/skipped. Includes AUD thumbnail/layout/search regression checks. Node hook harness only; GAP-024 remains open. |
-
-The Rust runs emitted existing private-interface/dead-code warnings and incremental hard-link
-fallback. No full Rust suite, clippy count, native UI, listening, GPU/runtime gate, new render,
-Linux/macOS run, live provider call or paid-service acceptance was performed. Prior GAP probes
-and historical suite/build/CI results below are not fresh runs. Documentation checks passed:
-`python scripts/check_doc_links.py --all` (zero broken file targets), a supplemental check of
-local Markdown fragments/exact path case (zero errors), all 32 stable GAP IDs and required issue
-fields, evaluation JSON parsing/ranges, and `git diff --check`. Only Markdown files changed.
-
-### Retired audit material
-
-`audit.md` contained only fixed AUD-001..008 narratives and earlier test counts. Its useful
-contracts are now in Architecture; tests remain in `front-end/tests/auditFixes.test.ts`,
-`auditRecovery.test.ts`, `src-tauri/src/source_search.rs`, `commands/thumbs.rs` and
-`transcript/store.rs`. Current frontend tests pass; this is not a new native walkthrough.
-
-| Stable IDs | Retained fix / remaining verification |
-|---|---|
-| AUD-001/006/008 | Wanted thumbnail entries are protected; transient failures retry with bounded backoff; released demand prunes unused entries. Regression checks pass in the Node suite. |
-| AUD-002 | Edit-point memo depends on sequence identity. Current source retains this; no dedicated automated test or fresh equal-revision desktop-switch check. |
-| AUD-003/007 | Debounced settings capture project/short ownership; layout saves serialize/rebase, preserve pending drafts and invalidate stale replies. Node regressions pass. Other save paths still have GAP-010/015/016. |
-| AUD-004 | Search clear/short query invalidates pending responses. Node regression passes. |
-| AUD-005 | UI search snapshots the document then runs on a blocking worker; transcript cache invalidates on saves and file stamps; results are bounded. Existing Rust checks/timing are historical, not rerun in this pass. MCP search still uses its locked synchronous path. |
-
-The old 100k-word search timing (121 ms cold, 1.0–1.2 ms warm) was synthetic, not a desktop
-benchmark. Original investigations remain in Git history; their already-fixed defect text
-must not become a new backlog. The audit's still-useful lifecycle, thumbnail-load and
-relinked/imported-media cache investigations remain [open coverage below](#verified-behavior-and-remaining-limits)
-and [GAP-032](gap.md#gap-032).
-
-### Historical cloud-prep evidence
-
-The earlier handoff recorded Windows `cargo test` 787 passed / 0 failed / 54 ignored and
-frontend 52/52 on 8 Nov. It also recorded Cloud check run **42442268439** green on fresh
-Ubuntu 24.04: format, Rust, lavapipe GPU, smoke, frontend typecheck/tests/build and doc links.
-That remote result was not fetched or revalidated here. Workflows are in
-[cloud-check.yml](../.github/workflows/cloud-check.yml) and [ci.yml](../.github/workflows/ci.yml).
-
-Recorded smoke summary: **6.000 s recording → cut 1.890 s of silence → 4.133 s, 124 frames**,
-H.264 320×180 plus AAC. The prior six-frame inspection saw clock values 0.367, 1.033, 1.733,
-4.300, 4.567, 5.667 in a padded screen over green wallpaper. This is retained observation,
-not a newly viewed output. `src-tauri/src/smoke.rs` skips missing FFmpeg/adapter unless
-`AEROEDITS_REQUIRE_FFMPEG` / `AEROEDITS_REQUIRE_GPU` is set; CI sets them for the cloud run.
-
-9 Nov (CL-7/CL-8), cloud VM, lavapipe: the smoke test exports through `aeroedits render`, and
-two more smoke tests pass. A quiet voice (−30 LUFS) with a click at 3.0 s: the mouth-noise pass
-finds it, muting it leaves peak 0.013 there (room 0.022; 0.147 unmuted), and normalize gives
-−13.6 LUFS. A 9:16 project asked for 1280×720 exports 720×1280; “HELLO” is 4939 white pixels
-at 0.5 s and none at 3.0 s. Viewed frames: white outlined caption text low in the frame over
-the test pattern, “HELLO” then “HELLO WORLD”, none after.
-
-9 Nov (CL-9), cloud VM: the graphics runtime installs on Linux once Chrome's zip is unpacked
-with `unzip`, and `graphics_gate_real` passes all 17 bundled templates plus the one-off in 313 s.
-Viewed the headline sheet: clean at 16:9 and 9:16 with long text; in the split part the source
-line touches the subtitle's second line (the gate passes it). Fixed 20 Nov: in a split part the four Broadsheet
-templates put the source tag at the normal margin (the portrait lift clears platform buttons the
-split part doesn't have); the gate's sheets show it clear of the deck.
+- **FCL-11, a slow 3D push on a picture.** Ask your agent: "add a Picture graphic with <a picture
+  or a frame of the recording> and give it a depth push". The app makes a depth map of the
+  picture on this computer (a 27 MB download the first time), then the graphic plays with the
+  camera slowly moving in: near things grow and drift more than far ones. Select it: Inspector →
+  Clip → "Camera push" (0 flat, 1 default, 2 strong). Judge: does it look like a camera move
+  or like a warp; any tearing at edges (hair, thin objects)?
+- **FCL-12, free draft voice.** Open a faceless production with a reviewed script → Voice →
+  "Free draft". It reads the script on this computer with a free voice (Kokoro, about 98 MB the
+  first time, 30 s to load), then places and times it like the paid voice. Play it. Judge: good
+  enough only to check timing and pictures before paying for the real voice, or good enough to
+  publish? Voicing again without "Free draft" replaces it with the channel's paid voice.
+- **LAY-5, a graphic behind the person.** Have the camera on screen (the bubble, side by side,
+  Presenter or the camera full screen) with a graphic playing over it. Select the graphic on the
+  timeline → Inspector → Clip → switch "Behind the person". The first time it waits a moment
+  for the person's outline. Judge: the person stands in front of the graphic; are the edges
+  (hair, shoulders, hands) clean?
+- **FX-1, the room behind you.** Inspector → Style → Frame → "Behind the person": None, Blur,
+  Remove or Colour. Play a part with the camera showing. Judge: Blur leaves a dark halo round the
+  hair: is it acceptable? With Remove and Colour, are the edges clean?
+- **GFX-9, the two 3D graphics.** Media → Graphics: "Scene title" (a title over turning 3D
+  blocks in the style's colours) and "Device" (a picture or a frame of the recording on a 3D
+  laptop, or a phone in a short). Add each with + and play it. Judge: would you use them in a
+  real video? Say what looks off.
+- **SND-2, sounds on graphics.** No sounds are chosen yet, so first: Media → Sounds, listen, and
+  tell your agent which sound to play when a graphic comes on, which for a pop inside it and
+  which when it goes off. Then ask: "add sound cues to the graphics". They go on their own
+  "Graphic cues" track, quieter under speech, one undo step. Judge: do they help or distract,
+  and which sounds to keep.
+- **LAY-3, short camera and screen shots.** Inspector → Video → Layouts → Rules → switch "Short
+  shots: screen 2-8 s, camera 2-5 s, then a punch-in" (and "Shots a minute", 3 by default) →
+  "Pick from the recording". Play it. Judge: does the switching feel paced or restless? "Clear
+  picks" takes it away.
+- **FTG-2, B-roll from your own footage.** B-roll is other footage laid over your voice: while
+  you say "I opened the dashboard", a clip of the dashboard; a product close-up; a shot of you
+  at the desk. Import such a video into Media, then ask your agent: "put B-roll from <that file>
+  over the part where I talk about <topic>". It proposes the placements; accept them. Its
+  picture plays above the recording with its own sound off; your voice and the cuts don't move.
+  Judge: are the moments it picks right?
 
 ## Faceless and publish acceptance
 
@@ -447,7 +418,7 @@ run the gate on every bundled template and compare rerenders; for review models,
 cases. A major migration is explicit work, never a side effect. Keep changes only with evidence
 of compatibility and worthwhile benefit. Recheck licences, including GSAP redistribution
 terms before bundling it differently. Candidate reviews include the Tailwind major
-([DEP-3](ROADMAP.md#dep-3)), ONNX Runtime leaving release candidates ([DEP-4](ROADMAP.md#dep-4))
+([DEP-3](architecture.md#dep-3)), ONNX Runtime leaving release candidates ([DEP-4](ROADMAP.md#dep-4))
 and newer HyperFrames; their existence is not a reason to upgrade during unrelated work.
 
 **28 Nov 2026 round** (early, for advisories; `cargo audit`, `npm audit`):

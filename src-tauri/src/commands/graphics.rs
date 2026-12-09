@@ -115,6 +115,7 @@ pub fn project_graphics_add_impl(
                 graphic.length_us,
                 &graphic.name,
                 &graphic.variables,
+                graphics::video_canvas(&next),
             )
             .map_err(at)?;
             folders.push(graphics::folder(&root, &asset.id));
@@ -302,8 +303,15 @@ fn add_graphic(
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
     require_handle(reader, project_handle)?;
-    let asset = make(reader.root())?;
+    let mut asset = make(reader.root())?;
     let dir = graphics::folder(reader.root(), &asset.id);
+    // Made at the size it plays at, so it is designed for the video's shape.
+    if let Err(error) =
+        graphics::design_for(&dir, &mut asset, graphics::video_canvas(reader.document()))
+    {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(error);
+    }
     let placed = graphics::place(reader.document(), asset.clone(), at_us, length_us).and_then(
         |(next, clip_id)| {
             reader
@@ -374,6 +382,174 @@ pub fn project_graphic_version_new_impl(
     Ok(GraphicVersioned {
         project,
         asset_id: asset.id,
+    })
+}
+
+/// Options for graphic `asset_id` (KIT-3): `count - 1` versions beside it, each with another
+/// palette or motion pack of its own (nothing rebuilt; they render like any version), none
+/// playing yet. One undo step. Returns the versions and what each changes.
+pub fn project_graphic_options_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    asset_id: String,
+    count: usize,
+) -> Result<(OpenedProject, Vec<(String, String)>), String> {
+    use crate::style::parts;
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    graphic_asset(reader, &asset_id)?;
+    let source = graphics::read_source(&graphics::folder(reader.root(), &asset_id))?;
+    let style = source
+        .style
+        .as_deref()
+        .and_then(crate::style::store::cached)
+        .unwrap_or_else(|| crate::style::of(reader.document()));
+    let colours = source
+        .colours
+        .clone()
+        .unwrap_or(style.parts.colours.clone());
+    let motion = source.motion.clone().unwrap_or(style.parts.motion.clone());
+    let current = parts::motion(&motion).ok();
+    // How far a pack is from the style's: its speed, its travel and how things come in.
+    let unlike = |name: &str| -> f32 {
+        let (Some(a), Ok(b)) = (&current, parts::motion(name)) else {
+            return 0.0;
+        };
+        (a.duration.max(1.0) / b.duration.max(1.0)).ln().abs()
+            + (a.distance - b.distance).abs() / 2.0
+            + if a.entry == b.entry { 0.0 } else { 1.0 }
+    };
+    // How far a palette is from the style's, in the video's colour set: its ground, ink and
+    // accents, which is most of what a frame shows.
+    let set = reader.document().color_set;
+    let roles = parts::palette(&colours).ok().map(|p| p.set(set).clone());
+    let palette_unlike = |name: &str| -> f32 {
+        let (Some(a), Ok(b)) = (&roles, parts::palette(name)) else {
+            return 0.0;
+        };
+        let b = b.set(set);
+        let rgb = |hex: &str| crate::project::layout::parse_hex_rgb(hex).unwrap_or_default();
+        [
+            (&a.ground, &b.ground),
+            (&a.ink, &b.ink),
+            (&a.accent, &b.accent),
+            (&a.accent_2, &b.accent_2),
+        ]
+        .iter()
+        .map(|(x, y)| {
+            let (x, y) = (rgb(x), rgb(y));
+            [(x[0], y[0]), (x[1], y[1]), (x[2], y[2])]
+                .iter()
+                .map(|&(p, q)| (p as f32 - q as f32).abs())
+                .sum::<f32>()
+        })
+        .sum()
+    };
+    let options = graphics::versions::option_parts(
+        &colours,
+        &motion,
+        &parts::names(parts::Kind::Colours),
+        &parts::names(parts::Kind::Motion),
+        palette_unlike,
+        unlike,
+        count,
+    );
+    if options.is_empty() {
+        return Err("There is no other palette or motion pack to make options from".into());
+    }
+    let mut next = reader.document().clone();
+    let mut made = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for option in &options {
+            let note = option.note();
+            let asset = graphics::versions::copy(reader.root(), &asset_id, Some(&note))?;
+            made.push((asset.id.clone(), note));
+            let dir = graphics::folder(reader.root(), &asset.id);
+            let mut own = graphics::read_source(&dir)?;
+            if option.colours.is_some() {
+                own.colours = option.colours.clone();
+            }
+            if option.motion.is_some() {
+                own.motion = option.motion.clone();
+            }
+            graphics::write_source(&dir, &own)?;
+            next.assets.push(asset);
+        }
+        Ok(())
+    })();
+    let forget = |made: &[(String, String)], root: &std::path::Path| {
+        for (id, _) in made {
+            let _ = std::fs::remove_dir_all(graphics::folder(root, id));
+        }
+    };
+    if let Err(error) = result {
+        forget(&made, reader.root());
+        return Err(error);
+    }
+    reader.name_next_step(format!("Options for \"{}\"", source.name));
+    let project = match reader.commit_document(expected_revision, next) {
+        Ok(project) => project,
+        Err(error) => {
+            forget(&made, reader.root());
+            return Err(error);
+        }
+    };
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    Ok((project, made))
+}
+
+/// Sets graphic `asset_id`'s own palette and motion pack over its style's: a part's name, or
+/// empty to take its style's again; `None` leaves one as it is. One undo step.
+pub fn project_graphic_parts_set_impl(
+    state: &AppState,
+    project_handle: String,
+    asset_id: String,
+    colours: Option<String>,
+    motion: Option<String>,
+) -> Result<GraphicUpdated, String> {
+    use crate::style::parts;
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    let asset = graphic_asset(reader, &asset_id)?;
+    let dir = graphics::folder(reader.root(), &asset.id);
+    let before = reader.keep_graphic_files(&asset.id)?;
+    let mut source = graphics::read_source(&dir)?;
+    let pick = |given: Option<String>, kind: parts::Kind, now: Option<String>| match given
+        .as_deref()
+        .map(str::trim)
+    {
+        None => Ok(now),
+        Some("") => Ok(None),
+        Some(name) => parts::names(kind)
+            .into_iter()
+            .find(|n| n.eq_ignore_ascii_case(name))
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "No part \"{name}\" (there are: {})",
+                    parts::names(kind).join(", ")
+                )
+            }),
+    };
+    source.colours = pick(colours, parts::Kind::Colours, source.colours.take())?;
+    source.motion = pick(motion, parts::Kind::Motion, source.motion.take())?;
+    graphics::write_source(&dir, &source)?;
+    render::sources_changed();
+    let revision = reader.history().current.revision;
+    let label = format!("Change the parts of graphic \"{}\"", source.name);
+    let project =
+        reader.commit_graphic_files(revision, vec![(asset.id.clone(), before)], None, label)?;
+    Ok(GraphicUpdated {
+        graphic: graphics::view(reader.root(), &asset)?,
+        project,
     })
 }
 
@@ -639,6 +815,8 @@ pub fn project_graphic_picture_impl(
     bytes: &[u8],
     record: Option<graphics::pictures::Picture>,
 ) -> Result<(Option<OpenedProject>, bool), String> {
+    // Its depth map (FCL-11) is made before the locks: the model may download first.
+    let depth = picture_depth(state, &project_handle, &asset_id, file, bytes);
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
@@ -650,12 +828,13 @@ pub fn project_graphic_picture_impl(
     let dir = graphics::folder(reader.root(), &asset.id);
     let before = reader.keep_graphic_files(&asset.id)?;
     graphics::write_file(&dir, file, bytes)?;
+    let mark = record.as_ref().and_then(|p| p.mark.clone());
     if let Some(picture) = record {
         let record = graphics::pictures::record_with(&dir, picture)?;
         graphics::write_file(&dir, graphics::pictures::RECORD, &record)?;
     }
-    let declares = graphics::declarations(&dir)
-        .unwrap_or_default()
+    let declared = graphics::declarations(&dir).unwrap_or_default();
+    let declares = declared
         .iter()
         .any(|d| d.id == graphics::pictures::VARIABLE);
     if declares {
@@ -664,12 +843,72 @@ pub fn project_graphic_picture_impl(
             graphics::pictures::VARIABLE.into(),
             Value::String(file.into()),
         );
+        // A made picture standing in for a real one shows its label (FCL-16); any other
+        // picture clears an old one.
+        if declared
+            .iter()
+            .any(|d| d.id == graphics::pictures::MARK_VARIABLE)
+        {
+            source.variables.insert(
+                graphics::pictures::MARK_VARIABLE.into(),
+                Value::String(mark.unwrap_or_default()),
+            );
+        }
+        // The new picture's depth, or none: an old picture's map must not move this one.
+        if declared.iter().any(|d| d.id == graphics::depth::VARIABLE) {
+            let name = match &depth {
+                Some((name, png)) => {
+                    graphics::write_file(&dir, name, png)?;
+                    name.clone()
+                }
+                None => String::new(),
+            };
+            source
+                .variables
+                .insert(graphics::depth::VARIABLE.into(), Value::String(name));
+        }
         graphics::write_source(&dir, &source)?;
     }
     let label = format!("Bring {file} into graphic \"{}\"", asset.name);
     let project =
         reader.commit_graphic_files(expected_revision, vec![(asset.id, before)], None, label)?;
     Ok((project, declares))
+}
+
+/// The depth map of a picture going in as `file` (its name and PNG), when the graphic takes
+/// one (declares `depth`) and this build has the model; None otherwise, or when it fails, and
+/// the picture then holds flat.
+fn picture_depth(
+    state: &AppState,
+    project_handle: &str,
+    asset_id: &str,
+    file: &str,
+    bytes: &[u8],
+) -> Option<(String, Vec<u8>)> {
+    if !graphics::depth::compiled_in() {
+        return None;
+    }
+    let name = graphics::depth::file_for(file)?;
+    let takes = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref()?;
+        require_handle(reader, project_handle).ok()?;
+        let asset = graphic_asset(reader, asset_id).ok()?;
+        graphics::declarations(&graphics::folder(reader.root(), &asset.id))
+            .unwrap_or_default()
+            .iter()
+            .any(|d| d.id == graphics::depth::VARIABLE)
+    };
+    if !takes {
+        return None;
+    }
+    match graphics::depth::map(bytes) {
+        Ok(png) => Some((name, png)),
+        Err(error) => {
+            eprintln!("No depth map for {file}: {error}");
+            None
+        }
+    }
 }
 
 /// A picture brought into a graphic: where it went and what to tell about it.
@@ -711,7 +950,10 @@ fn picture_target(
         .ok()
         .and_then(|s| s.style)
         .unwrap_or_else(|| reader.document().style.clone());
-    let look = crate::image_library::look_for(&crate::style::store::resolve(&style_name));
+    let look = crate::image_library::look_for(
+        &crate::style::store::resolve(&style_name),
+        reader.document().color_set,
+    );
     let aspect = reader.document().layout.aspect_ratio.clone();
     Ok((dir, look, aspect, reader.root().to_path_buf()))
 }
@@ -742,6 +984,9 @@ pub fn project_graphic_picture_file_impl(
         brief: None,
         model: None,
         cost_usd: None,
+        licence: None,
+        page: None,
+        mark: None,
     };
     let (project, shown) = project_graphic_picture_impl(
         state,
@@ -762,28 +1007,135 @@ pub fn project_graphic_picture_file_impl(
     })
 }
 
+/// Fetches a web address: the page's HTML or the picture's bytes (FCL-16).
+pub trait WebGet: Sync {
+    fn get(&self, url: &str) -> Result<Vec<u8>, String>;
+}
+
+/// The web, at most 25 MB a request.
+pub struct Web;
+
+impl WebGet for Web {
+    fn get(&self, url: &str) -> Result<Vec<u8>, String> {
+        if !(url.starts_with("https://") || url.starts_with("http://")) {
+            return Err(format!("{url} is not a web address"));
+        }
+        let client = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .user_agent(concat!("AeroEdits/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .map_err(|e| e.to_string())?;
+        let reply = client.get(url).send().map_err(|e| format!("{url}: {e}"))?;
+        if !reply.status().is_success() {
+            return Err(format!("{url} answered {}", reply.status()));
+        }
+        let mut bytes = Vec::new();
+        use std::io::Read;
+        reply
+            .take(25 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("{url}: {e}"))?;
+        if bytes.len() > 25 * 1024 * 1024 {
+            return Err(format!("{url} is over 25 MB"));
+        }
+        Ok(bytes)
+    }
+}
+
+/// A picture found on the web, at `url`, brought into graphic `asset_id` (FCL-16): only when
+/// its own `page` gives it as public domain, CC0 or CC BY (with an author, credited in the
+/// description at release); anything else is refused.
+pub fn project_graphic_picture_web_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    asset_id: String,
+    url: &str,
+    page: &str,
+    web: &dyn WebGet,
+) -> Result<(PictureBrought, graphics::pictures::WebLicence), String> {
+    let (dir, _, _, _) = picture_target(state, &project_handle, &asset_id)?;
+    let html = String::from_utf8_lossy(&web.get(page)?).into_owned();
+    let licence = graphics::pictures::licence_from_page(page, &html, url)?;
+    let raw = web.get(url)?;
+    let (bytes, ext, (width, height)) = graphics::pictures::take(&raw)?;
+    let name = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .rsplit_once('.')
+        .map_or("picture", |(stem, _)| stem)
+        .to_string();
+    let src = graphics::pictures::free_path(&dir, "web", &name, ext);
+    let picture = graphics::pictures::Picture {
+        file: src.clone(),
+        origin: graphics::pictures::Origin::Web,
+        source: licence.credit.clone(),
+        from: Some(url.to_string()),
+        brief: None,
+        model: None,
+        cost_usd: None,
+        licence: Some(licence.name.clone()),
+        page: Some(page.to_string()),
+        mark: None,
+    };
+    let (project, shown) = project_graphic_picture_impl(
+        state,
+        project_handle,
+        expected_revision,
+        asset_id,
+        &src,
+        &bytes,
+        Some(picture),
+    )?;
+    Ok((
+        PictureBrought {
+            project,
+            src,
+            width,
+            height,
+            cost_usd: None,
+            shown,
+        },
+        licence,
+    ))
+}
+
 /// An illustration of `brief` drawn in the graphic's look, at the video's shape, by an image
 /// model on the user's OpenRouter key, brought into graphic `asset_id` (FCL-6). Paid: about
-/// 7 cents with the default model.
+/// 7 cents with the default model. With `mark` (FCL-16) it stands in for the real person, place
+/// or document described and the picture part labels it so on screen.
 pub fn project_graphic_picture_draw_impl(
     state: &AppState,
     project_handle: String,
     expected_revision: u64,
     asset_id: String,
     brief: String,
+    mark: Option<String>,
     model: Option<String>,
 ) -> Result<PictureBrought, String> {
+    let mark = mark
+        .filter(|m| !m.trim().is_empty())
+        .map(|m| graphics::pictures::mark(&m))
+        .transpose()?;
     let draw = crate::publish::generate::OpenRouter::from_keychain()
         .ok_or("Drawing a picture needs an OpenRouter key: set it in transcription settings")?;
-    picture_draw_with(
-        state,
-        project_handle,
-        expected_revision,
-        asset_id,
-        &brief,
-        model,
-        &draw,
-    )
+    crate::publish::generate::improving(&draw, |draw| {
+        picture_draw_with(
+            state,
+            project_handle,
+            expected_revision,
+            asset_id,
+            &brief,
+            mark,
+            model,
+            draw,
+        )
+    })
+    .map(|(brought, _)| brought)
 }
 
 fn picture_draw_with(
@@ -792,6 +1144,7 @@ fn picture_draw_with(
     expected_revision: u64,
     asset_id: String,
     brief: &str,
+    mark: Option<String>,
     model: Option<String>,
     draw: &dyn crate::publish::generate::Draw,
 ) -> Result<PictureBrought, String> {
@@ -800,7 +1153,7 @@ fn picture_draw_with(
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| crate::publish::generate::DEFAULT_MODEL.into());
     // The drawing (seconds) runs without locks; the revision check catches an edit meanwhile.
-    let made = graphics::pictures::draw(brief, look, &aspect, &model, draw)?;
+    let made = graphics::pictures::draw(brief, look, &aspect, mark.as_deref(), &model, draw)?;
     // Paid once drawn, whether or not it can still be kept.
     crate::spend::record(&root, "Drawn picture", "OpenRouter", made.cost_usd, brief);
     let src = graphics::pictures::free_path(&dir, "drawn", brief, "jpg");
@@ -812,6 +1165,9 @@ fn picture_draw_with(
         brief: Some(brief.trim().to_string()),
         model: Some(model),
         cost_usd: made.cost_usd,
+        licence: None,
+        page: None,
+        mark,
     };
     let (project, shown) = project_graphic_picture_impl(
         state,
@@ -881,6 +1237,100 @@ pub fn project_graphics_in_line_impl(
     Ok(project)
 }
 
+/// A template's or library graphic's card on the Graphics page (UI-12): stills of it in the
+/// project's style, colour set and shape. `frames[0]` is its fullest moment, the rest play on
+/// hover. `key` changes when anything it is drawn from changes.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphicCard {
+    pub key: String,
+    pub frames: Vec<String>,
+}
+
+/// Where a card's stills are drawn: the fullest moment first (60% in, past the entrance), then
+/// the entrance as it plays (seconds in), the loop shown on hover.
+const CARD_FULLEST: f64 = 0.6;
+const CARD_ENTRANCE_S: [f64; 3] = [0.1, 0.25, 0.45];
+const CARD_MOMENTS: usize = 1 + CARD_ENTRANCE_S.len();
+/// A card still's width (its height follows the shape).
+const CARD_WIDTH: u32 = 360;
+
+/// The card of `id` (a template's name, or a library graphic's id when `library`): from the
+/// cache (`<renderer>/cards/<hash>`) when drawn before in this look, else drawn now (a few
+/// seconds; the page asks one card at a time). Errs when the renderer is not installed.
+pub fn graphic_card_impl(
+    state: &AppState,
+    project_handle: String,
+    id: String,
+    library_item: bool,
+) -> Result<GraphicCard, String> {
+    let (style, portrait, set) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        let document = reader.document();
+        (
+            crate::style::of(document),
+            crate::style::is_portrait(document),
+            document.color_set,
+        )
+    };
+    if !runtime::status().installed {
+        return Err("Install the graphics renderer to see the graphics".into());
+    }
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (asset, length_us) = if library_item {
+        let lib = library::dir();
+        let item = library::view(&lib, &id)?;
+        let from = library::find(&lib, &id)?;
+        (
+            graphics::create_from_folder(temp.path(), &from, None)?,
+            item.item.length_us,
+        )
+    } else {
+        let found = templates::find(&id)?;
+        (
+            graphics::create(temp.path(), &id, None, &Map::new())?,
+            found.length_us,
+        )
+    };
+    let canvas = if portrait { (1080, 1920) } else { (1920, 1080) };
+    let mut spec = render::Spec::new(temp.path(), &asset, canvas, length_us);
+    spec.dress(&style, portrait, set);
+    let key = spec.hash()?;
+    let cards = runtime::runtime_dir().join("cards");
+    let file = |n: usize| cards.join(format!("{key}-{n}.jpg"));
+    let cached = (0..CARD_MOMENTS).all(|n| file(n).is_file());
+    if !cached {
+        let seconds = length_us as f64 / 1e6;
+        let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
+            .chain(CARD_ENTRANCE_S)
+            .collect();
+        let pngs = render::stills(&spec, &at, &AtomicBool::new(false))?;
+        std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
+        for (n, png) in pngs.iter().enumerate() {
+            let small = image::load_from_memory(png)
+                .map_err(|e| e.to_string())?
+                .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
+                .to_rgb8();
+            small
+                .save_with_format(file(n), image::ImageFormat::Jpeg)
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    use base64::Engine;
+    let frames = (0..CARD_MOMENTS)
+        .map(|n| {
+            let bytes = std::fs::read(file(n)).map_err(|e| e.to_string())?;
+            Ok(format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(GraphicCard { key, frames })
+}
+
 /// How a graphic of the video would look in another style.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -937,7 +1387,7 @@ pub fn style_preview_impl(
                     &[],
                     Default::default(),
                 );
-                spec.dress(&style, portrait);
+                spec.dress(&style, portrait, document.color_set);
                 Some((asset.name.clone(), spec))
             })
             .collect()
@@ -1261,6 +1711,31 @@ pub(crate) mod tests {
         Some((opened.project_handle, opened.revision))
     }
 
+    /// UI-12: a template's card is four stills in the project's look, drawn once and then read
+    /// from the cache under the same key.
+    #[test]
+    fn a_template_card_is_drawn_once_then_cached() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new();
+        let Some((handle, _)) = project_with_sound(&state, dir.path()) else {
+            return;
+        };
+        if !runtime::status().installed {
+            let error = graphic_card_impl(&state, handle, "key-point".into(), false).unwrap_err();
+            assert!(error.contains("Install"), "{error}");
+            return;
+        }
+        let first = graphic_card_impl(&state, handle.clone(), "key-point".into(), false).unwrap();
+        assert_eq!(first.frames.len(), CARD_MOMENTS);
+        assert!(first.frames[0].starts_with("data:image/jpeg;base64,"));
+        let started = std::time::Instant::now();
+        let again = graphic_card_impl(&state, handle.clone(), "key-point".into(), false).unwrap();
+        assert_eq!(again.key, first.key, "the same template in the same look");
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+        let other = graphic_card_impl(&state, handle, "quote".into(), false).unwrap();
+        assert_ne!(other.key, first.key);
+    }
+
     #[test]
     fn a_graphic_is_made_and_placed_on_its_own_track_in_one_step() {
         let dir = tempfile::tempdir().unwrap();
@@ -1301,6 +1776,65 @@ pub(crate) mod tests {
         assert_eq!(view.template.as_deref(), Some("step"));
     }
 
+    /// A graphic starts at the size it plays at (George, 9 Dec): 1920x1080 in a 16:9 video,
+    /// 1080x1920 in a 9:16 one, in its page and its asset, so it is written for that shape.
+    #[test]
+    fn a_new_graphic_is_made_at_the_size_it_plays_at() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new();
+        let Some((handle, revision)) = project_with_sound(&state, dir.path()) else {
+            return;
+        };
+        let made = |revision: u64| {
+            let created = project_graphic_create_impl(
+                &state,
+                handle.clone(),
+                revision,
+                "key-point".into(),
+                None,
+                Map::new(),
+                0,
+                Some(1_000_000),
+            )
+            .unwrap();
+            let opened = state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            let asset = reader.document().asset(&created.asset_id).unwrap().clone();
+            let html = std::fs::read_to_string(
+                graphics::folder(reader.root(), &asset.id).join(graphics::ENTRY),
+            )
+            .unwrap();
+            let size = |name: &str| graphics::root_attribute(&html, name).unwrap();
+            assert_eq!(
+                (size("data-width"), size("data-height")),
+                (asset.width.to_string(), asset.height.to_string())
+            );
+            assert!(html.contains(&format!("width={}, height={}", asset.width, asset.height)));
+            (created.project.revision, (asset.width, asset.height))
+        };
+        let (revision, wide) = made(revision);
+        assert_eq!(wide, (1920, 1080));
+        let mut layout = state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .layout
+            .clone();
+        layout.aspect_ratio = "9:16".into();
+        let turned = super::super::project_layout_update_impl(
+            &state,
+            handle.clone(),
+            revision,
+            layout,
+            None,
+        )
+        .unwrap();
+        let (_, tall) = made(turned.revision);
+        assert_eq!(tall, (1080, 1920));
+    }
+
     /// Answers for the image model with a tall picture, as a 9:16 short would get.
     struct Drawer;
 
@@ -1326,6 +1860,125 @@ pub(crate) mod tests {
                 cost_usd: Some(0.07),
             })
         }
+    }
+
+    /// The web, answered from a list of pages.
+    struct Pages(Vec<(&'static str, Vec<u8>)>);
+
+    impl WebGet for Pages {
+        fn get(&self, url: &str) -> Result<Vec<u8>, String> {
+            self.0
+                .iter()
+                .find(|(u, _)| *u == url)
+                .map(|(_, b)| b.clone())
+                .ok_or_else(|| format!("{url} answered 404"))
+        }
+    }
+
+    /// FCL-16: a web picture comes in only with a licence its own page gives, credited when
+    /// CC BY; a drawn recreation shows its label on the picture part, and a real picture
+    /// after it clears that label.
+    #[test]
+    fn web_pictures_need_their_page_s_licence_and_recreations_are_labelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::new();
+        let Some((handle, revision)) = project_with_sound(&state, dir.path()) else {
+            return;
+        };
+        let created = project_graphic_create_impl(
+            &state,
+            handle.clone(),
+            revision,
+            "picture".into(),
+            Some("Portrait".into()),
+            Map::new(),
+            0,
+            Some(3_000_000),
+        )
+        .unwrap();
+        const IMAGE: &str = "https://upload.wikimedia.org/x/Ada.png";
+        const PAGE: &str = "https://commons.wikimedia.org/wiki/File:Ada.png";
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            800,
+            600,
+            image::Rgb([90, 90, 90]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+        let unlicensed = Pages(vec![
+            (PAGE, format!("<img src=\"{IMAGE}\">").into_bytes()),
+            (IMAGE, png.clone()),
+        ]);
+        let refused = project_graphic_picture_web_impl(
+            &state,
+            handle.clone(),
+            created.project.revision,
+            created.asset_id.clone(),
+            IMAGE,
+            PAGE,
+            &unlicensed,
+        )
+        .unwrap_err();
+        assert!(refused.contains("gives no licence"), "{refused}");
+        let licensed = Pages(vec![
+            (
+                PAGE,
+                format!(
+                    "<img src=\"{IMAGE}\"><span class=\"licensetpl_short\">CC BY 4.0</span>\
+                     <span class=\"licensetpl_attr\">Ann Smith</span>"
+                )
+                .into_bytes(),
+            ),
+            (IMAGE, png),
+        ]);
+        // A drawn recreation first: its label goes on the picture part.
+        let drawn = picture_draw_with(
+            &state,
+            handle.clone(),
+            created.project.revision,
+            created.asset_id.clone(),
+            "a portrait of the clerk reading the contract",
+            Some("Recreation".into()),
+            None,
+            &Drawer,
+        )
+        .unwrap();
+        let root = state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .root()
+            .to_path_buf();
+        let folder = graphics::folder(&root, &created.asset_id);
+        let shown = |name: &str| graphics::read_source(&folder).unwrap().variables[name].clone();
+        assert_eq!(shown("mark"), "Recreation");
+        assert_eq!(shown("picture"), drawn.src.as_str());
+        let (web, licence) = project_graphic_picture_web_impl(
+            &state,
+            handle,
+            drawn.project.as_ref().unwrap().revision,
+            created.asset_id.clone(),
+            IMAGE,
+            PAGE,
+            &licensed,
+        )
+        .unwrap();
+        assert_eq!(web.src, "images/web-ada.png");
+        assert_eq!(
+            licence.credit,
+            format!("Picture: Ann Smith, CC BY 4.0, {PAGE}")
+        );
+        assert_eq!(shown("mark"), "", "a real picture carries no label");
+        let record = graphics::pictures::recorded(&folder);
+        let kept = record.iter().find(|p| p.file == web.src).unwrap();
+        assert_eq!(kept.origin, graphics::pictures::Origin::Web);
+        assert_eq!(kept.page.as_deref(), Some(PAGE));
+        assert_eq!(
+            graphics::pictures::credits(&root),
+            vec![licence.credit.clone()]
+        );
     }
 
     #[test]
@@ -1368,6 +2021,7 @@ pub(crate) mod tests {
             revision,
             created.asset_id.clone(),
             "a robot reading a long contract",
+            None,
             None,
             &Drawer,
         )
@@ -1452,6 +2106,14 @@ pub(crate) mod tests {
         )
         .unwrap();
         assert!(into.shown);
+        // With no depth model in this build the picture holds flat: no depth map named.
+        if !graphics::depth::compiled_in() {
+            let source = graphics::read_source(&graphics::folder(&root, &part.asset_id)).unwrap();
+            assert_eq!(
+                source.variables.get("depth"),
+                Some(&Value::String("".into()))
+            );
+        }
         let shown = beat(&part.asset_id);
         assert!(!shown.no_picture);
         assert_eq!(

@@ -104,16 +104,17 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// The choices the tutorial method starts from.
+/// The choices the tutorial method starts from: the gap pass is the jump cut, the audio
+/// silence pass an option.
 fn tutorial_choices() -> Map<String, Value> {
     serde_json::json!({
         "review": "fast",
         "mouthNoises": { "apply": true, "preset": "balanced" },
-        "silence": { "apply": true, "preset": "balanced", "microphones": "all" },
-        "gaps": { "apply": false, "preset": "balanced" },
+        "gaps": { "apply": true, "preset": "balanced" },
+        "silence": { "apply": false, "preset": "balanced", "microphones": "all" },
         "fillers": { "apply": true },
         "zooms": { "apply": true, "settings": { "minHoldMs": 5000, "mergeGapMs": 5000, "clickScale": 1.6 } },
-        "graphics": { "apply": false },
+        "graphics": { "apply": false, "perMinute": 1, "fullScreenShare": 0.25 },
         "export": { "resolution": "1080p", "quality": "high" }
     })
     .as_object()
@@ -153,9 +154,13 @@ pub fn builtin() -> Vec<Preset> {
                 .into(),
             style: crate::style::DEFAULT.into(),
             // A new project's sound is loudness-normalized (`AudioSettings::for_new_project`).
-            values: object(
-                serde_json::json!({ "audio": { "normalize": true, "matchTakes": true } }),
-            ),
+            // The screen fills 95% of the frame (George, 8 Dec). Scenes change with a hard cut,
+            // never an animated move (George, 9 Dec).
+            values: object(serde_json::json!({
+                "audio": { "normalize": true, "matchTakes": true },
+                "layout": { "screenScalePct": 95.0 },
+                "layouts": { "transitionMs": 0 }
+            })),
             short: Map::new(),
             choices: tutorial_choices(),
             method: include_str!("methods/tutorial.md").replace("\r\n", "\n"),
@@ -579,13 +584,48 @@ mod tests {
     }
 
     #[test]
-    fn a_document_stores_only_what_it_changed_and_follows_its_preset() {
-        // A new project is as its preset: nothing changed here.
-        let fresh = EditDocument {
-            audio: crate::project::AudioSettings::for_new_project(),
-            ..EditDocument::default()
+    fn a_new_tutorial_cuts_gaps_between_words_and_not_audio_silence() {
+        let presets = tempfile::tempdir().unwrap();
+        let name = EditDocument::default().preset;
+        assert_eq!(name, DEFAULT);
+        let tutorial = store::load_in(presets.path(), &name).unwrap();
+        let apply = |p: &Preset, part: &str| p.choices[part]["apply"].as_bool();
+        assert_eq!(apply(&tutorial, "gaps"), Some(true));
+        assert_eq!(tutorial.choices["gaps"]["preset"], "balanced");
+        assert_eq!(apply(&tutorial, "silence"), Some(false));
+        // A copy saved with the old choices keeps them.
+        let mut old = tutorial.clone();
+        old.choices["gaps"]["apply"] = Value::Bool(false);
+        old.choices["silence"]["apply"] = Value::Bool(true);
+        let input = store::PresetInput {
+            name: "My tutorials".into(),
+            previous: None,
+            method: old.method.clone(),
+            rules: String::new(),
+            preset: old,
         };
+        store::save_in(presets.path(), &input).unwrap();
+        let mine = store::load_in(presets.path(), "My tutorials").unwrap();
+        assert_eq!(apply(&mine, "gaps"), Some(false));
+        assert_eq!(apply(&mine, "silence"), Some(true));
+    }
+
+    #[test]
+    fn a_document_stores_only_what_it_changed_and_follows_its_preset() {
+        // A new project is as its preset: nothing changed here, the screen at 95%.
+        let fresh = reset(
+            &EditDocument {
+                audio: crate::project::AudioSettings::for_new_project(),
+                ..EditDocument::default()
+            },
+            None,
+        )
+        .unwrap();
         assert_eq!(changed_count(&fresh), 0);
+        assert_eq!(fresh.layout.screen_scale_pct, 95.0);
+        assert_eq!(EditDocument::default().layout.screen_scale_pct, 84.0);
+        // Scenes change with a hard cut: a move takes no time unless a section sets its own.
+        assert_eq!(fresh.layouts.transition_ms, 0);
         let mut document = fresh.clone();
         let stored_plain = stored(&document).unwrap();
         assert!(

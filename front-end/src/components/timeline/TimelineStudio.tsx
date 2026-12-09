@@ -91,7 +91,10 @@ import {
   RANGE_DRAG_PX,
   ResizeGrip,
   SNAP_PX,
+  FoldRow,
+  MIN_LANE_PX,
   ToolbarDivider,
+  useLaneFold,
   useLaneHeights,
   type TimelineView,
 } from "./timelineShared";
@@ -1259,6 +1262,14 @@ export const TimelineStudio: React.FC = () => {
   });
   const soundEffects = useSoundEffectsLane({ view, drawn: drawnUs, onError: setEditError });
   const layoutLane = useLayoutLane({ view });
+  // Captions, zooms, layouts and sound effects fold to strips; hovering one opens it.
+  const fold = useLaneFold();
+  const helperHeights = {
+    captions: lanes.height("lane:captions"),
+    zooms: lanes.height("lane:zooms"),
+    layouts: Math.max(MIN_LANE_PX, 40),
+    sfx: MIN_LANE_PX,
+  };
 
   // ---- Keyboard -----------------------------------------------------------------------------
   const actions = useRef<Partial<Record<HotkeyAction, () => void>>>({});
@@ -2041,7 +2052,7 @@ export const TimelineStudio: React.FC = () => {
           icon={Magnet}
           aria-pressed={magnetic}
           disabled={!openedProject || editing}
-          className={cn(magnetic && "bg-accent/15! text-accent-fg! border-accent/40!")}
+          className={cn(magnetic && "text-studio-100!")}
           onClick={() => void edit({ kind: "setMagnetic", magnetic: !magnetic })}
           title={
             magnetic
@@ -2050,6 +2061,15 @@ export const TimelineStudio: React.FC = () => {
           }
         >
           Magnetic
+          <span
+            aria-hidden
+            className={cn(
+              "ml-1 inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors",
+              magnetic ? "bg-accent justify-end" : "bg-studio-700 justify-start",
+            )}
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-white" />
+          </span>
         </Button>
         {cutCount > 0 && (
           <Button
@@ -2065,7 +2085,7 @@ export const TimelineStudio: React.FC = () => {
 
         <span className="flex-1 min-w-2" />
         {(pendingCount > 0 || zoomDiagnostics.length > 0 || persistedCount > 0) && (
-          <Badge tone="zoom" className="max-xl:hidden" title="Review and change zooms on the Zooms track or in the Zoom panel">
+          <Badge tone={pendingCount > 0 ? "zoom" : "neutral"} className="max-xl:hidden" title="Review and change zooms on the Zooms track or in the Zoom panel">
             {pendingCount > 0
               ? `${pendingCount} zoom suggestion${pendingCount === 1 ? "" : "s"}`
               : persistedCount > 0
@@ -2138,13 +2158,13 @@ export const TimelineStudio: React.FC = () => {
               {addTrackButton(true)}
             </div>
             <div className="flex-1 space-y-2 py-2">
-              {captions.header}
-              {zooms.header}
-              {layoutLane.header}
+              <FoldRow id="captions" fold={fold} height={helperHeights.captions} label="Captions" tone="caption">{captions.header}</FoldRow>
+              <FoldRow id="zooms" fold={fold} height={helperHeights.zooms} label="Zooms" tone="zoom">{zooms.header}</FoldRow>
+              <FoldRow id="layouts" fold={fold} height={helperHeights.layouts} label="Layouts" tone="video">{layoutLane.header}</FoldRow>
               {newTrackSpacer(false)}
               {[...videoTracks].reverse().map(trackHeader)}
               {audioTracks.map(trackHeader)}
-              {soundEffects.header}
+              <FoldRow id="sfx" fold={fold} height={helperHeights.sfx} label="Sound effects" tone="audio">{soundEffects.header}</FoldRow>
               {newTrackSpacer(true)}
             </div>
           </div>
@@ -2289,13 +2309,13 @@ export const TimelineStudio: React.FC = () => {
                 {insertAtUs !== null && marker(insertAtUs, "Insert here")}
 
                 <div data-lanes-stack className="space-y-2">
-                  {captions.lane}
-                  {zooms.lane}
-                  {layoutLane.lane}
+                  <FoldRow id="captions" fold={fold} height={helperHeights.captions}>{captions.lane}</FoldRow>
+                  <FoldRow id="zooms" fold={fold} height={helperHeights.zooms}>{zooms.lane}</FoldRow>
+                  <FoldRow id="layouts" fold={fold} height={helperHeights.layouts}>{layoutLane.lane}</FoldRow>
                   {newTrackRow(false)}
                   {[...videoTracks].reverse().map(trackLane)}
                   {audioTracks.map(trackLane)}
-                  {soundEffects.lane}
+                  <FoldRow id="sfx" fold={fold} height={helperHeights.sfx}>{soundEffects.lane}</FoldRow>
                   {newTrackRow(true)}
                 </div>
                 {empty && (

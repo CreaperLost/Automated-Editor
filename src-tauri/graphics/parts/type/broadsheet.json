@@ -1,0 +1,27 @@
+{
+  "label": "Broadsheet",
+  "description": "Newsreader for what is said, IBM Plex Mono for data; square corners, ink rules, no shadows.",
+  "fonts": {
+    "title": { "family": "Newsreader" },
+    "data": { "family": "IBM Plex Mono" }
+  },
+  "title": 9.2,
+  "heading": 5.8,
+  "text": 3.8,
+  "labelSize": 2.8,
+  "titleWeight": 700,
+  "textWeight": 400,
+  "titleTracking": -0.01,
+  "labelTracking": 0.12,
+  "labelCase": "uppercase",
+  "leading": 1.08,
+  "align": "left",
+  "radius": 0.0,
+  "radiusSmall": 0.0,
+  "border": 0.14,
+  "shadow": 0,
+  "pad": 2.4,
+  "gap": 2.0,
+  "margin": 7.0,
+  "ground": "plain"
+}

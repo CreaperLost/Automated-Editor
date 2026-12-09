@@ -531,34 +531,17 @@ pub fn transcript_cut_words_checked_impl(
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
-    let cuts = {
-        super::require_handle(reader, &project_handle)?;
-        let document = &reader.history().current;
-        if document.revision != expected_revision {
-            return Err("Stale edit revision".into());
-        }
-        let transcript = store::load_transcript(reader.root(), &track_id)?
-            .ok_or("Transcribe this track first")?;
-        if expected_word_stamp
-            .as_ref()
-            .is_some_and(|stamp| transcript.dependency().word_stamp.as_ref() != Some(stamp))
-        {
-            return Err("The transcript changed. Review the words again before cutting.".into());
-        }
-        edit::word_cuts(
-            &transcript,
-            &word_ids,
-            &transcript_clock(reader, &track_id, short.as_deref())?,
-        )?
-    };
-    // A short's words (a take's too) are cut from its own timeline.
-    let short = target_short(reader.document(), &track_id, short.as_deref()).map(|s| s.id.clone());
-    // Nothing is selected in the transcript sense: every track loses the same time, so
-    // pictures and sound elsewhere stay in step with the words.
-    let ranges = cuts
-        .into_iter()
-        .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
-        .collect();
+    super::require_handle(reader, &project_handle)?;
+    if reader.history().current.revision != expected_revision {
+        return Err("Stale edit revision".into());
+    }
+    let (ranges, short) = word_cut_ranges(
+        reader,
+        &track_id,
+        &word_ids,
+        expected_word_stamp.as_ref(),
+        short.as_deref(),
+    )?;
     super::edit_sequence_locked(
         state,
         reader,
@@ -569,6 +552,73 @@ pub fn transcript_cut_words_checked_impl(
         },
         short.as_deref(),
     )
+}
+
+/// The timeline ranges that cutting `word_ids` of `track_id` takes, and the short whose
+/// timeline they are on (a short's words, a take's too, are cut from its own). Every track
+/// loses the same time, so pictures and sound elsewhere stay in step with the words.
+fn word_cut_ranges(
+    reader: &crate::project::ProjectReader,
+    track_id: &str,
+    word_ids: &[String],
+    expected_word_stamp: Option<&String>,
+    short: Option<&str>,
+) -> Result<(Vec<crate::zoom::EditedRange>, Option<String>), String> {
+    let transcript =
+        store::load_transcript(reader.root(), track_id)?.ok_or("Transcribe this track first")?;
+    if expected_word_stamp
+        .is_some_and(|stamp| transcript.dependency().word_stamp.as_ref() != Some(stamp))
+    {
+        return Err("The transcript changed. Review the words again before cutting.".into());
+    }
+    let cuts = edit::word_cuts(
+        &transcript,
+        word_ids,
+        &transcript_clock(reader, track_id, short)?,
+    )?;
+    let short = target_short(reader.document(), track_id, short).map(|s| s.id.clone());
+    let ranges = cuts
+        .into_iter()
+        .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
+        .collect();
+    Ok((ranges, short))
+}
+
+/// The fillers pass's cut: `word_ids` with the blips they leave, one undo step. With `apply`
+/// false nothing changes. Gives the time the words take and the blips.
+pub fn transcript_cut_words_pass_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    track_id: String,
+    word_ids: Vec<String>,
+    short: Option<String>,
+    apply: bool,
+) -> Result<(u64, Vec<crate::zoom::EditedRange>), String> {
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    super::require_handle(reader, &project_handle)?;
+    if reader.history().current.revision != expected_revision {
+        return Err("Stale edit revision".into());
+    }
+    let (ranges, short) = word_cut_ranges(reader, &track_id, &word_ids, None, short.as_deref())?;
+    let cut: u64 = ranges.iter().map(|r| r.end_us - r.start_us).sum();
+    let blips = match apply {
+        true => {
+            super::cut_pass_locked(
+                state,
+                reader,
+                expected_revision,
+                ranges,
+                short.as_deref(),
+                None,
+            )?
+            .1
+        }
+        false => super::pass_blips(reader, short.as_deref(), &ranges, None)?,
+    };
+    Ok((cut, blips))
 }
 
 /// Downloads the Parakeet model; with `model` `gpu` the NVIDIA GPU pack (CUDA and cuDNN),

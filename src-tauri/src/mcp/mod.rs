@@ -15,11 +15,13 @@ mod effects;
 mod faceless;
 pub mod first_steps;
 pub(crate) mod frames;
+mod graphic_board;
 pub(crate) mod graphic_checks;
 pub mod headless;
 pub mod ipc;
 mod layouts;
 mod library;
+pub(crate) mod look_check;
 mod plan;
 mod presets;
 mod propose;
@@ -31,6 +33,7 @@ pub mod storyboard;
 #[cfg(test)]
 pub(crate) mod tests_support;
 pub mod tools;
+mod video_research;
 mod views;
 
 use crate::commands::AppState;
@@ -226,6 +229,20 @@ fn record(activity: Activity) {
     let mut server = SERVER.lock();
     server.activity.push_front(activity);
     server.activity.truncate(ACTIVITY_KEPT);
+}
+
+/// The tool a call runs, as the app shows it: `more` calls show the tool behind them, so the
+/// app can tell what is working (the Faceless panel marks the stage being worked on).
+fn shown_tool_name(name: &str, args: &serde_json::Value) -> String {
+    if name == "more" {
+        if let Some(inner) = args.get("tool").and_then(|t| t.as_str()) {
+            let inner = inner.trim();
+            if tools::MORE.contains(&inner) {
+                return inner.to_string();
+            }
+        }
+    }
+    name.to_string()
 }
 
 fn this_program() -> Option<std::path::PathBuf> {
@@ -479,6 +496,7 @@ impl rmcp::ServerHandler for Handler {
         let started = std::time::Instant::now();
         let agent = client.clone().unwrap_or_else(|| "agent".into());
         let stop = Arc::new(tools::Stop::default());
+        let shown_name = shown_tool_name(tool.name, &args);
         let call = {
             let mut server = SERVER.lock();
             server.next_call += 1;
@@ -486,7 +504,7 @@ impl rmcp::ServerHandler for Handler {
             server.working.push(Working {
                 id,
                 client: client.clone(),
-                tool: tool.name.to_string(),
+                tool: shown_name.clone(),
                 fraction: None,
                 message: None,
                 stopping: false,
@@ -551,7 +569,7 @@ impl rmcp::ServerHandler for Handler {
         record(Activity {
             at: chrono::Local::now().format("%H:%M:%S").to_string(),
             client,
-            tool: tool.name.to_string(),
+            tool: shown_name,
             ok: outcome.is_ok(),
             millis: started.elapsed().as_millis() as u64,
             error: outcome.as_ref().err().cloned(),
@@ -775,6 +793,18 @@ mod tests {
     use crate::commands;
     use serde_json::{json, Value};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    #[test]
+    fn more_calls_show_the_tool_behind_them() {
+        let more = |tool: &str| shown_tool_name("more", &json!({ "tool": tool, "args": {} }));
+        assert_eq!(more("faceless_research"), "faceless_research");
+        assert_eq!(more("no_such_tool"), "more");
+        assert_eq!(shown_tool_name("more", &Value::Null), "more");
+        assert_eq!(
+            shown_tool_name("silence", &json!({ "tool": "faceless" })),
+            "silence"
+        );
+    }
 
     struct TestHost(
         AppState,
@@ -1534,8 +1564,22 @@ mod tests {
         // moved to 52,000. 22 Nov (FTG-8, SND-6): `media_import` `url` with `fromS`/`toS`
         // and the silence pass's `speechGuard`, 52,046; the budget moved to 52,100. 29 Nov
         // (DLV-5): `short: "vertical"` on `frame_render`, `storyboard` and `check` (the 9:16
-        // version seen and checked before export), 52,211; the budget moved to 52,300.
+        // version seen and checked before export), 52,211; the budget moved to 52,300. 7 Dec
+        // (KIT-1): `library` style `op: part` and `colorSet`, trimmed elsewhere to 52,359; the
+        // budget moved to 52,400. 8 Dec (KIT-3): `graphic_add` `options`, `graphic_set`
+        // `colours` and `motion`, `frame_render` `options`, 52,808; the budget moved to 52,900.
+        // Then KIT-6: `graphic_add` items take a style's `kind`, 52,918; the budget moved to
+        // 53,000. Then RES-2 and KIT-9: `more` names `video_research`'s recipe and `library`
+        // style `op: look` (the look check at every video's start), 53,018; the budget moved
+        // to 53,100. KIT-8's `op: kit` was trimmed to fit under it. Then QUAL-8: `status`
+        // `selfTest` (a 4 s export proving a new computer works); the budget moved to 53,300.
+        // Then LAY-5 and FCL-12: `effects` `behind_person` and faceless `voice` `draft`,
+        // 53,332; the budget moved to 53,400. 9 Dec (KIT-13): `graphic_add` `kind` beside a
+        // template or library item names its scene type; the budget moved to 53,500. 9 Dec
+        // (PUB-1): `library` photos and `publish` `photos` for thumbnails, 53,667; 53,700.
+        // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
+        // 53,971; 54,000.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 52_300, "the tool list grew to {size} characters");
+        assert!(size < 54_000, "the tool list grew to {size} characters");
     }
 }

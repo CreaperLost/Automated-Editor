@@ -1280,10 +1280,7 @@ pub fn project_audio_update_impl(
     audio.validate()?;
     // Prepare outside the project/command locks, then let the revision check fence the
     // commit. A failed repair never saves an enabled effect that cannot be played.
-    let prepared = if audio.mouth_clicks
-        || audio.voice_chain
-        || audio.noise_model == crate::project::audio::NoiseModel::Neural
-    {
+    let prepared = if audio.mouth_clicks || audio.voice_chain || audio.noise_model.is_model() {
         let (root, document) = {
             let opened = state.opened_project.lock();
             let reader = opened.as_ref().ok_or("No opened project")?;
@@ -2647,6 +2644,60 @@ fn edit_sequence_locked(
         .lock()
         .apply_document(&reader.history().current)?;
     Ok(summary)
+}
+
+/// The blips a cutting pass would leave by cutting `ranges` from the timeline shown (`short`'s
+/// own, or the video's), shorter than the project's `cleanup.blipMaxMs`
+/// ([`crate::check::blips_after`]). Tagged sounds keep their piece with `keep_sound_events`,
+/// by default the gap pass's setting.
+pub(crate) fn pass_blips(
+    reader: &ProjectReader,
+    short: Option<&str>,
+    ranges: &[crate::zoom::EditedRange],
+    keep_sound_events: Option<bool>,
+) -> Result<Vec<crate::zoom::EditedRange>, String> {
+    let document = target_document(reader, short)?;
+    let cuts: Vec<(u64, u64)> = ranges.iter().map(|r| (r.start_us, r.end_us)).collect();
+    let cleanup = &reader.document().cleanup;
+    let max_us = u64::from(cleanup.blip_max_ms) * 1_000;
+    let keep_sound_events = keep_sound_events.unwrap_or(cleanup.gaps.keep_sound_events);
+    Ok(
+        crate::check::blips_after(reader.root(), &document, &cuts, max_us, keep_sound_events)
+            .into_iter()
+            .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
+            .collect(),
+    )
+}
+
+/// A cutting pass's cut: `ranges` and the blips they leave ([`pass_blips`]), as one undo step.
+/// Gives the blips it removed too. The caller holds the locks, as for [`edit_sequence_locked`].
+pub(crate) fn cut_pass_locked(
+    state: &AppState,
+    reader: &mut ProjectReader,
+    expected_revision: u64,
+    mut ranges: Vec<crate::zoom::EditedRange>,
+    short: Option<&str>,
+    keep_sound_events: Option<bool>,
+) -> Result<(OpenedProject, Vec<crate::zoom::EditedRange>), String> {
+    // A stale revision is refused by the edit itself.
+    let blips = pass_blips(reader, short, &ranges, keep_sound_events)?;
+    ranges.extend(blips.iter().cloned());
+    let edit = SequenceEdit::DeleteRange {
+        ranges,
+        ripple: Some(true),
+    };
+    let project = edit_sequence_locked(state, reader, expected_revision, &edit, short)?;
+    Ok((project, blips))
+}
+
+/// "4 blips (0.6 s)" for `blips`.
+pub(crate) fn blips_text(blips: &[crate::zoom::EditedRange]) -> String {
+    let total: u64 = blips.iter().map(|r| r.end_us - r.start_us).sum();
+    let count = match blips.len() {
+        1 => "1 blip".to_string(),
+        n => format!("{n} blips"),
+    };
+    format!("{count} ({:.1} s)", total as f64 / 1e6)
 }
 
 pub fn project_undo_impl(

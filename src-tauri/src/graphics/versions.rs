@@ -102,6 +102,71 @@ pub fn copy(root: &Path, from: &str, note: Option<&str>) -> Result<Asset, String
     Ok(asset)
 }
 
+/// What one option (KIT-3) takes over the graphic's style: a palette, a motion pack or both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionParts {
+    pub colours: Option<String>,
+    pub motion: Option<String>,
+}
+
+impl OptionParts {
+    /// In a few words, for the version's note.
+    pub fn note(&self) -> String {
+        match (&self.colours, &self.motion) {
+            (Some(c), Some(m)) => format!("option: palette {c}, motion {m}"),
+            (Some(c), None) => format!("option: palette {c}"),
+            (None, Some(m)) => format!("option: motion {m}"),
+            (None, None) => "option".into(),
+        }
+    }
+}
+
+/// The parts of `count - 1` options beside a graphic whose style uses palette `colours` and
+/// motion pack `motion`, from the parts there are (`palettes`, `packs`, built-in first): the
+/// next one the palette most like the style's; the one after the unusual one, the palette
+/// least like it with the motion pack least like the style's (`palette_unlike` and
+/// `pack_unlike` rank how far one is); a fourth the style's palette with another pack. Fewer
+/// when there are not parts enough.
+pub fn option_parts(
+    colours: &str,
+    motion: &str,
+    palettes: &[String],
+    packs: &[String],
+    palette_unlike: impl Fn(&str) -> f32,
+    pack_unlike: impl Fn(&str) -> f32,
+    count: usize,
+) -> Vec<OptionParts> {
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b.trim());
+    let mut other_palettes: Vec<&String> = palettes.iter().filter(|p| !same(p, colours)).collect();
+    let mut other_packs: Vec<&String> = packs.iter().filter(|p| !same(p, motion)).collect();
+    // Palettes most like the style's first, packs least like it first; ties keep the order.
+    other_palettes.sort_by(|a, b| palette_unlike(a).total_cmp(&palette_unlike(b)));
+    other_packs.sort_by(|a, b| pack_unlike(b).total_cmp(&pack_unlike(a)));
+    let mut out = Vec::new();
+    if let Some(palette) = other_palettes.first() {
+        out.push(OptionParts {
+            colours: Some(palette.to_string()),
+            motion: None,
+        });
+    }
+    if let Some(pack) = other_packs.first() {
+        let palette = other_palettes.last();
+        out.push(OptionParts {
+            colours: palette.map(|p| p.to_string()),
+            motion: Some(pack.to_string()),
+        });
+    }
+    if let Some(pack) = other_packs.get(1).or(other_packs.first()) {
+        out.push(OptionParts {
+            colours: None,
+            motion: Some(pack.to_string()),
+        });
+    }
+    out.dedup();
+    out.truncate(count.saturating_sub(1));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,5 +209,52 @@ mod tests {
         // And back: the first is a member like any other.
         let back = swap(&used, root, &first.id);
         assert_eq!(back.sequence, document.sequence);
+    }
+    #[test]
+    fn options_are_another_palette_then_an_unusual_pair() {
+        let palettes = ["app", "broadsheet", "slate"].map(String::from);
+        let packs = ["calm", "snappy", "firm", "kinetic"].map(String::from);
+        let unlike = |name: &str| match name {
+            "kinetic" => 3.0,
+            "snappy" => 2.0,
+            _ => 1.0,
+        };
+        let palette_unlike = |name: &str| match name {
+            "broadsheet" => 5.0,
+            _ => 1.0,
+        };
+        let three = option_parts("app", "calm", &palettes, &packs, palette_unlike, unlike, 3);
+        assert_eq!(
+            three,
+            [
+                OptionParts {
+                    colours: Some("slate".into()),
+                    motion: None
+                },
+                OptionParts {
+                    colours: Some("broadsheet".into()),
+                    motion: Some("kinetic".into())
+                },
+            ]
+        );
+        assert_eq!(
+            three[1].note(),
+            "option: palette broadsheet, motion kinetic"
+        );
+        let four = option_parts("App", "calm", &palettes, &packs, palette_unlike, unlike, 4);
+        assert_eq!(four[2].motion.as_deref(), Some("snappy"));
+        assert!(four[2].colours.is_none());
+        // Only one palette: the options are motion packs.
+        let few = option_parts(
+            "app",
+            "calm",
+            &palettes[..1],
+            &packs,
+            palette_unlike,
+            unlike,
+            3,
+        );
+        assert_eq!(few.len(), 2);
+        assert!(few.iter().all(|o| o.colours.is_none()));
     }
 }

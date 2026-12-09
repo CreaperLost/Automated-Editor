@@ -60,8 +60,12 @@ pub struct Spec {
     /// The style it takes (its own, else the project's), by name and as JSON.
     pub style_name: String,
     pub style_json: String,
+    /// The colour set of the palette it takes (the project's).
+    pub color_set: crate::style::parts::ColorSet,
     /// The style's graphics look as CSS, with the graphic's own tokens over it.
     pub look: String,
+    /// The motion pack's numbers (and verbs of its own) as the script a render adds.
+    pub motion: String,
     /// How it shows (`data-mode` on its root): `full`, `split` beside the face in a short, or
     /// `over` a picture that shows through.
     pub mode: &'static str,
@@ -113,7 +117,15 @@ impl Spec {
             entrance: super::Entrance::Cut,
             style_name: crate::style::DEFAULT.into(),
             style_json: serde_json::to_string(&crate::style::Style::default()).unwrap_or_default(),
-            look: super::look::Look::default().css(&Default::default()),
+            color_set: Default::default(),
+            look: {
+                let kit = crate::style::Style::default().kit();
+                super::look::Look::default().css(&kit, Default::default(), &Default::default())
+            },
+            motion: crate::style::Style::default()
+                .kit()
+                .motion
+                .script_block(1.0, 1.0),
             mode: "full",
         }
     }
@@ -151,6 +163,7 @@ impl Spec {
         spec.dress(
             &crate::style::of(document),
             crate::style::is_portrait(document),
+            document.color_set,
         );
         // At the frame rate the export settings ask for, the draft too: a 1080p export then
         // plays the preview's render instead of making its own.
@@ -170,16 +183,42 @@ impl Spec {
     }
 
     /// Takes `project`'s style, or the graphic's own when it picked one, on a canvas of that
-    /// shape, with the graphic's own look tokens over it.
-    pub fn dress(&mut self, project: &crate::style::Style, portrait: bool) {
+    /// shape in colour set `set`, with the graphic's own look tokens over it.
+    pub fn dress(
+        &mut self,
+        project: &crate::style::Style,
+        portrait: bool,
+        set: crate::style::parts::ColorSet,
+    ) {
         let source = super::read_source(&self.dir).ok();
         let style = source
             .as_ref()
             .and_then(|s| s.style.as_deref())
             .and_then(crate::style::store::cached)
             .unwrap_or_else(|| project.clone());
+        let mut kit = style.kit();
+        // Its own palette or motion pack (an option, KIT-3) over the style's.
+        if let Some(own) = source.as_ref() {
+            if let Some(palette) = own
+                .colours
+                .as_deref()
+                .and_then(|n| crate::style::parts::palette(n).ok())
+            {
+                kit.colours = palette;
+            }
+            if let Some(pack) = own
+                .motion
+                .as_deref()
+                .and_then(|n| crate::style::parts::motion(n).ok())
+            {
+                kit.motion = pack;
+            }
+        }
         let own = source.map(|s| s.look).unwrap_or_default();
-        self.look = style.graphics_for(portrait).css(&own);
+        let tune = style.graphics_for(portrait);
+        self.color_set = set;
+        self.look = tune.css(&kit, set, &own);
+        self.motion = kit.motion.script_block(tune.speed, tune.energy);
         self.style_name = style.name.clone();
         self.style_json = serde_json::to_string(&style).unwrap_or_default();
     }
@@ -265,6 +304,8 @@ impl Spec {
         // The look, so changing it renders every graphic again; and how it shows.
         hasher.update(b"look\0");
         hasher.update(self.look.as_bytes());
+        hasher.update(self.motion.as_bytes());
+        hasher.update(self.color_set.as_str().as_bytes());
         hasher.update(self.mode.as_bytes());
         let digest = hasher.finalize();
         Ok(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
@@ -1054,10 +1095,12 @@ fn render_now(
         let (_, variables) = stage_render(spec, &stage, cancel)?;
         let part = work.join("out.webm");
         let resolution = (spec.density > 1).then(|| density_preset(spec)).flatten();
+        let started = std::time::Instant::now();
         run_hyperframes(
             &paths, ffmpeg, ffprobe, &stage, &part, &variables, spec.fps, resolution, limits,
             cancel, on,
         )?;
+        speed::record(spec, started.elapsed().as_secs_f64());
         // Into the project under a temporary name first, so a render is whole or absent.
         let target = spec.cache.join(name);
         let landing = spec.cache.join(format!(
@@ -1124,14 +1167,9 @@ fn stage_render(
     super::gsap::stage(stage, cancel)?;
     super::three::stage(stage, cancel)?;
     let source = super::read_source(&spec.dir)?;
-    // The style's brand fills the colours the graphic left to it and sets the fonts.
-    let style = spec.style();
-    let own_colors = ["text", "background"]
-        .iter()
-        .any(|id| source.variables.contains_key(*id));
-    crate::style::brand::stage(&style, stage, own_colors)?;
-    let declared = super::declarations(stage).unwrap_or_default();
-    let values = crate::style::brand::fill_variables(&source.variables, &declared, &style);
+    // The style's fonts, logo and motion pack.
+    crate::style::brand::stage(&spec.style(), &spec.motion, stage)?;
+    let values = source.variables.clone();
     let variables = stage.join(".aeroedits-variables.json");
     std::fs::write(
         &variables,
@@ -1144,6 +1182,30 @@ fn stage_render(
 /// One still of `spec`'s graphic `at_s` seconds in, as a PNG: what it would look like with its
 /// look and kit, without rendering it (a look's preview). Takes a few seconds.
 pub fn still(spec: &Spec, at_s: f64, cancel: &AtomicBool) -> Result<Vec<u8>, String> {
+    stills(spec, &[at_s], cancel)?
+        .into_iter()
+        .next()
+        .ok_or_else(|| "The graphic did not draw".into())
+}
+
+/// Stills of `spec`'s graphic at each of `at_s` (seconds in), as PNGs in that order, from one
+/// run of the renderer.
+pub fn stills(spec: &Spec, at_s: &[f64], cancel: &AtomicBool) -> Result<Vec<Vec<u8>>, String> {
+    stills_over(spec, at_s, None, cancel)
+}
+
+/// The file a backdrop is staged as, beside the graphic's page.
+const BACKDROP: &str = "aeroedits-backdrop.png";
+
+/// [`stills`] drawn over `backdrop` (a PNG of the canvas's shape, stretched to fill it) where
+/// the graphic is see-through: the graphic as it would show over that frame (KIT-12). The
+/// renderer's stills have no transparency, so the page draws the frame under itself.
+pub fn stills_over(
+    spec: &Spec,
+    at_s: &[f64],
+    backdrop: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<Vec<Vec<u8>>, String> {
     let paths = runtime::paths()?;
     static STILLS: AtomicU64 = AtomicU64::new(0);
     let work = runtime::runtime_dir().join("work").join(format!(
@@ -1159,20 +1221,112 @@ pub fn still(spec: &Spec, at_s: f64, cancel: &AtomicBool) -> Result<Vec<u8>, Str
         let entry = stage.join(super::ENTRY);
         let html =
             std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
-        std::fs::write(&entry, super::with_defaults(&html, &values)?).map_err(|e| e.to_string())?;
+        let mut html = super::with_defaults(&html, &values)?;
+        if let Some(backdrop) = backdrop {
+            std::fs::copy(backdrop, stage.join(BACKDROP))
+                .map_err(|e| format!("{}: {e}", backdrop.display()))?;
+            html = with_backdrop(&html);
+        }
+        std::fs::write(&entry, html).map_err(|e| e.to_string())?;
         let shots = work.join("shots");
-        let at = format!("{:.2}", at_s.clamp(0.0, spec.length_us as f64 / 1e6));
+        let end = spec.length_us as f64 / 1e6;
+        let at = at_s
+            .iter()
+            .map(|t| format!("{:.2}", t.clamp(0.0, end)))
+            .collect::<Vec<_>>()
+            .join(",");
         super::gate::snapshot(&paths, &stage, &at, &shots, cancel)?;
-        let png = std::fs::read_dir(&shots)
+        let mut pngs: Vec<PathBuf> = std::fs::read_dir(&shots)
             .map_err(|e| e.to_string())?
             .flatten()
             .map(|e| e.path())
-            .find(|p| p.extension().is_some_and(|x| x == "png"))
-            .ok_or("The graphic did not draw")?;
-        std::fs::read(&png).map_err(|e| e.to_string())
+            .filter(|p| p.extension().is_some_and(|x| x == "png"))
+            .collect();
+        pngs.sort();
+        if pngs.len() < at_s.len() {
+            return Err("The graphic did not draw".into());
+        }
+        pngs.iter()
+            .map(|png| std::fs::read(png).map_err(|e| e.to_string()))
+            .collect()
     })();
     let _ = std::fs::remove_dir_all(&work);
     result
+}
+
+/// How long renders take on this computer (KIT-12): the plan board says what each graphic will
+/// cost before it is added. Kept as render seconds per second of graphic at 1920x1080 and 30
+/// fps, a running average over the renders made here.
+pub mod speed {
+    use super::Spec;
+    use serde::{Deserialize, Serialize};
+
+    /// Before any render was timed here: two templates on George's PC took 5.6 and 7.5 (9 Dec).
+    const GUESS: f64 = 6.0;
+    /// The weight a new render has in the average.
+    const WEIGHT: f64 = 0.3;
+
+    #[derive(Default, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Speed {
+        seconds_per_second: f64,
+        renders: u64,
+    }
+
+    fn file() -> std::path::PathBuf {
+        super::runtime::runtime_dir().join("render-speed.json")
+    }
+
+    /// Seconds of graphic at 1080p, 30 fps, that `spec` amounts to.
+    fn work(spec: &Spec) -> f64 {
+        let pixels = (spec.width * spec.density) as f64 * (spec.height * spec.density) as f64;
+        spec.length_us as f64 / 1e6 * (spec.fps as f64 / 30.0) * (pixels / (1920.0 * 1080.0))
+    }
+
+    /// Notes that `spec` rendered in `seconds`.
+    pub(super) fn record(spec: &Spec, seconds: f64) {
+        let work = work(spec);
+        if work <= 0.0 || !seconds.is_finite() {
+            return;
+        }
+        let rate = seconds / work;
+        let mut speed: Speed = std::fs::read(file())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        speed.seconds_per_second = if speed.renders == 0 {
+            rate
+        } else {
+            speed.seconds_per_second * (1.0 - WEIGHT) + rate * WEIGHT
+        };
+        speed.renders += 1;
+        if let Ok(json) = serde_json::to_vec(&speed) {
+            let _ = std::fs::write(file(), json);
+        }
+    }
+
+    /// About how many seconds `spec` takes to render here, and whether that was measured here
+    /// (else it is [`GUESS`]).
+    pub fn estimate(spec: &Spec) -> (f64, bool) {
+        let measured = std::fs::read(file())
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Speed>(&b).ok())
+            .filter(|s| s.renders > 0 && s.seconds_per_second > 0.0);
+        let rate = measured.as_ref().map_or(GUESS, |s| s.seconds_per_second);
+        (work(spec) * rate, measured.is_some())
+    }
+}
+
+/// `html` with [`BACKDROP`] as the page's own background, under everything the graphic draws.
+fn with_backdrop(html: &str) -> String {
+    let style = format!(
+        "<style>html{{background:#000 url(\"{BACKDROP}\") center / 100% 100% no-repeat \
+         !important}}</style>"
+    );
+    match html.find("</head>") {
+        Some(at) => format!("{}{style}{}", &html[..at], &html[at..]),
+        None => format!("{style}{html}"),
+    }
 }
 
 /// Removes render folders left by a crash or a killed app: none takes a day. The gate's own
@@ -1449,9 +1603,194 @@ mod tests {
             entrance: super::super::Entrance::Cut,
             style_name: "Light".into(),
             style_json: serde_json::to_string(&crate::style::Style::default()).unwrap(),
+            color_set: Default::default(),
             look: String::new(),
+            motion: String::new(),
             mode: "full",
         }
+    }
+
+    /// KIT-4: a still of every template in the App style (light, calm), 2.5 s into 4 s, at
+    /// 16:9 and 9:16. `KIT4_STILLS=<dir>` keeps them; with `KIT4_BEFORE=<dir>` each is compared
+    /// with the one of the same name there and must be within the compositor's mean tolerance.
+    /// `KIT4_ONLY=a,b` checks only those templates.
+    #[test]
+    #[ignore]
+    fn template_stills_real() {
+        let out = PathBuf::from(std::env::var("KIT4_STILLS").expect("set KIT4_STILLS"));
+        std::fs::create_dir_all(&out).unwrap();
+        let before = std::env::var_os("KIT4_BEFORE").map(PathBuf::from);
+        let only = std::env::var("KIT4_ONLY").ok();
+        let cancel = AtomicBool::new(false);
+        let root = tempfile::tempdir().unwrap();
+        let style = crate::style::Style::default();
+        let mut lines = Vec::new();
+        let mut over = Vec::new();
+        for template in super::super::templates::all() {
+            if template.name == "blank"
+                || only
+                    .as_deref()
+                    .is_some_and(|o| !o.split(',').any(|n| n == template.name))
+            {
+                continue;
+            }
+            let asset = super::super::create(root.path(), template.name, None, &Default::default())
+                .unwrap();
+            let dir = super::super::folder(root.path(), &asset.id);
+            let cache = super::super::cache_folder(root.path(), &asset.id);
+            for (shape, (width, height)) in [("wide", (1920, 1080)), ("tall", (1080, 1920))] {
+                let mut spec = spec(&dir, &cache, 4_000_000);
+                spec.width = width;
+                spec.height = height;
+                spec.dress(&style, height > width, Default::default());
+                let name = format!("{}-{shape}.png", template.name);
+                let png = match still(&spec, 2.5, &cancel) {
+                    Ok(png) => png,
+                    Err(e) => {
+                        over.push(format!("{name}: {e}"));
+                        continue;
+                    }
+                };
+                std::fs::write(out.join(&name), &png).unwrap();
+                let Some(before) = &before else { continue };
+                let (Ok(a), Ok(b)) = (
+                    image::open(before.join(&name)),
+                    image::load_from_memory(&png),
+                ) else {
+                    over.push(format!("{name}: no still to compare"));
+                    continue;
+                };
+                let (a, b) = (a.to_rgb8(), b.to_rgb8());
+                if a.dimensions() != b.dimensions() {
+                    over.push(format!("{name}: size changed"));
+                    continue;
+                }
+                let total: u64 = a
+                    .as_raw()
+                    .iter()
+                    .zip(b.as_raw())
+                    .map(|(x, y)| x.abs_diff(*y) as u64)
+                    .sum();
+                let mean = total as f32 / a.as_raw().len() as f32;
+                lines.push(format!("{name}: mean {mean:.2}"));
+                if mean > crate::media::COMPOSITOR_MEAN_TOLERANCE {
+                    over.push(format!("{name}: mean {mean:.2}"));
+                }
+            }
+        }
+        eprintln!("{}", lines.join("\n"));
+        assert!(over.is_empty(), "{}", over.join("\n"));
+    }
+
+    /// FCL-11: the picture part with a depth map pushes its camera in 3D. Stills of a 4 s clip
+    /// at 0.2, 2 and 3.8 s, flat and with depth, go to `DEPTH_STILLS=<dir>`; `DEPTH_PICTURE`
+    /// is a picture and `DEPTH_MAP` its map (the `depth_probe` test makes one). The 3D stills
+    /// must move from 2 s to the end, and the flat ones must not.
+    #[test]
+    #[ignore]
+    fn depth_camera_real() {
+        let out = PathBuf::from(std::env::var("DEPTH_STILLS").expect("set DEPTH_STILLS"));
+        let picture =
+            std::fs::read(std::env::var("DEPTH_PICTURE").expect("DEPTH_PICTURE")).unwrap();
+        let map = std::fs::read(std::env::var("DEPTH_MAP").expect("DEPTH_MAP")).unwrap();
+        std::fs::create_dir_all(&out).unwrap();
+        let cancel = AtomicBool::new(false);
+        let root = tempfile::tempdir().unwrap();
+        let style = crate::style::Style::default();
+        let asset =
+            super::super::create(root.path(), "picture", None, &Default::default()).unwrap();
+        let dir = super::super::folder(root.path(), &asset.id);
+        std::fs::write(dir.join("own-probe.jpg"), &picture).unwrap();
+        std::fs::write(dir.join("own-probe.depth.png"), &map).unwrap();
+        let times = [0.2, 2.0, 3.8];
+        let mut moved = Vec::new();
+        for depth in ["", "own-probe.depth.png"] {
+            let mut source = super::super::read_source(&dir).unwrap();
+            source
+                .variables
+                .insert("picture".into(), serde_json::json!("own-probe.jpg"));
+            source
+                .variables
+                .insert("depth".into(), serde_json::json!(depth));
+            source
+                .variables
+                .insert("caption".into(), serde_json::json!(""));
+            super::super::write_source(&dir, &source).unwrap();
+            let cache = root.path().join(format!("cache-{}", depth.len()));
+            let mut spec = spec(&dir, &cache, 4_000_000);
+            spec.dress(&style, false, Default::default());
+            let stills = stills(&spec, &times, &cancel).unwrap();
+            let kind = if depth.is_empty() { "flat" } else { "deep" };
+            for (at, png) in times.iter().zip(&stills) {
+                std::fs::write(out.join(format!("{kind}-{at}.png")), png).unwrap();
+            }
+            let (a, b) = (
+                image::load_from_memory(&stills[1]).unwrap().to_rgb8(),
+                image::load_from_memory(&stills[2]).unwrap().to_rgb8(),
+            );
+            let total: u64 = a
+                .as_raw()
+                .iter()
+                .zip(b.as_raw())
+                .map(|(x, y)| x.abs_diff(*y) as u64)
+                .sum();
+            moved.push(total as f32 / a.as_raw().len() as f32);
+        }
+        eprintln!(
+            "mean change 2 s to the end: flat {:.2}, deep {:.2}",
+            moved[0], moved[1]
+        );
+        assert!(moved[0] < 0.5, "the flat picture moved");
+        assert!(moved[1] > 2.0, "the picture in 3D did not move");
+    }
+
+    /// KIT-1's acceptance: one hand-written graphic on roles and verbs takes another palette,
+    /// colour set and motion pack with no edit to its files.
+    #[test]
+    fn a_graphic_on_the_contract_swaps_palette_and_motion_with_no_edit() {
+        use crate::style::parts::ColorSet;
+        let root = tempfile::tempdir().unwrap();
+        let asset = super::super::create(root.path(), "blank", None, &Default::default()).unwrap();
+        let dir = super::super::folder(root.path(), &asset.id);
+        // GSAP is fetched once for real renders; a stand-in keeps this test offline.
+        std::fs::write(dir.join("gsap.min.js"), "window.gsap = {};").unwrap();
+        let source = super::super::read_source(&dir).unwrap();
+        assert_eq!(source.manifest.verbs, ["enter", "exit", "reveal"]);
+        assert_eq!(source.manifest.layouts, ["wide", "tall", "split"]);
+        let html = std::fs::read_to_string(dir.join(super::super::ENTRY)).unwrap();
+        let (colours, _) = super::super::gate::hard_coded(&html);
+        assert!(colours.is_empty(), "no colour of its own: {colours:?}");
+        let staged = |style: &crate::style::Style, set: ColorSet| {
+            let mut s = Spec::new(root.path(), &asset, (1920, 1080), 4_000_000);
+            s.dress(style, false, set);
+            let stage = tempfile::tempdir().unwrap();
+            stage_render(&s, stage.path(), &AtomicBool::new(false)).unwrap();
+            assert!(stage.path().join("motion.js").is_file());
+            std::fs::read_to_string(stage.path().join(super::super::ENTRY)).unwrap()
+        };
+        let app = crate::style::Style::default();
+        let paper = crate::style::builtin().remove(1);
+        let snappy = app
+            .patched(&serde_json::json!({ "parts": { "motion": "snappy" } }))
+            .unwrap();
+        let a = staged(&app, ColorSet::Light);
+        assert!(a.contains("--color-ground: #FFFFFF;") && a.contains("\"ease\":\"expo.out\""));
+        let b = staged(&paper, ColorSet::Light);
+        assert!(
+            b.contains("--color-ground: #F0E9DA;")
+                && b.contains("--type-font-title: \"Newsreader\"")
+        );
+        let c = staged(&app, ColorSet::Dark);
+        assert!(c.contains("--color-ground: #111114;"));
+        let d = staged(&snappy, ColorSet::Light);
+        assert!(d.contains("--color-ground: #FFFFFF;") && d.contains("\"ease\":\"back.out(1.6)\""));
+        // The motion numbers come before the graphic's scripts run.
+        assert!(d.find("__aeroMotion =").unwrap() < d.find("src=\"motion.js\"").unwrap());
+        // The graphic itself never changed.
+        assert_eq!(
+            std::fs::read_to_string(dir.join(super::super::ENTRY)).unwrap(),
+            html
+        );
     }
 
     /// A newer render landing mid-export removes the one it replaces from the cache; the
@@ -1537,26 +1876,33 @@ mod tests {
         .unwrap();
         std::fs::write(dir.path().join("graphic.json"), "{\"name\":\"T\"}").unwrap();
         let mut a = spec(dir.path(), &dir.path().join("cache"), 4_000_000);
+        use crate::style::parts::ColorSet;
         let light = a.hash().unwrap();
-        let dark = crate::style::builtin().remove(1);
-        a.dress(&dark, false);
-        let darker = a.hash().unwrap();
-        assert_ne!(darker, light);
-        let mut changed = dark.clone();
-        changed.brand.colors.accent = "#00FF00".into();
-        a.dress(&changed, false);
-        assert_ne!(a.hash().unwrap(), darker, "a changed style renders again");
+        let paper = crate::style::builtin().remove(1);
+        a.dress(&paper, false, ColorSet::Light);
+        let papered = a.hash().unwrap();
+        assert_ne!(papered, light);
+        let mut changed = paper.clone();
+        changed.parts.motion = "snappy".into();
+        a.dress(&changed, false, ColorSet::Light);
+        assert_ne!(
+            a.hash().unwrap(),
+            papered,
+            "another motion pack renders again"
+        );
+        a.dress(&paper, false, ColorSet::Dark);
+        assert_ne!(a.hash().unwrap(), papered, "the dark set renders again");
         // On a tall canvas the look is scaled.
-        a.dress(&dark, true);
-        assert_ne!(a.hash().unwrap(), darker);
+        a.dress(&paper, true, ColorSet::Light);
+        assert_ne!(a.hash().unwrap(), papered);
         // The graphic's own style wins over the project's.
         std::fs::write(
             dir.path().join("graphic.json"),
-            "{\"name\":\"T\",\"style\":\"Light\"}",
+            "{\"name\":\"T\",\"style\":\"App\"}",
         )
         .unwrap();
-        a.dress(&dark, false);
-        assert_eq!(a.style_name, "Light");
+        a.dress(&paper, false, ColorSet::Light);
+        assert_eq!(a.style_name, "App");
     }
 
     #[test]
@@ -1741,6 +2087,70 @@ mod tests {
             ],
             "only the older render of the same length and entrance goes"
         );
+    }
+
+    /// FCL-16: a drawn recreation in a picture part carries its label in the frame. Real
+    /// render: `AEROEDITS_GRAPHICS_RUNTIME=<installed runtime> cargo test --lib
+    /// a_recreation_is_labelled_in_its_frame_real -- --ignored --nocapture` (`GATE_SHEETS=<dir>`
+    /// keeps the two stills).
+    #[test]
+    #[ignore]
+    fn a_recreation_is_labelled_in_its_frame_real() {
+        let root = tempfile::tempdir().unwrap();
+        let file = "images/drawn-a-portrait.png";
+        let still = |mark: &str| {
+            let variables = serde_json::json!({
+                "label": "Ada Lovelace", "caption": "A portrait, drawn for this video",
+                "picture": file, "mark": mark
+            });
+            let asset =
+                super::super::create(root.path(), "picture", None, variables.as_object().unwrap())
+                    .unwrap();
+            let dir = super::super::folder(root.path(), &asset.id);
+            let portrait = image::RgbImage::from_fn(900, 1100, |x, y| {
+                let d = ((x as f64 - 450.0).powi(2) + (y as f64 - 420.0).powi(2)).sqrt();
+                image::Rgb(if d < 240.0 {
+                    [196, 160, 132]
+                } else {
+                    [70, 84, 104]
+                })
+            });
+            let mut png = Vec::new();
+            image::DynamicImage::ImageRgb8(portrait)
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            super::super::write_file(&dir, file, &png).unwrap();
+            let spec = Spec::new(root.path(), &asset, (1920, 1080), 4_000_000);
+            stills(&spec, &[3.0], &AtomicBool::new(false))
+                .unwrap()
+                .remove(0)
+        };
+        let labelled = still("Recreation");
+        let plain = still("");
+        if let Some(keep) = std::env::var_os("GATE_SHEETS") {
+            std::fs::create_dir_all(&keep).unwrap();
+            std::fs::write(Path::new(&keep).join("recreation.png"), &labelled).unwrap();
+            std::fs::write(Path::new(&keep).join("recreation-none.png"), &plain).unwrap();
+        }
+        let a = image::load_from_memory(&labelled).unwrap().to_rgb8();
+        let b = image::load_from_memory(&plain).unwrap().to_rgb8();
+        // The label is the only difference, and it sits in the picture's top left corner:
+        // the left half, the top half.
+        let (w, h) = a.dimensions();
+        let mut inside = 0;
+        let mut outside = 0;
+        for (x, y, p) in a.enumerate_pixels() {
+            let q = b.get_pixel(x, y);
+            if p.0.iter().zip(q.0).any(|(u, v)| u.abs_diff(v) > 24) {
+                if x < w / 2 && y < h / 2 {
+                    inside += 1;
+                } else {
+                    outside += 1;
+                }
+            }
+        }
+        assert!(inside > 400, "the label drew {inside} pixels");
+        assert_eq!(outside, 0, "only the label changes");
     }
 
     /// A real render through the installed runtime: `AEROEDITS_GRAPHICS_RUNTIME=<installed

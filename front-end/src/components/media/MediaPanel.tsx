@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  AudioLines,
   Clapperboard,
   Film,
   FolderInput,
@@ -40,24 +41,45 @@ function formatLength(asset: Asset): string {
 
 const KIND_ICON = { recording: Clapperboard, video: Film, image: ImageIcon, audio: Music, graphic: Sparkles } as const;
 
-/// The Media panel: imported media and a Graphics page for motion graphics. The sound effects
-/// and music libraries are panels of their own (Sounds, Music).
+type MediaPage = "media" | "graphics" | "sounds" | "music" | "images";
+
+const SoundsPage = React.lazy(() => import("./SoundsPage").then((m) => ({ default: m.SoundsPage })));
+const MusicPage = React.lazy(() => import("./MusicPage").then((m) => ({ default: m.MusicPage })));
+const ImagesPage = React.lazy(() => import("./ImagesPage").then((m) => ({ default: m.ImagesPage })));
+
+/// The Media panel: imported media, a Graphics page for motion graphics, and the sound effects,
+/// music and image libraries (UI-9: pages here, not panels of their own).
 export const MediaPanel: React.FC = () => {
-  const [page, setPage] = useState<"media" | "graphics">("media");
+  const [page, setPage] = useState<MediaPage>("media");
   return (
     <div className="h-full flex flex-col min-h-0 bg-studio-900 text-label select-none">
-      <Tabs<"media" | "graphics">
-        label="Media pages"
-        size="sm"
-        className="shrink-0 h-8 px-1 border-b border-studio-800"
-        value={page}
-        onChange={setPage}
-        items={[
-          { value: "media", label: "Media", icon: Film },
-          { value: "graphics", label: "Graphics", icon: Sparkles },
-        ]}
-      />
-      {page === "media" ? <MediaList /> : <GraphicsPanel />}
+      <div className="shrink-0 m-2 @container">
+        <Tabs<MediaPage>
+          label="Media pages"
+          size="sm"
+          variant="segment"
+          iconsWhenNarrow
+          className="h-8"
+          value={page}
+          onChange={setPage}
+          items={[
+            { value: "media", label: "Media", icon: Film },
+            { value: "graphics", label: "Graphics", icon: Sparkles },
+            { value: "sounds", label: "Sounds", icon: AudioLines },
+            { value: "music", label: "Music", icon: Music },
+            { value: "images", label: "Images", icon: ImageIcon },
+          ]}
+        />
+      </div>
+      {page === "media" ? (
+        <MediaList />
+      ) : page === "graphics" ? (
+        <GraphicsPanel />
+      ) : (
+        <Suspense fallback={null}>
+          {page === "sounds" ? <SoundsPage /> : page === "music" ? <MusicPage /> : <ImagesPage />}
+        </Suspense>
+      )}
     </div>
   );
 };

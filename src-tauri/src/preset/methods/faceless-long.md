@@ -45,8 +45,10 @@ tools are behind `more`: `faceless` (stories, productions), `faceless_research`,
    narration's words (`transcript_get`). Plan a beat for every 5 to 8 seconds: what the
    sentence shows (never just the topic), its kind (headline, quote, verdict, bars, chart, dates,
    count-up, steps-link, items-stack, before-after, key-point, or picture: then `library`
-   `kind: image` `use` a library picture, a screenshot `file` with its `source`, or `draw` one
-   only where none fits), the word it enters on and the word it acts on. Show the user the
+   `kind: image` `use` a library picture, a screenshot `file` with its `source`, a web picture
+   (`file` its address, `page` its own page: public domain, CC0 or CC BY only), or `draw` one
+   only where none fits; a drawn stand-in for a real person, place or document gets `mark:
+   recreation`), the word it enters on and the word it acts on. Show the user the
    plan (`graphic_add` with `plan: true`), then add them all in one call: `atWord` the entry
    word, `actionWord` the action word, the variables from the script's facts and
    `onScreen` (a source tag only where a claim, number or quote is on screen). Then `faceless`
@@ -205,6 +207,7 @@ Write down these three things. If you can't, the story isn't ready.
 
 - **Reopen curiosity about every 150 to 200 words.** Do it with something from the story: a new question it raises, a reversal, or a detail that doesn't fit. Never with a tease like "but it gets worse" or "you won't believe".
 - **End most stretches by raising what the next one answers,** so moving on feels necessary.
+- **Chapters.** Mark each part's first scene with `chapter` (its title) and `chapterSeconds` (its planned length, from the shape above), so the length is known before the voice. Each chapter after the opening asks its question in its first 10 seconds, and the next chapter answers it or opens the next. Re-hook near 2:00 and at the middle with a new question or a turn from the story. The check notes a chapter with no early question, one over its time, and no re-hook; whether a line works is yours to judge.
 - **Explain one mechanism properly.** A concrete walk-through ("you type hello, this file is read first, so...") beats three summaries. It is often the most valuable part of the video.
 - **Give the best counterpoint its own moment.** State it fairly, at full strength, because it is what makes the channel worth trusting. Don't spread caveats thinly through every sentence, and don't save them all for the end.
 - **Vary the texture.** Follow a stretch of explanation with an example, a quote, a number or a reversal. No more than three scenes in a row should do the same thing.
@@ -242,6 +245,7 @@ Report:
 - `leave_points`: the sentences where a viewer is most likely to stop watching, at most five, each quoted exactly with the reason. Choose the sentence itself and not the scene.
 - `filler`: exact phrases that announce instead of saying, or that add nothing, with why and a specific change.
 - `curiosity_gaps`: for a long-form video only, the longest stretch in words without a new question, reversal or surprise, quoted by its first and last words.
+- `payoff`: the question or promise the opening sets up and the line that answers it, both quoted. When nothing answers it, or the ending answers another question, it is a `blocker` finding whose `claim` is the ending's last sentence.
 - `hook_score`, `middle_score` and `ending_score`: from 1 to 10. Would a stranger start watching? Would they stay through the middle? Does the ending pay off? Be harsh: 5 is ordinary YouTube.
 
 ## Cold reader

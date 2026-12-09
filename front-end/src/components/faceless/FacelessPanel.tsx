@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bot, Clapperboard, RefreshCw } from "lucide-react";
+import { Bot, Clapperboard, Loader2, RefreshCw } from "lucide-react";
 import { Badge, IconButton, PanelHeader } from "../ui";
 import { useFacelessStore } from "../../stores/facelessStore";
 import { useProjectStore } from "../../stores/projectStore";
@@ -9,6 +9,7 @@ import { ResearchView } from "./ResearchView";
 import { VoiceView } from "./VoiceView";
 import { VisualsView } from "./VisualsView";
 import { ScriptView } from "./ScriptView";
+import { FacelessWorking, useAgentWork, useWorkingStage } from "./FacelessWorking";
 
 /** What each stage does, who does it, and the roadmap item that builds it. */
 const STAGE_TEXT: Record<FacelessStageId, { what: string; who: string; item: string }> = {
@@ -61,6 +62,14 @@ export const FacelessPanel: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
+  // And at once when an agent's call ends: what it wrote shows without waiting for the tick.
+  const { last } = useAgentWork();
+  const lastCall = last ? `${last.at}-${last.tool}` : "";
+  useEffect(() => {
+    if (lastCall) setTick((t) => t + 1);
+  }, [lastCall]);
+  const working = useWorkingStage(production);
+
   useEffect(() => {
     void refresh(path ?? null);
   }, [path, revision, refresh, tick]);
@@ -83,8 +92,9 @@ export const FacelessPanel: React.FC = () => {
           <IconButton icon={RefreshCw} size="sm" label="Read the stages again" onClick={() => void refresh(path ?? null)} />
         }
       />
-      <div className="px-3 py-2 border-b border-studio-800">
-        <StageRail stages={production.stages} next={production.next} />
+      <div className="px-3 py-2 space-y-2 border-b border-studio-800">
+        <StageRail stages={production.stages} next={production.next} working={working} />
+        <FacelessWorking production={production} />
       </div>
       <ol className="flex-1 min-h-0 overflow-y-auto divide-y divide-studio-800/70">
         {production.stages.map((stage) => {
@@ -93,7 +103,14 @@ export const FacelessPanel: React.FC = () => {
             <li key={stage.id} className="px-3 py-2.5">
               <div className="flex items-center gap-2">
                 <span className="text-label font-semibold text-studio-100">{stage.label}</span>
-                {stage.id === production.next && <Badge tone="accent">Next</Badge>}
+                {stage.id === working ? (
+                  <Badge tone="accent">
+                    <Loader2 className="w-3 h-3 animate-spin" aria-hidden />
+                    Working
+                  </Badge>
+                ) : (
+                  stage.id === production.next && <Badge tone="accent">Next</Badge>
+                )}
                 {stage.state === "stale" && <Badge tone="suggest">Out of date</Badge>}
                 {stage.state === "done" && <Badge tone="success">Done</Badge>}
                 <span className="ml-auto text-meta text-studio-600">{text.item}</span>

@@ -1162,6 +1162,8 @@ mod tests {
         .unwrap()
         .0;
         let (a1, a2) = (lane(&doc, 0), lane(&doc, 1));
+        // The spectral denoiser in the mix (a model cleans a copy before it instead).
+        doc.audio.noise_model = crate::project::audio::NoiseModel::Spectral;
         doc.audio.tracks.insert(
             a1.clone(),
             TrackMix {
@@ -1449,6 +1451,8 @@ mod tests {
         let plain = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         doc.audio.noise_reduction = true;
         doc.audio.noise_reduction_db = 18.0;
+        // Spectral: the tone standing in for a voice would be noise to a speech model.
+        doc.audio.noise_model = crate::project::audio::NoiseModel::Spectral;
         let clean = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         let hiss_drop =
             20.0 * (rms(seconds(&clean, 0.2, 0.8)) / rms(seconds(&plain, 0.2, 0.8))).log10();

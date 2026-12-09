@@ -53,9 +53,13 @@ phone readability. See [acceptance still required](verification.md#faceless-and-
 The shipped preset and skill are the executable workflow; do not duplicate their tool list here.
 
 - Read the preset, saved choices, user rules and any existing project plan. Text and telemetry
-  come first; use images at decision points. Do not ask again for choices already recorded.
-- Run cleanup in order: mouth noises, silence, gaps, fillers, then any extra cuts. Step mode
-  previews passes with real numbers; automatic mode uses guards. Chapters come last.
+  come first; use images at decision points. Do not ask again for choices already recorded,
+  except the preset, style and colour set, which every video asks with a look board
+  ([KIT-9](ROADMAP.md#kit-9), planned).
+- Run cleanup in order: mouth noises, gaps between words (a tutorial's jump cut, on by
+  default), silence from the audio (optional, off by default), fillers, then any extra cuts.
+  Each cutting pass also removes the blips it leaves between two cuts. Step mode previews
+  passes with real numbers; automatic mode uses guards. Chapters come last.
 - Built-in passes apply directly, one undo step each. Extra judgement cuts and timeline proposals
   await acceptance unless autopilot is authorized. Graphics are added directly as an undoable
   batch; they do not require an extra proposal card.

@@ -384,21 +384,26 @@ pub fn apply_jump_cuts_for(
     dependencies: Vec<crate::transcript::TranscriptDependency>,
     short: Option<&str>,
 ) -> Result<crate::project::OpenedProject, String> {
+    apply_pass_cuts(state, handle, revision, ranges, dependencies, short, None).map(|(p, _)| p)
+}
+
+/// Jump cuts with the blips they leave, in one undo step; gives the blips removed. Sounds the
+/// transcriber tagged keep their piece with `keep_sound_events` (default: the gap setting).
+pub fn apply_pass_cuts(
+    state: &AppState,
+    handle: String,
+    revision: u64,
+    ranges: Vec<crate::zoom::EditedRange>,
+    dependencies: Vec<crate::transcript::TranscriptDependency>,
+    short: Option<&str>,
+    keep_sound_events: Option<bool>,
+) -> Result<(crate::project::OpenedProject, Vec<crate::zoom::EditedRange>), String> {
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
     require_handle(reader, &handle)?;
     store::validate_dependencies(reader.root(), &dependencies)?;
-    super::edit_sequence_locked(
-        state,
-        reader,
-        revision,
-        &crate::sequence::edit::SequenceEdit::DeleteRange {
-            ranges,
-            ripple: Some(true),
-        },
-        short,
-    )
+    super::cut_pass_locked(state, reader, revision, ranges, short, keep_sound_events)
 }
 
 #[cfg(test)]

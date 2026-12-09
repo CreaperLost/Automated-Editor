@@ -14,12 +14,21 @@ whole from the first frame to the last and fade or slide it only when
 `root.dataset.entrance === "ease"`; mark one that covers only part of the frame with
 `data-overlay` on the root (without it the app treats it as full screen and always cuts it).
 
-Motion: GSAP 3.15 (HyperFrames' own) works offline: load it by file name, `<script
-src="gsap.min.js">` (a plugin as `SplitText.min.js`, `CustomEase.min.js`...; a CDN link to GSAP is
-turned into that name), build one paused timeline as long as the clip and register it as
-`window.__timelines["graphic"]`. `blank` starts that way. The root has no height yet when your
+Write a graphic on the style's parts, never values of your own, so any palette, type and
+motion fits it with no edit: colours as roles (`var(--color-ink)`; also `ground`, `surface`,
+`muted`, `line`, `accent`, `accent-2`, `on-accent`, `good`, `bad`), type and surface as
+`--type-*` and `--surface-*`, the ground as `background: var(--ground); background-color:
+var(--color-ground)`, and motion as verbs: after `gsap.min.js` load `motion.js`, take `const m =
+AeroMotion.timeline()`, say what moves when (`m.enter`, `exit`, `reveal`, `emphasize`,
+`stagger`, `count`, `draw`, `turn`, `idle`, each `(target, seconds, options)`) and end with
+`m.done()`; every move ends before the hold (`m.idle` for one that goes on). A mark that must
+stay (a brand colour) goes in `graphic.json` `signature` with why: any other raw colour, font
+or ease fails the library check, which renders it light and dark, calm and snappy.
+`blank` starts that way. GSAP 3.15 works offline: load it by file name (a plugin as
+`SplitText.min.js`...; a CDN link to GSAP is turned into that name). The root has no height yet when your
 script runs: to shrink text to fit, measure only boxes nothing can squeeze (`flex: none`, or a
-size in vw/vh). Move things with transforms (`x`, `y`, `xPercent`, `scale`), never `left` or
+size in vw/vh). Design for the size `graphic_add` says the graphic was made at (the video's
+9:16 or 16:9, or a short's box). Move things with transforms (`x`, `y`, `xPercent`, `scale`), never `left` or
 `top`: HyperFrames refuses those. The Web Animations API works too, with
 `data-no-timeline` on the root. Nothing else may reach the network.
 
@@ -28,12 +37,20 @@ size in vw/vh). Move things with transforms (`x`, `y`, `xPercent`, `scale`), nev
 type="module">` and set `window.THREE = THREE` (the render then waits for its textures). Draw
 each frame in `window.addEventListener("hf-seek", e => draw(e.detail.time))`, never on a clock
 (`requestAnimationFrame`, `Clock`, `Date.now`). Keep words in HTML over the canvas, not in the 3D
-world. Move the camera in one eased move between two poses, at an even speed. `scene-title` and
-`device` start that way.
+world. Move the camera in one eased move between two poses, at an even speed: one main move per
+graphic, never a turn and a push together by accident, a still camera when unsure; in 9:16 tilt
+or push in depth, not pan sideways. `scene-title` and `device` start that way. Set
+`renderer.outputColorSpace = THREE.SRGBColorSpace` and colour textures' `colorSpace` to it; with
+post-processing, `RenderPass` first and `OutputPass` last.
 
-Before the first graphic, read the project's style once (`library` `kind: style` `op: show`):
-pick each graphic's kind from its kinds, start from its examples' source (read their files),
-follow its motion and look rules. Its sound only when the user asks for sounds on graphics (or
+A style you copy, draft or suggest goes on the project before its first graphic (`library`
+`kind: style` `op: use`, or `op: set` with `saveAs`, which the project then wears), never after.
+Before the first graphic, read the project's style once (`library` `kind: style` `op: show`).
+Its kinds are scene types: a job and the trigger in the words that calls for it. Read the
+transcript and mark where each trigger fires first, then pick: add each by `kind` (`graphic_add`
+gives the kind's graphic; fill its variables), follow its motion and look rules. Write a new
+graphic only when no kind's graphic shows the moment, from the kind's examples, on the roles
+and verbs; give it the `kind` still. The plan compares itself with the style's playbook. Its sound only when the user asks for sounds on graphics (or
 the preset's rules or choices do): never add them unasked. Then mark the moments a sound fits
 with `data-cues="0.4:pop 1.2:hit"` on the root (seconds in, a role of the style's sound) and
 place them with `library` `kind: sound` `op: cues`. A style without them has only its look. When
@@ -44,8 +61,8 @@ Pick, for each moment, the graphic that adds understanding. Where the speech des
 action or a change, show it: a timeline collapsing, a prompt typing, items routing to one place,
 a before and after. Where the idea is a quote, a number, a label or a punchline, a calm card is
 right. Neither is the default. Ask of each: with the text removed, does the animation still say
-something? (A number or a quote may honestly say no.) Not every moment needs one; leave the
-speaker on screen where nothing adds to the words, and give an action the time it needs.
+something? (A number or a quote may honestly say no.) How many: the preset's choices
+(`graphics.perMinute`, `graphics.fullScreenShare`); give an action the time it needs.
 
 The list below has the bundled templates and the user's library, each library item with when
 to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations
@@ -64,11 +81,14 @@ there, in the speaker's words, shortened. Read the words around its `atWord` fir
 that only names the topic ("Memory", "Tools") or a line any video could use is not a graphic:
 show what this sentence says ("Reset the chat. Keep the plan."), the numbers it gives, the
 three things it lists, the before and after it describes. If a sentence has nothing to show,
-it gets no graphic. Propose graphics as a table (`graphic_add` with `plan: true` and the items
-gives it, adding nothing), one row each: start, end, kind (the style's)
-and template, library item or "own", what the viewer sees (for a demonstration: the start
-state, the change and the word that cues it, the end state), and the words it sits on. Build
-exactly what the row says; never promise motion the graphic won't have.
+it gets no graphic. Propose graphics with `graphic_add` `plan: true` (adds nothing): it
+answers with a numbered picture board (each graphic over the video at its moment) and a table.
+Show the user both, one row each: start, end, kind (the style's) and template, library item or
+"own", what the viewer sees (for a demonstration: the start state, the change and the word that
+cues it, the end state), and the words it sits on. They answer by number ("drop 3"); add the
+kept ones in one call. When the style has a playbook, the plan ends with its scene types
+against the reference's: say to the user where it has fewer or more and why. Build exactly what the row says; never promise motion the graphic won't
+have.
 
 Show only real material: screens, product states, names and numbers from the recording, the
 transcript or the user. Never present an invented screenshot, feature, metric or result as
@@ -81,7 +101,8 @@ marked * are real material from elsewhere: only at the user's word, credited as 
 screenshot or the user's picture comes in the same way (`use` with `file` and `source`, the
 credit, "" for the user's own). `draw` (paid) makes an illustration in the look where no library
 picture fits; it is never shown as a real screen, product or event. Into a `picture` part, `use`
-and `draw` set its picture.
+and `draw` set its picture and its depth map: the camera pushes in slowly in 3D (`push` 0 holds
+it flat).
 
 Build a composition of your own in three passes. First the stills: every element at its final
 size and place, each with an id, none created by script; look at them with `frame_render`
@@ -95,6 +116,13 @@ with sound for the user). Look at the frames and fix it before showing anything.
 is new to this video or the user asked to review, give the user the clip's path and wait for
 their word before the others; with an approved look or an automatic run, judge it yourself and
 go on.
+
+Options, for that first sample of a new look or when the user asks: `graphic_add` with
+`options: 3` (it, another palette, and an unusual palette and motion pair, as versions), then
+`frame_render` `graphic` with `options: true` (one numbered board). The user picks by number:
+`graphic_set` `use: true` on it. The other graphics follow the pick, one version each. Another
+graphic for the moment is a version you write (`newVersion`). A pick joins a style only on the
+user's yes.
 
 Before you report a graphic, hold what you said it would show against its frames, and say
 plainly what it doesn't do ("the items appear at once; they don't count in").
@@ -116,18 +144,14 @@ item (`update`) or keep both (`asNew`). Never save without the user's yes; save 
 graphic (`asIs`) only at their word.
 
 Every graphic in a video wears the project's style (`library` `kind: style`): its brand
-(colours, title and body fonts, logo) and its graphics look (type sizes, corners, spacing and
-motion as `--look-*` tokens), bigger and livelier at 9:16. Changing the style restyles every
+(its palette, type and motion pack, read as the roles, `--type-*`, `--surface-*` and
+`motion.js`), bigger and livelier at 9:16. Changing the style restyles every
 graphic in every project wearing it, so ask first; for a change in words ("calmer", "rounder"),
 `op: preview` with `set`, show the user, and `op: set` on their yes. The look's numbers
 (`speed`, `energy`...) only scale motion a graphic already has: asked for "more motion", change
 the graphics (and the style's motion rules), not only a number. A graphic may wear another
-style or set tokens of its own (`graphic_set` `style`, `look`). The style fills the
-`background`, `text` and `accent` variables a graphic has not set, so leave those unset; a
-composition of your own takes its sizes, corners and motion from the tokens (`blank` shows how)
-and can use `var(--brand-accent)`, `var(--brand-background)`, `var(--brand-text)`,
-`var(--brand-muted)`, `var(--brand-font)`, `var(--brand-body-font)` and `var(--brand-logo)`;
-`graphic_check` warns about values it fixes itself. `graphic_add` with `library`
+style or set tokens of its own (`graphic_set` `style`, `look`, a role as `color-accent`).
+Declare no colour variables. `graphic_add` with `library`
 copies a library item in. Items marked "as is" fail the check: look at one with `frame_render`
 before relying on it.
 

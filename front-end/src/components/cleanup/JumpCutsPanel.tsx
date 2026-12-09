@@ -1,6 +1,6 @@
 import { useShallow } from "zustand/react/shallow";
-import React, { useState } from "react";
-import { Scissors, AlertCircle, ChevronDown, Play, Loader2 } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Scissors, AlertCircle, Play, Loader2, Search, SlidersHorizontal } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useJumpCutStore } from "../../stores/jumpCutStore";
 import { requestPanel } from "../layout/dockLayout";
@@ -9,10 +9,9 @@ import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import { OpenedProject } from "../../lib/types";
 import { SILENCE_PRESETS as PRESETS, GAP_PRESETS, JumpCutPreset as Preset, JumpCutSettings, gapSettings, presetOf } from "../../lib/jumpCutConfig";
 import { soundSources } from "../../lib/sequence";
-import { saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
+import { changeBlipMaxMs, saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
 import { PresetMarks } from "../presets/PresetMarks";
-import { Button, IconButton, Segmented, cn } from "../ui";
-import { useUiMode } from "../../stores/uiModeStore";
+import { Button, IconButton, Popover, Segmented, cn } from "../ui";
 import { formatTime } from "../../lib/format";
 import { errorMessage } from "../../lib/format";
 
@@ -56,9 +55,16 @@ export const JumpCutsPanel: React.FC = () => {
   useCleanupFromProject(openedProject);
   const transcriptAssisted = activePass === "nonSpeech";
   const config: JumpCutSettings = transcriptAssisted ? { ...silenceConfig, ...gapConfig } : silenceConfig;
+  // The project's blip length, shown at once while it saves.
+  const savedBlipMs = openedProject?.cleanup?.blipMaxMs ?? 300;
+  const [blipMs, setBlipMs] = useState(savedBlipMs);
+  React.useEffect(() => setBlipMs(savedBlipMs), [savedBlipMs]);
   const presets = transcriptAssisted ? GAP_PRESETS : PRESETS;
   const { blocks: activeSilenceBlocks, snapshot: silenceAnalysis, busy: isDetecting, error, diagnostics, thresholds, sourceMode, chosenTrack, secondTrack, notice } = review;
-  const [advanced, setAdvanced] = useState(() => useUiMode.getState().advanced);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [cursor, setCursor] = useState(0);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const [isApplying, setIsApplying] = useState(false);
   // Only the pause under the playhead re-renders the list as it plays.
   const playingId = useProjectStore((s) => {
@@ -110,10 +116,9 @@ export const JumpCutsPanel: React.FC = () => {
   const preset = presetOf(config, transcriptAssisted);
   const choosePreset = (next: Preset) => {
     const settings = { ...config, ...presets[next].config, autoLevel: undefined };
-    const rescan = activeSilenceBlocks.length > 0 || silenceAnalysis !== null || isDetecting;
     changeConfig(settings);
-    // Already scanned: show what this preset finds straight away.
-    if (rescan) void handleRunDetection(settings);
+    // The amount finds again by itself (UI-10): what this preset finds, straight away.
+    void handleRunDetection(settings);
   };
 
   const selectedCount = activeSilenceBlocks.filter((b) => b.selected).length;
@@ -175,7 +180,7 @@ export const JumpCutsPanel: React.FC = () => {
     onChange: (value: number) => void,
     hint?: string,
   ) => (
-    <label className="block space-y-1.5">
+    <label className="block space-y-1" title={hint}>
       <div className="flex justify-between text-label">
         <span className="text-studio-300">{label}</span>
         <span className="font-mono text-meta tabular-nums text-studio-200">{shown}</span>
@@ -189,284 +194,416 @@ export const JumpCutsPanel: React.FC = () => {
         onChange={(e) => onChange(Number(e.target.value))}
         className="w-full h-1.5 cursor-pointer"
       />
-      {hint && <p className="text-meta text-studio-500">{hint}</p>}
     </label>
   );
 
-  const passPicker = (
-    <Segmented<"silence" | "nonSpeech">
-      label="Cleanup pass"
-      className="w-full [&>button]:flex-1"
-      value={activePass}
-      onChange={setActivePass}
-      options={[
-        { value: "silence", label: "Remove silence" },
-        { value: "nonSpeech", label: "Gaps without words" },
-      ]}
-    />
+  const passHelp = transcriptAssisted
+    ? `Gaps between the transcript's words, breaths and clicks included, whatever their loudness. ${twoSources ? "Transcribe the primary source first; the protected source is checked for any sound." : "Transcribe the chosen source first."}`
+    : "Very quiet parts of the sound. Saved word timings protect words when there are some; transcribing is optional.";
+
+  const sourcesRow = individualSounds.length > 1 || sounds.length > 1 ? (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {individualSounds.length > 1 && (
+        <Segmented<"one" | "two">
+          label="Sources to listen to"
+          size="sm"
+          value={sourceMode}
+          onChange={(sourceMode) => chooseSources(activePass, { sourceMode })}
+          options={[
+            { value: "one", label: "One", title: "Listen to one sound" },
+            {
+              value: "two",
+              label: "Two",
+              title: transcriptAssisted
+                ? "Find gaps in the primary transcript; keep any sound on the protected source"
+                : "Cut only where both sources are quiet",
+            },
+          ]}
+        />
+      )}
+      <select
+        aria-label="Sound to scan"
+        title={twoSources ? (transcriptAssisted ? "Primary source (its transcript)" : "First source") : "Sound to listen to"}
+        value={audioTrackId ?? ""}
+        onChange={(e) => chooseSources(activePass, { chosenTrack: e.target.value })}
+        className="ui-field min-w-0 flex-1 truncate"
+      >
+        {firstSounds.map((sound) => (
+          <option key={sound.key} value={sound.key}>
+            {sound.label}
+          </option>
+        ))}
+      </select>
+      {twoSources && (
+        <select
+          aria-label="Second sound to scan"
+          title={transcriptAssisted ? "Protected source (its sound)" : "Second source"}
+          value={secondAudioTrackId ?? ""}
+          onChange={(e) => chooseSources(activePass, { secondTrack: e.target.value })}
+          className="ui-field min-w-0 flex-1 truncate"
+        >
+          {secondSounds.map((sound) => (
+            <option key={sound.key} value={sound.key}>
+              {sound.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  ) : null;
+
+  const settings = (
+    <div className="space-y-3">
+      <p className="text-meta text-studio-400">{passHelp}</p>
+      {!transcriptAssisted && (
+        <label className="flex items-center gap-2 text-label text-studio-300">
+          <input
+            type="checkbox"
+            checked={config.autoLevel !== undefined}
+            onChange={(e) => changeConfig({ ...config, autoLevel: e.target.checked ? 0.8 : undefined })}
+          />
+          Adapt to each source’s volume
+        </label>
+      )}
+      {!transcriptAssisted &&
+        (config.autoLevel !== undefined
+          ? slider(
+              "Pause sensitivity",
+              config.autoLevel,
+              `${Math.round(config.autoLevel * 100)}%`,
+              0,
+              1,
+              0.05,
+              (autoLevel) => changeConfig({ ...config, autoLevel }),
+              "Higher removes louder pauses and may cut soft speech. Saved words add protection when available.",
+            )
+          : slider(
+              "Quieter than",
+              config.thresholdDb,
+              `${config.thresholdDb} dB`,
+              -60,
+              -20,
+              1,
+              (thresholdDb) => changeConfig({ ...config, thresholdDb }),
+              "Lower finds only near-silence; higher also counts quiet background as a pause.",
+            ))}
+      {transcriptAssisted && (
+        <label className="flex items-center gap-2 text-label text-studio-300">
+          <input
+            type="checkbox"
+            checked={config.refineWordEdges ?? false}
+            onChange={(e) => changeConfig({ ...config, refineWordEdges: e.target.checked })}
+          />
+          Refine quiet word edges
+        </label>
+      )}
+      {transcriptAssisted && (
+        <label
+          className="flex items-center gap-2 text-label text-studio-300"
+          title="Sounds the transcriber tagged between words, like [keyboard clacking] or [laughs]. Off: a gap without words is cut, typing and all."
+        >
+          <input
+            type="checkbox"
+            checked={config.keepSoundEvents ?? false}
+            onChange={(e) => changeConfig({ ...config, keepSoundEvents: e.target.checked })}
+          />
+          Keep tagged sounds (typing, laughs)
+        </label>
+      )}
+      {transcriptAssisted &&
+        config.refineWordEdges &&
+        slider(
+          "Word edge threshold",
+          config.edgeThresholdDb ?? -42,
+          `${config.edgeThresholdDb ?? -42} dB`,
+          -70,
+          -20,
+          1,
+          (edgeThresholdDb) => changeConfig({ ...config, edgeThresholdDb }),
+          "Trims measured quiet tails at word boundaries for this pass. Higher may trim soft consonants. Saved transcript timings stay unchanged.",
+        )}
+      {slider(
+        transcriptAssisted ? "Gaps longer than" : "Quiet parts longer than",
+        config.minDurationMs,
+        `${(config.minDurationMs / 1000).toFixed(2)} s`,
+        20,
+        1500,
+        10,
+        (minDurationMs) => changeConfig({ ...config, minDurationMs }),
+      )}
+      {slider(
+        "Room kept around words",
+        config.paddingMs,
+        `${config.paddingMs} ms`,
+        0,
+        300,
+        5,
+        (paddingMs) => changeConfig({ ...config, paddingMs }),
+        "Less room makes tighter cuts. Review word endings, especially at zero.",
+      )}
+      {slider(
+        "Remove blips shorter than",
+        blipMs,
+        blipMs === 0 ? "Off" : `${(blipMs / 1000).toFixed(2)} s`,
+        0,
+        1000,
+        10,
+        (ms) => {
+          setBlipMs(ms);
+          changeBlipMaxMs(ms);
+        },
+        "A cut also takes what it leaves between two cuts when shorter than this and without a word in it: it plays as a click or half a breath. 0 turns it off.",
+      )}
+      {!transcriptAssisted && thresholds.length > 0 && (
+        <div className="text-meta text-studio-400 space-y-0.5">
+          {thresholds.map((level) => (
+            <p key={level.trackId}>
+              {sounds.find((sound) => sound.key === level.trackId)?.label ?? level.trackId}: measured cutoff{" "}
+              {level.thresholdDb.toFixed(1)} dB
+            </p>
+          ))}
+        </div>
+      )}
+      <PresetMarks part="cleanup" />
+    </div>
   );
+
+  const found = silenceAnalysis !== null;
+  const showSources = !!sourcesRow && (!found || sourcesOpen);
+  const soundLabel = sounds.find((sound) => sound.key === audioTrackId)?.label ?? "No sound";
+  const summary = [
+    twoSources ? `${soundLabel} + ${sounds.find((sound) => sound.key === secondAudioTrackId)?.label ?? "?"}` : soundLabel,
+    preset === "custom" ? "Custom" : presets[preset].label,
+    `${(config.minDurationMs / 1000).toFixed(2)} s or longer`,
+  ].join(" · ");
+
+  /** Selects (or clears) every row from the anchor to `index`, as the anchor now is. */
+  const selectRange = (index: number) => {
+    const from = Math.min(anchor ?? index, index);
+    const to = Math.max(anchor ?? index, index);
+    const value = activeSilenceBlocks[anchor ?? index]?.selected ?? true;
+    const store = useJumpCutStore.getState();
+    for (const block of activeSilenceBlocks.slice(from, to + 1)) store.select(activePass, block.id, value);
+  };
+  const moveTo = (index: number) => {
+    const block = activeSilenceBlocks[index];
+    if (!block) return;
+    setCursor(index);
+    seekPlayback(block.startUs);
+    listRef.current?.querySelectorAll<HTMLElement>("[role=option]")[index]?.scrollIntoView({ block: "nearest" });
+  };
+  const onListKey = (event: React.KeyboardEvent) => {
+    const at = Math.min(cursor, activeSilenceBlocks.length - 1);
+    const block = activeSilenceBlocks[at];
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      moveTo(Math.max(0, Math.min(activeSilenceBlocks.length - 1, at + (event.key === "ArrowDown" ? 1 : -1))));
+    } else if (event.key === " " && block) {
+      useJumpCutStore.getState().select(activePass, block.id);
+      setAnchor(at);
+    } else if (event.key === "Enter" && block) {
+      audition(block.startUs);
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   return (
     <div className="h-full flex flex-col min-h-0 bg-studio-900/95 select-none">
-        <div className="p-3 space-y-4 overflow-y-auto flex-1 min-h-0">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 rounded-control bg-studio-850 px-3 py-2">
-              <span className="text-meta text-studio-400">First mute mouth noises: muted, they count as silence.</span>
-              <Button size="sm" variant="ghost" onClick={() => requestPanel("noises")}>Mouth noises</Button>
-            </div>
-            {passPicker}
-            {transcriptAssisted && (
-              <p className="text-meta text-studio-400">
-                Use saved transcripts to find gaps containing breaths, mouth noises, or clicks, regardless of loudness.
-                {twoSources ? " Transcribe the primary source first. The protected source is checked for any sound, even without a transcript." : " Transcribe the chosen source first."}
-                {" Listen and select suggestions before applying."}
-              </p>
-            )}
-            {!transcriptAssisted && <p className="text-meta text-studio-400">Find very quiet parts from the audio. Saved word timings add protection when available; transcription is optional.</p>}
-            <div className="flex items-center justify-between gap-2 rounded-control bg-studio-850 px-3 py-2">
-              <span className="text-meta text-studio-400">Then fillers and retakes, in Transcript.</span>
-              <Button size="sm" variant="ghost" onClick={() => requestPanel("transcript")}>Transcript</Button>
-            </div>
-          </div>
-          <div className="space-y-2">
-            <Segmented<Preset | "custom">
-              label="How much to cut"
-              className="w-full"
-              value={preset}
-              onChange={(next) => next !== "custom" && choosePreset(next)}
-              options={(Object.keys(presets) as Preset[]).map((key) => ({
-                value: key,
-                label: presets[key].label,
-                title: presets[key].hint,
-              }))}
-            />
-            <p className="text-meta text-studio-500">
-              {preset === "custom" ? "Your own settings (see Advanced)" : presets[preset].hint}.
-            </p>
-            <PresetMarks part="cleanup" />
-          </div>
-
-          {individualSounds.length > 1 && (
-            <div className="space-y-2">
-              <Segmented<"one" | "two">
-                label="Sources to listen to"
-                value={sourceMode}
-                onChange={(sourceMode) => chooseSources(activePass, { sourceMode })}
-                options={[{ value: "one", label: "One source" }, { value: "two", label: "Two sources" }]}
+      <div className="shrink-0 p-2 space-y-2 border-b border-studio-800">
+        <div className="flex items-center gap-1.5">
+          <Segmented<"silence" | "nonSpeech">
+            label="Cleanup pass"
+            size="sm"
+            className="flex-1 [&>button]:flex-1"
+            value={activePass}
+            onChange={setActivePass}
+            options={[
+              { value: "silence", label: "Silence", title: "Remove silence: very quiet parts of the sound" },
+              { value: "nonSpeech", label: "Gaps", title: "Gaps without words, from the transcript" },
+            ]}
+          />
+          <Popover
+            label="Jump cut settings"
+            trigger={({ open, toggle, ref }) => (
+              <IconButton
+                ref={ref}
+                icon={SlidersHorizontal}
+                size="sm"
+                label="More settings and help"
+                aria-expanded={open}
+                className={cn(open && "bg-studio-800")}
+                onClick={toggle}
               />
-              {twoSources && <p className="text-meta text-studio-400">
-                {transcriptAssisted ? "Find gaps in the primary transcript. Keep speech, music, video audio, and other sounds on the protected source." : "Keep either voice. Cut only when both chosen sources are quiet."}
-              </p>}
-            </div>
-          )}
-
-          {sounds.length > 1 && (
-            <label className="flex items-center justify-between gap-3 text-label text-studio-300">
-              <span>{twoSources ? transcriptAssisted ? "Primary source (text)" : "First source" : "Sound to listen to"}</span>
-              <select
-                aria-label="Sound to scan"
-                value={audioTrackId ?? ""}
-                onChange={(e) => {
-                  chooseSources(activePass, { chosenTrack: e.target.value });
-                }}
-                className="ui-field min-w-0 max-w-[16rem] truncate"
-              >
-                {firstSounds.map((sound) => (
-                  <option key={sound.key} value={sound.key}>
-                    {sound.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {twoSources && (
-            <label className="flex items-center justify-between gap-3 text-label text-studio-300">
-              <span>{transcriptAssisted ? "Protected source (audio)" : "Second source"}</span>
-              <select aria-label="Second sound to scan" value={secondAudioTrackId ?? ""}
-                onChange={(e) => chooseSources(activePass, { secondTrack: e.target.value })}
-                className="ui-field min-w-0 max-w-[16rem] truncate">
-                {secondSounds.map((sound) => <option key={sound.key} value={sound.key}>{sound.label}</option>)}
-              </select>
-            </label>
-          )}
-
-          <div className="rounded-control border border-studio-800">
-            <button
-              type="button"
-              aria-expanded={advanced}
-              onClick={() => setAdvanced(!advanced)}
-              className="w-full flex items-center gap-2 h-10 px-3 text-label text-studio-300 hover:text-studio-100"
-            >
-              <ChevronDown className={cn("w-4 h-4 transition-transform", !advanced && "-rotate-90")} />
-              Advanced
-            </button>
-            {advanced && (
-              <div className="px-3 pb-3 space-y-4">
-                {!transcriptAssisted && <label className="flex items-center gap-2 text-label text-studio-300">
-                  <input type="checkbox" checked={config.autoLevel !== undefined}
-                    onChange={(e) => changeConfig({ ...config, autoLevel: e.target.checked ? 0.8 : undefined })} />
-                  Adapt to each source’s volume
-                </label>}
-                {!transcriptAssisted && (config.autoLevel !== undefined ? slider(
-                  "Pause sensitivity", config.autoLevel, `${Math.round(config.autoLevel * 100)}%`,
-                  0, 1, 0.05, (autoLevel) => changeConfig({ ...config, autoLevel }),
-                  "Higher removes louder pauses and may cut soft speech. Saved words add protection when available.",
-                ) : slider(
-                  "Quieter than",
-                  config.thresholdDb,
-                  `${config.thresholdDb} dB`,
-                  -60,
-                  -20,
-                  1,
-                  (thresholdDb) => changeConfig({ ...config, thresholdDb }),
-                  "Lower finds only near-silence; higher also counts quiet background as a pause.",
-                ))}
-                {transcriptAssisted && <label className="flex items-center gap-2 text-label text-studio-300">
-                  <input type="checkbox" checked={config.refineWordEdges ?? false}
-                    onChange={e => changeConfig({ ...config, refineWordEdges: e.target.checked })} />
-                  Refine quiet word edges
-                </label>}
-                {transcriptAssisted && <label
-                  className="flex items-center gap-2 text-label text-studio-300"
-                  title="Sounds the transcriber tagged between words, like [keyboard clacking] or [laughs]. Off: a gap without words is cut, typing and all."
-                >
-                  <input type="checkbox" checked={config.keepSoundEvents ?? false}
-                    onChange={e => changeConfig({ ...config, keepSoundEvents: e.target.checked })} />
-                  Keep tagged sounds (typing, laughs)
-                </label>}
-                {transcriptAssisted && config.refineWordEdges && slider(
-                  "Word edge threshold", config.edgeThresholdDb ?? -42, `${config.edgeThresholdDb ?? -42} dB`,
-                  -70, -20, 1, edgeThresholdDb => changeConfig({ ...config, edgeThresholdDb }),
-                  "Trims measured quiet tails at word boundaries for this pass. Higher may trim soft consonants. Saved transcript timings stay unchanged.",
-                )}
-                {slider(
-                  transcriptAssisted ? "Gaps longer than" : "Quiet parts longer than",
-                  config.minDurationMs,
-                  `${(config.minDurationMs / 1000).toFixed(2)} s`,
-                  20,
-                  1500,
-                  10,
-                  (minDurationMs) => changeConfig({ ...config, minDurationMs }),
-                )}
-                {slider(
-                  "Room kept around words",
-                  config.paddingMs,
-                  `${config.paddingMs} ms`,
-                  0,
-                  300,
-                  5,
-                  (paddingMs) => changeConfig({ ...config, paddingMs }),
-                  "Less room makes tighter cuts. Review word endings, especially at zero.",
-                )}
-              </div>
             )}
-          </div>
-
+          >
+            {settings}
+          </Popover>
           <Button
-            variant={activeSilenceBlocks.length > 0 ? "secondary" : "primary"}
-            size="lg"
-            icon={isDetecting ? Loader2 : undefined}
-            className={cn("w-full", isDetecting && "[&>svg]:animate-spin")}
+            variant={found ? "secondary" : "primary"}
+            size="sm"
+            icon={isDetecting ? Loader2 : Search}
+            className={cn(isDetecting && "[&>svg]:animate-spin")}
             onClick={() => void handleRunDetection()}
             disabled={isDetecting || isApplying || !openedProject || !audioTrackId}
+            title={passHelp}
           >
-            {isDetecting ? "Analyzing…" : silenceAnalysis ? "Find again" : transcriptAssisted ? "Find gaps" : "Find silence"}
+            {isDetecting ? "Finding…" : found ? "Again" : "Find"}
           </Button>
-
-          {!transcriptAssisted && thresholds.length > 0 && <div className="text-meta text-studio-400 space-y-1">
-            {thresholds.map(level => <p key={level.trackId}>
-              {sounds.find(sound => sound.key === level.trackId)?.label ?? level.trackId}: measured cutoff {level.thresholdDb.toFixed(1)} dB
-            </p>)}
-          </div>}
-
-          {notice && <p role="status" className="text-label text-studio-400">{notice}</p>}
-
-          {error && (
-            <div role="alert" className="px-3 py-2 rounded-control bg-danger/10 border border-danger/30 flex items-start gap-2 text-label text-danger-fg">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {diagnostics.length > 0 && !error && (
-            <div className="px-3 py-2 rounded-control bg-suggest/10 border border-suggest/30 text-label text-suggest-fg space-y-1">
-              {diagnostics.map((item) => (
-                <p key={item}>{item}</p>
-              ))}
-            </div>
-          )}
-
-          {activeSilenceBlocks.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-label font-medium text-suggest-fg">
-                  {selectedCount} of {activeSilenceBlocks.length} {transcriptAssisted ? "gaps" : "quiet parts"} selected · {(totalTrimDurationMs / 1000).toFixed(1)}s shorter
-                </span>
-                <Button variant="ghost" size="sm" onClick={() => selectAll(!allSelected)}>
-                  {allSelected ? "Select none" : "Select all"}
-                </Button>
-              </div>
-
-              <ul className="space-y-1">
-                {activeSilenceBlocks.map((block) => (
-                  <li
-                    key={block.id}
-                    onClick={() => seekPlayback(block.startUs)}
-                    className={cn(
-                      "flex items-center gap-3 rounded-control border px-3 h-10 cursor-pointer transition-colors",
-                      playingId === block.id ? "border-accent/60 bg-accent/10" :
-                        block.selected ? "bg-studio-850 border-studio-700" : "bg-transparent border-studio-800 text-studio-500",
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={block.selected}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => useJumpCutStore.getState().select(activePass, block.id)}
-                      aria-label={`Cut the pause at ${formatTime(block.startUs)}`}
-                      className="w-4 h-4 cursor-pointer"
-                    />
-                    <span className="flex-1 font-mono text-label tabular-nums text-studio-200">
-                      {formatTime(block.startUs)} – {formatTime(block.endUs)}
-                    </span>
-                    <span className="font-mono text-meta tabular-nums text-studio-400">
-                      {(block.durationMs / 1000).toFixed(1)}s
-                    </span>
-                    <IconButton
-                      icon={Play}
-                      size="sm"
-                      label="Listen: play from just before the pause"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        audition(block.startUs);
-                      }}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {activeSilenceBlocks.length === 0 && !isDetecting && !error && (
-            <p className="text-label text-studio-500">
-              {silenceAnalysis ? "No matching intervals found with these settings." : "Choose settings and find suggestions. Nothing is cut until you apply."}
-            </p>
-          )}
         </div>
-
-        <div className="shrink-0 px-3 py-2 border-t border-studio-800 flex items-center justify-between gap-2">
-          <span className="text-meta text-studio-500">Undo brings everything back.</span>
-          <Button
-            variant="primary"
+        <div className="flex items-center gap-1.5">
+          <Segmented<Preset | "custom">
+            label="How much to cut"
             size="sm"
-            icon={Scissors}
-            disabled={isDetecting || isApplying || selectedCount === 0 || !openedProject || !silenceAnalysis}
-            onClick={apply}
-          >
-            Apply {selectedCount} cut{selectedCount === 1 ? "" : "s"}
-          </Button>
+            className="w-full [&>button]:flex-1"
+            value={preset}
+            onChange={(next) => next !== "custom" && choosePreset(next)}
+            options={(Object.keys(presets) as Preset[]).map((key) => ({
+              value: key,
+              label: presets[key].label,
+              title: presets[key].hint,
+            }))}
+          />
         </div>
+        {showSources && sourcesRow}
+        {found && sourcesRow && !sourcesOpen ? (
+          <button
+            type="button"
+            onClick={() => setSourcesOpen(true)}
+            className="block w-full truncate text-left text-meta text-studio-400 hover:text-studio-100"
+            title="Change the sound to listen to"
+          >
+            {summary}
+          </button>
+        ) : (
+          <p className="text-meta text-studio-500">
+            Mute{" "}
+            <button type="button" className="text-studio-300 underline-offset-2 hover:underline" onClick={() => requestPanel("noises")}>
+              mouth noises
+            </button>{" "}
+            first; fillers and retakes are in{" "}
+            <button type="button" className="text-studio-300 underline-offset-2 hover:underline" onClick={() => requestPanel("transcript")}>
+              Transcript
+            </button>
+            .
+          </p>
+        )}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
+        {notice && <p role="status" className="text-label text-studio-400">{notice}</p>}
+        {error && (
+          <div role="alert" className="px-3 py-2 rounded-control bg-danger/10 border border-danger/30 flex items-start gap-2 text-label text-danger-fg">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        )}
+        {diagnostics.length > 0 && !error && (
+          <div className="px-3 py-2 rounded-control bg-suggest/10 border border-suggest/30 text-label text-suggest-fg space-y-1">
+            {diagnostics.map((item) => (
+              <p key={item}>{item}</p>
+            ))}
+          </div>
+        )}
+        {activeSilenceBlocks.length > 0 && (
+          <ul
+            ref={listRef}
+            role="listbox"
+            aria-multiselectable
+            aria-label={transcriptAssisted ? "Gaps found" : "Quiet parts found"}
+            tabIndex={0}
+            onKeyDown={onListKey}
+            className="outline-none"
+          >
+            {activeSilenceBlocks.map((block, index) => (
+              <li
+                key={block.id}
+                role="option"
+                aria-selected={block.selected}
+                onClick={(event) => {
+                  if (event.shiftKey) selectRange(index);
+                  else setAnchor(index);
+                  setCursor(index);
+                  seekPlayback(block.startUs);
+                  // The dock takes focus on a click; the list keeps it for its keys.
+                  window.setTimeout(() => listRef.current?.focus({ preventScroll: true }));
+                }}
+                className={cn(
+                  "group flex items-center gap-2 rounded-control px-2 h-8 cursor-pointer transition-colors",
+                  index === cursor && "ring-1 ring-inset ring-accent/50",
+                  playingId === block.id ? "bg-accent/10" : block.selected ? "hover:bg-studio-850" : "text-studio-500 hover:bg-studio-850",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  tabIndex={-1}
+                  checked={block.selected}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (e.shiftKey) {
+                      e.preventDefault();
+                      selectRange(index);
+                    } else setAnchor(index);
+                    setCursor(index);
+                  }}
+                  onChange={() => useJumpCutStore.getState().select(activePass, block.id)}
+                  aria-label={`Cut the pause at ${formatTime(block.startUs)}`}
+                  className="w-4 h-4 cursor-pointer"
+                />
+                <span className="flex-1 font-mono text-label tabular-nums text-studio-200">{formatTime(block.startUs)}</span>
+                <span className="font-mono text-meta tabular-nums text-studio-400">{(block.durationMs / 1000).toFixed(1)}s</span>
+                <IconButton
+                  icon={Play}
+                  size="sm"
+                  tabIndex={-1}
+                  label="Listen: play from just before the pause"
+                  className="opacity-60 group-hover:opacity-100"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    audition(block.startUs);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {activeSilenceBlocks.length === 0 && !isDetecting && !error && (
+          <p className="text-label text-studio-500">
+            {found ? "Nothing found with these settings." : "Find shows the pauses to cut. Nothing is cut until you apply."}
+          </p>
+        )}
+      </div>
+
+      <div className="shrink-0 px-2 py-1.5 border-t border-studio-800 flex items-center gap-2">
+        {activeSilenceBlocks.length > 0 ? (
+          <>
+            <input
+              type="checkbox"
+              checked={allSelected}
+              ref={(box) => {
+                if (box) box.indeterminate = selectedCount > 0 && !allSelected;
+              }}
+              onChange={() => selectAll(!allSelected)}
+              aria-label={allSelected ? "Select none" : "Select all"}
+              title={allSelected ? "Select none" : "Select all"}
+              className="w-4 h-4 cursor-pointer"
+            />
+            <span className="flex-1 min-w-0 truncate text-meta text-suggest-fg" title="Up and down move, Space selects, Enter plays, Shift-click selects a range">
+              {selectedCount} of {activeSilenceBlocks.length} · {(totalTrimDurationMs / 1000).toFixed(1)} s shorter
+            </span>
+          </>
+        ) : (
+          <span className="flex-1 text-meta text-studio-500">Undo brings everything back.</span>
+        )}
+        <Button
+          variant="primary"
+          size="sm"
+          icon={Scissors}
+          disabled={isDetecting || isApplying || selectedCount === 0 || !openedProject || !silenceAnalysis}
+          onClick={apply}
+        >
+          Apply {selectedCount} cut{selectedCount === 1 ? "" : "s"}
+        </Button>
+      </div>
     </div>
   );
 };

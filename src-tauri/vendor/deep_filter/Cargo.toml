@@ -1,0 +1,62 @@
+# libDF from DeepFilterNet v0.5.6 (commit 978576aa8400552a4ce9730838c635aa30db5e61), trimmed to
+# what noise removal needs (SND-9): lib.rs, transforms.rs and tract.rs unchanged except the model
+# path in tract.rs. Not on crates.io past 0.2.5, and a git dependency clones the whole repository.
+[package]
+name = "deep_filter"
+version = "0.5.6"
+authors = ["Hendrik Schröter"]
+edition = "2021"
+description = "Noise supression using deep filtering"
+repository = "https://github.com/Rikorose/DeepFilterNet"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+name = "df"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["tract", "default-model"]
+transforms = ["dep:thiserror", "dep:ndarray", "dep:rubato"]
+logging = ["dep:log"]
+tract = [
+  "transforms",
+  "logging",
+  "dep:tract-core",
+  "dep:tract-onnx",
+  "dep:tract-pulse",
+  "dep:tract-hir",
+  "dep:rust-ini",
+  "dep:ndarray",
+  "dep:anyhow",
+  "dep:flate2",
+  "dep:tar",
+]
+# The DeepFilterNet3 model (models/, about 8 MB) is compiled in.
+default-model = []
+timings = []
+
+[dependencies]
+rustfft = "6.1"
+realfft = "3.1"
+itertools = "0.10"
+num-complex = "0.4"
+log = { version = "0.4", features = ["std"], optional = true }
+rubato = { version = "0.14", optional = true }
+thiserror = { version = "1.0", optional = true }
+anyhow = { version = "1.0", optional = true }
+ndarray = { version = "0.15", optional = true }
+rust-ini = { version = "0.19", optional = true }
+tract-core = { version = "0.19.4", optional = true }
+tract-onnx = { version = "0.19.4", optional = true }
+tract-pulse = { version = "0.19.4", optional = true }
+tract-hir = { version = "0.19.4", optional = true }
+flate2 = { version = "1.0.24", optional = true }
+tar = { version = "0.4.38", optional = true }
+
+# Upstream code as it is: features this copy leaves out, older lifetime style.
+[lints.rust]
+unexpected_cfgs = "allow"
+mismatched_lifetime_syntaxes = "allow"

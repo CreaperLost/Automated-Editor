@@ -4,10 +4,7 @@
   data-composition-variables='[
     {"id":"label","type":"string","label":"Label","default":"Key point"},
     {"id":"statement","type":"string","label":"Statement","default":"Save before you switch branches, or your changes come with you."},
-    {"id":"detail","type":"string","label":"Detail (optional)","default":""},
-    {"id":"background","type":"color","label":"Background","default":"#FFFFFF"},
-    {"id":"text","type":"color","label":"Text","default":"#1D1D1F"},
-    {"id":"accent","type":"color","label":"Accent","default":"#0071E3"}
+    {"id":"detail","type":"string","label":"Detail (optional)","default":""}
   ]'
 >
   <head>
@@ -20,66 +17,20 @@
         margin: 0;
         background: transparent;
       }
-      /* The look: AeroEdits sets these for the whole video after this block (the defaults here
-         are its "App" look). Sizes, corners, gaps and motion come from them, colours from the
-         background, text and accent variables (the brand kit's). */
-      [data-composition-id] {
-        --look-font: var(--brand-font, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif);
-        --look-align: center;
-        --look-body: 3.8vmin;
-        --look-border: 0.12vmin;
-        --look-distance: 1.8vmin;
-        --look-duration: 700;
-        --look-ease: cubic-bezier(0.22, 1, 0.36, 1);
-        --look-entry: rise;
-        --look-gap: 2.2vmin;
-        --look-gsap-ease: expo.out;
-        --look-heading: 5.2vmin;
-        --look-label: 3vmin;
-        --look-label-case: none;
-        --look-label-tracking: 0em;
-        --look-leading: 1.15;
-        --look-line-mix: 8%;
-        --look-margin: 8vw;
-        --look-muted-mix: 62%;
-        --look-out: 350;
-        --look-pad: 2.6vmin;
-        --look-radius: 2.6vmin;
-        --look-radius-small: 1.4vmin;
-        --look-shadow-mix: 5%;
-        --look-stagger: 90;
-        --look-tint-mix: 10%;
-        --look-title: 8vmin;
-        --look-title-tracking: -0.035em;
-        --look-title-weight: 650;
-        --look-wash-mix: 5%;
-        --look-muted: color-mix(in srgb, var(--text, #1D1D1F) var(--look-muted-mix), var(--background, #FFFFFF));
-        --look-line: color-mix(in srgb, var(--text, #1D1D1F) var(--look-line-mix), var(--background, #FFFFFF));
-        --look-tint: color-mix(in srgb, var(--accent, #0071E3) var(--look-tint-mix), var(--background, #FFFFFF));
-        --look-wash: color-mix(in srgb, var(--accent, #0071E3) var(--look-wash-mix), transparent);
-        --look-shadow: 0 1vmin 3vmin color-mix(in srgb, var(--text, #1D1D1F) var(--look-shadow-mix), transparent);
-      }
       #root {
         position: relative;
         width: 100%;
         height: 100%;
         overflow: hidden;
-        color: var(--text, #1d1d1f);
-        font-family: var(--look-font);
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
         -webkit-font-smoothing: antialiased;
       }
       #card-back {
         position: absolute;
         inset: 0;
-        background: var(--background, #ffffff);
-      }
-      #card-back::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          radial-gradient(ellipse at 15% 90%, var(--look-wash), transparent 60%),
-          radial-gradient(ellipse at 90% 5%, var(--look-wash), transparent 55%);
+        background: var(--ground);
+        background-color: var(--color-ground);
       }
       .layout {
         position: absolute;
@@ -89,8 +40,8 @@
         flex-direction: column;
         justify-content: center;
         align-items: center;
-        gap: var(--look-gap);
-        padding: 0 var(--look-margin);
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
         text-align: center;
       }
       [data-align="left"] .layout {
@@ -103,33 +54,34 @@
         gap: 1vmin;
         padding: 0.7vmin 1.8vmin;
         border-radius: 99vmin;
-        background: var(--look-tint);
-        color: var(--accent, #0071e3);
-        font-size: var(--look-label);
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
         font-weight: 600;
-        letter-spacing: var(--look-label-tracking);
-        text-transform: var(--look-label-case);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
       }
       .pill:empty {
         display: none;
       }
       .title {
         margin: 0;
-        font-size: var(--look-title);
-        font-weight: var(--look-title-weight);
-        letter-spacing: var(--look-title-tracking);
-        line-height: var(--look-leading);
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
         max-width: 80vw;
-        max-height: calc(var(--look-title) * var(--look-leading) * 3);
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
         overflow-wrap: anywhere;
       }
       .muted {
         margin: 0;
-        font-size: var(--look-body);
+        font-size: var(--type-text);
         line-height: 1.35;
-        color: var(--look-muted);
+        color: var(--color-muted);
         max-width: 70vw;
-        max-height: calc(var(--look-body) * 1.35 * 2);
+        max-height: calc(var(--type-text) * 1.35 * 2);
         overflow-wrap: anywhere;
       }
       .muted:empty {
@@ -137,10 +89,10 @@
       }
       .card {
         box-sizing: border-box;
-        background: var(--background, #ffffff);
-        border: var(--look-border) solid var(--look-line);
-        border-radius: var(--look-radius);
-        box-shadow: var(--look-shadow);
+        background: var(--color-surface);
+        border: var(--surface-border) solid var(--color-line);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
       }
       /* Over a picture that shows through (over the face in a short, data-mode="over"): no
          background of its own; the content sits on a panel in the lower part of the frame. */
@@ -149,10 +101,10 @@
       }
       [data-mode="over"] .layout {
         inset: auto 6% 8% 6%;
-        padding: calc(var(--look-pad) * 1.6) calc(var(--look-pad) * 1.8);
-        border-radius: calc(var(--look-radius) * 1.3);
-        background: var(--background, #ffffff);
-        box-shadow: var(--look-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--text, #1d1d1f) 22%, transparent);
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
       }
       [data-mode="over"] .layout > * {
         zoom: 0.8;
@@ -163,39 +115,41 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
-          gap: calc(var(--look-gap) * 1.2);
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
         }
         .pill {
-          font-size: calc(var(--look-label) * 1.35);
+          font-size: calc(var(--type-label) * 1.35);
           padding: 1vmin 2.4vmin;
         }
         .title {
-          font-size: calc(var(--look-title) * 1.35);
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
           max-width: none;
-          max-height: calc(var(--look-title) * 1.35 * var(--look-leading) * 4);
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
         }
         .muted {
-          font-size: calc(var(--look-body) * 1.4);
+          font-size: calc(var(--type-text) * 1.4);
           max-width: none;
-          max-height: calc(var(--look-body) * 1.4 * 1.35 * 3);
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
         }
       }
       .point {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: calc(var(--look-gap) * 0.9);
+        gap: calc(var(--surface-gap) * 0.9);
         width: min(76vw, 150vmin);
-        padding: calc(var(--look-pad) * 2.2) calc(var(--look-pad) * 2.6);
+        padding: calc(var(--surface-pad) * 2.2) calc(var(--surface-pad) * 2.6);
       }
       [data-align="left"] .point {
         align-items: flex-start;
       }
       .point .title {
-        font-size: calc(var(--look-title) * 0.92);
+        font-size: calc(var(--type-title) * 0.92);
+        font-family: var(--type-font-title);
         max-width: none;
-        max-height: calc(var(--look-title) * 0.92 * var(--look-leading) * 3);
+        max-height: calc(var(--type-title) * 0.92 * var(--type-leading) * 3);
       }
       .point .muted {
         max-width: none;
@@ -207,11 +161,12 @@
       @media (orientation: portrait) {
         .point {
           width: 100%;
-          padding: calc(var(--look-pad) * 2.4) calc(var(--look-pad) * 2);
+          padding: calc(var(--surface-pad) * 2.4) calc(var(--surface-pad) * 2);
         }
         .point .title {
-          font-size: calc(var(--look-title) * 1.15);
-          max-height: calc(var(--look-title) * 1.15 * var(--look-leading) * 5);
+          font-size: calc(var(--type-title) * 1.15);
+          font-family: var(--type-font-title);
+          max-height: calc(var(--type-title) * 1.15 * var(--type-leading) * 5);
         }
         .icon {
           width: 3.4vmin;
@@ -223,7 +178,7 @@
   <body>
     <div
       id="root"
-      data-composition-id="graphic" data-no-timeline
+      data-composition-id="graphic"
       data-start="0"
       data-width="1920"
       data-height="1080"
@@ -241,6 +196,8 @@
         </div>
       </div>
     </div>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
     <script>
       const root = document.getElementById("root");
       const vars = window.__hyperframes?.getVariables?.() || {};
@@ -248,21 +205,7 @@
         const value = vars[el.dataset.varText];
         if (value != null) el.textContent = String(value);
       });
-      // The video's look (see the style above).
-      const style = getComputedStyle(root);
-      const token = (name, fallback) => style.getPropertyValue(`--look-${name}`).trim() || fallback;
-      const look = {
-        duration: parseFloat(token("duration", "700")),
-        stagger: parseFloat(token("stagger", "90")),
-        out: parseFloat(token("out", "350")),
-        ease: token("ease", "cubic-bezier(0.22, 1, 0.36, 1)"),
-        distance: token("distance", "1.8vmin"),
-        entry: token("entry", "rise"),
-      };
-      root.dataset.align = token("align", "center");
-      const length = (parseFloat(root.dataset.duration) || 5) * 1000;
-      const eases = root.dataset.entrance === "ease";
-      const outAt = Math.max(1200, length - look.out - 100);
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
       // Text a long value would push out of its box (its max-height) gets smaller until it
       // fits. It wraps anywhere, so only its height can overflow.
       function fit(el) {
@@ -274,38 +217,20 @@
           el.style.fontSize = `${size / unit}vmin`;
         }
       }
-      function play(el, frames, delay, duration = look.duration, easing = look.ease) {
-        (typeof el === "string" ? document.getElementById(el) : el)
-          .animate(frames, { duration, delay, easing, fill: "both", iterations: 1 })
-          .pause();
-      }
-      // How things come in, by the look: rise, fade, scale or blur, over its distance.
-      function enter(el, delay, opacity = 1) {
-        const from = { opacity: 0, transform: "none", filter: "none" };
-        if (look.entry === "rise") from.transform = `translateY(${look.distance})`;
-        if (look.entry === "scale") from.transform = `translateY(${look.distance}) scale(0.92)`;
-        if (look.entry === "blur") {
-          from.transform = `translateY(${look.distance})`;
-          from.filter = "blur(1.2vmin)";
-        }
-        play(el, [from, { opacity, transform: "none", filter: "none" }], delay);
-      }
       if (!String(vars.label ?? "Key point").trim()) document.getElementById("label-pill").style.display = "none";
       fit(document.getElementById("statement"));
       fit(document.getElementById("detail"));
-      enter("point", 100);
-      ["label-pill", "statement", "detail"].forEach((id, i) => enter(id, 260 + i * look.stagger * 1.6));
+      // The video's motion pack moves it (motion.js).
+      const m = AeroMotion.timeline();
+      m.enter("#point", 0.1);
+      m.stagger(["#label-pill", "#statement", "#detail"], 0.26, { each: m.n.stagger * 1.6 });
       // The card fills the frame, so it cuts in and out. Only when AeroEdits asks for an ease
       // (in a short's slot over the full-screen camera) does it fade in and out.
-      if (eases) {
-        play("card-back", [
-          { opacity: 0 },
-          { opacity: 1, offset: 300 / length },
-          { opacity: 1, offset: outAt / length },
-          { opacity: 0 },
-        ], 0, length, "linear");
-        play("layout", [{ opacity: 1 }, { opacity: 0 }], outAt, look.out);
+      if (root.dataset.entrance === "ease") {
+        m.enter("#card-back", 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, m.length - m.n.out / 1000), { entry: "fade" });
       }
+      m.done();
     </script>
   </body>
 </html>

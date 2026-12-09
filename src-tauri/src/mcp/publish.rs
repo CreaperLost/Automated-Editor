@@ -13,7 +13,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         `target`: `video` (default) or a short's or clip's id. `op`: `read` (default); `set` \
         with `package` (only the fields given change); `thumbnail` with `atUs` (a frame of the edit; with `file`, of that \
         export), `image`, or `brief` (drawn in the project's style by an image model, about 7 \
-        cents on OpenRouter); `keywords` with `seed` (the subject): what people search around \
+        cents on OpenRouter; `photos`: `library` photo ids put in it); `keywords` with `seed` (the subject): what people search around \
         it, monthly volume and trend (Treg, about 2 cents), for the title's wording and tags; \
         `upload` with `file` (a finished export) and `release`, only when the user says so, \
         with the release they named; `uploads` reads their status again.",
@@ -58,6 +58,8 @@ pub struct PublishArgs {
     /// thumbnail: what to draw instead: the subject and its few words, exactly as spelled.
     #[serde(default)]
     pub brief: Option<String>,
+    #[serde(default)]
+    pub photos: Vec<String>,
     /// upload: private, scheduled (with `at`) or draft.
     #[serde(default)]
     pub release: Option<Release>,
@@ -187,6 +189,7 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 handle,
                 target,
                 args.brief.unwrap_or_default(),
+                args.photos,
                 None,
             )?;
             let mut out = format!(
@@ -197,7 +200,11 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 describe(&made.view)
             );
             for note in &made.notes {
-                out.push_str(&format!("\nLook: {note}"));
+                if note.starts_with("Prompt ") {
+                    out.push_str(&format!("\n{note}"));
+                } else {
+                    out.push_str(&format!("\nLook: {note}"));
+                }
             }
             text(out)
         }

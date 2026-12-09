@@ -709,6 +709,40 @@ impl Scene {
         Ok(())
     }
 
+    /// Draws the last camera's person again over everything pushed since (LAY-5): a graphic
+    /// pushed before this stands behind the person and in front of their room. The person is
+    /// cut out by `matte` (or the camera's own, when its backdrop has one); the copy shares
+    /// the camera's texture, crop, shape, tilt and grade, with no ring or shadow.
+    pub fn person_over(&mut self, matte: Option<std::sync::Arc<Vec<u8>>>) {
+        let Some(index) = self
+            .layers
+            .iter()
+            .rposition(|l| l.role == LayerRole::Webcam)
+        else {
+            return;
+        };
+        let camera = &self.layers[index];
+        let Some(matte) = matte.or_else(|| camera.matte.clone()) else {
+            return;
+        };
+        if self.layers.len() >= MAX_LAYERS {
+            return;
+        }
+        let mut person = camera.clone();
+        person.shares = Some(index);
+        person.shadow_blur_px = 0.0;
+        person.shadow_opacity = 0.0;
+        person.cache_key = None;
+        person.effect = LayerEffect::Backdrop {
+            mode: 2,
+            block: [CAMERA_BLUR_BLOCK, CAMERA_BLUR_BLOCK],
+            color: [0.0; 3],
+            strength: 1.0,
+        };
+        person.matte = Some(matte);
+        self.layers.push(person);
+    }
+
     /// Puts the last camera's picture through `lut` (FX-5).
     pub fn grade_camera(&mut self, lut: std::sync::Arc<grade::Lut>) {
         if let Some(picture) = self
@@ -1024,7 +1058,7 @@ impl Scene {
                 self.layers.push(border);
                 self.layers.push(lens);
             }
-            EffectKind::Dim | EffectKind::BlurBehind => {}
+            EffectKind::Dim | EffectKind::BlurBehind | EffectKind::BehindPerson => {}
         }
         Ok(())
     }
@@ -1241,13 +1275,30 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new() -> Result<Self, String> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .map_err(|e| format!("No GPU adapter for the F2 compositor: {e}"))?;
+        // One Vulkan instance and adapter for the whole process. Making an instance loads
+        // the NVIDIA driver's DLLs under its own lock, while its DllMain takes that lock for
+        // every thread that starts or ends: a second instance made while threads come and go
+        // (parallel tests, exports beside the preview) deadlocked the process. Devices open
+        // one at a time; validation only with `WGPU_VALIDATION=1`.
+        static GPU: std::sync::OnceLock<Result<(wgpu::Instance, wgpu::Adapter), String>> =
+            std::sync::OnceLock::new();
+        static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        let (instance, adapter) = GPU
+            .get_or_init(|| {
+                let mut instance_desc = wgpu::InstanceDescriptor::from_env_or_default();
+                instance_desc.flags = wgpu::InstanceFlags::empty().with_env();
+                let instance = wgpu::Instance::new(&instance_desc);
+                let adapter =
+                    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::LowPower,
+                        compatible_surface: None,
+                        force_fallback_adapter: false,
+                    }))
+                    .map_err(|e| format!("No GPU adapter for the F2 compositor: {e}"))?;
+                Ok((instance, adapter))
+            })
+            .clone()?;
         let adapter_name = adapter.get_info().name;
         let desc = wgpu::DeviceDescriptor {
             label: Some("aeroedits-compositor"),
@@ -1255,6 +1306,7 @@ impl Compositor {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&desc))
             .map_err(|e| format!("Failed to open the compositor device: {e}"))?;
+        drop(opening);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aeroedits-composite"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -4431,6 +4483,63 @@ mod tests {
             )
             .unwrap();
         assert_eq!(empty.layers, before);
+    }
+
+    /// The striped camera (its person the left half) filling the canvas, a half-see-through
+    /// white graphic over it, and the person drawn again over the graphic (LAY-5).
+    fn person_over_scene() -> Scene {
+        let mut scene = backdrop_scene(crate::style::CameraBackdrop::None);
+        let side = crate::face::matte::SIZE;
+        let matte: Vec<u8> = (0..side * side)
+            .map(|i| if i % side < side / 2 { 255 } else { 0 })
+            .collect();
+        let graphic = VideoFrame::solid(8, 8, 255, 255, 255, 255).unwrap();
+        scene.push_graphic(graphic, (0, 0, 64, 32), None);
+        scene.person_over(Some(std::sync::Arc::new(matte)));
+        scene
+    }
+
+    #[test]
+    fn a_graphic_behind_the_person_shows_only_where_the_room_was() {
+        let px = |f: &VideoFrame, x: u32, y: u32| {
+            let i = (y * f.stride + x * 4) as usize;
+            [f.data[i], f.data[i + 1], f.data[i + 2]]
+        };
+        let scene = person_over_scene();
+        let person = scene.layers.last().unwrap();
+        assert_eq!(
+            (person.role, person.shares, person.shadow_opacity),
+            (LayerRole::Webcam, Some(0), 0.0)
+        );
+        let out = Compositor::composite_cpu(&scene).unwrap();
+        // The person (left) is the camera as it is: red stripes over the white graphic.
+        assert_eq!(px(&out, 1, 16), [0, 0, 255]);
+        assert_eq!(px(&out, 6, 16), [0, 0, 0]);
+        // The room (right) is under the graphic.
+        assert_eq!(px(&out, 56, 16), [255, 255, 255]);
+        assert_eq!(px(&out, 58, 16), [255, 255, 255]);
+        // No matte at all: nothing is drawn again.
+        let mut bare = backdrop_scene(crate::style::CameraBackdrop::None);
+        let before = bare.layers.len();
+        bare.person_over(None);
+        assert_eq!(bare.layers.len(), before);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_graphic_behind_the_person_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let scene = person_over_scene();
+        let cpu = Compositor::composite_cpu(&scene).unwrap();
+        let gpu = compositor.composite(&scene).unwrap();
+        let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+        assert!(
+            mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE + 1.0,
+            "GPU vs CPU mean {mean} max {max}"
+        );
     }
 
     #[test]

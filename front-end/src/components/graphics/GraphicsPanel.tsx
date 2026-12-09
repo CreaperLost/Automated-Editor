@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Download, Image as ImageIcon, Library, Loader2, Play, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
-import { Badge, Button, IconButton, Notice, cn } from "../ui";
+import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
+import { Badge, Button, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api, isTauriEnvironment } from "../../lib/ipc";
 import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import type {
+  GraphicCard,
   GraphicCreated,
   GraphicLibraryItem,
   GraphicListed,
@@ -18,8 +19,9 @@ import { listenTo } from "../../lib/windowSync";
 
 const MB = 1024 * 1024;
 
-/// Motion graphics: the templates to add at the playhead, the graphics in the project with how
-/// their renders are going, and the renderer itself (downloaded on first use).
+/// Motion graphics: the templates and library graphics as a grid of cards drawn in the project's
+/// look (UI-12), the graphics in the project with how their renders are going, and the renderer
+/// itself (downloaded on first use).
 export const GraphicsPanel: React.FC = () => {
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
@@ -30,6 +32,8 @@ export const GraphicsPanel: React.FC = () => {
   const [graphics, setGraphics] = useState<GraphicListed[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [filter, setFilter] = useState<"all" | "builtin" | "mine">("all");
+  const [picked, setPicked] = useState<string>();
   const handle = openedProject?.projectHandle;
   const revision = openedProject?.revision;
 
@@ -130,6 +134,7 @@ export const GraphicsPanel: React.FC = () => {
 
   const ready = runtime?.installed ?? false;
   const shown = templates.filter((t) => t.name !== "blank");
+  const portrait = openedProject?.layout?.aspectRatio === "9:16";
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-3">
@@ -179,74 +184,89 @@ export const GraphicsPanel: React.FC = () => {
         </div>
       )}
 
-      <section className="space-y-1">
-        <h3 className="px-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Templates</h3>
-        <p className="px-1 text-meta text-studio-500 leading-relaxed">
-          Full screen over the video, on top of everything. + adds one at the playhead on a Graphics track; edit its text and
-          colours in the Inspector. Cuts never go through a graphic.
-        </p>
-        {shown.map((template) => (
-          <div
-            key={template.name}
-            className="group flex items-center gap-2.5 rounded-control border border-transparent px-2 py-2 hover:border-studio-700 hover:bg-studio-850"
-          >
-            <span className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-control bg-accent/15 text-accent-fg">
-              <Sparkles className="w-4 h-4" />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="truncate text-label font-medium text-studio-100">{template.label}</div>
-              <div className="text-meta text-studio-500 line-clamp-2" title={template.description}>
-                {template.description} · {formatSeconds(template.lengthUs)}
-              </div>
-            </div>
-            <IconButton
-              icon={Plus}
-              size="sm"
-              label={`Add "${template.label}" at the playhead`}
-              disabled={!openedProject || busy}
-              onClick={() => void add(template)}
-            />
-          </div>
-        ))}
-      </section>
-
-      <section className="space-y-1">
-        <h3 className="px-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Your library</h3>
-        {library.length === 0 ? (
+      <section className="space-y-1.5">
+        <div className="flex items-center gap-2 px-1">
+          <h3 className="flex-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Graphics</h3>
+          <Segmented<"all" | "builtin" | "mine">
+            label="Which graphics"
+            size="sm"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "All" },
+              { value: "builtin", label: "Built-in", title: "The app's templates" },
+              { value: "mine", label: "Mine", title: "Graphics you saved to your library" },
+            ]}
+          />
+        </div>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-1.5" role="list" aria-label="Graphics to add">
+          {filter !== "mine" &&
+            shown.map((template) => (
+              <GraphicCardTile
+                key={`t-${template.name}`}
+                id={template.name}
+                libraryItem={false}
+                title={template.label}
+                hint={`${template.description} · ${formatSeconds(template.lengthUs)}`}
+                length={formatSeconds(template.lengthUs)}
+                handle={handle}
+                revision={revision}
+                ready={ready}
+                portrait={portrait}
+                selected={picked === `t-${template.name}`}
+                onSelect={() => setPicked(`t-${template.name}`)}
+                canAdd={!!openedProject && !busy}
+                onAdd={() => void add(template)}
+              />
+            ))}
+          {filter !== "builtin" &&
+            library.map((item) => (
+              <LibraryCard
+                key={`${item.id}-${item.updatedAt}`}
+                item={item}
+                handle={handle}
+                revision={revision}
+                ready={ready}
+                portrait={portrait}
+                selected={picked === `l-${item.id}`}
+                onSelect={() => setPicked(`l-${item.id}`)}
+                canAdd={!!openedProject && !busy}
+                onUse={() => void use(item)}
+                onRemove={() => void removeFromLibrary(item)}
+              />
+            ))}
+        </div>
+        {filter === "mine" && library.length === 0 && (
           <p className="px-1 text-meta text-studio-500 leading-relaxed">
             Graphics you save from a project (Inspector, Save to library) show here, to use in any project.
           </p>
-        ) : (
-          library.map((item) => (
-            <LibraryRow
-              key={`${item.id}-${item.updatedAt}`}
-              item={item}
-              canAdd={!!openedProject && !busy}
-              onUse={() => void use(item)}
-              onRemove={() => void removeFromLibrary(item)}
-            />
-          ))
         )}
+        <p className="px-1 text-meta text-studio-500">
+          + adds one at the playhead on a Graphics track; edit its words in the Inspector.
+        </p>
       </section>
 
       {graphics.length > 0 && (
-        <section className="space-y-1">
+        <section className="space-y-1.5">
           <h3 className="px-1 text-meta font-semibold uppercase tracking-wide text-studio-500">In this project</h3>
-          {graphics.map((graphic) => (
-            <ProjectGraphicRow
-              key={graphic.assetId}
-              graphic={graphic}
-              handle={handle}
-              ready={ready}
-              templateLabel={
-                graphic.template
-                  ? templates.find((t) => t.name === graphic.template)?.label ?? graphic.template
-                  : "Custom"
-              }
-              onSelect={() => select(graphic)}
-              onPlay={() => play(graphic)}
-            />
-          ))}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-1.5">
+            {graphics.map((graphic) => (
+              <ProjectGraphicRow
+                key={graphic.assetId}
+                graphic={graphic}
+                handle={handle}
+                ready={ready}
+                portrait={portrait}
+                templateLabel={
+                  graphic.template
+                    ? templates.find((t) => t.name === graphic.template)?.label ?? graphic.template
+                    : "Custom"
+                }
+                onSelect={() => select(graphic)}
+                onPlay={() => play(graphic)}
+              />
+            ))}
+          </div>
         </section>
       )}
 
@@ -278,14 +298,20 @@ export const GraphicsPanel: React.FC = () => {
   );
 };
 
-/// One library graphic: its label and whether it is a general template (it passed the gate) or
-/// was saved as is, its version, when to use it, and the gate's contact sheet on demand.
-const LibraryRow: React.FC<{
+/// One library graphic as a card: its still, whether it is a general template (it passed the
+/// gate) or was saved as is, its version, and the gate's contact sheet on demand (under the grid).
+const LibraryCard: React.FC<{
   item: GraphicLibraryItem;
+  handle?: string;
+  revision?: number;
+  ready: boolean;
+  portrait: boolean;
+  selected: boolean;
+  onSelect: () => void;
   canAdd: boolean;
   onUse: () => void;
   onRemove: () => void;
-}> = ({ item, canAdd, onUse, onRemove }) => {
+}> = ({ item, handle, revision, ready, portrait, selected, onSelect, canAdd, onUse, onRemove }) => {
   const [sheet, setSheet] = useState<string | null>();
   const [open, setOpen] = useState(false);
   const toggle = () => {
@@ -298,63 +324,204 @@ const LibraryRow: React.FC<{
   };
   const from = item.project ? ` · from ${item.project}` : "";
   return (
-    <div className="group rounded-control border border-transparent px-2 py-2 hover:border-studio-700 hover:bg-studio-850">
-      <div className="flex items-center gap-2.5">
-        <span className="h-9 w-9 shrink-0 inline-flex items-center justify-center rounded-control bg-studio-800 text-studio-300">
-          <Library className="w-4 h-4" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="truncate text-label font-medium text-studio-100">{item.label}</span>
+    <>
+      <GraphicCardTile
+        id={item.id}
+        libraryItem
+        title={item.label}
+        hint={`${item.useWhen || item.name}${from}`}
+        length={formatSeconds(item.lengthUs)}
+        handle={handle}
+        revision={revision}
+        ready={ready}
+        portrait={portrait}
+        selected={selected}
+        onSelect={onSelect}
+        canAdd={canAdd}
+        onAdd={onUse}
+        badges={
+          <>
             {item.general ? (
               <Badge tone="success" title="Passed the gate: takes any text, fits 16:9 and 9:16, follows its length">
                 Template
               </Badge>
             ) : (
-              <Badge
-                tone="suggest"
-                title={`Saved as is, not general${item.failed?.length ? `: ${item.failed.join(", ")}` : ""}`}
-              >
+              <Badge tone="suggest" title={`Saved as is, not general${item.failed?.length ? `: ${item.failed.join(", ")}` : ""}`}>
                 As is
               </Badge>
             )}
-            {item.version > 1 && <span className="shrink-0 text-meta text-studio-500">v{item.version}</span>}
-          </div>
-          <div className="text-meta text-studio-500 truncate" title={`${item.useWhen}${from}`}>
-            {item.useWhen || item.name} · {formatSeconds(item.lengthUs)}
-          </div>
-        </div>
-        {item.sheet && (
-          <IconButton
-            icon={ImageIcon}
-            size="sm"
-            active={open}
-            label={open ? "Hide its check" : "Show its check: 16:9 and 9:16, with long text"}
-            onClick={toggle}
-          />
-        )}
-        <IconButton
-          icon={Trash2}
-          size="sm"
-          label={`Remove "${item.label}" from the library`}
-          className="opacity-0 group-hover:opacity-100 focus:opacity-100"
-          onClick={onRemove}
-        />
-        <IconButton
-          icon={Plus}
-          size="sm"
-          label={`Add a copy of "${item.label}" at the playhead`}
-          disabled={!canAdd}
-          onClick={onUse}
-        />
-      </div>
+            {item.version > 1 && <span className="shrink-0">v{item.version}</span>}
+          </>
+        }
+        actions={
+          <>
+            {item.sheet && (
+              <IconButton
+                icon={ImageIcon}
+                size="sm"
+                className="bg-studio-900/90"
+                active={open}
+                label={open ? "Hide its check" : "Show its check: 16:9 and 9:16, with long text"}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggle();
+                }}
+              />
+            )}
+            <IconButton
+              icon={Trash2}
+              size="sm"
+              className="bg-studio-900/90"
+              label={`Remove "${item.label}" from the library`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRemove();
+              }}
+            />
+          </>
+        }
+      />
       {open && sheet && (
         <img
           src={sheet}
           alt={`The check of "${item.label}": 16:9 with its text and with long text, then 9:16`}
-          className="mt-2 w-full rounded-sm border border-studio-800"
+          className="col-span-full w-full rounded-sm border border-studio-800"
         />
       )}
+    </>
+  );
+};
+
+/** Cards already drawn, by what asked for them (the project's revision included). */
+const cards = new Map<string, GraphicCard | null>();
+/** One card is drawn at a time: each may start the renderer for a few seconds. */
+let cardQueue: Promise<unknown> = Promise.resolve();
+
+/** A template's or library graphic's card in the project's look, drawn in turn (UI-12). */
+function useCard(handle: string | undefined, revision: number | undefined, id: string, libraryItem: boolean, ready: boolean) {
+  const key = `${handle}:${revision}:${libraryItem ? "l" : "t"}:${id}`;
+  const [card, setCard] = useState<GraphicCard | null | undefined>(() => cards.get(key));
+  useEffect(() => {
+    if (!handle || !ready || !isTauriEnvironment()) return;
+    if (cards.has(key)) {
+      setCard(cards.get(key));
+      return;
+    }
+    let stale = false;
+    const next = cardQueue.then(async () => {
+      if (stale) return;
+      try {
+        const drawn = await api.graphicCard(handle, id, libraryItem);
+        cards.set(key, drawn);
+        if (!stale) setCard(drawn);
+      } catch {
+        cards.set(key, null);
+        if (!stale) setCard(null);
+      }
+    });
+    cardQueue = next;
+    return () => {
+      stale = true;
+    };
+  }, [key, handle, id, libraryItem, ready]);
+  return card;
+}
+
+/** The picture of a card: its fullest moment, its entrance playing while hovered or focused. */
+const CardPicture: React.FC<{ frames?: string[]; portrait: boolean; label: string }> = ({ frames, portrait, label }) => {
+  const [playing, setPlaying] = useState(false);
+  const [at, setAt] = useState(0);
+  useEffect(() => {
+    if (!playing || !frames || frames.length < 2) {
+      setAt(0);
+      return;
+    }
+    // The entrance (frames 1..), then the fullest moment, round again.
+    const order = [...frames.keys()].slice(1).concat(0);
+    let step = 0;
+    setAt(order[0]);
+    const timer = window.setInterval(() => {
+      step = (step + 1) % order.length;
+      setAt(order[step]);
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [playing, frames]);
+  return (
+    <div
+      className={cn(
+        "relative w-full overflow-hidden rounded-sm bg-studio-950 border border-studio-800",
+        portrait ? "aspect-[9/16]" : "aspect-video",
+      )}
+      onMouseEnter={() => setPlaying(true)}
+      onMouseLeave={() => setPlaying(false)}
+    >
+      {frames ? (
+        <img src={frames[at] ?? frames[0]} alt={label} className="w-full h-full object-cover" draggable={false} />
+      ) : (
+        <span className="absolute inset-0 inline-flex items-center justify-center text-studio-600">
+          <Sparkles className="w-4 h-4" />
+        </span>
+      )}
+    </div>
+  );
+};
+
+/// A template's card: its still in the project's look and shape, its name and length; hover
+/// plays its entrance, click selects, + adds it at the playhead.
+const GraphicCardTile: React.FC<{
+  id: string;
+  libraryItem: boolean;
+  title: string;
+  hint: string;
+  length: string;
+  handle?: string;
+  revision?: number;
+  ready: boolean;
+  portrait: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  canAdd: boolean;
+  onAdd: () => void;
+  badges?: React.ReactNode;
+  actions?: React.ReactNode;
+}> = ({ id, libraryItem, title, hint, length, handle, revision, ready, portrait, selected, onSelect, canAdd, onAdd, badges, actions }) => {
+  const card = useCard(handle, revision, id, libraryItem, ready);
+  return (
+    <div
+      role="listitem"
+      tabIndex={0}
+      title={hint}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && canAdd) onAdd();
+      }}
+      className={cn(
+        "group relative flex flex-col gap-1 rounded-control p-1 cursor-pointer",
+        selected ? "bg-accent/15 ring-1 ring-inset ring-accent/60" : "hover:bg-studio-850",
+      )}
+    >
+      <CardPicture frames={card?.frames} portrait={portrait} label={title} />
+      <div className="min-w-0">
+        <div className="truncate text-meta font-medium text-studio-100">{title}</div>
+        <div className="flex items-center gap-1 min-w-0 text-meta text-studio-500">
+          <span className="truncate">{length}</span>
+          {badges}
+        </div>
+      </div>
+      <div className="absolute top-1.5 right-1.5 flex gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100">
+        {actions}
+        <IconButton
+          icon={Plus}
+          size="sm"
+          className="bg-studio-900/90"
+          label={`Add "${title}" at the playhead`}
+          disabled={!canAdd}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAdd();
+          }}
+        />
+      </div>
     </div>
   );
 };
@@ -387,10 +554,11 @@ const ProjectGraphicRow: React.FC<{
   graphic: GraphicListed;
   handle?: string;
   ready: boolean;
+  portrait: boolean;
   templateLabel: string;
   onSelect: () => void;
   onPlay: () => void;
-}> = ({ graphic, handle, ready, templateLabel, onSelect, onPlay }) => {
+}> = ({ graphic, handle, ready, portrait, templateLabel, onSelect, onPlay }) => {
   const first = graphic.clips[0];
   const settled = graphic.render.state !== "rendering" && graphic.render.state !== "queued";
   const key = first
@@ -427,12 +595,17 @@ const ProjectGraphicRow: React.FC<{
       onClick={onSelect}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onSelect()}
       className={cn(
-        "w-full text-left flex items-start gap-2.5 rounded-control border border-transparent p-1.5 hover:border-studio-700 hover:bg-studio-850 cursor-pointer",
+        "group relative flex flex-col gap-1 rounded-control p-1 hover:bg-studio-850 cursor-pointer",
         !first && "opacity-60",
       )}
-      title={first ? "Select it and go to it" : "Not on the timeline"}
+      title={`${graphic.name}${words ? `: ${words}` : ""}${first ? "" : " (not on the timeline)"}`}
     >
-      <div className="relative w-24 shrink-0 aspect-video rounded-sm overflow-hidden bg-studio-950 border border-studio-800">
+      <div
+        className={cn(
+          "relative w-full overflow-hidden rounded-sm bg-studio-950 border border-studio-800",
+          portrait ? "aspect-[9/16]" : "aspect-video",
+        )}
+      >
         {thumbnail ? (
           <img src={thumbnail} alt="" className="w-full h-full object-cover" />
         ) : (
@@ -441,26 +614,21 @@ const ProjectGraphicRow: React.FC<{
           </span>
         )}
       </div>
-      <div className="min-w-0 flex-1 space-y-0.5">
-        <div className="line-clamp-2 text-label font-medium text-studio-100" title={graphic.name}>
-          {graphic.name}
-        </div>
-        <div className="flex items-center gap-1.5 text-meta text-studio-400 min-w-0">
-          <Badge tone="neutral">{templateLabel}</Badge>
+      <div className="min-w-0">
+        <div className="truncate text-meta font-medium text-studio-100">{graphic.name}</div>
+        <div className="flex items-center gap-1 min-w-0 text-meta text-studio-500">
           <span className="truncate font-mono tabular-nums">
-            {first ? `${formatTime(first[1])} · ${formatSeconds(first[2])}${more > 0 ? ` · +${more} more` : ""}` : "Not on the timeline"}
+            {first ? `${formatTime(first[1])}${more > 0 ? ` +${more}` : ""}` : templateLabel}
           </span>
           <RenderBadge graphic={graphic} ready={ready} />
         </div>
-        {words && (
-          <p className="text-meta text-studio-500 line-clamp-2" title={words}>
-            {words}
-          </p>
-        )}
       </div>
       {first && (
-        <span onClick={(e) => e.stopPropagation()}>
-          <IconButton icon={Play} size="sm" label="Play it in the preview" onClick={onPlay} />
+        <span
+          className="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <IconButton icon={Play} size="sm" className="bg-studio-900/90" label="Play it in the preview" onClick={onPlay} />
         </span>
       )}
     </div>

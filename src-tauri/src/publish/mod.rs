@@ -536,7 +536,12 @@ pub fn upload(
     progress: &dyn Fn(&str),
 ) -> Result<Upload, String> {
     check_target(target)?;
-    let package = read_packages(root)?.remove(target).unwrap_or_default();
+    let mut package = read_packages(root)?.remove(target).unwrap_or_default();
+    // The pictures' credits the description doesn't give yet go at its end (FCL-16).
+    package.description = crate::graphics::pictures::with_credits(
+        &package.description,
+        &crate::graphics::pictures::credits(root),
+    );
     if let Some(problem) = package_problem(&package) {
         return Err(problem);
     }
@@ -686,6 +691,8 @@ mod tests {
         calls: Mutex<Vec<String>>,
         posts: Mutex<usize>,
         lose_reply: Mutex<bool>,
+        /// The description each post carried.
+        contents: Mutex<Vec<String>>,
     }
 
     impl Http for Fake {
@@ -706,6 +713,11 @@ mod tests {
             }
             if url.ends_with("/posts") && method == "POST" {
                 assert!(key.is_some());
+                self.contents.lock().push(
+                    body.and_then(|b| b["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                );
                 *self.posts.lock() += 1;
                 if *self.lose_reply.lock() {
                     return Err("Zernio did not answer in time".into());
@@ -828,6 +840,53 @@ mod tests {
             later.studio_link().as_deref(),
             Some("https://studio.youtube.com/video/abcdefghijk/edit")
         );
+    }
+
+    /// FCL-16: a CC BY picture's credit goes into the description sent at release.
+    #[test]
+    fn a_release_carries_its_pictures_credits() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "My video".into(),
+                description: "What it shows".into(),
+                ai_disclosure: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let graphic = root.join("graphics").join("g1");
+        std::fs::create_dir_all(graphic.join("images")).unwrap();
+        std::fs::write(graphic.join("images/web-a.jpg"), b"x").unwrap();
+        let credit = "Picture: Ann Smith, CC BY 4.0, https://commons.wikimedia.org/wiki/File:A.jpg";
+        std::fs::write(
+            graphic.join(crate::graphics::pictures::RECORD),
+            serde_json::to_vec(&json!([{
+                "file": "images/web-a.jpg", "origin": "web", "source": credit,
+                "licence": "CC BY 4.0", "page": "https://commons.wikimedia.org/wiki/File:A.jpg"
+            }]))
+            .unwrap(),
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        upload(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Private,
+            "ch1",
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        let sent = fake.contents.lock()[0].clone();
+        assert_eq!(sent, format!("What it shows\n\n{credit}"));
     }
 
     /// The check before sending stops a new post with nothing sent, and is never asked again
