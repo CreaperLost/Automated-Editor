@@ -1,6 +1,6 @@
 # Handoff for cloud sessions
 
-Updated 7 December 2026. The original PC handoff recorded George's move to phone-driven
+Updated 10 December 2026. The original PC handoff recorded George's move to phone-driven
 Claude Code cloud sessions and GitHub-app review; he cannot watch video or click the editor
 there. This document owns machine-only context, standing decisions and questions for George.
 Setup commands: [AGENTS.md](../AGENTS.md) and [README](../README.md#development).
@@ -13,11 +13,9 @@ Implementation: [Architecture](architecture.md). Work: [Roadmap](ROADMAP.md).
   ([Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george)).
   [FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) still needs a real
   voice run and the first private upload.
-- Next: [copying styles from videos](ROADMAP.md#style-copying) (George, 7 Dec), in its order:
-  RES-5, RES-3, RES-4, KIT-3, KIT-10, KIT-7, KIT-6, RES-6, RES-7, RES-2, GFX-10. KIT-1, 2 and 4
-  RES-5, RES-3, RES-4, KIT-3 and KIT-10's tools (8 Dec) are built; KIT-10's first run is KIT-5: no shorts references are on this computer (`Desktop\Youtube\Shorts` is empty), so it waits for him to name or drop them. KIT-7 is built (stacked lines of different sizes included, 8 Dec); KIT-6 is built but for its EVAL-1 runs; RES-6 is built (no OCR); RES-7 is built (no split model); RES-2 is built as a drafted preset (`video_research` `recipe`, one video); GFX-10 is built (text). KIT-9's look check is built for agents (`library` style `op: look`, asked before every video's first pass; also the Style panel's grid button). KIT-8's intake is built (`library` style `op: kit` on a folder of HTML graphics); its first real run needs a folder George likes. QUAL-8 (`status` `selfTest`), FCL-13 (hook and payoff check), UI-14 (menus show their names, Preset menu), UI-9 (Sounds, Music and Images as Media pages), UI-10 (Jump cuts), UI-11 (Zoom) and UI-12 (Graphics page as cards) are built (8 Dec). SND-9 (DeepFilterNet3, now the default noise model) is built and approved by George (8 Dec). LAY-5 (a graphic's "Behind the person", from the camera's matte) and FCL-12 (`voice` `draft`: Kokoro, free and local) are built (8 Dec); LAY-5 waits for an STY-2 sample he keeps, FCL-12 for his listen on a full faceless short. FCL-11 (a slow 3D camera push on a picture, from a depth map made on this computer) is built (8 Dec) and waits for his look at a faceless short. UI-13 steps 2 and 3 (the shared panel kit, every dock panel on it) are built (8 Dec) and wait for his look in the app. KIT-12 (the picture board of planned graphics, `graphic_add` `plan: true`) is built (9 Dec), and so are RES-8 (shot types counted) and KIT-13's tools (the scene playbook on a style, the plan compared with it; 9 Dec). KIT-13 was accepted on its first run (9 Dec). The style-copying order is done but for its runs on George's references (KIT-5) and the leftovers in each row. STY-2 is the first style copied (KIT-5, KIT-10's first run) once
-  George's portrait references arrive (over-face is settled: captions may cover the mouth); then
-  the 7 Dec ideas from [skills for videos](skills-for-videos.md) in the Roadmap.
+- Next: [STY-2 / KIT-5](ROADMAP.md#sty-2), the first style copied, once George names or drops
+  his shorts references (`Desktop\Youtube\Shorts` is empty); then the Scarlet pages (UI-15..17)
+  and the leftovers listed in the [Roadmap](ROADMAP.md).
 
 ## Cloud setup and access
 
@@ -124,7 +122,7 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
   Sounds on graphics only when asked.
 - Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows (its job
   and what in the words calls for it) as a playbook; saved graphics are examples under each
-  reason, not the starting point ([KIT-13](ROADMAP.md#kit-13)). Proposed graphics are shown as a
+  reason, not the starting point ([KIT-13](architecture.md#kit-13)). Proposed graphics are shown as a
   picture board before they are added, not only a table ([KIT-12](ROADMAP.md#kit-12)). A style
   copied or suggested for a video goes on the project before its first graphic.
 - Shorts vs clips are different products: `shorts` = made from a fresh take, `clips` = cut from
@@ -187,23 +185,11 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 
 ## Proposal: preview builds of the front end
 
-So George can look at UI changes on his phone without the desktop app. Steps 1, 2 and 4 are
-built (CL-10, 9 Nov): `npm run build:preview` runs the UI on canned answers that the real commands
-wrote for the fixture project, the preview shows a real exported frame, and CI uploads phone and
-desktop screenshots as `ui-screenshots`. Hosting (step 3) is not set up: no accounts were created.
-
-1. Add a mock for `@tauri-apps/api`'s `invoke` and `listen` in `front-end/src/lib/ipc.ts`
-   behind `import.meta.env.VITE_MOCK_IPC`: canned answers for `open_project`, `project_status`,
-   transcript, timeline and export lists, from JSON in `front-end/mock/` (a small fixture project
-   made from `test/fixtures`). The wgpu preview area shows a still frame PNG.
-2. `npm run build -- --mode preview` produces a static site.
-3. Host per PR on **Cloudflare Pages** (free, preview URL per branch, comment on the PR) or
-   **GitHub Pages** via an Actions artifact (no new account, one URL, no per-PR previews).
-   Cloudflare needs an account and an API token stored as a repo secret: George's call.
-4. A Playwright job takes screenshots of the main screens at phone and desktop widths and
-   uploads them as an artifact, so even without hosting the PR shows images.
-
-Size: one session for the mock + build mode, one for hosting, one for screenshots.
+Built (CL-10, 9 Nov): `npm run build:preview` runs the UI on canned answers, and CI uploads phone
+and desktop screenshots as `ui-screenshots`. Left: hosting a preview per PR, George's call
+(question 6): **Cloudflare Pages** (free, a preview URL per branch, needs an account and an API
+token as a repo secret) or **GitHub Pages** via an Actions artifact (no new account, one URL, no
+per-PR previews). No accounts were created.
 
 ## Questions for George
 

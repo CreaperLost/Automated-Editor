@@ -343,6 +343,7 @@ impl PlaybackOwner {
     }
 
     pub fn play(&mut self) -> Result<PlaybackStatus, String> {
+        self.recover();
         self.ensure_open()?;
         self.advance();
         if self.state == PlaybackState::Ended {
@@ -359,6 +360,7 @@ impl PlaybackOwner {
     }
 
     pub fn pause(&mut self) -> Result<PlaybackStatus, String> {
+        self.recover();
         self.ensure_open()?;
         self.advance();
         if self.state != PlaybackState::Ended {
@@ -370,6 +372,7 @@ impl PlaybackOwner {
     }
 
     pub fn seek(&mut self, edited_us: u64) -> Result<PlaybackStatus, String> {
+        self.recover();
         self.ensure_open()?;
         let was_playing = self.state == PlaybackState::Playing;
         self.bump_generation();
@@ -397,6 +400,24 @@ impl PlaybackOwner {
             self.advance();
         }
         Ok(self.snapshot())
+    }
+
+    /// After an error, play, pause and seek try again from a paused state (the engine
+    /// rebuilds what plays). Without this one failure, such as an audio device error, left
+    /// playback refusing every request until the next edit.
+    fn recover(&mut self) {
+        if self.state != PlaybackState::Error {
+            return;
+        }
+        self.error = None;
+        self.audio = None;
+        self.play_anchor = None;
+        self.state = if self.duration_us == 0 || self.position_us >= self.duration_us {
+            PlaybackState::Ended
+        } else {
+            PlaybackState::Paused
+        };
+        self.bump_generation();
     }
 
     fn ensure_open(&self) -> Result<(), String> {
@@ -532,6 +553,23 @@ mod tests {
     fn document() -> EditDocument {
         EditDocument::from_recording(crate::sequence::tests::recording("rec", 10_000_000, &[]))
             .unwrap()
+    }
+
+    #[test]
+    fn play_after_an_error_tries_again() {
+        let doc = document();
+        let mut owner = PlaybackOwner::open("p".into(), &doc).unwrap();
+        owner.seek(2_000_000).unwrap();
+        let generation = owner.status().unwrap().generation;
+        owner.fail(generation, "Audio device error: gone".into());
+        assert_eq!(owner.status().unwrap().state, PlaybackState::Error);
+        let status = owner.play().unwrap();
+        assert_eq!(status.state, PlaybackState::Playing);
+        assert_eq!(status.error, None);
+        assert_ne!(status.generation, generation, "the engine rebuilds");
+        assert_eq!(status.position_us, 2_000_000);
+        owner.fail(status.generation, "again".into());
+        assert_eq!(owner.seek(1_000_000).unwrap().state, PlaybackState::Paused);
     }
 
     #[test]

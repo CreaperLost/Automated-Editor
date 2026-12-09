@@ -276,9 +276,10 @@
         color: var(--color-accent);
       }
       @media (orientation: portrait) {
-        /* The events stay above the source tag, which sits 21% up. */
+        /* The events stay below the platform's top bar (8%) and above the source tag, which
+           sits 21% up. */
         #layout {
-          padding-top: 0;
+          padding-top: 10vh;
           padding-left: calc(var(--surface-margin) * 0.8);
           padding-bottom: calc(21vh + var(--type-label) * 3);
         }
@@ -332,6 +333,7 @@
       }
       /* A short's split part is portrait but less than half as tall: the sizes of before. */
       [data-mode="split"] #layout {
+        padding-top: 0;
         padding-bottom: calc(var(--surface-margin) * 0.55 + var(--type-label) * 2.5);
       }
       [data-mode="split"] .chart {

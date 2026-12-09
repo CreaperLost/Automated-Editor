@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, its Preset menu, Zoom,
+// desktop widths: the start screen, the editor with the canned project, its Preset menu, the timeline's right-click menu, Zoom,
 // Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -70,6 +70,24 @@ try {
     if (await preset.isVisible()) {
       await preset.click();
       await shot("2-preset-menu");
+      await page.keyboard.press("Escape");
+    }
+    // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
+    const clip = page.locator("[data-clip]").first();
+    if (await clip.isVisible()) {
+      await clip.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      await shot("2-timeline-menu-clip");
+      await page.keyboard.press("Escape");
+      const box = await clip.boundingBox();
+      await page.keyboard.down("Shift");
+      await page.mouse.move(box.x + 4, box.y - 30);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
+      if (await page.getByRole("menu", { name: "Range" }).isVisible()) await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
     }
     // A dock tab, also when it sits in the tab overflow.

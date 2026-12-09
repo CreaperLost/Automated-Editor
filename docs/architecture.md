@@ -399,7 +399,9 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   Fingerprints avoid repaying unchanged scenes; explicit redo forces a new request. FFmpeg
   retimes to WAV, adds a 0.25 s lead and 0.45 s scene spacing, joins, imports as speech and
   replaces prior narration in one undo step, then uses app transcription. QA lists misheard
-  names/numbers and length problems. Same-text redo wrongly reuses narration identity
+  names/numbers and length problems. A new take moves the graphics placed on the old one with
+  their words (start, end and action), lined up on the words both takes say, in one undo step
+  (1 Dec); the voice reply says how many moved. Same-text redo wrongly reuses narration identity
   (GAP-004); the normal replacement test does not cover it. Acceptance is by listening.
 - **Visuals** (`faceless/visuals.rs`): graphics stay separate timeline assets. `graphic_add`
   `actionWord` resolves the action cue against narration words. Visual checks block uncovered
@@ -669,6 +671,72 @@ narratives as open bugs.
 Moved from the roadmap on 7 Dec. What George still has to judge is in
 [Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
 
+**Graphics in four parts (KIT design).** Moved from the roadmap on 10 Dec; the KIT entries below
+are what was built of it.
+
+**Why (George, 7 Dec: "our app lags behind creativity and nice looking graphics").** Six
+Claude-editing courses were compared with AeroEdits (Cooperson, Saraev, Ben AI, Jack Cole,
+Koussay Alabed, Joseph on Kallaway). Their split matches ours (preset = what to do, style =
+design system), and their render path, checks and undo are weaker. Their graphics are better
+because the agent adapts many graphics in a chosen look and the user picks between options. Ours
+fills 23 templates that each mix structure with one neutral look, and a style can change their
+colours and speed but not how they move.
+
+**The design (George, 7 Dec).** Graphics are built from four independent parts that join like
+Lego. A part touches another only through a published contract: a graphic never names a colour,
+a font or an ease, only a role or a verb.
+
+| Part | Decides | The contract a graphic uses |
+|---|---|---|
+| **Colours** | The palette | Roles, not hex: `ground`, `surface`, `ink`, `muted`, `line`, `accent`, `accent-2`, `on-accent`, `good`, `bad`, each in a light and a dark set; a video uses one set throughout (George, 7 Dec) |
+| **Type and surface** | Fonts, type scale, weights, tracking; corners, borders, shadows; textures and grounds (grain, halftone, dot grid, spotlight, vignette) | `--type-*`, `--surface-*`, `--ground` |
+| **Motion** | The feel: eases, durations, distances, blur, overshoot, stagger | Verbs from one helper script: `enter`, `exit`, `reveal` (text), `emphasize`, `stagger`, `count`, `draw` (lines), `turn` (3D, a phone spin), `idle` (a slight float). A motion pack implements every verb ("calm", "snappy", "kinetic") |
+| **Graphics** | Structure and choreography: a card, three cards, a chat, a phone spin, an orbit, a count-up… | Its layout, what moves and in what order (in verbs), its content variables, and how it lays out at 16:9, 9:16 and in a split part |
+
+The graphic owns choreography; the motion pack owns feel (a phone spin decides that the phone
+turns and when; "snappy" or "calm" decides how). A **style** stays the saved combination: one
+palette, one type and surface, one motion pack, and the graphics it prefers for each kind. Any
+one part can be swapped ("Kallaway graphics, my colours, calm motion"). One video still wears
+one style (GFX-5). A graphic may keep a signature colour or move, marked as such, so the agent
+and the gate know it won't follow a swap.
+
+**Formats are a context, not a part.** Long-form, shorts and clips change how much, where and
+how big, never what a graphic is.
+
+| | Long-form | Shorts | Clips |
+|---|---|---|---|
+| Source | The recording | A fresh take | Cut from the long-form |
+| Shape | 16:9 | 9:16 | 9:16 |
+| How many, where (preset part) | About one a minute, full or overlay, the screen stays visible | Dense, mostly full, split or over-face, a hook graphic first | The long-form's graphics in that stretch, re-laid at 9:16; a hook if asked |
+| Scale (style's portrait settings) | 1× | Bigger type, more energy | As shorts |
+
+Every graphic declares its 16:9, 9:16 and split-part layouts, so a clip reuses a long-form
+graphic without remaking it. Slots, split boxes and `portrait` multiples already exist.
+
+**Decided by George (7 Dec).** Four independent parts that join through contracts. Captions
+are built into the app (KIT-7). Three options for the first sample, or when asked (KIT-3). The
+preset, style and colour set are asked at the start of every video, even when saved (KIT-9);
+the preset's other saved choices still run without asking.
+
+**Choices I made (Claude, 7 Dec).** Type and surface is a part of its own (fonts, corners and
+textures are neither colour nor motion). Choreography belongs to the graphic, feel to the motion
+pack. Parts live in the existing styles store; graphics stay in the library. How many graphics
+and where is a preset part per format; scale at 9:16 stays in the style. We ship parts (3
+palettes, 3 motion packs, 4 grounds) rather than whole extra styles, so the "second kit"
+question is gone. Options are stills.
+
+**How it builds on earlier work.** It finishes what GFX-5, STY-2 and GFX-8 started: GFX-5's
+note that good creators give the agent a reference board, a brand kit and a prompt per graphic
+(deferred 23 Oct until researched: this is that research); the look tokens and `--brand-*`
+variables (the first contracts, now complete); STY-2 step 1's kinds, examples, references and
+breakdown; `op: propose` (KIT-8a's start); "My library" (George's 4 graphics), converted in
+KIT-4; GFX-8's sample clip, frame checks and gate (KIT-2 extends it); `graphic_templatize` and
+`library_save`; GFX-4 versions (KIT-3's options); `restyle`; RES-1 (reference intake).
+
+**One colour set per video (George, 7 Dec).** A palette has a light and a dark set, but a video
+uses one of them throughout (GFX-5's one look), unlike Kallaway and Cooperson, who alternate.
+Variety inside a video comes from the graphics and the motion, not from flipping the background.
+
 - <a id="kit-1"></a>**KIT-1:** The contracts of the four-part graphics design. Built 7 Dec
   (`style/parts.rs`, `graphics/motion.js`, `graphics/parts/`): colour roles in light and dark
   sets (`library` `op: use` `colorSet`, Style panel Parts → Colour set), type and surface tokens,
@@ -730,6 +798,7 @@ Moved from the roadmap on 7 Dec. What George still has to judge is in
 - <a id="fcl-13"></a>**FCL-13:** Hook and payoff check. Built 8 Dec. The attention review (both faceless methods) reports `payoff`: the question the opening sets up and the line answering it; none, or another question answered, is a blocker whose claim is the ending's last sentence (so fixing the ending clears it). The script check adds a note when the ending's last two sentences share no meaning word (4+ letters, not common, cut to 5-letter stems) with the opening question: the spine, else the first scene's first question (`faceless::script::payoff_note`).
 - <a id="ui-13"></a>**UI-13:** The shared panel kit, `components/ui/panel.tsx`: `Panel` (top bar, a body that scrolls, bottom bar), `TopBar`, `SettingsPopover` (the settings not used every time), `Help` (an (i) whose tooltip holds what was a paragraph), `Summary` (the amber line), `BottomBar`, `EmptyState` (one line, at most one button), `Fold`, `SliderField` (a slider with its number in a field), `List`/`Row`/`RowTime`, `CardGrid`/`Card`. Lists share `useListKeys` (`useListKeysFor` over items): up and down move and seek, Home and End, Space selects, Enter plays, Delete removes, `extra` for a panel's own keys. On it: Mouth noises (sound and Find on top, sensitivity and room in the popover, Delete mutes or unmutes, Mute N in the bottom bar), Chapters (Chapters and Markers as tabs, inline titles, Copy for YouTube at the bottom), Joins (K keeps, F fixes), Search (down arrow from the field into the hits), Agent, Shorts and Clips (Space chooses for export, F2 renames, Export in the bottom bar). Inspector, Audio, Captions, Look, the take and faceless pages moved their help paragraphs into `Help` (`InspectorSection` takes `help`). The export dialogs keep their lines: they are status, not help. The preview mock answers `detect_mouth_noises`.
 - <a id="ui-14"></a>**UI-14:** Menus show their names. Built 8 Dec. `Menu` never cuts a label (it wraps); a hint longer than 12 characters (`isShortcut`) goes on its own smaller line under it, shortcuts stay on the right; a heading can carry a `detail` line. The Preset menu: the current preset as a header with its description, Run, the presets with a few words each (`fewWords`: up to the first stop or comma, six words), New shorts and New clips as two rows, the save group, then What it does, Method and rules, rename and remove, the folder last.
+- <a id="ui-18"></a>**UI-18:** Right-click menu on the timeline. Built 10 Dec. `ContextMenu` (`components/ui`) opens at a point, kept inside the window (it flips up or shifts left), and closes on Escape, an outside click, a scroll or leaving the window; its keys never reach the editor's shortcuts. The timeline opens it on right-click, and on Shift+F10 or the menu key for the focused zoom or clip, else the selected clip, the range or the playhead. On a range: Clear range, Cut out (and close the gap when Magnetic), Keep only this. On a clip (selected with its partners first): Split at playhead, Duplicate after it, Delete, Ripple delete, Speed (0.5× to 4×). On a zoom: Delete, or Accept and Dismiss on a suggestion. On empty track: Add or remove a marker there. Each entry shows its shortcut and calls the command its key or button calls. Left out until they have a command: Play range, Make a short from it, clip Mute, Paste, and entries on captions, graphics and layouts.
 - <a id="ui-9"></a>**UI-9:** Sounds, Music and Images are pages of Media (Media, Graphics, Sounds, Music, Images); their dock panels are gone. A saved layout is read without them (`withoutGone` strips them from dockview's JSON; a group left empty falls back to the default). In a panel under 420 px the page switch shows icons for the pages not selected (`Tabs` `iconsWhenNarrow` in an `@container`).
 - <a id="ui-10"></a>**UI-10:** Jump cuts with less clicking. A top bar: the pass (Silence, Gaps), the settings popover (the help and every Advanced setting, measured cutoffs, preset marks; `Popover` in the UI kit) and Find; the amount under it; sources as one compact row only with two or more sounds, folded after Find into a one-line summary that opens them again; the noises and Transcript signposts as one line. Changing the amount finds again. Rows are 32 px (time, length, play); the list is a listbox: up and down move and seek, Space selects, Enter plays, Shift-click selects a range; a row click gives the list focus back from the dock. The bottom bar: select all, "n of m · s shorter", Apply. The preview mock answers `detect_silence` with four pauses.
 - <a id="ui-11"></a>**UI-11:** Zoom with less clicking. A top bar: Add (on the selection when there is one), Reload, the automatic zoom amount (a list of the six amounts plus a custom one) and the settings popover (help, the other sliders, follow and camera, reset, preset marks, auto-zoom notes). One list in time order: zooms and suggestions (amber, italic, accept and dismiss on the row), Accept all and Dismiss all in its header. The selected zoom's amount (1.25× to 3×) and follow sit in a fixed row under the list. Keys: up and down move and seek, A accepts, D dismisses, Delete removes, 1–6 pick the amount. The preview mock has two zooms and two suggestions.
@@ -749,7 +818,7 @@ Moved from the roadmap on 7 Dec. What George still has to judge is in
 - <a id="gfx-9"></a>**GFX-9:** 3D graphics with three.js, raea's 3D without a second renderer. Built 22 Nov (`graphics/three.rs`): a graphic maps `three` and `three/addons/` in an import map and draws on HyperFrames' `hf-seek` event; the render stages three.js 0.187 (MIT, fetched once from npm, 4.8 MB, checked by hash) and each addon it imports, and a CDN link becomes the local name. Templates `scene-title` (flat title over turning blocks in the look's colours) and `device` (a picture on a 3D laptop, or a phone when it is tall, turning to face the viewer by `cue`). `graphic_check`'s "3D drawn from the seek" fails a clock of its own and warns on type set in 3D. Both pass the real gate on software GL.
 - <a id="fx-6"></a>**FX-6:** 3D tilt of the screen recording, George's pick after GFX-9. Built 22 Nov: the style's `frame.screen` `turnDeg` and `leanDeg` (-25 to 25; Style panel, Frame, "Screen 3D turn/lean") turn a fitted screen in 3D about its middle, seen in perspective, with its shadow, cursor and effects; it flattens as a zoom comes in (flat by 1.5×) and tilts back as it leaves. A layer's `Tilt` goes to the GPU as clip-space `w` (perspective-correct) and to the CPU path as the inverse homography (`gpu_cpu_tilted_screen_within_tolerance`). A filled screen never tilts.
 - <a id="chk-1"></a>**CHK-1:** The exported file checked by itself, from raea (George picked it 23 Nov). Built 23 Nov (`export/output_check.rs`): after every export one FFmpeg pass over the file (about 0.07 s per second of video on the cloud VM) measures true peak (over -1 dBTP), loudness against the target (or quiet under -20 LUFS with none), no sound for 3 s or more (and whether the picture holds still then), black picture of 0.5 s or more away from the ends, and flashing faster than the three-flash rule. Findings go in the export's log, its line on the Export page and the agent's export reply. The edit check gained captions on screen under 0.3 s or over 6 words a second. 28 Nov: the edit check warns when caption text stands out under 3:1 (WCAG, large text) from what is right behind it (its box mixed over the picture, or its outline) over a dark or a light picture; every built-in style passes. Not built: music beds that stop dead (too many false alarms on speech).
-- <a id="snd-8"></a>**SND-8:** Music beds on the bar, from Editroom (George picked it 25 Nov). Built 25 Nov (`dsp/beats.rs`): placing a library track reads it once (about 0.2 s for a 3-minute song) and finds its tempo (autocorrelation of a pitch-band onset envelope), its beats (dynamic programming) and its bars (four beats, the first where the bass hits hardest). The bed then starts on a bar, repeats from bar to bar with 60 ms join fades instead of 400 ms ones, and ends on a bar up to 4 s early. A song with no steady beat is placed as before. On six library songs the tempo matched librosa on all six (one at half speed) and the beats on five.
+- <a id="snd-8"></a>**SND-8:** Music beds on the bar, from Editroom (George picked it 25 Nov). Built 25 Nov (`dsp/beats.rs`): placing a library track reads it once (about 0.2 s for a 3-minute song) and finds its tempo (autocorrelation of a pitch-band onset envelope), its beats (dynamic programming) and its bars (four beats, the first where the bass hits hardest). The bed then starts on a bar, repeats from bar to bar with 60 ms join fades instead of 400 ms ones, and ends on a bar up to 4 s early. A song with no steady beat is placed as before. On six library songs the tempo matched librosa on all six (one at half speed) and the beats on five. 10 Dec, after George's "adding music stops the app's playback for good": a playback error left Play, Pause and Seek refusing until the next edit, and a panic in the media worker ended its thread until a restart. Play, Pause and Seek now start again from a paused state after an error (`PlaybackOwner::recover`), and a panic in a tick fails that playback instead of the thread (`engine::start`, `catch_unwind`). A bar-repeated bed under a voice mixes start to end (`a_bar_repeated_music_bed_under_a_voice_mixes_through`); what failed on his machine was not reproduced here.
 - <a id="chk-2"></a>**CHK-2:** Repeated footage, from Editroom (George picked it 25 Nov). Built 25 Nov: `check` warns when the same part of one recording or video (1 s or more, on a shown video track) plays twice at different moments, with both times. Stills, graphics and copies shown at the same moment are left alone.
 - <a id="dep-3"></a>**DEP-3:** Tailwind 3 to 4. Done 28 Nov: the upgrade tool's class renames were kept, and every prose or data change it made was put back (the saved `EffectKind` and camera backdrop value `"blur"`, labels and hints). Tailwind 3's defaults kept in `index.css` (border colour, placeholder colour, button pointer, table cell padding) and `postcss.config.js` (the old `space-x/y` rule: margin before each child but the first). Every dock tab, the start screen and the Export page at phone and desktop width match the old build element by element (computed style and box), except native `<option>` padding and a range input's unpainted background. macOS needs 13.3 now (Safari 16.4).
 - <a id="fx-5"></a>**FX-5:** LUT import/simple grade with preview/export parity. Built 28 Nov (`render/grade.rs`): the style's `frame.camera.grade` (Style panel, Frame, "Camera colour"): exposure (stops), contrast, saturation and warmth, then a 3D `.cube` LUT (imported into the project's `luts/` from the panel or by `media_import`) at an amount. The whole grade is baked once into a 33³ table that the wgpu shader samples as a 3D texture and the CPU path samples the same way (`gpu_cpu_graded_camera_within_tolerance`, with and without a blurred or removed backdrop). Only the camera picture is graded: not the screen, a backdrop colour or the shadow. A missing LUT is left out and the rest still applies.

@@ -2,7 +2,8 @@
  * The shared UI kit: every screen builds its controls from these, so sizes, colours, focus
  * and disabled states match across the app. Colours come from the tokens in src/index.css.
  */
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { LucideIcon } from "lucide-react";
 import { Check, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 
@@ -542,6 +543,93 @@ const SubMenu: React.FC<{
         </div>
       )}
     </div>
+  );
+};
+
+/** Where a context menu opens: a point in the window, its entries and a name for screen readers. */
+export interface ContextMenuAt {
+  x: number;
+  y: number;
+  entries: MenuEntry[];
+  label: string;
+}
+
+/**
+ * A menu at a point (right-click, Shift+F10 or the menu key): kept inside the window, Escape,
+ * an outside click, a scroll or leaving the window close it, arrows move and Enter chooses.
+ */
+export const ContextMenu: React.FC<{ at: ContextMenuAt | null; onClose: () => void; width?: number }> = ({ at, onClose, width = 240 }) => {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
+  useLayoutEffect(() => {
+    if (!at) return setPlace(null);
+    const menu = listRef.current;
+    const w = menu?.offsetWidth ?? width;
+    const h = menu?.offsetHeight ?? 0;
+    const margin = 4;
+    setPlace({
+      left: Math.max(margin, Math.min(at.x, window.innerWidth - w - margin)),
+      top: Math.max(margin, at.y + h + margin > window.innerHeight ? at.y - h : at.y),
+    });
+  }, [at, width]);
+
+  useEffect(() => {
+    if (!at) return;
+    const close = () => closeRef.current();
+    const onPointerDown = (event: PointerEvent) => {
+      if (!listRef.current?.contains(event.target as Node)) close();
+    };
+    const onScroll = (event: Event) => {
+      if (!listRef.current?.contains(event.target as Node)) close();
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    const focusFirst = window.setTimeout(() =>
+      listRef.current?.querySelector<HTMLButtonElement>("[role^=menuitem]:not(:disabled)")?.focus(),
+    );
+    return () => {
+      window.clearTimeout(focusFirst);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [at]);
+
+  if (!at) return null;
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    // The editor's own shortcuts wait while the menu is open.
+    event.stopPropagation();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("[role^=menuitem]:not(:disabled)") ?? [])];
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    items[(index + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+  };
+  return createPortal(
+    <div
+      ref={listRef}
+      role="menu"
+      aria-label={at.label}
+      data-context-menu
+      onKeyDown={onKeyDown}
+      onContextMenu={(event) => event.preventDefault()}
+      style={{ width, left: place?.left ?? at.x, top: place?.top ?? at.y, visibility: place ? "visible" : "hidden" }}
+      className="fixed z-1000 max-h-[calc(100vh-8px)] overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-1"
+    >
+      <MenuEntries entries={at.entries} onDone={onClose} />
+    </div>,
+    document.body,
   );
 };
 

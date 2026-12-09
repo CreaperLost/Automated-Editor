@@ -1866,4 +1866,61 @@ mod tests {
             fast / normal
         );
     }
+
+    /// A music bed repeated from bar to bar (SND-8) under a voice mixes from start to end.
+    #[test]
+    fn a_bar_repeated_music_bed_under_a_voice_mixes_through() {
+        const S: u64 = 1_000_000;
+        let voice: Vec<i16> = (0..48_000 * 45)
+            .map(|i| ((i % 97) as i16 - 48) * 100)
+            .collect();
+        let (dir, doc) = fixture(48_000, 1, voice);
+        let song: Vec<i16> = (0..44_100 * 20 * 2)
+            .map(|i| ((i % 89) as i16 - 44) * 200)
+            .collect();
+        std::fs::write(
+            dir.path().join("assets/media/song.wav"),
+            generate_pcm16_wav(44_100, 2, &song),
+        )
+        .unwrap();
+        let mut asset = doc.assets[0].clone();
+        asset.id = "song".into();
+        asset.name = "song".into();
+        asset.duration_us = 20 * S;
+        asset.streams[0].role = Role::Music;
+        asset.streams[0].audio_path = Some("assets/media/song.wav".into());
+        let track = crate::music_library::Track {
+            id: "song".into(),
+            name: "Song".into(),
+            tags: vec![],
+            duration_us: 20 * S,
+            start_us: 0,
+            path: asset.path.clone(),
+            built_in: false,
+            downloaded: true,
+            licence: crate::sequence::Licence {
+                kind: crate::sequence::LicenceKind::Cc0,
+                source: None,
+            },
+            lufs: Some(-20.0),
+        };
+        let beats = crate::dsp::beats::Beats {
+            bpm: 120.0,
+            beats_us: (0..40).map(|i| S / 2 + S / 2 * i).collect(),
+            bars_us: (0..10).map(|i| S / 2 + 2 * S * i).collect(),
+            until_us: 20 * S,
+        };
+        for beats in [Some(&beats), None] {
+            let (placed, _) =
+                crate::music_library::place(&doc, &track, asset.clone(), beats, 0, None, &[])
+                    .unwrap();
+            let mixer = AudioMixer::new(dir.path(), &placed).unwrap();
+            let mut at = 0;
+            while at < mixer.total_frames {
+                let chunk = mixer.read_frames(at, CHUNK_FRAMES).unwrap();
+                assert!(!chunk.is_empty());
+                at += (chunk.len() / 2) as u64;
+            }
+        }
+    }
 }

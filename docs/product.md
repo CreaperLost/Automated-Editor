@@ -55,7 +55,7 @@ The shipped preset and skill are the executable workflow; do not duplicate their
 - Read the preset, saved choices, user rules and any existing project plan. Text and telemetry
   come first; use images at decision points. Do not ask again for choices already recorded,
   except the preset, style and colour set, which every video asks with a look board
-  ([KIT-9](ROADMAP.md#kit-9), planned).
+  ([KIT-9](architecture.md#kit-9)).
 - Run cleanup in order: mouth noises, gaps between words (a tutorial's jump cut, on by
   default), silence from the audio (optional, off by default), fillers, then any extra cuts.
   Each cutting pass also removes the blips it leaves between two cuts. Step mode previews
