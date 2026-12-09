@@ -26,6 +26,6 @@ artefact usually is — the skill, the prompt pack, the repo, the MCP server.
 **What happens next.** Read the capture, add what is new to the right section of
 ../../research/competitors.md or
 ../../research/creator-workflows.md,
-turn anything actionable into a roadmap item in [../../roadmap.md](../../roadmap.md),
+turn anything actionable into a roadmap item in [../../ROADMAP.md](../../ROADMAP.md),
 and add a decision to ../../decisions.md only when something
 genuinely blocks the work.

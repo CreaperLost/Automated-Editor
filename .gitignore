@@ -52,3 +52,4 @@ __pycache__/
 # Local Python venv for the reference-video scripts
 .venv/
 src-tauri/target-check/
+.vite/lock/d8f2915b293008ad.json
