@@ -396,12 +396,22 @@
       const low = Math.min(0, ...values);
       const high = Math.max(...values, low + 1e-9);
       const xAt = (i) => (points.length > 1 ? (i / (points.length - 1)) * 100 : 50);
-      // The top quarter is left for the value over the highest point.
-      const yAt = (v) => 100 - ((v - low) / (high - low)) * 70;
-      // In the plot's pixels, so the dash that draws it is as long as the line on screen.
       const plot = document.getElementById("plot");
       const w = plot.clientWidth || 1000;
       const h = plot.clientHeight || 400;
+      const target = points[picked];
+      const reading = document.createElement("div");
+      reading.className = "reading";
+      reading.id = "reading";
+      reading.textContent = target.shown ? (before ? `${unit}${target.shown}` : unit ? `${target.shown} ${unit}` : target.shown) : "";
+      plot.append(reading);
+      fit(reading, true);
+      // Room above the highest point for the value over it (at least the top 30 %): a short
+      // plot gives the line less height rather than letting the value out of the top.
+      const gap = (2.2 * Math.min(innerWidth, innerHeight)) / 100;
+      const room = Math.min(60, Math.max(30, ((reading.offsetHeight + gap) / h) * 100 + 2));
+      const yAt = (v) => 100 - ((v - low) / (high - low)) * (100 - room);
+      // In the plot's pixels, so the dash that draws it is as long as the line on screen.
       document.getElementById("lines").setAttribute("viewBox", `0 0 ${w} ${h}`);
       const line = document.getElementById("line");
       const path = points.map((p, i) => `${i ? "L" : "M"}${(xAt(i) * w) / 100} ${(yAt(p.value) * h) / 100}`).join(" ");
@@ -417,14 +427,10 @@
         tick.textContent = p.name;
         ticks.appendChild(tick);
       });
-      const target = points[picked];
       const marker = document.createElement("div");
       marker.className = "marker";
       marker.style.left = `${xAt(picked)}%`;
       marker.style.top = `${yAt(target.value)}%`;
-      const reading = document.createElement("div");
-      reading.className = "reading";
-      reading.id = "reading";
       // Over its point, kept inside the plot: from the point rightward near the left edge,
       // leftward near the right edge.
       const x = xAt(picked);
@@ -433,9 +439,7 @@
       reading.style.transform = `translate(${shift}, -100%)`;
       reading.style.textAlign = x < 25 ? "left" : x > 75 ? "right" : "center";
       reading.style.top = `${yAt(target.value)}%`;
-      reading.textContent = target.shown ? (before ? `${unit}${target.shown}` : unit ? `${target.shown} ${unit}` : target.shown) : "";
-      plot.append(marker, reading);
-      fit(reading, true);
+      plot.insertBefore(marker, reading);
       fit(document.getElementById("label"));
       m.enter("#label", 0.1);
       tl.from(["#plot", "#ticks"], { opacity: 0 }, 0.15);
