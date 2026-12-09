@@ -292,7 +292,8 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
       if (wanted.every((id) => ids.has(id)) && !SHORTS_ONLY.some((id) => ids.has(id)) && !ids.has("faceless")) return;
     }
   } catch {
-    // Unreadable storage or an old layout format: start from the default.
+    // Unreadable storage or an old layout format (one with a panel gone, such as Images, now
+    // a page of Media): start from the default.
   }
   applyWorkspaceDefault(api, workspace);
 }

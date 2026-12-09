@@ -3259,6 +3259,24 @@ fn project_graphics_in_line(
     )
 }
 
+/// A template's still in the project's style (cached in the project; the first takes seconds).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphics_template_still(
+    app: tauri::AppHandle,
+    project_handle: String,
+    template: String,
+) -> Result<String, String> {
+    blocking(move || {
+        commands::graphics::graphics_template_still_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            template,
+        )
+    })
+    .await
+}
+
 /// Stills of a few of the video's graphics in another style (a few seconds).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3766,6 +3784,7 @@ pub fn run() {
             graphics_runtime_cancel,
             graphics_runtime_remove,
             graphics_templates,
+            graphics_template_still,
             graphics_render_again,
             project_graphic_create,
             project_short_graphic_add,

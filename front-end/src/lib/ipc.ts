@@ -627,6 +627,9 @@ export const api = {
   graphicsRuntimeCancel: () => invokeTauri<void>("graphics_runtime_cancel"),
   graphicsRuntimeRemove: () => invokeTauri<GraphicsRuntimeStatus>("graphics_runtime_remove"),
   graphicsTemplates: () => invokeTauri<GraphicTemplate[]>("graphics_templates"),
+  /** A template's still in the project's style and shape, as a PNG data URL (kept; the first takes seconds). */
+  graphicsTemplateStill: (projectHandle: string, template: string) =>
+    invokeTauri<string>("graphics_template_still", { projectHandle, template }),
   /** Looks at the graphics' files again and retries failed renders. */
   graphicsRenderAgain: () => invokeTauri<void>("graphics_render_again"),
   /** Makes a graphic from a template and places it at `atUs`, one undo step. */

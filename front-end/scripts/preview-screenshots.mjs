@@ -112,12 +112,16 @@ try {
     // The image library (a page of Media), with a picture picked.
     await page.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();
-    await shot("3-images");
+    await shot("5-images");
+    // The style, with its sketch of the frame, a graphic card and a caption.
+    await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
+    await shot("6-style");
     await page.getByRole("button", { name: /export/i }).first().click();
-    await shot("4-export");
+    await shot("7-export");
     // What changed since the last video export (DLV-6).
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
-    await shot("5-export-changes");
+    await shot("8-export-changes");
     } catch (error) {
       problems.push(`${name}: ${error.message.split("\n")[0]}`);
       await shot("failed");
