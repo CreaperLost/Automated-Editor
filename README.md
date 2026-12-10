@@ -148,6 +148,13 @@ to the Windows command; for DirectML, append `-Transcription directml`.
 CUDA runtime prerequisites are listed under Transcription below. The macOS and
 Linux builders currently build without local transcription.
 
+### GitHub releases
+
+Pushing a tag `v<version>` that matches `version` in `src-tauri/tauri.conf.json` runs
+`.github/workflows/release.yml`: it builds the Windows installer with `build-windows.ps1`
+(CUDA transcription and the local model) and attaches it to a draft release. Publish the
+draft on GitHub. The installer is not code-signed, so SmartScreen warns on first run.
+
 ### Bundled FFmpeg
 
 Release builds ship `ffmpeg` and `ffprobe` as Tauri sidecars, so users need no separate
