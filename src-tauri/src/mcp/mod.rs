@@ -1579,7 +1579,9 @@ mod tests {
         // (PUB-1): `library` photos and `publish` `photos` for thumbnails, 53,667; 53,700.
         // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
         // 53,971; 54,000. 12 Dec (GAM-2): `silence` `keepGameMoments`, 54,115; 54,200.
+        // 12 Dec (GAM-6): `timeline_view` `slice` (a 20 s file for agents that hear), 54,323;
+        // 54,400.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 54_200, "the tool list grew to {size} characters");
+        assert!(size < 54_400, "the tool list grew to {size} characters");
     }
 }

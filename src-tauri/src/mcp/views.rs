@@ -210,6 +210,9 @@ pub struct ViewParams {
     /// The sound to draw and read words from. Default: the first transcribed one.
     #[serde(default)]
     pub stream: Option<String>,
+    /// Instead: the range (20 s at most) as a `video` or `sound` file to watch or hear yourself.
+    #[serde(default)]
+    pub slice: Option<super::frames::SliceKind>,
 }
 
 const BACKGROUND: Rgba<u8> = Rgba([22, 24, 28, 255]);
@@ -230,6 +233,19 @@ const ID_ROW_H: u32 = 16;
 
 pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ViewParams = params(args)?;
+    if let Some(kind) = args.slice {
+        if args.to_us <= args.from_us {
+            return Err("toUs must come after fromUs".into());
+        }
+        let path = super::frames::slice(ctx.state, None, args.from_us, args.to_us, kind)?;
+        return Ok(vec![Output::Text(format!(
+            "Slice {}-{} as it will export: {}. Read it with your own file reader; use slices \
+             only to settle a stretch the storyboard and words leave in doubt.",
+            clock(args.from_us),
+            clock(args.to_us),
+            path.display()
+        ))]);
+    }
     let width = args.width.unwrap_or(1600).clamp(640, 2400) & !1;
     let gathered = with_reader(ctx.state, |reader| {
         let document = reader.document();
@@ -307,6 +323,28 @@ pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ))
     })?;
     let (from, to, canvas, stream, wave, (spoken, speeds), cuts, revision) = gathered;
+    // GAM-6: inputs, the game sound's level and what the game says in the range.
+    let game_note = with_reader(ctx.state, |reader| {
+        let mut facts =
+            super::storyboard::Facts::gather(reader.document(), reader.root(), stream.as_deref());
+        if let Some(game) = super::storyboard::game_context(reader, None) {
+            facts.measure_game(&game, from, to);
+        }
+        let mut note = String::new();
+        let activity = facts.activity(from, to);
+        if !activity.is_empty() {
+            note.push_str(&format!(" In range: {activity}."));
+        }
+        let spans: Vec<String> = facts
+            .game_spans(from, to)
+            .iter()
+            .map(|s| format!("{}-{} \"{}\"", clock(s.0), clock(s.1), s.2))
+            .collect();
+        if !spans.is_empty() {
+            note.push_str(&format!(" Game speech: {}.", spans.join("; ")));
+        }
+        Ok(note)
+    })?;
     let span = (to - from) as f64;
     let x_of = |t: u64| ((t.saturating_sub(from)) as f64 / span * width as f64).round() as i64;
 
@@ -456,7 +494,8 @@ pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                         clock(*b)
                     )
                 })
-                .collect::<String>(),
+                .collect::<String>()
+                + &game_note,
         ),
     ])
 }
