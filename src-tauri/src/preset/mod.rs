@@ -4,7 +4,7 @@
 //! depth and passes, graphics, export), the style a new project wears, and the method itself:
 //! the agent's steps (`method.md`) and the user's own rules (`rules.md`).
 //!
-//! Presets are kept by the app: built-in ones in code (Tutorial, Shorts, Clips) and the user's in
+//! Presets are kept by the app: built-in ones in code (Tutorial, Gaming, Shorts, Clips) and the user's in
 //! `<config>/AeroEdits/presets/<name>/` (`preset.json`, `method.md`, `rules.md`). A project names
 //! one preset (and one for its shorts) and stores only what it changed from it ([`stored`]): a
 //! value the project never changed follows the preset, also when the preset changes later.
@@ -22,6 +22,8 @@ use serde_json::{Map, Value};
 
 /// The preset a new project follows, and the one a missing preset falls back to.
 pub const DEFAULT: &str = "Tutorial";
+/// The preset for story gameplay walkthroughs (GAM-3).
+pub const GAMING: &str = "Gaming";
 /// The preset a project's shorts (made from a take) follow unless it picks another.
 pub const SHORTS: &str = "Shorts";
 /// The preset a project's clips (cut from the video) follow unless it picks another.
@@ -164,6 +166,38 @@ pub fn builtin() -> Vec<Preset> {
             short: Map::new(),
             choices: tutorial_choices(),
             method: include_str!("methods/tutorial.md").replace("\r\n", "\n"),
+            rules: String::new(),
+            ..Preset::default()
+        },
+        Preset {
+            name: GAMING.into(),
+            description: "A story gameplay walkthrough, long form (16:9): the player's talk \
+                cleaned up, game dialogue and action kept (GAM-2), no zooms, no captions, \
+                chapters."
+                .into(),
+            style: crate::style::DEFAULT.into(),
+            // The game is the picture: the whole frame, never zoomed. Captions stay off and
+            // chapters on, said outright so the summary shows them.
+            values: object(serde_json::json!({
+                "audio": { "normalize": true, "matchTakes": true },
+                "layout": { "screenScalePct": 100.0 },
+                "layouts": { "transitionMs": 0 },
+                "captions": { "enabled": false },
+                "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+            })),
+            short: Map::new(),
+            choices: object(serde_json::json!({
+                "review": "fast",
+                "mouthNoises": { "apply": true, "preset": "balanced" },
+                "gaps": { "apply": true, "preset": "balanced" },
+                "silence": { "apply": false },
+                "fillers": { "apply": true },
+                "zooms": { "apply": false },
+                "chapters": { "apply": true },
+                "graphics": { "apply": false },
+                "export": { "resolution": "1080p", "quality": "high" }
+            })),
+            method: include_str!("methods/gaming.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
         },
@@ -580,7 +614,33 @@ mod tests {
             preset.validate().unwrap();
             assert!(!preset.method.is_empty(), "{}", preset.name);
         }
-        assert!(is_builtin("tutorial") && is_builtin("Clips") && !is_builtin("Gaming"));
+        assert!(is_builtin("tutorial") && is_builtin("Clips") && is_builtin("gaming"));
+        assert!(!is_builtin("Racing"));
+    }
+
+    #[test]
+    fn gaming_keeps_game_moments_and_states_its_defaults() {
+        let gaming = builtin().into_iter().find(|p| p.name == GAMING).unwrap();
+        let document = reset(&switch(&EditDocument::default(), GAMING).unwrap(), None).unwrap();
+        assert_eq!(
+            document.cleanup.secondary_guard,
+            crate::dsp::SecondaryGuardMode::KeepGameMoments
+        );
+        assert!(!document.cleanup.mute_only);
+        assert!(!document.captions.enabled);
+        assert_eq!(document.layout.screen_scale_pct, 100.0);
+        // Tutorial is unchanged by it.
+        let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
+        assert_eq!(
+            tutorial.cleanup.secondary_guard,
+            crate::dsp::SecondaryGuardMode::AnySound
+        );
+        let summary = workflow::summary(&gaming);
+        assert!(summary.starts_with("Gaming (built in)"), "{summary}");
+        assert!(
+            summary.contains("zooms") && summary.contains("chapters"),
+            "{summary}"
+        );
     }
 
     #[test]

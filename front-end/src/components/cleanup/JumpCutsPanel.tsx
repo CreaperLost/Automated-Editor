@@ -9,7 +9,7 @@ import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import { OpenedProject } from "../../lib/types";
 import { SILENCE_PRESETS as PRESETS, GAP_PRESETS, JumpCutPreset as Preset, JumpCutSettings, gapSettings, presetOf } from "../../lib/jumpCutConfig";
 import { soundSources } from "../../lib/sequence";
-import { changeBlipMaxMs, saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
+import { changeBlipMaxMs, changeMuteOnly, saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
 import { PresetMarks } from "../presets/PresetMarks";
 import { Button, IconButton, Popover, Segmented, cn } from "../ui";
 import { formatTime } from "../../lib/format";
@@ -59,6 +59,10 @@ export const JumpCutsPanel: React.FC = () => {
   const savedBlipMs = openedProject?.cleanup?.blipMaxMs ?? 300;
   const [blipMs, setBlipMs] = useState(savedBlipMs);
   React.useEffect(() => setBlipMs(savedBlipMs), [savedBlipMs]);
+  // "Mute me instead of cut" (GAM-3), shown at once while it saves.
+  const savedMuteOnly = openedProject?.cleanup?.muteOnly ?? false;
+  const [muteOnly, setMuteOnly] = useState(savedMuteOnly);
+  React.useEffect(() => setMuteOnly(savedMuteOnly), [savedMuteOnly]);
   const presets = transcriptAssisted ? GAP_PRESETS : PRESETS;
   const { blocks: activeSilenceBlocks, snapshot: silenceAnalysis, busy: isDetecting, error, diagnostics, thresholds, sourceMode, chosenTrack, secondTrack, notice } = review;
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -354,6 +358,16 @@ export const JumpCutsPanel: React.FC = () => {
         },
         "A cut also takes what it leaves between two cuts when shorter than this and without a word in it: it plays as a click or half a breath. 0 turns it off.",
       )}
+      <label
+        className="flex items-center gap-2 text-label text-studio-300"
+        title="Cutting passes on the video mute only your microphone there. The gameplay and its sound play on and the length stays. A short's take is still cut."
+      >
+        <input type="checkbox" checked={muteOnly} onChange={(e) => {
+          setMuteOnly(e.target.checked);
+          changeMuteOnly(e.target.checked);
+        }} />
+        Mute me instead of cut
+      </label>
       {!transcriptAssisted && thresholds.length > 0 && (
         <div className="text-meta text-studio-400 space-y-0.5">
           {thresholds.map((level) => (

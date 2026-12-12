@@ -506,36 +506,37 @@ mod tests {
     fn presets_are_saved_listed_renamed_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let presets = dir.path();
-        let mut first = input("Gaming");
+        let mut first = input("Racing");
         first.preset.values = serde_json::json!({ "captions": { "enabled": true } })
             .as_object()
             .cloned()
             .unwrap();
         save_in(presets, &first).unwrap();
-        let loaded = load_in(presets, "gaming").unwrap();
-        assert_eq!(loaded.name, "Gaming");
+        let loaded = load_in(presets, "racing").unwrap();
+        assert_eq!(loaded.name, "Racing");
         assert_eq!(loaded.rules, "Never cut the intro.\n");
         assert_eq!(loaded.values["captions"]["enabled"], true);
-        assert!(save_in(presets, &input("Gaming"))
+        assert!(save_in(presets, &input("Racing"))
             .unwrap_err()
             .contains("already"));
-        let mut renamed = input("Gaming long");
-        renamed.previous = Some("Gaming".into());
+        let mut renamed = input("Racing long");
+        renamed.previous = Some("Racing".into());
         save_in(presets, &renamed).unwrap();
         let names: Vec<String> = list_in(presets).into_iter().map(|p| p.name).collect();
         assert_eq!(
             names,
             [
                 "Tutorial",
+                "Gaming",
                 "Shorts",
                 "Clips",
                 "Faceless long",
                 "Faceless short",
-                "Gaming long"
+                "Racing long"
             ]
         );
         // Projects that stored the old name still find it.
-        assert_eq!(load_in(presets, "gaming").unwrap().name, "Gaming long");
+        assert_eq!(load_in(presets, "racing").unwrap().name, "Racing long");
         for bad in ["", "../x", "Tutorial", "clips"] {
             assert!(save_in(presets, &input(bad)).is_err(), "{bad:?}");
         }
@@ -551,11 +552,11 @@ mod tests {
             .unwrap();
         assert!(save_in(presets, &wrong).is_err());
         // A new preset may take an old name, which is its own from then on.
-        save_in(presets, &input("Gaming")).unwrap();
-        assert_eq!(load_in(presets, "Gaming").unwrap().name, "Gaming");
-        remove_in(presets, "Gaming").unwrap();
-        remove_in(presets, "Gaming long").unwrap();
-        assert!(load_in(presets, "Gaming long").is_err());
+        save_in(presets, &input("Racing")).unwrap();
+        assert_eq!(load_in(presets, "Racing").unwrap().name, "Racing");
+        remove_in(presets, "Racing").unwrap();
+        remove_in(presets, "Racing long").unwrap();
+        assert!(load_in(presets, "Racing long").is_err());
         assert!(remove_in(presets, "Tutorial").is_err());
     }
 }

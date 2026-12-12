@@ -1558,6 +1558,8 @@ export interface CleanupSettings {
   secondaryGuard: "anySound" | "keepGameMoments";
   /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
   actionSensitivity: number;
+  /** Cutting passes on the video mute only the microphones instead of cutting (GAM-3). */
+  muteOnly: boolean;
 }
 
 /** What the Export dialog starts with. */
