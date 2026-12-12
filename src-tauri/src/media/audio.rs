@@ -1354,6 +1354,7 @@ mod tests {
             gain_db: -6.0,
             fade_in_us: 1_000_000,
             fade_out_us: 0,
+            muted: false,
         };
         let changed = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         let diff: Vec<f64> = plain.iter().zip(&changed).map(|(a, b)| a - b).collect();
@@ -1364,6 +1365,17 @@ mod tests {
         assert!((removed - expected).abs() < 0.03, "removed {removed}");
         // At the start of the fade, nearly all of it is gone.
         assert!(rms(seconds(&diff, 0.0, 0.05)) / system_rms > 0.95);
+        // Muted, the clip is gone throughout.
+        let track = doc
+            .sequence
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == system)
+            .unwrap();
+        track.clips[0].mix.muted = true;
+        let muted = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        let diff: Vec<f64> = plain.iter().zip(&muted).map(|(a, b)| a - b).collect();
+        assert!((rms(seconds(&diff, 2.2, 2.8)) / system_rms - 1.0).abs() < 0.03);
     }
 
     /// Ducking set on one lane lowers it; marking the speech track as background takes the
