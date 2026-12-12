@@ -6,8 +6,9 @@ import type { PresetView, ToolGroup } from "../../lib/types";
 import { presetGroups } from "../../lib/presetList";
 import { useProjectStore } from "../../stores/projectStore";
 import { Badge, Button, DialogBackdrop, Switch, cn } from "../ui";
-import { MethodDialog } from "../presets/PresetMenu";
 import { presetsChanged, usePresets } from "../presets/usePresets";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { PresetEditPage } from "./PresetEditPage";
 
 const day = (iso: string | undefined) => {
   if (!iso) return undefined;
@@ -17,12 +18,14 @@ const day = (iso: string | undefined) => {
 
 /// Presets, a page of Settings (UI-15): every preset by kind, with its description, version and
 /// when it last changed; search; New preset; and, under the list, what the agent can do in the
-/// app, in plain-word groups. A row opens its method and rules.
+/// app, in plain-word groups. A row opens the preset's edit page (UI-16).
 export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const project = useProjectStore((s) => s.openedProject);
   const view = usePresets(project?.projectHandle, project?.revision);
   const [query, setQuery] = useState("");
-  const [editing, setEditing] = useState<PresetView>();
+  const editing = useSettingsWindow((s) => s.preset);
+  const openPreset = useSettingsWindow((s) => s.openPreset);
+  const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [tools, setTools] = useState<ToolGroup[]>();
   const [toolNames, setToolNames] = useState(false);
@@ -36,13 +39,43 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
 
   const presets = useMemo(() => view?.presets ?? [], [view]);
   const groups = useMemo(() => presetGroups(presets, query), [presets, query]);
-  const taken = presets.map((p) => p.name);
+  const open = (name: string | null) => {
+    if (name !== editing) setNotice(undefined);
+    openPreset(name);
+  };
+
+  if (editing) {
+    const preset = presets.find((p) => p.name.toLowerCase() === editing.toLowerCase());
+    if (!preset) {
+      return (
+        <div className="space-y-3 text-label text-studio-400">
+          <p>Opening {editing}…</p>
+          <Button size="sm" variant="ghost" onClick={() => open(null)}>
+            All presets
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <PresetEditPage
+        key={preset.name}
+        preset={preset}
+        presets={presets}
+        tools={tools}
+        projectPreset={view?.projectPreset ?? null}
+        onOpen={open}
+        notice={notice}
+        onNotice={setNotice}
+        onError={onError}
+      />
+    );
+  }
 
   return (
     <div className="space-y-5 text-label">
       <p className="text-studio-400">
         A preset is what the app and your agent do for one kind of video: its settings, the agent&apos;s method and your
-        rules. Click one to read or change its method and rules.
+        rules. Click one to read or change when to use it, its method and your rules.
       </p>
 
       <div className="flex items-center gap-2">
@@ -74,7 +107,7 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
                   <li key={p.name}>
                     <button
                       type="button"
-                      onClick={() => setEditing(p)}
+                      onClick={() => open(p.name)}
                       className="w-full flex items-start gap-3 px-3 py-2 text-left hover:bg-studio-850 focus-visible:bg-studio-850 outline-hidden"
                     >
                       <span className="min-w-0 flex-1">
@@ -128,20 +161,6 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
         ))}
       </section>
 
-      {editing &&
-        createPortal(
-          <MethodDialog
-            preset={editing}
-            taken={taken}
-            onClose={() => setEditing(undefined)}
-            onSaved={() => {
-              setEditing(undefined);
-              presetsChanged();
-            }}
-            onError={onError}
-          />,
-          document.body,
-        )}
       {creating &&
         createPortal(
           <NewPresetDialog
@@ -151,12 +170,8 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
               setCreating(false);
               presetsChanged();
               setQuery("");
-              const made = name;
               // Open the new one, so its method and rules can be written straight away.
-              void api
-                .presets(project?.projectHandle)
-                .then((next) => setEditing(next.presets.find((p) => p.name === made)))
-                .catch(() => undefined);
+              open(name);
             }}
             onError={onError}
           />,
