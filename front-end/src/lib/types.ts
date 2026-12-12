@@ -238,6 +238,9 @@ export interface PickSettings {
   restSizePct: number;
   paced: boolean;
   shotsPerMinute: number;
+  /** Screen only while the speaker is quiet: the camera shows only while they talk. */
+  quiet: boolean;
+  quietMinMs: number;
 }
 
 export interface LayoutTrack {
@@ -312,6 +315,8 @@ export const DEFAULT_PICK_SETTINGS: PickSettings = {
   restSizePct: 100,
   paced: false,
   shotsPerMinute: 3,
+  quiet: false,
+  quietMinMs: 4000,
 };
 
 export const DEFAULT_LAYOUT_TRACK: LayoutTrack = {
@@ -466,6 +471,10 @@ export interface CaptionSettings {
   maxWords: number;
   /** Most lines a caption takes (1 to 3). */
   maxLines?: number;
+  /** A caption stays at least this long, 0 to 3000 ms (0 off): held, or joined to the next. */
+  minOnScreenMs?: number;
+  /** Moved off the camera wherever the layout puts it. */
+  clearCamera?: boolean;
 }
 
 export const DEFAULT_CAPTION_SETTINGS: CaptionSettings = {
@@ -1019,7 +1028,8 @@ export interface PartsView {
 
 /** A background a style's frame draws (a project's wallpaper image wins over it). */
 export interface StyleBackground {
-  type: "solid" | "gradient" | "preset";
+  /** `blur`: the screen itself, blurred and darkened, fills what it leaves (games). */
+  type: "solid" | "gradient" | "preset" | "blur";
   preset: BackgroundPreset;
   colorStart: string;
   colorEnd: string;

@@ -615,7 +615,47 @@ impl Scene {
             .iter()
             .position(|l| l.role != LayerRole::Background)
             .unwrap_or(self.layers.len());
+        // A `blur` background (GAM-4): the screen itself fills the canvas behind it, blurred
+        // and darkened, instead of bars. Drawn as background, so it never tilts or zooms.
+        let fill = if style.background_type == "blur" && self.layers.len() + 3 <= MAX_LAYERS {
+            self.blurred_fill(&layer.frame)
+        } else {
+            Vec::new()
+        };
+        let mut at = at;
+        for f in fill {
+            self.layers.insert(at, f);
+            at += 1;
+        }
         self.layers.insert(at, layer);
+    }
+
+    /// The screen's picture over the whole canvas (cover), blurred in coarse blocks, then a
+    /// third darker: the `blur` background, bottom first.
+    fn blurred_fill(&self, frame: &VideoFrame) -> Vec<Layer> {
+        let (w, h) = (self.width, self.height);
+        let mut blurred = Layer::placed(frame.clone(), 0, 0, w, h)
+            .with_role(LayerRole::Background)
+            .cover_uv(w, h);
+        // Blocks a 24th of the canvas across: only colour and light are left of the game.
+        let block_px = w.max(h) as f32 / 24.0;
+        blurred.effect = LayerEffect::Blur {
+            block: [
+                block_px * blurred.uv_w.abs() / w as f32,
+                block_px * blurred.uv_h.abs() / h as f32,
+            ],
+        };
+        let Ok(black) = VideoFrame::solid(8, 8, 0, 0, 0, 0) else {
+            return vec![blurred];
+        };
+        let mut dim = Layer::placed(black, 0, 0, w, h).with_role(LayerRole::Background);
+        dim.effect = LayerEffect::Dim {
+            hole: [0.0; 4],
+            radius: 0.0,
+            feather: 0.0,
+            amount: 0.35,
+        };
+        vec![blurred, dim]
     }
 
     /// Tilts the screen in 3D (FX-6) by `turn` and `lean` degrees about its middle, with
@@ -4431,6 +4471,72 @@ mod tests {
         assert_ne!(a, b);
         // Its red was mostly swapped into blue: blue rises over red where it was below it.
         assert!(b[0] > b[2], "graded BGRA {b:?} from {a:?}");
+    }
+
+    /// A 16:9 screen, left blue and right red (BGRA), letterboxed on a square canvas with the
+    /// `blur` background (GAM-4).
+    fn blurred_fill_scene() -> Scene {
+        let mut layout = solid_layout();
+        layout.padding_px = 0;
+        layout.background_type = "blur".into();
+        let screen = split_frame(32, 18, [255, 0, 0], [0, 0, 255]);
+        Scene::from_layout(32, 32, &layout, &screen_only(), Some(screen), None).unwrap()
+    }
+
+    #[test]
+    fn a_blur_background_fills_the_bars_with_the_screen_darkened() {
+        let scene = blurred_fill_scene();
+        let roles: Vec<LayerRole> = scene.layers.iter().map(|l| l.role).collect();
+        assert_eq!(
+            roles,
+            [
+                LayerRole::Background,
+                LayerRole::Background,
+                LayerRole::Screen
+            ]
+        );
+        let out = Compositor::composite_cpu(&scene).unwrap();
+        let px = |x: u32, y: u32| {
+            let i = (y * out.stride + x * 4) as usize;
+            [out.data[i], out.data[i + 1], out.data[i + 2]]
+        };
+        // In the bar above the screen: no green background, the game's colour, darker.
+        let bar = px(2, 1);
+        assert!(bar[1] < 40, "{bar:?}");
+        assert!(bar[0] > 60 && bar[0] < 220, "{bar:?}");
+        // The screen itself as it is.
+        assert!(px(2, 16)[0] > 240, "{:?}", px(2, 16));
+        // Any other background leaves the bars alone.
+        let mut layout = solid_layout();
+        layout.padding_px = 0;
+        let plain = Scene::from_layout(
+            32,
+            32,
+            &layout,
+            &screen_only(),
+            Some(split_frame(32, 18, [255, 0, 0], [0, 0, 255])),
+            None,
+        )
+        .unwrap();
+        assert_eq!(plain.layers.len(), 1);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_blur_background_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let scene = blurred_fill_scene();
+        let cpu = Compositor::composite_cpu(&scene).unwrap();
+        let gpu = compositor.composite(&scene).unwrap();
+        let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+        assert!(
+            mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
+                && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
+            "GPU vs CPU mean {mean} max {max}"
+        );
     }
 
     #[test]

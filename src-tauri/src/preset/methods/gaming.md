@@ -1,7 +1,8 @@
 # Preset: Gaming
 
 A story gameplay walkthrough, long form (16:9): the player's commentary cleaned up, the game's
-cutscenes, dialogue and action kept, no zooms, no captions, chapters at the end. Run the steps
+cutscenes, dialogue and action kept, the facecam only while they talk, no zooms, no captions,
+chapters at the end. Run the steps
 in order, with one line to the user after each action.
 
 <!-- steps -->
@@ -67,8 +68,11 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
    is set): fillers cut (`kinds: ["filler", "drink"]`, `guard: true`), retakes dry-run first
    (`kinds: ["retake"]`, `apply: false`). Shouting at the game or reacting is not a retake.
    Choices for the retakes: yes / skip.
-5. **Layouts: only when the user talks about layouts or the camera.** Otherwise skip and don't
-   mention it.
+5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this
+   preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam
+   shows only while they talk (`layouts` setting `pick.quiet`, `quietMinMs`). `layouts` `op:
+   pick` with `apply: false` first: how many screen-only stretches and their total. Choices:
+   yes / skip. A layout the user asks for (side by side, no camera) is `layouts` `op: base`.
 6. **No zooms.** Game input is not a click on a screen to look at; skip zooms unless the user
    asks for them.
 
