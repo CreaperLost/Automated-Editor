@@ -31,7 +31,11 @@ pub static TOOLS: [ToolDef; 2] = [
             gathers a clip that serves one idea; `add` with `clip` and `pieces` plays more \
             after it; `arrange` with `clip` and `order` (piece numbers) reorders or drops \
             pieces. A clip keeps its own timeline: after the video's edit changes, `resync` \
-            with `clip` takes the video's cuts again (each piece's; its own cuts go).",
+            with `clip` takes the video's cuts again (each piece's; its own cuts go). \
+            Gameplay: pieces by time (`fromUs`/`toUs`) where nothing is said; `frame` with \
+            `clip` (and `piece`) and `focusX`/`focusY`/`zoom` keeps a HUD out; `replay` with \
+            `clip` (and `piece`) plays its last `replayS` again at `speed`; `stack` with \
+            `title`, two `pieces` and `alignUs` makes a clip of them stacked, in step.",
         schema: schema::<ClipsArgs>,
         read_only: false,
         run: clips,
@@ -209,12 +213,19 @@ pub enum ClipsOp {
     Remove,
     /// Where the speaker gets loud or reacts (changes nothing): ideas to start from.
     Lively,
+    /// `clip`'s screen (or a `piece`'s) framed by hand: `focusX`, `focusY`, `zoom`.
+    Frame,
+    /// The end of `clip` (or of a `piece`) played again slowly.
+    Replay,
+    /// A new clip of two `pieces` stacked, lined up on `alignUs`.
+    Stack,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipsArgs {
-    /// list (default), create, find, range, add, arrange, resync, rename, remove or lively.
+    /// list (default), create, find, range, add, arrange, resync, rename, remove, lively,
+    /// frame, replay or stack.
     #[serde(default)]
     pub op: ClipsOp,
     /// range, add, arrange, resync, rename, remove: the clip's id or title.
@@ -228,6 +239,32 @@ pub struct ClipsArgs {
     pub from_word: Option<String>,
     #[serde(default)]
     pub to_word: Option<String>,
+    /// create: a stretch by time instead of words (edited microseconds), for play with no
+    /// speech.
+    #[serde(default)]
+    pub from_us: Option<u64>,
+    #[serde(default)]
+    pub to_us: Option<u64>,
+    /// frame, replay: a piece's number (from 1); absent is the whole clip.
+    #[serde(default)]
+    pub piece: Option<usize>,
+    /// frame: the point to centre on, 0-1 across and down the picture, and how close (1 to
+    /// 3), to keep a game's HUD out. None of the three: framing removed.
+    #[serde(default)]
+    pub focus_x: Option<f32>,
+    #[serde(default)]
+    pub focus_y: Option<f32>,
+    #[serde(default)]
+    pub zoom: Option<f32>,
+    /// replay: how many seconds of the end play again (default 3) and how slow (default 0.5).
+    #[serde(default)]
+    pub replay_s: Option<f64>,
+    #[serde(default)]
+    pub speed: Option<f64>,
+    /// stack: a moment in each of the two pieces (edited microseconds) that play together.
+    /// Default: their starts.
+    #[serde(default)]
+    pub align_us: Vec<u64>,
     /// create: why it works on its own, in a sentence (shown in the Clips tab).
     #[serde(default)]
     pub reason: Option<String>,
@@ -255,12 +292,137 @@ pub struct ClipsArgs {
     pub stream: Option<String>,
 }
 
-/// One stretch of a clip gathered from anywhere.
-#[derive(Deserialize, JsonSchema, Clone)]
+/// One stretch of a clip gathered from anywhere: words, or a time range (edited
+/// microseconds) for play with no speech.
+#[derive(Deserialize, JsonSchema, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct PieceArg {
-    pub from_word: String,
-    pub to_word: String,
+    #[serde(default)]
+    pub from_word: Option<String>,
+    #[serde(default)]
+    pub to_word: Option<String>,
+    #[serde(default)]
+    pub from_us: Option<u64>,
+    #[serde(default)]
+    pub to_us: Option<u64>,
+}
+
+/// A stretch asked for: by its first and last word, or by edited time.
+#[derive(Clone, PartialEq, Debug)]
+enum Stretch {
+    Words(String, String),
+    Time(u64, u64),
+}
+
+impl Stretch {
+    fn of(
+        words: (&Option<String>, &Option<String>),
+        time: (Option<u64>, Option<u64>),
+    ) -> Result<Self, String> {
+        match (words, time) {
+            ((Some(a), Some(b)), (None, None)) => Ok(Stretch::Words(a.clone(), b.clone())),
+            ((None, None), (Some(a), Some(b))) if b > a => Ok(Stretch::Time(a, b)),
+            ((None, None), (Some(_), Some(_))) => Err("`toUs` must come after `fromUs`".into()),
+            _ => Err(
+                "Give `fromWord` and `toWord` (word ids from `transcript_get`), or \
+                      `fromUs` and `toUs`"
+                    .into(),
+            ),
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Stretch::Words(a, b) => format!("{a}..{b}"),
+            Stretch::Time(a, b) => format!("{}-{}", clock(*a), clock(*b)),
+        }
+    }
+
+    /// Its stretch of `asset`'s own time.
+    fn source(
+        &self,
+        reader: &crate::project::ProjectReader,
+        key: Option<&str>,
+        asset: &str,
+    ) -> Result<(u64, u64), String> {
+        match self {
+            Stretch::Words(from, to) => word_span(
+                reader,
+                key.ok_or("Nothing is transcribed: give pieces by time")?,
+                from,
+                to,
+            ),
+            Stretch::Time(from, to) => {
+                let mapper = reader.document().asset_clock(asset);
+                let a = mapper.edited_to_source_us(*from);
+                let b = mapper.edited_to_source_us(to.saturating_sub(1));
+                match (a, b) {
+                    (Some(a), Some(b)) if b + 1 > a => Ok((a, b + 1)),
+                    _ => Err(format!(
+                        "{}: the recording does not play there",
+                        self.label()
+                    )),
+                }
+            }
+        }
+    }
+
+    /// Its stretch of the edited video.
+    fn edited(
+        &self,
+        reader: &crate::project::ProjectReader,
+        key: Option<&str>,
+        asset: &str,
+    ) -> Result<(u64, u64), String> {
+        match self {
+            Stretch::Time(a, b) => Ok((*a, *b)),
+            Stretch::Words(..) => {
+                let (a, b) = self.source(reader, key, asset)?;
+                crate::shorts::edited_span(&reader.document().asset_clock(asset), a, b)
+                    .ok_or_else(|| format!("{}: a word at one end was cut", self.label()))
+            }
+        }
+    }
+}
+
+/// The stretches `args` asks for: its pieces, else its one stretch.
+fn stretches(args: &ClipsArgs) -> Result<Vec<Stretch>, String> {
+    if args.pieces.is_empty() {
+        return Ok(vec![Stretch::of(
+            (&args.from_word, &args.to_word),
+            (args.from_us, args.to_us),
+        )?]);
+    }
+    args.pieces
+        .iter()
+        .map(|p| Stretch::of((&p.from_word, &p.to_word), (p.from_us, p.to_us)))
+        .collect()
+}
+
+/// The transcribed sound words are read from (needed only when a stretch is words) and the
+/// asset whose clock the stretches are on.
+fn sound_and_asset(
+    ctx: &Ctx,
+    stream: Option<String>,
+    wanted: &[Stretch],
+) -> Result<(Option<String>, String), String> {
+    let words = wanted.iter().any(|s| matches!(s, Stretch::Words(..)));
+    let key = if words {
+        Some(pick_sound(ctx, stream, Want::Transcribed)?)
+    } else {
+        pick_sound(ctx, stream, Want::Transcribed).ok()
+    };
+    let asset = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        match &key {
+            Some(key) => Ok(document.stream_ref(key)?.asset),
+            None => document
+                .clock_asset(None)
+                .map(str::to_string)
+                .ok_or_else(|| "The project has no recording".to_string()),
+        }
+    })?;
+    Ok((key, asset))
 }
 
 fn clips(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -272,6 +434,9 @@ fn clips(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ClipsOp::Lively => lively(ctx, args),
         ClipsOp::Add => add_to_clip(ctx, args),
         ClipsOp::Arrange => arrange_clip(ctx, args),
+        ClipsOp::Frame => frame_clip(ctx, args),
+        ClipsOp::Replay => replay_clip(ctx, args),
+        ClipsOp::Stack => stack_clip(ctx, args),
         ClipsOp::Range | ClipsOp::Resync | ClipsOp::Rename | ClipsOp::Remove => {
             change_clip(ctx, args)
         }
@@ -471,21 +636,21 @@ fn words(args: &ClipsArgs) -> Result<(String, String), String> {
 fn create_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
     let before = opened(ctx)?;
     let title = new_title(args.title.as_deref())?;
-    let wanted: Vec<(String, String)> = if args.pieces.is_empty() {
-        vec![words(&args)?]
-    } else {
-        args.pieces
-            .iter()
-            .map(|p| (p.from_word.clone(), p.to_word.clone()))
-            .collect()
-    };
-    if wanted.len() > MAX_PIECES {
+    let mut asked = stretches(&args)?;
+    if asked.len() > MAX_PIECES {
         return Err(format!("Gather at most {MAX_PIECES} pieces"));
     }
-    let key = pick_sound(ctx, args.stream.clone(), Want::Transcribed)?;
-    let mut wanted = wanted;
+    let (key, asset) = sound_and_asset(ctx, args.stream.clone(), &asked)?;
     let mut hooked = None;
     if args.hook == Some(true) {
+        let key = key.clone().ok_or("A hook needs the speech transcribed")?;
+        let mut wanted: Vec<(String, String)> = asked
+            .iter()
+            .map(|s| match s {
+                Stretch::Words(a, b) => Ok((a.clone(), b.clone())),
+                Stretch::Time(..) => Err("A hook needs pieces given by words".to_string()),
+            })
+            .collect::<Result<_, _>>()?;
         let spans = with_reader(ctx.state, |reader| {
             wanted
                 .iter()
@@ -539,21 +704,19 @@ fn create_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             }
             wanted = split;
         }
+        asked = wanted
+            .into_iter()
+            .map(|(a, b)| Stretch::Words(a, b))
+            .collect();
     }
     let (shorts, clip) = with_reader(ctx.state, |reader| {
         let document = reader.document();
-        let spans = wanted
+        let spans = asked
             .iter()
-            .map(|(from, to)| word_span(reader, &key, from, to))
+            .map(|s| s.source(reader, key.as_deref(), &asset))
             .collect::<Result<Vec<_>, _>>()?;
         let (first, rest) = spans.split_first().ok_or("Give the words")?;
-        let mut clip = crate::shorts::new_clip(
-            document,
-            document.stream_ref(&key)?.asset,
-            first.0,
-            first.1,
-            title,
-        );
+        let mut clip = crate::shorts::new_clip(document, asset.clone(), first.0, first.1, title);
         clip.reason = args.reason.clone().unwrap_or_default().trim().to_string();
         clip.idea = args.idea.clone().unwrap_or_default().trim().to_string();
         let (start, end) = crate::shorts::edited_range_in(&clip, document)
@@ -562,9 +725,9 @@ fn create_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             crate::shorts::slice_sequence(&document.sequence, &document.assets, start, end)
                 .duration_us();
         // Gathered: each further piece plays after the ones before, as the video has it now.
-        for (&(a, b), (from, to)) in rest.iter().zip(&wanted[1..]) {
+        for (&(a, b), stretch) in rest.iter().zip(&asked[1..]) {
             crate::shorts::add_piece(document, &mut clip, a, b)
-                .map_err(|why| format!("{from}..{to}: {why}"))?;
+                .map_err(|why| format!("{}: {why}", stretch.label()))?;
         }
         if let Some(own) = &clip.edit {
             length = own.sequence.duration_us();
@@ -617,18 +780,11 @@ fn add_to_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         .as_deref()
         .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
     let clip = named_of(ctx, wanted, Kind::Clip)?;
-    let pieces: Vec<(String, String)> = if args.pieces.is_empty() {
-        vec![words(&args)?]
-    } else {
-        args.pieces
-            .iter()
-            .map(|p| (p.from_word.clone(), p.to_word.clone()))
-            .collect()
-    };
+    let pieces = stretches(&args)?;
     if clip.pieces.len().max(1) + pieces.len() > MAX_PIECES {
         return Err(format!("A clip gathers at most {MAX_PIECES} pieces"));
     }
-    let key = pick_sound(ctx, args.stream.clone(), Want::Transcribed)?;
+    let (key, _) = sound_and_asset(ctx, args.stream.clone(), &pieces)?;
     let (shorts, line) = with_reader(ctx.state, |reader| {
         let document = reader.document();
         let mut shorts = document.shorts.clone();
@@ -636,10 +792,14 @@ fn add_to_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             .iter()
             .position(|s| s.id == clip.id)
             .ok_or("That clip no longer exists")?;
-        for (from, to) in &pieces {
-            let (a, b) = word_span(reader, &key, from, to)?;
+        let asset = document
+            .clock_asset(shorts[i].media.as_deref())
+            .ok_or("This clip plays no recording")?
+            .to_string();
+        for stretch in &pieces {
+            let (a, b) = stretch.source(reader, key.as_deref(), &asset)?;
             crate::shorts::add_piece(document, &mut shorts[i], a, b)
-                .map_err(|why| format!("{from}..{to}: {why}"))?;
+                .map_err(|why| format!("{}: {why}", stretch.label()))?;
         }
         let short = &shorts[i];
         let line = format!(
@@ -683,6 +843,199 @@ fn arrange_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         Ok((shorts, line))
     })?;
     save(ctx, &before, shorts)?;
+    text(applied(ctx, "clips", &before, vec![line])?)
+}
+
+/// `clip`'s index in `shorts`, with a timeline of its own (one is given when it has none),
+/// and the span of its own timeline `piece` (from 1) plays, or all of it.
+fn own_span(
+    document: &crate::project::revision::EditDocument,
+    shorts: &mut [Short],
+    id: &str,
+    piece: Option<usize>,
+) -> Result<(usize, (u64, u64)), String> {
+    let i = shorts
+        .iter()
+        .position(|s| s.id == id)
+        .ok_or("That clip no longer exists")?;
+    if shorts[i].edit.is_none() {
+        shorts[i].edit = Some(crate::shorts::ShortEdit {
+            sequence: crate::shorts::video_sequence(&shorts[i], document)?,
+            noise_mutes: document.noise_mutes.clone(),
+        });
+    }
+    let length = shorts[i]
+        .edit
+        .as_ref()
+        .map_or(0, |e| e.sequence.duration_us());
+    let span = match piece {
+        None => (0, length),
+        Some(0) => return Err("Pieces are numbered from 1, as `clips` lists them".into()),
+        Some(n) => crate::shorts::piece_spans(&shorts[i], document)?
+            .get(n - 1)
+            .copied()
+            .ok_or_else(|| format!("This clip has no piece {n}"))?
+            .ok_or("The clip's own cuts removed that piece")?,
+    };
+    Ok((i, span))
+}
+
+fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
+    let before = opened(ctx)?;
+    let wanted = args
+        .clip
+        .as_deref()
+        .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
+    let clip = named_of(ctx, wanted, Kind::Clip)?;
+    let framing = match (args.focus_x, args.focus_y, args.zoom) {
+        (None, None, None) => None,
+        (x, y, zoom) => Some(crate::shorts::ScreenFraming {
+            focus_x: x.unwrap_or(0.5),
+            focus_y: y.unwrap_or(0.5),
+            zoom: zoom.unwrap_or(1.0),
+        }),
+    };
+    let (shorts, line) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let mut shorts = document.shorts.clone();
+        let (i, (from, to)) = own_span(document, &mut shorts, &clip.id, args.piece)?;
+        let short = &mut shorts[i];
+        let own = short.edit.as_ref().ok_or("This clip has no timeline")?;
+        // Its screen and overlay pictures in the span: what a narrow frame cuts from.
+        let ids: Vec<String> = own
+            .sequence
+            .video_tracks()
+            .flat_map(|track| {
+                track.clips.iter().filter(move |c| {
+                    c.start_us < to
+                        && c.end_us() > from
+                        && document.asset(&c.asset).is_some_and(|a| !a.is_graphic())
+                        && matches!(
+                            crate::sequence::clip_role(&document.assets, track, c),
+                            Some(crate::sequence::Role::Screen | crate::sequence::Role::Overlay)
+                        )
+                })
+            })
+            .map(|c| c.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return Err("No screen picture plays there".into());
+        }
+        for id in &ids {
+            match framing {
+                Some(f) => short.layout.screen_clips.insert(id.clone(), f),
+                None => short.layout.screen_clips.remove(id),
+            };
+        }
+        short.layout.validate()?;
+        let what = args
+            .piece
+            .map_or_else(|| "it".to_string(), |n| format!("piece {n}"));
+        let line = match framing {
+            Some(f) => format!(
+                "Clip \"{}\": {what} centres on {:.2}, {:.2} at {:.2}x ({}).",
+                short.title,
+                f.focus_x,
+                f.focus_y,
+                f.zoom,
+                plural(ids.len(), "clip")
+            ),
+            None => format!(
+                "Clip \"{}\": {what} follows the clip's own framing again.",
+                short.title
+            ),
+        };
+        Ok((shorts, line))
+    })?;
+    save(ctx, &before, shorts)?;
+    text(applied(ctx, "clips", &before, vec![line])?)
+}
+
+fn replay_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
+    let before = opened(ctx)?;
+    let wanted = args
+        .clip
+        .as_deref()
+        .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
+    let clip = named_of(ctx, wanted, Kind::Clip)?;
+    let seconds = args.replay_s.unwrap_or(3.0);
+    if !(0.5..=10.0).contains(&seconds) {
+        return Err("Replay 0.5 to 10 s".into());
+    }
+    let speed = args.speed.unwrap_or(0.5);
+    let (shorts, line) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let mut shorts = document.shorts.clone();
+        let (i, (from, to)) = own_span(document, &mut shorts, &clip.id, args.piece)?;
+        let start = to.saturating_sub((seconds * 1e6) as u64).max(from);
+        let short = &mut shorts[i];
+        let own = short.edit.as_mut().ok_or("This clip has no timeline")?;
+        own.sequence =
+            crate::shorts::insert_replay(&own.sequence, &document.assets, start, to, speed)?;
+        let line = format!(
+            "Clip \"{}\": {}-{} plays again at {speed}x right after, with no sound; now {:.1} s.",
+            short.title,
+            clock(start),
+            clock(to),
+            own.sequence.duration_us() as f64 / 1e6
+        );
+        Ok((shorts, line))
+    })?;
+    save(ctx, &before, shorts)?;
+    text(applied(ctx, "clips", &before, vec![line])?)
+}
+
+fn stack_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
+    let before = opened(ctx)?;
+    let title = new_title(args.title.as_deref())?;
+    let asked = stretches(&args)?;
+    if asked.len() != 2 {
+        return Err("Give two `pieces`: the top one and the bottom one".into());
+    }
+    if !args.align_us.is_empty() && args.align_us.len() != 2 {
+        return Err("Give `alignUs` as one moment per piece".into());
+    }
+    let (key, asset) = sound_and_asset(ctx, args.stream.clone(), &asked)?;
+    let (shorts, clip, lined) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let a = asked[0].edited(reader, key.as_deref(), &asset)?;
+        let b = asked[1].edited(reader, key.as_deref(), &asset)?;
+        let at = match args.align_us.as_slice() {
+            [x, y] => (*x, *y),
+            _ => (a.0, b.0),
+        };
+        let (sequence, top, bottom) = crate::shorts::stack_sequence(document, a, b, at)?;
+        let mapper = document.asset_clock(&asset);
+        let source = |t: u64| mapper.edited_to_source_us(t).unwrap_or(0);
+        let mut clip = crate::shorts::new_clip(
+            document,
+            asset.clone(),
+            source(top.0),
+            source(top.1.saturating_sub(1)) + 1,
+            title,
+        );
+        clip.reason = args.reason.clone().unwrap_or_default().trim().to_string();
+        clip.idea = args.idea.clone().unwrap_or_default().trim().to_string();
+        clip.edit = Some(crate::shorts::ShortEdit {
+            sequence,
+            noise_mutes: document.noise_mutes.clone(),
+        });
+        let mut shorts = document.shorts.clone();
+        shorts.push(clip.clone());
+        Ok((shorts, clip, (top, bottom)))
+    })?;
+    save(ctx, &before, shorts)?;
+    let ((t0, t1), (b0, b1)) = lined;
+    let line = format!(
+        "Made clip {} \"{}\", {:.1} s: {}-{} on top, {}-{} below, lined up; the sound is the top one's.",
+        clip.id,
+        clip.title,
+        (t1 - t0) as f64 / 1e6,
+        clock(t0),
+        clock(t1),
+        clock(b0),
+        clock(b1)
+    );
     text(applied(ctx, "clips", &before, vec![line])?)
 }
 

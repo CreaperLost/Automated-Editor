@@ -24,6 +24,8 @@ import { Help, Switch } from "../ui";
 const FITS: { value: Fit; label: string }[] = [
   { value: "contain", label: "Fit inside the frame" },
   { value: "cover", label: "Fill the frame (crop edges)" },
+  { value: "top", label: "Fill the top half" },
+  { value: "bottom", label: "Fill the bottom half" },
 ];
 
 /** Speeds one click away; any other is typed in. */

@@ -72,6 +72,27 @@ viewer keep watching, never a small word, none on a flat line; `split` a line th
 two thoughts, `join` a line too short to read alone, `hide` a stray word. These stay the
 clip's own: the video's captions don't change. Then report.
 
+## Gameplay clips (GAM-1)
+
+When the video is gameplay (the Gaming preset, or game sound beside the voice), a moment often
+has no words: give pieces by time (`fromUs`/`toUs`, edited microseconds) from `storyboard`
+`board: fine` (its inputs and game sound show where the action is). Formats, each one idea:
+- **Stunt attempts:** a piece per attempt, split where the game restarts; fails first, the
+  landing last; `replay` with `clip` and `piece` (the landing) plays its last seconds again
+  slowly (`replayS` 2-4, `speed` 0.5).
+- **Two at once:** `stack` with `title` and two `pieces`, `alignUs` a moment in each (the jump,
+  the shot): top and bottom play in step, the top one heard. For a race, before and after, two
+  routes.
+- **Myth test:** the claim, the try (pieces), then the `verdict` template (`graphic_add`) with
+  the result (Confirmed, Busted), on the clip: `graphic_add` with `short` (its id) and `atUs`
+  on its own timeline.
+- **Ranking:** five moments counted down #5 to #1, each after the `rank` template on the
+  clip (`variables`: `rank`, `total` 5, `title`), #1 the best.
+Keep a game's HUD (map, health, ammo) out of the narrow frame: `frame` with `clip` (and
+`piece`), `focusX`/`focusY` on the action (0-1 across and down) and `zoom` 1.2-1.8; check
+with `storyboard` and `short`. Never offer to scan a video for highlights: pick from what you
+see and read.
+
 ## 5. Export (ask)
 
 Ask "Export the clips now?" (all, or which). On the go: `export` with `short: "clips"` (every
