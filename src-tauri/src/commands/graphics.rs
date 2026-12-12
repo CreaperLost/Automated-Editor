@@ -249,6 +249,53 @@ pub fn project_short_graphic_add_impl(
     })
 }
 
+/// Places graphics on clip `clip_id`'s own timeline (one is given when it has none), one undo
+/// step (GAM-1). Returns the project and a line per graphic.
+pub fn project_clip_graphics_add_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    clip_id: String,
+    items: Vec<crate::under_take::Under>,
+) -> Result<(OpenedProject, Vec<String>), String> {
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    let root = reader.root().to_path_buf();
+    let mut document = reader.document().clone();
+    let i = document
+        .shorts
+        .iter()
+        .position(|s| s.id == clip_id)
+        .ok_or_else(|| format!("No clip {clip_id}"))?;
+    if document.shorts[i].take.is_some() {
+        return Err("That is a short made from a take: use `short_footage`".into());
+    }
+    if document.shorts[i].edit.is_none() {
+        let sequence = crate::shorts::video_sequence(&document.shorts[i], &document)?;
+        document.shorts[i].edit = Some(crate::shorts::ShortEdit {
+            sequence,
+            noise_mutes: document.noise_mutes.clone(),
+        });
+    }
+    let done = crate::under_take::put(&root, &root, &document, &clip_id, &items)?;
+    let project = match reader.commit_document(expected_revision, done.document.clone()) {
+        Ok(project) => project,
+        Err(error) => {
+            done.discard();
+            return Err(error);
+        }
+    };
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    let mut lines = done.lines.clone();
+    lines.extend(done.overlaps.iter().cloned());
+    Ok((project, lines))
+}
+
 /// Puts footage, files and graphics under take short `short_id`, all of them as one undo step
 /// (or none: graphics that would play over each other are refused). Returns a line per item.
 pub fn project_short_under_impl(

@@ -5145,7 +5145,7 @@ pub struct GraphicAddArgs {
     /// The sound whose transcript `atWord` is from; default the transcribed speech.
     #[serde(default)]
     pub stream: Option<String>,
-    /// Not here: graphics under a take short go in `short_footage` items.
+    /// A clip's id or title: on its own timeline, `atUs` on it. (Take shorts: `short_footage`.)
     #[serde(default)]
     pub short: Option<String>,
     /// Add nothing: answer with a picture board and a table of them for the user.
@@ -5163,13 +5163,20 @@ fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 
 fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicAddArgs = params(args)?;
-    if args.short.is_some() {
-        return Err(
-            "Graphics under a take short go in `short_footage` items (`op: add` with \
+    let clip = match &args.short {
+        Some(wanted) => {
+            let short = super::clips::named(ctx, wanted)?;
+            if short.take.is_some() {
+                return Err(
+                    "Graphics under a take short go in `short_footage` items (`op: add` with \
                     `template`, `library` or `graphic`), proposed as one batch"
-                .into(),
-        );
-    }
+                        .into(),
+                );
+            }
+            Some(short)
+        }
+        None => None,
+    };
     let before = opened(ctx)?;
     let single =
         args.one.template.is_some() || args.one.library.is_some() || args.one.kind.is_some();
@@ -5182,6 +5189,9 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return Err("Give `template`, `library` or `kind` (or `items`)".into());
     }
     let items = with_kinds(ctx, items)?;
+    if let Some(clip) = clip {
+        return clip_graphics(ctx, &before, &clip, items);
+    }
     if args.plan {
         return graphic_plan(ctx, &items, args.stream.clone());
     }
@@ -5283,6 +5293,44 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         "The renderer is not installed, so they show as placeholders: ask the user, then graphics_install.".into()
     });
     text(applied(ctx, "graphic_add", &before, lines)?)
+}
+
+/// Graphics on a clip's own timeline (GAM-1): `atUs` on the clip, in its 9:16 frame.
+fn clip_graphics(
+    ctx: &Ctx,
+    before: &Open,
+    clip: &crate::shorts::Short,
+    items: Vec<GraphicItem>,
+) -> Result<Vec<Output>, String> {
+    let mut unders = Vec::with_capacity(items.len());
+    for (n, item) in items.into_iter().enumerate() {
+        let at = |error: &str| format!("Graphic {}: {error}", n + 1);
+        let at_us = item
+            .at_us
+            .ok_or_else(|| at("on a clip give `atUs`, on the clip's own timeline"))?;
+        let from = match (item.template, item.library) {
+            (Some(template), None) => commands::graphics::ShortGraphicFrom::Template { template },
+            (None, Some(id)) => commands::graphics::ShortGraphicFrom::Library { id },
+            _ => return Err(at("give one of `template` or `library`")),
+        };
+        unders.push(crate::under_take::Under::Graphic {
+            from,
+            at_us,
+            length_us: item.length_us,
+            name: item.name,
+            variables: item.variables,
+            mode: None,
+        });
+    }
+    let (_, mut lines) = commands::graphics::project_clip_graphics_add_impl(
+        ctx.state,
+        before.handle.clone(),
+        before.revision,
+        clip.id.clone(),
+        unders,
+    )?;
+    lines.insert(0, format!("Clip \"{}\":", clip.title));
+    text(applied(ctx, "graphic_add", before, lines)?)
 }
 
 /// `items` with each `kind` turned into the project style's graphic for it: a bundled template
@@ -7595,6 +7643,220 @@ mod tests {
             describe_zooms(&[suggestion(Vec::new())]),
             "1 zoom, 15.0 s on average (15.0 to 15.0 s), 1.6x in"
         );
+    }
+
+    /// GAM-1: gameplay clips by time, framed by hand, with a slow replay, two stacked, and a
+    /// ranking card on a clip's own timeline.
+    #[test]
+    fn gameplay_clips_take_time_framing_replays_stacks_and_cards() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        // The game: a picture as the screen, under the 4 s voice.
+        let png = dir.path().join("game.png");
+        image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 80, 120, 255]))
+            .save(&png)
+            .unwrap();
+        let imported = call(
+            &ctx,
+            "media_import",
+            json!({ "paths": [png.to_string_lossy()] }),
+        )
+        .unwrap();
+        let media = imported
+            .split_whitespace()
+            .skip_while(|w| *w != "as")
+            .nth(1)
+            .unwrap()
+            .to_string();
+        call(
+            &ctx,
+            "media_import",
+            json!({ "roles": [{ "media": media, "stream": "picture", "role": "screen" }] }),
+        )
+        .unwrap();
+        let open = opened(&ctx).unwrap();
+        commands::project_sequence_edit_impl(
+            ctx.state,
+            open.handle,
+            open.revision,
+            serde_json::from_value(json!({ "kind": "placeAsset", "assetId": media, "atUs": 0 }))
+                .unwrap(),
+            None,
+        )
+        .unwrap();
+        let clip_of = |title: &str| {
+            with_reader(ctx.state, |r| {
+                Ok(r.document()
+                    .shorts
+                    .iter()
+                    .find(|s| s.title == title)
+                    .cloned()
+                    .unwrap())
+            })
+            .unwrap()
+        };
+        let length =
+            |clip: &crate::shorts::Short| clip.edit.as_ref().unwrap().sequence.duration_us();
+
+        let made = call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "Stunts", "scenes": false, "pieces": [
+                { "fromUs": 0, "toUs": 1_500_000 },
+                { "fromUs": 2_000_000, "toUs": 4_000_000 },
+            ] }),
+        )
+        .unwrap();
+        assert!(made.contains("from 2 pieces"), "{made}");
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "x", "fromUs": 3_000_000, "toUs": 1_000_000 })
+        )
+        .unwrap_err()
+        .contains("after `fromUs`"));
+
+        let framed = call(
+            &ctx,
+            "clips",
+            json!({ "op": "frame", "clip": "Stunts", "piece": 2, "focusX": 0.3, "focusY": 0.6, "zoom": 1.5 }),
+        )
+        .unwrap();
+        assert!(
+            framed.contains("piece 2 centres on 0.30, 0.60 at 1.50x"),
+            "{framed}"
+        );
+        let stunts = clip_of("Stunts");
+        assert!(!stunts.layout.screen_clips.is_empty());
+        assert!(stunts.layout.screen_clips.values().all(|f| f.zoom == 1.5));
+        // Framed closer: the screen shows a smaller part of the picture there.
+        let screen_uv = |at: u64| {
+            let (scene, _, _) = super::super::frames::with_evaluator(
+                ctx.state,
+                Some("Stunts"),
+                at,
+                360,
+                |e, at| e.scene_at(at),
+            )
+            .unwrap();
+            let layer = scene
+                .layers
+                .iter()
+                .find(|l| l.role == crate::render::LayerRole::Screen)
+                .unwrap()
+                .clone();
+            (layer.uv_w, layer.uv_h)
+        };
+        let (loose, close) = (screen_uv(500_000), screen_uv(2_500_000));
+        assert!(
+            (close.1 - loose.1 / 1.5).abs() < 0.02,
+            "{loose:?} {close:?}"
+        );
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "frame", "clip": "Stunts", "zoom": 5.0 })
+        )
+        .is_err());
+
+        let before = length(&stunts);
+        let replayed = call(
+            &ctx,
+            "clips",
+            json!({ "op": "replay", "clip": "Stunts", "piece": 2, "replayS": 1.0 }),
+        )
+        .unwrap();
+        assert!(replayed.contains("at 0.5x"), "{replayed}");
+        let after = length(&clip_of("Stunts"));
+        assert!(
+            (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
+            "{before} -> {after}"
+        );
+        let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
+        assert!(unframed.contains("own framing again"), "{unframed}");
+        assert!(clip_of("Stunts").layout.screen_clips.is_empty());
+
+        let stacked = call(
+            &ctx,
+            "clips",
+            json!({ "op": "stack", "title": "Both", "pieces": [
+                { "fromUs": 0, "toUs": 3_500_000 },
+                { "fromUs": 500_000, "toUs": 4_000_000 },
+            ], "alignUs": [600_000, 1_000_000] }),
+        )
+        .unwrap();
+        // 0.5 s before the moments (all the bottom one has), 2.9 s after (the top one's).
+        assert!(stacked.contains(", 3.4 s:"), "{stacked}");
+        let both = clip_of("Both");
+        let fits: Vec<crate::sequence::Fit> = both
+            .edit
+            .as_ref()
+            .unwrap()
+            .sequence
+            .clips()
+            .map(|(_, c)| c.fit)
+            .collect();
+        assert!(fits.contains(&crate::sequence::Fit::Top));
+        assert!(fits.contains(&crate::sequence::Fit::Bottom));
+        call(
+            &ctx,
+            "frame_render",
+            json!({ "short": "Both", "atUs": 1_000_000 }),
+        )
+        .unwrap();
+        // One picture fills each half of the 9:16 frame.
+        let (scene, _, _) = super::super::frames::with_evaluator(
+            ctx.state,
+            Some("Both"),
+            1_000_000,
+            360,
+            |e, at| e.scene_at(at),
+        )
+        .unwrap();
+        let halves: Vec<(u32, u32, u32, u32)> = scene
+            .layers
+            .iter()
+            .filter(|l| l.role == crate::render::LayerRole::Overlay)
+            .map(|l| (l.x, l.y, l.width, l.height))
+            .collect();
+        let (w, h) = (scene.width, scene.height);
+        assert_eq!(
+            halves,
+            [(0, 0, w, h / 2), (0, h / 2, w, h - h / 2)],
+            "{w}x{h}"
+        );
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "stack", "title": "One", "fromUs": 0, "toUs": 4_000_000 })
+        )
+        .unwrap_err()
+        .contains("two `pieces`"));
+
+        let card = call(
+            &ctx,
+            "graphic_add",
+            json!({ "short": "Stunts", "template": "rank", "atUs": 0,
+                    "variables": { "rank": 5, "total": 5, "title": "First try" } }),
+        )
+        .unwrap();
+        assert!(card.contains("Clip \"Stunts\""), "{card}");
+        let graphic = |sequence: &crate::sequence::Sequence| {
+            with_reader(ctx.state, |r| {
+                let document = r.document();
+                Ok(sequence
+                    .clips()
+                    .any(|(_, c)| document.asset(&c.asset).is_some_and(|a| a.is_graphic())))
+            })
+            .unwrap()
+        };
+        assert!(graphic(&clip_of("Stunts").edit.unwrap().sequence));
+        let video = with_reader(ctx.state, |r| Ok(r.document().sequence.clone())).unwrap();
+        assert!(!graphic(&video), "the card stays out of the video");
     }
 
     #[test]

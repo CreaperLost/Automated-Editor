@@ -1460,7 +1460,7 @@ export interface GraphicUpdated {
 
 export type TrackKind = "video" | "audio";
 /** "contain" fits the whole picture in the canvas; "cover" fills the canvas, cropping it. */
-export type Fit = "contain" | "cover";
+export type Fit = "contain" | "cover" | "top" | "bottom";
 
 /** One clip: stream `stream` of asset `asset` from `inUs`, `durationUs` long, at `startUs`. */
 export interface Clip {
