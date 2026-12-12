@@ -351,6 +351,10 @@ export const LayoutsSection: React.FC = () => {
         ))}
         {showPick && (
           <div className="space-y-3 rounded-control border border-studio-800 p-2.5">
+            <Switch checked={pick.quiet} onChange={(quiet) => setPick({ quiet })} label="Camera only while I talk (games)" />
+            {pick.quiet && (
+              <RangeRow label="Quiet for" value={pick.quietMinMs / 1000} min={1} max={60} step={0.5} unit="s" onChange={(s) => setPick({ quietMinMs: Math.round(s * 1000) })} />
+            )}
             <Switch checked={pick.rest} onChange={(rest) => setPick({ rest })} label="Camera while the mouse rests as I talk" />
             {pick.rest && (
               <>

@@ -442,8 +442,9 @@ pub struct Frame {
     pub camera: CameraLook,
 }
 
-/// A background: `solid` (colorStart), `gradient` (colorStart to colorEnd) or `preset` (one
-/// of the app's). A project's wallpaper image, when it has one, is shown instead.
+/// A background: `solid` (colorStart), `gradient` (colorStart to colorEnd), `preset` (one
+/// of the app's) or `blur` (the screen itself, blurred and darkened, filling what it leaves).
+/// A project's wallpaper image, when it has one, is shown instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Background {
@@ -756,7 +757,7 @@ fn family(what: &str, value: &str) -> Result<(), String> {
 impl Background {
     pub fn validate(&self) -> Result<(), String> {
         match self.kind.as_str() {
-            "solid" | "gradient" => {}
+            "solid" | "gradient" | "blur" => {}
             "preset" if BACKGROUND_PRESETS.contains(&self.preset.as_str()) => {}
             "preset" => {
                 return Err(format!(
@@ -767,7 +768,7 @@ impl Background {
             }
             other => {
                 return Err(format!(
-                    "A background is solid, gradient or preset, not \"{other}\""
+                    "A background is solid, gradient, preset or blur, not \"{other}\""
                 ))
             }
         }

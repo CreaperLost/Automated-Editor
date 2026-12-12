@@ -1609,7 +1609,10 @@ pub fn layouts_find_impl(
                 }),
             _ => None,
         };
-        let mic = match (settings.require_speech && words.is_none(), &key) {
+        let mic = match (
+            (settings.require_speech || settings.quiet) && words.is_none(),
+            &key,
+        ) {
             (true, None) => {
                 return Err("This recording has no microphone track to find speech on".into())
             }
@@ -1632,7 +1635,7 @@ pub fn layouts_find_impl(
         }
     };
     let mut diagnostics = Vec::new();
-    let speech: Vec<(u64, u64)> = if !plan.settings.require_speech {
+    let speech: Vec<(u64, u64)> = if !plan.settings.require_speech && !plan.settings.quiet {
         vec![plan.range]
     } else if let Some(words) = &plan.words {
         // Nothing transcribed in it: all of it counts as speech.

@@ -20,6 +20,8 @@ const look = (l?: SampleLook) => ({
 export function backgroundCss(background: StyleBackground): string {
   if (background.type === "preset") return presetBackgroundCss(background.preset);
   if (background.type === "gradient") return `linear-gradient(135deg, ${background.colorStart}, ${background.colorEnd})`;
+  // The blurred screen, suggested: a dark wash of colour.
+  if (background.type === "blur") return "linear-gradient(135deg, #2b3a4a, #1a1f29)";
   return background.colorStart;
 }
 

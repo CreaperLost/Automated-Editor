@@ -68,7 +68,7 @@ const Swatch: React.FC<{ label: string; background: string; selected: boolean; o
   </button>
 );
 
-/** A background's controls: built-in, gradient or a solid colour. */
+/** A background's controls: built-in, gradient, a solid colour or the blurred screen. */
 const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: StyleBackground) => void }> = ({
   value,
   onChange,
@@ -84,8 +84,12 @@ const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: Styl
         { value: "preset", label: "Built-in" },
         { value: "gradient", label: "Gradient" },
         { value: "solid", label: "Solid" },
+        { value: "blur", label: "Blurred screen" },
       ]}
     />
+    {value.type === "blur" && (
+      <p className="text-meta text-studio-400">Where the screen leaves room, it fills the rest itself, blurred and darker: no bars around gameplay.</p>
+    )}
     {value.type === "preset" && (
       <div className="grid grid-cols-3 gap-1.5">
         {BACKGROUND_PRESETS.map((preset) => (
