@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api } from "../lib/ipc";
-import { BUILT_IN_LAYOUTS, type FavouriteLayout, type Layout, type LayoutChange, type OpenedProject, type PickSettings } from "../lib/types";
+import { BUILT_IN_LAYOUTS, type FavouriteLayout, type Layout, type LayoutChange, type LayoutSection, type OpenedProject, type PickSettings } from "../lib/types";
 import { useProjectStore } from "./projectStore";
 import { shortOp } from "./shortsStore";
 import { errorMessage } from "../lib/format";
@@ -112,8 +112,24 @@ export function pickLayouts(settings?: PickSettings) {
   });
 }
 
-/** `layout` from `atUs` to the next layout change (or the end) of `project`'s timeline. */
-function switchChange(project: OpenedProject, atUs: number, layout: Layout | null, name?: string): LayoutChange {
+/** The section that plays at `atUs`: one made by hand wins over a picked one, then the
+ * shorter one (as `layouts::resolve` decides). */
+export function sectionAt(project: OpenedProject, atUs: number) {
+  const length = (s: LayoutSection) => (s.editedRanges ?? []).reduce((n, r) => n + r.endUs - r.startUs, 0);
+  return (project.layouts?.sections ?? [])
+    .filter((s) => (s.editedRanges ?? []).some((r) => r.startUs <= atUs && atUs < r.endUs))
+    .sort((a, b) => Number(!!a.auto) - Number(!!b.auto) || length(a) - length(b))[0];
+}
+
+/** `layout` at `atUs` of `project`'s timeline: a section there takes it and keeps its exact
+ * timing; over the base it runs to the next layout change (or the end). */
+export function switchChange(project: OpenedProject, atUs: number, layout: Layout | null, name?: string): LayoutChange {
+  const section = sectionAt(project, atUs);
+  if (section) {
+    return layout
+      ? { op: "update", id: section.id, layout, name: name ?? null }
+      : { op: "update", id: section.id, base: true };
+  }
   const ends = (project.layouts?.sections ?? [])
     .flatMap((s) => s.editedRanges ?? [])
     .flatMap((r) => [r.startUs, r.endUs])
@@ -123,7 +139,7 @@ function switchChange(project: OpenedProject, atUs: number, layout: Layout | nul
   return { op: "add", startUs: atUs, endUs, layout, name: name ?? null };
 }
 
-/** From the playhead to the next layout change (or the end): what a layout key does. */
+/** At the playhead, as a layout key does it (`switchChange`). */
 export function switchAt(atUs: number, layout: Layout | null, name?: string) {
   const project = useProjectStore.getState().openedProject;
   if (!project) return;
@@ -144,7 +160,8 @@ useProjectStore.subscribe((state, previous) => {
 });
 
 /**
- * A layout key (LAY-2): the layout from the playhead to the next change. While playing it
+ * A layout key (LAY-2): the section under the playhead takes the layout and keeps its exact
+ * timing; over the base, it runs from the playhead to the next change. While playing it
  * shows at once (the engine swaps the look in) and every press until playback stops is one
  * undo step.
  */

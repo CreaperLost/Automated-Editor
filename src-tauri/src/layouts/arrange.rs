@@ -286,7 +286,8 @@ fn side_by_side(
     let landscape = canvas.landscape();
     let side = if landscape { w } else { h };
     let cam = (side * s.camera_pct.clamp(super::MIN_SIDE_PCT, super::MAX_SIDE_PCT) / 100.0).round();
-    let fill = s.screen.fills(canvas.width, canvas.height);
+    // The screen's panel is never the whole canvas, so `Auto` fills it (cropped) on any canvas.
+    let fill = s.screen != ScreenFit::Fit;
     // Along the split: (camera start, camera length, screen start, screen length).
     let (cam_at, cam_len, screen_at, screen_len) = if s.overlap {
         let margin = (canvas.short_side() * 0.04).round();
@@ -576,11 +577,21 @@ mod tests {
         let camera = wide.camera.unwrap();
         assert_eq!(camera.rect, Rect::new(0.0, 0.0, 576.0, 1080.0));
         let screen = wide.screen.unwrap();
-        // Fitted in the rest, letterboxed: the whole 16:9 screen in a 1344 px wide part.
-        assert!(!screen.fill);
-        assert_eq!((screen.rect.x, screen.rect.w), (576.0, 1344.0));
-        assert!(screen.rect.h < 1080.0);
+        // `Auto` fills the rest, cropped: no background around the screen.
+        assert!(screen.fill);
+        assert_eq!(screen.rect, Rect::new(576.0, 0.0, 1344.0, 1080.0));
         assert_eq!(wide.seam, None);
+        // `Fit` still letterboxes the whole 16:9 screen in the 1344 px wide part.
+        let fit = Layout::SideBySide(SideBySide {
+            camera_pct: 30.0,
+            screen: ScreenFit::Fit,
+            ..SideBySide::default()
+        });
+        let screen = arrange(&fit, &style(), Canvas::new(1920, 1080), BOTH)
+            .screen
+            .unwrap();
+        assert!(!screen.fill);
+        assert!(screen.rect.h < 1080.0);
         let tall = arrange(&layout, &style(), Canvas::new(1080, 1920), BOTH);
         assert_eq!(
             tall.camera.unwrap().rect,

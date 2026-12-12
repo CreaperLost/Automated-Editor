@@ -21,6 +21,29 @@ pub enum ChannelPolicy {
     Channel(u16),
 }
 
+/// How a secondary audio track (e.g. game or video audio) protects silent-mic pauses.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum SecondaryGuardMode {
+    /// Any sound louder than -90 dB blocks the cut (default when two sources are scanned).
+    #[default]
+    AnySound,
+    /// Keep silent-mic stretches where game speech plays or action (input bursts / loudness
+    /// spikes) happens; cut only dead time.
+    KeepGameMoments,
+}
+
+/// A silent-mic stretch kept by [`SecondaryGuardMode::KeepGameMoments`], with why.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptMoment {
+    pub start_us: u64,
+    pub end_us: u64,
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SilenceConfig {
@@ -46,6 +69,12 @@ pub struct SilenceConfig {
     /// quiet (SND-6). Off unless set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech_guard: Option<bool>,
+    /// How a second sound protects silent-mic pauses (`anySound` or `keepGameMoments`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_guard: Option<SecondaryGuardMode>,
+    /// Action sensitivity for `keepGameMoments` (0 to 1; higher keeps more input/loudness spikes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_sensitivity: Option<f32>,
 }
 
 impl Default for SilenceConfig {
@@ -60,6 +89,8 @@ impl Default for SilenceConfig {
             channel_policy: None,
             below_speech_db: None,
             speech_guard: None,
+            secondary_guard: None,
+            action_sensitivity: None,
         }
     }
 }
@@ -71,9 +102,15 @@ impl SilenceConfig {
         }
         if self
             .auto_level
-            .is_some_and(|level| !(0.0..=1.0).contains(&level))
+            .is_some_and(|level| !level.is_finite() || !(0.0..=1.0).contains(&level))
         {
             return Err("Automatic silence level must be between 0 and 1".into());
+        }
+        if self
+            .action_sensitivity
+            .is_some_and(|level| !level.is_finite() || !(0.0..=1.0).contains(&level))
+        {
+            return Err("Action sensitivity must be between 0 and 1".into());
         }
         let window_ms = self.window_ms.unwrap_or(DEFAULT_WINDOW_MS);
         if window_ms == 0 {
@@ -134,6 +171,9 @@ pub struct SilenceDetectionResult {
     pub thresholds: Vec<SoundThreshold>,
     #[serde(default)]
     pub transcript_dependencies: Vec<crate::transcript::TranscriptDependency>,
+    /// Stretches kept during silent-mic periods by `keepGameMoments` ("game dialogue" or "action").
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_moments: Vec<KeptMoment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -194,6 +234,21 @@ pub(crate) struct LevelBlock {
     /// Window start (source time) and its level in dBFS.
     windows: Vec<(u64, f32)>,
     end_us: u64,
+}
+
+/// Every window as (start, end, level dBFS): a window lasts until the next one, or the end of
+/// its block.
+pub(crate) fn window_levels(blocks: &[LevelBlock]) -> Vec<(u64, u64, f32)> {
+    let mut out = Vec::new();
+    for block in blocks {
+        for (i, &(at, db)) in block.windows.iter().enumerate() {
+            let end = block.windows.get(i + 1).map_or(block.end_us, |w| w.0);
+            if end > at {
+                out.push((at, end, db));
+            }
+        }
+    }
+    out
 }
 
 /// The ranges quieter than `threshold_db`: a run of quiet windows lasts until the next window

@@ -15,6 +15,18 @@ pub enum App {
     ClaudeApp,
     /// The Codex app and CLI (`~/.codex/config.toml`, which both read).
     Codex,
+    /// Antigravity (`~/.gemini/antigravity/mcp_config.json` or `~/.gemini/config/mcp_config.json`).
+    Antigravity,
+}
+
+impl App {
+    fn label(self) -> &'static str {
+        match self {
+            App::ClaudeApp => "The Claude app",
+            App::Codex => "Codex",
+            App::Antigravity => "Antigravity",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -37,7 +49,19 @@ fn config_path(app: App) -> Option<PathBuf> {
             Some(home) if !home.is_empty() => PathBuf::from(home).join("config.toml"),
             _ => dirs::home_dir()?.join(".codex").join("config.toml"),
         }),
+        App::Antigravity => antigravity_config(),
     }
+}
+
+fn antigravity_config() -> Option<PathBuf> {
+    if let Some(home) = std::env::var_os("ANTIGRAVITY_HOME").filter(|h| !h.is_empty()) {
+        return Some(PathBuf::from(home).join("mcp_config.json"));
+    }
+    let gemini = dirs::home_dir()?.join(".gemini");
+    let primary = gemini.join("antigravity");
+    let folders = [primary.clone(), gemini.join("config")];
+    let folder = pick_folder_for(&folders, "mcp_config.json").unwrap_or(primary);
+    Some(folder.join("mcp_config.json"))
 }
 
 /// The Claude app's settings file. The Windows Store (MSIX) build keeps its `%APPDATA%\Claude`
@@ -47,7 +71,7 @@ fn claude_app_config() -> Option<PathBuf> {
     let classic = dirs::config_dir()?.join("Claude");
     let mut folders = packaged_claude_folders();
     folders.push(classic.clone());
-    let folder = pick_folder(&folders).unwrap_or(classic);
+    let folder = pick_folder_for(&folders, "claude_desktop_config.json").unwrap_or(classic);
     Some(folder.join("claude_desktop_config.json"))
 }
 
@@ -70,17 +94,17 @@ fn packaged_claude_folders() -> Vec<PathBuf> {
     folders
 }
 
-/// The first folder that already has the settings file, else the first that exists.
-fn pick_folder(folders: &[PathBuf]) -> Option<PathBuf> {
+/// The first folder that already has `file_name`, else the first that exists.
+fn pick_folder_for(folders: &[PathBuf], file_name: &str) -> Option<PathBuf> {
     folders
         .iter()
-        .find(|f| f.join("claude_desktop_config.json").is_file())
+        .find(|f| f.join(file_name).is_file())
         .or_else(|| folders.iter().find(|f| f.is_dir()))
         .cloned()
 }
 
 pub fn states(exe: &Path) -> Vec<AppState> {
-    [App::ClaudeApp, App::Codex]
+    [App::ClaudeApp, App::Codex, App::Antigravity]
         .into_iter()
         .filter_map(|app| {
             let path = config_path(app)?;
@@ -105,7 +129,7 @@ fn state_at(app: App, path: &Path, exe: &Path) -> AppState {
 /// The program the settings start for AeroEdits, if they have an entry.
 fn configured_command(app: App, text: &str) -> Option<String> {
     match app {
-        App::ClaudeApp => {
+        App::ClaudeApp | App::Antigravity => {
             let value: serde_json::Value = serde_json::from_str(text).ok()?;
             Some(value["mcpServers"][NAME]["command"].as_str()?.to_string())
         }
@@ -135,10 +159,7 @@ pub fn disconnect(app: App, exe: &Path) -> Result<AppState, String> {
 fn change(app: App, path: &Path, exe: &Path, add: bool) -> Result<AppState, String> {
     let dir = path.parent().ok_or("Bad settings path")?;
     if !dir.is_dir() {
-        return Err(match app {
-            App::ClaudeApp => "The Claude app does not seem to be installed".into(),
-            App::Codex => "Codex does not seem to be installed".into(),
-        });
+        return Err(format!("{} does not seem to be installed", app.label()));
     }
     let before = match fs::read_to_string(path) {
         Ok(text) => Some(text),
@@ -147,7 +168,7 @@ fn change(app: App, path: &Path, exe: &Path, add: bool) -> Result<AppState, Stri
     };
     let text = before.as_deref().unwrap_or_default();
     let after = match app {
-        App::ClaudeApp => edit_json(text, exe, add)?,
+        App::ClaudeApp | App::Antigravity => edit_json(text, exe, add, app.label())?,
         App::Codex => edit_toml(text, exe, add)?,
     };
     if before.as_deref() != Some(after.as_str()) {
@@ -164,23 +185,22 @@ fn change(app: App, path: &Path, exe: &Path, add: bool) -> Result<AppState, Stri
     Ok(state_at(app, path, exe))
 }
 
-fn edit_json(text: &str, exe: &Path, add: bool) -> Result<String, String> {
+fn edit_json(text: &str, exe: &Path, add: bool, label: &str) -> Result<String, String> {
     let mut value: serde_json::Value = if text.trim().is_empty() {
         serde_json::json!({})
     } else {
-        serde_json::from_str(text).map_err(|e| {
-            format!("The Claude app's settings are not valid JSON ({e}); fix them first")
-        })?
+        serde_json::from_str(text)
+            .map_err(|e| format!("{label} settings are not valid JSON ({e}); fix them first"))?
     };
     let root = value
         .as_object_mut()
-        .ok_or("The Claude app's settings are not a JSON object")?;
+        .ok_or_else(|| format!("{label} settings are not a JSON object"))?;
     let servers = root
         .entry("mcpServers")
         .or_insert_with(|| serde_json::json!({}));
     let servers = servers
         .as_object_mut()
-        .ok_or("mcpServers in the Claude app's settings is not an object")?;
+        .ok_or_else(|| format!("mcpServers in {label} settings is not an object"))?;
     if add {
         servers.insert(
             NAME.into(),
@@ -229,7 +249,7 @@ mod tests {
     fn claude_settings_gain_and_lose_only_our_entry() {
         let exe = Path::new(r"C:\Program Files\AeroEdits\aeroedits.exe");
         let start = r#"{"mcpServers":{"other":{"command":"x"}},"theme":"dark"}"#;
-        let added = edit_json(start, exe, true).unwrap();
+        let added = edit_json(start, exe, true, "The Claude app").unwrap();
         let value: serde_json::Value = serde_json::from_str(&added).unwrap();
         assert_eq!(value["theme"], "dark");
         assert_eq!(value["mcpServers"]["other"]["command"], "x");
@@ -238,11 +258,29 @@ mod tests {
             configured_command(App::ClaudeApp, &added).as_deref(),
             Some(r"C:\Program Files\AeroEdits\aeroedits.exe")
         );
-        let removed = edit_json(&added, exe, false).unwrap();
+        let removed = edit_json(&added, exe, false, "The Claude app").unwrap();
         assert_eq!(configured_command(App::ClaudeApp, &removed), None);
         assert!(removed.contains("\"other\""));
-        assert!(edit_json("{ not json", exe, true).is_err());
-        assert!(edit_json("", exe, true).unwrap().contains("aeroedits"));
+        assert!(edit_json("{ not json", exe, true, "The Claude app").is_err());
+        assert!(edit_json("", exe, true, "The Claude app")
+            .unwrap()
+            .contains("aeroedits"));
+    }
+
+    #[test]
+    fn antigravity_mcp_config_adds_and_removes_aeroedits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mcp_config.json");
+        fs::write(&path, r#"{"mcpServers":{"other":{"url":"https://x"}}}"#).unwrap();
+        let exe = dir.path().join("aeroedits.exe");
+        let state = change(App::Antigravity, &path, &exe, true).unwrap();
+        assert!(state.installed && state.connected && !state.other_copy);
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved["mcpServers"]["other"]["url"], "https://x");
+        assert_eq!(saved["mcpServers"]["aeroedits"]["args"][0], "--mcp-stdio");
+        let state = change(App::Antigravity, &path, &exe, false).unwrap();
+        assert!(!state.connected);
     }
 
     #[test]
@@ -280,10 +318,19 @@ mod tests {
         fs::create_dir(&packaged).unwrap();
         fs::create_dir(&classic).unwrap();
         let folders = [missing.clone(), packaged.clone(), classic.clone()];
-        assert_eq!(pick_folder(&folders), Some(packaged.clone()));
+        assert_eq!(
+            pick_folder_for(&folders, "claude_desktop_config.json"),
+            Some(packaged.clone())
+        );
         fs::write(classic.join("claude_desktop_config.json"), "{}").unwrap();
-        assert_eq!(pick_folder(&folders), Some(classic));
-        assert_eq!(pick_folder(&[missing]), None);
+        assert_eq!(
+            pick_folder_for(&folders, "claude_desktop_config.json"),
+            Some(classic)
+        );
+        assert_eq!(
+            pick_folder_for(&[missing], "claude_desktop_config.json"),
+            None
+        );
     }
 
     #[test]

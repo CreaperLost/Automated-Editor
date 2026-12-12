@@ -30,9 +30,13 @@ function startOf(kind: Layout["kind"]): Layout {
   return BUILT_IN_LAYOUTS.find((b) => b.layout.kind === kind)!.layout;
 }
 
-const ScreenFitField: React.FC<{ value: ScreenFit; onChange: (screen: ScreenFit) => void }> = ({ value, onChange }) => (
+const ScreenFitField: React.FC<{ value: ScreenFit; autoHint?: string; onChange: (screen: ScreenFit) => void }> = ({
+  value,
+  autoHint = "Fitted on a landscape frame, filled on a portrait one.",
+  onChange,
+}) => (
   <MoreSettings>
-    <Field label="Screen" hint={value === "auto" ? "Fitted on a landscape frame, filled on a portrait one." : undefined}>
+    <Field label="Screen" hint={value === "auto" ? autoHint : undefined}>
       <Segmented<ScreenFit>
         label="How the screen takes its part"
         size="sm"
@@ -179,7 +183,11 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
             />
           </Field>
         </MoreSettings>
-        <ScreenFitField value={layout.screen} onChange={(screen) => onChange({ ...layout, screen })} />
+        <ScreenFitField
+          value={layout.screen}
+          autoHint="Fills its part, cropped at the edges."
+          onChange={(screen) => onChange({ ...layout, screen })}
+        />
       </>
     )}
 

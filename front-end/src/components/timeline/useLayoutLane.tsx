@@ -9,7 +9,7 @@ import { HeaderRow, MIN_LANE_PX, type TimelineView } from "./timelineShared";
 /** A section shorter than this on the timeline (after cuts) is not shown. Mirrors `MIN_SHOWN_US`. */
 const MIN_SHOWN_US = 1_000_000;
 /** How close, in pixels, a press must be to a section's edge to drag the edge. */
-const EDGE_PX = 6;
+const EDGE_PX = 8;
 /** While dragging an end, the preview shows this far inside it: its last frame. */
 const LAST_FRAME_US = 40_000;
 
@@ -152,9 +152,23 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
                 selectedId === section.id && "ring-2 ring-white/80 z-10",
               )}
               style={{ left: view.pct(from), width: view.pct(Math.max(0, to - from)) }}
-              title={`${name}${section.auto ? ` (picked: ${section.rule ?? "rule"})` : ""}${tooShort ? " — too short after cuts, not shown" : ""}. Drag an edge to move it.`}
+              title={`${name}${section.auto ? ` (picked: ${section.rule ?? "rule"})` : ""}${tooShort ? " — too short after cuts, not shown" : ""}.\nClick to edit it in the inspector, drag an edge to retime, double-click to go to it.`}
             >
               <span className="text-meta font-medium text-white/90 truncate pointer-events-none">{name}</span>
+              {(["start", "end"] as const).map((edge) => (
+                // The press reaches the section's own handler, which picks the edge by distance.
+                <div
+                  key={edge}
+                  role="separator"
+                  aria-label={`Retime the section ${edge}`}
+                  className={cn(
+                    "absolute inset-y-0 cursor-ew-resize hover:bg-white/50",
+                    edge === "start" ? "left-0" : "right-0",
+                    (selectedId === section.id || dragging?.edge === edge) && "bg-white/30",
+                  )}
+                  style={{ width: EDGE_PX }}
+                />
+              ))}
             </div>
           );
         })}

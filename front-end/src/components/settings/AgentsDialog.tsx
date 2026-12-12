@@ -9,18 +9,21 @@ import { useEscapeKey } from "../../hooks/useEscapeKey";
 const APP_NAMES: Record<McpApp, { name: string; restart: string }> = {
   claudeApp: { name: "Claude app", restart: "Restart the Claude app to load it." },
   codex: { name: "Codex", restart: "Restart Codex (app or CLI) to load it." },
+  antigravity: { name: "Antigravity", restart: "Reload MCP servers in Antigravity to load it." },
 };
 
 const SKILL_HOMES: Record<McpSkillHome, string> = {
   claudeCode: "Claude Code (and the Claude app's Code tab)",
   codex: "Codex",
+  antigravity: "Antigravity",
 };
 
-type Other = "claudeCode" | "cli" | "gemini" | "cursor" | "other";
+type Other = "claudeCode" | "cli" | "antigravity" | "gemini" | "cursor" | "other";
 
 const OTHERS: { value: Other; label: string }[] = [
   { value: "claudeCode", label: "Claude Code" },
   { value: "cli", label: "Command line" },
+  { value: "antigravity", label: "Antigravity" },
   { value: "gemini", label: "Gemini CLI" },
   { value: "cursor", label: "Cursor" },
   { value: "other", label: "Other" },
@@ -44,6 +47,11 @@ function setup(client: Other, exe: string): { where: string; text: string } {
           `List the actions: "${exe}" do. Options of one: "${exe}" do <action> --help.`,
           "For an edit, start with `do template tutorial`: the steps, what to ask me, and how to export. Each action is one undo step and answers in a line or two.",
         ].join("\n"),
+      };
+    case "antigravity":
+      return {
+        where: "Add to ~/.gemini/antigravity/mcp_config.json (or ~/.gemini/config/mcp_config.json):",
+        text: JSON.stringify({ mcpServers: { aeroedits: server } }, null, 2),
       };
     case "gemini":
       return {

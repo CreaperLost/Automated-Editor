@@ -1578,8 +1578,8 @@ mod tests {
         // template or library item names its scene type; the budget moved to 53,500. 9 Dec
         // (PUB-1): `library` photos and `publish` `photos` for thumbnails, 53,667; 53,700.
         // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
-        // 53,971; 54,000.
+        // 53,971; 54,000. 12 Dec (GAM-2): `silence` `keepGameMoments`, 54,115; 54,200.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 54_000, "the tool list grew to {size} characters");
+        assert!(size < 54_200, "the tool list grew to {size} characters");
     }
 }
