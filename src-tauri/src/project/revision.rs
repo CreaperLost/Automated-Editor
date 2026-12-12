@@ -944,6 +944,53 @@ impl EditHistory {
         self.commit_next(expected_revision, persist_root, next)
     }
 
+    /// Mutes moments of several sounds of the video at once, each in its own time: one step
+    /// (GAM-3's "mute me instead of cut"). Moments already muted are left as they are.
+    pub fn add_mutes(
+        &mut self,
+        expected_revision: u64,
+        changes: &[(String, Vec<SourceRange>)],
+        persist_root: &Path,
+    ) -> Result<&EditDocument, String> {
+        self.check(expected_revision)?;
+        let mut mutes = self.current.noise_mutes.clone();
+        for (key, ranges) in changes {
+            let source = self.current.stream_ref(key)?;
+            let duration = self
+                .current
+                .asset(&source.asset)
+                .ok_or("That sound is not in the project")?
+                .duration_us;
+            let current: Vec<(u64, u64)> = mutes
+                .get(key)
+                .map(|r| r.iter().map(|r| (r.start_us, r.end_us)).collect())
+                .unwrap_or_default();
+            let added = ranges
+                .iter()
+                .map(|r| (r.start_us, r.end_us.min(duration)))
+                .filter(|(a, b)| b > a);
+            let next: Vec<(u64, u64)> =
+                crate::ranges::merge(current.into_iter().chain(added).collect());
+            if next.len() > MAX_NOISE_MUTES {
+                return Err(format!("Mute at most {MAX_NOISE_MUTES} moments of a sound"));
+            }
+            if !next.is_empty() {
+                mutes.insert(
+                    key.clone(),
+                    next.into_iter()
+                        .map(|(start_us, end_us)| SourceRange { start_us, end_us })
+                        .collect(),
+                );
+            }
+        }
+        if mutes == self.current.noise_mutes {
+            return Err("Those moments are already muted".into());
+        }
+        let mut next = self.current.clone();
+        next.noise_mutes = mutes;
+        self.commit_next(expected_revision, persist_root, next)
+    }
+
     pub fn update_captions(
         &mut self,
         expected_revision: u64,

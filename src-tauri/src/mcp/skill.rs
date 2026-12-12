@@ -620,14 +620,14 @@ mod tests {
             .into_iter()
             .find(|p| p.name == "Tutorial")
             .unwrap();
-        gaming.name = "Gaming".into();
+        gaming.name = "Racing".into();
         gaming
             .values
             .insert("captions".into(), serde_json::json!({ "enabled": true }));
         let section = chosen(&gaming, &gaming.choices);
-        assert!(section.starts_with("## Choices (Gaming)"), "{section}");
+        assert!(section.starts_with("## Choices (Racing)"), "{section}");
         assert!(
-            section.contains("The settings Gaming gives each project")
+            section.contains("The settings Racing gives each project")
                 && section.contains("captions enabled on")
                 && section.contains("keep the setting"),
             "{section}"

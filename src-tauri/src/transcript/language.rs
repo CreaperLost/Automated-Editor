@@ -147,9 +147,71 @@ pub fn has_greek(text: &str) -> bool {
         .any(|c| matches!(c, '\u{0370}'..='\u{03ff}' | '\u{1f00}'..='\u{1fff}'))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Script {
+    Latin,
+    Greek,
+    Cyrillic,
+}
+
+fn script(c: char) -> Option<Script> {
+    match c {
+        'a'..='z' | 'A'..='Z' | '\u{00c0}'..='\u{024f}' => Some(Script::Latin),
+        '\u{0370}'..='\u{03ff}' | '\u{1f00}'..='\u{1fff}' => Some(Script::Greek),
+        '\u{0400}'..='\u{052f}' => Some(Script::Cyrillic),
+        _ => None,
+    }
+}
+
+/// Words a transcriber likely misheard (GAM-3), by index: letters of two alphabets in one word
+/// ("καλά" half in Cyrillic), or a Cyrillic word in a transcript that is mostly Greek or Latin
+/// (Greek slang heard as Russian). A Latin word among Greek ones is left alone: speakers use
+/// English names and terms.
+pub fn mixed_alphabet_words<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
+    let scripts: Vec<Vec<Script>> = words
+        .into_iter()
+        .map(|w| {
+            let mut s: Vec<Script> = w.chars().filter_map(script).collect();
+            s.sort_unstable();
+            s.dedup();
+            s
+        })
+        .collect();
+    let count = |want: Script| scripts.iter().filter(|s| s.as_slice() == [want]).count();
+    let cyrillic = count(Script::Cyrillic);
+    let mostly_other = count(Script::Greek).max(count(Script::Latin)) > cyrillic * 4;
+    scripts
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| s.len() > 1 || (mostly_other && s.as_slice() == [Script::Cyrillic]))
+        .map(|(i, _)| i)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn misheard_alphabets_are_flagged() {
+        // "ρε" with a Cyrillic "е", and slang heard as Russian, in Greek speech.
+        let words = [
+            "Πάμε",
+            "ρе",
+            "τώρα",
+            "στο",
+            "Windows",
+            "давай",
+            "μετά",
+            "εδώ",
+            "λοιπόν",
+            "ok",
+        ];
+        assert_eq!(mixed_alphabet_words(words), vec![1, 5]);
+        // A Russian speaker's words are not mishearings.
+        assert!(mixed_alphabet_words(["давай", "быстро", "сюда", "ok"]).is_empty());
+        assert!(mixed_alphabet_words(["open", "the", "settings"]).is_empty());
+    }
 
     #[test]
     fn codes_from_settings_and_providers() {

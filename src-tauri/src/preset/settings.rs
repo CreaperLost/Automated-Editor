@@ -18,6 +18,9 @@ pub struct CleanupSettings {
     pub secondary_guard: crate::dsp::SecondaryGuardMode,
     /// Action sensitivity for `keepGameMoments` (0 to 1).
     pub action_sensitivity: f32,
+    /// Cutting passes on the video mute only the microphones instead of cutting every track
+    /// (GAM-3): the gameplay and its sound play on. A short's take is still cut.
+    pub mute_only: bool,
 }
 
 /// Silence from the audio: quieter than `threshold_db` for at least `min_duration_ms` is a
@@ -53,6 +56,7 @@ impl Default for CleanupSettings {
             blip_max_ms: 300,
             secondary_guard: crate::dsp::SecondaryGuardMode::AnySound,
             action_sensitivity: 0.5,
+            mute_only: false,
         }
     }
 }
