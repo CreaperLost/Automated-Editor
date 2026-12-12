@@ -29,6 +29,8 @@ pub struct RecordingActivity {
     pub pointer: Vec<(u64, f64, f64)>,
     /// Typing runs, from the keyboard stream.
     pub typing: Vec<TypingRun>,
+    /// Shortcut / key press times (`t_us`), from the keyboard stream.
+    pub shortcuts: Vec<u64>,
 }
 
 fn on_source(x: f64, y: f64, inside: bool) -> bool {
@@ -124,8 +126,64 @@ impl RecordingActivity {
         out.drags.sort_unstable();
         if let Some(keys) = &stream.keys {
             out.typing = keys.typing.clone();
+            out.shortcuts = keys.shortcuts.iter().map(|s| s.t_us).collect();
+            out.shortcuts.sort_unstable();
         }
         out
+    }
+
+    /// Source-time bursts of keyboard/mouse activity (GAM-2), scaled by `sensitivity` (0 to 1).
+    pub fn action_bursts(&self, sensitivity: f32) -> Vec<(u64, u64)> {
+        let s = sensitivity.clamp(0.0, 1.0);
+        let min_events = ((1.0 - s) * 3.0).round() as usize + 2;
+        const WINDOW_US: u64 = 2_000_000;
+        const PAD_US: u64 = 500_000;
+        const MERGE_GAP_US: u64 = 1_500_000;
+        const TYPING_SAMPLE_US: u64 = 500_000;
+
+        let mut events: Vec<u64> = Vec::new();
+        events.extend(self.presses.iter().map(|p| p.t_us));
+        events.extend(self.scrolls.iter().map(|(t, _)| *t));
+        events.extend(self.shortcuts.iter().copied());
+        for &(a, b) in &self.drags {
+            events.push(a);
+            events.push(b);
+        }
+        for run in &self.typing {
+            let mut t = run.start_us;
+            while t <= run.end_us {
+                events.push(t);
+                t = t.saturating_add(TYPING_SAMPLE_US);
+            }
+        }
+        events.sort_unstable();
+
+        let mut bursts: Vec<(u64, u64)> = Vec::new();
+        let mut right = 0usize;
+        for left in 0..events.len() {
+            let start = events[left];
+            while right < events.len() && events[right] <= start.saturating_add(WINDOW_US) {
+                right += 1;
+            }
+            if right - left >= min_events {
+                let end = events[right - 1];
+                bursts.push((start.saturating_sub(PAD_US), end.saturating_add(PAD_US)));
+            }
+        }
+        for &(a, b) in &self.drags {
+            if b.saturating_sub(a) >= 800_000 {
+                bursts.push((a.saturating_sub(PAD_US), b.saturating_add(PAD_US)));
+            }
+        }
+        for run in &self.typing {
+            if run.keys as usize >= min_events {
+                bursts.push((
+                    run.start_us.saturating_sub(PAD_US),
+                    run.end_us.saturating_add(PAD_US),
+                ));
+            }
+        }
+        crate::ranges::merge_near(bursts, MERGE_GAP_US)
     }
 
     /// Stretches where the pointer stayed within `radius` (of the source) for at least
@@ -193,5 +251,27 @@ mod tests {
         );
         // Too short a rest is not one.
         assert!(activity.rests(0.01, 1_200_000).is_empty());
+    }
+
+    #[test]
+    fn action_bursts_detect_dense_clicks_and_ignore_isolated_presses() {
+        let mut activity = RecordingActivity::default();
+        activity.presses.push(Press {
+            t_us: 1_000_000,
+            x: 0.5,
+            y: 0.5,
+            button: Some(1),
+        });
+        for i in 0..4 {
+            activity.presses.push(Press {
+                t_us: 10_000_000 + i * 300_000,
+                x: 0.5,
+                y: 0.5,
+                button: Some(1),
+            });
+        }
+        let bursts = activity.action_bursts(0.5);
+        assert_eq!(bursts.len(), 1, "{bursts:?}");
+        assert!(bursts[0].0 >= 9_500_000 && bursts[0].1 <= 11_500_000);
     }
 }

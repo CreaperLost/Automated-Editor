@@ -1554,6 +1554,10 @@ export interface CleanupSettings {
   mouthNoiseSensitivity: number;
   /** A cutting pass also cuts wordless pieces it leaves between two cuts shorter than this; 0 is off. */
   blipMaxMs: number;
+  /** How a protected second sound (game audio) guards silent-mic pauses. */
+  secondaryGuard: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity: number;
 }
 
 /** What the Export dialog starts with. */
@@ -2798,7 +2802,7 @@ export interface McpWorking {
 }
 
 /** An agent app AeroEdits can add itself to. */
-export type McpApp = "claudeApp" | "codex";
+export type McpApp = "claudeApp" | "codex" | "antigravity";
 
 export interface McpAppState {
   app: McpApp;
@@ -2833,8 +2837,8 @@ export interface McpStatus {
   skills: McpSkillState[];
 }
 
-/** An agent that reads skills from a folder: `~/.claude/skills` or `~/.codex/skills`. */
-export type McpSkillHome = "claudeCode" | "codex";
+/** An agent that reads skills from a folder: `~/.claude/skills`, `~/.codex/skills`, or `~/.agents/skills`. */
+export type McpSkillHome = "claudeCode" | "codex" | "antigravity";
 
 export interface McpSkillState {
   home: McpSkillHome;

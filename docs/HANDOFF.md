@@ -142,7 +142,8 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 ## Ideas George turned down: never re-pitch
 
 - Word/forced alignment ("alignment is trash"); anchored notes / notes lane / "Ask AI about this";
-  a motion preview or MP4 with sound for the agent.
+  a motion preview or MP4 with sound for the agent (11 Dec exception: short 5–20 s tie-breaker
+  slices for Antigravity/Gemini under [GAM-6](ROADMAP.md#gam-6), not full-video agent review).
 - Learning from his corrections (unless strictly data-driven and user-approved: LOOP-1), watch
   folders and batch runs, automatic on-screen secret hiding.
 - OBS/MKV import or facecam detection for gaming (he records with AeroShoot).
@@ -213,6 +214,9 @@ These do not block documentation maintenance or unrelated mocked fixes.
 7. **Pending creative/setup checks:** supply STY-2 references (over-face settled 22 Nov: captions may cover the mouth),
    and a longer real Greek recording later. His 9 Dec review answered the rest: see
    [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
+8. **Gaming walkthroughs ([GAM-2](ROADMAP.md#gam-2)):** name a real fullscreen gameplay recording
+   to verify Step 1 (whether AeroShoot captures keys/mouse in fullscreen), and confirm whether car
+   radio / in-game vocal music should be cut as dead time unless you talk over it.
 
 Old branch cleanup is optional repository administration, not a blocker.
 No branches should be deleted merely because the old handoff listed them.

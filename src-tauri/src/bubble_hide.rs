@@ -242,6 +242,7 @@ mod tests {
                 }),
                 caret_end: None,
             }],
+            shortcuts: Vec::new(),
         };
         let probes = probes(&activity);
         assert!(probes.contains(&(S, S, 0.2, 0.2)));

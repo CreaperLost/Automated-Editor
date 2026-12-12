@@ -348,11 +348,18 @@ fn detect_combined_silence(
     track_ids: Option<&[String]>,
     short: Option<&str>,
 ) -> Result<SilenceDetectionResult, String> {
-    let (sounds, revision) = {
+    let (sounds, revision, input_bursts) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         require_handle(reader, project_handle)?;
         let document = target_document(reader, short)?;
+        let bursts = if track_ids.is_some()
+            && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
+        {
+            recording_action_bursts(&document, config.action_sensitivity.unwrap_or(0.5))
+        } else {
+            Vec::new()
+        };
         let selected = if let Some(keys) = track_ids {
             keys.iter()
                 .map(|key| {
@@ -390,10 +397,116 @@ fn detect_combined_silence(
                 ))
             })
             .collect::<Result<Vec<_>, String>>()
-            .map(|sounds| (sounds, document.revision))?
+            .map(|sounds| (sounds, document.revision, bursts))?
     };
     if sounds.is_empty() {
         return Err("Nothing on the timeline is marked as speech: choose a sound to scan".into());
+    }
+    if track_ids.is_some()
+        && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
+    {
+        let (primary_ctx, primary_clips, primary_transcript) = &sounds[0];
+        let (secondary_ctx, secondary_clips, secondary_transcript) = &sounds[1];
+        let ((primary_result, primary_edges), secondary_scan) = std::thread::scope(|scope| {
+            let p = scope.spawn(|| {
+                crate::project::silence::detect_track_silence_with_words(
+                    primary_ctx,
+                    config,
+                    primary_transcript.as_ref(),
+                )
+            });
+            let sensitivity = config.action_sensitivity.unwrap_or(0.5);
+            let s = scope.spawn(move || {
+                crate::project::silence::scan_secondary_game_moments(
+                    secondary_ctx,
+                    sensitivity,
+                    secondary_transcript.as_ref(),
+                )
+            });
+            let primary = p
+                .join()
+                .unwrap_or_else(|_| Err("Silence detection failed".into()))?;
+            let secondary = s
+                .join()
+                .unwrap_or_else(|_| Err("Game audio scan failed".into()))?;
+            Ok::<_, String>((primary, secondary))
+        })?;
+        let mut primary_pauses: Vec<(u64, u64)> = primary_clips
+            .iter()
+            .flat_map(|clip| {
+                primary_result
+                    .suggestions
+                    .iter()
+                    .filter_map(|p| clip.timeline_range(p.start_us, p.end_us))
+                    .chain(
+                        primary_edges
+                            .iter()
+                            .filter_map(|&(a, b)| clip.timeline_range(a, b)),
+                    )
+            })
+            .collect();
+        primary_pauses = crate::ranges::merge(primary_pauses);
+        let burst_refs: Vec<(&[crate::sequence::Clip], Vec<(u64, u64)>)> = input_bursts
+            .iter()
+            .map(|(clips, bursts)| (clips.as_slice(), bursts.clone()))
+            .collect();
+        let (pauses, kept_moments) = crate::project::silence::apply_keep_game_moments(
+            primary_pauses,
+            secondary_clips,
+            &secondary_scan,
+            &burst_refs,
+            config.min_duration_ms,
+        );
+        let mut diagnostics = primary_result.diagnostics.clone();
+        for line in &secondary_scan.diagnostics {
+            if !diagnostics.contains(line) {
+                diagnostics.push(line.clone());
+            }
+        }
+        let dialogue_count = kept_moments
+            .iter()
+            .filter(|m| m.reason == "game dialogue")
+            .count();
+        let action_count = kept_moments.iter().filter(|m| m.reason == "action").count();
+        diagnostics.push(format!(
+            "Keep game moments checked {}: kept {dialogue_count} game dialogue and {action_count} action stretch(es); cut only dead time.",
+            secondary_ctx.track_id
+        ));
+        let dependencies = sounds
+            .iter()
+            .map(|(ctx, _, transcript)| {
+                transcript.as_ref().map(|t| t.dependency()).unwrap_or(
+                    crate::transcript::TranscriptDependency {
+                        track_id: ctx.track_id.clone(),
+                        word_stamp: None,
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        transcript_pauses::validate_analysis(state, project_handle, revision, &dependencies)?;
+        return Ok(SilenceDetectionResult {
+            track_id: ALL_SPEECH.into(),
+            sample_rate: primary_result.sample_rate,
+            channels: primary_result.channels,
+            channel_policy: primary_result.channel_policy,
+            suggestions: pauses
+                .into_iter()
+                .enumerate()
+                .map(|(i, (start_us, end_us))| crate::dsp::SilenceCutInterval {
+                    id: format!("silence-{}", i + 1),
+                    start_us,
+                    end_us,
+                    duration_ms: (end_us - start_us) / 1_000,
+                    selected: true,
+                    source_start_us: start_us,
+                    source_end_us: end_us,
+                })
+                .collect(),
+            diagnostics,
+            thresholds: primary_result.thresholds,
+            transcript_dependencies: dependencies,
+            kept_moments,
+        });
     }
     // Each sound is read on a thread of its own.
     let found = std::thread::scope(|scope| {
@@ -451,6 +564,10 @@ fn detect_combined_silence(
                 .filter_map(|&(a, b)| clip.timeline_range(a, b))
         }));
         pauses = crate::ranges::merge(pauses);
+        diagnostics.push(format!(
+            "Protected secondary source {} (kept any sound above its silence threshold).",
+            sounds[1].0.track_id
+        ));
     }
     let first = &found[0];
     let dependencies = sounds
@@ -489,7 +606,38 @@ fn detect_combined_silence(
             .flat_map(|result| result.thresholds.clone())
             .collect(),
         transcript_dependencies: dependencies,
+        kept_moments: Vec::new(),
     })
+}
+
+/// Source-time keyboard/mouse action bursts paired with the timeline clips for each recording.
+pub(crate) fn recording_action_bursts(
+    document: &crate::project::revision::EditDocument,
+    sensitivity: f32,
+) -> Vec<(Vec<crate::sequence::Clip>, Vec<(u64, u64)>)> {
+    document
+        .assets
+        .iter()
+        .filter(|asset| asset.kind == crate::sequence::AssetKind::Recording)
+        .filter_map(|asset| {
+            let activity =
+                crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
+            let bursts = activity.action_bursts(sensitivity);
+            if bursts.is_empty() {
+                return None;
+            }
+            let clips: Vec<crate::sequence::Clip> = document
+                .sequence
+                .tracks
+                .iter()
+                .filter(|t| !t.muted && !t.hidden)
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.asset == asset.id)
+                .cloned()
+                .collect();
+            (!clips.is_empty()).then_some((clips, bursts))
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -411,6 +411,8 @@ pub enum SkillHome {
     ClaudeCode,
     /// `~/.codex/skills` (the Codex app and CLI).
     Codex,
+    /// `~/.agents/skills` (or `~/.gemini/antigravity/skills`, `~/.gemini/config/skills`).
+    Antigravity,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -440,6 +442,24 @@ fn home_dir(home: SkillHome) -> Option<PathBuf> {
         SkillHome::Codex => {
             env_dir("CODEX_HOME").or_else(|| Some(dirs::home_dir()?.join(".codex")))
         }
+        SkillHome::Antigravity => env_dir("ANTIGRAVITY_HOME").or_else(|| {
+            let user = dirs::home_dir()?;
+            let primary = user.join(".agents");
+            let candidates = [
+                primary.clone(),
+                user.join(".gemini").join("antigravity"),
+                user.join(".gemini").join("config"),
+            ];
+            Some(
+                candidates
+                    .iter()
+                    .find(|base| skill_dir(base).join("SKILL.md").is_file())
+                    .or_else(|| candidates.iter().find(|base| base.join("skills").is_dir()))
+                    .or_else(|| candidates.iter().find(|base| base.is_dir()))
+                    .cloned()
+                    .unwrap_or(primary),
+            )
+        }),
     }
 }
 
@@ -479,10 +499,14 @@ fn state_at(home: SkillHome, base: &Path) -> SkillState {
 }
 
 pub fn states() -> Vec<SkillState> {
-    [SkillHome::ClaudeCode, SkillHome::Codex]
-        .into_iter()
-        .filter_map(|home| Some(state_at(home, &home_dir(home)?)))
-        .collect()
+    [
+        SkillHome::ClaudeCode,
+        SkillHome::Codex,
+        SkillHome::Antigravity,
+    ]
+    .into_iter()
+    .filter_map(|home| Some(state_at(home, &home_dir(home)?)))
+    .collect()
 }
 
 fn install_at(base: &Path) -> Result<(), String> {
@@ -524,6 +548,7 @@ pub fn set_installed(home: SkillHome, installed: bool) -> Result<SkillState, Str
         return Err(match home {
             SkillHome::ClaudeCode => "Claude Code does not seem to be installed".into(),
             SkillHome::Codex => "Codex does not seem to be installed".into(),
+            SkillHome::Antigravity => "Antigravity does not seem to be installed".into(),
         });
     }
     if installed {
@@ -537,7 +562,11 @@ pub fn set_installed(home: SkillHome, installed: bool) -> Result<SkillState, Str
 /// Brings installed skills up to this app's text, at launch, unless the user took the marker out
 /// to keep changes of their own.
 pub fn refresh_installed() {
-    for home in [SkillHome::ClaudeCode, SkillHome::Codex] {
+    for home in [
+        SkillHome::ClaudeCode,
+        SkillHome::Codex,
+        SkillHome::Antigravity,
+    ] {
         let Some(base) = home_dir(home) else { continue };
         refresh_at(&base);
     }
@@ -772,5 +801,12 @@ mod tests {
 
         fs::write(dir.join("SKILL.md"), "---\nname: other\n---\n").unwrap();
         assert!(uninstall_at(base.path()).is_err());
+
+        // Antigravity accepts the same skill folder install/uninstall lifecycle.
+        let agy = tempfile::tempdir().unwrap();
+        install_at(agy.path()).unwrap();
+        let state = state_at(SkillHome::Antigravity, agy.path());
+        assert_eq!(state.home, SkillHome::Antigravity);
+        assert!(state.installed && state.current);
     }
 }

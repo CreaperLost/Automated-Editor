@@ -870,6 +870,7 @@ fn readiness_text() -> String {
                 match s.home {
                     super::skill::SkillHome::ClaudeCode => "Claude Code",
                     super::skill::SkillHome::Codex => "Codex",
+                    super::skill::SkillHome::Antigravity => "Antigravity",
                 },
                 match (s.installed, s.current) {
                     (true, true) => "installed",
@@ -2115,6 +2116,9 @@ pub struct SilenceArgs {
     /// A second sound to keep: cut only where it is quiet too (music, game or video sound).
     #[serde(default)]
     pub protect: Option<String>,
+    /// With `protect`: keep only the game's speech and action. Default: setting `secondaryGuard`.
+    #[serde(default)]
+    pub keep_game_moments: Option<bool>,
     /// false: only report what was found. Default true.
     #[serde(default)]
     pub apply: Option<bool>,
@@ -2175,6 +2179,13 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         ),
         SilenceMode::Silence => None,
     };
+    // A game sound protected: any sound of it, or only its speech and action (GAM-2).
+    let game_moments = args.protect.is_some()
+        && args
+            .keep_game_moments
+            .unwrap_or(levels.secondary_guard == crate::dsp::SecondaryGuardMode::KeepGameMoments);
+    let secondary_guard = game_moments.then_some(crate::dsp::SecondaryGuardMode::KeepGameMoments);
+    let action_sensitivity = game_moments.then_some(levels.action_sensitivity);
     let (result, described) = match args.mode {
         SilenceMode::Silence => {
             let level = &levels.silence;
@@ -2188,6 +2199,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 channel_policy: None,
                 below_speech_db: None,
                 speech_guard: args.speech_guard,
+                secondary_guard,
+                action_sensitivity,
             };
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
@@ -2244,6 +2257,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 refine_word_edges: args.refine_word_edges.unwrap_or(level.refine_word_edges),
                 edge_threshold_db: args.edge_threshold_db.unwrap_or(level.edge_threshold_db),
                 keep_sound_events: args.keep_sound_events.unwrap_or(level.keep_sound_events),
+                secondary_guard,
+                action_sensitivity,
             };
             // Every microphone: each needs its transcript, which the pass checks.
             let key = match args.stream {
@@ -2335,6 +2350,26 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         }
     }
     lines.extend(result.diagnostics);
+    if !result.kept_moments.is_empty() {
+        const SHOWN: usize = 12;
+        let mut kept: Vec<String> = result
+            .kept_moments
+            .iter()
+            .take(SHOWN)
+            .map(|m| {
+                format!(
+                    "{}-{} {}",
+                    super::tools::clock(m.start_us),
+                    super::tools::clock(m.end_us),
+                    m.reason
+                )
+            })
+            .collect();
+        if result.kept_moments.len() > SHOWN {
+            kept.push(format!("{} more", result.kept_moments.len() - SHOWN));
+        }
+        lines.push(format!("Kept: {}.", kept.join(", ")));
+    }
     applied(
         ctx,
         match args.mode {
