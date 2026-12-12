@@ -15,9 +15,6 @@ interface AgentStore {
   status: McpStatus | null;
   /** Bumped whenever the proposals change, so the transcript's review list reloads. */
   version: number;
-  /** File > AI agents… */
-  dialogOpen: boolean;
-  setDialogOpen: (open: boolean) => void;
   setProposals: (proposals: ProposalsView) => void;
   setStatus: (status: McpStatus) => void;
   refresh: () => Promise<void>;
@@ -29,8 +26,6 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
   proposals: null,
   status: null,
   version: 0,
-  dialogOpen: false,
-  setDialogOpen: (dialogOpen) => set({ dialogOpen }),
   setProposals: (proposals) => {
     // A reply about a project switched away from while the call ran is dropped: its batch ids
     // would name the open project's batches.

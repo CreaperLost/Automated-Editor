@@ -260,6 +260,7 @@ fn preview_mock_writes_the_front_end_answers() {
         "mcp_status",
         json(crate::mcp::status(&dir.path().join("config"))),
     );
+    put("agent_tools", json(crate::mcp::tool_groups::tool_groups()));
 
     // This machine's folders never reach the file.
     let mut text = serde_json::to_string_pretty(&Value::Object(out)).unwrap();

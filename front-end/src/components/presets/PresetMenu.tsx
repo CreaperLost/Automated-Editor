@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { BadgeCheck, BookOpen, Check, Circle, AlertCircle, Copy, FolderOpen, History, Loader2, Pencil, Play, RotateCcw, Save, Smartphone, Trash2 } from "lucide-react";
+import { BadgeCheck, BookOpen, Check, Circle, AlertCircle, Copy, FolderOpen, History, List, Loader2, Pencil, Play, RotateCcw, Save, Smartphone, Trash2 } from "lucide-react";
 import { api } from "../../lib/ipc";
 import type { OpenedProject, PresetRunEvent, PresetRunPlan, PresetVersion, PresetView } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { Button, Menu, MenuButton, type MenuEntry, DialogBackdrop } from "../ui";
 import { presetsChanged, usePresets } from "./usePresets";
 import { listenTo } from "../../lib/windowSync";
@@ -22,6 +23,7 @@ export const fewWords = (description: string) => {
 export const PresetMenu: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const project = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
+  const openSettings = useSettingsWindow((s) => s.openSettings);
   const view = usePresets(project?.projectHandle, project?.revision);
   const [naming, setNaming] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -139,6 +141,7 @@ export const PresetMenu: React.FC<{ onError: (message: string) => void }> = ({ o
     { label: `What ${view.projectPreset} does…`, icon: History, hint: "Summary and earlier versions", onSelect: () => setSummaryOpen(true) },
     { label: "Method and rules…", icon: BookOpen, onSelect: () => current && setEditing(current) },
     ...removeEntries,
+    { label: "All presets…", icon: List, hint: "Every preset, and what the agent can do", onSelect: () => openSettings("presets") },
     { label: "Open the presets folder", icon: FolderOpen, onSelect: () => void api.showInFinder(view.folder) },
   ];
 
@@ -444,7 +447,7 @@ const SummaryDialog: React.FC<{
 };
 
 /** The agent's method and the user's rules for a preset, as Markdown. A built-in is saved as a copy. */
-const MethodDialog: React.FC<{
+export const MethodDialog: React.FC<{
   preset: PresetView;
   taken: string[];
   onClose: () => void;

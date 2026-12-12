@@ -2812,6 +2812,12 @@ export interface McpAppState {
 }
 
 /** The local MCP server AI agents connect to, through `aeroedits --mcp-stdio`. */
+/** The agent's tools in plain-word groups (`mcp::tool_groups`, UI-15). */
+export interface ToolGroup {
+  group: string;
+  tools: { name: string; summary: string; online: boolean }[];
+}
+
 export interface McpStatus {
   enabled: boolean;
   /** Agents' proposals are accepted as they arrive. */
