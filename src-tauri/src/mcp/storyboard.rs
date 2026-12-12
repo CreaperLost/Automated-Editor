@@ -157,6 +157,12 @@ pub struct Tile {
     pub chapter: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub say: String,
+    /// What the game says in the stretch (its sound's transcript) (GAM-6).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub game_say: String,
+    /// Clicks, keys and scrolls in the stretch and the game sound's level (GAM-6).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub activity: String,
 }
 
 /// The sheet and where its tiles are, for the app to map clicks back to tiles.
@@ -246,10 +252,84 @@ pub(crate) struct Facts {
     pub words: Vec<(u64, u64, String)>,
     /// A short's frame: split between camera and screen outside its scenes.
     pub vertical: bool,
+    /// What the game says (its sound's transcript), on the edited timeline (GAM-6).
+    pub game_words: Vec<(u64, u64, String)>,
+    /// Clicks, typed keys and scroll ticks on the edited timeline, in order (GAM-6).
+    pub inputs: Vec<(u64, Input)>,
+    /// The game sound's level, (start, end, rms, peak) linear, once measured (GAM-6).
+    pub game_levels: Vec<(u64, u64, f32, f32)>,
+}
+
+/// One input from the recorder's telemetry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Input {
+    Click,
+    Keys(u32),
+    Scroll,
+}
+
+/// Game speech closer than this reads as one span.
+const GAME_SPAN_BRIDGE_US: u64 = 1_500_000;
+
+/// The project's game or desktop sounds (`<asset>.<stream>`), recordings first.
+pub(crate) fn game_sounds(document: &EditDocument) -> Vec<String> {
+    let mut keys: Vec<(bool, String)> = document
+        .assets
+        .iter()
+        .flat_map(|asset| {
+            let recording = asset.kind == crate::sequence::AssetKind::Recording;
+            asset
+                .streams
+                .iter()
+                .filter(|s| {
+                    s.kind == crate::sequence::StreamKind::Sound
+                        && s.role == crate::sequence::Role::Background
+                })
+                .map(move |s| (!recording, format!("{}.{}", asset.id, s.id)))
+        })
+        .collect();
+    keys.sort_by_key(|k| k.0);
+    keys.into_iter().map(|k| k.1).collect()
+}
+
+/// The words of `key`'s transcript that are kept, on `document`'s timeline, in order.
+fn edited_words(
+    document: &EditDocument,
+    root: &std::path::Path,
+    key: &str,
+) -> Vec<(u64, u64, String)> {
+    let transcript = crate::transcript::store::load_transcript(root, key)
+        .ok()
+        .flatten();
+    let (Some(transcript), Ok(clock)) = (transcript, document.transcript_clock(key)) else {
+        return Vec::new();
+    };
+    let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
+    let mut words: Vec<(u64, u64, String)> = view
+        .words
+        .into_iter()
+        .filter_map(|w| {
+            Some((
+                w.edited_start_us?,
+                w.edited_end_us?,
+                w.word.text.trim().into(),
+            ))
+        })
+        .collect();
+    words.sort_by_key(|w| w.0);
+    words
+}
+
+fn db(level: f32) -> f32 {
+    20.0 * level.max(1e-6).log10()
 }
 
 impl Facts {
-    fn gather(document: &EditDocument, root: &std::path::Path, stream: Option<&str>) -> Self {
+    pub(crate) fn gather(
+        document: &EditDocument,
+        root: &std::path::Path,
+        stream: Option<&str>,
+    ) -> Self {
         let mut facts = Facts {
             vertical: document.short_layout.is_some(),
             ..Default::default()
@@ -307,26 +387,133 @@ impl Facts {
         facts.graphics.sort_by_key(|g| g.0);
         facts.chapters = crate::chapters::timeline(&document.chapters, document);
         if let Some(key) = stream {
-            let transcript = crate::transcript::store::load_transcript(root, key)
-                .ok()
-                .flatten();
-            if let (Some(transcript), Ok(clock)) = (transcript, document.transcript_clock(key)) {
-                let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-                facts.words = view
-                    .words
-                    .into_iter()
-                    .filter_map(|w| {
-                        Some((
-                            w.edited_start_us?,
-                            w.edited_end_us?,
-                            w.word.text.trim().into(),
-                        ))
-                    })
-                    .collect();
-                facts.words.sort_by_key(|w| w.0);
+            facts.words = edited_words(document, root, key);
+        }
+        // GAM-6: what the game says, when its sound is transcribed.
+        facts.game_words = game_sounds(document)
+            .iter()
+            .filter(|key| Some(key.as_str()) != stream)
+            .map(|key| edited_words(document, root, key))
+            .find(|words| !words.is_empty())
+            .unwrap_or_default();
+        // And the player's inputs, from each recording's telemetry.
+        for asset in document
+            .assets
+            .iter()
+            .filter(|a| a.kind == crate::sequence::AssetKind::Recording)
+        {
+            let activity =
+                crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
+            let clock = document.picture_clock(&asset.id);
+            let mut push = |t: u64, input: Input| {
+                if let Some(at) = clock.source_to_edited_us(t) {
+                    facts.inputs.push((at, input));
+                }
+            };
+            activity
+                .presses
+                .iter()
+                .for_each(|p| push(p.t_us, Input::Click));
+            activity
+                .typing
+                .iter()
+                .for_each(|r| push(r.start_us, Input::Keys(r.keys)));
+            activity
+                .shortcuts
+                .iter()
+                .for_each(|&t| push(t, Input::Keys(1)));
+            activity
+                .scrolls
+                .iter()
+                .for_each(|s| push(s.0, Input::Scroll));
+        }
+        facts.inputs.sort_by_key(|i| i.0);
+        facts
+    }
+
+    /// Measures the game sound over `from..to` on the video's timeline (GAM-6).
+    pub fn measure_game(
+        &mut self,
+        context: &crate::project::waveform::WaveformTrackContext,
+        from: u64,
+        to: u64,
+    ) {
+        let buckets = ((to.saturating_sub(from)) / 250_000)
+            .clamp(1, crate::project::waveform::MAX_QUERY_BUCKETS as u64)
+            as usize;
+        if let Ok(page) =
+            crate::project::waveform::query_waveform(context, from, to, buckets, &|| false)
+        {
+            self.game_levels = page
+                .buckets
+                .iter()
+                .filter(|b| !b.gap)
+                .map(|b| (b.start_us, b.end_us, b.rms, b.peak))
+                .collect();
+        }
+    }
+
+    /// Inputs and the game sound's level over `a..b`: "3 clicks, 40 keys; game -30 dB, peak
+    /// -8 dB"; empty when there is neither.
+    pub fn activity(&self, a: u64, b: u64) -> String {
+        let (mut clicks, mut keys, mut scrolls) = (0usize, 0u32, 0usize);
+        let first = self.inputs.partition_point(|i| i.0 < a);
+        for (_, input) in self.inputs[first..].iter().take_while(|i| i.0 < b) {
+            match input {
+                Input::Click => clicks += 1,
+                Input::Keys(n) => keys += n,
+                Input::Scroll => scrolls += 1,
             }
         }
-        facts
+        let mut parts = Vec::new();
+        if clicks > 0 {
+            parts.push(super::actions::plural(clicks, "click"));
+        }
+        if keys > 0 {
+            parts.push(super::actions::plural(keys as usize, "key"));
+        }
+        if scrolls > 0 {
+            parts.push(super::actions::plural(scrolls, "scroll"));
+        }
+        let mut out = if parts.is_empty() && !self.inputs.is_empty() {
+            "no input".to_string()
+        } else {
+            parts.join(", ")
+        };
+        let levels: Vec<_> = self
+            .game_levels
+            .iter()
+            .filter(|l| l.1 > a && l.0 < b)
+            .collect();
+        if !levels.is_empty() {
+            let power = levels.iter().map(|l| l.2 * l.2).sum::<f32>() / levels.len() as f32;
+            let peak = levels.iter().map(|l| l.3).fold(0.0, f32::max);
+            if !out.is_empty() {
+                out.push_str("; ");
+            }
+            out.push_str(&format!(
+                "game {:.0} dB, peak {:.0} dB",
+                db(power.sqrt()),
+                db(peak)
+            ));
+        }
+        out
+    }
+
+    /// The game's speech over `from..to` as spans, words closer than 1.5 s joined (GAM-6).
+    pub fn game_spans(&self, from: u64, to: u64) -> Vec<(u64, u64, String)> {
+        let mut spans: Vec<(u64, u64, String)> = Vec::new();
+        for (a, b, text) in self.game_words.iter().filter(|w| w.1 > from && w.0 < to) {
+            match spans.last_mut() {
+                Some(last) if a.saturating_sub(last.1) < GAME_SPAN_BRIDGE_US => {
+                    last.1 = last.1.max(*b);
+                    last.2.push(' ');
+                    last.2.push_str(text);
+                }
+                _ => spans.push((*a, *b, text.clone())),
+            }
+        }
+        spans
     }
 
     /// Where the picture changes, and how firmly each change holds a tile edge.
@@ -424,6 +611,17 @@ impl Facts {
                 .find(|c| c.0 >= a && c.0 < b)
                 .map(|c| c.1.clone()),
             say: shorten(&said.join(" "), SAY_CHARS),
+            game_say: shorten(
+                &self
+                    .game_words
+                    .iter()
+                    .filter(|w| w.0 >= a && w.0 < b)
+                    .map(|w| w.2.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                SAY_CHARS,
+            ),
+            activity: self.activity(a, b),
         }
     }
 }
@@ -490,15 +688,30 @@ pub(super) fn spoken_stream(
     take.or_else(|| super::tools::transcribed_stream(reader, None).ok())
 }
 
+/// Where the game sound's level is read, on the video's timeline (a short's levels are left
+/// out) (GAM-6).
+pub(super) fn game_context(
+    reader: &crate::project::ProjectReader,
+    short: Option<&str>,
+) -> Option<crate::project::waveform::WaveformTrackContext> {
+    if short.is_some() {
+        return None;
+    }
+    game_sounds(reader.document())
+        .iter()
+        .find_map(|key| crate::commands::sound_context(reader, key, true).ok())
+}
+
 pub fn build(
     state: &AppState,
     args: &StoryboardArgs,
     progress: &dyn Fn(f64, &str),
 ) -> Result<Board, String> {
-    let (root, stream) = with_reader(state, |reader| {
+    let (root, stream, game) = with_reader(state, |reader| {
         Ok((
             reader.root().to_path_buf(),
             spoken_stream(reader, args.short.as_deref()),
+            game_context(reader, args.short.as_deref()),
         ))
     })?;
     let max_tiles = args.max_tiles.unwrap_or(DEFAULT_TILES).clamp(1, MAX_TILES);
@@ -524,7 +737,10 @@ pub fn build(
             if to <= from {
                 return Err("toUs must come after fromUs, inside the timeline".into());
             }
-            let facts = Facts::gather(document, &root, stream.as_deref());
+            let mut facts = Facts::gather(document, &root, stream.as_deref());
+            if let Some(game) = &game {
+                facts.measure_game(game, from, to);
+            }
             let ranges = split(from, to, &facts.marks(), max_tiles);
             let mut frames = Vec::with_capacity(ranges.len());
             let mut tiles = Vec::with_capacity(ranges.len());
@@ -726,8 +942,12 @@ pub(crate) fn boards(
     range: (Option<u64>, Option<u64>),
 ) -> Result<(Vec<ReviewBoard>, u64, Facts, u64), String> {
     let state = ctx.state;
-    let (root, stream) = with_reader(state, |reader| {
-        Ok((reader.root().to_path_buf(), spoken_stream(reader, short)))
+    let (root, stream, game) = with_reader(state, |reader| {
+        Ok((
+            reader.root().to_path_buf(),
+            spoken_stream(reader, short),
+            game_context(reader, short),
+        ))
     })?;
     let canvas = {
         let (document, _, _) = super::frames::document(state, short)?;
@@ -741,7 +961,10 @@ pub(crate) fn boards(
         if to <= from {
             return Err("toUs must come after fromUs, inside the timeline".into());
         }
-        let facts = Facts::gather(document, &root, stream.as_deref());
+        let mut facts = Facts::gather(document, &root, stream.as_deref());
+        if let Some(game) = &game {
+            facts.measure_game(game, from, to);
+        }
         let every = density.every_us();
         let plan = board_plan(from, to, every, density.per_image(), density.most_images());
         let total: usize = plan.iter().map(Vec::len).sum();
@@ -819,6 +1042,8 @@ pub(crate) fn boards(
 }
 
 const BOARD_TEXT_PX: f32 = 10.0;
+/// Game speech spans a review board lists.
+const MAX_GAME_SPANS: usize = 16;
 
 /// The `storyboard` answer for a review board: the images, then what they cover and the
 /// graphics, zooms and chapters in them, a line each.
@@ -842,8 +1067,9 @@ fn board_answer(ctx: &Ctx, args: &StoryboardArgs, density: Density) -> Result<Ve
     )];
     let mut out = Vec::with_capacity(boards.len() + 1);
     for (i, board) in boards.iter().enumerate() {
+        let activity = facts.activity(board.from_us, board.to_us);
         lines.push(format!(
-            "Image {}: {}-{} ({}..{}), {} frames, {}x{}.",
+            "Image {}: {}-{} ({}..{}), {} frames, {}x{}{}.",
             i + 1,
             clock(board.from_us),
             clock(board.to_us),
@@ -851,7 +1077,12 @@ fn board_answer(ctx: &Ctx, args: &StoryboardArgs, density: Density) -> Result<Ve
             board.to_us,
             board.tiles,
             board.width,
-            board.height
+            board.height,
+            if activity.is_empty() {
+                String::new()
+            } else {
+                format!("; {activity}")
+            }
         ));
     }
     let (from, to) = (
@@ -883,6 +1114,31 @@ fn board_answer(ctx: &Ctx, args: &StoryboardArgs, density: Density) -> Result<Ve
         .collect();
     if !chapters.is_empty() {
         lines.push(format!("Chapters: {}.", chapters.join("; ")));
+    }
+    let spans = facts.game_spans(from, to);
+    if !spans.is_empty() {
+        let shown: Vec<String> = spans
+            .iter()
+            .take(MAX_GAME_SPANS)
+            .map(|s| {
+                format!(
+                    "{}-{} \"{}\"",
+                    clock(s.0),
+                    clock(s.1),
+                    shorten(&s.2, SAY_CHARS)
+                )
+            })
+            .collect();
+        let more = spans.len().saturating_sub(MAX_GAME_SPANS);
+        lines.push(format!(
+            "Game speech: {}{}.",
+            shown.join("; "),
+            if more > 0 {
+                format!("; {more} more")
+            } else {
+                String::new()
+            }
+        ));
     }
     if to < end {
         lines.push(format!(
@@ -970,7 +1226,8 @@ pub fn storyboard(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let header = format!(
         "Storyboard of {what}, revision {}: {}, {}x{}, read left to right in rows of {}. \
          A line a tile: its stretch (and in microseconds), the moment its frame shows, what the \
-         frame shows (screen, screen+cam, camera, split, graphic, blank), then what is said.",
+         frame shows (screen, screen+cam, camera, split, graphic, blank), then inputs and the game \
+         sound's level, what is said, and what the game says.",
         board.revision,
         super::actions::plural(board.tiles.len(), "tile"),
         board.width,
@@ -1004,8 +1261,14 @@ fn tile_line(tile: &Tile) -> String {
     if let Some(chapter) = &tile.chapter {
         line.push_str(&format!(", chapter \"{chapter}\""));
     }
+    if !tile.activity.is_empty() {
+        line.push_str(&format!("; {}", tile.activity));
+    }
     if !tile.say.is_empty() {
         line.push_str(&format!(" | \"{}\"", tile.say));
+    }
+    if !tile.game_say.is_empty() {
+        line.push_str(&format!(" | game: \"{}\"", tile.game_say));
     }
     line
 }
@@ -1095,6 +1358,7 @@ mod tests {
                 (8 * S, 9 * S, "Now".into()),
             ],
             vertical: false,
+            ..Default::default()
         };
         let marks = facts.marks();
         for t in [10, 20, 30, 34, 40, 45, 50, 3, 8, 9] {
@@ -1222,6 +1486,55 @@ mod tests {
         };
         assert!(text.contains("a frame every 1 s"), "{text}");
         assert!(text.contains("Image 1: 0:00.00-"), "{text}");
+    }
+
+    /// GAM-6: a stretch reads with its inputs, the game sound's level and the game's speech.
+    #[test]
+    fn a_stretch_tells_inputs_game_sound_and_game_speech() {
+        const S: u64 = 1_000_000;
+        let facts = Facts {
+            game_words: vec![
+                (2 * S, 3 * S, "Get".into()),
+                (3 * S, 4 * S, "in!".into()),
+                (9 * S, 10 * S, "Radio".into()),
+            ],
+            inputs: vec![
+                (S, Input::Click),
+                (2 * S, Input::Keys(30)),
+                (3 * S, Input::Keys(1)),
+                (4 * S, Input::Scroll),
+                (12 * S, Input::Click),
+            ],
+            // A quarter of full scale (-12 dB) throughout, one peak at half (-6 dB).
+            game_levels: vec![(0, 5 * S, 0.25, 0.5), (5 * S, 10 * S, 0.25, 0.25)],
+            ..Default::default()
+        };
+        assert_eq!(
+            facts.activity(0, 10 * S),
+            "1 click, 31 keys, 1 scroll; game -12 dB, peak -6 dB"
+        );
+        assert_eq!(
+            facts.activity(5 * S, 10 * S),
+            "no input; game -12 dB, peak -12 dB"
+        );
+        assert_eq!(
+            facts.game_spans(0, 20 * S),
+            [
+                (2 * S, 4 * S, "Get in!".to_string()),
+                (9 * S, 10 * S, "Radio".to_string())
+            ]
+        );
+        let tile = facts.tile(1, (0, 5 * S), 2 * S, None);
+        assert_eq!(tile.game_say, "Get in!");
+        let line = tile_line(&tile);
+        assert!(
+            line.ends_with(
+                "; 1 click, 31 keys, 1 scroll; game -12 dB, peak -6 dB | game: \"Get in!\""
+            ),
+            "{line}"
+        );
+        // A project with neither says nothing.
+        assert_eq!(Facts::default().activity(0, S), "");
     }
 
     #[test]
