@@ -3921,5 +3921,382 @@
       }
     ]
   },
-  "transcript_suggestions": []
+  "transcript_suggestions": [],
+  "agent_tools": [
+    {
+      "group": "Open and look around",
+      "tools": [
+        {
+          "name": "status",
+          "online": false,
+          "summary": "Where the open project stands, in a few lines: length, sounds and whether they are transcribed, mouth noises muted, zooms, layouts, captions, chapters, shorts, whether each camera has a face track for framing shorts, and anything running."
+        },
+        {
+          "name": "project_info",
+          "online": false,
+          "summary": "The open project: name, revision, length, canvas size, tracks (V1 is the bottom video track), and media with their streams."
+        },
+        {
+          "name": "scan",
+          "online": false,
+          "summary": "An overview before an edit, changing nothing: microphones, cameras, mouse data, the transcribers and AI key ready, and a first estimate of each pass for a preset (mouth noises, gaps, silence, fillers and retakes, layouts, zooms)."
+        },
+        {
+          "name": "open",
+          "online": false,
+          "summary": "Opens an AeroEdits project folder in the editor window, replacing the one open."
+        },
+        {
+          "name": "create",
+          "online": false,
+          "summary": "Makes a new project (in the default projects folder unless `location`) and opens it."
+        },
+        {
+          "name": "preset",
+          "online": false,
+          "summary": "How to run a whole edit: the preset for a kind of video (its method: the steps, what to ask the user, the defaults; the user's own rules for it; its saved choices) and the general rules."
+        },
+        {
+          "name": "settings",
+          "online": false,
+          "summary": "Reads or changes this project's settings (changes from its preset; `library` `kind: preset`)."
+        },
+        {
+          "name": "more",
+          "online": false,
+          "summary": "Tools an edit rarely needs, left out of this list to save tokens: `tool` alone gives one's description and arguments; with `args` it runs, as if called directly."
+        }
+      ]
+    },
+    {
+      "group": "Read the video",
+      "tools": [
+        {
+          "name": "transcript_get",
+          "online": false,
+          "summary": "What is said, as lines of phrases on the edited timeline: `[start-end] w-<first>..w-<last> text`."
+        },
+        {
+          "name": "timeline_get",
+          "online": false,
+          "summary": "The clips on every track, on the edited timeline: id, track (V1, V2, A1, ...), start and end, the media and stream it plays, and from where in it."
+        },
+        {
+          "name": "timeline_view",
+          "online": false,
+          "summary": "A PNG of a stretch of the edited timeline: a filmstrip of frames, the voice's waveform and the words with their ids, on one time ruler, with pending cut proposals shaded."
+        },
+        {
+          "name": "storyboard",
+          "online": false,
+          "summary": "One small PNG contact sheet of the whole edit (or `fromUs`-`toUs`, or a short with `short`): a tile per scene, split where the camera or a short's scene, a zoom, a graphic, a chapter or a long silence starts, short stretches merged."
+        },
+        {
+          "name": "frame_render",
+          "online": false,
+          "summary": "The finished frame at a moment of the edited timeline as it will export (layout, zooms, cursor, overlays, captions), as a PNG; for motion, one sheet of `moments` or across a `graphic`."
+        },
+        {
+          "name": "layout_get",
+          "online": false,
+          "summary": "Where things are on the canvas at a moment, in canvas pixels: the screen recording, the webcam bubble, overlays and captions."
+        },
+        {
+          "name": "telemetry_get",
+          "online": false,
+          "summary": "What the mouse and keyboard did, on the edited timeline: clicks and scrolls with their positions on the recorded screen (0-1, x right, y down), typing stretches (key count and caret position, never the text) and shortcuts pressed, when the recorder recorded the keyboard, and the zooms in the edit."
+        },
+        {
+          "name": "source_search",
+          "online": false,
+          "summary": "Finds a word or phrase in every transcript: the recording, imported takes and videos, including what the edit cut out."
+        },
+        {
+          "name": "playhead",
+          "online": false,
+          "summary": "The user's playhead on the edited timeline."
+        }
+      ]
+    },
+    {
+      "group": "Editing",
+      "tools": [
+        {
+          "name": "propose_cuts",
+          "online": false,
+          "summary": "Proposes cutting time out of the video or a take `short` (every track, closing the gap, as word cuts do)."
+        },
+        {
+          "name": "propose_edit",
+          "online": false,
+          "summary": "Proposes timeline edits, applied in order as one undo step once the user accepts: addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, trimClip, split, delete, deleteRange, rippleTrim, link, unlink, setMagnetic, setClip, setSpeed, restoreCuts (the schema lists each one's fields)."
+        },
+        {
+          "name": "proposals_list",
+          "online": false,
+          "summary": "The proposal batches and what became of them: pending, accepted (and by autopilot), rejected or withdrawn, item by item for cuts."
+        },
+        {
+          "name": "proposal_withdraw",
+          "online": false,
+          "summary": "Takes back one of your batches that is still waiting for the user."
+        },
+        {
+          "name": "plan",
+          "online": false,
+          "summary": "The plan for this edit, a Markdown file kept in the project (`plan.md`): per moment the words (ids from `transcript_get`), purpose, what the viewer sees, treatment and reason, then what the user locked."
+        },
+        {
+          "name": "joins",
+          "online": false,
+          "summary": "Cuts for the user to listen to (you can't hear)."
+        },
+        {
+          "name": "speed",
+          "online": false,
+          "summary": "Plays clips faster or slower, 0.25x to 8x, keeping their media and the sound's pitch: a clip gets shorter or longer (with what it is linked to)."
+        },
+        {
+          "name": "undo",
+          "online": false,
+          "summary": "Undoes the last change to the edit, whoever made it."
+        },
+        {
+          "name": "undo_batch",
+          "online": false,
+          "summary": "Undoes one of your accepted batches, while nothing has changed the edit after it."
+        },
+        {
+          "name": "redo",
+          "online": false,
+          "summary": "Redoes the last undone change."
+        },
+        {
+          "name": "checkpoint",
+          "online": false,
+          "summary": "Named moments to go back to: the edit, the graphics' files and the caption marks."
+        }
+      ]
+    },
+    {
+      "group": "Speech and sound",
+      "tools": [
+        {
+          "name": "transcribe",
+          "online": true,
+          "summary": "Transcribes a sound."
+        },
+        {
+          "name": "transcript_fix",
+          "online": false,
+          "summary": "Corrects words the transcriber got wrong: `fixes` is a list of `word` (id from transcript_get) and its right `text`."
+        },
+        {
+          "name": "mouth_noises",
+          "online": false,
+          "summary": "Finds clicks, pops, lip smacks and breaths in the speech and mutes those clear of words (one undo step)."
+        },
+        {
+          "name": "silence",
+          "online": false,
+          "summary": "Jump cuts: finds pauses and cuts them out of every track (one undo step)."
+        },
+        {
+          "name": "fillers",
+          "online": true,
+          "summary": "Cuts filler words (um, uh, ...), retakes (a sentence restarted) and drinking sounds in the transcript, one undo step: the app's rules plus an AI review."
+        },
+        {
+          "name": "fillers_review",
+          "online": false,
+          "summary": "In-house filler and retake review: you read the transcript yourself, so nothing goes to OpenRouter."
+        }
+      ]
+    },
+    {
+      "group": "Look and layout",
+      "tools": [
+        {
+          "name": "layouts",
+          "online": false,
+          "summary": "Layouts: how the screen and the camera share the frame, on the video or a short (`short`: its id or title)."
+        },
+        {
+          "name": "faces",
+          "online": false,
+          "summary": "Webcam face detection: finds the face in every camera stream (on this computer, YuNet) so shorts frame each camera clip on it."
+        },
+        {
+          "name": "zooms",
+          "online": false,
+          "summary": "Zooms."
+        },
+        {
+          "name": "captions",
+          "online": false,
+          "summary": "The caption lines as they show, numbered, with each line's emphasis word in *stars*; `short` for a short's or clip's."
+        },
+        {
+          "name": "chapters",
+          "online": false,
+          "summary": "YouTube chapters."
+        },
+        {
+          "name": "effects",
+          "online": false,
+          "summary": "Blur or hide (solid block, safest) what must not be seen: API keys, tokens, emails, balances."
+        },
+        {
+          "name": "media_import",
+          "online": false,
+          "summary": "Imports files (videos, sounds, pictures, or .aero recording folders) into the open project's Media, as the Media panel's Import does; a `.cube` LUT goes to the project's LUTs, for the style's `frame.camera.grade.lut`."
+        }
+      ]
+    },
+    {
+      "group": "Graphics",
+      "tools": [
+        {
+          "name": "graphics",
+          "online": false,
+          "summary": "Motion graphics and their rules: whether the renderer is installed, the templates (variables, types, defaults), the user's library (saved templates, each with when to use it: look there before writing a new graphic) and the project's graphics (id, where they play, variables, style, render)."
+        },
+        {
+          "name": "graphic_add",
+          "online": false,
+          "summary": "Adds graphics, all `items` in one call and one undo step: each from a template or a copy of a library item (`library`), at `atUs` on the edited timeline or at `atWord` (an id from transcript_get), on a Graphics track over the video, for `lengthUs` (default its own); `actionWord` sets its `cue` to when that word is said."
+        },
+        {
+          "name": "graphic_set",
+          "online": false,
+          "summary": "Changes a graphic: its variables (checked against what it declares; null resets one), its name, its length on the timeline, its style (`project` or a style from `library`), `look` tokens of its own, and with `short` how it shows there (`slot`: `full` frame, `screen` split beside the face, `overFace` over the face filling the frame, `camera`, or `overScreen` under the captions)."
+        },
+        {
+          "name": "graphic_write_file",
+          "online": false,
+          "summary": "Writes a file into a graphic's folder (index.html, or an image or font it uses), for a composition of your own; answers with HyperFrames' lint of it."
+        },
+        {
+          "name": "graphic_render",
+          "online": false,
+          "summary": "Renders the graphics (or one) for the video's canvas now, or with `short` a short's for its 9:16 frame, waiting, and reports each one's lint, render and whether it cuts in and out or eases (only an overlay over the full-screen camera eases)."
+        },
+        {
+          "name": "graphic_templatize",
+          "online": false,
+          "summary": "Turns a graphic you wrote (one the user likes) toward a general template for the user's library: returns its source, what the app already sees in it (network references, missing brand colours, fixed text) and the rules to rewrite it by (text as variables, style colours, timing from data-duration, viewport layout with a portrait block, a cut unless data-entrance is \"ease\", no network)."
+        },
+        {
+          "name": "graphic_check",
+          "online": false,
+          "summary": "The library's gate for a graphic, run by the app (no model): HyperFrames' check (lint, runtime, overflow, contrast) at 16:9 and 9:16 with its text and with long text, stills at 3 s and 8 s (see-through at both ends, so its timing follows the clip), each text variable changing the picture, no network, style colours."
+        },
+        {
+          "name": "graphics_install",
+          "online": true,
+          "summary": "Installs the graphics renderer (HyperFrames with its own Node and Chrome: a 200 MB download, about 500 MB on disk, in the app's data folder)."
+        },
+        {
+          "name": "library",
+          "online": false,
+          "summary": "The user's styles (how graphics, captions and the frame look, move and sound), presets (what the app does for a kind of video: cleanup, captions, zooms, layouts, shorts, export, the method you follow) and favourite layouts, kept for every project."
+        },
+        {
+          "name": "library_save",
+          "online": false,
+          "summary": "Saves a graphic to the user's graphics library as a template every project can reuse with new text, once it passes the gate (graphic_check, run again here)."
+        },
+        {
+          "name": "library_remove",
+          "online": false,
+          "summary": "Removes an item (id or name, from `graphics`) from the user's graphics library, for every project."
+        }
+      ]
+    },
+    {
+      "group": "Shorts and clips",
+      "tools": [
+        {
+          "name": "short_from_take",
+          "online": false,
+          "summary": "Makes a vertical short from a take: a new recording made for the short (the user retelling one part of the video to camera)."
+        },
+        {
+          "name": "short_footage",
+          "online": false,
+          "summary": "What plays under a short made from a take, while the take talks."
+        },
+        {
+          "name": "shorts",
+          "online": false,
+          "summary": "Shorts made from a take, the Shorts tab: a new recording of the user retelling part of the video, with the video's footage and graphics under it (clips cut from the video are `clips`)."
+        },
+        {
+          "name": "clips",
+          "online": false,
+          "summary": "Clips: vertical clips (9:16) cut from the edited video, the Clips tab (shorts made from a take are `shorts`)."
+        }
+      ]
+    },
+    {
+      "group": "Faceless videos",
+      "tools": [
+        {
+          "name": "faceless",
+          "online": false,
+          "summary": "Faceless videos: a long (5-8 min, 16:9) or short (30-58 s, 9:16) video made from a story, with generated narration and graphics, no camera."
+        },
+        {
+          "name": "faceless_sources",
+          "online": false,
+          "summary": "The research watchlist: X accounts tracked in groups (labs, leaders, research, news, security, creators; each with a likes floor), YouTube channels watched for what they cover, TikTok and Instagram creators."
+        },
+        {
+          "name": "faceless_research",
+          "online": false,
+          "summary": "Research for the open faceless production, with every fact checked by the app."
+        },
+        {
+          "name": "faceless_script",
+          "online": false,
+          "summary": "The open faceless production's script and its three reviews, checked by the app."
+        }
+      ]
+    },
+    {
+      "group": "Review and export",
+      "tools": [
+        {
+          "name": "check",
+          "online": false,
+          "summary": "The check before export, the one the export dialog shows: black frames, blips and words cut partway, zooms that flash by, captions over the webcam, chapters YouTube would drop, loudness, missing files, proposals waiting, graphics over a face or the captions, words under a platform's bars (it renders each graphic and looks at its frames)."
+        },
+        {
+          "name": "export",
+          "online": false,
+          "summary": "Exports the video (the canvas size and frame rate unless given; next to the project unless `destination`)."
+        },
+        {
+          "name": "export_status",
+          "online": false,
+          "summary": "How the export started with `export` is going."
+        },
+        {
+          "name": "publish",
+          "online": false,
+          "summary": "Any video's YouTube package (the user sees it on the Export page) and upload."
+        }
+      ]
+    },
+    {
+      "group": "Research",
+      "tools": [
+        {
+          "name": "video_research",
+          "online": true,
+          "summary": "Study a video from a link (YouTube and the other sites yt-dlp reads) to understand what it says and how it is made."
+        }
+      ]
+    }
+  ]
 }

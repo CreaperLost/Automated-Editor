@@ -32,6 +32,7 @@ pub mod skill;
 pub mod storyboard;
 #[cfg(test)]
 pub(crate) mod tests_support;
+pub mod tool_groups;
 pub mod tools;
 mod video_research;
 mod views;

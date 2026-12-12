@@ -14,6 +14,7 @@ import {
   Loader2,
   Redo2,
   RotateCcw,
+  Settings,
   SlidersHorizontal,
   Undo2,
   Upload,
@@ -36,15 +37,13 @@ import {
   resetWorkspaceLayout,
   type LayoutPreset,
 } from "../layout/dockLayout";
-import { useAgentStore } from "../../stores/agentStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { PresetMenu } from "../presets/PresetMenu";
 import { HistoryPopover } from "./HistoryPopover";
 import { Button, IconButton, Menu, MenuButton, Tabs, cn, type MenuEntry } from "../ui";
 
 // Loaded when first opened.
-const AgentsDialog = React.lazy(() => import("../settings/AgentsDialog").then((m) => ({ default: m.AgentsDialog })));
-const AccountsDialog = React.lazy(() => import("../settings/AccountsDialog").then((m) => ({ default: m.AccountsDialog })));
-const HotkeysDialog = React.lazy(() => import("../settings/HotkeysDialog").then((m) => ({ default: m.HotkeysDialog })));
+const SettingsWindow = React.lazy(() => import("../settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 
 interface EditorTopBarProps {
   onOpenExport: () => void;
@@ -88,13 +87,11 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   // Faceless is a tab only for a faceless production.
   const faceless = useFacelessStore((s) => s.production);
   const bindings = useHotkeyStore((s) => s.bindings);
-  const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const advancedSettings = useUiMode((s) => s.advanced);
   const setAdvancedSettings = useUiMode((s) => s.setAdvanced);
-  // The Agent panel opens it too.
-  const agentsOpen = useAgentStore((s) => s.dialogOpen);
-  const [accountsOpen, setAccountsOpen] = useState(false);
-  const setAgentsOpen = useAgentStore((s) => s.setDialogOpen);
+  // The Agent panel and the Preset menu open it too.
+  const settingsOpen = useSettingsWindow((s) => s.page !== null);
+  const openSettings = useSettingsWindow((s) => s.openSettings);
 
   const shortcut = (action: "undo" | "redo") => (bindings[action][0] ? formatBinding(bindings[action][0]) : undefined);
   const run = (work: () => Promise<unknown>) => void work().catch((err) => onError(String(err)));
@@ -147,9 +144,10 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
       checked: advancedSettings,
       onSelect: () => setAdvancedSettings(!advancedSettings),
     },
-    { label: "Keyboard shortcuts…", icon: Keyboard, onSelect: () => setHotkeysOpen(true) },
-    { label: "AI agents…", icon: Bot, onSelect: () => setAgentsOpen(true) },
-    { label: "Accounts…", icon: Upload, onSelect: () => setAccountsOpen(true) },
+    { label: "Settings…", icon: Settings, onSelect: () => openSettings("general") },
+    { label: "Keyboard shortcuts…", icon: Keyboard, onSelect: () => openSettings("shortcuts") },
+    { label: "AI agents…", icon: Bot, onSelect: () => openSettings("agents") },
+    { label: "Accounts…", icon: Upload, onSelect: () => openSettings("accounts") },
   ];
 
   return (
@@ -255,9 +253,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
         )}
       </div>
       <Suspense fallback={null}>
-        {hotkeysOpen && <HotkeysDialog onClose={() => setHotkeysOpen(false)} />}
-        {agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
-        {accountsOpen && <AccountsDialog onClose={() => setAccountsOpen(false)} />}
+        {settingsOpen && <SettingsWindow onError={onError} />}
       </Suspense>
     </header>
   );

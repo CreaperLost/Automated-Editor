@@ -107,6 +107,7 @@ import {
   PresetInput,
   PresetPart,
   PresetsView,
+  ToolGroup,
   PresetRunPlan,
   DeliveryView,
   ExportChangesView,
@@ -422,6 +423,8 @@ export const api = {
   transcriptAiSuggest: (projectHandle: string, trackId: string, engine?: FillerEngine) =>
     invokeTauri<TranscriptCutSuggestion[]>("transcript_ai_suggest", { projectHandle, trackId, engine }),
   mcpStatus: () => invokeTauri<McpStatus>("mcp_status"),
+  /** The agent's tools, in plain-word groups. */
+  agentTools: () => invokeTauri<ToolGroup[]>("agent_tools"),
   mcpSetEnabled: (enabled: boolean) => invokeTauri<McpStatus>("mcp_set_enabled", { enabled }),
   /** Adds AeroEdits to (or removes it from) the Claude app's or Codex's MCP settings. */
   mcpAppConnect: (app: McpApp, connected: boolean) =>
