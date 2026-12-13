@@ -36,6 +36,7 @@ pub mod mcp;
 pub mod media;
 pub mod media_bin;
 pub mod models;
+pub mod moments;
 pub mod music_library;
 pub mod own_library;
 mod perf;

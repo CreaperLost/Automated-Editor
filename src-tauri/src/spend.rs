@@ -1,6 +1,6 @@
 //! What a video cost: each paid call the app makes for a project (narration, Treg searches and
 //! page reads, drawn pictures, generated thumbnails, online transcription, the AI review,
-//! chapter and clip passes) written to the
+//! chapter, clip and moment passes) written to the
 //! project's `spend.json` as it happens, outside the undo history (money spent stays spent).
 //! A cost the service didn't report is kept as unknown, never as nothing. The agent's own
 //! tokens and calls made before the project existed (discovering stories) are not here.

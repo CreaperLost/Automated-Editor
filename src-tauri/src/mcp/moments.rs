@@ -1,0 +1,272 @@
+//! `moments`: the moment finder pass (HYP-1). Finds the jokes, fails, wins, shocks and
+//! reactions of the edit and keeps them in the project for the hype pass; changes nothing in
+//! the edit.
+use super::actions::{pick_sound, plural, Want};
+use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
+use crate::moments::{Inputs, Moment, Stored};
+use crate::sequence::Role;
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::Value;
+
+pub static TOOLS: [ToolDef; 1] = [ToolDef {
+    name: "moments",
+    description: "Moments for a high-energy edit: jokes, fails, wins, shocks and reactions, \
+        each with its time in the edit and a strength 0-1, from loud lines and reaction words, \
+        game loudness spikes, sudden quiet, laughter, key and mouse bursts and one cheap AI \
+        pass for punchlines (when a key is set; `ai: false` skips it). `op`: `list` (the \
+        default, the ones kept for this edit) or `find` (run the pass and keep them). A cut \
+        clears them. Changes nothing in the edit.",
+    schema: schema::<MomentsArgs>,
+    read_only: false,
+    run: moments,
+}];
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum MomentsOp {
+    #[default]
+    List,
+    Find,
+}
+
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentsArgs {
+    /// list (default) or find.
+    #[serde(default)]
+    pub op: MomentsOp,
+    /// find: the AI pass for punchlines. Default true when a key is set.
+    #[serde(default)]
+    pub ai: Option<bool>,
+}
+
+/// At most this many moments are listed in a reply.
+const SHOWN: usize = 80;
+
+fn moments(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
+    let args: MomentsArgs = params(args)?;
+    super::actions::opened(ctx)?;
+    match args.op {
+        MomentsOp::List => {
+            let stored = with_reader(ctx.state, |reader| {
+                Ok(crate::moments::load(reader.root(), reader.document()))
+            })?;
+            match stored {
+                Some(stored) => text(describe(&stored, None)),
+                None => text("No moments kept for this edit: `op: find` finds them."),
+            }
+        }
+        MomentsOp::Find => find(ctx, args),
+    }
+}
+
+/// A game sound to scan: its waveform, its clips and its transcript.
+type GameSound = (
+    crate::project::WaveformTrackContext,
+    Vec<crate::sequence::Clip>,
+    Option<crate::transcript::Transcript>,
+);
+
+fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
+    let (root, stamp, revision, games, bursts) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let mut games: Vec<GameSound> = Vec::new();
+        for asset in &document.assets {
+            for stream in asset.streams.iter().filter(|s| s.role == Role::Background) {
+                let clips: Vec<_> = document
+                    .sequence
+                    .tracks
+                    .iter()
+                    .filter(|t| !t.muted)
+                    .flat_map(|t| &t.clips)
+                    .filter(|c| c.asset == asset.id && c.stream == stream.id)
+                    .cloned()
+                    .collect();
+                if clips.is_empty() {
+                    continue;
+                }
+                let key = format!("{}.{}", asset.id, stream.id);
+                let sound = crate::commands::sound_context(reader, &key, false)?;
+                let transcript = crate::transcript::store::load_transcript(reader.root(), &key)?;
+                games.push((sound, clips, transcript));
+            }
+        }
+        let mut bursts = Vec::new();
+        for (clips, found) in crate::commands::recording_action_bursts(document, 0.5) {
+            for (a, b) in found {
+                bursts.extend(clips.iter().filter_map(|c| c.timeline_range(a, b)));
+            }
+        }
+        Ok((
+            reader.root().to_path_buf(),
+            crate::moments::stamp(document),
+            document.revision,
+            games,
+            crate::ranges::merge(bursts),
+        ))
+    })?;
+    let mut inputs = Inputs {
+        words: &[],
+        level: &|_, _| None,
+        spikes: Vec::new(),
+        quiet: Vec::new(),
+        bursts,
+    };
+    for (n, (sound, clips, transcript)) in games.iter().enumerate() {
+        ctx.progress(
+            0.1 + 0.4 * n as f64 / games.len() as f64,
+            "Listening to the game sound",
+        );
+        let scan =
+            crate::project::silence::scan_secondary_game_moments(sound, 0.5, transcript.as_ref())?;
+        inputs.spikes.extend(
+            scan.spikes
+                .iter()
+                .filter_map(|&(at, db)| Some((crate::moments::on_timeline(clips, at)?, db))),
+        );
+        inputs.quiet.extend(
+            scan.quiet_drops
+                .iter()
+                .filter_map(|&at| crate::moments::on_timeline(clips, at)),
+        );
+    }
+    let speech = match pick_sound(ctx, None, Want::Transcribed) {
+        Ok(key) => Some(super::clips::speech(ctx, &key)?),
+        Err(_) => None,
+    };
+    let level = |from, to| speech.as_ref().and_then(|(_, l)| l.level(from, to));
+    if let Some((words, _)) = &speech {
+        inputs.words = words;
+        inputs.level = &level;
+    }
+    let use_ai = !inputs.words.is_empty() && args.ai.unwrap_or(true) && ctx.host.ai_review_ready();
+    let mut client = if use_ai {
+        Some(crate::ai::client_from_settings(&ctx.host.config_dir())?)
+    } else {
+        None
+    };
+    ctx.progress(0.7, "Finding moments");
+    let (found, failed) = crate::moments::find(
+        &inputs,
+        client
+            .as_mut()
+            .map(|c| c as &mut dyn crate::ai::client::JsonModel),
+    );
+    let model = client.as_ref().map(|c| {
+        crate::spend::record_pass(
+            &root,
+            "Moments",
+            c.provider_label(),
+            c.spent(),
+            "punchlines",
+        );
+        crate::ai::client::JsonModel::describe(c)
+    });
+    let stored = crate::moments::save(&root, stamp, revision, found, model)?;
+    let note = match (&failed, use_ai, inputs.words.is_empty()) {
+        (Some(e), _, _) => Some(format!("The AI pass failed ({e}); the rest stand.")),
+        (None, false, false) => Some("No AI pass (no key, or `ai: false`).".to_string()),
+        (None, _, true) => Some("Nothing is transcribed: no lines, laughter or AI pass.".into()),
+        _ => None,
+    };
+    text(describe(&stored, note))
+}
+
+fn line(m: &Moment) -> String {
+    let said = if m.text.is_empty() {
+        String::new()
+    } else {
+        format!(": \"{}\"", m.text)
+    };
+    format!(
+        "{} {} {:.2} ({}){said}",
+        clock(m.at_us),
+        m.kind.label(),
+        m.strength,
+        m.why.join(", ")
+    )
+}
+
+fn describe(stored: &Stored, note: Option<String>) -> String {
+    let mut lines = vec![format!(
+        "{} in this edit (time, kind, strength 0-1, why):",
+        plural(stored.moments.len(), "moment")
+    )];
+    lines.extend(stored.moments.iter().take(SHOWN).map(line));
+    if stored.moments.len() > SHOWN {
+        lines.push(format!("...and {} more.", stored.moments.len() - SHOWN));
+    }
+    lines.extend(note);
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests_support::lesson;
+    use super::super::tools::{call, find as tool, Ctx, Output};
+    use serde_json::{json, Value};
+
+    fn run(ctx: &mut Ctx, args: Value) -> String {
+        let out = call(tool("moments").unwrap(), ctx, args).unwrap();
+        match &out[0] {
+            Output::Text(t) => t.clone(),
+            _ => panic!("text expected"),
+        }
+    }
+
+    #[test]
+    fn find_keeps_them_status_names_them_and_a_cut_clears_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _key) = lesson(dir.path());
+        let mut ctx = Ctx::new(&host, "test", false);
+        assert!(run(&mut ctx, json!({})).starts_with("No moments kept"));
+        let found = run(&mut ctx, json!({ "op": "find" }));
+        assert!(found.contains("in this edit"), "{found}");
+        assert!(found.contains("No AI pass"), "{found}");
+        let status = run_status(&mut ctx);
+        assert!(status.contains("Moments: "), "{status}");
+        // A cut moves the edit's times: the moments go.
+        crate::commands::project_sequence_edit_impl(
+            &host.state,
+            current_handle(&host),
+            current_revision(&host),
+            serde_json::from_value(json!({
+                "kind": "deleteRange", "ranges": [{ "startUs": 0, "endUs": 500_000 }], "ripple": true
+            }))
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        assert!(run(&mut ctx, json!({})).starts_with("No moments kept"));
+        assert!(!run_status(&mut ctx).contains("Moments: "));
+    }
+
+    fn run_status(ctx: &mut Ctx) -> String {
+        match &call(tool("status").unwrap(), ctx, json!({})).unwrap()[0] {
+            Output::Text(t) => t.clone(),
+            _ => panic!("text expected"),
+        }
+    }
+
+    fn current_handle(host: &super::super::tests_support::BareHost) -> String {
+        host.state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .summary
+            .project_handle
+            .clone()
+    }
+
+    fn current_revision(host: &super::super::tests_support::BareHost) -> u64 {
+        host.state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .revision
+    }
+}

@@ -517,7 +517,7 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
 }
 
 /// The kept words of transcript `key` in play order, and the measured loudness of its speech.
-fn speech(
+pub(super) fn speech(
     ctx: &Ctx,
     key: &str,
 ) -> Result<(Vec<crate::transcript::edit::TranscriptViewWord>, Loudness), String> {
@@ -550,14 +550,14 @@ fn speech(
 }
 
 /// A sound's measured loudness, file by file.
-struct Loudness {
+pub(super) struct Loudness {
     segments: Vec<crate::project::reader::SegmentSummary>,
     analyses: Vec<Option<std::sync::Arc<crate::media::polish::SegmentAnalysis>>>,
 }
 
 impl Loudness {
     /// The mean square over source time `from`..`to`, if measured.
-    fn level(&self, from: u64, to: u64) -> Option<f64> {
+    pub(super) fn level(&self, from: u64, to: u64) -> Option<f64> {
         let segments = &self.segments;
         let i = segments
             .iter()

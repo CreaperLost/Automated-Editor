@@ -83,7 +83,35 @@ fn lines(words: &[TranscriptViewWord]) -> Vec<Line> {
     out
 }
 
-fn phrase_in(text: &str) -> Option<&'static str> {
+/// A line of speech as the moment passes see it: where it starts and ends (edited time) and its
+/// words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpokenLine {
+    pub edited_us: u64,
+    pub edited_end_us: u64,
+    pub text: String,
+}
+
+/// The kept words cut into lines the way [`moments`] does, so a moment found on one line by
+/// another pass (HYP-1's AI pass) lands on the same span.
+pub fn spoken_lines(words: &[TranscriptViewWord]) -> Vec<SpokenLine> {
+    lines(words)
+        .into_iter()
+        .map(|line| {
+            let first = &words[line.words[0]];
+            let last = &words[*line.words.last().unwrap()];
+            let at = first.edited_start_us.unwrap_or(0);
+            SpokenLine {
+                edited_us: at,
+                edited_end_us: last.edited_end_us.unwrap_or(at),
+                text: line.text,
+            }
+        })
+        .collect()
+}
+
+/// The reaction phrase in `text`, if any.
+pub fn phrase_in(text: &str) -> Option<&'static str> {
     let plain: String = text
         .to_lowercase()
         .chars()

@@ -1043,6 +1043,9 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                 spent.short()
             ));
         }
+        if let Some(found) = crate::moments::load(reader.root(), document) {
+            lines.push(crate::moments::status_line(&found));
+        }
         if let Ok(Some(plan)) = super::plan::load(reader.root()) {
             lines.push(format!(
                 "Plan: {} lines kept for this edit; read it first (`more` `tool: plan`) and \

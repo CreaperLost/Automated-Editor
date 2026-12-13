@@ -22,6 +22,7 @@ pub mod ipc;
 mod layouts;
 mod library;
 pub(crate) mod look_check;
+mod moments;
 mod plan;
 mod presets;
 mod propose;

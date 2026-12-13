@@ -10,6 +10,7 @@ pub mod chapters;
 pub mod client;
 pub mod fillers;
 pub mod local;
+pub mod moments;
 #[cfg(test)]
 mod review_probe;
 pub mod shorts;

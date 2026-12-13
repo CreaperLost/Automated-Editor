@@ -6,7 +6,8 @@ they want, and report back. A pass costs you a line of text; reading a transcrip
 frames costs far more, so do that only when a step fails, the user asks, or the user chose a
 thorough review. The actions are the `aeroedits` MCP tools, or `aeroedits do <action>` in a shell.
 A tool named here that isn't in your list (`speed`, `transcript_fix`, `clips`, ...) runs
-through `more`.
+through `more`. For a high-energy edit, `moments` `op: find` lists the jokes, fails, wins,
+shocks and reactions to hit.
 
 Two kinds of vertical video, as the app's two tabs: **shorts** are made from a new take the user
 recorded (`short_from_take`, then `short_footage`; listed, renamed and removed with `shorts`),

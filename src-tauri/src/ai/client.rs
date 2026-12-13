@@ -244,7 +244,7 @@ impl JsonModel for ChatClient {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -261,7 +261,9 @@ mod tests {
     /// Serves each canned (status, body) once and returns the raw requests it got. It never
     /// waits long (QUAL-7): a request that doesn't come within 10 s, or a client that hangs up
     /// half way, ends it, so a test fails instead of hanging the whole run.
-    fn fake_server(replies: Vec<(u16, String)>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    pub(crate) fn fake_server(
+        replies: Vec<(u16, String)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
         use std::io::{Read, Write};
         const PATIENCE: Duration = Duration::from_secs(10);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

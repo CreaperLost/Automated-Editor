@@ -200,6 +200,7 @@ pub const ONLINE: &[&str] = &[
     "fillers",
     "graphics_install",
     "video_research",
+    "moments",
 ];
 
 pub fn online(name: &str) -> bool {
@@ -217,6 +218,7 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::effects::TOOLS.iter())
             .chain(super::actions::ACTIONS.iter())
             .chain(super::clips::TOOLS.iter())
+            .chain(super::moments::TOOLS.iter())
             .chain(super::review::TOOLS.iter())
             .chain(super::search::TOOLS.iter())
             .chain(super::plan::TOOLS.iter())
@@ -272,6 +274,8 @@ pub const MORE: &[&str] = &[
     "faceless_sources",
     // RES-1 (7 Dec): studying someone else's video, not part of an edit.
     "video_research",
+    // HYP-1 (13 Dec): moments for high-energy edits.
+    "moments",
     // PUB-1/2 (7 Nov) put `publish` here; on 8 Nov it went to the main list: every video
     // is packaged at export (George: "app wide").
 ];
@@ -384,7 +388,8 @@ static TOOLS: [ToolDef; 14] = [
             files in), short_from_take (make one), short_footage (the video's footage, B-roll \
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \
             video, the Clips tab): clips (list, create, find, range, rename, remove). Both: \
-            faces (frame the camera on the face). layouts (camera and screen \
+            faces (frame the camera on the face). moments (jokes, fails, wins to \
+            hit in a hype edit). layouts (camera and screen \
             sections, only when the user raises them); timeline_get (every clip); undo_batch \
             (undo one of your batches); redo (the undo taken back); checkpoint (named moments to go back to); playhead (where the user's playhead is, or show them a moment); source_search (a phrase in every transcript, cut parts too); \
             layout_get (a layout's details); telemetry_get (mouse and keys at a time); speed \
