@@ -1581,8 +1581,9 @@ mod tests {
         // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
         // 53,971; 54,000. 12 Dec (GAM-2): `silence` `keepGameMoments`, 54,115; 54,200.
         // 12 Dec (GAM-6): `timeline_view` `slice` (a 20 s file for agents that hear), 54,323;
-        // 54,400.
+        // 54,400. 13 Dec (HYP-2): `effects` `snap_zoom`, `shake` and `flash` with their
+        // settings, 54,710; 54,800.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 54_400, "the tool list grew to {size} characters");
+        assert!(size < 54_800, "the tool list grew to {size} characters");
     }
 }

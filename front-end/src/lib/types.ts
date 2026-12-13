@@ -779,7 +779,26 @@ export interface SoundPlaced {
 }
 
 /** A screen effect's kind (FX-2). */
-export type EffectKind = "blur" | "hide" | "spotlight" | "magnify" | "dim" | "blurBehind" | "behindPerson";
+export type EffectKind =
+  | "blur"
+  | "hide"
+  | "spotlight"
+  | "magnify"
+  | "dim"
+  | "blurBehind"
+  | "behindPerson"
+  | "snapZoom"
+  | "shake"
+  | "flash";
+
+/** A snap zoom's, shake's or flash's own settings (HYP-2). */
+export interface EffectHype {
+  face?: boolean;
+  frames?: number;
+  easeOut?: boolean;
+  decay?: number;
+  color?: string;
+}
 
 /** A rectangle, each value 0 to 1 of a picture's width or height. */
 export interface EffectArea {
@@ -799,6 +818,7 @@ export interface ScreenEffect {
   area: EffectArea;
   amount?: number;
   graphic?: string;
+  hype?: EffectHype;
 }
 
 /** An effect showing at a moment: where it is on the canvas (0 to 1) and its stretch on the timeline. */

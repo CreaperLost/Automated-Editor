@@ -1,10 +1,11 @@
 //! `effects`: screen effects (FX-2): blur or hide what must not be seen, a spotlight, a
-//! magnifier, dimming or blurring behind a graphic, and a graphic behind the person. Boxes are given as seen in a rendered frame, and
+//! magnifier, dimming or blurring behind a graphic, a graphic behind the person, and snap
+//! zooms, shakes and flashes of the whole frame (HYP-2). Boxes are given as seen in a rendered frame, and
 //! stay on what the recording shows there through zooms, crops, layouts and cuts.
 use super::actions::{applied, opened, plural};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
 use crate::commands::effects as commands;
-use crate::effects::{Area, EffectKind, ScreenEffect};
+use crate::effects::{Area, EffectKind, Hype, ScreenEffect};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,7 +19,10 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         tokens, emails, balances. Spotlight and magnify only when asked; dim, blur_behind or \
         behind_person (person in front) on a graphic clip (`graphic`). add: `kind`, `box` (0..1 of the frame as frame_render shows it at \
         `atUs`/`atWord`) until `untilUs` (default +5 s); it stays on what the recording shows \
-        there. Also list, move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
+        there. snap_zoom (`box` middle or `face`; amount 1.1-1.6, `frames` 0-3, `easeOut`), \
+        shake (amount 0.1-1, `decay` 0-1), flash (`color`): the whole frame under captions, \
+        0.8/0.5/0.25 s by default. Also list, \
+        move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
     read_only: false,
     run: effects,
@@ -45,6 +49,9 @@ pub enum Kind {
     Dim,
     BlurBehind,
     BehindPerson,
+    SnapZoom,
+    Shake,
+    Flash,
 }
 
 impl From<Kind> for EffectKind {
@@ -57,6 +64,9 @@ impl From<Kind> for EffectKind {
             Kind::Dim => Self::Dim,
             Kind::BlurBehind => Self::BlurBehind,
             Kind::BehindPerson => Self::BehindPerson,
+            Kind::SnapZoom => Self::SnapZoom,
+            Kind::Shake => Self::Shake,
+            Kind::Flash => Self::Flash,
         }
     }
 }
@@ -91,6 +101,30 @@ pub struct EffectsArgs {
     /// Spotlight, dim: 0.1-0.95 dark; magnify: 1.5-4x; blur, blur_behind: 0-1 coarse.
     #[serde(default)]
     pub amount: Option<f32>,
+    #[serde(default)]
+    pub face: bool,
+    #[serde(default)]
+    pub frames: Option<u8>,
+    #[serde(default)]
+    pub ease_out: bool,
+    #[serde(default)]
+    pub decay: Option<f32>,
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+impl EffectsArgs {
+    /// A snap zoom's, shake's or flash's own settings, if any were given.
+    fn hype(&self) -> Option<Hype> {
+        let hype = Hype {
+            face: self.face,
+            frames: self.frames,
+            ease_out: self.ease_out,
+            decay: self.decay,
+            color: self.color.clone(),
+        };
+        (hype != Hype::default()).then_some(hype)
+    }
 }
 
 fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -156,6 +190,7 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     },
                     amount: args.amount,
                     graphic: Some(graphic.clone()),
+                    hype: None,
                 });
                 commands::project_effects_set_impl(
                     ctx.state,
@@ -170,6 +205,11 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 return text(applied(ctx, "effects", &before, vec![line])?);
             }
             let at = at(&args)?.ok_or("Give `atUs` or `atWord`")?;
+            let boxless = match kind {
+                EffectKind::Shake | EffectKind::Flash => true,
+                EffectKind::SnapZoom => args.face,
+                _ => false,
+            };
             let area = args
                 .area
                 .map(|b| Area {
@@ -178,12 +218,27 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     w: b.w,
                     h: b.h,
                 })
-                .ok_or("Give `box` (x, y, w, h from 0 to 1)")?;
-            let until = args.until_us.unwrap_or(at + DEFAULT_LENGTH_US);
+                .or(boxless.then_some(Area {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 1.0,
+                    h: 1.0,
+                }))
+                .ok_or(match kind {
+                    EffectKind::SnapZoom => "Give `box` (the zoom's point is its middle) or `face`",
+                    _ => "Give `box` (x, y, w, h from 0 to 1)",
+                })?;
+            let length = match kind {
+                EffectKind::SnapZoom => 800_000,
+                EffectKind::Shake => 500_000,
+                EffectKind::Flash => 250_000,
+                _ => DEFAULT_LENGTH_US,
+            };
+            let until = args.until_us.unwrap_or(at + length);
             if until <= at {
                 return Err("`untilUs` must be after the start".into());
             }
-            let effect = commands::project_effect_add_impl(
+            let effect = commands::project_effect_add_with_impl(
                 ctx.state,
                 before.handle.clone(),
                 before.revision,
@@ -192,6 +247,7 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 until - at,
                 area,
                 args.amount,
+                args.hype(),
             )?
             .effect;
             let line = format!(

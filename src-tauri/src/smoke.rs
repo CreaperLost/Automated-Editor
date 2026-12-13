@@ -926,6 +926,111 @@ fn smoke_portrait_export_draws_captions() {
     );
 }
 
+/// HYP-2: a snap zoom (1.5x on the top left of the screen, reached in 2 frames, eased back)
+/// at 0.8-1.8 s, a shake at 2.3-3.1 s and a white flash at 4.4-4.8 s, exported; six frames
+/// at 0.5, 1.5 ... 5.5 s land on each. The flash is checked by the frame's mean level; the
+/// zoom and shake are looked at in the frames.
+#[test]
+fn smoke_snap_zoom_shake_and_flash() {
+    use crate::commands::effects::project_effect_add_with_impl;
+    use crate::effects::{Area, EffectKind, Hype};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let mut revision = opened.revision;
+    let whole = Area {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    for (kind, at, length, area, hype) in [
+        (
+            EffectKind::SnapZoom,
+            800_000,
+            1_000_000,
+            Area {
+                x: 0.2,
+                y: 0.2,
+                w: 0.2,
+                h: 0.2,
+            },
+            Hype {
+                frames: Some(2),
+                ease_out: true,
+                ..Hype::default()
+            },
+        ),
+        (
+            EffectKind::Shake,
+            2_300_000,
+            800_000,
+            whole,
+            Hype::default(),
+        ),
+        (
+            EffectKind::Flash,
+            4_400_000,
+            400_000,
+            whole,
+            Hype::default(),
+        ),
+    ] {
+        let amount = (kind == EffectKind::SnapZoom).then_some(1.5);
+        revision = project_effect_add_with_impl(
+            &state,
+            handle.clone(),
+            revision,
+            kind,
+            at,
+            length,
+            area,
+            amount,
+            Some(hype),
+        )
+        .unwrap_or_else(|e| panic!("add {kind:?}: {e}"))
+        .project
+        .revision;
+    }
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-effects"), "1280x720");
+    let (flash, after) = (mean_level(&written, 4.45), mean_level(&written, 5.0));
+    assert!(
+        flash > after + 60.0,
+        "flash: mean level {flash:.0} at 4.45 s, {after:.0} at 5.0 s"
+    );
+    eprintln!(
+        "smoke: snap zoom 0.8-1.8 s, shake 2.3-3.1 s, flash 4.4-4.8 s (mean level {flash:.0} \
+         at 4.45 s, {after:.0} at 5.0 s) -> {}",
+        written.display()
+    );
+}
+
+/// The mean of every colour value (0 to 255) of the frame at `at` seconds.
+fn mean_level(file: &Path, at: f64) -> f64 {
+    let (raw, _) = ffmpeg(&[
+        "-v",
+        "error",
+        "-ss",
+        &format!("{at:.3}"),
+        "-i",
+        &file.to_string_lossy(),
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]);
+    raw.iter().map(|&v| f64::from(v)).sum::<f64>() / raw.len().max(1) as f64
+}
+
 /// RES-4's acceptance: research's camera moves find the zoom in one of our own exports, where
 /// the zoom is known (1.8× centred at 30%, 35% from 1.5 s to 4.5 s, gliding 0.4 s).
 #[test]

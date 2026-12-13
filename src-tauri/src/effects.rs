@@ -11,6 +11,11 @@
 //!
 //! A blur or hide is drawn fully for its whole stretch: it never fades, so nothing it covers
 //! shows for even a frame.
+//!
+//! Snap zooms, shakes and flashes (HYP-2) move or cover the whole frame under the captions,
+//! timed on the screen recording's clock like the rest: [`frame_view_at`] gives the move (a
+//! scale and shift every layer takes, GPU and CPU alike) and [`flash_at`] the colour over it.
+//! A shake's path comes from its id, so the preview and the export draw the same one.
 use crate::project::revision::EditDocument;
 use crate::sequence::Role;
 use serde::{Deserialize, Serialize};
@@ -40,12 +45,23 @@ pub enum EffectKind {
     /// The graphic sits behind the camera's person (in front of their room), from the
     /// camera's matte (FX-1): words and shapes stand behind the head (LAY-5).
     BehindPerson,
+    /// The whole frame punches in on a point or the face, held, then snapped or eased back.
+    SnapZoom,
+    /// The whole frame shakes, dying away.
+    Shake,
+    /// A white or coloured flash over the frame, fading out.
+    Flash,
 }
 
 impl EffectKind {
-    /// Drawn on a recording's picture (all but the ones behind a graphic).
+    /// Timed on a recording's clock (all but the ones behind a graphic).
     pub fn on_screen(self) -> bool {
         !self.behind_graphic()
+    }
+
+    /// Moves or covers the whole frame rather than a box of the screen (HYP-2).
+    pub fn whole_frame(self) -> bool {
+        matches!(self, Self::SnapZoom | Self::Shake | Self::Flash)
     }
 
     /// Follows a graphic clip rather than a stretch of a recording.
@@ -67,6 +83,9 @@ impl EffectKind {
             Self::Dim => "dim behind graphic",
             Self::BlurBehind => "blur behind graphic",
             Self::BehindPerson => "graphic behind the person",
+            Self::SnapZoom => "snap zoom",
+            Self::Shake => "shake",
+            Self::Flash => "flash",
         }
     }
 }
@@ -126,7 +145,38 @@ pub struct ScreenEffect {
     /// The graphic clip a dim or blur behind sits under: it plays with that clip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub graphic: Option<String>,
+    /// A snap zoom's, shake's or flash's own settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hype: Option<Hype>,
 }
+
+/// Settings of a snap zoom, shake or flash (HYP-2); each defaults when left out.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Hype {
+    /// Snap zoom: on the camera's face instead of the middle of `area`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub face: bool,
+    /// Snap zoom: frames (of 30 a second) to reach the full zoom, 0 to 3 (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames: Option<u8>,
+    /// Snap zoom: eases back out over a quarter second instead of snapping back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ease_out: bool,
+    /// Shake: how fast it dies away, 0 (not at all) to 1 (default 0.6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decay: Option<f32>,
+    /// Flash: its colour, `#RRGGBB` (default white).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+}
+
+/// One frame of the 30 a second that a snap zoom's `frames` counts.
+pub const SNAP_FRAME_US: u64 = 33_333;
+/// A shake's path changes direction this many times a second.
+const SHAKE_HZ: f32 = 18.0;
+/// A shake at amount 1 moves the frame this share of its height at most.
+const SHAKE_REACH: f32 = 0.04;
 
 fn whole() -> Area {
     Area {
@@ -146,6 +196,9 @@ impl ScreenEffect {
             EffectKind::Magnify => (2.0, 1.5, 4.0),
             EffectKind::Blur | EffectKind::BlurBehind => (0.5, 0.0, 1.0),
             EffectKind::Hide | EffectKind::BehindPerson => (1.0, 1.0, 1.0),
+            EffectKind::SnapZoom => (1.3, 1.1, 1.6),
+            EffectKind::Shake => (0.5, 0.1, 1.0),
+            EffectKind::Flash => (0.9, 0.1, 1.0),
         };
         self.amount
             .filter(|a| a.is_finite())
@@ -162,11 +215,200 @@ impl ScreenEffect {
         if self.kind.covers() {
             return 1.0;
         }
+        if self.kind.whole_frame() {
+            return self.hype_weight(source_us - self.start_us);
+        }
         let ease = EASE_US.min((self.end_us - self.start_us) / 2).max(1);
         let edge = (source_us - self.start_us).min(self.end_us - 1 - source_us);
         let t = (edge as f32 / ease as f32).min(1.0);
         t * t * (3.0 - 2.0 * t)
     }
+}
+
+impl ScreenEffect {
+    fn hype(&self) -> Hype {
+        self.hype.clone().unwrap_or_default()
+    }
+
+    /// How far in a snap zoom, shake or flash is `elapsed` µs after it starts (0 to 1).
+    fn hype_weight(&self, elapsed: u64) -> f32 {
+        let length = (self.end_us - self.start_us).max(1);
+        let left = length - elapsed.min(length);
+        let smooth = |t: f32| {
+            let t = t.clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        match self.kind {
+            EffectKind::SnapZoom => {
+                let hype = self.hype();
+                // Frame i (from 0) of a snap reached in n frames shows (i + 1) / (n + 1) of it.
+                let frames = u64::from(hype.frames.unwrap_or(1).min(3));
+                let rise = ((elapsed / SNAP_FRAME_US + 1) as f32 / (frames + 1) as f32).min(1.0);
+                let fall = if hype.ease_out {
+                    smooth(left as f32 / EASE_US.min(length / 2).max(1) as f32)
+                } else {
+                    1.0
+                };
+                rise * fall
+            }
+            EffectKind::Shake => {
+                let decay = self.hype().decay.unwrap_or(0.6).clamp(0.0, 1.0);
+                let t = elapsed as f32 / length as f32;
+                (-4.0 * decay * t).exp()
+            }
+            EffectKind::Flash => {
+                let t = left as f32 / length as f32;
+                t * t
+            }
+            _ => 1.0,
+        }
+    }
+}
+
+/// A move of the whole frame: canvas point `p` lands on `p * scale + shift` (pixels).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameView {
+    pub scale: f32,
+    pub shift: [f32; 2],
+}
+
+impl FrameView {
+    pub const STILL: Self = Self {
+        scale: 1.0,
+        shift: [0.0, 0.0],
+    };
+
+    /// `self` then `next`.
+    fn then(self, next: Self) -> Self {
+        Self {
+            scale: self.scale * next.scale,
+            shift: [
+                self.shift[0] * next.scale + next.shift[0],
+                self.shift[1] * next.scale + next.shift[1],
+            ],
+        }
+    }
+
+    pub fn is_still(&self) -> bool {
+        (self.scale - 1.0).abs() < 1e-6 && self.shift[0].abs() < 1e-3 && self.shift[1].abs() < 1e-3
+    }
+}
+
+/// A zoom by `scale` (at least 1) on canvas point `at`, bringing it toward the middle as far as
+/// the frame stays covered.
+pub fn zoom_on(at: [f32; 2], scale: f32, width: f32, height: f32) -> FrameView {
+    let scale = scale.max(1.0);
+    let shift = |p: f32, side: f32| {
+        // Where the point lands: the middle, if the scaled frame still covers [0, side].
+        let lands = (side / 2.0).clamp(side - scale * (side - p), scale * p);
+        lands - scale * p
+    };
+    FrameView {
+        scale,
+        shift: [shift(at[0], width), shift(at[1], height)],
+    }
+}
+
+/// A stable hash of `text` (FNV-1a), the same on every run and computer.
+fn seed_of(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// A value from -1 to 1 for step `k` of seed `seed`.
+fn noise_step(seed: u64, k: u64) -> f32 {
+    let mut x = seed ^ k.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    x ^= x >> 33;
+    (x >> 40) as f32 / (1u64 << 23) as f32 - 1.0
+}
+
+/// Smooth noise from -1 to 1 at `t` seconds: steps at [`SHAKE_HZ`], eased between.
+fn noise(seed: u64, t: f32) -> f32 {
+    let at = t * SHAKE_HZ;
+    let k = at.floor();
+    let f = at - k;
+    let f = f * f * (3.0 - 2.0 * f);
+    let k = k as u64;
+    noise_step(seed, k) * (1.0 - f) + noise_step(seed, k + 1) * f
+}
+
+/// A shake's offset in pixels on a `height`-tall frame, `elapsed` µs in and `weight` strong.
+pub fn shake_offset(effect: &ScreenEffect, elapsed: u64, weight: f32, height: f32) -> [f32; 2] {
+    let seed = seed_of(&effect.id);
+    let t = elapsed as f32 / 1e6;
+    let reach = effect.amount() * SHAKE_REACH * height * weight;
+    [noise(seed, t) * reach, noise(seed ^ 0x5bd1_e995, t) * reach]
+}
+
+/// The move of the whole frame from the snap zooms and shakes on `asset` at `source_us` of its
+/// clock, on a `width` x `height` canvas; `point` gives a snap zoom's canvas point (from its
+/// area, or the face). A shake zooms in just enough that no edge shows.
+pub fn frame_view_at(
+    effects: &[ScreenEffect],
+    asset: &str,
+    source_us: u64,
+    width: f32,
+    height: f32,
+    point: impl Fn(&ScreenEffect) -> Option<[f32; 2]>,
+) -> FrameView {
+    let mut view = FrameView::STILL;
+    let showing = |kind: EffectKind| {
+        effects.iter().filter(move |e| {
+            e.kind == kind
+                && e.asset.as_deref() == Some(asset)
+                && source_us >= e.start_us
+                && source_us < e.end_us
+        })
+    };
+    for effect in showing(EffectKind::SnapZoom) {
+        let weight = effect.weight_at(source_us);
+        let Some(at) = point(effect) else { continue };
+        if weight <= 0.0 {
+            continue;
+        }
+        let full = zoom_on(at, effect.amount(), width, height);
+        // Part of the way: scale and shift both go linearly, so the frame stays covered.
+        let part = FrameView {
+            scale: 1.0 + (full.scale - 1.0) * weight,
+            shift: [full.shift[0] * weight, full.shift[1] * weight],
+        };
+        view = view.then(part);
+    }
+    for effect in showing(EffectKind::Shake) {
+        let weight = effect.weight_at(source_us);
+        let [dx, dy] = shake_offset(effect, source_us - effect.start_us, weight, height);
+        let scale = 1.0 + 2.0 * (dx.abs() / width).max(dy.abs() / height);
+        let about = |side: f32, d: f32| side / 2.0 * (1.0 - scale) + d;
+        view = view.then(FrameView {
+            scale,
+            shift: [about(width, dx), about(height, dy)],
+        });
+    }
+    view
+}
+
+/// The flash over the frame from `asset` at `source_us`: its colour (RGB, 0 to 1) and opacity.
+pub fn flash_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option<([f32; 3], f32)> {
+    effects
+        .iter()
+        .filter(|e| e.kind == EffectKind::Flash && e.asset.as_deref() == Some(asset))
+        .filter_map(|e| {
+            let weight = e.weight_at(source_us);
+            (weight > 0.0).then(|| {
+                let rgb = e
+                    .hype()
+                    .color
+                    .and_then(|c| crate::project::layout::parse_hex_rgb(&c).ok())
+                    .unwrap_or([255, 255, 255]);
+                (rgb.map(|v| v as f32 / 255.0), e.amount() * weight)
+            })
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The screen effects on `asset` showing at `source_us` of its clock, in the order drawn (the
@@ -178,7 +420,9 @@ pub fn on_screen_at<'a>(
 ) -> Vec<(&'a ScreenEffect, f32)> {
     let mut shown: Vec<(&ScreenEffect, f32)> = effects
         .iter()
-        .filter(|e| e.kind.on_screen() && e.asset.as_deref() == Some(asset))
+        .filter(|e| {
+            e.kind.on_screen() && !e.kind.whole_frame() && e.asset.as_deref() == Some(asset)
+        })
         .filter_map(|e| {
             let weight = e.weight_at(source_us);
             (weight > 0.0).then_some((e, weight))
@@ -241,6 +485,20 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
         return Ok(effect);
     }
     effect.graphic = None;
+    if effect.kind.whole_frame() {
+        let mut hype = effect.hype.take().unwrap_or_default();
+        if effect.kind != EffectKind::SnapZoom {
+            effect.area = whole();
+            hype.face = false;
+        }
+        if let Some(color) = &hype.color {
+            crate::project::layout::parse_hex_rgb(color)?;
+        }
+        hype.frames = hype.frames.map(|f| f.min(3));
+        effect.hype = (hype != Hype::default()).then_some(hype);
+    } else {
+        effect.hype = None;
+    }
     let asset_id = effect
         .asset
         .as_deref()
@@ -358,6 +616,7 @@ mod tests {
             },
             amount: None,
             graphic: None,
+            hype: None,
         }
     }
 
@@ -442,5 +701,135 @@ mod tests {
         let (amount, weight) =
             behind(&effects, EffectKind::BlurBehind, "g1", 2_500_000, 5_000_000).unwrap();
         assert_eq!((amount, weight), (0.5, 1.0));
+    }
+
+    fn hype(kind: EffectKind, hype: Hype) -> ScreenEffect {
+        let mut e = effect(kind, 1_000_000, 1_500_000);
+        e.hype = Some(hype);
+        e
+    }
+
+    /// Whether a frame moved by `view` still covers a `w` x `h` canvas.
+    fn covers(view: FrameView, w: f32, h: f32) -> bool {
+        let fits =
+            |shift: f32, side: f32| shift <= 1e-3 && shift + view.scale * side >= side - 1e-3;
+        fits(view.shift[0], w) && fits(view.shift[1], h)
+    }
+
+    #[test]
+    fn a_snap_zoom_is_reached_in_its_frames_and_snaps_or_eases_back() {
+        let at = |e: &ScreenEffect, after: u64| e.weight_at(1_000_000 + after);
+        let instant = hype(
+            EffectKind::SnapZoom,
+            Hype {
+                frames: Some(0),
+                ..Hype::default()
+            },
+        );
+        assert_eq!(at(&instant, 0), 1.0);
+        let three = hype(
+            EffectKind::SnapZoom,
+            Hype {
+                frames: Some(3),
+                ..Hype::default()
+            },
+        );
+        assert_eq!(at(&three, 0), 0.25);
+        assert_eq!(at(&three, SNAP_FRAME_US * 2), 0.75);
+        assert_eq!(at(&three, SNAP_FRAME_US * 3), 1.0);
+        // Snapped back: whole to its last moment, gone after.
+        assert_eq!(at(&three, 499_999), 1.0);
+        assert_eq!(at(&three, 500_000), 0.0);
+        let eased = hype(
+            EffectKind::SnapZoom,
+            Hype {
+                frames: Some(0),
+                ease_out: true,
+                ..Hype::default()
+            },
+        );
+        assert_eq!(at(&eased, 200_000), 1.0);
+        assert!(at(&eased, 400_000) < 0.5 && at(&eased, 400_000) > 0.0);
+        // Default 1.3x, kept to 1.1-1.6x.
+        assert_eq!(eased.amount(), 1.3);
+        let mut big = eased.clone();
+        big.amount = Some(3.0);
+        assert_eq!(big.amount(), 1.6);
+    }
+
+    #[test]
+    fn a_zoom_keeps_the_frame_covered_and_brings_its_point_toward_the_middle() {
+        let (w, h) = (1920.0, 1080.0);
+        for at in [[0.0, 0.0], [1920.0, 1080.0], [300.0, 900.0], [960.0, 540.0]] {
+            for scale in [1.1, 1.3, 1.6] {
+                let view = zoom_on(at, scale, w, h);
+                assert!(covers(view, w, h), "{at:?} {scale}");
+            }
+        }
+        let middle = zoom_on([960.0, 540.0], 1.5, w, h);
+        assert!((960.0 * middle.scale + middle.shift[0] - 960.0).abs() < 1e-3);
+        // A point near the left edge moves right, but not so far that the edge shows.
+        let left = zoom_on([200.0, 540.0], 1.5, w, h);
+        let lands = 200.0 * left.scale + left.shift[0];
+        assert!(lands > 200.0 && left.shift[0].abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_shake_is_seeded_by_its_id_dies_away_and_shows_no_edge() {
+        let shake = hype(EffectKind::Shake, Hype::default());
+        let path = |e: &ScreenEffect| {
+            (0..15)
+                .map(|i| {
+                    let t = 1_000_000 + i * 33_333;
+                    frame_view_at(std::slice::from_ref(e), "rec", t, 1920.0, 1080.0, |_| None)
+                })
+                .collect::<Vec<_>>()
+        };
+        let first = path(&shake);
+        assert_eq!(first, path(&shake.clone()));
+        let mut other = shake.clone();
+        other.id = "fx9".into();
+        assert_ne!(first, path(&other));
+        assert!(first.iter().all(|v| covers(*v, 1920.0, 1080.0)));
+        assert!(first.iter().any(|v| !v.is_still()));
+        let reach = |e: &ScreenEffect, from: u64, to: u64| {
+            (from..to)
+                .step_by(5_000)
+                .map(|t| {
+                    let w = e.weight_at(1_000_000 + t);
+                    let [x, y] = shake_offset(e, t, w, 1080.0);
+                    x.abs().max(y.abs())
+                })
+                .fold(0.0f32, f32::max)
+        };
+        assert!(reach(&shake, 400_000, 500_000) < reach(&shake, 0, 100_000) * 0.6);
+        // At most 4% of the height at amount 1.
+        let mut strong = shake.clone();
+        strong.amount = Some(1.0);
+        assert!(reach(&strong, 0, 500_000) <= 1080.0 * SHAKE_REACH + 1e-3);
+        // Not showing outside its stretch.
+        let before = frame_view_at(&[shake], "rec", 999_999, 1920.0, 1080.0, |_| None);
+        assert!(before.is_still());
+    }
+
+    #[test]
+    fn a_flash_starts_bright_in_its_colour_and_fades() {
+        let flash = hype(
+            EffectKind::Flash,
+            Hype {
+                color: Some("#FF0000".into()),
+                ..Hype::default()
+            },
+        );
+        let effects = vec![flash];
+        let (rgb, start) = flash_at(&effects, "rec", 1_000_000).unwrap();
+        assert_eq!(rgb, [1.0, 0.0, 0.0]);
+        assert!((start - 0.9).abs() < 1e-3);
+        let (_, later) = flash_at(&effects, "rec", 1_400_000).unwrap();
+        assert!(later < 0.1);
+        assert_eq!(flash_at(&effects, "rec", 1_500_000), None);
+        assert_eq!(flash_at(&effects, "other", 1_000_000), None);
+        // Drawn by the frame, not as a box on the screen.
+        assert!(on_screen_at(&effects, "rec", 1_000_000).is_empty());
     }
 }
