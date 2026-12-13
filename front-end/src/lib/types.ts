@@ -1323,6 +1323,8 @@ export interface StyleInput {
   name: string;
   previous?: string | null;
   style: Style;
+  /** Its design.md; absent keeps the one it has. */
+  design?: string | null;
 }
 
 /** A graphic's card on the Graphics page (UI-12): `frames[0]` its fullest moment, the rest its entrance (played on hover); JPEG data URLs. */

@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the timeline's right-click menu, Zoom,
+// built-in and a saved preset's edit page, the Styles page and one style's page, the timeline's right-click menu, Zoom,
 // Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -95,6 +95,13 @@ try {
     await shot("2-preset-saved-edit");
     await page.getByRole("button", { name: "Take back" }).click();
     await page.getByRole("button", { name: "All presets" }).click();
+    // Styles (UI-17): every style as a card, then one style's page with its parts.
+    await page.getByRole("tab", { name: "Styles" }).click();
+    await page.getByRole("list", { name: "Built-in styles" }).waitFor();
+    await shot("2-settings-styles");
+    await page.getByRole("list", { name: "Your styles" }).getByRole("button", { name: "Gaming neon" }).click();
+    await page.getByRole("region", { name: "Gaming neon style" }).waitFor();
+    await shot("2-style-page");
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();
