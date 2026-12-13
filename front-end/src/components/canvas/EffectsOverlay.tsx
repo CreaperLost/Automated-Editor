@@ -23,6 +23,9 @@ const KIND_LABEL: Record<EffectKind, string> = {
   dim: "Dim",
   blurBehind: "Blur behind",
   behindPerson: "Behind the person",
+  snapZoom: "Snap zoom",
+  shake: "Shake",
+  flash: "Flash",
 };
 
 /** The effect tool in hand, shared by the tool buttons (in the preview bar) and the overlay. */

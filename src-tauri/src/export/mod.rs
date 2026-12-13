@@ -1206,6 +1206,9 @@ impl SceneEvaluator {
         // A short's graphics over the screen go under the captions; graphics go over
         // everything else.
         self.push_graphics(&mut scene, &shown, edited_us, true)?;
+        if let (Some(clip), Some(local)) = (screen_clip, local) {
+            self.push_frame_effects(&mut scene, &clip.asset, local)?;
+        }
         if let Some((caption, x, y)) = self.caption_at(edited_us) {
             let y = match &self.document.short_layout {
                 // Where the short's layout puts them, moving as the layout changes.
@@ -1262,6 +1265,45 @@ impl SceneEvaluator {
         }
         self.push_graphics(&mut scene, &shown, edited_us, false)?;
         Ok(scene)
+    }
+
+    /// Snap zooms and shakes move everything drawn so far, then a flash covers it (HYP-2):
+    /// captions and the graphics over everything stay still and clear.
+    fn push_frame_effects(&self, scene: &mut Scene, asset: &str, local: u64) -> Result<(), String> {
+        use crate::effects::{flash_at, frame_view_at, EffectKind};
+        let effects = &self.document.effects;
+        if !effects.iter().any(|e| e.kind.whole_frame()) {
+            return Ok(());
+        }
+        let (w, h) = (scene.width as f32, scene.height as f32);
+        let middle = |l: &crate::render::Layer| {
+            [
+                l.x as f32 + l.width as f32 / 2.0,
+                l.y as f32 + l.height as f32 / 2.0,
+            ]
+        };
+        let face = scene
+            .layers
+            .iter()
+            .find(|l| l.role == crate::render::LayerRole::Webcam && l.opacity > 0.05)
+            .map(middle);
+        let point = |e: &crate::effects::ScreenEffect| {
+            debug_assert_eq!(e.kind, EffectKind::SnapZoom);
+            let on_face = e.hype.as_ref().is_some_and(|h| h.face);
+            let a = e.area;
+            let boxed = scene
+                .screen_area([a.x, a.y, a.w, a.h])
+                .map(|(_, [x, y, bw, bh], _)| {
+                    [x as f32 + bw as f32 / 2.0, y as f32 + bh as f32 / 2.0]
+                });
+            Some((if on_face { face.or(boxed) } else { boxed }).unwrap_or([w / 2.0, h / 2.0]))
+        };
+        let view = frame_view_at(effects, asset, local, w, h, point);
+        scene.move_frame(view);
+        if let Some((rgb, opacity)) = flash_at(effects, asset, local) {
+            scene.push_flash(rgb, opacity)?;
+        }
+        Ok(())
     }
 
     /// Overlay clips over the canvas in track order; one below the screen's track goes under
@@ -5766,6 +5808,7 @@ mod tests {
             },
             amount: None,
             graphic: Some("g1".into()),
+            hype: None,
         });
         let behind = roles(&document);
         let at = |role: LayerRole, shared: bool| {

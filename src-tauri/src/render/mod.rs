@@ -145,6 +145,9 @@ pub struct Layer {
     /// A colour grade the picture goes through (FX-5): what it samples of its own picture,
     /// not a backdrop's colour or its shadow.
     pub grade: Option<std::sync::Arc<grade::Lut>>,
+    /// The whole frame's move from a snap zoom or shake (HYP-2), after any tilt; `None` is
+    /// still.
+    pub view: Option<crate::effects::FrameView>,
 }
 
 /// A turn in 3D about a point of the canvas, seen in perspective (FX-6). Every layer of a
@@ -268,6 +271,7 @@ impl Layer {
             matte: None,
             tilt: None,
             grade: None,
+            view: None,
         }
     }
 
@@ -1127,8 +1131,43 @@ impl Scene {
                 self.layers.push(border);
                 self.layers.push(lens);
             }
-            EffectKind::Dim | EffectKind::BlurBehind | EffectKind::BehindPerson => {}
+            EffectKind::Dim
+            | EffectKind::BlurBehind
+            | EffectKind::BehindPerson
+            | EffectKind::SnapZoom
+            | EffectKind::Shake
+            | EffectKind::Flash => {}
         }
+        Ok(())
+    }
+
+    /// Moves every layer so far by `view` (a snap zoom or shake, HYP-2): captions and
+    /// graphics pushed after stay still.
+    pub fn move_frame(&mut self, view: crate::effects::FrameView) {
+        if view.is_still() {
+            return;
+        }
+        for layer in &mut self.layers {
+            layer.view = Some(view);
+        }
+    }
+
+    /// A flash of `rgb` (0 to 1) over the whole canvas at `opacity` (HYP-2).
+    pub fn push_flash(&mut self, rgb: [f32; 3], opacity: f32) -> Result<(), String> {
+        if self.layers.len() >= MAX_LAYERS || opacity <= 0.0 {
+            return Ok(());
+        }
+        let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut layer = Layer::placed(
+            VideoFrame::solid(8, 8, b, g, r, 0)?,
+            0,
+            0,
+            self.width,
+            self.height,
+        )
+        .with_role(LayerRole::Effect);
+        layer.opacity = opacity.min(1.0);
+        self.layers.push(layer);
         Ok(())
     }
 
@@ -2855,7 +2894,8 @@ fn blit_shadow(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
 
 /// Calls `each` with every canvas pixel a layer may cover (and `pad` pixels round it) and
 /// where that pixel's centre falls in the layer (0 to 1 across, outside in the pad), through
-/// the layer's tilt when it has one: the CPU twin of the GPU's quad (FX-6).
+/// the layer's tilt when it has one, then the frame's move (HYP-2): the CPU twin of the GPU's
+/// quad (FX-6).
 fn layer_pixels(
     dest_w: u32,
     dest_h: u32,
@@ -2866,11 +2906,24 @@ fn layer_pixels(
     let (lx, ly) = (layer.x as f32, layer.y as f32);
     let (w, h) = (layer.width as f32, layer.height as f32);
     let (left, top, right, bottom) = (lx - pad, ly - pad, lx + w + pad, ly + h + pad);
+    let view = layer.view.unwrap_or(crate::effects::FrameView::STILL);
     let (x0, y0, x1, y1) = match layer.tilt {
-        None => (left, top, right, bottom),
+        None => (
+            left * view.scale + view.shift[0],
+            top * view.scale + view.shift[1],
+            right * view.scale + view.shift[0],
+            bottom * view.scale + view.shift[1],
+        ),
         Some(tilt) => {
             let corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
-                .map(|(x, y)| tilt.project(x, y));
+                .map(|(x, y)| tilt.project(x, y))
+                .map(|(x, y, w)| {
+                    (
+                        x * view.scale + view.shift[0],
+                        y * view.scale + view.shift[1],
+                        w,
+                    )
+                });
             let fold = |pick: fn(&(f32, f32, f32)) -> f32, min: bool| {
                 corners.iter().map(pick).fold(
                     if min {
@@ -2895,7 +2948,10 @@ fn layer_pixels(
     let columns = (x0.floor().max(0.0) as u32)..(x1.ceil().min(dest_w as f32).max(0.0) as u32);
     for y in rows {
         for x in columns.clone() {
-            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (cx, cy) = (
+                (x as f32 + 0.5 - view.shift[0]) / view.scale,
+                (y as f32 + 0.5 - view.shift[1]) / view.scale,
+            );
             let (px, py) = match layer.tilt {
                 None => (cx, cy),
                 Some(tilt) => match tilt.unproject(cx, cy) {
@@ -3138,6 +3194,11 @@ fn quad_vertices(canvas_w: u32, canvas_h: u32, layer: &Layer, pad: f32) -> [Vert
         let (x, y, w) = match layer.tilt {
             Some(tilt) => tilt.project(x, y),
             None => (x, y, 1.0),
+        };
+        // Then the whole frame's move (HYP-2).
+        let (x, y) = match layer.view {
+            Some(v) => (x * v.scale + v.shift[0], y * v.scale + v.shift[1]),
+            None => (x, y),
         };
         let nx = x / canvas_w as f32 * 2.0 - 1.0;
         let ny = 1.0 - y / canvas_h as f32 * 2.0;
@@ -4865,6 +4926,103 @@ mod tests {
                 mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
                     && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
                 "turn {turn} lean {lean}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
+    }
+
+    /// A 96x64 canvas filled by a picture whose red rises across and green down, under a
+    /// caption-sized white square pushed after the frame moves.
+    fn moving_scene(view: crate::effects::FrameView, flash: Option<f32>) -> Scene {
+        let mut picture = VideoFrame::solid(96, 64, 0, 0, 0, 0).unwrap();
+        let mut data = picture.data.clone().into_vec();
+        for y in 0..64u32 {
+            for x in 0..96u32 {
+                let i = (y * picture.stride + x * 4) as usize;
+                data[i..i + 4].copy_from_slice(&[60, (y * 4) as u8, (x * 2) as u8, 255]);
+            }
+        }
+        picture.data = crate::media::PixelBuffer::from(data);
+        let mut scene = Scene {
+            width: 96,
+            height: 64,
+            background: [0.0, 0.0, 0.0, 1.0],
+            layers: vec![Layer::placed(picture, 0, 0, 96, 64)
+                .with_clip(ClipMode::RoundedRect, 6.0)
+                .with_shadow(4.0, 0.5)],
+        };
+        scene
+            .push_screen_effect(
+                crate::effects::EffectKind::Spotlight,
+                [0.2, 0.2, 0.6, 0.6],
+                0.6,
+                1.0,
+                1.0,
+            )
+            .unwrap();
+        scene.move_frame(view);
+        if let Some(opacity) = flash {
+            scene.push_flash([1.0, 1.0, 1.0], opacity).unwrap();
+        }
+        let white = VideoFrame::solid(8, 8, 255, 255, 255, 255).unwrap();
+        scene
+            .layers
+            .push(Layer::placed(white, 4, 4, 8, 8).with_role(LayerRole::Caption));
+        scene
+    }
+
+    #[test]
+    fn a_frame_move_zooms_what_is_drawn_but_not_what_comes_after() {
+        use crate::effects::{zoom_on, FrameView};
+        let still = Compositor::composite_cpu(&moving_scene(FrameView::STILL, None)).unwrap();
+        let zoomed =
+            Compositor::composite_cpu(&moving_scene(zoom_on([48.0, 32.0], 1.5, 96.0, 64.0), None))
+                .unwrap();
+        // The middle stays; a point 12 px right of it shows what was 8 px right.
+        let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2);
+        assert!(near(pixel(&zoomed, 48, 32), pixel(&still, 48, 32)));
+        let (a, b) = (pixel(&zoomed, 60, 40)[2], pixel(&still, 56, 37)[2]);
+        assert!(a.abs_diff(b) <= 2, "{a} vs {b}");
+        // The caption pushed after stays where it was.
+        assert_eq!(pixel(&zoomed, 6, 6)[..3], [255, 255, 255]);
+        // A flash whitens the moved frame, not the caption.
+        let flashed =
+            Compositor::composite_cpu(&moving_scene(FrameView::STILL, Some(0.8))).unwrap();
+        assert!(pixel(&flashed, 48, 50)[0] > 200);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_snap_zoom_shake_and_flash_within_tolerance() {
+        use crate::effects::{zoom_on, FrameView};
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let shaken = FrameView {
+            scale: 1.08,
+            shift: [-1.5, -4.0],
+        };
+        for (name, scene) in [
+            (
+                "zoom",
+                moving_scene(zoom_on([20.0, 50.0], 1.6, 96.0, 64.0), None),
+            ),
+            ("shake", moving_scene(shaken, None)),
+            ("flash", moving_scene(FrameView::STILL, Some(0.7))),
+            ("tilted zoom", {
+                let mut scene = tilted_scene(18.0, 0.0);
+                scene.move_frame(zoom_on([48.0, 32.0], 1.3, 96.0, 64.0));
+                scene.push_flash([1.0, 0.2, 0.2], 0.4).unwrap();
+                scene
+            }),
+        ] {
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
+                    && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
+                "{name}: GPU vs CPU mean {mean} max {max}"
             );
         }
     }
