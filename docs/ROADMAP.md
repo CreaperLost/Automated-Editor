@@ -172,6 +172,19 @@ writing rules and visuals check are fixed. The plan splits the genre from the pi
 | <a id="gam-4"></a>GAM-4 | **Gaming captions: what is left.** Built so far ([Architecture](architecture.md#gam-4-built)): camera only while talking, the blurred-screen background, a shortest time on screen, captions kept off the camera. Left: accurate split/join counts on the caption track, and caption styles that look clearly different (outline, pop, word colour, position per layout). | S |
 | <a id="gam-6"></a>GAM-6 | **Enriched storyboard and short-clip inspection for multimodal agents (Antigravity / Gemini).** Keep enriched storyboards as the default path (fast, cheap, exact word/time bounds): add **game-speech spans** (system audio) and **input/loudness activity summaries** per stretch alongside `storyboard` (`coarse`/`fine`) and `timeline_view`. Add a read-only **short-slice export tool** (rendering a 5–20 s low-res mixed MP4 or WAV/MP3 range to a scratch path for `read_file`) and update `mcp/skill/rules.md` so Antigravity/Gemini uses native audio/video only as a tie-breaker on ambiguous stretches (e.g. GTA car radio vs. mission dialogue) and to spot-check cut sound, never over full recordings. Optional later step: multimodal payloads in `ai/client.rs` if in-app passes call Gemini via OpenRouter directly. | M |
 
+## Next: edit for watch time (RET)
+
+George (13 Dec) guessed the agent is never told to edit like a professional editor whose goal
+is high view duration. Right for the long video: `mcp/skill/rules.md` frames the agent as running
+passes in order and reporting back; the Tutorial and Gaming methods never name the viewer's
+watch time; the app's filler prompt says "be conservative". Only the clips/shorts prompt (hook
+first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it.
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="ret-1"></a>RET-1 | **Say the goal once.** A "The goal" paragraph at the top of `rules.md`: work like a professional editor whose goal is that viewers watch to the end; the first 15 s show what the viewer gets; no dead air, repeats or tangents; something changes on screen every few seconds; each part ends on its payoff; never cut what the viewer needs to follow (a step, a result, the game moment); the user's rules and the preset win. One line per long-form method (Tutorial: the result first, steps never cut; Gaming: dead time out, the action and its payoff kept). Acceptance: skill tests pass, the text is said once, `the_tool_list_stays_small` holds. | S |
+| <a id="ret-2"></a>RET-2 | **Retention review pass.** After cleanup and before export, one cheap AI pass over the edited transcript and pace numbers (gaps, shots and changes a minute) lists at most five places a viewer is likely to leave (slow opening, no hook in 15 s, a long stretch with nothing changing, a tangent, a repeat), each with its words and a fix the user accepts as a batch: a cut, the result moved to the front as a hook, a zoom or layout change. Uses the faceless review's `leave_points` idea. Acceptance: on a made-up take with a planted slow intro, tangent and repeat, all three are listed with their fixes; AI mocked in tests, cost listed. | M |
+
 ## Next: high-energy edits (HYP)
 
 George (13 Dec) likes the dense gaming edits of Caylus and Foltyn: a sound, a snap zoom, a
