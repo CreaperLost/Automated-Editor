@@ -68,7 +68,7 @@ down).
 | <a id="ui-15"></a>UI-15 | Settings window and Presets page ([built](architecture.md#ui-15)). Left: a Styles page (UI-17) in the side list. | — |
 | <a id="ui-16"></a>UI-16 | Preset edit page ([built](architecture.md#ui-16)). Left: nothing beyond George trying it in the app. | — |
 | <a id="ui-17"></a>UI-17 | Styles page ([built](architecture.md#ui-17)). Left: cards drawn by the renderer (a caption, a lower third and a chapter title at 16:9, cached by the style's source hash as UI-12 does) in place of today's sketch; Import and Export a style file (its files and the parts of its own it names); a Default toggle for new projects; a play button on each part. | M |
-| <a id="ui-18"></a>UI-18 | Right-click menu on the timeline ([built](architecture.md#ui-18)). Left: entries that wait for a command behind them: Play range, Make a short from a range, clip Mute, Paste, and entries on caption, graphic and layout blocks. Add each when its command exists. | S |
+| <a id="ui-18"></a>UI-18 | Right-click menu on the timeline ([built](architecture.md#ui-18)). Left: entries that wait for a command behind them: Play range, Make a short from a range, Paste, and entries on caption, graphic and layout blocks. Add each when its command exists. | S |
 | <a id="ui-13"></a>UI-13 | Every panel on the shared kit ([built](architecture.md#ui-13)). Left: `npm run screenshots` of every panel at phone and desktop width (needs Playwright, which George's computer lacks; CI runs it). | S |
 
 ## Next: FCL faceless videos

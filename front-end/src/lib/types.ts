@@ -1476,6 +1476,8 @@ export interface ClipMix {
   gainDb?: number;
   fadeInUs?: number;
   fadeOutUs?: number;
+  /** Silent; the gain stays for when it is unmuted. */
+  muted?: boolean;
 }
 
 export interface SeqTrack {
@@ -1538,8 +1540,8 @@ export type SequenceEdit =
   | { kind: "unlink"; clipIds: string[] }
   | { kind: "setMagnetic"; magnetic: boolean }
   | { kind: "setClip"; clipId: string; fit: Fit }
-  /** Sets clips' own gain and fades; fields left out stay as they are. */
-  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number }
+  /** Sets clips' own gain, fades and mute; fields left out stay as they are. */
+  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number; muted?: boolean }
   /** Plays clips (and their partners), or what plays in `range`, at `speed`, keeping their media: they get shorter or longer. */
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */

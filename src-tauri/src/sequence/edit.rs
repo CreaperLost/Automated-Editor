@@ -154,8 +154,9 @@ pub enum SequenceEdit {
         clip_id: String,
         fit: Fit,
     },
-    /// Sets the sound of clips: their gain in dB (-60 to +12) and fades at their ends, each
-    /// left as it is when not given. Linked partners are not changed with them.
+    /// Sets the sound of clips: their gain in dB (-60 to +12), fades at their ends and mute
+    /// (keeps the gain), each left as it is when not given. Linked partners are not changed
+    /// with them.
     SetSound {
         clip_ids: Vec<String>,
         #[serde(default)]
@@ -164,6 +165,8 @@ pub enum SequenceEdit {
         fade_in_us: Option<u64>,
         #[serde(default)]
         fade_out_us: Option<u64>,
+        #[serde(default)]
+        muted: Option<bool>,
     },
     /// Plays clips (with their linked partners) at `speed`: each keeps the media it plays and
     /// gets shorter or longer. With `range` instead of clips, every unlocked track is split at
@@ -847,6 +850,7 @@ impl<'a> Editor<'a> {
                 gain_db,
                 fade_in_us,
                 fade_out_us,
+                muted,
             } => {
                 if clip_ids.is_empty() {
                     return Err("Name the clips".into());
@@ -866,6 +870,7 @@ impl<'a> Editor<'a> {
                     }
                     mix.fade_in_us = fade_in_us.unwrap_or(mix.fade_in_us);
                     mix.fade_out_us = fade_out_us.unwrap_or(mix.fade_out_us);
+                    mix.muted = muted.unwrap_or(mix.muted);
                     clip.mix = mix.clamped(clip.duration_us);
                 }
                 Ok(())
@@ -1987,6 +1992,7 @@ mod tests {
                 gain_db: Some(-6.0),
                 fade_in_us: None,
                 fade_out_us: None,
+                muted: None,
             },
         );
         let twice = run(
@@ -2018,6 +2024,29 @@ mod tests {
         {
             assert_eq!(old.1.mix, new.1.mix, "the sound is copied too");
         }
+    }
+
+    #[test]
+    fn a_muted_clip_keeps_its_gain_for_unmuting() {
+        let (assets, seq) = rec_project();
+        let picture = clip_on(&seq, "V1", 0);
+        let sound = |muted, gain_db| SequenceEdit::SetSound {
+            clip_ids: vec![picture.clone()],
+            gain_db,
+            fade_in_us: None,
+            fade_out_us: None,
+            muted,
+        };
+        let seq = run(&seq, &assets, sound(None, Some(-6.0)));
+        let muted = run(&seq, &assets, sound(Some(true), None));
+        let mix = muted.clip(&picture).unwrap().1.mix;
+        assert!(mix.muted && mix.gain_db == -6.0);
+        assert_eq!(mix.gain(), 0.0, "nothing is heard");
+        let back = run(&muted, &assets, sound(Some(false), None));
+        assert_eq!(
+            back.clip(&picture).unwrap().1.mix,
+            seq.clip(&picture).unwrap().1.mix
+        );
     }
 
     #[test]
