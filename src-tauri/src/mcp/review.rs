@@ -159,3 +159,58 @@ fn playhead(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         "inShort": status.short_id,
     }))
 }
+
+/// `check` with `retention`: the app's AI pass lists where a viewer may leave (RET-2) and
+/// proposes its fixes as one batch.
+pub(super) fn retention(ctx: &Ctx) -> Result<Vec<Output>, String> {
+    use crate::ai::retention;
+    let key = super::actions::pick_sound(ctx, None, super::actions::Want::Transcribed)?;
+    // Missing settings or key fail here, before anything is sent.
+    let mut client = crate::ai::client_from_settings(&ctx.host.config_dir())?
+        .with_cancel(ctx.host.transcripts().cancel.clone());
+    let (root, lines, pace, revision) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let transcript = crate::transcript::store::load_transcript(reader.root(), &key)?
+            .ok_or("Transcribe the voice first")?;
+        let words = crate::transcript::edit::view(
+            &transcript,
+            &document.transcript_clock(&key)?,
+            document.revision,
+        )
+        .words;
+        let lines = crate::ai::chapters::lines(&words);
+        let pace = retention::pace(document, &lines);
+        Ok((reader.root().to_path_buf(), lines, pace, document.revision))
+    })?;
+    ctx.progress(0.1, "Asking the AI pass where viewers may leave");
+    let found = retention::review(&mut client, &lines, &pace);
+    let provider = client.provider_label();
+    crate::spend::record_pass(&root, "Retention review", provider, client.spent(), &key);
+    let points = found?;
+    if points.is_empty() {
+        return text("The AI pass found no place a viewer is likely to leave.");
+    }
+    let listing = retention::text(&points);
+    let agent = ctx.agent.clone();
+    let proposed = super::propose::propose(ctx, |reader, proposals| {
+        let fixes = retention::fixes(reader.document(), &points);
+        crate::proposals::propose_edits(
+            reader,
+            proposals,
+            &agent,
+            revision,
+            fixes.edits,
+            fixes.zooms,
+            "Retention review: fixes where viewers may leave",
+            fixes.notes,
+        )
+    });
+    let batch = match proposed {
+        Ok(out) => match out.into_iter().next() {
+            Some(Output::Text(said)) => said,
+            _ => String::new(),
+        },
+        Err(e) => format!("No batch: {e}"),
+    };
+    text(format!("{listing}\n{batch}"))
+}

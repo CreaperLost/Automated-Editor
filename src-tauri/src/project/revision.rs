@@ -287,6 +287,77 @@ impl EditDocument {
             .unwrap_or_default()
     }
 
+    /// A manual zoom over edited `[start, end)` of the screen, on the clock of the screen clip
+    /// there, fitted into the time no other zoom takes (zooms never overlap).
+    pub fn manual_zoom(
+        &self,
+        edited_start_us: u64,
+        edited_end_us: u64,
+        center_x: f64,
+        center_y: f64,
+        scale: f64,
+    ) -> Result<ZoomKeyframe, String> {
+        if edited_end_us <= edited_start_us {
+            return Err("Zoom must be a range on the timeline".into());
+        }
+        let (mut edited_start_us, mut edited_end_us) = (edited_start_us, edited_end_us);
+        let mut taken: Vec<(u64, u64)> = self
+            .zooms
+            .iter()
+            .flat_map(|z| self.zoom_edited(z))
+            .collect();
+        taken.sort_unstable();
+        for (a, b) in taken {
+            if a < edited_end_us && edited_start_us < b {
+                if a <= edited_start_us {
+                    edited_start_us = b;
+                } else {
+                    edited_end_us = edited_end_us.min(a);
+                }
+            }
+        }
+        if edited_end_us <= edited_start_us || edited_end_us - edited_start_us < 300_000 {
+            return Err("There's a zoom here already: zooms can't overlap".into());
+        }
+        let media = self
+            .top_clip_at(edited_start_us, Role::Screen)
+            .map(|(_, clip)| clip.asset.clone())
+            .ok_or("Zooms go on the screen, and there is no screen here")?;
+        let mapper = self.picture_clock(&media);
+        let source_start = mapper
+            .edited_to_source_us(edited_start_us)
+            .ok_or("Zoom start is not on the screen")?;
+        let source_end_sample = mapper
+            .edited_to_source_us(edited_end_us.saturating_sub(1))
+            .ok_or("Zoom end must be on the same clip as its start")?;
+        let source_end = source_end_sample.saturating_add(1);
+        if source_end <= source_start {
+            return Err("Zoom range does not map onto source time".into());
+        }
+        let duration = source_end - source_start;
+        if duration < 3 {
+            return Err("Zoom range is too short".into());
+        }
+        let transition_us = (duration / 5)
+            .clamp(1, 400_000)
+            .min(duration.saturating_sub(1));
+        Ok(ZoomKeyframe {
+            id: format!("m-{}-{}", source_start, self.zooms.len()),
+            source_start_us: source_start,
+            source_end_us: source_end,
+            center_x,
+            center_y,
+            scale,
+            transition_us,
+            origin: crate::zoom::ZoomOrigin::Click,
+            contributing_event_seqs: Vec::new(),
+            source: ZoomSource::Manual,
+            edited_ranges: Vec::new(),
+            media: Some(media),
+            fixed: false,
+        })
+    }
+
     /// Whether `zoom` shares timeline time with any other zoom: zooms never overlap.
     pub fn zoom_overlaps(&self, zoom: &ZoomKeyframe) -> bool {
         let clocks = self.zoom_clocks();
@@ -1172,70 +1243,11 @@ impl EditHistory {
         scale: f64,
         persist_root: &Path,
     ) -> Result<&EditDocument, String> {
-        if edited_end_us <= edited_start_us {
-            return Err("Zoom must be a range on the timeline".into());
-        }
-        // Zooms never overlap: the new one fits into the free time around its start.
-        let (mut edited_start_us, mut edited_end_us) = (edited_start_us, edited_end_us);
-        let mut taken: Vec<(u64, u64)> = self
-            .current
-            .zooms
-            .iter()
-            .flat_map(|z| self.current.zoom_edited(z))
-            .collect();
-        taken.sort_unstable();
-        for (a, b) in taken {
-            if a < edited_end_us && edited_start_us < b {
-                if a <= edited_start_us {
-                    edited_start_us = b;
-                } else {
-                    edited_end_us = edited_end_us.min(a);
-                }
-            }
-        }
-        if edited_end_us <= edited_start_us || edited_end_us - edited_start_us < 300_000 {
-            return Err("There's a zoom here already: zooms can't overlap".into());
-        }
-        let media = self
-            .current
-            .top_clip_at(edited_start_us, Role::Screen)
-            .map(|(_, clip)| clip.asset.clone())
-            .ok_or("Zooms go on the screen, and there is no screen here")?;
-        let mapper = self.current.picture_clock(&media);
-        let source_start = mapper
-            .edited_to_source_us(edited_start_us)
-            .ok_or("Zoom start is not on the screen")?;
-        let source_end_sample = mapper
-            .edited_to_source_us(edited_end_us.saturating_sub(1))
-            .ok_or("Zoom end must be on the same clip as its start")?;
-        let source_end = source_end_sample.saturating_add(1);
-        if source_end <= source_start {
-            return Err("Zoom range does not map onto source time".into());
-        }
-        let duration = source_end - source_start;
-        if duration < 3 {
-            return Err("Zoom range is too short".into());
-        }
-        let transition_us = (duration / 5)
-            .clamp(1, 400_000)
-            .min(duration.saturating_sub(1));
+        let zoom =
+            self.current
+                .manual_zoom(edited_start_us, edited_end_us, center_x, center_y, scale)?;
         let mut next = self.current.clone();
-        let id = format!("m-{}-{}", source_start, next.zooms.len());
-        next.zooms.push(ZoomKeyframe {
-            id,
-            source_start_us: source_start,
-            source_end_us: source_end,
-            center_x,
-            center_y,
-            scale,
-            transition_us,
-            origin: crate::zoom::ZoomOrigin::Click,
-            contributing_event_seqs: Vec::new(),
-            source: ZoomSource::Manual,
-            edited_ranges: Vec::new(),
-            media: Some(media),
-            fixed: false,
-        });
+        next.zooms.push(zoom);
         sort_zooms(&mut next.zooms);
         self.commit_next(expected_revision, persist_root, next)
     }
@@ -1653,7 +1665,7 @@ fn with_zoom_settings(document: &mut EditDocument, settings: crate::zoom::ZoomSe
     document.zoom_settings = settings;
 }
 
-fn sort_zooms(zooms: &mut [ZoomKeyframe]) {
+pub(crate) fn sort_zooms(zooms: &mut [ZoomKeyframe]) {
     zooms.sort_by(|a, b| {
         a.source_start_us
             .cmp(&b.source_start_us)

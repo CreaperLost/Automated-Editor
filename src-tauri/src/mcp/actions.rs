@@ -271,7 +271,8 @@ pub static ACTIONS: [ToolDef; 36] = [
             waiting, graphics over a face or the captions, words under a platform's bars (it \
             renders each graphic and looks at its frames). Each finding has an id, a time and \
             maybe a safe fix; `fix` applies those ids' fixes (or [\"all\"]), each one undo \
-            step. Run it after the last edit, fix, then ask about export.",
+            step. Run it after the last edit, fix, then ask about export. `retention: true` \
+            instead: an AI pass lists where viewers may leave and proposes fixes as one batch.",
         schema: schema::<CheckArgs>,
         read_only: false,
         run: check,
@@ -4456,11 +4457,17 @@ pub struct CheckArgs {
     /// A short or clip (id or title) to check instead ("vertical": the video's 9:16 version).
     #[serde(default)]
     pub short: Option<String>,
+    /// Instead: the retention review.
+    #[serde(default)]
+    pub retention: bool,
 }
 
 fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CheckArgs = params(args)?;
     let before = opened(ctx)?;
+    if args.retention {
+        return super::review::retention(ctx);
+    }
     if let Some(wanted) = &args.short {
         if args.fix.as_ref().is_some_and(|ids| !ids.is_empty()) {
             if crate::shorts::is_vertical(wanted) {

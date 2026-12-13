@@ -251,7 +251,13 @@ mod tests {
                     },
                     Status::Undone,
                 ),
-                batch(Change::Edits { edits: Vec::new() }, Status::Rejected),
+                batch(
+                    Change::Edits {
+                        edits: Vec::new(),
+                        zooms: Vec::new(),
+                    },
+                    Status::Rejected,
+                ),
             ],
         };
         let early = step("Zooms", Author::User, false);
