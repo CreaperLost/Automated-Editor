@@ -633,6 +633,16 @@ export const ContextMenu: React.FC<{ at: ContextMenuAt | null; onClose: () => vo
   );
 };
 
+/** Where a popover goes: under its trigger, kept 8 px inside the window (a dock panel at the
+ *  window's edge would otherwise cut it off). */
+export function popoverPlace(trigger: { left: number; right: number; bottom: number }, width: number, align: "left" | "right", view: { width: number; height: number }) {
+  const shown = Math.min(width, view.width - 16);
+  const wanted = align === "right" ? trigger.right - shown : trigger.left;
+  const left = Math.max(8, Math.min(wanted, view.width - shown - 8));
+  const top = trigger.bottom + 6;
+  return { left, top, width: shown, maxHeight: Math.max(120, Math.min(view.height * 0.7, view.height - top - 8)) };
+}
+
 /** Settings that are not used every time, behind a button: outside click and Escape close it. */
 export const Popover: React.FC<{
   trigger: (props: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;
@@ -642,12 +652,33 @@ export const Popover: React.FC<{
   width?: number;
 }> = ({ trigger, children, label, align = "right", width = 300 }) => {
   const [open, setOpen] = useState(false);
+  const [place, setPlace] = useState<ReturnType<typeof popoverPlace> | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return setPlace(null);
+    const measure = () => {
+      const rect = triggerRef.current?.getBoundingClientRect();
+      if (rect) setPlace(popoverPlace(rect, width, align, { width: window.innerWidth, height: window.innerHeight }));
+    };
+    measure();
+    // A panel scrolled or resized under it moves the trigger; scrolling inside it doesn't.
+    const onScroll = (event: Event) => {
+      if (!popRef.current?.contains(event.target as Node)) measure();
+    };
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", onScroll, true);
+    };
+  }, [open, width, align]);
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!rootRef.current?.contains(target) && !popRef.current?.contains(target)) setOpen(false);
     };
     window.addEventListener("pointerdown", onPointerDown);
     return () => window.removeEventListener("pointerdown", onPointerDown);
@@ -664,19 +695,19 @@ export const Popover: React.FC<{
       }}
     >
       {trigger({ open, toggle: () => setOpen((value) => !value), ref: triggerRef })}
-      {open && (
-        <div
-          role="dialog"
-          aria-label={label}
-          style={{ width }}
-          className={cn(
-            "absolute top-full mt-1.5 z-1000 max-h-[70vh] overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-3",
-            align === "right" ? "right-0" : "left-0",
-          )}
-        >
-          {children}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="dialog"
+            aria-label={label}
+            style={{ width: place?.width ?? width, left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, visibility: place ? "visible" : "hidden" }}
+            className="fixed z-1000 overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-3"
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

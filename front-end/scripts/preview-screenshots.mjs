@@ -142,6 +142,10 @@ try {
     // Jump cuts (UI-10) before and after Find (the mock finds four pauses).
     await openTab("Jump cuts");
     await shot("2-jump-cuts");
+    // Its settings popover, kept inside the window though the panel sits at its edge.
+    await page.getByRole("button", { name: "More settings and help" }).first().click();
+    await shot("2-jump-cuts-settings");
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Find", exact: true }).click();
     await page.getByRole("listbox", { name: "Quiet parts found" }).waitFor();
     await shot("2-jump-cuts-found");
