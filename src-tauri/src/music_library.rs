@@ -974,6 +974,7 @@ pub fn place(
                 gain_db,
                 fade_in_us: Some(if i == 0 { FADE_IN_US } else { join_fade }),
                 fade_out_us: Some(if i == last { FADE_OUT_US } else { join_fade }),
+                muted: None,
             },
             taken.iter().map(String::as_str),
         )?;

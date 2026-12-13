@@ -25,7 +25,8 @@ const SAME_AS: Record<string, string> = {
 };
 
 /** Commands that answer nothing (or nothing the UI reads). */
-const QUIET = new Set(["set_window_title"]);
+// Cancelled dialogs answer null too.
+const QUIET = new Set(["set_window_title", "style_export", "style_import"]);
 
 /** A finished export whose file check found two things, so the list shows them. */
 const CHECKED_EXPORT = {
@@ -60,6 +61,55 @@ const CHANGES = {
   ],
   more: 0,
 };
+
+/** A preset of the user's own next to the built-ins, so Settings shows one (UI-15, UI-16). */
+function presets(): unknown {
+  const view = structuredClone(answers.presets) as { presets: Array<Record<string, unknown> & { preset: Record<string, unknown> }> };
+  const tutorial = view.presets[0];
+  view.presets.push({
+    ...tutorial,
+    name: "Gaming",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/presets/Gaming",
+    preset: {
+      ...tutorial.preset,
+      description: "My gaming videos: keep every round's end, captions on, Shorts from the best kills.",
+      version: 3,
+      savedAt: "2026-12-10T19:42:00Z",
+    },
+    method:
+      "# Preset: Gaming\n\nA gameplay video with my voice. Start as Tutorial does, then:\n\n" +
+      "1. `transcribe`, then `status`.\n2. Cut silences, never in the last 5 s of a round.\n" +
+      "3. Make three Shorts from the best kills.\n\n<!-- auto -->\nRunning automatically: skip the questions.\n<!-- /auto -->",
+    rules: "- Never cut a round's end.\n- **Keep** the game's sound under my voice.",
+  });
+  return view;
+}
+
+/** A style of the user's own next to the built-ins, so Settings › Styles shows one (UI-17). */
+function styles(): unknown {
+  const view = structuredClone(answers.styles) as { styles: Array<Record<string, unknown> & { style: Record<string, unknown> }> };
+  const app = view.styles[0];
+  const look = structuredClone(app.style) as Record<string, Record<string, unknown>>;
+  look.captions = { ...look.captions, style: "pop", weight: 800, emphasisColor: "#39FF14", box: { on: true, color: "#000000", opacity: 0.6 } };
+  look.frame = { ...look.frame, background: { type: "gradient", preset: "aurora", colorStart: "#0B0F1A", colorEnd: "#1B2B4A" } };
+  view.styles.push({
+    ...app,
+    name: "Gaming neon",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/styles/Gaming neon",
+    design: "# Gaming neon\n\nDark with one neon green word in big captions. Cards stay off the game's own score.",
+    style: {
+      ...look,
+      kinds: [
+        { name: "kill count", job: "pin a number", trigger: "a number of kills or a score" },
+        { name: "round title", job: "signpost a part", trigger: "a new round or map" },
+      ],
+      sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
+    },
+  });
+  return view;
+}
 
 /** Four pauses in the 6 s smoke project, so Jump cuts shows a list after Find. */
 function silences(trackId: string): unknown {
@@ -184,6 +234,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "presets") return presets();
+  if (cmd === "styles") return styles();
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
   if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];

@@ -88,6 +88,15 @@ export function withPartners(sequence: Sequence, ids: Iterable<string>): string[
   return [...chosen];
 }
 
+/** The sound clips among `ids` (on audio tracks, not locked), and whether every one of them is muted. */
+export function soundOf(sequence: Sequence, ids: Iterable<string>): { ids: string[]; muted: boolean } {
+  const chosen = new Set(ids);
+  const clips = sequence.tracks
+    .filter((t) => t.kind === "audio" && !t.locked)
+    .flatMap((t) => t.clips.filter((c) => chosen.has(c.id)));
+  return { ids: clips.map((c) => c.id), muted: clips.length > 0 && clips.every((c) => c.mix?.muted) };
+}
+
 export const clipAt = (track: SeqTrack, us: number) => track.clips.find((c) => c.startUs <= us && us < clipEnd(c));
 
 /** Every clip edge, sorted and unique, with 0. */
