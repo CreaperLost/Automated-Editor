@@ -58,3 +58,16 @@ test("UI-17: a copy's name is free", () => {
   assert.equal(freeStyleName(all, "Broadsheet own"), "Broadsheet own");
   assert.equal(freeStyleName(all, "gaming NEON"), "gaming NEON 2");
 });
+
+test("an import and an export say what they did", async () => {
+  const { exportedNotice, importedNotice } = await import("../src/lib/styleList");
+  assert.equal(importedNotice({ name: "Neon", was: "Neon", parts: [], missing: [] }), "Added “Neon”.");
+  assert.equal(
+    importedNotice({ name: "Neon 2", was: "Neon", parts: ["palette Neon 2"], missing: ['sound "pop-1" (pop)'] }),
+    'Added “Neon” as “Neon 2”: that name was taken. With it: palette Neon 2. Not on this computer: sound "pop-1" (pop).',
+  );
+  assert.equal(
+    exportedNotice({ path: "/x/Neon.aerostyle", parts: ["palette Neon"], leftOut: ["reference a.mp4 (40 MB): too big"] }),
+    "Saved /x/Neon.aerostyle. It carries palette Neon. Left out: reference a.mp4 (40 MB): too big.",
+  );
+});

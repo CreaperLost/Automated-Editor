@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, Check, Copy, FolderOpen, ImagePlus, Search, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, Download, FolderOpen, ImagePlus, Search, Trash2, Upload } from "lucide-react";
 import { api } from "../../lib/ipc";
 import type { StylesView, StyleView } from "../../lib/types";
-import { freeStyleName, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
+import { exportedNotice, freeStyleName, importedNotice, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
@@ -17,6 +17,17 @@ function sampleLook(view: StylesView, style: StyleView): SampleLook {
   return { roles: palette?.part[view.colorSet ?? "light"], fonts: type?.part.fonts };
 }
 
+/** A line saying what the last import or export did. */
+const Notice: React.FC<{ text: string | null; onClose: () => void }> = ({ text, onClose }) =>
+  text ? (
+    <p role="status" className="flex items-start gap-2 rounded-control border border-studio-800 px-3 py-2 text-meta text-studio-300">
+      <span className="flex-1">{text}</span>
+      <button type="button" className="text-studio-500 hover:text-studio-200" onClick={onClose}>
+        OK
+      </button>
+    </p>
+  ) : null;
+
 /// Styles, a page of Settings (UI-17): every style as a card with a sketch of its look, its
 /// line of description and what it holds; the user's own first, the built-ins below to start
 /// from. A card opens the style's page: a big sketch and its parts (captions, graphics, motion,
@@ -29,6 +40,7 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
   const openStyle = useSettingsWindow((s) => s.openStyle);
   const [query, setQuery] = useState("");
   const [copying, setCopying] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const groups = useMemo(() => (view ? styleGroups(view.styles, query, view.parts) : undefined), [view, query]);
 
   if (open) {
@@ -43,8 +55,25 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
         </div>
       );
     }
-    return <StyleDetail key={style.name} view={view} style={style} onError={onError} />;
+    return (
+      <div className="space-y-3">
+        <Notice text={notice} onClose={() => setNotice(null)} />
+        <StyleDetail key={style.name} view={view} style={style} onError={onError} onNotice={setNotice} />
+      </div>
+    );
   }
+
+  const importStyle = async () => {
+    try {
+      const imported = await api.styleImport();
+      if (!imported) return;
+      stylesChanged();
+      setNotice(importedNotice(imported));
+      openStyle(imported.name);
+    } catch (err) {
+      onError(String(err));
+    }
+  };
 
   const grid = (label: string, styles: StyleView[]) => (
     <ul aria-label={label} className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-3">
@@ -93,10 +122,15 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
         <Button size="sm" variant="primary" icon={ImagePlus} onClick={() => setCopying(true)}>
           Copy from a video
         </Button>
+        <Button size="sm" variant="secondary" icon={Upload} onClick={() => void importStyle()}>
+          Import…
+        </Button>
         {view && (
           <IconButton icon={FolderOpen} size="sm" label="Open the styles folder" onClick={() => void api.showInFinder(view.folder)} />
         )}
       </div>
+
+      <Notice text={notice} onClose={() => setNotice(null)} />
 
       {groups && (
         <section className="space-y-2">
@@ -107,7 +141,7 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
             <p className="text-meta text-studio-500">
               {query.trim()
                 ? `None of yours matches “${query.trim()}”.`
-                : "None yet. Copy one from a video, or open a built-in below and make a copy."}
+                : "None yet. Copy one from a video, import a style file, or open a built-in below and make a copy."}
             </p>
           )}
         </section>
@@ -141,11 +175,12 @@ const Part: React.FC<{ title: string; lines: string[]; empty: string }> = ({ tit
 );
 
 /** One style's page: a big sketch, its description, and its parts on the right. */
-const StyleDetail: React.FC<{ view: StylesView; style: StyleView; onError: (message: string) => void }> = ({
-  view,
-  style,
-  onError,
-}) => {
+const StyleDetail: React.FC<{
+  view: StylesView;
+  style: StyleView;
+  onError: (message: string) => void;
+  onNotice: (text: string) => void;
+}> = ({ view, style, onError, onNotice }) => {
   const project = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
   const openStyle = useSettingsWindow((s) => s.openStyle);
@@ -179,6 +214,14 @@ const StyleDetail: React.FC<{ view: StylesView; style: StyleView; onError: (mess
       await api.styleSave({ name, style: copied, design: style.design || null });
       stylesChanged();
       openStyle(name);
+    } catch (err) {
+      onError(String(err));
+    }
+  };
+  const exportStyle = async () => {
+    try {
+      const exported = await api.styleExport(style.name);
+      if (exported) onNotice(exportedNotice(exported));
     } catch (err) {
       onError(String(err));
     }
@@ -219,6 +262,11 @@ const StyleDetail: React.FC<{ view: StylesView; style: StyleView; onError: (mess
         <Button size="sm" variant="secondary" icon={Copy} onClick={() => void copy()}>
           Make a copy
         </Button>
+        {!style.builtin && (
+          <Button size="sm" variant="secondary" icon={Download} onClick={() => void exportStyle()}>
+            Export…
+          </Button>
+        )}
         {!style.builtin &&
           (removing ? (
             <Button size="sm" variant="danger" icon={Trash2} onClick={() => void remove()} onBlur={() => setRemoving(false)} autoFocus>

@@ -3207,6 +3207,49 @@ fn style_save(
     commands::style::style_save_impl(&state, input)
 }
 
+/// Asks where to write style `name` as a style file, then writes it (UI-17); None when cancelled.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_export(
+    app: tauri::AppHandle,
+    name: String,
+) -> Result<Option<style::transfer::Exported>, String> {
+    let file_name = format!("{name}.{}", style::transfer::EXTENSION);
+    let picked = on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Export a style")
+            .set_file_name(&file_name)
+            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .save_file()
+    })
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    blocking(move || commands::style::style_export_impl(name, path.to_string_lossy().into_owned()))
+        .await
+        .map(Some)
+}
+
+/// Asks for a style file, then adds its style (UI-17); None when cancelled.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_import(app: tauri::AppHandle) -> Result<Option<style::transfer::Imported>, String> {
+    let picked = on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Import a style")
+            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .pick_file()
+    })
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    blocking(move || commands::style::style_import_impl(path.to_string_lossy().into_owned()))
+        .await
+        .map(Some)
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn style_remove(state: State<'_, AppState>, name: String) -> Result<(), String> {
@@ -3800,6 +3843,8 @@ pub fn run() {
             pick_lut_source,
             style_save,
             style_remove,
+            style_export,
+            style_import,
             project_style_set,
             project_color_set,
             style_part_save,
