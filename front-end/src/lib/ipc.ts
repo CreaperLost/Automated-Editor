@@ -116,6 +116,8 @@ import {
   PresetView,
   Style,
   StyleInput,
+  StyleExported,
+  StyleImported,
   StylesView,
   StyleView,
   InLinePlan,
@@ -732,6 +734,10 @@ export const api = {
   /** Saves a style app-wide (new, changed, renamed, or a copy of a built-in). */
   styleSave: (input: StyleInput) => invokeTauri<StyleView>("style_save", { input }),
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
+  /** Asks where, then writes one of the user's styles as a style file; null when cancelled. */
+  styleExport: (name: string) => invokeTauri<StyleExported | null>("style_export", { name }),
+  /** Asks for a style file, then adds its style and the parts it carries; null when cancelled. */
+  styleImport: () => invokeTauri<StyleImported | null>("style_import"),
   /** Saves a user part (KIT-1): colours, type, motion or ground. Answers where it went. */
   stylePartSave: (input: { kind: "colours" | "type" | "motion" | "ground"; name: string; part: unknown; script?: string }) =>
     invokeTauri<string>("style_part_save", { input }),

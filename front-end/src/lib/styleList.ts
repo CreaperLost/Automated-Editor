@@ -1,4 +1,4 @@
-import type { PartsView, StyleView } from "./types";
+import type { PartsView, StyleExported, StyleImported, StyleView } from "./types";
 
 /** A style's line of description: the first sentence of its design, else its palette's. */
 export function styleDescription(view: StyleView, parts?: PartsView): string {
@@ -53,4 +53,19 @@ export function freeStyleName(styles: StyleView[], base: string): string {
     const name = `${stem} ${n}`;
     if (!taken.has(name.toLowerCase())) return name;
   }
+}
+
+/** What an import did, in a line or two. */
+export function importedNotice(imported: StyleImported): string {
+  const name = imported.name === imported.was ? `Added “${imported.name}”.` : `Added “${imported.was}” as “${imported.name}”: that name was taken.`;
+  const parts = imported.parts.length ? ` With it: ${imported.parts.join(", ")}.` : "";
+  const missing = imported.missing.length ? ` Not on this computer: ${imported.missing.join(", ")}.` : "";
+  return name + parts + missing;
+}
+
+/** What an export wrote, in a line or two. */
+export function exportedNotice(exported: StyleExported): string {
+  const parts = exported.parts.length ? ` It carries ${exported.parts.join(", ")}.` : "";
+  const left = exported.leftOut.length ? ` Left out: ${exported.leftOut.join("; ")}.` : "";
+  return `Saved ${exported.path}.${parts}${left}`;
 }

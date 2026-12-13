@@ -1124,6 +1124,27 @@ export interface StyleView {
   design: string;
 }
 
+/** A style written as a style file (UI-17). */
+export interface StyleExported {
+  path: string;
+  /** Parts of the user's own it carries ("palette Neon"). */
+  parts: string[];
+  /** What it could not carry, and why. */
+  leftOut: string[];
+}
+
+/** A style added from a style file (UI-17). */
+export interface StyleImported {
+  /** Its name here (another when the file's was taken). */
+  name: string;
+  /** The name in the file. */
+  was: string;
+  /** Parts added; a part already here and the same is used as it is. */
+  parts: string[];
+  /** Graphics and sounds it names that this computer lacks. */
+  missing: string[];
+}
+
 export interface StylesView {
   styles: StyleView[];
   /** The open project's style. */
