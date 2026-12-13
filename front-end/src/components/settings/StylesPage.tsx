@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Check, Copy, Download, FolderOpen, ImagePlus, Search, Trash2, Upload } from "lucide-react";
-import { api } from "../../lib/ipc";
-import type { StylesView, StyleView } from "../../lib/types";
+import { api, isTauriEnvironment } from "../../lib/ipc";
+import type { ColorSet, StylesView, StyleStills, StyleView } from "../../lib/types";
 import { exportedNotice, freeStyleName, importedNotice, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
@@ -17,6 +17,74 @@ function sampleLook(view: StylesView, style: StyleView): SampleLook {
   return { roles: palette?.part[view.colorSet ?? "light"], fonts: type?.part.fonts };
 }
 
+/** Stills already drawn, by style, its contents and colour set. */
+const drawnStills = new Map<string, StyleStills | null>();
+/** One style is drawn at a time: each may start the renderer for a few seconds. */
+let stillsQueue: Promise<unknown> = Promise.resolve();
+
+/** Style `style`'s look as stills, drawn in turn; a changed style draws again (UI-17). */
+function useStyleStills(style: StyleView, colorSet: ColorSet) {
+  const key = `${colorSet}:${JSON.stringify(style.style)}:${style.design}`;
+  const [stills, setStills] = useState<StyleStills | null | undefined>(() => drawnStills.get(key));
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    if (drawnStills.has(key)) {
+      setStills(drawnStills.get(key));
+      return;
+    }
+    setStills(undefined);
+    let stale = false;
+    stillsQueue = stillsQueue.then(async () => {
+      if (stale) return;
+      let drawn: StyleStills | null = null;
+      try {
+        drawn = await api.styleStills(style.name, colorSet);
+      } catch {
+        // The sketch stays.
+      }
+      drawnStills.set(key, drawn);
+      if (!stale) setStills(drawn);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [key, style.name, colorSet]);
+  return stills;
+}
+
+/** A card's picture: the style's chapter title as rendered, else the sketch of its look. */
+const StylePicture: React.FC<{ view: StylesView; style: StyleView }> = ({ view, style }) => {
+  const stills = useStyleStills(style, view.colorSet ?? "light");
+  const title = stills?.graphics[0];
+  return title ? (
+    <img src={title.image} alt={`${style.name}: ${title.label.toLowerCase()}`} className="w-full aspect-video rounded-sm object-cover" />
+  ) : (
+    <StyleSample style={style.style} parts={sampleLook(view, style)} />
+  );
+};
+
+/** A style's page picture: its caption, chapter title and card as drawn, the sketch until they are. */
+const StyleStillsView: React.FC<{ view: StylesView; style: StyleView }> = ({ view, style }) => {
+  const stills = useStyleStills(style, view.colorSet ?? "light");
+  if (!stills) return <StyleSample style={style.style} parts={sampleLook(view, style)} />;
+  const shown = [...stills.graphics, { label: "Caption", image: stills.caption }];
+  return (
+    <div className="space-y-1">
+      <ul aria-label={`${style.name} as drawn`} className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+        {shown.map((still, i) => (
+          <li key={still.label} className={i === 0 ? "min-[420px]:col-span-2" : undefined}>
+            <figure className="space-y-0.5">
+              <img src={still.image} alt={`${style.name}: ${still.label.toLowerCase()}`} className="w-full aspect-video rounded-sm object-cover" />
+              <figcaption className="text-meta text-studio-500">{still.label}</figcaption>
+            </figure>
+          </li>
+        ))}
+      </ul>
+      {stills.note && <p className="text-meta text-studio-500">{stills.note}.</p>}
+    </div>
+  );
+};
+
 /** A line saying what the last import or export did. */
 const Notice: React.FC<{ text: string | null; onClose: () => void }> = ({ text, onClose }) =>
   text ? (
@@ -28,10 +96,11 @@ const Notice: React.FC<{ text: string | null; onClose: () => void }> = ({ text, 
     </p>
   ) : null;
 
-/// Styles, a page of Settings (UI-17): every style as a card with a sketch of its look, its
-/// line of description and what it holds; the user's own first, the built-ins below to start
-/// from. A card opens the style's page: a big sketch and its parts (captions, graphics, motion,
-/// sounds), with Use for this video, Make a copy and Remove. "Copy from a video" starts the
+/// Styles, a page of Settings (UI-17): every style as a card with its chapter title as drawn
+/// (a sketch of its look until then, or without the renderer), its line of description and
+/// what it holds; the user's own first, the built-ins below to start from. A card opens the
+/// style's page: its chapter title, card and caption as drawn, and its parts (captions,
+/// graphics, motion, sounds), with Use for this video, Make a copy and Remove. "Copy from a video" starts the
 /// style-copying flow (a request the user's agent picks up).
 export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const project = useProjectStore((s) => s.openedProject);
@@ -85,7 +154,7 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
             aria-label={s.name}
             className="w-full text-left rounded-control border border-studio-800 p-2 space-y-1.5 hover:border-studio-600 hover:bg-studio-850 focus-visible:border-accent-500 outline-hidden"
           >
-            {view && <StyleSample style={s.style} parts={sampleLook(view, s)} />}
+            {view && <StylePicture view={view} style={s} />}
             <span className="flex items-center gap-2">
               <span className="font-medium text-studio-100 truncate">{s.name}</span>
               {s.name === view?.projectStyle && <Badge tone="accent">This video</Badge>}
@@ -279,7 +348,7 @@ const StyleDetail: React.FC<{
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-2 min-w-0">
-          <StyleSample style={s} parts={sampleLook(view, style)} />
+          <StyleStillsView view={view} style={style} />
           <p className="text-studio-300">{styleDescription(style, view.parts)}</p>
           {style.design && (
             <details className="rounded-control border border-studio-800">
