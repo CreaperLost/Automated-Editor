@@ -611,23 +611,26 @@ mod tests {
         assert!(built_in.is_err(), "{built_in:?}");
         save_in(
             dir.path(),
-            &copy("Gaming", None, "# Preset: Gaming\n\n- Old step.", ""),
+            &copy("Speedrun", None, "# Preset: Speedrun\n\n- Old step.", ""),
         )
         .unwrap();
         save_in(
             dir.path(),
             &copy(
-                "Gaming",
-                Some("Gaming"),
-                "# Preset: Gaming\n\n- Keep every kill.",
+                "Speedrun",
+                Some("Speedrun"),
+                "# Preset: Speedrun\n\n- Keep every kill.",
                 "- Never cut a round's end.",
             ),
         )
         .unwrap();
-        let guide = compose_preset(&load_in(dir.path(), "gaming").unwrap(), false, false);
+        let guide = compose_preset(&load_in(dir.path(), "speedrun").unwrap(), false, false);
         assert!(guide.contains("- Keep every kill."), "{guide}");
         assert!(!guide.contains("Old step"), "{guide}");
-        assert!(guide.contains("## The user's rules for Gaming"), "{guide}");
+        assert!(
+            guide.contains("## The user's rules for Speedrun"),
+            "{guide}"
+        );
         assert!(guide.contains("- Never cut a round's end."), "{guide}");
         assert_eq!(
             load_in(dir.path(), "Tutorial").unwrap().method,
