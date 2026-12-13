@@ -3149,6 +3149,17 @@ pub fn playback_play_impl(
     playback.play()
 }
 
+/// Plays the timeline from `start_us` and pauses at `end_us` (a range, UI-18).
+pub fn playback_play_range_impl(
+    state: &AppState,
+    project_handle: String,
+    start_us: u64,
+    end_us: u64,
+) -> Result<PlaybackStatus, String> {
+    let mut playback = playback_of(state, &project_handle)?;
+    playback.play_range(start_us, end_us)
+}
+
 /// Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing.
 pub fn playback_set_speed_impl(
     state: &AppState,

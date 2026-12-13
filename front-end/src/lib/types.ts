@@ -1413,6 +1413,15 @@ export interface StyleStills {
   note: string | null;
 }
 
+/** A part of a style that plays on its page (UI-17). */
+export type StylePlayPart = "caption" | "graphics";
+
+/** A sample of a style as it moves: JPEG data URLs, 640 px wide, shown 0.1 s apart. */
+export interface StyleMoving {
+  label: string;
+  frames: string[];
+}
+
 export interface LookStill {
   assetId: string;
   name: string;

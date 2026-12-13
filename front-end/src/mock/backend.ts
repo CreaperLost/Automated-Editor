@@ -182,6 +182,17 @@ function styleStills(name: string): unknown {
   const [title, card, caption] = drawn;
   return { key: name, caption, graphics: [{ label: "Chapter title", image: title }, { label: "Card", image: card }], note: null };
 }
+function stylePlay(name: string, part: string): unknown {
+  const drawn = STYLE_STILLS[name];
+  if (!drawn) throw new Error(`style_play: ${name} is not drawn in the preview`);
+  const [title, card, caption] = drawn;
+  return part === "caption"
+    ? [{ label: "Caption", frames: [caption] }]
+    : [
+        { label: "Chapter title", frames: [title] },
+        { label: "Card", frames: [card] },
+      ];
+}
 const RUNTIME = { installed: true, outdated: false, dir: "/preview", downloadMb: 180, hyperframes: "0.4", node: "22", chrome: "1" };
 
 /** The Clips tab (GAM-1): a gathered clip of two pieces, framed by hand, and a clip of one stretch. */
@@ -289,6 +300,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "graphics_runtime_status") return RUNTIME;
   if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
   if (cmd === "style_stills") return styleStills(String(args.name));
+  // A part playing: its drawn stills as one-frame samples.
+  if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
   if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl] };
   if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
   // The Style panel: no graphics plan their look in line in the canned project.
@@ -310,6 +323,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     const project = structuredClone(answers.open_project as { layout: object });
     return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
   }
+  if (cmd === "playback_play_range")
+    return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
   if (name in answers) return structuredClone(answers[name]);

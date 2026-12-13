@@ -217,12 +217,13 @@ export function shortOp(label: string, work: (p: OpenedProject) => Promise<Opene
 }
 
 /**
- * Where a new short goes: from the start of the video for up to `limitUs`, on the clock of a
- * recording or file playing at the start. Both ends must be on one asset's clock, so it ends
- * where that asset last plays within the limit (the time between keeps every clip). Of the
- * assets playing at the start, the one reaching furthest wins; the top picture on a tie.
+ * The source span of the video's timeline from `fromUs` to `toUs`, on the clock of a recording
+ * or file playing at `fromUs`. Both ends must be on one asset's clock, so it ends where that
+ * asset last plays before `toUs` (the time between keeps every clip). Of the assets playing at
+ * `fromUs`, the one reaching furthest wins; the top picture on a tie. `fromUs` null: from
+ * where the first clip starts.
  */
-function newShortRange(project: OpenedProject, limitUs: number): { media: string; startUs: number; endUs: number } | null {
+function shortSourceSpan(project: OpenedProject, fromUs: number | null, toUs: (startUs: number) => number): { media: string; startUs: number; endUs: number } | null {
   const tracks = project.sequence.tracks.filter((t) => t.kind === "video").reverse()
     .concat(project.sequence.tracks.filter((t) => t.kind === "audio"));
   const moving = (asset: string) => {
@@ -231,14 +232,15 @@ function newShortRange(project: OpenedProject, limitUs: number): { media: string
   };
   const clips = tracks.flatMap((t) => t.clips).filter((c) => moving(c.asset));
   if (clips.length === 0) return null;
-  const firstUs = Math.min(...clips.map((c) => c.startUs));
+  const firstUs = fromUs ?? Math.min(...clips.map((c) => c.startUs));
+  const lastUs = toUs(firstUs);
   let best: { media: string; startUs: number; endUs: number; reachUs: number } | null = null;
   for (const opening of clips.filter((c) => c.startUs <= firstUs && firstUs < clipEnd(c))) {
     const startUs = clipSourceAt(opening, firstUs);
     let reachUs = 0;
     let endUs = 0;
-    for (const clip of clips.filter((c) => c.asset === opening.asset && c.startUs < firstUs + limitUs)) {
-      const until = Math.min(clipEnd(clip), firstUs + limitUs);
+    for (const clip of clips.filter((c) => c.asset === opening.asset && c.startUs < lastUs)) {
+      const until = Math.min(clipEnd(clip), lastUs);
       const sourceEnd = clipSourceAt(clip, until);
       if (until > reachUs && sourceEnd > startUs) {
         reachUs = until;
@@ -250,21 +252,42 @@ function newShortRange(project: OpenedProject, limitUs: number): { media: string
   return best && { media: best.media, startUs: best.startUs, endUs: best.endUs };
 }
 
+/** Adds a short of `range` of the video's source and selects it. */
+function addShort(range: { media: string; startUs: number; endUs: number }) {
+  const id = `short-${Date.now().toString(36)}`;
+  selectShort(id);
+  return saveShorts((list) => [
+    ...list,
+    { id, title: `Clip ${list.filter((s) => !s.take).length + 1}`, layout: DEFAULT_SHORT_LAYOUT, media: range.media, sourceStartUs: range.startUs, sourceEndUs: range.endUs },
+  ]);
+}
+
 /** A short of the video's first 30 seconds, shaped on its timeline afterwards. */
 export function newShort() {
   const { main } = useShortsStore.getState();
   if (!main) return;
-  const range = newShortRange(main, NEW_SHORT_US);
+  const range = shortSourceSpan(main, null, (firstUs) => firstUs + NEW_SHORT_US);
   if (!range) {
     setShortsError("Nothing plays on the video's timeline to make a short from.");
     return;
   }
-  const id = `short-${Date.now().toString(36)}`;
-  selectShort(id);
-  void saveShorts((list) => [
-    ...list,
-    { id, title: `Clip ${list.filter((s) => !s.take).length + 1}`, layout: DEFAULT_SHORT_LAYOUT, media: range.media, sourceStartUs: range.startUs, sourceEndUs: range.endUs },
-  ]);
+  void addShort(range);
+}
+
+/**
+ * A short of the video's timeline from `startUs` to `endUs` (a range, UI-18). Where the recording
+ * playing at `startUs` stops before `endUs`, the short ends there. Null when nothing plays at
+ * `startUs`.
+ */
+export function newShortFromRange(startUs: number, endUs: number) {
+  const project = useProjectStore.getState().openedProject;
+  if (!project || project.shortView) return null;
+  const range = shortSourceSpan(project, startUs, () => endUs);
+  if (!range) {
+    setShortsError("No recording or video file plays at the start of the range.");
+    return null;
+  }
+  return addShort(range);
 }
 
 /** Asks the AI provider for moments that work on their own and adds them as clips (shorts from a take and the clips made stay). */

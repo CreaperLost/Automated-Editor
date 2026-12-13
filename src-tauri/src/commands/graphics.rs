@@ -1493,6 +1493,20 @@ fn style_caption_still(
     style: &crate::style::Style,
     set: crate::style::parts::ColorSet,
 ) -> Result<String, String> {
+    let still = style_caption_pictures(style, set, &[None])?.remove(0);
+    data_url(
+        image::DynamicImage::ImageRgb8(still),
+        image::ImageFormat::Png,
+    )
+}
+
+/// The sample caption in `style` at each moment of `at_us` (None: all its words said, as a
+/// still), its words said one after another `STYLE_PLAY_WORD_US` apart.
+fn style_caption_pictures(
+    style: &crate::style::Style,
+    set: crate::style::parts::ColorSet,
+    at_us: &[Option<u64>],
+) -> Result<Vec<image::RgbImage>, String> {
     use crate::captions::{self, CaptionCue, CaptionLook, CaptionSettings, CueWord};
     let mut settings = CaptionSettings {
         enabled: true,
@@ -1500,17 +1514,18 @@ fn style_caption_still(
     };
     crate::style::dress_captions(&mut settings, style, false);
     let look = CaptionLook::new(&settings, style, &style.graphics_for(false), set);
+    let words = STYLE_STILL_CAPTION.len() as u64;
     let cue = CaptionCue {
         start_us: 0,
-        end_us: 1,
+        end_us: words * STYLE_PLAY_WORD_US,
         words: STYLE_STILL_CAPTION
             .iter()
             .enumerate()
             .map(|(i, text)| CueWord {
                 id: i.to_string(),
                 text: text.to_string(),
-                start_us: 0,
-                end_us: 1,
+                start_us: i as u64 * STYLE_PLAY_WORD_US,
+                end_us: (i as u64 + 1) * STYLE_PLAY_WORD_US,
                 emphasis: i == 1,
             })
             .collect(),
@@ -1519,51 +1534,180 @@ fn style_caption_still(
     let (w, h) = (1280, 720);
     let raster = captions::rasterize_cue(&cue, &settings, &look, w, h)
         .ok_or("The caption has no font to draw with")?;
-    let frame = captions::colorize(&raster, &settings, &look, &[]);
-    let mut picture = image::RgbaImage::from_pixel(
-        w,
-        h,
-        image::Rgba([
-            STYLE_STILL_FOOTAGE[0],
-            STYLE_STILL_FOOTAGE[1],
-            STYLE_STILL_FOOTAGE[2],
-            255,
-        ]),
-    );
-    let mut words = image::RgbaImage::new(frame.width, frame.height);
-    for (y, row) in frame
-        .data
-        .chunks_exact(frame.stride as usize)
-        .take(frame.height as usize)
-        .enumerate()
-    {
-        for (x, p) in row.chunks_exact(4).take(frame.width as usize).enumerate() {
-            words.put_pixel(x as u32, y as u32, image::Rgba([p[2], p[1], p[0], p[3]]));
-        }
-    }
-    let (x, y) = captions::placement(&settings, w, h, frame.width, frame.height);
-    image::imageops::overlay(&mut picture, &words, x as i64, y as i64);
+    let (x, y) = captions::placement(&settings, w, h, raster.width, raster.height);
     // Half the frame around the caption at full size: shrunk whole, its words are too small
     // to read on the page.
     let (cw, ch) = (STYLE_STILL_WIDTH, STYLE_STILL_WIDTH * 9 / 16);
     let mid = |at: u32, size: u32, crop: u32, max: u32| {
         (at + size / 2).saturating_sub(crop / 2).min(max - crop)
     };
-    let small = image::DynamicImage::ImageRgba8(picture).crop_imm(
-        mid(x, frame.width, cw, w),
-        mid(y, frame.height, ch, h),
-        cw,
-        ch,
-    );
+    let (left, top) = (mid(x, raster.width, cw, w), mid(y, raster.height, ch, h));
+    at_us
+        .iter()
+        .map(|at| {
+            let states = match at {
+                Some(at) => captions::word_states(&cue, settings.style, &look, *at),
+                None => Vec::new(),
+            };
+            let frame = captions::colorize(&raster, &settings, &look, &states);
+            let mut picture = image::RgbaImage::from_pixel(
+                w,
+                h,
+                image::Rgba([
+                    STYLE_STILL_FOOTAGE[0],
+                    STYLE_STILL_FOOTAGE[1],
+                    STYLE_STILL_FOOTAGE[2],
+                    255,
+                ]),
+            );
+            let mut drawn = image::RgbaImage::new(frame.width, frame.height);
+            for (row_y, row) in frame
+                .data
+                .chunks_exact(frame.stride as usize)
+                .take(frame.height as usize)
+                .enumerate()
+            {
+                for (px, p) in row.chunks_exact(4).take(frame.width as usize).enumerate() {
+                    drawn.put_pixel(
+                        px as u32,
+                        row_y as u32,
+                        image::Rgba([p[2], p[1], p[0], p[3]]),
+                    );
+                }
+            }
+            image::imageops::overlay(&mut picture, &drawn, x as i64, y as i64);
+            Ok(image::DynamicImage::ImageRgba8(picture)
+                .crop_imm(left, top, cw, ch)
+                .to_rgb8())
+        })
+        .collect()
+}
+
+/// An image as a data URL.
+fn data_url(picture: image::DynamicImage, format: image::ImageFormat) -> Result<String, String> {
     let mut out = std::io::Cursor::new(Vec::new());
-    small
-        .write_to(&mut out, image::ImageFormat::Png)
+    picture
+        .write_to(&mut out, format)
         .map_err(|e| e.to_string())?;
     use base64::Engine;
     Ok(format!(
-        "data:image/png;base64,{}",
+        "data:{};base64,{}",
+        format.to_mime_type(),
         base64::engine::general_purpose::STANDARD.encode(out.into_inner())
     ))
+}
+
+/// The part of a style that plays on its page (UI-17).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StylePlayPart {
+    /// The sample caption, said word by word as the export draws it.
+    Caption,
+    /// The chapter title and card coming in: the style's graphics and motion.
+    Graphics,
+}
+
+/// One sample as it moves: frames to show in turn, `STYLE_PLAY_STEP_US` apart.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleMoving {
+    pub label: String,
+    /// JPEG data URLs, 640 px wide.
+    pub frames: Vec<String>,
+}
+
+/// How long each sample word is said for, and the time between two frames of a part playing.
+const STYLE_PLAY_WORD_US: u64 = 400_000;
+const STYLE_PLAY_STEP_US: u64 = 100_000;
+/// A graphic's frames while it plays: its first second, 0.1 s apart (its entrance).
+const STYLE_PLAY_GRAPHIC_FRAMES: usize = 11;
+
+/// Style `name`'s `part` as it moves, in colour set `set`: the caption said word by word (drawn
+/// now, in well under a second), or the chapter title's and card's first second (rendered once
+/// and kept in the renderer's `cards/` by render hash, like the stills). Errs for the graphics
+/// without the renderer.
+pub fn style_play_impl(
+    name: String,
+    set: crate::style::parts::ColorSet,
+    part: StylePlayPart,
+) -> Result<Vec<StyleMoving>, String> {
+    let style = crate::style::store::load(&name)?;
+    if part == StylePlayPart::Caption {
+        // Each word said, then a moment held with all of them.
+        let end = (STYLE_STILL_CAPTION.len() as u64 + 2) * STYLE_PLAY_WORD_US;
+        let at: Vec<Option<u64>> = (0..=end / STYLE_PLAY_STEP_US)
+            .map(|n| Some(n * STYLE_PLAY_STEP_US))
+            .collect();
+        let frames = style_caption_pictures(&style, set, &at)?
+            .into_iter()
+            .map(|p| data_url(image::DynamicImage::ImageRgb8(p), image::ImageFormat::Jpeg))
+            .collect::<Result<_, _>>()?;
+        return Ok(vec![StyleMoving {
+            label: "Caption".into(),
+            frames,
+        }]);
+    }
+    if !runtime::status().installed {
+        return Err("Install the graphics renderer to play its graphics".into());
+    }
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let cards = runtime::runtime_dir().join("cards");
+    std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
+    let mut specs = Vec::new();
+    for (template, label) in STYLE_STILL_GRAPHICS {
+        let found = templates::find(template)?;
+        let asset = graphics::create(temp.path(), template, None, &Map::new())?;
+        let mut spec = render::Spec::new(temp.path(), &asset, (1920, 1080), found.length_us);
+        spec.dress(&style, false, set);
+        specs.push((spec.hash()?, label, spec));
+    }
+    let cancel = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = specs
+            .iter()
+            .map(|(key, label, spec)| {
+                let (cards, cancel) = (&cards, &cancel);
+                scope.spawn(move || {
+                    let file = |n: usize| cards.join(format!("{key}-play-{n}.jpg"));
+                    if !(0..STYLE_PLAY_GRAPHIC_FRAMES).all(|n| file(n).is_file()) {
+                        let length_s = spec.length_us as f64 / 1e6;
+                        let at: Vec<f64> = (0..STYLE_PLAY_GRAPHIC_FRAMES)
+                            .map(|n| (n as u64 * STYLE_PLAY_STEP_US) as f64 / 1e6)
+                            .map(|s| s.min(length_s))
+                            .collect();
+                        for (n, png) in render::stills(spec, &at, cancel)?.iter().enumerate() {
+                            image::load_from_memory(png)
+                                .map_err(|e| e.to_string())?
+                                .thumbnail(STYLE_STILL_WIDTH, STYLE_STILL_WIDTH)
+                                .to_rgb8()
+                                .save_with_format(file(n), image::ImageFormat::Jpeg)
+                                .map_err(|e| e.to_string())?;
+                        }
+                    }
+                    use base64::Engine;
+                    let frames = (0..STYLE_PLAY_GRAPHIC_FRAMES)
+                        .map(|n| {
+                            let bytes = std::fs::read(file(n)).map_err(|e| e.to_string())?;
+                            Ok(format!(
+                                "data:image/jpeg;base64,{}",
+                                base64::engine::general_purpose::STANDARD.encode(bytes)
+                            ))
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    Ok(StyleMoving {
+                        label: label.to_string(),
+                        frames,
+                    })
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|job| {
+                job.join()
+                    .unwrap_or_else(|_| Err("The graphics stopped".into()))
+            })
+            .collect()
+    })
 }
 
 /// How a graphic of the video would look in another style.
@@ -1969,6 +2113,26 @@ pub(crate) mod tests {
         assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
         let other = graphic_card_impl(&state, handle, "quote".into(), false).unwrap();
         assert_ne!(other.key, first.key);
+    }
+
+    #[test]
+    fn a_style_plays_its_caption_word_by_word() {
+        use crate::style::parts::ColorSet;
+        let played =
+            style_play_impl("App".into(), ColorSet::Light, StylePlayPart::Caption).unwrap();
+        assert_eq!(played.len(), 1);
+        let frames = &played[0].frames;
+        assert!(frames.len() > 20, "{} frames", frames.len());
+        assert!(frames
+            .iter()
+            .all(|f| f.starts_with("data:image/jpeg;base64,")));
+        // It moves: the first word's frame is not the frame with all of them said.
+        assert_ne!(frames[0], frames[frames.len() - 1]);
+        if !runtime::status().installed {
+            let err = style_play_impl("App".into(), ColorSet::Light, StylePlayPart::Graphics)
+                .unwrap_err();
+            assert!(err.contains("Install"), "{err}");
+        }
     }
 
     #[test]

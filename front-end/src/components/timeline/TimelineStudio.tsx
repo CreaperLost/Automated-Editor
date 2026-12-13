@@ -18,6 +18,8 @@ import {
   Magnet,
   Mic,
   Monitor,
+  Play,
+  Smartphone,
   Music,
   Plus,
   RotateCcw,
@@ -40,7 +42,8 @@ import { ClipWaveform, RunWaveform } from "../waveform/ClipWaveform";
 import { MEDIA_DRAG_TYPE, currentMediaDrag } from "../media/MediaPanel";
 import { placedChapters } from "../chapters/ChaptersPanel";
 import { api } from "../../lib/ipc";
-import { pausePlayback, shuttleForward } from "../../lib/playbackControl";
+import { pausePlayback, playRange, shuttleForward } from "../../lib/playbackControl";
+import { newShortFromRange } from "../../stores/shortsStore";
 import { formatBinding, hotkeyHint, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
 import { loadFavourites, pressLayoutKey } from "../../stores/layoutsStore";
 import { ClipThumbs, MIN_THUMB_LANE_PX } from "./ClipThumbs";
@@ -1322,6 +1325,11 @@ export const TimelineStudio: React.FC = () => {
     return first ? formatBinding(first) : undefined;
   };
   const rangeEntries = (span: EditedSpan): MenuEntry[] => [
+    { label: "Play range", icon: Play, onSelect: () => void playRange(span.startUs, span.endUs) },
+    ...(openedProject?.shortView
+      ? []
+      : [{ label: "Make a short from it", icon: Smartphone, onSelect: () => void newShortFromRange(span.startUs, span.endUs) }]),
+    { kind: "separator" },
     { label: "Clear range", icon: X, hint: shortcut("deselect"), onSelect: () => setRange(null) },
     {
       label: magnetic ? "Cut out and close the gap" : "Cut out",
@@ -1340,7 +1348,19 @@ export const TimelineStudio: React.FC = () => {
     const at = nowUs();
     const speed = clipSpeed(clip);
     const sound = soundOf(sequence, ids);
+    const graphic = openedProject?.assets.find((a) => a.id === clip.asset)?.kind === "graphic";
     return [
+      ...(graphic
+        ? ([
+            {
+              label: "New version of the graphic",
+              icon: Sparkles,
+              onSelect: () =>
+                void runEdit(async (project) => (await api.projectGraphicVersionNew(project.projectHandle, project.revision, clip.asset, true)).project),
+            },
+            { kind: "separator" },
+          ] satisfies MenuEntry[])
+        : []),
       {
         label: "Split at playhead",
         icon: Scissors,
@@ -1403,6 +1423,10 @@ export const TimelineStudio: React.FC = () => {
   /** The menu for what is at `target` and time `atUs`: a zoom, a clip, the range, or an empty track. */
   const menuFor = (target: HTMLElement, atUs: number): Omit<ContextMenuAt, "x" | "y"> | null => {
     if (!openedProject || editing) return null;
+    const caption = target.closest<HTMLElement>("[data-caption-index]")?.dataset.captionIndex;
+    if (caption !== undefined) return captions.menuFor(Number(caption));
+    const section = target.closest<HTMLElement>("[data-layout-section]")?.dataset.layoutSection;
+    if (section) return layoutLane.menuFor(section);
     const zoomBar = target.closest<HTMLElement>("[data-zoom-id]");
     if (zoomBar?.dataset.zoomId) {
       const pending = zoomBar.hasAttribute("data-zoom-pending");
@@ -1443,7 +1467,7 @@ export const TimelineStudio: React.FC = () => {
     };
     const firstSelected = selectedClips[0];
     const anchor =
-      focused && (focused.closest("[data-zoom-id]") || focused.closest("[data-clip]"))
+      focused && (focused.closest("[data-zoom-id]") || focused.closest("[data-clip]") || focused.closest("[data-caption-index]") || focused.closest("[data-layout-section]"))
         ? focused
         : firstSelected
           ? (lanesRef.current?.querySelector<HTMLElement>(`[data-track-row="track:${clipIndex.get(firstSelected.id)?.track.id}"] [data-clip]`) ?? null)
