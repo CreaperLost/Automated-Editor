@@ -2302,6 +2302,90 @@ pub fn project_clip_arrange_impl(
     })
 }
 
+/// Frames clip `clip`'s screen pictures (or its `piece`'s, from 1) by hand, or back to the
+/// clip's own framing when `framing` is none (GAM-1).
+pub fn project_clip_frame_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    framing: Option<crate::shorts::ScreenFraming>,
+) -> Result<OpenedProject, String> {
+    mutate_opened(state, project_handle, |reader| {
+        let mut shorts = reader.document().shorts.clone();
+        crate::shorts::frame_clip(reader.document(), &mut shorts, &clip, piece, framing)?;
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
+/// Plays the last `seconds` of clip `clip` (or of its `piece`, from 1) again right after, at
+/// `speed`, with no sound (GAM-1).
+pub fn project_clip_replay_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    seconds: f64,
+    speed: f64,
+) -> Result<OpenedProject, String> {
+    mutate_opened(state, project_handle, |reader| {
+        let mut shorts = reader.document().shorts.clone();
+        crate::shorts::replay_clip(reader.document(), &mut shorts, &clip, piece, seconds, speed)?;
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
+/// One half of a stacked clip: a clip, or one of its pieces (from 1), and the moment in it
+/// (microseconds from its start) to line up with the other half's.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackPart {
+    pub clip: String,
+    #[serde(default)]
+    pub piece: Option<usize>,
+    #[serde(default)]
+    pub align_us: u64,
+}
+
+/// A new clip `title` of `top` and `bottom` stacked, lined up on their moments (GAM-1).
+pub fn project_clip_stack_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    title: String,
+    top: StackPart,
+    bottom: StackPart,
+) -> Result<OpenedProject, String> {
+    let title = title.trim().chars().take(60).collect::<String>();
+    if title.is_empty() {
+        return Err("Give the clip a title".into());
+    }
+    mutate_opened(state, project_handle, |reader| {
+        let document = reader.document();
+        let find = |part: &StackPart| {
+            document
+                .shorts
+                .iter()
+                .find(|s| s.id == part.clip)
+                .ok_or_else(|| "That clip no longer exists".to_string())
+        };
+        let (upper, lower) = (find(&top)?, find(&bottom)?);
+        let a = crate::shorts::part_edited_range(document, upper, top.piece)?;
+        let b = crate::shorts::part_edited_range(document, lower, bottom.piece)?;
+        let at = (a.0 + top.align_us, b.0 + bottom.align_us);
+        let asset = document
+            .clock_asset(upper.media.as_deref())
+            .ok_or("This clip plays no recording")?
+            .to_string();
+        let (clip, _, _) = crate::shorts::stacked_clip(document, &asset, a, b, at, title)?;
+        let mut shorts = document.shorts.clone();
+        shorts.push(clip);
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
 /// A short made from a take, and how its camera was lined up with its voice.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

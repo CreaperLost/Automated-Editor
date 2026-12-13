@@ -2722,6 +2722,23 @@ export interface ShortLayout {
   graphicSlots?: Record<string, GraphicSlot>;
   /** Camera push-ins at jump cuts (FX-3); off unless turned on. */
   pushIns?: boolean;
+  /** Screen and overlay clips framed by hand (GAM-1), by clip id. */
+  screenClips?: Record<string, ScreenFraming>;
+}
+
+/** A screen picture framed by hand (GAM-1): the point to centre on, 0-1 across and down, and how close, 1 to 3. */
+export interface ScreenFraming {
+  focusX: number;
+  focusY: number;
+  zoom: number;
+}
+
+/** One half of a stacked clip: a clip, or one of its pieces (from 1), and the moment in it to line up. */
+export interface StackPart {
+  clip: string;
+  piece?: number;
+  /** Microseconds from its start. */
+  alignUs: number;
 }
 
 /** Where a camera stream's face track stands; shorts frame their camera on it. */

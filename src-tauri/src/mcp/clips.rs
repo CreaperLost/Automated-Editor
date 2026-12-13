@@ -846,40 +846,6 @@ fn arrange_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
     text(applied(ctx, "clips", &before, vec![line])?)
 }
 
-/// `clip`'s index in `shorts`, with a timeline of its own (one is given when it has none),
-/// and the span of its own timeline `piece` (from 1) plays, or all of it.
-fn own_span(
-    document: &crate::project::revision::EditDocument,
-    shorts: &mut [Short],
-    id: &str,
-    piece: Option<usize>,
-) -> Result<(usize, (u64, u64)), String> {
-    let i = shorts
-        .iter()
-        .position(|s| s.id == id)
-        .ok_or("That clip no longer exists")?;
-    if shorts[i].edit.is_none() {
-        shorts[i].edit = Some(crate::shorts::ShortEdit {
-            sequence: crate::shorts::video_sequence(&shorts[i], document)?,
-            noise_mutes: document.noise_mutes.clone(),
-        });
-    }
-    let length = shorts[i]
-        .edit
-        .as_ref()
-        .map_or(0, |e| e.sequence.duration_us());
-    let span = match piece {
-        None => (0, length),
-        Some(0) => return Err("Pieces are numbered from 1, as `clips` lists them".into()),
-        Some(n) => crate::shorts::piece_spans(&shorts[i], document)?
-            .get(n - 1)
-            .copied()
-            .ok_or_else(|| format!("This clip has no piece {n}"))?
-            .ok_or("The clip's own cuts removed that piece")?,
-    };
-    Ok((i, span))
-}
-
 fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
     let before = opened(ctx)?;
     let wanted = args
@@ -896,38 +862,15 @@ fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         }),
     };
     let (shorts, line) = with_reader(ctx.state, |reader| {
-        let document = reader.document();
-        let mut shorts = document.shorts.clone();
-        let (i, (from, to)) = own_span(document, &mut shorts, &clip.id, args.piece)?;
-        let short = &mut shorts[i];
-        let own = short.edit.as_ref().ok_or("This clip has no timeline")?;
-        // Its screen and overlay pictures in the span: what a narrow frame cuts from.
-        let ids: Vec<String> = own
-            .sequence
-            .video_tracks()
-            .flat_map(|track| {
-                track.clips.iter().filter(move |c| {
-                    c.start_us < to
-                        && c.end_us() > from
-                        && document.asset(&c.asset).is_some_and(|a| !a.is_graphic())
-                        && matches!(
-                            crate::sequence::clip_role(&document.assets, track, c),
-                            Some(crate::sequence::Role::Screen | crate::sequence::Role::Overlay)
-                        )
-                })
-            })
-            .map(|c| c.id.clone())
-            .collect();
-        if ids.is_empty() {
-            return Err("No screen picture plays there".into());
-        }
-        for id in &ids {
-            match framing {
-                Some(f) => short.layout.screen_clips.insert(id.clone(), f),
-                None => short.layout.screen_clips.remove(id),
-            };
-        }
-        short.layout.validate()?;
+        let mut shorts = reader.document().shorts.clone();
+        let (i, count) = crate::shorts::frame_clip(
+            reader.document(),
+            &mut shorts,
+            &clip.id,
+            args.piece,
+            framing,
+        )?;
+        let short = &shorts[i];
         let what = args
             .piece
             .map_or_else(|| "it".to_string(), |n| format!("piece {n}"));
@@ -938,7 +881,7 @@ fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
                 f.focus_x,
                 f.focus_y,
                 f.zoom,
-                plural(ids.len(), "clip")
+                plural(count, "clip")
             ),
             None => format!(
                 "Clip \"{}\": {what} follows the clip's own framing again.",
@@ -958,26 +901,24 @@ fn replay_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         .as_deref()
         .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
     let clip = named_of(ctx, wanted, Kind::Clip)?;
-    let seconds = args.replay_s.unwrap_or(3.0);
-    if !(0.5..=10.0).contains(&seconds) {
-        return Err("Replay 0.5 to 10 s".into());
-    }
     let speed = args.speed.unwrap_or(0.5);
     let (shorts, line) = with_reader(ctx.state, |reader| {
-        let document = reader.document();
-        let mut shorts = document.shorts.clone();
-        let (i, (from, to)) = own_span(document, &mut shorts, &clip.id, args.piece)?;
-        let start = to.saturating_sub((seconds * 1e6) as u64).max(from);
-        let short = &mut shorts[i];
-        let own = short.edit.as_mut().ok_or("This clip has no timeline")?;
-        own.sequence =
-            crate::shorts::insert_replay(&own.sequence, &document.assets, start, to, speed)?;
+        let mut shorts = reader.document().shorts.clone();
+        let (i, (start, to)) = crate::shorts::replay_clip(
+            reader.document(),
+            &mut shorts,
+            &clip.id,
+            args.piece,
+            args.replay_s.unwrap_or(3.0),
+            speed,
+        )?;
+        let short = &shorts[i];
         let line = format!(
             "Clip \"{}\": {}-{} plays again at {speed}x right after, with no sound; now {:.1} s.",
             short.title,
             clock(start),
             clock(to),
-            own.sequence.duration_us() as f64 / 1e6
+            short.edit.as_ref().map_or(0, |e| e.sequence.duration_us()) as f64 / 1e6
         );
         Ok((shorts, line))
     })?;
@@ -1004,22 +945,10 @@ fn stack_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             [x, y] => (*x, *y),
             _ => (a.0, b.0),
         };
-        let (sequence, top, bottom) = crate::shorts::stack_sequence(document, a, b, at)?;
-        let mapper = document.asset_clock(&asset);
-        let source = |t: u64| mapper.edited_to_source_us(t).unwrap_or(0);
-        let mut clip = crate::shorts::new_clip(
-            document,
-            asset.clone(),
-            source(top.0),
-            source(top.1.saturating_sub(1)) + 1,
-            title,
-        );
+        let (mut clip, top, bottom) =
+            crate::shorts::stacked_clip(document, &asset, a, b, at, title)?;
         clip.reason = args.reason.clone().unwrap_or_default().trim().to_string();
         clip.idea = args.idea.clone().unwrap_or_default().trim().to_string();
-        clip.edit = Some(crate::shorts::ShortEdit {
-            sequence,
-            noise_mutes: document.noise_mutes.clone(),
-        });
         let mut shorts = document.shorts.clone();
         shorts.push(clip.clone());
         Ok((shorts, clip, (top, bottom)))

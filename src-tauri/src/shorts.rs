@@ -1177,6 +1177,162 @@ pub fn stack_sequence(
     Ok((sequence, top, bottom))
 }
 
+/// `id`'s index in `shorts`, with a timeline of its own (one is given when it has none), and
+/// the span of its own timeline `piece` (from 1) plays, or all of it.
+pub fn own_span(
+    document: &EditDocument,
+    shorts: &mut [Short],
+    id: &str,
+    piece: Option<usize>,
+) -> Result<(usize, (u64, u64)), String> {
+    let i = shorts
+        .iter()
+        .position(|s| s.id == id)
+        .ok_or("That clip no longer exists")?;
+    if shorts[i].edit.is_none() {
+        shorts[i].edit = Some(ShortEdit {
+            sequence: video_sequence(&shorts[i], document)?,
+            noise_mutes: document.noise_mutes.clone(),
+        });
+    }
+    let length = shorts[i]
+        .edit
+        .as_ref()
+        .map_or(0, |e| e.sequence.duration_us());
+    let span = match piece {
+        None => (0, length),
+        Some(0) => return Err("Pieces are numbered from 1".into()),
+        Some(n) => piece_spans(&shorts[i], document)?
+            .get(n - 1)
+            .copied()
+            .ok_or_else(|| format!("This clip has no piece {n}"))?
+            .ok_or("The clip's own cuts removed that piece")?,
+    };
+    Ok((i, span))
+}
+
+/// Frames clip `id`'s screen and overlay pictures (or those of its `piece`, from 1) by hand,
+/// or back to the clip's own framing when `framing` is none (GAM-1). Returns the clip's index
+/// and how many pictures changed.
+pub fn frame_clip(
+    document: &EditDocument,
+    shorts: &mut [Short],
+    id: &str,
+    piece: Option<usize>,
+    framing: Option<ScreenFraming>,
+) -> Result<(usize, usize), String> {
+    let (i, (from, to)) = own_span(document, shorts, id, piece)?;
+    let short = &mut shorts[i];
+    let own = short.edit.as_ref().ok_or("This clip has no timeline")?;
+    // Its screen and overlay pictures in the span: what a narrow frame cuts from.
+    let ids: Vec<String> = own
+        .sequence
+        .video_tracks()
+        .flat_map(|track| {
+            track.clips.iter().filter(move |c| {
+                c.start_us < to
+                    && c.end_us() > from
+                    && document.asset(&c.asset).is_some_and(|a| !a.is_graphic())
+                    && matches!(
+                        crate::sequence::clip_role(&document.assets, track, c),
+                        Some(crate::sequence::Role::Screen | crate::sequence::Role::Overlay)
+                    )
+            })
+        })
+        .map(|c| c.id.clone())
+        .collect();
+    if ids.is_empty() {
+        return Err("No screen picture plays there".into());
+    }
+    for clip in &ids {
+        match framing {
+            Some(f) => short.layout.screen_clips.insert(clip.clone(), f),
+            None => short.layout.screen_clips.remove(clip),
+        };
+    }
+    short.layout.validate()?;
+    Ok((i, ids.len()))
+}
+
+/// Plays the last `seconds` (0.5 to 10) of clip `id` (or of its `piece`, from 1) again right
+/// after, at `speed` and with no sound (GAM-1). Returns the clip's index and the stretch of
+/// its own timeline replayed.
+pub fn replay_clip(
+    document: &EditDocument,
+    shorts: &mut [Short],
+    id: &str,
+    piece: Option<usize>,
+    seconds: f64,
+    speed: f64,
+) -> Result<(usize, (u64, u64)), String> {
+    if !(0.5..=10.0).contains(&seconds) {
+        return Err("Replay 0.5 to 10 s".into());
+    }
+    let (i, (from, to)) = own_span(document, shorts, id, piece)?;
+    let start = to.saturating_sub((seconds * 1e6) as u64).max(from);
+    let own = shorts[i].edit.as_mut().ok_or("This clip has no timeline")?;
+    own.sequence = insert_replay(&own.sequence, &document.assets, start, to, speed)?;
+    Ok((i, (start, to)))
+}
+
+/// A new clip `title` of two stretches of the edited video stacked (see [`stack_sequence`]),
+/// on `asset`'s clock. Returns it and the two stretches as played.
+pub fn stacked_clip(
+    document: &EditDocument,
+    asset: &str,
+    a: (u64, u64),
+    b: (u64, u64),
+    at: (u64, u64),
+    title: String,
+) -> Result<(Short, (u64, u64), (u64, u64)), String> {
+    let (sequence, top, bottom) = stack_sequence(document, a, b, at)?;
+    let mapper = document.asset_clock(asset);
+    let source = |t: u64| mapper.edited_to_source_us(t).unwrap_or(0);
+    let mut clip = new_clip(
+        document,
+        asset.to_string(),
+        source(top.0),
+        source(top.1.saturating_sub(1)) + 1,
+        title,
+    );
+    clip.edit = Some(ShortEdit {
+        sequence,
+        noise_mutes: document.noise_mutes.clone(),
+    });
+    Ok((clip, top, bottom))
+}
+
+/// Where `short` (or its `piece`, from 1) lies on the edited video, to stack it.
+pub fn part_edited_range(
+    document: &EditDocument,
+    short: &Short,
+    piece: Option<usize>,
+) -> Result<(u64, u64), String> {
+    let Some(n) = piece else {
+        if short.pieces.len() > 1 {
+            return Err(format!("\"{}\" has pieces: pick one", short.title));
+        }
+        return edited_range_in(short, document)
+            .ok_or_else(|| format!("Part of \"{}\" was cut from the video", short.title));
+    };
+    let p = n
+        .checked_sub(1)
+        .and_then(|i| short.pieces.get(i))
+        .ok_or_else(|| format!("\"{}\" has no piece {n}", short.title))?;
+    let asset = document
+        .clock_asset(short.media.as_deref())
+        .ok_or("This clip plays no recording")?;
+    let kept = document
+        .asset_clock(asset)
+        .source_range_to_edited(p.source_start_us, p.source_end_us);
+    let start = kept.iter().map(|r| r.0).min();
+    let end = kept.iter().map(|r| r.1).max();
+    match (start, end) {
+        (Some(a), Some(b)) if b > a => Ok((a, b)),
+        _ => Err(format!("Piece {n} was cut from the video")),
+    }
+}
+
 /// Plays a gathered clip's pieces in `order` (indices into its pieces; one left out is
 /// removed), each with what its own timeline has for it (see [`piece_spans`]).
 pub fn arrange_pieces(

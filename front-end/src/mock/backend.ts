@@ -184,6 +184,37 @@ function styleStills(name: string): unknown {
 }
 const RUNTIME = { installed: true, outdated: false, dir: "/preview", downloadMb: 180, hyperframes: "0.4", node: "22", chrome: "1" };
 
+/** The Clips tab (GAM-1): a gathered clip of two pieces, framed by hand, and a clip of one stretch. */
+const CLIP_LAYOUT = {
+  cameraClips: {},
+  screenZoom: 1,
+  followZooms: true,
+  followAction: true,
+  screenPanX: 0,
+  screenPanY: 0,
+  captions: true,
+  captionSpot: "seam",
+  captionMaxWords: 0,
+  captionLines: 1,
+  captionSizePct: 0,
+};
+const CLIPS = [
+  {
+    id: "clip-0",
+    title: "Stunt attempts",
+    sourceStartUs: 0,
+    sourceEndUs: 5_500_000,
+    layout: { ...CLIP_LAYOUT, screenClips: { "clip-0-screen": { focusX: 0.35, focusY: 0.6, zoom: 1.5 } } },
+    pieces: [
+      { sourceStartUs: 0, sourceEndUs: 2_500_000, editedStartUs: 0 },
+      { sourceStartUs: 3_000_000, sourceEndUs: 5_500_000, editedStartUs: 3_000_000 },
+    ],
+    edit: {},
+    lengthUs: 5_000_000,
+  },
+  { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
+];
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -271,7 +302,16 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
-  if (name === "open_project") return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS) };
+  if (name === "open_project") return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
+  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd))
+    return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  if (cmd === "project_short_view") {
+    const project = structuredClone(answers.open_project as { layout: object });
+    return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
+  }
+  if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
+  if (cmd === "project_face_tracks") return [];
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;

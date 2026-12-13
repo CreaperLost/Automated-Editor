@@ -2041,6 +2041,68 @@ fn project_clip_arrange(
     commands::project_clip_arrange_impl(&state, project_handle, expected_revision, clip, order)
 }
 
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_frame(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    framing: Option<shorts::ScreenFraming>,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_frame_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        clip,
+        piece,
+        framing,
+    )
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_replay(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    seconds: f64,
+    speed: f64,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_replay_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        clip,
+        piece,
+        seconds,
+        speed,
+    )
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_stack(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    title: String,
+    top: commands::StackPart,
+    bottom: commands::StackPart,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_stack_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        title,
+        top,
+        bottom,
+    )
+}
+
 /// Async: lining up the take's sounds reads them, which must not hold the main thread.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -4007,6 +4069,9 @@ pub fn run() {
             project_shorts_set,
             project_clip_add_words,
             project_clip_arrange,
+            project_clip_frame,
+            project_clip_replay,
+            project_clip_stack,
             project_short_from_take,
             project_short_footage,
             project_shorts_generate,
