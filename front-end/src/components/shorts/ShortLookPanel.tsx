@@ -20,6 +20,7 @@ import { ShortPresetMarks } from "../presets/PresetMarks";
 import { LayoutsSection } from "../layouts/LayoutsSection";
 import { CameraFramingControl } from "./CameraFraming";
 import { TakeFootage } from "./TakeFootage";
+import { ClipTools } from "./ClipTools";
 import { Switch } from "../ui";
 import { formatTime } from "../../lib/format";
 
@@ -227,6 +228,10 @@ export const ShortLookPanel: React.FC = () => {
               title="Where the screen part shows only some of the recording, it moves to the clicks, the typing and the pointer, and holds still to read"
             />
           </InspectorSection>
+
+          {kind === "clips" && !selected.take && (
+            <ClipTools key={selected.id} clip={selected} clips={(project.shorts ?? []).filter((s) => !s.take)} disabled={!!busy} />
+          )}
 
           <p className="px-3 py-2 text-meta text-studio-500 leading-relaxed border-b border-studio-800">
             The background and how captions look at 9:16 are the project&apos;s style (the Inspector&apos;s Style page,

@@ -1,7 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the Styles page and one style's page, the timeline's right-click menu, Zoom,
-// Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
+// Jump cuts, the other dock panels (UI-13), the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
@@ -162,6 +162,19 @@ try {
       await openTab(tab);
       await shot(step);
     }
+    // The Clips tab (GAM-1): a clip's framing, slow replay and stacking, then back to Edit.
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Clips" }).click();
+    const clips = page.getByRole("listbox", { name: "Clips" });
+    await clips.waitFor();
+    await clips.getByRole("option", { name: /Stunt attempts/ }).click();
+    await openTab("Look");
+    const look = page.getByRole("complementary", { name: "Short settings" });
+    await look.getByRole("button", { name: "Apply framing" }).scrollIntoViewIfNeeded();
+    await look.getByRole("button", { name: /^Framing/ }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await shot("4-clips-framing");
+    await look.getByRole("button", { name: "Make stacked clip" }).scrollIntoViewIfNeeded();
+    await shot("4-clips-replay-stack");
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Edit" }).click();
     // The Graphics page of Media (UI-12): template cards drawn in the project's look.
     await openTab("Media");
     await page.getByRole("tab", { name: "Graphics" }).click();

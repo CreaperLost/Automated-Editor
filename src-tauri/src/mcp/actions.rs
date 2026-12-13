@@ -7837,6 +7837,96 @@ mod tests {
         .unwrap_err()
         .contains("two `pieces`"));
 
+        // The Clips tab's controls do the same through their commands.
+        let id_of = |title: &str| clip_of(title).id;
+        let open = opened(&ctx).unwrap();
+        let framed = commands::project_clip_frame_impl(
+            ctx.state,
+            open.handle.clone(),
+            open.revision,
+            id_of("Stunts"),
+            None,
+            Some(crate::shorts::ScreenFraming {
+                focus_x: 0.2,
+                focus_y: 0.8,
+                zoom: 2.0,
+            }),
+        )
+        .unwrap();
+        assert!(clip_of("Stunts")
+            .layout
+            .screen_clips
+            .values()
+            .all(|f| f.zoom == 2.0 && f.focus_x == 0.2));
+        let before = length(&clip_of("Stunts"));
+        let replayed = commands::project_clip_replay_impl(
+            ctx.state,
+            open.handle.clone(),
+            framed.revision,
+            id_of("Stunts"),
+            Some(1),
+            1.0,
+            0.25,
+        )
+        .unwrap();
+        let after = length(&clip_of("Stunts"));
+        assert!(
+            (after as i64 - (before + 4_000_000) as i64).abs() < 50_000,
+            "{before} -> {after}"
+        );
+        assert!(commands::project_clip_replay_impl(
+            ctx.state,
+            open.handle.clone(),
+            replayed.revision,
+            id_of("Stunts"),
+            None,
+            20.0,
+            0.5,
+        )
+        .unwrap_err()
+        .contains("0.5 to 10 s"));
+        let whole = |title: &str, at: u64| commands::StackPart {
+            clip: id_of(title),
+            piece: None,
+            align_us: at,
+        };
+        let stacked = commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle.clone(),
+            replayed.revision,
+            "Twice".into(),
+            whole("Both", 0),
+            whole("Both", 0),
+        );
+        // "Both" is one stretch of the video: stacked on itself it plays twice, in step.
+        let stacked = stacked.unwrap();
+        assert!(clip_of("Twice").edit.is_some());
+        let pieces = |n| commands::StackPart {
+            clip: id_of("Stunts"),
+            piece: Some(n),
+            align_us: 0,
+        };
+        assert!(commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle.clone(),
+            stacked.revision,
+            "Short".into(),
+            pieces(1),
+            pieces(2),
+        )
+        .unwrap_err()
+        .contains("less than 3 s"));
+        assert!(commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle,
+            stacked.revision,
+            "Gathered".into(),
+            whole("Stunts", 0),
+            whole("Both", 0),
+        )
+        .unwrap_err()
+        .contains("pick one"));
+
         let card = call(
             &ctx,
             "graphic_add",
