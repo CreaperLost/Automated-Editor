@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { formatTimeUs } from "../../hooks/useTimeline";
 import { Badge, Button, EmptyState, Help, IconButton, Notice, Segmented, Switch, TopBar, cn, type Tone } from "../ui";
 import { errorMessage } from "../../lib/format";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 
 const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", retake: "Retake", drink: "Drink", cut: "Cut" };
 /** Lines of an edit batch's diff shown before "Show all". */
@@ -257,7 +258,7 @@ export const AgentPanel: React.FC = () => {
   const status = useAgentStore((s) => s.status);
   const setProposals = useAgentStore((s) => s.setProposals);
   const setStatus = useAgentStore((s) => s.setStatus);
-  const setDialogOpen = useAgentStore((s) => s.setDialogOpen);
+  const openSettings = useSettingsWindow((s) => s.openSettings);
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
   const [filter, setFilter] = useState<"waiting" | "history">("waiting");
@@ -360,7 +361,7 @@ export const AgentPanel: React.FC = () => {
               label={<span className="text-meta">Autopilot</span>}
               title="Apply agents' proposals as they arrive, without waiting for you. Each stays here to undo."
             />
-            <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => setDialogOpen(true)} />
+            <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => openSettings("agents")} />
           </>
         }
       >
@@ -469,7 +470,7 @@ export const AgentPanel: React.FC = () => {
             {filter === "history" ? (
               <EmptyState className="m-0">Nothing decided yet.</EmptyState>
             ) : !status?.enabled ? (
-              <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => setDialogOpen(true) }}>
+              <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => openSettings("agents") }}>
                 Your own AI agent proposes edits here.
                 <Help>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</Help>
               </EmptyState>

@@ -53,6 +53,7 @@ import {
   clipRole,
   clipSourceAt,
   clipSpeed,
+  soundOf,
   cutJoins,
   defaultClipUs,
   formatRulerLabel,
@@ -432,7 +433,7 @@ const ClipBlock = React.memo(function ClipBlock({
         // Padding/borders must not widen a short clip over its neighbours. Subpixel
         // clips show their fill alone; zooming in reveals their border and trim handles.
         style={{ left: pct(clip.startUs), width: pct(clip.durationUs), borderWidth: widthPx < 2 ? 0 : undefined }}
-        title={`${name}${missing ? " (missing)" : ""}: ${(clip.durationUs / 1e6).toFixed(2)}s${speed !== 1 ? ` at ${formatSpeed(speed)}` : ""}${
+        title={`${name}${missing ? " (missing)" : ""}: ${(clip.durationUs / 1e6).toFixed(2)}s${speed !== 1 ? ` at ${formatSpeed(speed)}` : ""}${clip.mix?.muted ? " (muted)" : ""}${
           info.roleLabel ? ` · ${info.roleLabel}` : ""
         }. Click to select (with what it is linked to; Alt+click alone, Shift/Ctrl+click to add or remove), drag to move, drag an edge to trim. Drag over empty space to select several.`}
         onClick={click}
@@ -443,7 +444,7 @@ const ClipBlock = React.memo(function ClipBlock({
             {/* Sound shows as its waveform; its name is a small tag in the corner. */}
             {waveform && waveToUs > waveFromUs && (
               <div
-                className="absolute inset-y-0.5 pointer-events-none"
+                className={cn("absolute inset-y-0.5 pointer-events-none", clip.mix?.muted && "opacity-30")}
                 style={{
                   left: `${((waveFromUs - clip.startUs) / clip.durationUs) * 100}%`,
                   width: `${((waveToUs - waveFromUs) / clip.durationUs) * 100}%`,
@@ -480,6 +481,7 @@ const ClipBlock = React.memo(function ClipBlock({
                 {info.unlinked && <Unlink className="w-2.5 h-2.5 shrink-0" aria-label="Unlinked" />}
                 <span className="truncate">{name}</span>
                 {speedTag}
+                {clip.mix?.muted && <VolumeX className="w-2.5 h-2.5 shrink-0 text-danger-fg" aria-label="Muted" />}
               </span>
             )}
           </>
@@ -1337,6 +1339,7 @@ export const TimelineStudio: React.FC = () => {
   const clipEntries = (clip: Clip, ids: string[]): MenuEntry[] => {
     const at = nowUs();
     const speed = clipSpeed(clip);
+    const sound = soundOf(sequence, ids);
     return [
       {
         label: "Split at playhead",
@@ -1347,6 +1350,13 @@ export const TimelineStudio: React.FC = () => {
         onSelect: () => void edit({ kind: "split", atUs: at, clipIds: ids }),
       },
       { label: "Duplicate after it", icon: CopyPlus, hint: shortcut("duplicate"), onSelect: () => void edit({ kind: "duplicate", clipIds: ids }) },
+      {
+        label: sound.muted ? "Unmute" : "Mute",
+        icon: sound.muted ? Volume2 : VolumeX,
+        disabled: sound.ids.length === 0,
+        disabledReason: "No sound here",
+        onSelect: () => void edit({ kind: "setSound", clipIds: sound.ids, muted: !sound.muted }),
+      },
       { kind: "separator" },
       {
         label: "Delete",
