@@ -59,7 +59,7 @@ function boxes(layout: Layout, w: number, h: number): { screen?: Box; camera?: B
       const side = landscape ? w : h;
       const cam = (side * layout.cameraPct) / 100;
       const first = layout.cameraFirst;
-      const fill = fills(layout.screen);
+      const fill = layout.screen !== "fit";
       const margin = layout.overlap ? short * 0.04 : 0;
       const along = layout.overlap
         ? first

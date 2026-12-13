@@ -13,6 +13,7 @@ function fromPanels(current: CleanupSettings): CleanupSettings {
   const { silenceConfig, gapConfig } = useJumpCutStore.getState();
   const { sensitivity } = useNoiseStore.getState();
   return {
+    ...current,
     silence: {
       thresholdDb: silenceConfig.thresholdDb,
       minDurationMs: silenceConfig.minDurationMs,

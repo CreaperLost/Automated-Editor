@@ -14,6 +14,10 @@ pub struct CleanupSettings {
     /// A cutting pass also cuts what it leaves between two cuts when shorter than this, ms,
     /// with no word in it (a blip). 0 turns it off.
     pub blip_max_ms: u32,
+    /// How a second sound (game or video audio) protects silent-mic pauses.
+    pub secondary_guard: crate::dsp::SecondaryGuardMode,
+    /// Action sensitivity for `keepGameMoments` (0 to 1).
+    pub action_sensitivity: f32,
 }
 
 /// Silence from the audio: quieter than `threshold_db` for at least `min_duration_ms` is a
@@ -47,6 +51,8 @@ impl Default for CleanupSettings {
             gaps: GapLevel::default(),
             mouth_noise_sensitivity: 0.5,
             blip_max_ms: 300,
+            secondary_guard: crate::dsp::SecondaryGuardMode::AnySound,
+            action_sensitivity: 0.5,
         }
     }
 }
@@ -95,6 +101,9 @@ impl CleanupSettings {
         }
         if self.blip_max_ms > 1_000 {
             return Err("Blips: 0 (off) to 1000 ms".into());
+        }
+        if !self.action_sensitivity.is_finite() || !(0.0..=1.0).contains(&self.action_sensitivity) {
+            return Err("Action sensitivity must be 0 to 1".into());
         }
         Ok(())
     }
