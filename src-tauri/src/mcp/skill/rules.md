@@ -119,7 +119,10 @@ Before export, call `storyboard` once (with `short` for a short or clip): one im
 a tile per scene. Look for a wrong layout, a zoom on nothing, a graphic at the wrong moment, a
 stretch that should have been cut; name tiles by number. For a stretch it leaves in doubt,
 `board: fine` with `fromUs`/`toUs` (a frame a second, one image a minute); `frame_render` only for
-a single moment.
+a single moment. Tile lines also give inputs, the game sound's level and what the game says.
+If you can watch or hear files yourself, `timeline_view` `slice: video` or `sound` (at most 20 s)
+settles a stretch the words and frames leave in doubt (car radio or mission dialogue?) or checks
+how a cut sounds; never slice a whole recording.
 
 ## Beyond the passes, and corrections
 

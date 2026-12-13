@@ -103,7 +103,8 @@ named for the viewer ("The bank job", "Boss: the Warden").
 Run `check` and fix what it offers in automatic mode, otherwise list and ask. `storyboard`, then
 `status`, and sum up under **Done** (each pass with seconds cut or muted, length from → to),
 **Looked at**, **Not heard** (joins to play first: the first minute, each retake cut, a few
-kept game moments) and **Approved by you**. Then **Still open**.
+kept game moments) and **Approved by you**. Then **Still open**. A kept game moment you are
+unsure of (radio, menu music or story?): a `slice` of it, if you can hear files.
 
 ## 9. Export (ask)
 
