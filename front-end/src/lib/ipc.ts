@@ -333,6 +333,13 @@ export const api = {
     invokeTauri<PlaybackStatus>("playback_status", { projectHandle }),
   playbackPlay: (projectHandle: string) =>
     invokeTauri<PlaybackStatus>("playback_play", { projectHandle }),
+  /** Plays from `startUs` and pauses at `endUs` (a range). */
+  playbackPlayRange: (projectHandle: string, startUs: number, endUs: number) =>
+    invokeTauri<PlaybackStatus>("playback_play_range", {
+      projectHandle,
+      startUs: Math.max(0, Math.round(startUs)),
+      endUs: Math.max(0, Math.round(endUs)),
+    }),
   playbackPause: (projectHandle: string) =>
     invokeTauri<PlaybackStatus>("playback_pause", { projectHandle }),
   /** Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing. */

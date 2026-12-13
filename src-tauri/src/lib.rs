@@ -1515,6 +1515,17 @@ fn playback_play(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn playback_play_range(
+    state: State<'_, AppState>,
+    project_handle: String,
+    start_us: u64,
+    end_us: u64,
+) -> Result<playback::PlaybackStatus, String> {
+    commands::playback_play_range_impl(&state, project_handle, start_us, end_us)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn playback_pause(
     state: State<'_, AppState>,
     project_handle: String,
@@ -4013,6 +4024,7 @@ pub fn run() {
             project_redo,
             playback_status,
             playback_play,
+            playback_play_range,
             playback_set_speed,
             playback_pause,
             playback_seek,

@@ -1,9 +1,10 @@
 import React, { useRef, useState } from "react";
-import { LayoutGrid } from "lucide-react";
+import { LayoutGrid, LocateFixed, Play, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { changeLayouts, selectSection, useLayoutsStore } from "../../stores/layoutsStore";
 import { layoutKindName, type LayoutSection } from "../../lib/types";
-import { cn } from "../ui";
+import { cn, type MenuEntry } from "../ui";
+import { playRange } from "../../lib/playbackControl";
 import { HeaderRow, MIN_LANE_PX, type TimelineView } from "./timelineShared";
 
 /** A section shorter than this on the timeline (after cuts) is not shown. Mirrors `MIN_SHOWN_US`. */
@@ -52,7 +53,7 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
   const seekFrame = useRef<number | null>(null);
   const seekTarget = useRef(0);
   const track = openedProject?.layouts;
-  if (!openedProject || !track) return { header: null, lane: null };
+  if (!openedProject || !track) return { header: null, lane: null, menuFor: () => null };
 
   // Tall enough for the header's name and detail on two lines.
   const height = Math.max(MIN_LANE_PX, 40);
@@ -114,6 +115,33 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
     changeLayouts({ op: "retime", id: done.id, startUs: Math.round(done.startUs), endUs: Math.round(done.endUs) }, "Moving a section");
   };
 
+  /** The right-click menu on section `id` (UI-18): it is selected; each entry is the inspector's or a drag's. */
+  const menuFor = (id: string): { label: string; entries: MenuEntry[] } | null => {
+    const found = sections.find((s) => s.section.id === id);
+    if (!found) return null;
+    const { section, startUs, endUs } = found;
+    selectSection(id);
+    const name = section.layout ? (section.name ?? layoutKindName(section.layout)) : "Base";
+    return {
+      label: `${name} section`,
+      entries: [
+        { label: "Edit in the inspector", icon: SlidersHorizontal, onSelect: () => selectSection(id) },
+        { label: "Play it", icon: Play, onSelect: () => void playRange(startUs, endUs) },
+        { label: "Go to its start", icon: LocateFixed, onSelect: () => view.seekToUs(startUs) },
+        { kind: "separator" },
+        {
+          label: section.auto ? "Remove the picked section" : "Remove the section",
+          icon: Trash2,
+          danger: true,
+          onSelect: () => {
+            selectSection(null);
+            changeLayouts({ op: "remove", ids: [id] }, "Removing a section");
+          },
+        },
+      ],
+    };
+  };
+
   const lane = (
     <div
       key="layouts"
@@ -132,6 +160,7 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
           return (
             <div
               key={section.id}
+              data-layout-section={section.id}
               role="button"
               aria-pressed={selectedId === section.id}
               onPointerDown={(event) => startDrag(event, section, startUs, endUs)}
@@ -175,5 +204,5 @@ export function useLayoutLane({ view }: { view: TimelineView }) {
     </div>
   );
 
-  return { header, lane };
+  return { header, lane, menuFor };
 }

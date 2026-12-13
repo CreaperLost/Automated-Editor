@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the Styles page and one style's page, the timeline's right-click menu, Zoom,
+// built-in and a saved preset's edit page, the Styles page and one style's page, the timeline's right-click menu (clip, range, caption, layout), Zoom,
 // Jump cuts, the other dock panels (UI-13), the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -128,6 +128,16 @@ try {
       await page.keyboard.up("Shift");
       await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
       if (await page.getByRole("menu", { name: "Range" }).isVisible()) await shot("2-timeline-menu-range");
+      await page.keyboard.press("Escape");
+    }
+    // The same menu on a caption and on a layout section (folded lanes open on hover).
+    for (const [selector, name] of [["[data-caption-index]", "caption"], ["[data-layout-section]", "layout"]]) {
+      const block = page.locator(selector).first();
+      if (!(await block.count())) continue;
+      await block.hover({ force: true }).catch(() => undefined);
+      if (!(await block.isVisible())) continue;
+      await block.click({ button: "right" });
+      if (await page.getByRole("menu").isVisible()) await shot(`2-timeline-menu-${name}`);
       await page.keyboard.press("Escape");
     }
     // A dock tab, also when it sits in the tab overflow.

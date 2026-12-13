@@ -134,6 +134,8 @@ pub struct PlaybackOwner {
     main_position_us: u64,
     /// How fast it plays (one of [`PLAYBACK_SPEEDS`]).
     speed: f64,
+    /// Playing a range (UI-18): it pauses here. A pause or seek forgets it.
+    stop_at_us: Option<u64>,
 }
 
 impl PlaybackOwner {
@@ -167,6 +169,7 @@ impl PlaybackOwner {
         }
         // Whatever played stops: the caller plays or pauses what comes next.
         self.advance();
+        self.stop_at_us = None;
         if self.state == PlaybackState::Playing {
             self.state = PlaybackState::Paused;
             self.play_anchor = None;
@@ -209,6 +212,7 @@ impl PlaybackOwner {
             short_focus: None,
             main_position_us: 0,
             speed: 1.0,
+            stop_at_us: None,
         }
     }
 
@@ -239,6 +243,7 @@ impl PlaybackOwner {
             short_focus: None,
             main_position_us: 0,
             speed: 1.0,
+            stop_at_us: None,
         })
     }
 
@@ -359,10 +364,21 @@ impl PlaybackOwner {
         self.status()
     }
 
+    /// Plays from `start_us` and pauses at `end_us` (the timeline's range, UI-18).
+    pub fn play_range(&mut self, start_us: u64, end_us: u64) -> Result<PlaybackStatus, String> {
+        if end_us <= start_us {
+            return Err("The range is empty".into());
+        }
+        self.seek(start_us)?;
+        self.stop_at_us = Some(end_us.min(self.duration_us));
+        self.play()
+    }
+
     pub fn pause(&mut self) -> Result<PlaybackStatus, String> {
         self.recover();
         self.ensure_open()?;
         self.advance();
+        self.stop_at_us = None;
         if self.state != PlaybackState::Ended {
             self.state = PlaybackState::Paused;
         }
@@ -375,6 +391,7 @@ impl PlaybackOwner {
         self.recover();
         self.ensure_open()?;
         let was_playing = self.state == PlaybackState::Playing;
+        self.stop_at_us = None;
         self.bump_generation();
         self.audio = None;
         self.state = PlaybackState::Seeking;
@@ -474,6 +491,13 @@ impl PlaybackOwner {
             self.position_us = self.duration_us;
             self.state = PlaybackState::Ended;
             self.play_anchor = None;
+            self.stop_at_us = None;
+        } else if let Some(stop) = self.stop_at_us.filter(|stop| self.position_us >= *stop) {
+            self.position_us = stop;
+            self.state = PlaybackState::Paused;
+            self.play_anchor = None;
+            self.audio = None;
+            self.stop_at_us = None;
         }
     }
 
@@ -653,6 +677,30 @@ mod tests {
         owner.run_without_audio(played.generation);
         assert_ne!(seeked.generation, played.generation);
         assert_eq!(owner.status().unwrap().position_us, 0);
+    }
+
+    #[test]
+    fn a_range_plays_and_pauses_at_its_end() {
+        let mut owner = PlaybackOwner::open("h".into(), &document()).unwrap();
+        assert!(owner.play_range(500_000, 500_000).is_err());
+        let started = owner.play_range(1_000_000, 1_010_000).unwrap();
+        assert_eq!(started.state, PlaybackState::Playing);
+        assert_eq!(started.position_us, 1_000_000);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let stopped = owner.status().unwrap();
+        assert_eq!(stopped.state, PlaybackState::Paused);
+        assert_eq!(stopped.position_us, 1_010_000);
+        // Playing on from there is not stopped again.
+        owner.play().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let on = owner.status().unwrap();
+        assert_eq!(on.state, PlaybackState::Playing);
+        assert!(on.position_us > 1_010_000);
+        // A seek forgets the stop.
+        owner.play_range(0, 5_000).unwrap();
+        owner.seek(100_000).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(owner.status().unwrap().state, PlaybackState::Playing);
     }
 
     #[test]

@@ -323,6 +323,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     const project = structuredClone(answers.open_project as { layout: object });
     return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
   }
+  if (cmd === "playback_play_range")
+    return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
   if (name in answers) return structuredClone(answers[name]);
