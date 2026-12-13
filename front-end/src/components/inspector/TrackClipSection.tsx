@@ -261,6 +261,12 @@ export const TrackClipSection: React.FC = () => {
           <p className="text-label text-studio-400">
             Sound<Help>On top of the track's volume (Audio page); fades start from silence at the clip's ends.</Help>
           </p>
+          <Switch
+            label="Mute this clip"
+            checked={!!clip.mix?.muted}
+            disabled={busy || track.locked}
+            onChange={(muted) => void edit({ kind: "setSound", clipIds: selectedIds.length ? selectedIds : [clip.id], muted })}
+          />
           <NumberField
             label="Clip gain (dB)"
             value={clip.mix?.gainDb ?? 0}
