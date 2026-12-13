@@ -347,6 +347,9 @@ pub struct SceneEvaluator {
     >,
     /// When the webcam bubble hides because the work is under it, on the timeline.
     bubble_hidden: std::cell::OnceCell<Vec<(u64, u64)>>,
+    /// Pop words (HYP-4) on the edited timeline, and each one drawn once, by index.
+    pop_words: std::cell::OnceCell<Vec<(u64, usize)>>,
+    pop_frames: std::cell::RefCell<std::collections::HashMap<usize, Option<VideoFrame>>>,
 }
 
 type Cursors =
@@ -624,6 +627,8 @@ impl SceneEvaluator {
             shortcut_badge: Default::default(),
             window_crops: Default::default(),
             bubble_hidden: std::cell::OnceCell::new(),
+            pop_words: std::cell::OnceCell::new(),
+            pop_frames: Default::default(),
         }
     }
 
@@ -1003,7 +1008,17 @@ impl SceneEvaluator {
     pub fn scene_at(&self, edited_us: u64) -> Result<Scene, String> {
         use crate::layouts::arrange::{arrange, blend, Canvas, Sources};
         let shown = self.shown(edited_us);
-        let at = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        // A freeze frame on the screen recording holds every picture of its clock (HYP-6).
+        let real = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        let freeze = shown.screen.and_then(|(_, clip)| {
+            crate::effects::freeze_at(&self.document.effects, &clip.asset, real(clip))
+                .map(|(held, spot)| (real(clip), held, spot))
+        });
+        // Every picture (the camera too) goes back as far as the screen is held.
+        let at = |clip: &Clip| match &freeze {
+            Some((now, held, _)) => real(clip).saturating_sub(now - held).max(clip.in_us),
+            None => real(clip),
+        };
         let layouts = self.layouts();
         // Screen and camera decode in parallel; each waits on its own FFmpeg process. A picture
         // that some layout shows keeps decoding while hidden, so a layout change never waits
@@ -1137,6 +1152,16 @@ impl SceneEvaluator {
                     unit,
                 )?;
             }
+            if let Some((_, _, Some((spot, weight)))) = &freeze {
+                let a = spot.area;
+                scene.push_screen_effect(
+                    crate::effects::EffectKind::Spotlight,
+                    [a.x, a.y, a.w, a.h],
+                    spot.amount(),
+                    *weight,
+                    unit,
+                )?;
+            }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {
                 let flat = 1.0 - self.zoom_weight(&clip.asset, local);
@@ -1206,8 +1231,8 @@ impl SceneEvaluator {
         // A short's graphics over the screen go under the captions; graphics go over
         // everything else.
         self.push_graphics(&mut scene, &shown, edited_us, true)?;
-        if let (Some(clip), Some(local)) = (screen_clip, local) {
-            self.push_frame_effects(&mut scene, &clip.asset, local)?;
+        if let Some(clip) = screen_clip {
+            self.push_frame_effects(&mut scene, &clip.asset, real(clip))?;
         }
         if let Some((caption, x, y)) = self.caption_at(edited_us) {
             let y = match &self.document.short_layout {
@@ -1284,6 +1309,7 @@ impl SceneEvaluator {
             };
             scene.push_caption(caption, x, y);
         }
+        self.push_pop_words(&mut scene, edited_us);
         self.push_graphics(&mut scene, &shown, edited_us, false)?;
         Ok(scene)
     }
@@ -2162,6 +2188,80 @@ impl SceneEvaluator {
                 )?))
             }
         })
+    }
+
+    /// The pop words (HYP-4) bouncing at `edited_us`, over the captions, off the camera
+    /// layer in the scene; none where a graphic fills the frame.
+    fn push_pop_words(&self, scene: &mut Scene, edited_us: u64) {
+        use crate::captions::pop;
+        if self.document.pop_words.is_empty() {
+            return;
+        }
+        let placed = self.pop_words.get_or_init(|| pop::timeline(&self.document));
+        let from = edited_us.saturating_sub(pop::SHOWN_US);
+        let shown: Vec<(u64, usize)> = placed
+            .iter()
+            .filter(|(at, _)| *at > from && *at <= edited_us)
+            .copied()
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        let free = self.caption_free.get_or_init(|| {
+            crate::graphics::render::whole_frame_ranges(&self.root, &self.document)
+        });
+        if crate::graphics::render::in_ranges(free, edited_us) {
+            return;
+        }
+        let camera = scene
+            .layers
+            .iter()
+            .filter(|l| l.role == crate::render::LayerRole::Webcam)
+            .max_by_key(|l| l.width as u64 * l.height as u64)
+            .map(|l| (l.x as f32, l.y as f32, l.width as f32, l.height as f32));
+        let look = self
+            .caption_look
+            .get_or_init(|| crate::captions::CaptionLook::of(&self.document));
+        for (at, index) in shown {
+            let Some((scale, alpha)) = pop::bounce(edited_us - at) else {
+                continue;
+            };
+            let frame = self
+                .pop_frames
+                .borrow_mut()
+                .entry(index)
+                .or_insert_with(|| {
+                    pop::rasterize(
+                        &self.document.pop_words[index].text,
+                        look,
+                        self.width,
+                        self.height,
+                    )
+                })
+                .clone();
+            let Some(mut frame) = frame else {
+                continue;
+            };
+            // Placed by its settled size, then grown and shrunk around its middle.
+            let size = |n: u32, by: f32| ((n as f32 * by).round() as u32).max(1);
+            let settled = (
+                size(frame.width, 1.0 / pop::PEAK),
+                size(frame.height, 1.0 / pop::PEAK),
+            );
+            let (x, y) = pop::place(settled, (self.width, self.height), camera);
+            let k = scale / pop::PEAK;
+            let (w, h) = (size(frame.width, k), size(frame.height, k));
+            let cx = x as f32 + settled.0 as f32 / 2.0;
+            let cy = y as f32 + settled.1 as f32 / 2.0;
+            let lx = (cx - w as f32 / 2.0).clamp(0.0, self.width.saturating_sub(w) as f32);
+            let ly = (cy - h as f32 / 2.0).clamp(0.0, self.height.saturating_sub(h) as f32);
+            if alpha < 1.0 {
+                for px in frame.data.chunks_exact_mut(4) {
+                    px[3] = (px[3] as f32 * alpha).round() as u8;
+                }
+            }
+            scene.push_caption_in(frame, (lx.round() as u32, ly.round() as u32, w, h));
+        }
     }
 
     fn caption_at(&self, edited_us: u64) -> Option<(VideoFrame, u32, u32)> {
@@ -4707,6 +4807,121 @@ mod tests {
             .layers
             .iter()
             .any(|l| l.role == crate::render::LayerRole::Caption));
+    }
+
+    /// HYP-4: pop words bounce in over the scene at 16:9 and 9:16, off the camera and, at
+    /// 9:16, off the platform bars. `POP_WORDS_FRAMES=<dir>` keeps the frames as PNGs.
+    #[test]
+    fn pop_words_bounce_in_off_the_camera_at_16_9_and_9_16() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = std::env::var_os("POP_WORDS_FRAMES").map(PathBuf::from);
+        let mut document = EditDocument::default();
+        document.assets = vec![serde_json::from_value(serde_json::json!({
+            "id": "rec", "name": "Take", "kind": "recording", "path": dir.path().join("t.aero"),
+            "durationUs": 10_000_000, "streams": []
+        }))
+        .unwrap()];
+        let mut track = crate::sequence::Track::new("v".into(), crate::sequence::TrackKind::Video);
+        // The first second is cut: the word at 3 s of the take pops at 2 s of the edit.
+        track.clips.push(Clip {
+            mix: Default::default(),
+            id: "c".into(),
+            asset: "rec".into(),
+            stream: "screen".into(),
+            start_us: 0,
+            in_us: 1_000_000,
+            duration_us: 9_000_000,
+            link: None,
+            fit: crate::sequence::Fit::Contain,
+            speed: 1.0,
+        });
+        document.sequence.tracks.push(track);
+        document.pop_words = vec![crate::captions::pop::PopWord {
+            id: "pop-1".into(),
+            text: "NO WAY".into(),
+            source_us: 3_000_000,
+            media: Some("rec".into()),
+        }];
+        let ages = [
+            0u64, 40_000, 80_000, 120_000, 160_000, 240_000, 400_000, 1_100_000,
+        ];
+        for (w, h) in [(640u32, 360u32), (360, 640)] {
+            let evaluator = scenes(dir.path(), document.clone(), w, h);
+            // A camera bubble right where the word would sit, over a grey screen.
+            let camera = if w > h {
+                (260, 60, 120, 90)
+            } else {
+                (120, 120, 120, 120)
+            };
+            let scene_at = |at: u64| {
+                let mut scene = Scene {
+                    width: w,
+                    height: h,
+                    background: [0.1, 0.1, 0.12, 1.0],
+                    layers: Vec::new(),
+                };
+                let screen = VideoFrame::solid(16, 16, 90, 80, 70, 0).unwrap();
+                scene
+                    .layers
+                    .push(crate::render::Layer::placed(screen, 0, 0, w, h));
+                let face = VideoFrame::solid(16, 16, 60, 140, 220, 0).unwrap();
+                let (x, y, cw, ch) = camera;
+                scene.layers.push(
+                    crate::render::Layer::placed(face, x, y, cw, ch)
+                        .with_role(crate::render::LayerRole::Webcam),
+                );
+                evaluator.push_pop_words(&mut scene, at);
+                scene
+            };
+            let words = |scene: &Scene| -> Vec<(u32, u32, u32, u32)> {
+                scene
+                    .layers
+                    .iter()
+                    .filter(|l| l.role == crate::render::LayerRole::Caption)
+                    .map(|l| (l.x, l.y, l.width, l.height))
+                    .collect()
+            };
+            assert!(words(&scene_at(1_900_000)).is_empty());
+            assert!(words(&scene_at(2_000_000 + crate::captions::pop::SHOWN_US)).is_empty());
+            let mut sizes = Vec::new();
+            for (i, age) in ages.iter().enumerate() {
+                let scene = scene_at(2_000_000 + age);
+                let shown = words(&scene);
+                assert_eq!(shown.len(), 1, "{w}x{h} at +{age}");
+                let (x, y, lw, lh) = shown[0];
+                sizes.push(lw);
+                let (cx, cy, cw, ch) = camera;
+                let off = x + lw <= cx || cx + cw <= x || y + lh <= cy || cy + ch <= y;
+                // Clear of the camera once it has grown to its size.
+                if *age >= 400_000 {
+                    assert!(off, "{w}x{h} at +{age}: {:?} over the camera", shown[0]);
+                }
+                if h > w && *age >= 400_000 {
+                    let (fw, fh) = (w as f32, h as f32);
+                    assert!(y as f32 >= fh * 0.08 && (y + lh) as f32 <= fh * 0.8);
+                    assert!(x as f32 >= fw * 0.05 && (x + lw) as f32 <= fw * 0.95);
+                }
+                if let Some(keep) = &keep {
+                    std::fs::create_dir_all(keep).unwrap();
+                    let frame = crate::render::Compositor::composite_cpu(&scene).unwrap();
+                    let mut rgba = frame.data.to_vec();
+                    for px in rgba.chunks_exact_mut(4) {
+                        px.swap(0, 2);
+                    }
+                    image::RgbaImage::from_raw(frame.width, frame.height, rgba)
+                        .unwrap()
+                        .save(keep.join(format!("{w}x{h}-{i}-{}ms.png", age / 1000)))
+                        .unwrap();
+                }
+            }
+            // Small, then past its size (the overshoot), then settled.
+            let settled = *sizes.last().unwrap();
+            assert!(sizes[0] < settled / 2, "{sizes:?}");
+            assert!(
+                sizes.iter().any(|s| *s as f32 > settled as f32 * 1.1),
+                "{sizes:?}"
+            );
+        }
     }
 
     #[test]

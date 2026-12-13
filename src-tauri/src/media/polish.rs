@@ -1000,6 +1000,7 @@ mod tests {
             gain: 1.0,
             clips: (0..20)
                 .map(|i| LaneClip {
+                    asset: String::new(),
                     mix: Default::default(),
                     edited_start: i * 100_000,
                     in_us: i * 100_000,
@@ -1020,6 +1021,7 @@ mod tests {
             speech: false,
             gain: 1.0,
             clips: vec![LaneClip {
+                asset: String::new(),
                 mix: Default::default(),
                 edited_start: 0,
                 in_us: 2_000_000,
@@ -1073,6 +1075,7 @@ mod tests {
             gain: 1.0,
             clips: (0..count)
                 .map(|i| LaneClip {
+                    asset: String::new(),
                     mix: Default::default(),
                     edited_start: i * (2_000_000 / count),
                     in_us: i * (2_000_000 / count),
@@ -1140,6 +1143,7 @@ mod tests {
         let first = file("first.wav", &bursts(12, [3000.0; 4]));
         let pickup = file("pickup.wav", &bursts(6, [1400.0, 1400.0, 300.0, 300.0]));
         let clip = |segments: &Arc<Vec<SegmentSummary>>, at: u64, len: u64| LaneClip {
+            asset: String::new(),
             mix: Default::default(),
             edited_start: at,
             in_us: 0,
@@ -1241,6 +1245,7 @@ mod tests {
             speech: true,
             gain: 1.0,
             clips: vec![LaneClip {
+                asset: String::new(),
                 mix: Default::default(),
                 edited_start: 0,
                 in_us: 0,

@@ -83,8 +83,37 @@ pub struct Style {
 
 impl StyleSound {
     pub fn is_empty(&self) -> bool {
-        self.policy.is_empty() && self.cues.is_empty()
+        *self == Self::default()
     }
+
+    /// The least time between two sound hits.
+    pub fn gap_us(&self) -> u64 {
+        (self.gap_s.max(0.0) as f64 * 1e6).round() as u64
+    }
+}
+
+impl Default for StyleSound {
+    fn default() -> Self {
+        Self {
+            policy: String::new(),
+            cues: Vec::new(),
+            per_minute: DEFAULT_PER_MINUTE,
+            gap_s: DEFAULT_GAP_S,
+        }
+    }
+}
+
+/// Sound hits (graphic cues, the hype pass) in any minute, at most, unless the style says.
+pub const DEFAULT_PER_MINUTE: u32 = 6;
+/// Seconds between two sound hits, at least, unless the style says.
+pub const DEFAULT_GAP_S: f32 = 1.5;
+
+fn is_default_per_minute(n: &u32) -> bool {
+    *n == DEFAULT_PER_MINUTE
+}
+
+fn is_default_gap(s: &f32) -> bool {
+    *s == DEFAULT_GAP_S
 }
 
 /// A scene type of a style (KIT-13): the reason a graphic is there first, then how it looks.
@@ -236,7 +265,7 @@ pub struct Reference {
 }
 
 /// The sounds a style's graphics make.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StyleSound {
     /// In words: "minimal and subtle, no heavy risers".
@@ -245,6 +274,12 @@ pub struct StyleSound {
     /// The sound for each graphic moment.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cues: Vec<Cue>,
+    /// Sound hits a minute at most (1-30, default 6).
+    #[serde(skip_serializing_if = "is_default_per_minute")]
+    pub per_minute: u32,
+    /// Least seconds between hits (0.5-10, default 1.5).
+    #[serde(skip_serializing_if = "is_default_gap")]
+    pub gap_s: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -658,7 +693,36 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    vec![Style::default(), broadsheet()]
+    vec![Style::default(), broadsheet(), high_energy()]
+}
+
+/// The name of the high-energy gameplay style (HYP-5).
+pub const HIGH_ENERGY: &str = "High energy";
+
+/// Loud and quick (HYP-5): words pop in heavy and outlined with a big emphasis word, and the
+/// hype pass may hit 12 times a minute, a second apart. The numbers are first guesses from
+/// editing guides; HYP-7 measures real videos to set them.
+fn high_energy() -> Style {
+    Style {
+        name: HIGH_ENERGY.into(),
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Pop,
+            weight: 800,
+            emphasis: true,
+            emphasis_size: 1.3,
+            outline_width: 2.0,
+            ..CaptionsLook::default()
+        },
+        sound: StyleSound {
+            policy: "Loud and frequent: a hit on every joke, fail, win, shock and reaction, \
+                     a music bed under the voice."
+                .into(),
+            per_minute: 12,
+            gap_s: 1.0,
+            ..StyleSound::default()
+        },
+        ..Style::default()
+    }
 }
 
 /// The name of the faceless channel's style.
@@ -725,7 +789,7 @@ fn broadsheet() -> Style {
             policy: "Quiet and in the background: a subtle opening whoosh or pop and one slow \
                      tech beat well under the voice. No sounds on graphics."
                 .into(),
-            cues: Vec::new(),
+            ..StyleSound::default()
         },
         thumbnail: lines(&[
             "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
@@ -887,6 +951,12 @@ impl Style {
         }
         short_text("design", &self.design, MAX_DESIGN_CHARS)?;
         short_text("sound policy", &self.sound.policy, MAX_LINE_CHARS)?;
+        if !(1..=30).contains(&self.sound.per_minute) {
+            return Err("The style's sound `perMinute` is 1 to 30".into());
+        }
+        if !(0.5..=10.0).contains(&self.sound.gap_s) {
+            return Err("The style's sound `gapS` is 0.5 to 10 seconds".into());
+        }
         if self.sound.cues.len() > MAX_ITEMS {
             return Err(format!("Keep at most {MAX_ITEMS} sound cues"));
         }

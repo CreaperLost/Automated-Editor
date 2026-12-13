@@ -16,6 +16,9 @@
 //! timed on the screen recording's clock like the rest: [`frame_view_at`] gives the move (a
 //! scale and shift every layer takes, GPU and CPU alike) and [`flash_at`] the colour over it.
 //! A shake's path comes from its id, so the preview and the export draw the same one.
+//!
+//! A freeze frame holds the picture (HYP-6, [`freeze_at`]); music drops, bleeps and voice
+//! effects on a word change only the sound, in the mixer (`media/audio.rs`).
 use crate::project::revision::EditDocument;
 use crate::sequence::Role;
 use serde::{Deserialize, Serialize};
@@ -51,6 +54,16 @@ pub enum EffectKind {
     Shake,
     /// A white or coloured flash over the frame, fading out.
     Flash,
+    /// The picture holds its first frame for the stretch (HYP-6); a box spotlights a part.
+    Freeze,
+    /// The music stops for the stretch and comes back in with a hit.
+    MusicDrop,
+    /// The voice is replaced by a beep.
+    Bleep,
+    /// The voice goes up in pitch.
+    PitchUp,
+    /// The voice echoes.
+    Echo,
 }
 
 impl EffectKind {
@@ -62,6 +75,14 @@ impl EffectKind {
     /// Moves or covers the whole frame rather than a box of the screen (HYP-2).
     pub fn whole_frame(self) -> bool {
         matches!(self, Self::SnapZoom | Self::Shake | Self::Flash)
+    }
+
+    /// Changes the sound, not the picture (HYP-6).
+    pub fn sound(self) -> bool {
+        matches!(
+            self,
+            Self::MusicDrop | Self::Bleep | Self::PitchUp | Self::Echo
+        )
     }
 
     /// Follows a graphic clip rather than a stretch of a recording.
@@ -86,6 +107,11 @@ impl EffectKind {
             Self::SnapZoom => "snap zoom",
             Self::Shake => "shake",
             Self::Flash => "flash",
+            Self::Freeze => "freeze frame",
+            Self::MusicDrop => "music drop",
+            Self::Bleep => "bleep",
+            Self::PitchUp => "pitch up",
+            Self::Echo => "echo",
         }
     }
 }
@@ -137,9 +163,10 @@ pub struct ScreenEffect {
     /// The part of the picture it covers or points at (a dim covers the whole canvas).
     #[serde(default = "whole")]
     pub area: Area,
-    /// How strong: spotlight and dim, how dark the rest goes (0..1, default 0.6 and 0.5);
+    /// How strong: spotlight, freeze and dim, how dark the rest goes (0..1, default 0.6 and 0.5);
     /// magnifier, how much larger (1.5..4, default 2); blur and blur behind, how coarse (0..1,
-    /// default 0.5).
+    /// default 0.5); pitch up, how much higher (1.2..2, default 1.5); echo, each repeat's
+    /// level (0.2..0.7, default 0.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount: Option<f32>,
     /// The graphic clip a dim or blur behind sits under: it plays with that clip.
@@ -191,7 +218,7 @@ impl ScreenEffect {
     /// Its strength, defaulted and within range.
     pub fn amount(&self) -> f32 {
         let (default, low, high) = match self.kind {
-            EffectKind::Spotlight => (0.6, 0.1, 0.95),
+            EffectKind::Spotlight | EffectKind::Freeze => (0.6, 0.1, 0.95),
             EffectKind::Dim => (0.5, 0.1, 0.95),
             EffectKind::Magnify => (2.0, 1.5, 4.0),
             EffectKind::Blur | EffectKind::BlurBehind => (0.5, 0.0, 1.0),
@@ -199,6 +226,9 @@ impl ScreenEffect {
             EffectKind::SnapZoom => (1.3, 1.1, 1.6),
             EffectKind::Shake => (0.5, 0.1, 1.0),
             EffectKind::Flash => (0.9, 0.1, 1.0),
+            EffectKind::PitchUp => (1.5, 1.2, 2.0),
+            EffectKind::Echo => (0.5, 0.2, 0.7),
+            EffectKind::MusicDrop | EffectKind::Bleep => (1.0, 1.0, 1.0),
         };
         self.amount
             .filter(|a| a.is_finite())
@@ -411,6 +441,28 @@ pub fn flash_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option
         .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// The freeze frame on `asset` at `source_us` of its clock (HYP-6): the moment of the clock
+/// its pictures hold, and itself with how far its spotlight is in when it has a box.
+pub fn freeze_at<'a>(
+    effects: &'a [ScreenEffect],
+    asset: &str,
+    source_us: u64,
+) -> Option<(u64, Option<(&'a ScreenEffect, f32)>)> {
+    let freeze = effects.iter().find(|e| {
+        e.kind == EffectKind::Freeze
+            && e.asset.as_deref() == Some(asset)
+            && source_us >= e.start_us
+            && source_us < e.end_us
+    })?;
+    let spot = (freeze.area != whole()).then(|| {
+        let ease = EASE_US.min((freeze.end_us - freeze.start_us) / 2).max(1);
+        let edge = (source_us - freeze.start_us).min(freeze.end_us - 1 - source_us);
+        let t = (edge as f32 / ease as f32).min(1.0);
+        (freeze, t * t * (3.0 - 2.0 * t))
+    });
+    Some((freeze.start_us, spot))
+}
+
 /// The screen effects on `asset` showing at `source_us` of its clock, in the order drawn (the
 /// order they were added, a magnifier last so it shows what the others did), with how much.
 pub fn on_screen_at<'a>(
@@ -421,7 +473,11 @@ pub fn on_screen_at<'a>(
     let mut shown: Vec<(&ScreenEffect, f32)> = effects
         .iter()
         .filter(|e| {
-            e.kind.on_screen() && !e.kind.whole_frame() && e.asset.as_deref() == Some(asset)
+            e.kind.on_screen()
+                && !e.kind.whole_frame()
+                && !e.kind.sound()
+                && e.kind != EffectKind::Freeze
+                && e.asset.as_deref() == Some(asset)
         })
         .filter_map(|e| {
             let weight = e.weight_at(source_us);
@@ -498,6 +554,9 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
         effect.hype = (hype != Hype::default()).then_some(hype);
     } else {
         effect.hype = None;
+    }
+    if effect.kind.sound() {
+        effect.area = whole();
     }
     let asset_id = effect
         .asset
@@ -661,6 +720,21 @@ mod tests {
         }
         .clamped()
         .is_none());
+    }
+
+    #[test]
+    fn a_freeze_holds_its_first_moment_and_sound_effects_draw_nothing() {
+        let mut freeze = effect(EffectKind::Freeze, 1_000_000, 3_000_000);
+        let effects = vec![freeze.clone(), effect(EffectKind::Bleep, 0, 5_000_000)];
+        assert!(on_screen_at(&effects, "rec", 2_000_000).is_empty());
+        assert_eq!(freeze_at(&effects, "rec", 999_999), None);
+        let (held, spot) = freeze_at(&effects, "rec", 2_000_000).unwrap();
+        assert_eq!(held, 1_000_000);
+        assert_eq!(spot.unwrap().1, 1.0);
+        freeze.area = whole();
+        let (_, spot) = freeze_at(std::slice::from_ref(&freeze), "rec", 2_000_000).unwrap();
+        assert!(spot.is_none());
+        assert!(EffectKind::Echo.sound() && !EffectKind::Freeze.sound());
     }
 
     #[test]

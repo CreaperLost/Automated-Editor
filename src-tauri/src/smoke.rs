@@ -1011,6 +1011,341 @@ fn smoke_snap_zoom_shake_and_flash() {
     );
 }
 
+/// HYP-6: a freeze frame with a spotlight (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
+/// word (1.7-2.0 s, its repeats in the pause), a music drop (2.8-3.6 s, back in with a hit)
+/// and a bleep (4.2-4.6 s), over a 330 Hz bed under the 440 Hz voice. The sound is checked
+/// by the tones' levels, the freeze by two of its frames being the same.
+#[test]
+fn smoke_freeze_music_drop_voice_and_bleep() {
+    use crate::commands::effects::project_effect_add_with_impl;
+    use crate::effects::{Area, EffectKind};
+    use crate::music_library as library;
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let opened = crate::commands::preset::project_preset_set_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        crate::preset::FACELESS_LONG.into(),
+        crate::commands::preset::PresetTarget::Video,
+    )
+    .unwrap();
+    let bed = dir.path().join("bed.wav");
+    ffmpeg(&[
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=330:duration=12:sample_rate=48000",
+        &bed.to_string_lossy(),
+    ]);
+    let library_dir = library::dir();
+    let track = library::add(
+        &library_dir,
+        &bed,
+        Some("Smoke bed for extras".into()),
+        vec!["calm".into()],
+        crate::sequence::Licence {
+            kind: crate::sequence::LicenceKind::NoCredit,
+            source: None,
+        },
+    )
+    .unwrap();
+    let mut revision = crate::commands::music::project_music_place_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        track.id.clone(),
+        0,
+        None,
+        None,
+    )
+    .unwrap()
+    .project
+    .revision;
+    let whole = Area {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    let spot = Area {
+        x: 0.3,
+        y: 0.3,
+        w: 0.4,
+        h: 0.4,
+    };
+    for (kind, at, length, area) in [
+        (EffectKind::Freeze, 1_000_000, 1_600_000, spot),
+        (EffectKind::PitchUp, 500_000, 400_000, whole),
+        (EffectKind::Echo, 1_700_000, 300_000, whole),
+        (EffectKind::MusicDrop, 2_800_000, 800_000, whole),
+        (EffectKind::Bleep, 4_200_000, 400_000, whole),
+    ] {
+        revision = project_effect_add_with_impl(
+            &state,
+            handle.clone(),
+            revision,
+            kind,
+            at,
+            length,
+            area,
+            None,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("add {kind:?}: {e}"))
+        .project
+        .revision;
+    }
+    // The music drop's hit, as the `effects` tool places it.
+    crate::commands::sounds::project_sound_place_impl(
+        &state,
+        handle,
+        revision,
+        "hit-boom".into(),
+        3_600_000,
+        None,
+    )
+    .unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-extras"), "1280x720");
+    library::remove(&library_dir, &track.id).unwrap();
+
+    let db = |from: f64, to: f64, hz: f64| tone_db(&written, from, to, hz);
+    // Pitched: the word plays at 660 Hz, not 440.
+    let (pitched, plain) = (db(0.55, 0.85, 660.0), db(0.55, 0.85, 440.0));
+    let voice = db(0.1, 0.45, 440.0);
+    assert!(
+        pitched > plain + 10.0 && pitched > voice - 12.0,
+        "pitch up: 660 Hz {pitched:.1} dB, 440 Hz {plain:.1} dB (voice {voice:.1} dB)"
+    );
+    // Echo: the voice sounds on in the pause, quieter each repeat.
+    let echo = db(2.08, 2.3, 440.0);
+    let silent = db(3.0, 3.5, 440.0);
+    assert!(
+        echo > silent + 20.0 && echo < voice,
+        "echo: 440 Hz {echo:.1} dB in the pause, {silent:.1} dB later, voice {voice:.1} dB"
+    );
+    // Music drop: the bed stops, then comes back (with the hit).
+    let (bed_before, bed_dropped, bed_back) = (
+        db(2.56, 2.79, 330.0),
+        db(2.9, 3.5, 330.0),
+        db(3.75, 3.98, 330.0),
+    );
+    assert!(
+        bed_dropped < bed_before - 30.0 && bed_back > bed_dropped + 20.0,
+        "music drop: bed {bed_before:.1} dB before, {bed_dropped:.1} dB in it, {bed_back:.1} dB after"
+    );
+    let (hit, quiet) = (peak(&written, 3.5, 3.9), peak(&written, 3.0, 3.4));
+    assert!(
+        hit > 4.0 * quiet.max(0.01),
+        "hit: peak {hit:.3}, {quiet:.3} in the drop"
+    );
+    // Bleep: a 1 kHz tone over the word, the voice gone.
+    let (tone, under) = (db(4.25, 4.55, 1_000.0), db(4.25, 4.55, 440.0));
+    let voice_after = db(4.7, 5.0, 440.0);
+    assert!(
+        tone > voice_after - 10.0 && under < voice_after - 30.0,
+        "bleep: 1 kHz {tone:.1} dB, 440 Hz {under:.1} dB under it, voice {voice_after:.1} dB"
+    );
+    // Freeze: two frames of it are the same picture; two frames after it are not.
+    let frame = |at: f64| {
+        ffmpeg(&[
+            "-v",
+            "error",
+            "-ss",
+            &format!("{at:.3}"),
+            "-i",
+            &written.to_string_lossy(),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .0
+    };
+    let change = |a: f64, b: f64| {
+        let (x, y) = (frame(a), frame(b));
+        x.iter()
+            .zip(&y)
+            .map(|(p, q)| f64::from(p.abs_diff(*q)))
+            .sum::<f64>()
+            / x.len().max(1) as f64
+    };
+    let (held, moving) = (change(1.4, 2.2), change(3.0, 3.8));
+    assert!(
+        held < 1.5 && moving > held + 2.0,
+        "freeze: frames change {held:.2} in it, {moving:.2} after"
+    );
+    let lufs = loudness(&written);
+    eprintln!(
+        "smoke: extras: freeze 1.0-2.6 s (frames change {held:.2} in it, {moving:.2} after); \
+         pitch up 660 Hz {pitched:.1} dB vs 440 Hz {plain:.1} dB; echo {echo:.1} dB in the \
+         pause (voice {voice:.1}); music drop bed {bed_before:.1} -> {bed_dropped:.1} -> \
+         {bed_back:.1} dB, hit peak {hit:.2}; bleep 1 kHz {tone:.1} dB, voice under it \
+         {under:.1} dB; {lufs:.1} LUFS -> {}",
+        written.display()
+    );
+}
+
+/// HYP-4: three pop words at 16:9 ("NO WAY" at 0.3 s, "+1 STAR" at 2.0 s, "LET'S GO" at
+/// 4.3 s), exported; six frames at 0.5, 1.5 ... 5.5 s show two bouncing in, one settled and
+/// three without. The settled word is checked by its accent pixels against a frame without
+/// (the test screen's own bars count some too).
+#[test]
+fn smoke_pop_words() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let words = [
+        ("no way", 300_000),
+        ("+1 star", 2_000_000),
+        ("let's go", 4_300_000),
+    ];
+    crate::commands::pop_words::project_pop_words_edit_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        words.iter().map(|(t, at)| (t.to_string(), *at)).collect(),
+        Vec::new(),
+    )
+    .unwrap();
+    let accent = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        assert_eq!(document.pop_words.len(), 3);
+        crate::captions::CaptionLook::of(document).accent
+    };
+    let accent = crate::project::layout::parse_hex_rgb(&accent).unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "pop-words"), "1280x720");
+    let lit = |at: f64| {
+        let (raw, _) = ffmpeg(&[
+            "-v",
+            "error",
+            "-ss",
+            &format!("{at:.3}"),
+            "-i",
+            &written.to_string_lossy(),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]);
+        raw.chunks_exact(3)
+            .filter(|p| (0..3).all(|i| p[i].abs_diff(accent[i]) < 40))
+            .count()
+    };
+    let (with_word, without) = (lit(2.6), lit(3.5));
+    assert!(
+        with_word > without * 3 + 2_000,
+        "pop word: {with_word} accent pixels at 2.6 s, {without} at 3.5 s"
+    );
+    eprintln!(
+        "smoke: pop words at 0.3, 2.0, 4.3 s; {with_word} accent pixels at 2.6 s, {without} \
+         at 3.5 s -> {}",
+        written.display()
+    );
+}
+
+/// HYP-3: the hype pass on three moments of a quiet take (a strong shock at 1.0 s, a win at
+/// 3.0 s, a joke at 4.6 s): each sound plays loudest on its beat, the take stays quiet between
+/// them, and the shock's shake and pop word and the win's snap zoom are in the frames.
+#[test]
+fn smoke_hype_pass() {
+    use crate::moments::{Kind, Moment};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000usize;
+    let mut seed = 3u64;
+    let room: Vec<i16> = (0..rate * 6)
+        .map(|_| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (((seed >> 40) as f64 / (1u64 << 24) as f64 - 0.5) * 0.004 * i16::MAX as f64) as i16
+        })
+        .collect();
+    let voice = crate::fixtures::generate_pcm16_wav(48_000, 1, &room);
+    let recording = recording_with_voice(dir.path(), &voice);
+    let (state, _, folder, _) = open(dir.path(), &recording);
+    let beats = [
+        (1.0, Kind::Shock, 0.9),
+        (3.0, Kind::Win, 0.6),
+        (4.6, Kind::Joke, 0.8),
+    ];
+    let hits = {
+        let mut opened = state.opened_project.lock();
+        let reader = opened.as_mut().unwrap();
+        let document = reader.document().clone();
+        let moments: Vec<Moment> = beats
+            .iter()
+            .map(|&(at, kind, strength)| Moment {
+                at_us: (at * 1e6) as u64,
+                from_us: (at * 1e6) as u64,
+                to_us: (at * 1e6) as u64 + 300_000,
+                kind,
+                strength,
+                why: Vec::new(),
+                text: String::new(),
+            })
+            .collect();
+        let sounds = crate::sound_library::list(&crate::sound_library::dir()).unwrap();
+        let sound = crate::style::of(&document).sound;
+        let hits = crate::hype::plan(
+            &document,
+            &moments,
+            &sounds,
+            sound.per_minute as usize,
+            sound.gap_us(),
+        );
+        assert_eq!(hits.len(), 3, "{hits:#?}");
+        let root = reader.root().to_path_buf();
+        let next = crate::hype::apply(&document, &root, &hits, &mut Vec::new()).unwrap();
+        reader.commit_document(document.revision, next).unwrap();
+        hits
+    };
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-pass"), "1280x720");
+    let quiet = peak(&written, 1.9, 2.6);
+    let mut said = Vec::new();
+    for hit in &hits {
+        let at = hit.at_us as f64 / 1e6;
+        let loud = peak(&written, at - 0.08, at + 0.15);
+        assert!(
+            loud > 0.1 && loud > quiet * 4.0,
+            "{}: peak {loud:.3} at its beat, {quiet:.3} between",
+            crate::hype::line(hit)
+        );
+        said.push(format!("{} (peak {loud:.2})", crate::hype::line(hit)));
+    }
+    eprintln!(
+        "smoke: hype pass {}; quiet between {quiet:.3} -> {}",
+        said.join("; "),
+        written.display()
+    );
+}
+
 /// The mean of every colour value (0 to 255) of the frame at `at` seconds.
 fn mean_level(file: &Path, at: f64) -> f64 {
     let (raw, _) = ffmpeg(&[

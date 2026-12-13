@@ -15,8 +15,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         each with its time in the edit and a strength 0-1, from loud lines and reaction words, \
         game loudness spikes, sudden quiet, laughter, key and mouse bursts and one cheap AI \
         pass for punchlines (when a key is set; `ai: false` skips it). `op`: `list` (the \
-        default, the ones kept for this edit) or `find` (run the pass and keep them). A cut \
-        clears them. Changes nothing in the edit.",
+        default, the kept ones), `find` (run the pass and keep them; changes nothing in the \
+        edit) or `hype` (propose a sound, zoom or shake and some pop words on them, as dense \
+        as the style's `sound` says; replaces the last hype). A cut clears them.",
     schema: schema::<MomentsArgs>,
     read_only: false,
     run: moments,
@@ -28,12 +29,13 @@ pub enum MomentsOp {
     #[default]
     List,
     Find,
+    Hype,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct MomentsArgs {
-    /// list (default) or find.
+    /// list (default), find or hype.
     #[serde(default)]
     pub op: MomentsOp,
     /// find: the AI pass for punchlines. Default true when a key is set.
@@ -58,7 +60,34 @@ fn moments(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
         }
         MomentsOp::Find => find(ctx, args),
+        MomentsOp::Hype => hype(ctx),
     }
+}
+
+fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
+    let sounds = crate::sound_library::list(&crate::sound_library::dir())?;
+    let agent = ctx.agent.clone();
+    super::propose::propose(ctx, |reader, proposals| {
+        let document = reader.document();
+        let stored = crate::moments::load(reader.root(), document)
+            .ok_or("No moments kept for this edit: `op: find` first.")?;
+        let sound = crate::style::of(document).sound;
+        let hits = crate::hype::plan(
+            document,
+            &stored.moments,
+            &sounds,
+            sound.per_minute as usize,
+            sound.gap_us(),
+        );
+        let reason = format!(
+            "Hype pass: {} on {} (at most {} a minute, {} s apart)",
+            plural(hits.len(), "hit"),
+            plural(stored.moments.len(), "moment"),
+            sound.per_minute,
+            sound.gap_s
+        );
+        crate::proposals::propose_hype(reader, proposals, &agent, hits, &reason)
+    })
 }
 
 /// A game sound to scan: its waveform, its clips and its transcript.
@@ -240,6 +269,65 @@ mod tests {
         .unwrap();
         assert!(run(&mut ctx, json!({})).starts_with("No moments kept"));
         assert!(!run_status(&mut ctx).contains("Moments: "));
+    }
+
+    /// The hype pass is one batch; autopilot accepts it as one step, and running it again
+    /// replaces its own clips.
+    #[test]
+    fn hype_proposes_one_batch_and_again_replaces_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _key) = lesson(dir.path());
+        let mut ctx = Ctx::new(&host, "test", true);
+        assert!(
+            call(tool("moments").unwrap(), &mut ctx, json!({ "op": "hype" }))
+                .unwrap_err()
+                .contains("`op: find` first")
+        );
+        {
+            let opened = host.state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            let document = reader.document();
+            let moment = |at_us: u64, kind: crate::moments::Kind| crate::moments::Moment {
+                at_us,
+                from_us: at_us,
+                to_us: at_us + 500_000,
+                kind,
+                strength: 0.9,
+                why: Vec::new(),
+                text: String::new(),
+            };
+            crate::moments::save(
+                reader.root(),
+                crate::moments::stamp(document),
+                document.revision,
+                vec![
+                    moment(1_000_000, crate::moments::Kind::Shock),
+                    moment(3_000_000, crate::moments::Kind::Win),
+                ],
+                None,
+            )
+            .unwrap();
+        }
+        let revision = current_revision(&host);
+        for _ in 0..2 {
+            let reply = run(&mut ctx, json!({ "op": "hype" }));
+            assert!(reply.contains("autopilot accepted it"), "{reply}");
+            assert!(reply.contains("0:01.00 shock 0.90: hit-boom"), "{reply}");
+        }
+        assert_eq!(current_revision(&host), revision + 2);
+        let opened = host.state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        let tracks: Vec<_> = document
+            .sequence
+            .audio_tracks()
+            .filter(|t| t.name == crate::hype::TRACK_NAME)
+            .collect();
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].clips.len(), 2);
+        assert!(
+            document.pop_words.is_empty(),
+            "no recording to anchor a word in"
+        );
     }
 
     fn run_status(ctx: &mut Ctx) -> String {

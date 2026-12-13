@@ -490,6 +490,125 @@ pub fn place(
     Ok((next, clip_id))
 }
 
+/// Library sounds `hits` (beat, sound id) on `document`'s own unlocked audio track named
+/// `track_name` (cleared first, or added), each placed so its loudest moment lands on its beat
+/// and cut short (with a quick fade) where the next one starts; the track ducks `duck_db`
+/// under speech. Sounds imported into the project are added to `imported`.
+pub fn place_hits(
+    document: &mut EditDocument,
+    root: &Path,
+    track_name: &str,
+    hits: &[(u64, String)],
+    duck_db: f32,
+    imported: &mut Vec<Asset>,
+) -> Result<(), String> {
+    use crate::sequence::edit::{apply_reserving, SequenceEdit};
+    use crate::sequence::SourceRange;
+    let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
+    let existing = document
+        .sequence
+        .audio_tracks()
+        .find(|t| t.name == track_name && !t.locked)
+        .map(|t| t.id.clone());
+    let track_id = match existing {
+        Some(id) => {
+            if let Some(track) = document.sequence.tracks.iter_mut().find(|t| t.id == id) {
+                track.clips.clear();
+            }
+            id
+        }
+        None => {
+            let (sequence, id) = add_track(
+                document,
+                Role::Effects,
+                track_name,
+                taken.iter().map(String::as_str),
+            )?;
+            document.sequence = sequence;
+            id
+        }
+    };
+    // Each sound once: its media in the project and where its loudest moment is.
+    let lib = dir();
+    let mut sounds: std::collections::BTreeMap<String, (String, u64, u64)> = Default::default();
+    for (_, id) in hits {
+        if sounds.contains_key(id) {
+            continue;
+        }
+        let sound = find(&lib, id)?;
+        let (asset, new) = asset_for(document, root, &sound)?;
+        sounds.insert(
+            id.clone(),
+            (asset.id.clone(), asset.duration_us.max(1), sound.peak_us),
+        );
+        if new {
+            imported.push(asset.clone());
+        }
+        if document.asset(&asset.id).is_none() {
+            document.assets.push(asset);
+        }
+    }
+    let mut starts: Vec<(u64, &str)> = hits
+        .iter()
+        .map(|(at, id)| (at.saturating_sub(sounds[id].2), id.as_str()))
+        .collect();
+    starts.sort_unstable();
+    let length_before = document.sequence.duration_us();
+    for (i, &(at, id)) in starts.iter().enumerate() {
+        let (asset_id, length, _) = sounds[id].clone();
+        let room = starts
+            .get(i + 1)
+            .map_or(u64::MAX, |n| n.0.saturating_sub(at));
+        let length = length.min(room).min(length_before.saturating_sub(at));
+        if length == 0 {
+            continue;
+        }
+        let before: Vec<String> = document
+            .sequence
+            .clips()
+            .map(|(_, c)| c.id.clone())
+            .collect();
+        let (placed, _) = apply_reserving(
+            &document.sequence,
+            &document.assets,
+            &SequenceEdit::PlaceAsset {
+                asset_id: asset_id.clone(),
+                at_us: at,
+                track_id: Some(track_id.clone()),
+                streams: Vec::new(),
+                range: Some(SourceRange {
+                    start_us: 0,
+                    end_us: length,
+                }),
+            },
+            taken.iter().map(String::as_str),
+        )?;
+        if placed.duration_us() > length_before.max(at + length) {
+            return Err("Placing the sounds would have moved the video".into());
+        }
+        document.sequence = placed;
+        if length < sounds[id].1 {
+            let fresh = document
+                .sequence
+                .tracks
+                .iter_mut()
+                .flat_map(|t| t.clips.iter_mut())
+                .find(|c| c.asset == asset_id && !before.contains(&c.id));
+            if let Some(clip) = fresh {
+                clip.mix.fade_out_us = crate::graphic_cues::TAIL_FADE_US.min(length / 2);
+            }
+        }
+    }
+    document
+        .audio
+        .tracks
+        .entry(track_id)
+        .or_default()
+        .duck_db
+        .get_or_insert(duck_db);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

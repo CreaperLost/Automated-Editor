@@ -528,6 +528,7 @@ mod tests {
             [
                 "Tutorial",
                 "Gaming",
+                "High energy",
                 "Shorts",
                 "Clips",
                 "Faceless long",

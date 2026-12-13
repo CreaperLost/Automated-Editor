@@ -444,7 +444,10 @@ pub static ACTIONS: [ToolDef; 36] = [
             `hide` hides a word (or a whole line) from the captions. On the video these are \
             kept on the transcript (not undo steps); in a `short` they are its own (undo \
             steps), and caption text stays shared. Where they sit and their size is `settings` `area: captions`; how they look \
-            (pop/karaoke/static/highlight, colours, box) is the project's style (`library`).",
+            (pop/karaoke/static/highlight, colours, box) is the project's style (`library`). `pop` adds \
+            pop words (`text` like \"NO WAY\", `atUs` or `atWord`): they bounce in big in the \
+            accent for 1.2 s, off the camera; a few a minute at most, on a joke, fail or win. \
+            `unpop` removes by id.",
         schema: schema::<CaptionsArgs>,
         read_only: false,
         run: captions,
@@ -5648,6 +5651,15 @@ pub struct GraphicSetArgs {
 
 /// Where word `word` of the transcript of `stream` starts on the edited timeline.
 pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<String>, word: &str) -> Result<u64, String> {
+    word_edited_span(ctx, stream, word).map(|(start, _)| start)
+}
+
+/// Where word `word` starts and ends in the edit.
+pub(super) fn word_edited_span(
+    ctx: &Ctx,
+    stream: Option<String>,
+    word: &str,
+) -> Result<(u64, u64), String> {
     let key = pick_sound(ctx, stream, Want::Transcribed)?;
     with_reader(ctx.state, |reader| {
         let transcript =
@@ -5657,11 +5669,14 @@ pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<String>, word: &str) -> R
             .iter()
             .find(|w| w.id == word)
             .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
-        reader
-            .document()
-            .transcript_clock(&key)?
+        let clock = reader.document().transcript_clock(&key)?;
+        let start = clock
             .source_to_edited_us(found.source_start_us)
-            .ok_or_else(|| format!("Word {word} was cut from the video"))
+            .ok_or_else(|| format!("Word {word} was cut from the video"))?;
+        let end = clock
+            .source_to_edited_us(found.source_end_us.saturating_sub(1))
+            .map_or(start + 1, |end| end + 1);
+        Ok((start, end.max(start + 1)))
     })
 }
 
@@ -6526,6 +6541,12 @@ pub struct CaptionsArgs {
     /// A short or clip (id or title): its caption lines.
     #[serde(default)]
     pub short: Option<String>,
+    /// Pop words to add.
+    #[serde(default)]
+    pub pop: Vec<super::pop_words::PopAdd>,
+    /// Pop word ids to remove.
+    #[serde(default)]
+    pub unpop: Vec<String>,
     /// List only the lines from here (seconds on the edited timeline).
     #[serde(default)]
     pub from_s: Option<f64>,
@@ -6536,6 +6557,9 @@ pub struct CaptionsArgs {
 
 fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CaptionsArgs = params(args)?;
+    if !args.pop.is_empty() || !args.unpop.is_empty() {
+        return text(super::pop_words::edit(ctx, &args.pop, &args.unpop)?);
+    }
     let open = opened(ctx)?;
     let picked = args
         .short
@@ -6622,6 +6646,9 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             lines.push(format!("{i} {} {text}{covered}", clock(cue.start_us)));
         }
         lines.push(format!("{without} without an emphasis word."));
+        if short.is_none() {
+            lines.extend(super::pop_words::listed(ctx)?);
+        }
         return text(lines.join("\n"));
     }
     // Each pick names a line and one of its words as listed now: all are found before any

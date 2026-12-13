@@ -27,6 +27,7 @@ pub mod files;
 pub mod fixtures;
 pub mod graphic_cues;
 pub mod graphics;
+pub mod hype;
 pub mod ids;
 pub mod image_library;
 pub mod joins;

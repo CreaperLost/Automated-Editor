@@ -74,6 +74,9 @@ pub struct EditDocument {
     /// anchored in a screen recording's own picture and time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::effects::ScreenEffect>,
+    /// Pop words (HYP-4), anchored in an asset's time like markers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pop_words: Vec<crate::captions::pop::PopWord>,
     /// Set only on the document a short renders from: draw a split-screen vertical frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_layout: Option<crate::shorts::ShortLayout>,
@@ -163,6 +166,7 @@ impl Default for EditDocument {
             markers: Vec::new(),
             shorts: Vec::new(),
             effects: Vec::new(),
+            pop_words: Vec::new(),
             short_layout: None,
             zoom_settings: Default::default(),
             style: default_style(),
