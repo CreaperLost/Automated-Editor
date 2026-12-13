@@ -107,6 +107,7 @@ import {
   PresetInput,
   PresetPart,
   PresetsView,
+  ToolGroup,
   PresetRunPlan,
   DeliveryView,
   ExportChangesView,
@@ -115,6 +116,8 @@ import {
   PresetView,
   Style,
   StyleInput,
+  StyleExported,
+  StyleImported,
   StylesView,
   StyleView,
   InLinePlan,
@@ -422,6 +425,8 @@ export const api = {
   transcriptAiSuggest: (projectHandle: string, trackId: string, engine?: FillerEngine) =>
     invokeTauri<TranscriptCutSuggestion[]>("transcript_ai_suggest", { projectHandle, trackId, engine }),
   mcpStatus: () => invokeTauri<McpStatus>("mcp_status"),
+  /** The agent's tools, in plain-word groups. */
+  agentTools: () => invokeTauri<ToolGroup[]>("agent_tools"),
   mcpSetEnabled: (enabled: boolean) => invokeTauri<McpStatus>("mcp_set_enabled", { enabled }),
   /** Adds AeroEdits to (or removes it from) the Claude app's or Codex's MCP settings. */
   mcpAppConnect: (app: McpApp, connected: boolean) =>
@@ -729,6 +734,10 @@ export const api = {
   /** Saves a style app-wide (new, changed, renamed, or a copy of a built-in). */
   styleSave: (input: StyleInput) => invokeTauri<StyleView>("style_save", { input }),
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
+  /** Asks where, then writes one of the user's styles as a style file; null when cancelled. */
+  styleExport: (name: string) => invokeTauri<StyleExported | null>("style_export", { name }),
+  /** Asks for a style file, then adds its style and the parts it carries; null when cancelled. */
+  styleImport: () => invokeTauri<StyleImported | null>("style_import"),
   /** Saves a user part (KIT-1): colours, type, motion or ground. Answers where it went. */
   stylePartSave: (input: { kind: "colours" | "type" | "motion" | "ground"; name: string; part: unknown; script?: string }) =>
     invokeTauri<string>("style_part_save", { input }),

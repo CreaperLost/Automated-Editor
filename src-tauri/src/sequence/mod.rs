@@ -374,6 +374,9 @@ pub struct ClipMix {
     pub fade_in_us: u64,
     #[serde(skip_serializing_if = "is_zero_u64")]
     pub fade_out_us: u64,
+    /// Silent in the output and preview; its gain is kept for when it is unmuted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
 }
 
 pub const CLIP_GAIN_DB_RANGE: (f32, f32) = (-60.0, 12.0);
@@ -391,8 +394,11 @@ impl ClipMix {
         *self == Self::default()
     }
 
-    /// Linear gain.
+    /// Linear gain: none when muted.
     pub fn gain(&self) -> f64 {
+        if self.muted {
+            return 0.0;
+        }
         10f64.powf(self.gain_db as f64 / 20.0)
     }
 

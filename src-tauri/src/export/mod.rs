@@ -2183,7 +2183,9 @@ pub fn caption_candidates(document: &EditDocument) -> Vec<String> {
         .filter(|t| audible(document, t))
     {
         for clip in &track.clips {
-            if crate::sequence::clip_role(&document.assets, track, clip) == Some(Role::Mic) {
+            if !clip.mix.muted
+                && crate::sequence::clip_role(&document.assets, track, clip) == Some(Role::Mic)
+            {
                 push(clip.source().key());
             }
         }
@@ -2237,7 +2239,7 @@ pub fn caption_track_cues(
         let plays = crate::sequence::clock::layers(&document.sequence, |track, clip| {
             clip.asset == source.asset
                 && clip.stream == source.stream
-                && (chosen || audible(document, track))
+                && (chosen || (audible(document, track) && !clip.mix.muted))
         });
         for entries in plays {
             let clock = crate::sequence::clock::mapper(&entries);
@@ -4432,6 +4434,11 @@ mod tests {
         heard.clips[0].id = "heard-repeat".into();
         document.sequence.tracks.push(heard);
         assert_eq!(starts(&document, &document.captions), [2_100_000]);
+        // A muted clip is not heard either, though its track is.
+        let last = document.sequence.tracks.len() - 1;
+        document.sequence.tracks[last].clips[0].mix.muted = true;
+        assert!(starts(&document, &document.captions).is_empty());
+        assert_eq!(starts(&document, &chosen), [100_000, 2_100_000]);
     }
 
     /// Captions come from the mic transcript, skip cut words and land in the frame.
