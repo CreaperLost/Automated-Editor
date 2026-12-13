@@ -1378,6 +1378,193 @@ pub fn graphic_card_impl(
     Ok(GraphicCard { key, frames })
 }
 
+/// What the Styles page shows of a style's look (UI-17): a caption the app draws, and a
+/// chapter title and a card rendered by HyperFrames in the style, at 16:9.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleStills {
+    /// Changes when anything the graphics are drawn from changes.
+    pub key: String,
+    /// The caption, a PNG data URL 640 px wide: half a 16:9 frame around it, at full size, over a
+    /// grey that stands in for footage.
+    pub caption: String,
+    /// The graphics, JPEG data URLs 640 px wide; none without the renderer.
+    pub graphics: Vec<StyleStill>,
+    /// Why there are no graphics, when there are none.
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StyleStill {
+    pub label: String,
+    pub image: String,
+}
+
+/// The graphics a style's stills show: no template is a lower third, so the key-point card
+/// stands for the graphics that sit over the video.
+const STYLE_STILL_GRAPHICS: [(&str, &str); 2] = [("title", "Chapter title"), ("key-point", "Card")];
+const STYLE_STILL_WIDTH: u32 = 640;
+/// The words of the sample caption; the second is its emphasis word.
+const STYLE_STILL_CAPTION: [&str; 5] = ["Captions", "look", "like", "this", "here"];
+/// What the caption sits on: a dark grey for footage, so light and dark captions both read.
+const STYLE_STILL_FOOTAGE: [u8; 3] = [58, 58, 60];
+
+/// A style's look as stills, in colour set `set`. The graphics are rendered once and kept in
+/// the renderer's `cards/` by their render hash, so a changed style draws again.
+pub fn style_stills_impl(
+    name: String,
+    set: crate::style::parts::ColorSet,
+) -> Result<StyleStills, String> {
+    let style = crate::style::store::load(&name)?;
+    let caption = style_caption_still(&style, set)?;
+    if !runtime::status().installed {
+        return Ok(StyleStills {
+            key: String::new(),
+            caption,
+            graphics: Vec::new(),
+            note: Some("Install the graphics renderer to see its graphics".into()),
+        });
+    }
+    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let mut specs = Vec::new();
+    for (template, label) in STYLE_STILL_GRAPHICS {
+        let found = templates::find(template)?;
+        let asset = graphics::create(temp.path(), template, None, &Map::new())?;
+        let mut spec = render::Spec::new(temp.path(), &asset, (1920, 1080), found.length_us);
+        spec.dress(&style, false, set);
+        specs.push((spec.hash()?, label, spec));
+    }
+    let cards = runtime::runtime_dir().join("cards");
+    std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
+    let cancel = AtomicBool::new(false);
+    let drawn: Vec<Result<StyleStill, String>> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = specs
+            .iter()
+            .map(|(key, label, spec)| {
+                let (cards, cancel) = (&cards, &cancel);
+                scope.spawn(move || {
+                    let file = cards.join(format!("{key}-style.jpg"));
+                    if !file.is_file() {
+                        let at = spec.length_us as f64 / 1e6 * CARD_FULLEST;
+                        let png = render::still(spec, at, cancel)?;
+                        image::load_from_memory(&png)
+                            .map_err(|e| e.to_string())?
+                            .thumbnail(STYLE_STILL_WIDTH, STYLE_STILL_WIDTH)
+                            .to_rgb8()
+                            .save_with_format(&file, image::ImageFormat::Jpeg)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
+                    use base64::Engine;
+                    Ok(StyleStill {
+                        label: label.to_string(),
+                        image: format!(
+                            "data:image/jpeg;base64,{}",
+                            base64::engine::general_purpose::STANDARD.encode(bytes)
+                        ),
+                    })
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .map(|job| {
+                job.join()
+                    .unwrap_or_else(|_| Err("The stills stopped".into()))
+            })
+            .collect()
+    });
+    let graphics = drawn.into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(StyleStills {
+        key: specs
+            .iter()
+            .map(|(key, ..)| key.as_str())
+            .collect::<Vec<_>>()
+            .join("-"),
+        caption,
+        graphics,
+        note: None,
+    })
+}
+
+/// A caption in `style`, as the export draws it (all its words said) on a 1280×720 frame of
+/// grey, cut to the half of the frame around it.
+fn style_caption_still(
+    style: &crate::style::Style,
+    set: crate::style::parts::ColorSet,
+) -> Result<String, String> {
+    use crate::captions::{self, CaptionCue, CaptionLook, CaptionSettings, CueWord};
+    let mut settings = CaptionSettings {
+        enabled: true,
+        ..CaptionSettings::default()
+    };
+    crate::style::dress_captions(&mut settings, style, false);
+    let look = CaptionLook::new(&settings, style, &style.graphics_for(false), set);
+    let cue = CaptionCue {
+        start_us: 0,
+        end_us: 1,
+        words: STYLE_STILL_CAPTION
+            .iter()
+            .enumerate()
+            .map(|(i, text)| CueWord {
+                id: i.to_string(),
+                text: text.to_string(),
+                start_us: 0,
+                end_us: 1,
+                emphasis: i == 1,
+            })
+            .collect(),
+    };
+    let (w, h) = (1280, 720);
+    let raster = captions::rasterize_cue(&cue, &settings, &look, w, h)
+        .ok_or("The caption has no font to draw with")?;
+    let frame = captions::colorize(&raster, &settings, &look, &[]);
+    let mut picture = image::RgbaImage::from_pixel(
+        w,
+        h,
+        image::Rgba([
+            STYLE_STILL_FOOTAGE[0],
+            STYLE_STILL_FOOTAGE[1],
+            STYLE_STILL_FOOTAGE[2],
+            255,
+        ]),
+    );
+    let mut words = image::RgbaImage::new(frame.width, frame.height);
+    for (y, row) in frame
+        .data
+        .chunks_exact(frame.stride as usize)
+        .take(frame.height as usize)
+        .enumerate()
+    {
+        for (x, p) in row.chunks_exact(4).take(frame.width as usize).enumerate() {
+            words.put_pixel(x as u32, y as u32, image::Rgba([p[2], p[1], p[0], p[3]]));
+        }
+    }
+    let (x, y) = captions::placement(&settings, w, h, frame.width, frame.height);
+    image::imageops::overlay(&mut picture, &words, x as i64, y as i64);
+    // Half the frame around the caption at full size: shrunk whole, its words are too small
+    // to read on the page.
+    let (cw, ch) = (STYLE_STILL_WIDTH, STYLE_STILL_WIDTH * 9 / 16);
+    let mid = |at: u32, size: u32, crop: u32, max: u32| {
+        (at + size / 2).saturating_sub(crop / 2).min(max - crop)
+    };
+    let small = image::DynamicImage::ImageRgba8(picture).crop_imm(
+        mid(x, frame.width, cw, w),
+        mid(y, frame.height, ch, h),
+        cw,
+        ch,
+    );
+    let mut out = std::io::Cursor::new(Vec::new());
+    small
+        .write_to(&mut out, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    use base64::Engine;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    ))
+}
+
 /// How a graphic of the video would look in another style.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1781,6 +1968,52 @@ pub(crate) mod tests {
         assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
         let other = graphic_card_impl(&state, handle, "quote".into(), false).unwrap();
         assert_ne!(other.key, first.key);
+    }
+
+    #[test]
+    fn a_style_is_shown_by_its_caption_and_graphics_drawn_once() {
+        use crate::style::parts::ColorSet;
+        let decode = |url: &str, kind: &str| {
+            use base64::Engine;
+            let data = url
+                .strip_prefix(&format!("data:image/{kind};base64,"))
+                .unwrap_or_else(|| panic!("{}", &url[..30.min(url.len())]));
+            image::load_from_memory(
+                &base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .unwrap(),
+            )
+            .unwrap()
+            .to_rgb8()
+        };
+        let light = style_stills_impl("App".into(), ColorSet::Light).unwrap();
+        let caption = decode(&light.caption, "png");
+        assert_eq!(caption.dimensions(), (640, 360));
+        // Words were drawn over the grey footage.
+        let grey = image::Rgb(STYLE_STILL_FOOTAGE);
+        let drawn = caption.pixels().filter(|p| **p != grey).count();
+        assert!(drawn > 500, "{drawn} pixels of caption");
+        let other = style_stills_impl("Broadsheet".into(), ColorSet::Light).unwrap();
+        assert_ne!(
+            other.caption, light.caption,
+            "each style's own caption look"
+        );
+        assert!(style_stills_impl("No such style".into(), ColorSet::Light).is_err());
+        if !runtime::status().installed {
+            assert!(light.graphics.is_empty());
+            assert!(light.note.unwrap().contains("Install"));
+            return;
+        }
+        assert_eq!(light.graphics.len(), STYLE_STILL_GRAPHICS.len());
+        assert_eq!(light.graphics[0].label, "Chapter title");
+        assert_eq!(decode(&light.graphics[0].image, "jpeg").width(), 640);
+        let started = std::time::Instant::now();
+        let again = style_stills_impl("App".into(), ColorSet::Light).unwrap();
+        assert_eq!(again.key, light.key);
+        assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+        assert_ne!(other.key, light.key, "another style draws again");
+        let dark = style_stills_impl("App".into(), ColorSet::Dark).unwrap();
+        assert_ne!(dark.key, light.key, "another colour set draws again");
     }
 
     #[test]

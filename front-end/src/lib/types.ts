@@ -1364,6 +1364,17 @@ export interface GraphicCard {
   frames: string[];
 }
 
+/** A style's look on the Styles page (UI-17): its caption (always), a chapter title and a card (with the renderer). */
+export interface StyleStills {
+  key: string;
+  /** A PNG data URL, 640 px wide, the caption over grey standing in for footage. */
+  caption: string;
+  /** JPEG data URLs, 640 px wide; empty without the renderer. */
+  graphics: { label: string; image: string }[];
+  /** Why there are no graphics. */
+  note: string | null;
+}
+
 export interface LookStill {
   assetId: string;
   name: string;

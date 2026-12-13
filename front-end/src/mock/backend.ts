@@ -11,6 +11,12 @@ import quote0 from "./cards/quote-0.jpg";
 import quote1 from "./cards/quote-1.jpg";
 import quote2 from "./cards/quote-2.jpg";
 import quote3 from "./cards/quote-3.jpg";
+import appTitle from "./cards/style-app-title.jpg";
+import appCard from "./cards/style-app-card.jpg";
+import appCaption from "./cards/style-app-caption.png";
+import broadsheetTitle from "./cards/style-broadsheet-title.jpg";
+import broadsheetCard from "./cards/style-broadsheet-card.jpg";
+import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
@@ -164,6 +170,18 @@ const CARDS: Record<string, string[]> = {
   "key-point": [keyPoint0, keyPoint1, keyPoint2, keyPoint3],
   quote: [quote0, quote1, quote2, quote3],
 };
+/** The Styles page (UI-17): the built-ins drawn (from `style_stills`, light); "Gaming neon" not
+ * yet, so its card keeps the sketch. */
+const STYLE_STILLS: Record<string, [string, string, string]> = {
+  App: [appTitle, appCard, appCaption],
+  Broadsheet: [broadsheetTitle, broadsheetCard, broadsheetCaption],
+};
+function styleStills(name: string): unknown {
+  const drawn = STYLE_STILLS[name];
+  if (!drawn) throw new Error(`style_stills: ${name} is not drawn in the preview`);
+  const [title, card, caption] = drawn;
+  return { key: name, caption, graphics: [{ label: "Chapter title", image: title }, { label: "Card", image: card }], note: null };
+}
 const RUNTIME = { installed: true, outdated: false, dir: "/preview", downloadMb: 180, hyperframes: "0.4", node: "22", chrome: "1" };
 
 let frame: Promise<ArrayBuffer> | undefined;
@@ -239,6 +257,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
   if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
+  if (cmd === "style_stills") return styleStills(String(args.name));
   if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl] };
   if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
   // The Style panel: no graphics plan their look in line in the canned project.
