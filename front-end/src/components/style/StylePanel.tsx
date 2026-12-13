@@ -674,6 +674,23 @@ export const StylePanel: React.FC = () => {
         </MoreSettings>
         <MoreSettings>
           <Toggle label="Outline" checked={s.captions.outline} onChange={(outline) => set("captions", { outline })} />
+          {s.captions.outline && (
+            <RangeRow
+              label="Outline width"
+              value={Math.round((s.captions.outlineWidth ?? 1) * 100)}
+              min={50}
+              max={300}
+              unit="%"
+              onChange={(pct) => set("captions", { outlineWidth: pct / 100 })}
+            />
+          )}
+          {s.captions.style === "highlight" && (
+            <ColorRow
+              label="Word being said"
+              value={s.captions.activeColor ?? "#FACC15"}
+              onChange={(activeColor) => set("captions", { activeColor })}
+            />
+          )}
           <Toggle
             label="Box behind the text"
             checked={s.captions.box.on}

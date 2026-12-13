@@ -443,7 +443,7 @@ pub static ACTIONS: [ToolDef; 36] = [
             `hide` hides a word (or a whole line) from the captions. On the video these are \
             kept on the transcript (not undo steps); in a `short` they are its own (undo \
             steps), and caption text stays shared. Where they sit and their size is `settings` `area: captions`; how they look \
-            (pop/karaoke/static, colours, box) is the project's style (`library`).",
+            (pop/karaoke/static/highlight, colours, box) is the project's style (`library`).",
         schema: schema::<CaptionsArgs>,
         read_only: false,
         run: captions,
@@ -6581,6 +6581,7 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             look.accent,
             look.face.label
         )];
+        lines.extend(counts_line(&track.counts, settings.min_on_screen_ms));
         let mut without = 0;
         for (i, cue) in track.cues.iter().enumerate() {
             if cue.emphasis.is_none() {
@@ -6700,22 +6701,89 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         )?;
     }
     ctx.changed_project();
-    let said: Vec<String> = [
-        ("emphasis set", args.emphasis.len()),
-        ("split", args.split.len()),
-        ("joined", args.join.len()),
-        ("hidden", args.hide.len()),
-    ]
-    .into_iter()
-    .filter(|(_, n)| *n > 0)
-    .map(|(what, n)| format!("{} {what}", plural(n, "line")))
-    .collect();
     let now = commands::transcript::project_caption_cues_impl(ctx.state, open.handle, short)?;
-    text(format!(
-        "Captions: {}; {} now (list them again for the new numbers).",
+    let done = commands::transcript::caption_changes(&track.cues, &now.cues);
+    text(edit_said(&args, done, (track.cues.len(), now.cues.len())))
+}
+
+/// The caption track's counts as a line of the list; `None` when nothing was split, joined
+/// or hidden.
+fn counts_line(counts: &crate::captions::CueCounts, min_on_screen_ms: u32) -> Option<String> {
+    let mut said = Vec::new();
+    if counts.split > 0 {
+        said.push(format!("{} split", plural(counts.split as usize, "line")));
+    }
+    if counts.joined > 0 {
+        said.push(format!(
+            "{} joined",
+            plural(counts.joined as usize, "break")
+        ));
+    }
+    if counts.hidden > 0 {
+        said.push(format!("{} hidden", plural(counts.hidden as usize, "word")));
+    }
+    let mut out = String::new();
+    if !said.is_empty() {
+        out = format!("By hand: {}.", said.join(", "));
+    }
+    if counts.held > 0 {
+        out = format!(
+            "{out}{}{} joined to the line before so it stays {} s on screen.",
+            if out.is_empty() { "" } else { " " },
+            plural(counts.held as usize, "short line"),
+            min_on_screen_ms as f64 / 1000.0
+        );
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The answer to a caption edit: what changed on screen (`done`, from the lines before and
+/// after), and the splits or joins asked for that changed nothing.
+fn edit_said(
+    args: &CaptionsArgs,
+    done: crate::captions::CueCounts,
+    lines: (usize, usize),
+) -> String {
+    let mut said = Vec::new();
+    if !args.emphasis.is_empty() {
+        said.push(format!(
+            "emphasis set on {}",
+            plural(args.emphasis.len(), "line")
+        ));
+    }
+    for (what, n) in [("split", done.split), ("joined", done.joined)] {
+        if n > 0 {
+            said.push(format!("{} {what}", plural(n as usize, "line")));
+        }
+    }
+    if done.hidden > 0 {
+        said.push(format!("{} hidden", plural(done.hidden as usize, "word")));
+    }
+    if said.is_empty() {
+        said.push("nothing changed on screen".into());
+    }
+    let mut out = format!(
+        "Captions: {}; {} now, {} before (list them again for the new numbers).",
         said.join(", "),
-        plural(now.cues.len(), "line")
-    ))
+        plural(lines.1, "line"),
+        lines.0
+    );
+    let missed = |asked: usize, done: u32| asked.saturating_sub(done as usize);
+    let split = missed(args.split.len(), done.split);
+    if split > 0 {
+        out.push_str(&format!(
+            " {} changed nothing: the word already starts a line.",
+            plural(split, "split")
+        ));
+    }
+    let join = missed(args.join.len(), done.joined);
+    if join > 0 {
+        out.push_str(&format!(
+            " {} changed nothing: the line is the first, or another recording's.",
+            plural(join, "join")
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -8139,6 +8207,71 @@ mod tests {
         assert_eq!(step, "Short captions");
         call(&ctx, "undo", json!({})).unwrap();
         assert_eq!(count(true), short);
+        // A split at a line's first word changes nothing, and says so.
+        let first_word = first.split(' ').nth(2).unwrap().trim_matches('*');
+        let nothing = call(
+            &ctx,
+            "captions",
+            json!({ "short": "Whole", "split": [{ "line": 0, "word": first_word }] }),
+        )
+        .unwrap();
+        assert!(
+            nothing.starts_with("Captions: nothing changed on screen")
+                && nothing.contains("1 split changed nothing"),
+            "{nothing}"
+        );
+        // Split, listed as made by hand, then joined back.
+        call(
+            &ctx,
+            "captions",
+            json!({ "short": "Whole", "split": [{ "line": 0, "word": word }] }),
+        )
+        .unwrap();
+        let listed = call(&ctx, "captions", json!({ "short": "Whole" })).unwrap();
+        assert!(listed.contains("By hand: 1 line split."), "{listed}");
+        let joined = call(&ctx, "captions", json!({ "short": "Whole", "join": [1] })).unwrap();
+        assert!(joined.starts_with("Captions: 1 line joined;"), "{joined}");
+        assert_eq!(count(true), short);
+    }
+
+    #[test]
+    fn the_caption_counts_read_as_said() {
+        use crate::captions::CueCounts;
+        assert_eq!(counts_line(&CueCounts::default(), 800), None);
+        let counts = CueCounts {
+            split: 2,
+            joined: 1,
+            held: 3,
+            hidden: 4,
+        };
+        assert_eq!(
+            counts_line(&counts, 800).unwrap(),
+            "By hand: 2 lines split, 1 break joined, 4 words hidden. 3 short lines joined to \
+             the line before so it stays 0.8 s on screen."
+        );
+        let held = CueCounts {
+            held: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            counts_line(&held, 1500).unwrap(),
+            "1 short line joined to the line before so it stays 1.5 s on screen."
+        );
+        let args: CaptionsArgs = serde_json::from_value(json!({
+            "split": [{ "line": 0, "word": "a" }, { "line": 2, "word": "b" }],
+            "join": [0],
+        }))
+        .unwrap();
+        let done = CueCounts {
+            split: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_said(&args, done, (5, 6)),
+            "Captions: 1 line split; 6 lines now, 5 before (list them again for the new \
+             numbers). 1 split changed nothing: the word already starts a line. 1 join changed \
+             nothing: the line is the first, or another recording's."
+        );
     }
 
     #[test]

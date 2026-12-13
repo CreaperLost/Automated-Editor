@@ -686,6 +686,56 @@ mod tests {
         drop(guard);
         assert!(RunGuard::start(&state, "b".into()).is_ok());
     }
+
+    fn lines(lines: &[&[&str]]) -> Vec<CaptionCueView> {
+        lines
+            .iter()
+            .map(|words| CaptionCueView {
+                track_id: "mic".into(),
+                start_us: 0,
+                end_us: 1,
+                text: words.join(" "),
+                word_ids: words.iter().map(|w| w.to_string()).collect(),
+                word_starts_us: vec![0; words.len()],
+                emphasis: None,
+                under_graphic: false,
+                counts: Default::default(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn caption_changes_count_what_changed_on_screen() {
+        let counts = |before: &[&[&str]], after: &[&[&str]]| {
+            let c = caption_changes(&lines(before), &lines(after));
+            (c.split, c.joined, c.hidden)
+        };
+        let before: &[&[&str]] = &[&["a", "b", "c"], &["d", "e"], &["f"]];
+        assert_eq!(counts(before, before), (0, 0, 0));
+        // A split, and a join.
+        assert_eq!(
+            counts(before, &[&["a"], &["b", "c"], &["d", "e"], &["f"]]),
+            (1, 0, 0)
+        );
+        assert_eq!(
+            counts(before, &[&["a", "b", "c"], &["d", "e", "f"]]),
+            (0, 1, 0)
+        );
+        // Max words moved a word over: one break gone, one made.
+        assert_eq!(
+            counts(before, &[&["a", "b"], &["c", "d", "e"], &["f"]]),
+            (1, 1, 0)
+        );
+        // Hiding a line's first word or a whole line splits and joins nothing.
+        assert_eq!(
+            counts(before, &[&["a", "b", "c"], &["e"], &["f"]]),
+            (0, 0, 1)
+        );
+        assert_eq!(counts(before, &[&["a", "b", "c"], &["f"]]), (0, 0, 2));
+        // A line that plays twice counts each time.
+        let twice: &[&[&str]] = &[&["a", "b"], &["a", "b"]];
+        assert_eq!(counts(twice, &[&["a"], &["b"], &["a"], &["b"]]), (2, 0, 0));
+    }
 }
 
 pub fn ai_settings_get_impl() -> crate::ai::AiSettingsView {
@@ -1207,6 +1257,9 @@ pub struct CaptionCueView {
     /// A graphic fills the frame over some of it, and the caption gives way there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub under_graphic: bool,
+    /// What hand splits, joins, hidden words and `minOnScreenMs` made of it.
+    #[serde(default, skip_serializing_if = "crate::captions::CueCounts::is_zero")]
+    pub counts: crate::captions::CueCounts,
 }
 
 /// The caption track: the transcript captions read from and its cues in edited time.
@@ -1215,6 +1268,9 @@ pub struct CaptionCueView {
 pub struct CaptionTrackView {
     pub track_id: Option<String>,
     pub cues: Vec<CaptionCueView>,
+    /// The cues' counts summed: how many captions were split, joined or hidden.
+    #[serde(default)]
+    pub counts: crate::captions::CueCounts,
     /// The short after a change to its own caption marks, which is an edit of the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Box<crate::project::reader::OpenedProject>>,
@@ -1323,13 +1379,65 @@ fn caption_track(
             word_starts_us: cue.words.iter().map(|w| w.start_us).collect(),
             emphasis: cue.words.iter().find(|w| w.emphasis).map(|w| w.id.clone()),
             word_ids: cue.words.into_iter().map(|w| w.id).collect(),
+            counts: cue.counts,
         })
-        .collect();
+        .collect::<Vec<_>>();
     Ok(CaptionTrackView {
         track_id: Some(track_id),
+        counts: cues.iter().map(|cue| cue.counts).sum(),
         cues,
         project: None,
     })
+}
+
+/// What changed on screen between two lists of the caption track: `split` and `joined` count
+/// word pairs that sat in one caption and now sit in two, or the other way (pairs next to each
+/// other both times); `hidden` counts the words no longer shown. `held` stays 0.
+pub fn caption_changes(
+    before: &[CaptionCueView],
+    after: &[CaptionCueView],
+) -> crate::captions::CueCounts {
+    // Each shown word (a line that plays twice has its words twice), with its caption and the
+    // word shown before it.
+    type Key<'a> = (&'a str, &'a str, usize);
+    fn shown(
+        cues: &[CaptionCueView],
+    ) -> std::collections::HashMap<Key<'_>, (usize, Option<Key<'_>>)> {
+        let mut seen = std::collections::HashMap::new();
+        let mut out = std::collections::HashMap::new();
+        let mut prev: Option<Key> = None;
+        for (index, cue) in cues.iter().enumerate() {
+            for id in &cue.word_ids {
+                let n: &mut usize = seen
+                    .entry((cue.track_id.as_str(), id.as_str()))
+                    .or_default();
+                let key = (cue.track_id.as_str(), id.as_str(), *n);
+                *n += 1;
+                out.insert(key, (index, prev));
+                prev = Some(key);
+            }
+        }
+        out
+    }
+    let (was, now) = (shown(before), shown(after));
+    let mut counts = crate::captions::CueCounts::default();
+    for (key, (cue, prev)) in &now {
+        let (Some(prev), Some((cue_was, prev_was))) = (prev, was.get(key)) else {
+            continue;
+        };
+        if *prev_was != Some(*prev) {
+            continue;
+        }
+        let together_was = was.get(prev).is_some_and(|(c, _)| c == cue_was);
+        let together = now.get(prev).is_some_and(|(c, _)| c == cue);
+        match (together_was, together) {
+            (true, false) => counts.split += 1,
+            (false, true) => counts.joined += 1,
+            _ => {}
+        }
+    }
+    counts.hidden = was.keys().filter(|key| !now.contains_key(*key)).count() as u32;
+    counts
 }
 
 /// The emphasis words to drop so each caption keeps one when `picked` (words of transcript

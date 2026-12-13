@@ -38,6 +38,13 @@ const UNSAID: f32 = 0.45;
 pub const EMPHASIS_SIZE_RANGE: (f32, f32) = (1.0, 1.6);
 /// A stacked emphasis line's size, as a multiple of the caption's; 1 is no stacking.
 pub const STACK_SIZE_RANGE: (f32, f32) = (1.0, 2.2);
+/// The outline's width, as a multiple of the usual (a twelfth of the letters' size).
+pub const OUTLINE_WIDTH_RANGE: (f32, f32) = (0.5, 3.0);
+/// How long the word being said takes to change colour, at either end.
+const ACTIVE_FADE_US: f32 = 60_000.0;
+/// Where the mouth is in a camera's picture, as a share of its height from the top: a
+/// face-centred webcam crop puts the eyes near 0.4.
+const MOUTH_AT: f32 = 0.62;
 /// How far a rising word starts below its place, as a share of its line, at energy 1.
 const RISE_DROP: f32 = 0.45;
 /// How blurred a rising word starts, as a share of its line.
@@ -59,6 +66,9 @@ pub enum CaptionStyle {
     /// Each word rises into place as it is said, sharpening and fading in, timed by the
     /// style's motion pack.
     Rise,
+    /// The whole caption shows at once and the word being said takes the active colour
+    /// (GAM-4, "word colour").
+    Highlight,
 }
 
 impl CaptionStyle {
@@ -68,6 +78,7 @@ impl CaptionStyle {
             Self::Karaoke => "karaoke",
             Self::Static => "static",
             Self::Rise => "rise",
+            Self::Highlight => "highlight",
         }
     }
 }
@@ -96,6 +107,9 @@ fn default_background_opacity() -> f32 {
 fn default_one() -> f32 {
     1.0
 }
+fn default_active_color() -> String {
+    "#FACC15".into()
+}
 fn default_max_words() -> u32 {
     6
 }
@@ -108,7 +122,8 @@ pub struct CaptionSettings {
     /// Transcript to caption. `None` picks the microphone, then system audio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track_id: Option<String>,
-    /// `bottom`, `middle` or `top`.
+    /// `bottom`, `middle`, `top`, or `layout` (over the mouth where the camera fills the
+    /// frame, else bottom).
     #[serde(default = "default_position")]
     pub position: String,
     /// Distance from the top or bottom edge, as a percentage of the canvas height.
@@ -163,6 +178,12 @@ pub struct CaptionSettings {
     /// A dark outline around the letters.
     #[serde(skip, default = "default_true")]
     pub outline: bool,
+    /// The outline's width, a multiple of the usual (0.5 to 3).
+    #[serde(skip, default = "default_one")]
+    pub outline_width: f32,
+    /// The colour of the word being said in a highlight caption.
+    #[serde(skip, default = "default_active_color")]
+    pub active_color: String,
     /// A box behind the text.
     #[serde(skip)]
     pub background: bool,
@@ -198,6 +219,8 @@ impl Default for CaptionSettings {
             stack_size: 1.0,
             weight: 0,
             outline: true,
+            outline_width: 1.0,
+            active_color: default_active_color(),
             background: false,
             background_color: default_background_color(),
             background_opacity: default_background_opacity(),
@@ -248,8 +271,11 @@ impl CaptionSettings {
         if !(1..=MAX_LINES as u32).contains(&self.max_lines) {
             return Err(format!("A caption takes 1 to {MAX_LINES} lines"));
         }
-        if !matches!(self.position.as_str(), "bottom" | "middle" | "top") {
-            return Err("Caption position must be bottom, middle or top".into());
+        if !matches!(
+            self.position.as_str(),
+            "bottom" | "middle" | "top" | "layout"
+        ) {
+            return Err("Caption position must be bottom, middle, top or layout".into());
         }
         // A sound's key, `<asset>.<stream>`; that it names a sound of the project is checked
         // where the assets are known.
@@ -372,6 +398,47 @@ pub struct CaptionCue {
     pub start_us: u64,
     pub end_us: u64,
     pub words: Vec<CueWord>,
+    /// What the caption marks and `minOnScreenMs` made of it.
+    pub counts: CueCounts,
+}
+
+/// How captions were split, joined or hidden: for one caption, or summed over a track.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueCounts {
+    /// Captions that start at a break made by hand.
+    pub split: u32,
+    /// Words kept by hand in the caption before them where it would have broken.
+    pub joined: u32,
+    /// Short captions joined to the one before them so it stays `minOnScreenMs` on screen.
+    pub held: u32,
+    /// Heard words hidden from the captions (counted with the caption after them).
+    pub hidden: u32,
+}
+
+impl CueCounts {
+    pub fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl std::ops::AddAssign for CueCounts {
+    fn add_assign(&mut self, other: Self) {
+        self.split += other.split;
+        self.joined += other.joined;
+        self.held += other.held;
+        self.hidden += other.hidden;
+    }
+}
+
+impl std::iter::Sum for CueCounts {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        let mut total = Self::default();
+        for counts in iter {
+            total += counts;
+        }
+        total
+    }
 }
 
 fn ends_sentence(text: &str) -> bool {
@@ -402,13 +469,15 @@ pub fn build_cues(
     let max_words = settings
         .max_words
         .clamp(MAX_WORDS_RANGE.0, MAX_WORDS_RANGE.1) as usize;
-    // (word, source start, source end), in playback order once clips are reordered.
-    let mut words = Vec::new();
+    // In playback order once clips are reordered.
+    let mut words: Vec<ShownWord> = Vec::new();
     // Whether the transcript's next word starts a sentence, and whether a sentence's first
     // words were cut or hidden: the first one kept then starts it with a capital ("Um, today"
     // cut to "Today", not "today").
     let mut sentence_start = true;
     let mut capitalize = false;
+    // Heard words hidden since the last shown one: counted with the next shown word.
+    let mut hidden = 0;
     for word in &transcript.words {
         if word.kind != WordKind::Word || word.text.trim().is_empty() {
             continue;
@@ -418,6 +487,7 @@ pub fn build_cues(
         let span = mapper.edited_span_of(word.source_start_us, word.source_end_us);
         let Some((start_us, end_us)) = span.filter(|_| !mark.hidden) else {
             capitalize |= starts;
+            hidden += u32::from(span.is_some());
             continue;
         };
         let text = if settings.uppercase {
@@ -429,7 +499,7 @@ pub fn build_cues(
         };
         // Punctuation given as a word of its own joins the word before ("video" "." → "video.").
         if text.chars().all(|c| !c.is_alphanumeric()) {
-            if let Some((last, _, _)) = words.last_mut() {
+            if let Some((last, _, _, _)) = words.last_mut() {
                 let last: &mut CueWord = last;
                 last.text.push_str(&text);
                 continue;
@@ -445,18 +515,87 @@ pub fn build_cues(
             },
             word.source_start_us,
             word.source_end_us,
+            std::mem::take(&mut hidden),
         ));
     }
-    words.sort_by_key(|(word, _, _)| word.start_us);
+    words.sort_by_key(|(word, _, _, _)| word.start_us);
+    let marks: Vec<crate::transcript::CaptionMark> = words
+        .iter()
+        .map(|(word, _, _, _)| settings.mark(transcript, &word.id))
+        .collect();
+    let groups = grouped(&words, &marks, max_words);
+    // The same words grouped as if no caption were split or joined by hand: where the two
+    // differ is what the hand marks did.
+    let unmarked: Vec<_> = marks
+        .iter()
+        .map(|m| crate::transcript::CaptionMark {
+            cue_break: false,
+            cue_join: false,
+            ..*m
+        })
+        .collect();
+    let mut auto_cue = vec![0; words.len()];
+    for (n, group) in grouped(&words, &unmarked, max_words).iter().enumerate() {
+        for &i in group {
+            auto_cue[i] = n;
+        }
+    }
+    let mut cues: Vec<CaptionCue> = groups
+        .iter()
+        .map(|group| {
+            let mut cue = cue_from(group.iter().map(|&i| words[i].0.clone()).collect());
+            let first = group[0];
+            cue.counts = CueCounts {
+                split: u32::from(first > 0 && auto_cue[first - 1] == auto_cue[first]),
+                joined: group
+                    .windows(2)
+                    .filter(|w| auto_cue[w[0]] != auto_cue[w[1]])
+                    .count() as u32,
+                held: 0,
+                hidden: group.iter().map(|&i| words[i].3).sum(),
+            };
+            cue
+        })
+        .collect();
+    // Hidden words after the last caption count with it.
+    if let Some(last) = cues.last_mut() {
+        last.counts.hidden += hidden;
+    }
+    let hand_breaks: Vec<bool> = groups.iter().map(|g| marks[g[0]].cue_break).collect();
+    cues = held_on_screen(
+        cues,
+        &hand_breaks,
+        u64::from(settings.min_on_screen_ms) * 1_000,
+    );
+    // Each cue lingers briefly but never overlaps the next one.
+    for i in 0..cues.len() {
+        let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
+        let cue = &mut cues[i];
+        cue.end_us = (cue.end_us + LINGER_US)
+            .min(next_start)
+            .max(cue.start_us + 1);
+    }
+    cues
+}
 
+/// A shown word: the word, its source start and end, and the heard words hidden before it.
+type ShownWord = (CueWord, u64, u64, u32);
+
+/// `words` (in edited order) grouped into captions by `marks` (one per word): a caption breaks
+/// at a sentence end, a pause, `max_words`, or after [`MAX_CUE_US`].
+fn grouped(
+    words: &[ShownWord],
+    marks: &[crate::transcript::CaptionMark],
+    max_words: usize,
+) -> Vec<Vec<usize>> {
     // Whether a caption must end before word `i` whatever its length: a user's break, a
     // reordered clip, a sentence end or a pause before it.
     let natural_break = |i: usize| -> bool {
         let Some(prev) = i.checked_sub(1).map(|p| &words[p]) else {
             return true;
         };
-        let (word, source_start, _) = &words[i];
-        let mark = settings.mark(transcript, &word.id);
+        let (word, source_start, _, _) = &words[i];
+        let mark = &marks[i];
         mark.cue_break
             || *source_start < prev.2
             || (!mark.cue_join
@@ -471,19 +610,18 @@ pub fn build_cues(
             - i
     };
 
-    let mut cues: Vec<CaptionCue> = Vec::new();
-    let mut current: Vec<CueWord> = Vec::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut current: Vec<usize> = Vec::new();
     for i in 0..words.len() {
         let word = &words[i].0;
-        if let Some(last) = current.last() {
-            let first_start = current[0].start_us;
-            let mark = settings.mark(transcript, &word.id);
+        if let Some(&last) = current.last() {
+            let first_start = words[current[0]].0.start_us;
             // A user's break or join (from the caption track) wins over the automatic rules.
-            let full = !mark.cue_join
+            let full = !marks[i].cue_join
                 && (current.len() >= max_words
                     || word.end_us.saturating_sub(first_start) > MAX_CUE_US);
             if natural_break(i) {
-                cues.push(cue_from(std::mem::take(&mut current)));
+                groups.push(std::mem::take(&mut current));
             } else if full {
                 let mut next = Vec::new();
                 // Full one word before a sentence ends: that word would flash up alone
@@ -491,45 +629,38 @@ pub fn build_cues(
                 if current.len() >= 3
                     && current.len() >= max_words
                     && run_from(i) == 1
-                    && !settings.mark(transcript, &last.id).cue_join
+                    && !marks[last].cue_join
                 {
                     next.extend(current.pop());
                 }
-                cues.push(cue_from(std::mem::replace(&mut current, next)));
+                groups.push(std::mem::replace(&mut current, next));
             }
         }
-        current.push(word.clone());
+        current.push(i);
     }
     if !current.is_empty() {
-        cues.push(cue_from(current));
+        groups.push(current);
     }
-    let cues = held_on_screen(cues, u64::from(settings.min_on_screen_ms) * 1_000);
-    let mut cues = cues;
-    // Each cue lingers briefly but never overlaps the next one.
-    for i in 0..cues.len() {
-        let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
-        let cue = &mut cues[i];
-        cue.end_us = (cue.end_us + LINGER_US)
-            .min(next_start)
-            .max(cue.start_us + 1);
-    }
-    cues
+    groups
 }
 
 /// Cues shorter than `min_us` joined to the next one when it starts before they would have
-/// been on screen that long (and the two fit in [`MAX_CUE_US`]); the rest are held by the
-/// linger and `min_us` in [`build_cues`].
-fn held_on_screen(cues: Vec<CaptionCue>, min_us: u64) -> Vec<CaptionCue> {
+/// been on screen that long (and the two fit in [`MAX_CUE_US`]), unless that one starts at a
+/// break made by hand (`hand_breaks`, one per cue); the rest are held by the linger and
+/// `min_us` in [`build_cues`].
+fn held_on_screen(cues: Vec<CaptionCue>, hand_breaks: &[bool], min_us: u64) -> Vec<CaptionCue> {
     if min_us == 0 {
         return cues;
     }
     let mut out: Vec<CaptionCue> = Vec::with_capacity(cues.len());
-    for cue in cues {
+    for (cue, &hand_break) in cues.into_iter().zip(hand_breaks) {
         if let Some(last) = out.last_mut() {
             let short = cue.start_us.saturating_sub(last.start_us) < min_us;
-            if short && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
+            if short && !hand_break && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
                 last.end_us = cue.end_us;
                 last.words.extend(cue.words);
+                last.counts += cue.counts;
+                last.counts.held += 1;
                 continue;
             }
         }
@@ -599,6 +730,7 @@ fn cue_from(words: Vec<CueWord>) -> CaptionCue {
         start_us: words[0].start_us,
         end_us: words.last().map(|w| w.end_us).unwrap_or(words[0].end_us),
         words,
+        counts: CueCounts::default(),
     }
 }
 
@@ -620,6 +752,8 @@ pub struct WordState {
     pub lit: f32,
     /// How far it is from its place, lowered and blurred (rise): 0 in place, 1 the start.
     pub rise: f32,
+    /// How much it takes the active colour (highlight): 0 to 1.
+    pub active: f32,
 }
 
 impl WordState {
@@ -628,6 +762,7 @@ impl WordState {
         scale: 1.0,
         lit: 1.0,
         rise: 0.0,
+        active: 0.0,
     };
 
     /// Rounded, so frames a hair apart compare equal and a still caption is drawn once.
@@ -637,6 +772,7 @@ impl WordState {
             scale: (self.scale * 1000.0).round() / 1000.0,
             lit: (self.lit * 1000.0).round() / 1000.0,
             rise: (self.rise * 1000.0).round() / 1000.0,
+            active: (self.active * 1000.0).round() / 1000.0,
         }
     }
 }
@@ -660,6 +796,18 @@ pub fn word_states(
             let since = edited_us as f32 - word.start_us as f32;
             match style {
                 CaptionStyle::Static => WordState::SHOWN,
+                CaptionStyle::Highlight => {
+                    // On while it is said, fading in and out over a few frames.
+                    let until = word.end_us as f32 - edited_us as f32;
+                    let active = (since / ACTIVE_FADE_US + 1.0)
+                        .min(until / ACTIVE_FADE_US + 1.0)
+                        .clamp(0.0, 1.0);
+                    // Only its colour changes: grown, it would eat the space between words.
+                    WordState {
+                        active,
+                        ..WordState::SHOWN
+                    }
+                }
                 CaptionStyle::Karaoke => WordState {
                     lit: (since / (word.end_us - word.start_us).max(1) as f32).clamp(0.0, 1.0),
                     ..WordState::SHOWN
@@ -671,6 +819,7 @@ pub fn word_states(
                         scale: look.pop_from + (1.0 - look.pop_from) * back_out(t),
                         lit: 1.0,
                         rise: 0.0,
+                        active: 0.0,
                     }
                 }
                 CaptionStyle::Rise => {
@@ -682,6 +831,7 @@ pub fn word_states(
                         scale: 1.0,
                         lit: 1.0,
                         rise: (1.0 - eased) * look.rise_energy,
+                        active: 0.0,
                     }
                 }
             }
@@ -920,6 +1070,9 @@ fn fit_cue(
     let text_w = line_widths.iter().cloned().fold(0.0f32, f32::max);
     let outline_px = if settings.outline {
         (px * 0.085).clamp(1.0, 12.0)
+            * settings
+                .outline_width
+                .clamp(OUTLINE_WIDTH_RANGE.0, OUTLINE_WIDTH_RANGE.1)
     } else {
         0.0
     };
@@ -1239,6 +1392,7 @@ pub fn colorize(
     let (w, h) = (raster.width, raster.height);
     let text = rgb(&settings.text_color);
     let accent = rgb(&look.accent);
+    let active_color = rgb(&settings.active_color);
     let on_accent = rgb(&look.on_accent);
     let background = rgb(&settings.background_color);
     let outline_color = [0.0, 0.0, 0.0];
@@ -1325,6 +1479,12 @@ pub fn colorize(
         } else {
             text
         };
+        let color = if state.active > 0.0 {
+            let t = state.active;
+            [0, 1, 2].map(|c| color[c] + (active_color[c] - color[c]) * t)
+        } else {
+            color
+        };
         let (at, blur) = moved(word, state);
         // Lit up to here, with a soft edge of a pixel and a half. The emphasis word is bright
         // before it is said, so its accent reads on a dark screen.
@@ -1393,6 +1553,7 @@ pub fn rasterize_badge(keys: &[String], canvas_w: u32, canvas_h: u32) -> Option<
                 emphasis: false,
             })
             .collect(),
+        counts: CueCounts::default(),
     };
     let settings = CaptionSettings {
         enabled: true,
@@ -1412,6 +1573,22 @@ pub fn rasterize_badge(keys: &[String], canvas_w: u32, canvas_h: u32) -> Option<
     let short = canvas_w.min(canvas_h);
     let raster = rasterize_cue(&cue, &settings, &look, canvas_w, short)?;
     Some(colorize(&raster, &settings, &look, &[]))
+}
+
+/// The top of a caption `caption_h` high centred over the mouth of a camera at `camera` (x,
+/// y, w, h) on the canvas, when the camera fills over half of it (a camera-only layout);
+/// `None` otherwise (GAM-4, position `layout`).
+pub fn over_mouth(
+    caption_h: u32,
+    (canvas_w, canvas_h): (u32, u32),
+    (_, cy, cw, ch): (f32, f32, f32, f32),
+) -> Option<u32> {
+    if cw * ch <= canvas_w as f32 * canvas_h as f32 * 0.5 {
+        return None;
+    }
+    let free = canvas_h.saturating_sub(caption_h) as f32;
+    let y = cy + ch * MOUTH_AT - caption_h as f32 / 2.0;
+    Some(y.clamp(0.0, free).round() as u32)
 }
 
 /// Where a caption of `w` x `h` sits on the canvas.
@@ -1511,6 +1688,74 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn captions_count_hand_splits_joins_hidden_words_and_held_lines() {
+        let mut t = transcript(&[
+            ("Go!", 0, 150),
+            ("Now", 350, 500),
+            ("we", 550, 650),
+            ("run.", 700, 900),
+            ("Then", 3000, 3200),
+            ("um", 3250, 3400),
+            ("we", 3450, 3600),
+            ("stop.", 3650, 3900),
+            ("And", 3950, 4100),
+            ("rest.", 4150, 4400),
+            ("Bye.", 4700, 4900),
+            ("Gone", 8000, 8200),
+        ]);
+        t.set_caption_mark("w-5", |m| m.hidden = true).unwrap();
+        // A new line at "we" 0.45 s after "Then": too soon for 0.8 s, but made by hand.
+        t.set_caption_mark("w-6", |m| m.cue_break = true).unwrap();
+        // "And" stays with "stop." over the sentence end.
+        t.set_caption_mark("w-8", |m| m.cue_join = true).unwrap();
+        // Hidden after the last line, and hidden but cut (never heard).
+        t.set_caption_mark("w-10", |m| m.hidden = true).unwrap();
+        t.set_caption_mark("w-11", |m| m.hidden = true).unwrap();
+        let map = mapper(&[(0, 5000)]);
+        let cues = |min: u32| {
+            let settings = CaptionSettings {
+                min_on_screen_ms: min,
+                ..Default::default()
+            };
+            build_cues(&t, &map, &settings)
+        };
+        let texts = |cues: &[CaptionCue]| -> Vec<String> {
+            cues.iter()
+                .map(|c| {
+                    c.words
+                        .iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        let off = cues(0);
+        assert_eq!(
+            texts(&off),
+            ["Go!", "Now we run.", "Then", "we stop. And rest."]
+        );
+        let total = |cues: &[CaptionCue]| cues.iter().map(|c| c.counts).sum::<CueCounts>();
+        let by_hand = CueCounts {
+            split: 1,
+            joined: 1,
+            held: 0,
+            hidden: 2,
+        };
+        assert_eq!(total(&off), by_hand);
+        // "um" counts with the line after it, "Bye." with the last.
+        assert_eq!(off[3].counts, by_hand);
+        // 0.8 s: "Go!" joins the next line (one held); the hand break before "we" stays.
+        let held = cues(800);
+        assert_eq!(
+            texts(&held),
+            ["Go! Now we run.", "Then", "we stop. And rest."]
+        );
+        assert_eq!(held[0].counts.held, 1);
+        assert_eq!(total(&held), CueCounts { held: 1, ..by_hand });
     }
 
     #[test]
@@ -2215,6 +2460,264 @@ mod tests {
                 assert!(count(&frame, [255, 255, 255]) > 200, "{style:?} {w}x{h}");
             }
         }
+    }
+
+    /// The caption looks of GAM-4, each as a style would dress it: (name, settings, moment).
+    fn looks() -> Vec<(&'static str, CaptionSettings, u64)> {
+        let base = CaptionSettings {
+            max_words: 6,
+            max_lines: 2,
+            ..Default::default()
+        };
+        vec![
+            (
+                "Clean (karaoke)",
+                CaptionSettings {
+                    style: CaptionStyle::Karaoke,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "Thick outline",
+                CaptionSettings {
+                    style: CaptionStyle::Static,
+                    outline_width: 3.0,
+                    weight: 900,
+                    uppercase: true,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "Pop",
+                CaptionSettings {
+                    style: CaptionStyle::Pop,
+                    emphasis_pill: true,
+                    ..base.clone()
+                },
+                1_150_000,
+            ),
+            (
+                "Word colour",
+                CaptionSettings {
+                    style: CaptionStyle::Highlight,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "By layout",
+                CaptionSettings {
+                    style: CaptionStyle::Static,
+                    position: "layout".into(),
+                    ..base
+                },
+                700_000,
+            ),
+        ]
+    }
+
+    fn looks_cue(settings: &CaptionSettings) -> CaptionCue {
+        let mut t = transcript(&[
+            ("This", 0, 200),
+            ("one", 250, 450),
+            ("setting", 500, 900),
+            ("doubles", 950, 1400),
+            ("your", 1450, 1600),
+            ("speed.", 1650, 2100),
+        ]);
+        t.set_caption_mark("w-3", |m| m.emphasis = true).unwrap();
+        build_cues(&t, &mapper(&[(0, 4000)]), settings).remove(0)
+    }
+
+    fn draw_look(settings: &CaptionSettings, at: u64, (w, h): (u32, u32)) -> VideoFrame {
+        let look = CaptionLook::plain(settings);
+        let cue = looks_cue(settings);
+        let raster = rasterize_cue(&cue, settings, &look, w, h).unwrap();
+        let states = word_states(&cue, settings.style, &look, at);
+        colorize(&raster, settings, &look, &states)
+    }
+
+    /// Pixels of `frame` mostly opaque and near black: the outline.
+    fn dark(frame: &VideoFrame) -> usize {
+        frame
+            .data
+            .chunks_exact(4)
+            .filter(|p| p[3] > 160 && p[0] < 40 && p[1] < 40 && p[2] < 40)
+            .count()
+    }
+
+    #[test]
+    fn each_caption_look_differs_at_16x9_and_9x16() {
+        for canvas in [(1920, 1080), (1080, 1920)] {
+            let all = looks();
+            let frame = |name: &str| {
+                let (_, settings, at) = all.iter().find(|(n, ..)| *n == name).unwrap();
+                draw_look(settings, *at, canvas)
+            };
+            let clean = frame("Clean (karaoke)");
+            let thick = frame("Thick outline");
+            let pop = frame("Pop");
+            let colour = frame("Word colour");
+            // A thick outline is far more dark edge.
+            assert!(
+                dark(&thick) * 2 > dark(&clean) * 3,
+                "{canvas:?} {} {}",
+                dark(&thick),
+                dark(&clean)
+            );
+            // Word colour: the word being said ("setting") in yellow; the others never are.
+            assert!(count(&colour, [0xFA, 0xCC, 0x15]) > 100, "{canvas:?}");
+            assert_eq!(count(&clean, [0xFA, 0xCC, 0x15]), 0, "{canvas:?}");
+            // Pop: "doubles" on its accent pill, the words after it not there yet.
+            let accent = rgb(&CaptionLook::plain(&CaptionSettings::default()).accent)
+                .map(|c| (c * 255.0).round() as u8);
+            assert!(count(&pop, accent) > 200, "{canvas:?}");
+            let lit = |f: &VideoFrame| count(f, [255, 255, 255]);
+            assert!(lit(&pop) < lit(&frame("By layout")), "{canvas:?}");
+        }
+        // The active word fades in and out at its ends.
+        let (_, settings, _) = &looks()[3];
+        let look = CaptionLook::plain(settings);
+        let cue = looks_cue(settings);
+        let states = word_states(&cue, CaptionStyle::Highlight, &look, 700_000);
+        assert_eq!(states[2].active, 1.0);
+        assert_eq!((states[1].active, states[3].active), (0.0, 0.0));
+        let edge = word_states(&cue, CaptionStyle::Highlight, &look, 470_000);
+        assert!(edge[2].active > 0.0 && edge[2].active < 1.0);
+    }
+
+    #[test]
+    fn by_layout_a_caption_sits_over_the_mouth_of_a_camera_alone() {
+        let settings = CaptionSettings {
+            position: "layout".into(),
+            ..Default::default()
+        };
+        assert!(settings.validate().is_ok());
+        // Not the camera alone: at the bottom, like `bottom`.
+        let bottom = CaptionSettings::default();
+        assert_eq!(
+            placement(&settings, 1080, 1920, 600, 100),
+            placement(&bottom, 1080, 1920, 600, 100)
+        );
+        let full = (0.0, 0.0, 1080.0, 1920.0);
+        let y = over_mouth(100, (1080, 1920), full).unwrap();
+        assert_eq!(y, (1920.0 * MOUTH_AT - 50.0).round() as u32);
+        // A bubble or half the frame is not the camera alone.
+        assert_eq!(
+            over_mouth(100, (1920, 1080), (1500.0, 760.0, 380.0, 280.0)),
+            None
+        );
+        assert_eq!(
+            over_mouth(100, (1080, 1920), (0.0, 0.0, 1080.0, 960.0)),
+            None
+        );
+        // A camera lower than the frame keeps the caption on the canvas.
+        let low = over_mouth(100, (1080, 1920), (0.0, 800.0, 1080.0, 1900.0)).unwrap();
+        assert_eq!(low, 1820);
+    }
+
+    /// `AEROEDITS_CAPTION_LOOKS=<file.png> cargo test --lib caption_looks_sheet -- --ignored`:
+    /// each GAM-4 look side by side, 16:9 over a screen recording on top, 9:16 below; "By
+    /// layout" is the screen alone at 16:9 (bottom) and the camera alone at 9:16 (over the
+    /// mouth).
+    #[test]
+    #[ignore]
+    fn caption_looks_sheet() {
+        let Some(out) = std::env::var_os("AEROEDITS_CAPTION_LOOKS") else {
+            return;
+        };
+        let screen = |w: u32, h: u32| {
+            image::RgbaImage::from_fn(w, h, |px, py| {
+                let inside = px > w / 12 && px < w * 11 / 12 && py > h / 10 && py < h * 8 / 10;
+                if inside {
+                    image::Rgba([236, 238, 242, 255])
+                } else {
+                    let v = 40 + (py * 30 / h) as u8;
+                    image::Rgba([v, v + 6, v + 18, 255])
+                }
+            })
+        };
+        // A camera alone: a face, its mouth at MOUTH_AT.
+        let face = |w: u32, h: u32| {
+            image::RgbaImage::from_fn(w, h, |px, py| {
+                let (x, y) = (px as f32 / w as f32 - 0.5, py as f32 / h as f32);
+                let head = (x / 0.3).powi(2) + ((y - 0.48) / 0.24).powi(2) < 1.0;
+                let mouth = (x / 0.09).powi(2) + ((y - MOUTH_AT) / 0.012).powi(2) < 1.0;
+                let eye = ((x.abs() - 0.1) / 0.03).powi(2) + ((y - 0.42) / 0.015).powi(2) < 1.0;
+                if mouth {
+                    image::Rgba([150, 40, 50, 255])
+                } else if eye {
+                    image::Rgba([30, 30, 30, 255])
+                } else if head {
+                    image::Rgba([224, 180, 150, 255])
+                } else {
+                    image::Rgba([70, 80, 100, 255])
+                }
+            })
+        };
+        let overlay = |canvas: &mut image::RgbaImage, frame: &VideoFrame, x: u32, y: u32| {
+            for (i, p) in frame.data.chunks_exact(4).enumerate() {
+                let (fx, fy) = (x + i as u32 % frame.width, y + i as u32 / frame.width);
+                if fx >= canvas.width() || fy >= canvas.height() {
+                    continue;
+                }
+                let dst = canvas.get_pixel_mut(fx, fy);
+                let a = p[3] as u32;
+                for (c, s) in [(0, p[2]), (1, p[1]), (2, p[0])] {
+                    dst.0[c] = ((s as u32 * a + dst.0[c] as u32 * (255 - a)) / 255) as u8;
+                }
+            }
+        };
+        let all = looks();
+        let (wide_tile, tall_tile) = ((480u32, 270u32), (270u32, 480u32));
+        let gap = 12u32;
+        let label_h = 60u32;
+        let sheet_w = (wide_tile.0 + gap) * all.len() as u32 + gap;
+        let sheet_h = label_h + wide_tile.1 + gap + tall_tile.1 + gap * 2;
+        let mut sheet =
+            image::RgbaImage::from_pixel(sheet_w, sheet_h, image::Rgba([18, 18, 22, 255]));
+        for (col, (name, settings, at)) in all.iter().enumerate() {
+            let x0 = gap + col as u32 * (wide_tile.0 + gap);
+            if let Some(label) = rasterize_badge(&[name.to_string()], 1920, 1080) {
+                let mut l = image::RgbaImage::from_pixel(
+                    wide_tile.0,
+                    label_h,
+                    image::Rgba([18, 18, 22, 255]),
+                );
+                let x = wide_tile.0.saturating_sub(label.width) / 2;
+                overlay(&mut l, &label, x, label_h.saturating_sub(label.height) / 2);
+                image::imageops::overlay(&mut sheet, &l, x0 as i64, 0);
+            }
+            for (row, (cw, ch)) in [(1920u32, 1080u32), (1080, 1920)].into_iter().enumerate() {
+                let frame = draw_look(settings, *at, (cw, ch));
+                let camera_alone = settings.position == "layout" && cw < ch;
+                let mut canvas = if camera_alone {
+                    face(cw, ch)
+                } else {
+                    screen(cw, ch)
+                };
+                let (x, mut y) = placement(settings, cw, ch, frame.width, frame.height);
+                if camera_alone {
+                    y = over_mouth(frame.height, (cw, ch), (0.0, 0.0, cw as f32, ch as f32))
+                        .unwrap();
+                }
+                overlay(&mut canvas, &frame, x, y);
+                let (tw, th) = if row == 0 { wide_tile } else { tall_tile };
+                let small =
+                    image::imageops::resize(&canvas, tw, th, image::imageops::FilterType::Triangle);
+                let y0 = if row == 0 {
+                    label_h
+                } else {
+                    label_h + wide_tile.1 + gap
+                };
+                let xc = x0 + (wide_tile.0 - tw) / 2;
+                image::imageops::overlay(&mut sheet, &small, xc as i64, y0 as i64);
+            }
+        }
+        sheet.save(&out).unwrap();
+        eprintln!("wrote {}", std::path::Path::new(&out).display());
     }
 
     /// `AEROEDITS_CAPTION_PROBE=<folder> cargo test --lib caption_sheet_probe -- --ignored`:
