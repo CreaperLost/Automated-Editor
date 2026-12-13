@@ -84,11 +84,15 @@ pub fn guide(name: &str) -> Result<String, String> {
 /// choices say so; the export steps only with `export` (asked for at the end). Agents pay for
 /// every word of it, on every edit.
 fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
-    let preset = find(name)?;
+    Ok(compose_preset(&find(name)?, auto, export))
+}
+
+/// The guide for `preset` as saved: the app's rules, the user's rules, its method and choices.
+fn compose_preset(preset: &Preset, auto: bool, export: bool) -> String {
     let mut choices = preset.choices.clone();
     forget_review(&mut choices);
     let thorough = choices.get("review").and_then(Value::as_str) == Some("thorough");
-    let chosen = chosen(&preset, &choices);
+    let chosen = chosen(preset, &choices);
     let own_rules = if preset.rules.trim().is_empty() {
         String::new()
     } else {
@@ -98,7 +102,7 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
             preset.rules.trim()
         )
     };
-    let own_rules = format!("{own_rules}{}", preset::workflow::for_the_guide(&preset));
+    let own_rules = format!("{own_rules}{}", preset::workflow::for_the_guide(preset));
     let export = if export {
         format!("{}\n\n---\n\n", EXPORT.trim())
     } else {
@@ -111,7 +115,7 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
         preset.method.trim(),
     )
     .replace("\r\n", "\n");
-    Ok(for_mode(&whole, auto, thorough, !choices.is_empty()))
+    for_mode(&whole, auto, thorough, !choices.is_empty())
 }
 
 /// The guide's last section: the preset's choices, and the settings a preset of the user's own
@@ -556,6 +560,52 @@ fn refresh_at(base: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UI-16: what the Preset edit page saves is what `preset` gives the agent next, and a
+    /// built-in is never written over.
+    #[test]
+    fn a_saved_method_is_the_agents_next_guide() {
+        use preset::store::{load_in, save_in, PresetInput};
+        let dir = tempfile::tempdir().unwrap();
+        let tutorial = preset::builtin().remove(0);
+        let copy = |name: &str, previous: Option<&str>, method: &str, rules: &str| PresetInput {
+            name: name.into(),
+            previous: previous.map(Into::into),
+            preset: Preset {
+                name: String::new(),
+                ..tutorial.clone()
+            },
+            method: method.into(),
+            rules: rules.into(),
+        };
+        let built_in = save_in(dir.path(), &copy("Tutorial", None, "# Mine", ""));
+        assert!(built_in.is_err(), "{built_in:?}");
+        save_in(
+            dir.path(),
+            &copy("Gaming", None, "# Preset: Gaming\n\n- Old step.", ""),
+        )
+        .unwrap();
+        save_in(
+            dir.path(),
+            &copy(
+                "Gaming",
+                Some("Gaming"),
+                "# Preset: Gaming\n\n- Keep every kill.",
+                "- Never cut a round's end.",
+            ),
+        )
+        .unwrap();
+        let guide = compose_preset(&load_in(dir.path(), "gaming").unwrap(), false, false);
+        assert!(guide.contains("- Keep every kill."), "{guide}");
+        assert!(!guide.contains("Old step"), "{guide}");
+        assert!(guide.contains("## The user's rules for Gaming"), "{guide}");
+        assert!(guide.contains("- Never cut a round's end."), "{guide}");
+        assert_eq!(
+            load_in(dir.path(), "Tutorial").unwrap().method,
+            tutorial.method,
+            "the built-in is as shipped"
+        );
+    }
 
     #[test]
     fn the_guide_has_the_rules_the_method_the_export_and_the_choices() {

@@ -1,5 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page, the timeline's right-click menu, Zoom,
+// desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// built-in and a saved preset's edit page, the timeline's right-click menu, Zoom,
 // Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -82,6 +83,18 @@ try {
     await page.locator("details summary").first().click();
     await page.getByRole("switch", { name: "Show tool names" }).click();
     await shot("2-settings-tools");
+    // A preset's edit page (UI-16): a built-in read with its chips, then a saved one being edited.
+    await page.getByRole("list", { name: "Whole videos" }).getByRole("button", { name: /^Tutorial/ }).click();
+    await page.getByRole("form", { name: "Tutorial preset" }).waitFor();
+    await page.getByText("1. Project (automatic)").scrollIntoViewIfNeeded();
+    await shot("2-preset-builtin");
+    await page.getByRole("button", { name: "All presets" }).click();
+    await page.getByRole("list", { name: "Your presets" }).getByRole("button", { name: /^Gaming/ }).click();
+    await page.getByRole("radio", { name: "Edit" }).click();
+    await page.getByRole("textbox", { name: "Rules" }).fill("- Never cut a round's end.\n- Keep the game's sound.");
+    await shot("2-preset-saved-edit");
+    await page.getByRole("button", { name: "Take back" }).click();
+    await page.getByRole("button", { name: "All presets" }).click();
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();
