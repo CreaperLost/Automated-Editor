@@ -1,6 +1,7 @@
 //! `effects`: screen effects (FX-2): blur or hide what must not be seen, a spotlight, a
 //! magnifier, dimming or blurring behind a graphic, a graphic behind the person, and snap
-//! zooms, shakes and flashes of the whole frame (HYP-2). Boxes are given as seen in a rendered frame, and
+//! zooms, shakes and flashes of the whole frame (HYP-2), freeze frames, music drops and voice
+//! effects on a word (HYP-6). Boxes are given as seen in a rendered frame, and
 //! stay on what the recording shows there through zooms, crops, layouts and cuts.
 use super::actions::{applied, opened, plural};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
@@ -9,6 +10,9 @@ use crate::effects::{Area, EffectKind, Hype, ScreenEffect};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
+
+/// The library sound a music drop comes back in with (HYP-6).
+const DROP_HIT: &str = "hit-boom";
 
 /// A box drawn without an end lasts this long.
 const DEFAULT_LENGTH_US: u64 = 5_000_000;
@@ -21,7 +25,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         `atUs`/`atWord`) until `untilUs` (default +5 s); it stays on what the recording shows \
         there. snap_zoom (`box` middle or `face`; amount 1.1-1.6, `frames` 0-3, `easeOut`), \
         shake (amount 0.1-1, `decay` 0-1), flash (`color`): the whole frame under captions, \
-        0.8/0.5/0.25 s by default. Also list, \
+        0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights), music_drop (1 s, back \
+        with a hit), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
         move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
     read_only: false,
@@ -52,6 +57,11 @@ pub enum Kind {
     SnapZoom,
     Shake,
     Flash,
+    Freeze,
+    MusicDrop,
+    Bleep,
+    PitchUp,
+    Echo,
 }
 
 impl From<Kind> for EffectKind {
@@ -67,6 +77,11 @@ impl From<Kind> for EffectKind {
             Kind::SnapZoom => Self::SnapZoom,
             Kind::Shake => Self::Shake,
             Kind::Flash => Self::Flash,
+            Kind::Freeze => Self::Freeze,
+            Kind::MusicDrop => Self::MusicDrop,
+            Kind::Bleep => Self::Bleep,
+            Kind::PitchUp => Self::PitchUp,
+            Kind::Echo => Self::Echo,
         }
     }
 }
@@ -129,13 +144,18 @@ impl EffectsArgs {
 
 fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: EffectsArgs = params(args)?;
-    let at = |args: &EffectsArgs| -> Result<Option<u64>, String> {
+    // Where it starts and, from a word, where that word ends.
+    let span = |args: &EffectsArgs| -> Result<Option<(u64, Option<u64>)>, String> {
         Ok(match (args.at_us, &args.at_word) {
-            (Some(at), _) => Some(at),
-            (None, Some(word)) => Some(super::actions::word_edited_us(ctx, None, word)?),
+            (Some(at), _) => Some((at, None)),
+            (None, Some(word)) => {
+                let (a, b) = super::actions::word_edited_span(ctx, None, word)?;
+                Some((a, Some(b)))
+            }
             (None, None) => None,
         })
     };
+    let at = |args: &EffectsArgs| Ok::<_, String>(span(args)?.map(|(a, _)| a));
     match args.op {
         Op::List => {
             let lines = with_reader(ctx.state, |reader| {
@@ -204,9 +224,10 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 };
                 return text(applied(ctx, "effects", &before, vec![line])?);
             }
-            let at = at(&args)?.ok_or("Give `atUs` or `atWord`")?;
+            let (at, word_end) = span(&args)?.ok_or("Give `atUs` or `atWord`")?;
             let boxless = match kind {
-                EffectKind::Shake | EffectKind::Flash => true,
+                EffectKind::Shake | EffectKind::Flash | EffectKind::Freeze => true,
+                _ if kind.sound() => true,
                 EffectKind::SnapZoom => args.face,
                 _ => false,
             };
@@ -232,32 +253,61 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 EffectKind::SnapZoom => 800_000,
                 EffectKind::Shake => 500_000,
                 EffectKind::Flash => 250_000,
+                EffectKind::Freeze => 1_500_000,
+                EffectKind::MusicDrop => 1_000_000,
+                _ if kind.sound() => 400_000,
                 _ => DEFAULT_LENGTH_US,
             };
-            let until = args.until_us.unwrap_or(at + length);
+            let until = args
+                .until_us
+                .or(word_end.filter(|_| kind.sound()))
+                .unwrap_or(at + length);
             if until <= at {
                 return Err("`untilUs` must be after the start".into());
             }
-            let effect = commands::project_effect_add_with_impl(
-                ctx.state,
-                before.handle.clone(),
-                before.revision,
-                kind,
-                at,
-                until - at,
-                area,
-                args.amount,
-                args.hype(),
-            )?
-            .effect;
-            let line = format!(
-                "Added {} {}, {}-{} on what the recording shows there.",
-                effect.kind.label(),
-                effect.id,
-                clock(at),
-                clock(until)
-            );
-            text(applied(ctx, "effects", &before, vec![line])?)
+            // A music drop and its hit are one undo step.
+            let lines = crate::project::history::as_one_step(|| {
+                let added = commands::project_effect_add_with_impl(
+                    ctx.state,
+                    before.handle.clone(),
+                    before.revision,
+                    kind,
+                    at,
+                    until - at,
+                    area,
+                    args.amount,
+                    args.hype(),
+                )?;
+                let effect = &added.effect;
+                let mut lines = vec![format!(
+                    "Added {} {}, {}-{} on what the recording shows there.",
+                    effect.kind.label(),
+                    effect.id,
+                    clock(at),
+                    clock(until)
+                )];
+                // The music comes back in with a hit: a sound clip of its own.
+                if kind == EffectKind::MusicDrop {
+                    let document = with_reader(ctx.state, |r| Ok(r.document().clone()))?;
+                    let back =
+                        crate::effects::edited_span(&document, effect).map_or(until, |(_, b)| b);
+                    let placed = crate::commands::sounds::project_sound_place_impl(
+                        ctx.state,
+                        before.handle.clone(),
+                        added.project.revision,
+                        DROP_HIT.into(),
+                        back,
+                        None,
+                    )?;
+                    lines.push(format!(
+                        "The music comes back with {DROP_HIT} at {} (clip {}).",
+                        clock(back),
+                        placed.clip_id
+                    ));
+                }
+                Ok::<_, String>(lines)
+            })?;
+            text(applied(ctx, "effects", &before, lines)?)
         }
         Op::Move => {
             let id = args.id.clone().ok_or("Give the effect's `id`")?;

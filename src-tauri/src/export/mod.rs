@@ -1008,7 +1008,17 @@ impl SceneEvaluator {
     pub fn scene_at(&self, edited_us: u64) -> Result<Scene, String> {
         use crate::layouts::arrange::{arrange, blend, Canvas, Sources};
         let shown = self.shown(edited_us);
-        let at = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        // A freeze frame on the screen recording holds every picture of its clock (HYP-6).
+        let real = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        let freeze = shown.screen.and_then(|(_, clip)| {
+            crate::effects::freeze_at(&self.document.effects, &clip.asset, real(clip))
+                .map(|(held, spot)| (real(clip), held, spot))
+        });
+        // Every picture (the camera too) goes back as far as the screen is held.
+        let at = |clip: &Clip| match &freeze {
+            Some((now, held, _)) => real(clip).saturating_sub(now - held).max(clip.in_us),
+            None => real(clip),
+        };
         let layouts = self.layouts();
         // Screen and camera decode in parallel; each waits on its own FFmpeg process. A picture
         // that some layout shows keeps decoding while hidden, so a layout change never waits
@@ -1142,6 +1152,16 @@ impl SceneEvaluator {
                     unit,
                 )?;
             }
+            if let Some((_, _, Some((spot, weight)))) = &freeze {
+                let a = spot.area;
+                scene.push_screen_effect(
+                    crate::effects::EffectKind::Spotlight,
+                    [a.x, a.y, a.w, a.h],
+                    spot.amount(),
+                    *weight,
+                    unit,
+                )?;
+            }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {
                 let flat = 1.0 - self.zoom_weight(&clip.asset, local);
@@ -1211,8 +1231,8 @@ impl SceneEvaluator {
         // A short's graphics over the screen go under the captions; graphics go over
         // everything else.
         self.push_graphics(&mut scene, &shown, edited_us, true)?;
-        if let (Some(clip), Some(local)) = (screen_clip, local) {
-            self.push_frame_effects(&mut scene, &clip.asset, local)?;
+        if let Some(clip) = screen_clip {
+            self.push_frame_effects(&mut scene, &clip.asset, real(clip))?;
         }
         if let Some((caption, x, y)) = self.caption_at(edited_us) {
             let y = match &self.document.short_layout {

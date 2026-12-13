@@ -163,6 +163,7 @@ pub fn project_effect_add_impl(
 }
 
 /// [`project_effect_add_impl`] with a snap zoom's, shake's or flash's own settings (HYP-2).
+/// Freeze frames and the sound effects (HYP-6) last as long as asked too.
 /// Those last as long as asked (a tenth of a second at least); a box lasts half a second at
 /// least. A shake or flash covers the whole frame, so its box is not needed.
 #[allow(clippy::too_many_arguments)]
@@ -184,12 +185,17 @@ pub fn project_effect_add_with_impl(
     let at = screen_at(root, &document, at_us)?
         .ok_or("No screen recording plays at the playhead to put an effect on")?;
     let boxed = kind == EffectKind::SnapZoom && !hype.as_ref().is_some_and(|h| h.face);
-    let area = if kind.whole_frame() && !boxed {
+    // A sound effect has no box; a freeze frame's is its spotlight, if any (HYP-6).
+    let unboxed = (kind.whole_frame() && !boxed)
+        || kind.sound()
+        || (kind == EffectKind::Freeze && canvas == whole());
+    let area = if unboxed {
         whole()
     } else {
         picture_area(&at, canvas)?
     };
-    let least = if kind.whole_frame() { 100_000 } else { 500_000 };
+    let short = kind.whole_frame() || kind.sound() || kind == EffectKind::Freeze;
+    let least = if short { 100_000 } else { 500_000 };
     let end_us = (at_us + duration_us.max(least)).min(document.duration_us());
     let (asset, start, end) = effects::anchor(&document, at_us, end_us.max(at_us + 1))?;
     if asset != at.asset {
@@ -286,6 +292,9 @@ pub fn project_effect_move_impl(
     }
     if matches!(effect.kind, EffectKind::Shake | EffectKind::Flash) {
         return Err(format!("A {} covers the whole frame", effect.kind.label()));
+    }
+    if effect.kind.sound() {
+        return Err(format!("A {} has no box", effect.kind.label()));
     }
     let at = screen_at(root, &document, at_us)?
         .filter(|at| effect.asset.as_deref() == Some(at.asset.as_str()))

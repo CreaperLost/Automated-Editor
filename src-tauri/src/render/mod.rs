@@ -1150,7 +1150,12 @@ impl Scene {
             | EffectKind::BehindPerson
             | EffectKind::SnapZoom
             | EffectKind::Shake
-            | EffectKind::Flash => {}
+            | EffectKind::Flash
+            | EffectKind::Freeze
+            | EffectKind::MusicDrop
+            | EffectKind::Bleep
+            | EffectKind::PitchUp
+            | EffectKind::Echo => {}
         }
         Ok(())
     }

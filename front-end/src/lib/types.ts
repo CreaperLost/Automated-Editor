@@ -790,7 +790,12 @@ export type EffectKind =
   | "behindPerson"
   | "snapZoom"
   | "shake"
-  | "flash";
+  | "flash"
+  | "freeze"
+  | "musicDrop"
+  | "bleep"
+  | "pitchUp"
+  | "echo";
 
 /** A snap zoom's, shake's or flash's own settings (HYP-2). */
 export interface EffectHype {
