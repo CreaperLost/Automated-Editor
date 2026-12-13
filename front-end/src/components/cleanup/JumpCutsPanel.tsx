@@ -9,7 +9,7 @@ import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import { OpenedProject } from "../../lib/types";
 import { SILENCE_PRESETS as PRESETS, GAP_PRESETS, JumpCutPreset as Preset, JumpCutSettings, gapSettings, presetOf } from "../../lib/jumpCutConfig";
 import { soundSources } from "../../lib/sequence";
-import { changeBlipMaxMs, changeMuteOnly, saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
+import { changeActionSensitivity, changeBlipMaxMs, changeKeepGameMoments, changeMuteOnly, saveCleanupSoon, useCleanupFromProject } from "../../lib/cleanupSettings";
 import { PresetMarks } from "../presets/PresetMarks";
 import { Button, IconButton, Popover, Segmented, cn } from "../ui";
 import { formatTime } from "../../lib/format";
@@ -63,6 +63,13 @@ export const JumpCutsPanel: React.FC = () => {
   const savedMuteOnly = openedProject?.cleanup?.muteOnly ?? false;
   const [muteOnly, setMuteOnly] = useState(savedMuteOnly);
   React.useEffect(() => setMuteOnly(savedMuteOnly), [savedMuteOnly]);
+  // "Keep game moments" and its action sensitivity (GAM-2), shown at once while they save.
+  const savedKeepGame = openedProject?.cleanup?.secondaryGuard === "keepGameMoments";
+  const [keepGame, setKeepGame] = useState(savedKeepGame);
+  React.useEffect(() => setKeepGame(savedKeepGame), [savedKeepGame]);
+  const savedAction = openedProject?.cleanup?.actionSensitivity ?? 0.5;
+  const [actionLevel, setActionLevel] = useState(savedAction);
+  React.useEffect(() => setActionLevel(savedAction), [savedAction]);
   const presets = transcriptAssisted ? GAP_PRESETS : PRESETS;
   const { blocks: activeSilenceBlocks, snapshot: silenceAnalysis, busy: isDetecting, error, diagnostics, thresholds, sourceMode, chosenTrack, secondTrack, notice } = review;
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -103,9 +110,11 @@ export const JumpCutsPanel: React.FC = () => {
     const generation = store.beginScan(activePass);
     try {
       const ids = twoSources && secondAudioTrackId ? [audioTrackId, secondAudioTrackId] : undefined;
+      // With a second source, "Keep game moments" keeps its speech and action, not any sound.
+      const guard = ids && keepGame ? { secondaryGuard: "keepGameMoments" as const, actionSensitivity: actionLevel } : {};
       const result = transcriptAssisted
-        ? await api.detectNonSpeechGaps(analyzedHandle, audioTrackId, gapSettings(settings), ids)
-        : await api.detectSilence(analyzedHandle, audioTrackId, settings, ids);
+        ? await api.detectNonSpeechGaps(analyzedHandle, audioTrackId, { ...gapSettings(settings), ...guard }, ids)
+        : await api.detectSilence(analyzedHandle, audioTrackId, { ...settings, ...guard }, ids);
       store.finishScan(activePass, generation, result, {
         projectHandle: analyzedHandle,
         revision: analyzedRevision,
@@ -368,6 +377,34 @@ export const JumpCutsPanel: React.FC = () => {
         }} />
         Mute me instead of cut
       </label>
+      {individualSounds.length > 1 && (
+        <label
+          className="flex items-center gap-2 text-label text-studio-300"
+          title="For gameplay: with Two sources, the second (the game sound) keeps a pause only where the game speaks or action happens (key and mouse bursts, loud game moments). Dead time is cut when 4 s or longer. Off: any game sound keeps the pause."
+        >
+          <input type="checkbox" checked={keepGame} onChange={(e) => {
+            setKeepGame(e.target.checked);
+            changeKeepGameMoments(e.target.checked);
+          }} />
+          Keep game moments
+        </label>
+      )}
+      {individualSounds.length > 1 && keepGame && !twoSources && (
+        <p className="text-meta text-studio-400">Choose Two sources, with the game sound second, to use it.</p>
+      )}
+      {individualSounds.length > 1 && keepGame && slider(
+        "Action sensitivity",
+        actionLevel,
+        `${Math.round(actionLevel * 100)}%`,
+        0,
+        1,
+        0.05,
+        (level) => {
+          setActionLevel(level);
+          changeActionSensitivity(level);
+        },
+        "Higher keeps more: smaller input bursts and softer game spikes count as action. Lower cuts more of the quiet play.",
+      )}
       {!transcriptAssisted && thresholds.length > 0 && (
         <div className="text-meta text-studio-400 space-y-0.5">
           {thresholds.map((level) => (
