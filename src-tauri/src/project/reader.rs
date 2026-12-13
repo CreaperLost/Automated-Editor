@@ -1135,6 +1135,17 @@ impl ProjectReader {
         Ok(self.done())
     }
 
+    /// Mutes moments of several sounds of the video in one step.
+    pub fn add_mutes(
+        &mut self,
+        expected_revision: u64,
+        changes: &[(String, Vec<crate::sequence::SourceRange>)],
+    ) -> Result<OpenedProject, String> {
+        self.history
+            .add_mutes(expected_revision, changes, &self.root)?;
+        Ok(self.done())
+    }
+
     pub fn update_captions(
         &mut self,
         expected_revision: u64,

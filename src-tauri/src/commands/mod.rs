@@ -2827,6 +2827,20 @@ pub(crate) fn cut_pass_locked(
     short: Option<&str>,
     keep_sound_events: Option<bool>,
 ) -> Result<(OpenedProject, Vec<crate::zoom::EditedRange>), String> {
+    // "Mute me instead of cut" (GAM-3): on the video, only the microphones go quiet there;
+    // picture, game sound and timing stay. A short's take is still cut.
+    if short.is_none() && reader.document().cleanup.mute_only {
+        let changes = speech_mutes(reader.document(), &ranges);
+        if changes.is_empty() {
+            return Err("No microphone plays there to mute".into());
+        }
+        let project = reader.add_mutes(expected_revision, &changes)?;
+        state
+            .playback
+            .lock()
+            .apply_document(&reader.history().current)?;
+        return Ok((project, Vec::new()));
+    }
     // A stale revision is refused by the edit itself.
     let blips = pass_blips(reader, short, &ranges, keep_sound_events)?;
     ranges.extend(blips.iter().cloned());
@@ -2836,6 +2850,53 @@ pub(crate) fn cut_pass_locked(
     };
     let project = edit_sequence_locked(state, reader, expected_revision, &edit, short)?;
     Ok((project, blips))
+}
+
+/// Timeline `ranges` as moments of each microphone's own time, for every unmuted mic clip that
+/// plays there: what "mute me instead of cut" mutes.
+pub(crate) fn speech_mutes(
+    document: &crate::project::revision::EditDocument,
+    ranges: &[crate::zoom::EditedRange],
+) -> Vec<(String, Vec<crate::sequence::SourceRange>)> {
+    let mut by_key: std::collections::BTreeMap<String, Vec<(u64, u64)>> = Default::default();
+    for track in document.sequence.tracks.iter().filter(|t| !t.muted) {
+        for clip in &track.clips {
+            let is_mic = document
+                .asset(&clip.asset)
+                .and_then(|a| a.stream(&clip.stream))
+                .is_some_and(|s| {
+                    s.kind == crate::sequence::StreamKind::Sound
+                        && track.role.unwrap_or(s.role) == crate::sequence::Role::Mic
+                });
+            if !is_mic {
+                continue;
+            }
+            for r in ranges {
+                let (a, b) = (r.start_us.max(clip.start_us), r.end_us.min(clip.end_us()));
+                if b <= a {
+                    continue;
+                }
+                let from = clip.in_us + clip.source_offset(a - clip.start_us);
+                let to = (clip.in_us + clip.source_offset(b - clip.start_us)).min(clip.out_us());
+                if to > from {
+                    by_key
+                        .entry(crate::sequence::StreamRef::new(&clip.asset, &clip.stream).key())
+                        .or_default()
+                        .push((from, to));
+                }
+            }
+        }
+    }
+    by_key
+        .into_iter()
+        .map(|(key, spans)| {
+            let spans = crate::ranges::merge(spans)
+                .into_iter()
+                .map(|(start_us, end_us)| crate::sequence::SourceRange { start_us, end_us })
+                .collect();
+            (key, spans)
+        })
+        .collect()
 }
 
 /// "4 blips (0.6 s)" for `blips`.

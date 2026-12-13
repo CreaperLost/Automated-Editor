@@ -7,6 +7,8 @@ import { useProjectStore } from "../stores/projectStore";
 
 /** A blip length picked and not saved yet. */
 let pendingBlipMaxMs: number | undefined;
+/** "Mute me instead of cut" picked and not saved yet. */
+let pendingMuteOnly: boolean | undefined;
 
 /** The panels' settings as the project keeps them (what its preset gives unless changed). */
 function fromPanels(current: CleanupSettings): CleanupSettings {
@@ -28,7 +30,14 @@ function fromPanels(current: CleanupSettings): CleanupSettings {
     },
     mouthNoiseSensitivity: sensitivity,
     blipMaxMs: pendingBlipMaxMs ?? current.blipMaxMs,
+    muteOnly: pendingMuteOnly ?? current.muteOnly,
   };
+}
+
+/** Sets whether the video's cutting passes mute only the microphones (GAM-3). */
+export function changeMuteOnly(on: boolean) {
+  pendingMuteOnly = on;
+  saveCleanupSoon();
 }
 
 /** Sets the project's blip length (0 turns blip removal off), saved with the panels' settings. */
@@ -71,6 +80,7 @@ export function saveCleanupSoon() {
       .catch(() => undefined)
       .finally(() => {
         if (pendingBlipMaxMs === next.blipMaxMs) pendingBlipMaxMs = undefined;
+        if (pendingMuteOnly === next.muteOnly) pendingMuteOnly = undefined;
       });
   }, 600);
 }

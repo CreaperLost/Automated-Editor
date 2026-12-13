@@ -1816,6 +1816,33 @@ fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
     for diagnostic in result.diagnostics {
         line.push_str(&format!(" {diagnostic}"));
     }
+    // GAM-3: words mixing alphabets are mishearings to fix, never cuts.
+    let mixed = crate::transcript::language::mixed_alphabet_words(
+        result.view.words.iter().map(|w| w.word.text.as_str()),
+    );
+    if !mixed.is_empty() {
+        const SHOWN: usize = 10;
+        let mut listed: Vec<String> = mixed
+            .iter()
+            .take(SHOWN)
+            .map(|&i| {
+                let w = &result.view.words[i].word;
+                format!(
+                    "\"{}\" {} ({})",
+                    w.text,
+                    super::tools::clock(w.source_start_us),
+                    w.id
+                )
+            })
+            .collect();
+        if mixed.len() > SHOWN {
+            listed.push(format!("{} more", mixed.len() - SHOWN));
+        }
+        line.push_str(&format!(
+            " Mixed alphabets, likely misheard (fix with transcript_fix, never cut): {}.",
+            listed.join(", ")
+        ));
+    }
     Ok(line)
 }
 
@@ -2131,6 +2158,15 @@ pub struct SilenceArgs {
     pub short: Option<String>,
 }
 
+/// What a cutting pass says when the cleanup setting `muteOnly` is on (GAM-3).
+const MUTED_ONLY: &str =
+    "Muted the microphone there instead of cutting (setting muteOnly): picture and other sound play on.";
+
+/// Whether the video's cutting passes mute the microphones instead of cutting.
+fn mutes_only(ctx: &Ctx) -> Result<bool, String> {
+    with_reader(ctx.state, |reader| Ok(reader.document().cleanup.mute_only))
+}
+
 fn silence(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     text(run_silence(ctx, params(args)?)?)
 }
@@ -2343,6 +2379,7 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         )?;
         lines.push(match short {
             Some(id) => format!("Cut them from every track of short {id}."),
+            None if mutes_only(ctx)? => MUTED_ONLY.into(),
             None => "Cut them from every track.".into(),
         });
         if !removed.is_empty() {
@@ -2872,6 +2909,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         )?;
         lines.push(match &short {
             Some(id) => format!("Cut them all from short {id}."),
+            None if mutes_only(ctx)? => MUTED_ONLY.into(),
             None => "Cut them all.".into(),
         });
         if !removed.is_empty() {
@@ -8984,6 +9022,41 @@ mod tests {
         .unwrap_err();
         assert!(bad.starts_with("Graphic 2:"), "{bad}");
         assert_eq!(revision(&ctx), at + 1);
+    }
+
+    #[test]
+    fn mute_only_mutes_the_microphone_and_keeps_the_length() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "codex", false);
+        let before = length(&ctx);
+        let set = call(
+            &ctx,
+            "settings",
+            json!({ "area": "cleanup", "set": { "muteOnly": true } }),
+        );
+        assert!(set.is_ok(), "{set:?}");
+        let mutes = |ctx: &Ctx| {
+            with_reader(ctx.state, |r| {
+                Ok(r.document()
+                    .noise_mutes
+                    .values()
+                    .map(Vec::len)
+                    .sum::<usize>())
+            })
+            .unwrap()
+        };
+        let muted_before = mutes(&ctx);
+        let done = call(&ctx, "silence", json!({ "preset": "tight" })).unwrap();
+        assert!(done.contains(MUTED_ONLY), "{done}");
+        assert_eq!(length(&ctx), before, "nothing is cut");
+        assert!(mutes(&ctx) > muted_before, "{done}");
+        // One undo step takes it all back.
+        call(&ctx, "undo", json!({})).unwrap();
+        assert_eq!(mutes(&ctx), muted_before);
     }
 
     #[test]
