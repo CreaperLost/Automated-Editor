@@ -3323,6 +3323,16 @@ async fn style_preview(
     .await
 }
 
+/// A style's look as stills for the Styles page (UI-17): its caption, a chapter title and a card.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_stills(
+    name: String,
+    color_set: style::parts::ColorSet,
+) -> Result<commands::graphics::StyleStills, String> {
+    blocking(move || commands::graphics::style_stills_impl(name, color_set)).await
+}
+
 /// A template's or library graphic's card on the Graphics page (UI-12), in the project's look.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3849,6 +3859,7 @@ pub fn run() {
             project_color_set,
             style_part_save,
             style_preview,
+            style_stills,
             graphic_card,
             style_look_check,
             graphics_in_line_plan,
