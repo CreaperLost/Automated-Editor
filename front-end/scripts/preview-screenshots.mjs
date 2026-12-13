@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, its Preset menu, the timeline's right-click menu, Zoom,
+// desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page, the timeline's right-click menu, Zoom,
 // Jump cuts, the other dock panels (UI-13), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -72,6 +72,17 @@ try {
       await shot("2-preset-menu");
       await page.keyboard.press("Escape");
     }
+    // Settings (UI-15): its Presets page, then the agent's tools with their names.
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Settings/ }).click();
+    await page.getByRole("tab", { name: "Presets" }).click();
+    await page.getByRole("list", { name: "Whole videos" }).waitFor();
+    await shot("2-settings-presets");
+    await page.getByText("What the agent can do").scrollIntoViewIfNeeded();
+    await page.locator("details summary").first().click();
+    await page.getByRole("switch", { name: "Show tool names" }).click();
+    await shot("2-settings-tools");
+    await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();
     if (await clip.isVisible()) {

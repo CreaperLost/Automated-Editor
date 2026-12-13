@@ -2324,6 +2324,13 @@ fn mcp_status() -> mcp::McpStatus {
     mcp::status(&transcript::settings::config_dir())
 }
 
+/// The agent's tools in plain-word groups (UI-15's Presets page).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn agent_tools() -> Vec<mcp::tool_groups::ToolGroup> {
+    mcp::tool_groups::tool_groups()
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn mcp_set_enabled(app: tauri::AppHandle, enabled: bool) -> Result<mcp::McpStatus, String> {
@@ -3915,6 +3922,7 @@ pub fn run() {
             preset_run,
             preset_run_stop,
             mcp_status,
+            agent_tools,
             mcp_set_enabled,
             mcp_set_autopilot,
             mcp_stop_call,
