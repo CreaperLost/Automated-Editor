@@ -106,6 +106,8 @@ import {
   LookBoard,
   LookStill,
   StyleStills,
+  StyleMoving,
+  StylePlayPart,
   GraphicCard,
   PresetInput,
   PresetPart,
@@ -762,6 +764,9 @@ export const api = {
     invokeTauri<GraphicCard>("graphic_card", { projectHandle, id, libraryItem }),
   /** Style `name`'s look as stills in colour set `colorSet`: a caption, a chapter title and a card (kept; the first takes seconds). */
   styleStills: (name: string, colorSet: ColorSet) => invokeTauri<StyleStills>("style_stills", { name, colorSet }),
+  /** Style `name`'s caption said word by word, or its chapter title and card coming in (their first second; needs the renderer). */
+  stylePlay: (name: string, colorSet: ColorSet, part: StylePlayPart) =>
+    invokeTauri<StyleMoving[]>("style_play", { name, colorSet, part }),
   /** Stills of up to three of the video's graphics in `style`, changing nothing (a few seconds). */
   stylePreview: (projectHandle: string, style: Style) =>
     invokeTauri<LookStill[]>("style_preview", { projectHandle, style }),

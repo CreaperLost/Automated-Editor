@@ -3397,6 +3397,17 @@ async fn style_stills(
     blocking(move || commands::graphics::style_stills_impl(name, color_set)).await
 }
 
+/// A part of a style as it moves, for its play button on the Styles page (UI-17).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_play(
+    name: String,
+    color_set: style::parts::ColorSet,
+    part: commands::graphics::StylePlayPart,
+) -> Result<Vec<commands::graphics::StyleMoving>, String> {
+    blocking(move || commands::graphics::style_play_impl(name, color_set, part)).await
+}
+
 /// A template's or library graphic's card on the Graphics page (UI-12), in the project's look.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3924,6 +3935,7 @@ pub fn run() {
             style_part_save,
             style_preview,
             style_stills,
+            style_play,
             graphic_card,
             style_look_check,
             graphics_in_line_plan,

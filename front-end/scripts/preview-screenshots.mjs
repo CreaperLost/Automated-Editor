@@ -107,6 +107,10 @@ try {
     await page.getByRole("list", { name: "Built-in styles" }).getByRole("button", { name: "Broadsheet" }).click();
     await page.getByRole("list", { name: "Broadsheet as drawn" }).waitFor();
     await shot("2-style-page-drawn");
+    // A part's play button (UI-17): the caption plays in place of the stills.
+    await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
+    await page.getByRole("list", { name: "Broadsheet playing" }).waitFor();
+    await shot("2-style-page-playing");
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();

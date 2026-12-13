@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Check, Copy, Download, FolderOpen, ImagePlus, Search, Trash2, Upload } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Check, Copy, Download, FolderOpen, ImagePlus, Loader2, Play, Search, Square, Trash2, Upload } from "lucide-react";
 import { api, isTauriEnvironment } from "../../lib/ipc";
-import type { ColorSet, StylesView, StyleStills, StyleView } from "../../lib/types";
+import type { ColorSet, StyleMoving, StylePlayPart, StylesView, StyleStills, StyleView } from "../../lib/types";
 import { exportedNotice, freeStyleName, importedNotice, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
@@ -63,9 +63,54 @@ const StylePicture: React.FC<{ view: StylesView; style: StyleView }> = ({ view, 
   );
 };
 
-/** A style's page picture: its caption, chapter title and card as drawn, the sketch until they are. */
-const StyleStillsView: React.FC<{ view: StylesView; style: StyleView }> = ({ view, style }) => {
-  const stills = useStyleStills(style, view.colorSet ?? "light");
+/** A sample playing: its frames in turn, 0.1 s apart, then `onDone`. */
+const MovingPicture: React.FC<{ moving: StyleMoving; alt: string; onDone: () => void }> = ({ moving, alt, onDone }) => {
+  const [at, setAt] = useState(0);
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    setAt(0);
+    let n = 0;
+    // A one-frame sample still shows for a moment.
+    const last = Math.max(moving.frames.length - 1, 10);
+    const timer = window.setInterval(() => {
+      n += 1;
+      if (n > last) {
+        window.clearInterval(timer);
+        done.current();
+        return;
+      }
+      setAt(Math.min(n, moving.frames.length - 1));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [moving]);
+  return <img src={moving.frames[at]} alt={alt} className="w-full aspect-video rounded-sm object-cover" />;
+};
+
+/** A style's page picture: its caption, chapter title and card as drawn (the sketch until they
+ * are), or the part playing. */
+const StyleStillsView: React.FC<{
+  view: StylesView;
+  style: StyleView;
+  stills: StyleStills | null | undefined;
+  playing: StyleMoving[] | null;
+  onPlayed: () => void;
+}> = ({ view, style, stills, playing, onPlayed }) => {
+  if (playing) {
+    return (
+      <ul aria-label={`${style.name} playing`} className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2">
+        {playing.map((moving, i) => (
+          <li key={moving.label} className={i === 0 ? "min-[420px]:col-span-2" : undefined}>
+            <figure className="space-y-0.5">
+              {/* The first sample ends the play: they all run as long. */}
+              <MovingPicture moving={moving} alt={`${style.name}: ${moving.label.toLowerCase()} playing`} onDone={i === 0 ? onPlayed : () => {}} />
+              <figcaption className="text-meta text-studio-500">{moving.label}, playing</figcaption>
+            </figure>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   if (!stills) return <StyleSample style={style.style} parts={sampleLook(view, style)} />;
   const shown = [...stills.graphics, { label: "Caption", image: stills.caption }];
   return (
@@ -228,9 +273,19 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
 };
 
 /** A part of the style, as a heading and its lines. */
-const Part: React.FC<{ title: string; lines: string[]; empty: string }> = ({ title, lines, empty }) => (
+const Part: React.FC<{ title: string; lines: string[]; empty: string; play?: PlayButton }> = ({ title, lines, empty, play }) => (
   <section className="space-y-1" aria-label={title}>
-    <h4 className="text-label font-semibold text-studio-300">{title}</h4>
+    <h4 className="flex items-center gap-1 text-label font-semibold text-studio-300">
+      <span className="flex-1">{title}</span>
+      {play && (
+        <IconButton
+          icon={play.state === "loading" ? Loader2 : play.state === "playing" ? Square : Play}
+          size="sm"
+          label={`${play.state === "idle" ? "Play" : "Stop"} the ${play.what}`}
+          onClick={play.onClick}
+        />
+      )}
+    </h4>
     {lines.length ? (
       <ul className="space-y-0.5 text-meta text-studio-400">
         {lines.map((line, i) => (
@@ -242,6 +297,17 @@ const Part: React.FC<{ title: string; lines: string[]; empty: string }> = ({ tit
     )}
   </section>
 );
+
+/** A part's play button: what it plays, and whether it is playing. */
+interface PlayButton {
+  /** What it plays, as in "Play the captions". */
+  what: string;
+  state: "idle" | "loading" | "playing";
+  onClick: () => void;
+}
+
+/** What plays on a style's page: a part as it moves, or its sounds. */
+type Playing = { part: StylePlayPart | "motion" | "sounds"; moving: StyleMoving[] | null };
 
 /** One style's page: a big sketch, its description, and its parts on the right. */
 const StyleDetail: React.FC<{
@@ -260,6 +326,60 @@ const StyleDetail: React.FC<{
   const type = view.parts.type.find((p) => p.name === s.parts.type);
   const caption = s.captions;
   const isProjects = style.name === view.projectStyle;
+  const colorSet = view.colorSet ?? "light";
+  const stills = useStyleStills(style, colorSet);
+  const [playing, setPlaying] = useState<Playing | null>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const playId = useRef(0);
+  const cues = (s.sound?.cues ?? []).filter((c) => c.sound);
+  useEffect(() => () => audio.current?.pause(), []);
+
+  const stop = () => {
+    playId.current += 1;
+    audio.current?.pause();
+    audio.current = null;
+    setPlaying(null);
+  };
+  /** Plays `part` (motion shows in the graphics coming in), or stops it when it is playing. */
+  const play = async (part: Playing["part"]) => {
+    const was = playing?.part;
+    stop();
+    if (was === part) return;
+    const id = playId.current;
+    setPlaying({ part, moving: null });
+    try {
+      if (part === "sounds") {
+        // Each cue's sound in turn.
+        for (const cue of cues) {
+          const player = new Audio(await api.soundLibraryPreview(cue.sound));
+          if (playId.current !== id) return;
+          audio.current = player;
+          setPlaying({ part, moving: [] });
+          await new Promise<void>((done, fail) => {
+            player.onended = () => done();
+            player.onpause = () => done();
+            player.onerror = () => fail(new Error(`${cue.role}: the sound did not play`));
+            player.play().catch(fail);
+          });
+          if (playId.current !== id) return;
+        }
+        stop();
+        return;
+      }
+      const moving = await api.stylePlay(style.name, colorSet, part === "motion" ? "graphics" : part);
+      if (playId.current === id) setPlaying({ part, moving });
+    } catch (err) {
+      if (playId.current === id) stop();
+      onError(String(err));
+    }
+  };
+  const playButton = (part: Playing["part"], what: string): PlayButton => ({
+    what,
+    state: playing?.part !== part ? "idle" : playing.moving ? "playing" : "loading",
+    onClick: () => void play(part),
+  });
+  // The graphics play with the renderer only: the stills say when it is missing.
+  const graphicsPlay = stills?.note ? undefined : true;
 
   const use = async () => {
     const opened = useProjectStore.getState().openedProject;
@@ -348,7 +468,13 @@ const StyleDetail: React.FC<{
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="space-y-2 min-w-0">
-          <StyleStillsView view={view} style={style} />
+          <StyleStillsView
+            view={view}
+            style={style}
+            stills={stills}
+            playing={playing && playing.part !== "sounds" ? playing.moving : null}
+            onPlayed={() => setPlaying(null)}
+          />
           <p className="text-studio-300">{styleDescription(style, view.parts)}</p>
           {style.design && (
             <details className="rounded-control border border-studio-800">
@@ -369,21 +495,24 @@ const StyleDetail: React.FC<{
             ]}
             empty=""
           />
-          <Part title="Captions" lines={[captionLine]} empty="" />
+          <Part title="Captions" lines={[captionLine]} empty="" play={playButton("caption", "captions")} />
           <Part
             title="Graphics"
             lines={(s.kinds ?? []).map((k) => (k.job ? `${k.name}: ${k.job}` : k.name))}
             empty="No kinds of its own: the agent picks from every template."
+            play={graphicsPlay && playButton("graphics", "graphics")}
           />
           <Part
             title="Motion and transitions"
             lines={[...(motion ? [`${motion.part.label}: ${motion.part.description}`] : []), ...(s.motion ?? [])]}
             empty="The app's motion."
+            play={graphicsPlay && playButton("motion", "motion")}
           />
           <Part
             title="Sounds"
             lines={[...(s.sound?.policy ? [s.sound.policy] : []), ...(s.sound?.cues ?? []).map((c) => `${c.role}: ${c.sound}`)]}
             empty="None: graphics come in silently."
+            play={cues.length ? playButton("sounds", "sounds") : undefined}
           />
         </div>
       </div>
