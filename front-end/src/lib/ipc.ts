@@ -103,6 +103,7 @@ import {
   ExportPreferences,
   LookBoard,
   LookStill,
+  StyleStills,
   GraphicCard,
   PresetInput,
   PresetPart,
@@ -757,6 +758,8 @@ export const api = {
   /** A template's (or, with `libraryItem`, a library graphic's) card stills in the project's look (UI-12). */
   graphicCard: (projectHandle: string, id: string, libraryItem: boolean) =>
     invokeTauri<GraphicCard>("graphic_card", { projectHandle, id, libraryItem }),
+  /** Style `name`'s look as stills in colour set `colorSet`: a caption, a chapter title and a card (kept; the first takes seconds). */
+  styleStills: (name: string, colorSet: ColorSet) => invokeTauri<StyleStills>("style_stills", { name, colorSet }),
   /** Stills of up to three of the video's graphics in `style`, changing nothing (a few seconds). */
   stylePreview: (projectHandle: string, style: Style) =>
     invokeTauri<LookStill[]>("style_preview", { projectHandle, style }),

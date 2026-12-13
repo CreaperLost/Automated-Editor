@@ -95,13 +95,18 @@ try {
     await shot("2-preset-saved-edit");
     await page.getByRole("button", { name: "Take back" }).click();
     await page.getByRole("button", { name: "All presets" }).click();
-    // Styles (UI-17): every style as a card, then one style's page with its parts.
+    // Styles (UI-17): every style as a card (the built-ins drawn), then one style's page with its parts.
     await page.getByRole("tab", { name: "Styles" }).click();
     await page.getByRole("list", { name: "Built-in styles" }).waitFor();
     await shot("2-settings-styles");
     await page.getByRole("list", { name: "Your styles" }).getByRole("button", { name: "Gaming neon" }).click();
     await page.getByRole("region", { name: "Gaming neon style" }).waitFor();
     await shot("2-style-page");
+    // A built-in's page with its chapter title, card and caption as drawn.
+    await page.getByRole("button", { name: "All styles" }).click();
+    await page.getByRole("list", { name: "Built-in styles" }).getByRole("button", { name: "Broadsheet" }).click();
+    await page.getByRole("list", { name: "Broadsheet as drawn" }).waitFor();
+    await shot("2-style-page-drawn");
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();
