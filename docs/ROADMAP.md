@@ -178,11 +178,10 @@ George (13 Dec) guessed the agent is never told to edit like a professional edit
 is high view duration. Right for the long video: `mcp/skill/rules.md` frames the agent as running
 passes in order and reporting back; the Tutorial and Gaming methods never name the viewer's
 watch time; the app's filler prompt says "be conservative". Only the clips/shorts prompt (hook
-first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it.
+first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it. RET-1 (built 13 Dec, [Architecture](architecture.md#ret-1-built)) now says the goal once in `rules.md` and the two methods.
 
 | ID | Work and acceptance boundary | Size |
 |---|---|---|
-| <a id="ret-1"></a>RET-1 | **Say the goal once.** A "The goal" paragraph at the top of `rules.md`: work like a professional editor whose goal is that viewers watch to the end; the first 15 s show what the viewer gets; no dead air, repeats or tangents; something changes on screen every few seconds; each part ends on its payoff; never cut what the viewer needs to follow (a step, a result, the game moment); the user's rules and the preset win. One line per long-form method (Tutorial: the result first, steps never cut; Gaming: dead time out, the action and its payoff kept). Acceptance: skill tests pass, the text is said once, `the_tool_list_stays_small` holds. | S |
 | <a id="ret-2"></a>RET-2 | **Retention review pass.** After cleanup and before export, one cheap AI pass over the edited transcript and pace numbers (gaps, shots and changes a minute) lists at most five places a viewer is likely to leave (slow opening, no hook in 15 s, a long stretch with nothing changing, a tangent, a repeat), each with its words and a fix the user accepts as a batch: a cut, the result moved to the front as a hook, a zoom or layout change. Uses the faceless review's `leave_points` idea. Acceptance: on a made-up take with a planted slow intro, tangent and repeat, all three are listed with their fixes; AI mocked in tests, cost listed. | M |
 
 ## Next: high-energy edits (HYP)

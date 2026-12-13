@@ -3,6 +3,7 @@
 A screen-recorded tutorial, long form (16:9): clean speech, steady pacing, zooms where they
 help, no captions, chapters at the end. Run the steps in order, with one line to the user after
 each action.
+For the goal: show the result first; never cut a step.
 
 <!-- steps -->
 Step by step by default; automatic (the rules' Automatically) when the user says so, at the
