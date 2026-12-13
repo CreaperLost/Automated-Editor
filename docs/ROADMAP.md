@@ -172,6 +172,37 @@ writing rules and visuals check are fixed. The plan splits the genre from the pi
 | <a id="gam-4"></a>GAM-4 | **Gaming captions: what is left.** Built so far ([Architecture](architecture.md#gam-4-built)): camera only while talking, the blurred-screen background, a shortest time on screen, captions kept off the camera. Left: accurate split/join counts on the caption track, and caption styles that look clearly different (outline, pop, word colour, position per layout). | S |
 | <a id="gam-6"></a>GAM-6 | **Multimodal payloads for in-app passes (optional).** Built so far ([Architecture](architecture.md#gam-6-built)): game speech, inputs and game loudness in storyboards and `timeline_view`, and `timeline_view` `slice` for agents that hear. Left: send audio or video in `ai/client.rs` if an in-app pass calls Gemini through OpenRouter directly. | S |
 
+## Next: edit for watch time (RET)
+
+George (13 Dec) guessed the agent is never told to edit like a professional editor whose goal
+is high view duration. Right for the long video: `mcp/skill/rules.md` frames the agent as running
+passes in order and reporting back; the Tutorial and Gaming methods never name the viewer's
+watch time; the app's filler prompt says "be conservative". Only the clips/shorts prompt (hook
+first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it.
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="ret-1"></a>RET-1 | **Say the goal once.** A "The goal" paragraph at the top of `rules.md`: work like a professional editor whose goal is that viewers watch to the end; the first 15 s show what the viewer gets; no dead air, repeats or tangents; something changes on screen every few seconds; each part ends on its payoff; never cut what the viewer needs to follow (a step, a result, the game moment); the user's rules and the preset win. One line per long-form method (Tutorial: the result first, steps never cut; Gaming: dead time out, the action and its payoff kept). Acceptance: skill tests pass, the text is said once, `the_tool_list_stays_small` holds. | S |
+| <a id="ret-2"></a>RET-2 | **Retention review pass.** After cleanup and before export, one cheap AI pass over the edited transcript and pace numbers (gaps, shots and changes a minute) lists at most five places a viewer is likely to leave (slow opening, no hook in 15 s, a long stretch with nothing changing, a tangent, a repeat), each with its words and a fix the user accepts as a batch: a cut, the result moved to the front as a hook, a zoom or layout change. Uses the faceless review's `leave_points` idea. Acceptance: on a made-up take with a planted slow intro, tangent and repeat, all three are listed with their fixes; AI mocked in tests, cost listed. | M |
+
+## Next: high-energy edits (HYP)
+
+George (13 Dec) likes the dense gaming edits of Caylus and Foltyn: a sound, a snap zoom, a
+pop-up word or a shake on every joke, fail or win. He likes doing it as passes, "how editors
+work". Analysis: [High-energy edit style](https://claude.ai/artifact/8CpakX5Dcw2Sf7XHDZSBxr).
+Build the general style, never their branding or assets. HYP-1 to HYP-6 need nothing from
+George; HYP-7 waits for his references and picks.
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="hyp-1"></a>HYP-1 | **Moment finder pass.** One list of moments in edited time, each with a kind (joke, fail, win, shock, reaction) and a strength, from CLIP-2's loud lines and phrases (`lively.rs`), GAM-2's game loudness spikes and input bursts, and one cheap AI pass over the transcript for punchlines; laughter and sudden quiet where the recording has them. A tool and a status line; stored per project, cleared when the edit moves past it. Acceptance: on a made-up gameplay take with planted reactions and spikes, every planted moment is found within 0.5 s and no more than one extra a minute; AI pass mocked in tests, cost listed. | M |
+| <a id="hyp-2"></a>HYP-2 | **Snap zoom, shake and flash.** New effect kinds beside FX-2's: a snap zoom (1.1-1.6x on a point or the face, reached in 0-3 frames, held, snapped or eased back), a shake (amount, length, decay; seeded so preview and export match) and a white or colour flash. Drawn on the GPU and the CPU path alike. Acceptance: GPU/CPU parity tests; a smoke render with one of each and frame snapshots described in the PR. | S-M |
+| <a id="hyp-3"></a>HYP-3 | **Hype pass.** For each HYP-1 moment, by kind and strength: a sound from the library (tags per kind), a HYP-2 zoom or shake, and sometimes a HYP-4 pop word; a density per minute and spacing rules from the style (`sound.cues` caps become style numbers, today 6 a minute and 1.5 s apart); never inside graphics or cut time; ducked under speech. Proposed as one batch the user accepts, one undo step; running it again replaces its own clips. Acceptance: on the HYP-1 take at 12 a minute, the batch holds 10-14 a minute, none closer than the spacing, and the smoke export plays them where listed. | M |
+| <a id="hyp-4"></a>HYP-4 | **Pop words, fast.** Short punch words ("NO WAY", "+1 STAR") that bounce in with an overshoot, drawn by the caption renderer in the style's type and accent (no HyperFrames render, so 20 a video cost nothing), placed by HYP-3 or by hand, kept off the camera and a short's platform bars. Acceptance: renderer tests at 16:9 and 9:16; a contact sheet in the PR. | S |
+| <a id="hyp-5"></a>HYP-5 | **High-energy preset and style.** A built-in preset from Gaming: tight cuts, Pop captions with emphasis, faster camera punch-ins, music bed on, then the HYP-1 and HYP-3 passes as steps; a style with the density numbers. First numbers are guesses from editing guides; HYP-7 replaces them. Acceptance: a headless dogfood edit of a made-up gameplay take runs every step with `serve --autopilot` and exports. | S |
+| <a id="hyp-6"></a>HYP-6 | **Extras.** Freeze frame (hold a frame for a time, with an optional spotlight or arrow), music stop on a moment and back in with a hit, voice effects on a word (pitch up, echo) and a bleep over a word. Each an edit the hype pass can propose. Acceptance: one of each in a smoke render, audio checked by levels, frames described. | M |
+| <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
+
 ## Deferred work
 
 Order within the table is the suggested order. None supersedes the shorts style or George's next
