@@ -13,6 +13,7 @@ export const CAPTION_STYLES: [CaptionStyle, string, string][] = [
   ["karaoke", "Karaoke", "The whole caption shows dim, and each word lights up as it is said"],
   ["static", "Static", "The whole caption shows at once and stays still"],
   ["rise", "Rise", "Each word rises into place as it is said, sharpening and fading in"],
+  ["highlight", "Word colour", "The whole caption shows, and the word being said turns the active colour"],
 ];
 
 export const CAPTION_WEIGHTS: [number, string][] = [
@@ -132,8 +133,8 @@ export const CaptionsSection: React.FC = () => {
             </select>
           </label>
         )}
-        <div className="grid grid-cols-3 gap-1">
-          {(["top", "middle", "bottom"] as const).map((position) => (
+        <div className="grid grid-cols-4 gap-1">
+          {(["top", "middle", "bottom", "layout"] as const).map((position) => (
             <button
               key={position}
               type="button"
@@ -144,7 +145,7 @@ export const CaptionsSection: React.FC = () => {
                   : "bg-studio-850 border-studio-800 text-studio-400 hover:text-white"
               }`}
             >
-              {position}
+              {position === "layout" ? "By layout" : position}
             </button>
           ))}
         </div>

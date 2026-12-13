@@ -42,7 +42,7 @@ const EMPHASIS = 2;
 const SAID = 3;
 
 /// One caption line as the style draws it: its font, weight, colours, outline or box, the
-/// emphasis word in colour, and a still of how its words appear (pop, karaoke, static).
+/// emphasis word in colour, and a still of how its words appear (pop, karaoke, static, word colour).
 export const CaptionSample: React.FC<{ style: Style; captionStyle?: CaptionStyle; scale?: number; parts?: SampleLook }> = ({
   style,
   captionStyle,
@@ -53,7 +53,8 @@ export const CaptionSample: React.FC<{ style: Style; captionStyle?: CaptionStyle
   const c = style.captions;
   const how = captionStyle ?? c.style;
   const emphasisColor = c.emphasisColor || brand.colors.accent;
-  const outline = c.outline ? "0 0 2px #000, 0 0 2px #000, 0 1px 3px rgba(0,0,0,.8)" : "0 1px 3px rgba(0,0,0,.45)";
+  const o = Math.max(1, Math.round(2 * (c.outlineWidth ?? 1)));
+  const outline = c.outline ? `0 0 ${o}px #000, 0 0 ${o}px #000, 0 1px ${o + 1}px rgba(0,0,0,.8)` : "0 1px 3px rgba(0,0,0,.45)";
   return (
     <span
       className="inline-flex flex-wrap justify-center gap-x-[0.28em] rounded-[0.3em] px-[0.45em] py-[0.15em] leading-tight"
@@ -68,13 +69,15 @@ export const CaptionSample: React.FC<{ style: Style; captionStyle?: CaptionStyle
     >
       {CAPTION_WORDS.map((word, i) => {
         const emphasis = c.emphasis && i === EMPHASIS;
+        // Word colour: the word being said in the active colour.
+        const active = how === "highlight" && i === SAID - 1;
         // Pop: the words said so far, the last one landing; karaoke: all, those not said yet dim.
         if (how === "pop" && i >= SAID) return null;
         return (
           <span
             key={word}
             style={{
-              color: emphasis ? emphasisColor : undefined,
+              color: active ? c.activeColor || "#FACC15" : emphasis ? emphasisColor : undefined,
               opacity: how === "karaoke" && i >= SAID ? 0.4 : 1,
               display: "inline-block",
               transform: how === "pop" && i === SAID - 1 ? "scale(1.12)" : undefined,

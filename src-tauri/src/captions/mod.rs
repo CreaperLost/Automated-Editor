@@ -38,6 +38,13 @@ const UNSAID: f32 = 0.45;
 pub const EMPHASIS_SIZE_RANGE: (f32, f32) = (1.0, 1.6);
 /// A stacked emphasis line's size, as a multiple of the caption's; 1 is no stacking.
 pub const STACK_SIZE_RANGE: (f32, f32) = (1.0, 2.2);
+/// The outline's width, as a multiple of the usual (a twelfth of the letters' size).
+pub const OUTLINE_WIDTH_RANGE: (f32, f32) = (0.5, 3.0);
+/// How long the word being said takes to change colour, at either end.
+const ACTIVE_FADE_US: f32 = 60_000.0;
+/// Where the mouth is in a camera's picture, as a share of its height from the top: a
+/// face-centred webcam crop puts the eyes near 0.4.
+const MOUTH_AT: f32 = 0.62;
 /// How far a rising word starts below its place, as a share of its line, at energy 1.
 const RISE_DROP: f32 = 0.45;
 /// How blurred a rising word starts, as a share of its line.
@@ -59,6 +66,9 @@ pub enum CaptionStyle {
     /// Each word rises into place as it is said, sharpening and fading in, timed by the
     /// style's motion pack.
     Rise,
+    /// The whole caption shows at once and the word being said takes the active colour
+    /// (GAM-4, "word colour").
+    Highlight,
 }
 
 impl CaptionStyle {
@@ -68,6 +78,7 @@ impl CaptionStyle {
             Self::Karaoke => "karaoke",
             Self::Static => "static",
             Self::Rise => "rise",
+            Self::Highlight => "highlight",
         }
     }
 }
@@ -96,6 +107,9 @@ fn default_background_opacity() -> f32 {
 fn default_one() -> f32 {
     1.0
 }
+fn default_active_color() -> String {
+    "#FACC15".into()
+}
 fn default_max_words() -> u32 {
     6
 }
@@ -108,7 +122,8 @@ pub struct CaptionSettings {
     /// Transcript to caption. `None` picks the microphone, then system audio.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track_id: Option<String>,
-    /// `bottom`, `middle` or `top`.
+    /// `bottom`, `middle`, `top`, or `layout` (over the mouth where the camera fills the
+    /// frame, else bottom).
     #[serde(default = "default_position")]
     pub position: String,
     /// Distance from the top or bottom edge, as a percentage of the canvas height.
@@ -163,6 +178,12 @@ pub struct CaptionSettings {
     /// A dark outline around the letters.
     #[serde(skip, default = "default_true")]
     pub outline: bool,
+    /// The outline's width, a multiple of the usual (0.5 to 3).
+    #[serde(skip, default = "default_one")]
+    pub outline_width: f32,
+    /// The colour of the word being said in a highlight caption.
+    #[serde(skip, default = "default_active_color")]
+    pub active_color: String,
     /// A box behind the text.
     #[serde(skip)]
     pub background: bool,
@@ -198,6 +219,8 @@ impl Default for CaptionSettings {
             stack_size: 1.0,
             weight: 0,
             outline: true,
+            outline_width: 1.0,
+            active_color: default_active_color(),
             background: false,
             background_color: default_background_color(),
             background_opacity: default_background_opacity(),
@@ -248,8 +271,11 @@ impl CaptionSettings {
         if !(1..=MAX_LINES as u32).contains(&self.max_lines) {
             return Err(format!("A caption takes 1 to {MAX_LINES} lines"));
         }
-        if !matches!(self.position.as_str(), "bottom" | "middle" | "top") {
-            return Err("Caption position must be bottom, middle or top".into());
+        if !matches!(
+            self.position.as_str(),
+            "bottom" | "middle" | "top" | "layout"
+        ) {
+            return Err("Caption position must be bottom, middle, top or layout".into());
         }
         // A sound's key, `<asset>.<stream>`; that it names a sound of the project is checked
         // where the assets are known.
@@ -726,6 +752,8 @@ pub struct WordState {
     pub lit: f32,
     /// How far it is from its place, lowered and blurred (rise): 0 in place, 1 the start.
     pub rise: f32,
+    /// How much it takes the active colour (highlight): 0 to 1.
+    pub active: f32,
 }
 
 impl WordState {
@@ -734,6 +762,7 @@ impl WordState {
         scale: 1.0,
         lit: 1.0,
         rise: 0.0,
+        active: 0.0,
     };
 
     /// Rounded, so frames a hair apart compare equal and a still caption is drawn once.
@@ -743,6 +772,7 @@ impl WordState {
             scale: (self.scale * 1000.0).round() / 1000.0,
             lit: (self.lit * 1000.0).round() / 1000.0,
             rise: (self.rise * 1000.0).round() / 1000.0,
+            active: (self.active * 1000.0).round() / 1000.0,
         }
     }
 }
@@ -766,6 +796,18 @@ pub fn word_states(
             let since = edited_us as f32 - word.start_us as f32;
             match style {
                 CaptionStyle::Static => WordState::SHOWN,
+                CaptionStyle::Highlight => {
+                    // On while it is said, fading in and out over a few frames.
+                    let until = word.end_us as f32 - edited_us as f32;
+                    let active = (since / ACTIVE_FADE_US + 1.0)
+                        .min(until / ACTIVE_FADE_US + 1.0)
+                        .clamp(0.0, 1.0);
+                    // Only its colour changes: grown, it would eat the space between words.
+                    WordState {
+                        active,
+                        ..WordState::SHOWN
+                    }
+                }
                 CaptionStyle::Karaoke => WordState {
                     lit: (since / (word.end_us - word.start_us).max(1) as f32).clamp(0.0, 1.0),
                     ..WordState::SHOWN
@@ -777,6 +819,7 @@ pub fn word_states(
                         scale: look.pop_from + (1.0 - look.pop_from) * back_out(t),
                         lit: 1.0,
                         rise: 0.0,
+                        active: 0.0,
                     }
                 }
                 CaptionStyle::Rise => {
@@ -788,6 +831,7 @@ pub fn word_states(
                         scale: 1.0,
                         lit: 1.0,
                         rise: (1.0 - eased) * look.rise_energy,
+                        active: 0.0,
                     }
                 }
             }
@@ -1026,6 +1070,9 @@ fn fit_cue(
     let text_w = line_widths.iter().cloned().fold(0.0f32, f32::max);
     let outline_px = if settings.outline {
         (px * 0.085).clamp(1.0, 12.0)
+            * settings
+                .outline_width
+                .clamp(OUTLINE_WIDTH_RANGE.0, OUTLINE_WIDTH_RANGE.1)
     } else {
         0.0
     };
@@ -1345,6 +1392,7 @@ pub fn colorize(
     let (w, h) = (raster.width, raster.height);
     let text = rgb(&settings.text_color);
     let accent = rgb(&look.accent);
+    let active_color = rgb(&settings.active_color);
     let on_accent = rgb(&look.on_accent);
     let background = rgb(&settings.background_color);
     let outline_color = [0.0, 0.0, 0.0];
@@ -1430,6 +1478,12 @@ pub fn colorize(
             accent
         } else {
             text
+        };
+        let color = if state.active > 0.0 {
+            let t = state.active;
+            [0, 1, 2].map(|c| color[c] + (active_color[c] - color[c]) * t)
+        } else {
+            color
         };
         let (at, blur) = moved(word, state);
         // Lit up to here, with a soft edge of a pixel and a half. The emphasis word is bright
@@ -1519,6 +1573,22 @@ pub fn rasterize_badge(keys: &[String], canvas_w: u32, canvas_h: u32) -> Option<
     let short = canvas_w.min(canvas_h);
     let raster = rasterize_cue(&cue, &settings, &look, canvas_w, short)?;
     Some(colorize(&raster, &settings, &look, &[]))
+}
+
+/// The top of a caption `caption_h` high centred over the mouth of a camera at `camera` (x,
+/// y, w, h) on the canvas, when the camera fills over half of it (a camera-only layout);
+/// `None` otherwise (GAM-4, position `layout`).
+pub fn over_mouth(
+    caption_h: u32,
+    (canvas_w, canvas_h): (u32, u32),
+    (_, cy, cw, ch): (f32, f32, f32, f32),
+) -> Option<u32> {
+    if cw * ch <= canvas_w as f32 * canvas_h as f32 * 0.5 {
+        return None;
+    }
+    let free = canvas_h.saturating_sub(caption_h) as f32;
+    let y = cy + ch * MOUTH_AT - caption_h as f32 / 2.0;
+    Some(y.clamp(0.0, free).round() as u32)
 }
 
 /// Where a caption of `w` x `h` sits on the canvas.
@@ -2390,6 +2460,264 @@ mod tests {
                 assert!(count(&frame, [255, 255, 255]) > 200, "{style:?} {w}x{h}");
             }
         }
+    }
+
+    /// The caption looks of GAM-4, each as a style would dress it: (name, settings, moment).
+    fn looks() -> Vec<(&'static str, CaptionSettings, u64)> {
+        let base = CaptionSettings {
+            max_words: 6,
+            max_lines: 2,
+            ..Default::default()
+        };
+        vec![
+            (
+                "Clean (karaoke)",
+                CaptionSettings {
+                    style: CaptionStyle::Karaoke,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "Thick outline",
+                CaptionSettings {
+                    style: CaptionStyle::Static,
+                    outline_width: 3.0,
+                    weight: 900,
+                    uppercase: true,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "Pop",
+                CaptionSettings {
+                    style: CaptionStyle::Pop,
+                    emphasis_pill: true,
+                    ..base.clone()
+                },
+                1_150_000,
+            ),
+            (
+                "Word colour",
+                CaptionSettings {
+                    style: CaptionStyle::Highlight,
+                    ..base.clone()
+                },
+                700_000,
+            ),
+            (
+                "By layout",
+                CaptionSettings {
+                    style: CaptionStyle::Static,
+                    position: "layout".into(),
+                    ..base
+                },
+                700_000,
+            ),
+        ]
+    }
+
+    fn looks_cue(settings: &CaptionSettings) -> CaptionCue {
+        let mut t = transcript(&[
+            ("This", 0, 200),
+            ("one", 250, 450),
+            ("setting", 500, 900),
+            ("doubles", 950, 1400),
+            ("your", 1450, 1600),
+            ("speed.", 1650, 2100),
+        ]);
+        t.set_caption_mark("w-3", |m| m.emphasis = true).unwrap();
+        build_cues(&t, &mapper(&[(0, 4000)]), settings).remove(0)
+    }
+
+    fn draw_look(settings: &CaptionSettings, at: u64, (w, h): (u32, u32)) -> VideoFrame {
+        let look = CaptionLook::plain(settings);
+        let cue = looks_cue(settings);
+        let raster = rasterize_cue(&cue, settings, &look, w, h).unwrap();
+        let states = word_states(&cue, settings.style, &look, at);
+        colorize(&raster, settings, &look, &states)
+    }
+
+    /// Pixels of `frame` mostly opaque and near black: the outline.
+    fn dark(frame: &VideoFrame) -> usize {
+        frame
+            .data
+            .chunks_exact(4)
+            .filter(|p| p[3] > 160 && p[0] < 40 && p[1] < 40 && p[2] < 40)
+            .count()
+    }
+
+    #[test]
+    fn each_caption_look_differs_at_16x9_and_9x16() {
+        for canvas in [(1920, 1080), (1080, 1920)] {
+            let all = looks();
+            let frame = |name: &str| {
+                let (_, settings, at) = all.iter().find(|(n, ..)| *n == name).unwrap();
+                draw_look(settings, *at, canvas)
+            };
+            let clean = frame("Clean (karaoke)");
+            let thick = frame("Thick outline");
+            let pop = frame("Pop");
+            let colour = frame("Word colour");
+            // A thick outline is far more dark edge.
+            assert!(
+                dark(&thick) * 2 > dark(&clean) * 3,
+                "{canvas:?} {} {}",
+                dark(&thick),
+                dark(&clean)
+            );
+            // Word colour: the word being said ("setting") in yellow; the others never are.
+            assert!(count(&colour, [0xFA, 0xCC, 0x15]) > 100, "{canvas:?}");
+            assert_eq!(count(&clean, [0xFA, 0xCC, 0x15]), 0, "{canvas:?}");
+            // Pop: "doubles" on its accent pill, the words after it not there yet.
+            let accent = rgb(&CaptionLook::plain(&CaptionSettings::default()).accent)
+                .map(|c| (c * 255.0).round() as u8);
+            assert!(count(&pop, accent) > 200, "{canvas:?}");
+            let lit = |f: &VideoFrame| count(f, [255, 255, 255]);
+            assert!(lit(&pop) < lit(&frame("By layout")), "{canvas:?}");
+        }
+        // The active word fades in and out at its ends.
+        let (_, settings, _) = &looks()[3];
+        let look = CaptionLook::plain(settings);
+        let cue = looks_cue(settings);
+        let states = word_states(&cue, CaptionStyle::Highlight, &look, 700_000);
+        assert_eq!(states[2].active, 1.0);
+        assert_eq!((states[1].active, states[3].active), (0.0, 0.0));
+        let edge = word_states(&cue, CaptionStyle::Highlight, &look, 470_000);
+        assert!(edge[2].active > 0.0 && edge[2].active < 1.0);
+    }
+
+    #[test]
+    fn by_layout_a_caption_sits_over_the_mouth_of_a_camera_alone() {
+        let settings = CaptionSettings {
+            position: "layout".into(),
+            ..Default::default()
+        };
+        assert!(settings.validate().is_ok());
+        // Not the camera alone: at the bottom, like `bottom`.
+        let bottom = CaptionSettings::default();
+        assert_eq!(
+            placement(&settings, 1080, 1920, 600, 100),
+            placement(&bottom, 1080, 1920, 600, 100)
+        );
+        let full = (0.0, 0.0, 1080.0, 1920.0);
+        let y = over_mouth(100, (1080, 1920), full).unwrap();
+        assert_eq!(y, (1920.0 * MOUTH_AT - 50.0).round() as u32);
+        // A bubble or half the frame is not the camera alone.
+        assert_eq!(
+            over_mouth(100, (1920, 1080), (1500.0, 760.0, 380.0, 280.0)),
+            None
+        );
+        assert_eq!(
+            over_mouth(100, (1080, 1920), (0.0, 0.0, 1080.0, 960.0)),
+            None
+        );
+        // A camera lower than the frame keeps the caption on the canvas.
+        let low = over_mouth(100, (1080, 1920), (0.0, 800.0, 1080.0, 1900.0)).unwrap();
+        assert_eq!(low, 1820);
+    }
+
+    /// `AEROEDITS_CAPTION_LOOKS=<file.png> cargo test --lib caption_looks_sheet -- --ignored`:
+    /// each GAM-4 look side by side, 16:9 over a screen recording on top, 9:16 below; "By
+    /// layout" is the screen alone at 16:9 (bottom) and the camera alone at 9:16 (over the
+    /// mouth).
+    #[test]
+    #[ignore]
+    fn caption_looks_sheet() {
+        let Some(out) = std::env::var_os("AEROEDITS_CAPTION_LOOKS") else {
+            return;
+        };
+        let screen = |w: u32, h: u32| {
+            image::RgbaImage::from_fn(w, h, |px, py| {
+                let inside = px > w / 12 && px < w * 11 / 12 && py > h / 10 && py < h * 8 / 10;
+                if inside {
+                    image::Rgba([236, 238, 242, 255])
+                } else {
+                    let v = 40 + (py * 30 / h) as u8;
+                    image::Rgba([v, v + 6, v + 18, 255])
+                }
+            })
+        };
+        // A camera alone: a face, its mouth at MOUTH_AT.
+        let face = |w: u32, h: u32| {
+            image::RgbaImage::from_fn(w, h, |px, py| {
+                let (x, y) = (px as f32 / w as f32 - 0.5, py as f32 / h as f32);
+                let head = (x / 0.3).powi(2) + ((y - 0.48) / 0.24).powi(2) < 1.0;
+                let mouth = (x / 0.09).powi(2) + ((y - MOUTH_AT) / 0.012).powi(2) < 1.0;
+                let eye = ((x.abs() - 0.1) / 0.03).powi(2) + ((y - 0.42) / 0.015).powi(2) < 1.0;
+                if mouth {
+                    image::Rgba([150, 40, 50, 255])
+                } else if eye {
+                    image::Rgba([30, 30, 30, 255])
+                } else if head {
+                    image::Rgba([224, 180, 150, 255])
+                } else {
+                    image::Rgba([70, 80, 100, 255])
+                }
+            })
+        };
+        let overlay = |canvas: &mut image::RgbaImage, frame: &VideoFrame, x: u32, y: u32| {
+            for (i, p) in frame.data.chunks_exact(4).enumerate() {
+                let (fx, fy) = (x + i as u32 % frame.width, y + i as u32 / frame.width);
+                if fx >= canvas.width() || fy >= canvas.height() {
+                    continue;
+                }
+                let dst = canvas.get_pixel_mut(fx, fy);
+                let a = p[3] as u32;
+                for (c, s) in [(0, p[2]), (1, p[1]), (2, p[0])] {
+                    dst.0[c] = ((s as u32 * a + dst.0[c] as u32 * (255 - a)) / 255) as u8;
+                }
+            }
+        };
+        let all = looks();
+        let (wide_tile, tall_tile) = ((480u32, 270u32), (270u32, 480u32));
+        let gap = 12u32;
+        let label_h = 60u32;
+        let sheet_w = (wide_tile.0 + gap) * all.len() as u32 + gap;
+        let sheet_h = label_h + wide_tile.1 + gap + tall_tile.1 + gap * 2;
+        let mut sheet =
+            image::RgbaImage::from_pixel(sheet_w, sheet_h, image::Rgba([18, 18, 22, 255]));
+        for (col, (name, settings, at)) in all.iter().enumerate() {
+            let x0 = gap + col as u32 * (wide_tile.0 + gap);
+            if let Some(label) = rasterize_badge(&[name.to_string()], 1920, 1080) {
+                let mut l = image::RgbaImage::from_pixel(
+                    wide_tile.0,
+                    label_h,
+                    image::Rgba([18, 18, 22, 255]),
+                );
+                let x = wide_tile.0.saturating_sub(label.width) / 2;
+                overlay(&mut l, &label, x, label_h.saturating_sub(label.height) / 2);
+                image::imageops::overlay(&mut sheet, &l, x0 as i64, 0);
+            }
+            for (row, (cw, ch)) in [(1920u32, 1080u32), (1080, 1920)].into_iter().enumerate() {
+                let frame = draw_look(settings, *at, (cw, ch));
+                let camera_alone = settings.position == "layout" && cw < ch;
+                let mut canvas = if camera_alone {
+                    face(cw, ch)
+                } else {
+                    screen(cw, ch)
+                };
+                let (x, mut y) = placement(settings, cw, ch, frame.width, frame.height);
+                if camera_alone {
+                    y = over_mouth(frame.height, (cw, ch), (0.0, 0.0, cw as f32, ch as f32))
+                        .unwrap();
+                }
+                overlay(&mut canvas, &frame, x, y);
+                let (tw, th) = if row == 0 { wide_tile } else { tall_tile };
+                let small =
+                    image::imageops::resize(&canvas, tw, th, image::imageops::FilterType::Triangle);
+                let y0 = if row == 0 {
+                    label_h
+                } else {
+                    label_h + wide_tile.1 + gap
+                };
+                let xc = x0 + (wide_tile.0 - tw) / 2;
+                image::imageops::overlay(&mut sheet, &small, xc as i64, y0 as i64);
+            }
+        }
+        sheet.save(&out).unwrap();
+        eprintln!("wrote {}", std::path::Path::new(&out).display());
     }
 
     /// `AEROEDITS_CAPTION_PROBE=<folder> cargo test --lib caption_sheet_probe -- --ignored`:

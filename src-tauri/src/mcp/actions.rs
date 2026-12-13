@@ -443,7 +443,7 @@ pub static ACTIONS: [ToolDef; 36] = [
             `hide` hides a word (or a whole line) from the captions. On the video these are \
             kept on the transcript (not undo steps); in a `short` they are its own (undo \
             steps), and caption text stays shared. Where they sit and their size is `settings` `area: captions`; how they look \
-            (pop/karaoke/static, colours, box) is the project's style (`library`).",
+            (pop/karaoke/static/highlight, colours, box) is the project's style (`library`).",
         schema: schema::<CaptionsArgs>,
         read_only: false,
         run: captions,

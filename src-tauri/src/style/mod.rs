@@ -420,6 +420,10 @@ pub struct CaptionsLook {
     pub text_color: String,
     /// A dark outline around the letters.
     pub outline: bool,
+    /// The outline's width, a multiple of the usual: 0.5 to 3 (3 is a thick sticker edge).
+    pub outline_width: f32,
+    /// The colour of the word being said in a `highlight` caption.
+    pub active_color: String,
     /// A box behind the text.
     #[serde(rename = "box")]
     pub boxed: CaptionBox,
@@ -577,6 +581,8 @@ impl Default for CaptionsLook {
             stack_size: 1.0,
             text_color: "#FFFFFF".into(),
             outline: true,
+            outline_width: 1.0,
+            active_color: "#FACC15".into(),
             boxed: CaptionBox::default(),
         }
     }
@@ -828,6 +834,11 @@ impl Style {
             color("caption emphasis", &cap.emphasis_color)?;
         }
         color("caption box", &cap.boxed.color)?;
+        color("caption active word", &cap.active_color)?;
+        let (lo, hi) = crate::captions::OUTLINE_WIDTH_RANGE;
+        if !cap.outline_width.is_finite() || !(lo..=hi).contains(&cap.outline_width) {
+            return Err(format!("The caption outline's width must be {lo} to {hi}"));
+        }
         if !cap.boxed.opacity.is_finite() || !(0.0..=1.0).contains(&cap.boxed.opacity) {
             return Err("The caption box's opacity must be 0 to 1".into());
         }
@@ -899,6 +910,7 @@ impl Style {
         up(&mut self.captions.text_color);
         up(&mut self.captions.emphasis_color);
         up(&mut self.captions.boxed.color);
+        up(&mut self.captions.active_color);
         up(&mut self.frame.background.color_start);
         up(&mut self.frame.background.color_end);
         up(&mut self.frame.camera.border_color);
@@ -1096,6 +1108,8 @@ pub fn dress_captions(
     captions.stack_size = look.stack_size;
     captions.text_color = look.text_color.clone();
     captions.outline = look.outline;
+    captions.outline_width = look.outline_width;
+    captions.active_color = look.active_color.clone();
     captions.background = look.boxed.on;
     captions.background_color = look.boxed.color.clone();
     captions.background_opacity = look.boxed.opacity;

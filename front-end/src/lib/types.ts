@@ -454,14 +454,15 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
 };
 
 /** How caption words come on screen: popping in as said, lighting up as said, or still. */
-export type CaptionStyle = "pop" | "karaoke" | "static" | "rise";
+export type CaptionStyle = "pop" | "karaoke" | "static" | "rise" | "highlight";
 
 /** Captions burned into playback and export from a track's transcript. */
 export interface CaptionSettings {
   enabled: boolean;
   /** The sound to caption (`<asset>.<stream>`); unset picks the first speech on the timeline. */
   trackId?: string;
-  position: "bottom" | "middle" | "top";
+  /** `layout`: over the mouth where the layout is the camera alone, else at the bottom. */
+  position: "bottom" | "middle" | "top" | "layout";
   /** Distance from the top or bottom edge, 0 to 45 % of the canvas height. */
   offsetPct: number;
   /** Text size, 2 to 15 % of the canvas height. */
@@ -1092,6 +1093,10 @@ export interface Style {
     stackSize: number;
     textColor: string;
     outline: boolean;
+    /** The outline's width, 0.5 to 3 times the usual. */
+    outlineWidth: number;
+    /** The colour of the word being said in a `highlight` caption. */
+    activeColor: string;
     box: { on: boolean; color: string; opacity: number };
   };
   frame: {
