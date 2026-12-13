@@ -323,6 +323,11 @@ fn scan_pcm_blocks(
 pub(crate) struct GameMomentScan {
     pub dialogue: Vec<(u64, u64)>,
     pub loudness_action: Vec<(u64, u64)>,
+    /// Each spike's start (unpadded) and its loudest point over the normal level, in dB
+    /// (HYP-1's moments).
+    pub spikes: Vec<(u64, f32)>,
+    /// Where the game sound drops suddenly from its normal level to near silence (HYP-1).
+    pub quiet_drops: Vec<u64>,
     pub covered: Vec<(u64, u64)>,
     pub diagnostics: Vec<String>,
 }
@@ -368,8 +373,8 @@ pub(crate) fn scan_secondary_game_moments(
         .map(|&(_, _, db)| db)
         .filter(|db| db.is_finite() && *db > -90.0)
         .collect();
-    let (baseline_db, loudness_action) = if sounding.is_empty() {
-        (None, Vec::new())
+    let (baseline_db, loudness_action, spikes, quiet_drops) = if sounding.is_empty() {
+        (None, Vec::new(), Vec::new(), Vec::new())
     } else {
         sounding.sort_by(|a, b| a.total_cmp(b));
         let baseline = sounding[sounding.len() / 2];
@@ -384,9 +389,23 @@ pub(crate) fn scan_secondary_game_moments(
                 }
             }
         }
-        let merged = crate::ranges::merge_near(spikes, SPIKE_BRIDGE_US)
+        let bridged: Vec<(u64, u64)> = crate::ranges::merge_near(spikes, SPIKE_BRIDGE_US)
             .into_iter()
             .filter(|(a, b)| b.saturating_sub(*a) >= SPIKE_MIN_US)
+            .collect();
+        let peaks = bridged
+            .iter()
+            .map(|&(a, b)| {
+                let loudest = windows
+                    .iter()
+                    .filter(|w| w.0 >= a && w.0 < b)
+                    .map(|w| w.2)
+                    .fold(f32::MIN, f32::max);
+                (a, loudest - baseline)
+            })
+            .collect();
+        let merged = bridged
+            .into_iter()
             .map(|(a, b)| {
                 (
                     a.saturating_sub(SPIKE_PAD_US),
@@ -394,12 +413,19 @@ pub(crate) fn scan_secondary_game_moments(
                 )
             })
             .collect();
-        (Some(baseline), crate::ranges::merge(merged))
+        (
+            Some(baseline),
+            crate::ranges::merge(merged),
+            peaks,
+            quiet_drops(&windows, baseline),
+        )
     };
 
     Ok(GameMomentScan {
         dialogue,
         loudness_action,
+        spikes,
+        quiet_drops,
         covered: raw.covered,
         diagnostics: {
             let mut lines = raw.diagnostics;
@@ -411,6 +437,60 @@ pub(crate) fn scan_secondary_game_moments(
             lines
         },
     })
+}
+
+/// Where a sound at its normal level (`baseline` dB) drops to near silence: the 2 s before are
+/// within 3 dB of the normal level or louder, the 1 s after at least 25 dB under the 2 s
+/// before and 20 dB under the normal level. Each drop is the window where the fall is
+/// steepest, in source time.
+fn quiet_drops(windows: &[(u64, u64, f32)], baseline: f32) -> Vec<u64> {
+    const BEFORE_US: u64 = 2_000_000;
+    const AFTER_US: u64 = 1_000_000;
+    let level = |db: f32| {
+        if db.is_finite() {
+            db.max(-100.0)
+        } else {
+            -100.0
+        }
+    };
+    // Running sums, so each window's means before and after cost two lookups.
+    let mut sums = vec![0.0f64; windows.len() + 1];
+    for (i, w) in windows.iter().enumerate() {
+        sums[i + 1] = sums[i] + level(w.2) as f64;
+    }
+    let mean = |from: usize, to: usize| (sums[to] - sums[from]) / (to - from).max(1) as f64;
+    let mut out = Vec::new();
+    let mut best: Option<(f64, u64)> = None;
+    let (mut lo, mut hi) = (0, 0);
+    for (i, w) in windows.iter().enumerate() {
+        let t = w.0;
+        while windows[lo].0 + BEFORE_US < t {
+            lo += 1;
+        }
+        hi = hi.max(i);
+        while hi < windows.len() && windows[hi].0 < t + AFTER_US {
+            hi += 1;
+        }
+        let whole = t >= windows[0].0 + BEFORE_US && hi < windows.len();
+        let (before, after) = (mean(lo, i), mean(i, hi));
+        let drop = before - after;
+        let quiet = whole
+            && i > lo
+            && before >= (baseline - 3.0) as f64
+            && drop >= 25.0
+            && after <= (baseline - 20.0) as f64;
+        match (quiet, best) {
+            (true, Some((d, _))) if drop <= d => {}
+            (true, _) => best = Some((drop, t)),
+            (false, Some((_, at))) => {
+                out.push(at);
+                best = None;
+            }
+            (false, None) => {}
+        }
+    }
+    out.extend(best.map(|(_, at)| at));
+    out
 }
 
 /// Filters `primary_pauses` (timeline ranges) under `keepGameMoments`: keeps game dialogue,
