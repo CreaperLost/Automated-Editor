@@ -227,6 +227,36 @@ pub fn plan(preset: &str, choices: &Map<String, Value>, ready: Ready) -> Plan {
             args,
         });
     }
+    // After every cut: a cut clears the moments (HYP-5).
+    if on("moments") {
+        let wants_ai = choices["moments"]
+            .get("ai")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+        let ai = wants_ai && ready.online && ready.ai_key;
+        steps.push(Step {
+            label: format!(
+                "Find the moments ({})",
+                if ai {
+                    "with the AI pass, your key"
+                } else {
+                    "no AI pass"
+                }
+            ),
+            online: ai,
+            tool: "moments",
+            args: json!({ "op": "find", "ai": ai }),
+        });
+        steps.push(Step {
+            label: "Propose the hits on them (hype pass)".into(),
+            online: false,
+            tool: "moments",
+            args: json!({ "op": "hype" }),
+        });
+    }
+    if on("music") {
+        left.push("Music bed: the agent picks one from the library.".into());
+    }
     if on("graphics") {
         left.push("Graphics: the agent shows them on a picture board first.".into());
     }
@@ -685,6 +715,58 @@ mod tests {
             json!(["https://a.example/report"])
         );
         assert!(plan_open(&host, false).unwrap().steps.is_empty());
+    }
+
+    #[test]
+    fn high_energy_finds_the_moments_after_the_last_cut_then_hypes_them() {
+        let choices = crate::preset::builtin()
+            .into_iter()
+            .find(|p| p.name == crate::preset::HIGH_ENERGY)
+            .unwrap()
+            .choices;
+        let free = plan(
+            "High energy",
+            &choices,
+            Ready {
+                local_model: true,
+                ..Ready::default()
+            },
+        );
+        assert_eq!(
+            tools_of(&free),
+            [
+                "scan",
+                "transcribe",
+                "mouth_noises",
+                "silence",
+                "fillers",
+                "moments",
+                "moments"
+            ]
+        );
+        assert_eq!(free.steps[2].args["sensitivity"], 0.6);
+        assert_eq!(free.steps[3].args["preset"], "tight");
+        // Offline: no paid AI pass.
+        assert_eq!(free.steps[5].args, json!({ "op": "find", "ai": false }));
+        assert!(free.steps.iter().all(|s| !s.online));
+        assert_eq!(free.steps[6].args, json!({ "op": "hype" }));
+        assert!(free.left.iter().any(|l| l.starts_with("Music bed")));
+        let online = plan(
+            "High energy",
+            &choices,
+            Ready {
+                online: true,
+                ai_key: true,
+                transcribed: true,
+                ..Ready::default()
+            },
+        );
+        let find = online
+            .steps
+            .iter()
+            .find(|s| s.args["op"] == "find")
+            .unwrap();
+        assert!(find.online && find.args["ai"] == true);
     }
 
     #[test]
