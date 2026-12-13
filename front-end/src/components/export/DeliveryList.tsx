@@ -4,11 +4,9 @@ import { api } from "../../lib/ipc";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import type { DeliveryView } from "../../lib/types";
 import { IconButton } from "../ui";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 
 const PublishDialog = React.lazy(() => import("./PublishDialog").then((m) => ({ default: m.PublishDialog })));
-const AccountsDialog = React.lazy(() =>
-  import("../settings/AccountsDialog").then((m) => ({ default: m.AccountsDialog })),
-);
 
 /// The project's exports (DLV-2): what waits its turn, what runs, and what went out, each with
 /// the revision it was made from. An output older than the edit, or one that failed, can be made
@@ -21,11 +19,12 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
   const [rows, setRows] = useState<DeliveryView[]>([]);
   const [error, setError] = useState<string>();
   const [publishing, setPublishing] = useState<{ target: string; label: string; file: string } | null>(null);
-  const [accountsOpen, setAccountsOpen] = useState(false);
+  // Accounts is a page of Settings; Publish waits under it.
+  const accountsOpen = useSettingsWindow((s) => s.page === "accounts");
+  const openSettings = useSettingsWindow((s) => s.openSettings);
   // Publish belongs to the project whose export it is: another project closes it (GAP-011).
   useEffect(() => {
     setPublishing(null);
-    setAccountsOpen(false);
   }, [projectHandle]);
 
   // One request at a time, and only the latest one's answer is shown (GAP-007): a slow list
@@ -192,10 +191,9 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
             projectHandle={projectHandle}
             {...publishing}
             onClose={() => setPublishing(null)}
-            onOpenAccounts={() => setAccountsOpen(true)}
+            onOpenAccounts={() => openSettings("accounts")}
           />
         )}
-        {accountsOpen && <AccountsDialog onClose={() => setAccountsOpen(false)} />}
       </Suspense>
     </div>
   );
