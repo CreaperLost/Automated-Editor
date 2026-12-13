@@ -658,7 +658,11 @@ pub fn place_graphic(
     length_us: u64,
 ) -> Result<String, String> {
     let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
-    let sequence = own_mut(short)?;
+    // A take short's timeline, or a clip's own (GAM-1: rank and verdict cards).
+    let sequence = match &mut short.edit {
+        Some(edit) => &mut edit.sequence,
+        None => return Err("This short has no timeline of its own yet".into()),
+    };
     let end = length(sequence).max(sequence.duration_us());
     if at_us >= end {
         return Err(format!(

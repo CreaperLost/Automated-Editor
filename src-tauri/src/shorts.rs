@@ -31,6 +31,37 @@ pub struct ClipFraming {
     pub offset_y: f32,
 }
 
+/// A screen or overlay clip framed by hand (GAM-1): the point of the picture to centre on
+/// (0-1 across and down its crop) and how close (1 to 3), so a game's HUD stays out of a
+/// narrow frame. It replaces the short's zoom, pan and following for that clip.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ScreenFraming {
+    pub focus_x: f32,
+    pub focus_y: f32,
+    pub zoom: f32,
+}
+
+impl Default for ScreenFraming {
+    fn default() -> Self {
+        Self {
+            focus_x: 0.5,
+            focus_y: 0.5,
+            zoom: 1.0,
+        }
+    }
+}
+
+impl ScreenFraming {
+    /// The centre (UV in the full frame) inside `crop`.
+    pub fn center(&self, crop: (f32, f32, f32, f32)) -> (f32, f32) {
+        (
+            crop.0 + self.focus_x * crop.2,
+            crop.1 + self.focus_y * crop.3,
+        )
+    }
+}
+
 /// More clips framed by hand than any short has.
 pub const MAX_FRAMED_CLIPS: usize = 500;
 
@@ -69,6 +100,9 @@ pub struct ShortLayout {
     /// full screen.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub graphic_slots: std::collections::BTreeMap<String, GraphicSlot>,
+    /// Screen and overlay clips framed by hand, by clip id (GAM-1).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub screen_clips: std::collections::BTreeMap<String, ScreenFraming>,
     /// Camera push-ins (FX-3): at a jump cut in the camera, the next stretch plays a little
     /// closer (and the one after back out), so the cut reads as a cut in rather than a jump.
     /// Off unless turned on.
@@ -277,6 +311,7 @@ impl Default for ShortLayout {
             caption_lines: 1,
             caption_size_pct: 0.0,
             graphic_slots: Default::default(),
+            screen_clips: Default::default(),
             push_ins: false,
         }
     }
@@ -294,6 +329,22 @@ impl ShortLayout {
             return Err("The screen pans -1 to 1 each way".into());
         }
         validate_framing(&self.camera_clips)?;
+        if self.screen_clips.len() > MAX_FRAMED_CLIPS {
+            return Err("Too many clips framed by hand".into());
+        }
+        for (clip, f) in &self.screen_clips {
+            if clip.is_empty() || clip.len() > 128 {
+                return Err("Unknown clip".into());
+            }
+            if !(0.0..=1.0).contains(&f.focus_x)
+                || !(0.0..=1.0).contains(&f.focus_y)
+                || !(1.0..=MAX_SCREEN_ZOOM).contains(&f.zoom)
+            {
+                return Err(format!(
+                    "A clip's focus is 0 to 1 each way and its zoom 1 to {MAX_SCREEN_ZOOM}"
+                ));
+            }
+        }
         if self.caption_max_words > crate::captions::MAX_WORDS_RANGE.1 {
             return Err("Too many words per caption".into());
         }
@@ -1021,6 +1072,109 @@ pub fn piece_spans(
         }));
     }
     Ok(spans)
+}
+
+/// `sequence` with `from..to` played again right after `to`, at `speed` (0.25 to 1) and with
+/// no sound of its own: a stunt's landing in slow motion (GAM-1). What came after moves along.
+pub fn insert_replay(
+    sequence: &Sequence,
+    assets: &[crate::sequence::Asset],
+    from: u64,
+    to: u64,
+    speed: f64,
+) -> Result<Sequence, String> {
+    let length = sequence.duration_us();
+    if !(crate::sequence::MIN_SPEED..=1.0).contains(&speed) {
+        return Err("A replay plays at 0.25x to 1x".into());
+    }
+    if to <= from || to > length || to - from < 500_000 {
+        return Err("Replay at least 0.5 s of what the clip plays".into());
+    }
+    let mut replay = slice_sequence(sequence, assets, from, to);
+    for track in &mut replay.tracks {
+        if track.kind == crate::sequence::TrackKind::Audio {
+            track.clips.clear();
+            continue;
+        }
+        for clip in &mut track.clips {
+            // A still has no speed: it only holds longer.
+            if !assets.iter().any(|a| a.id == clip.asset && a.is_still()) {
+                clip.speed *= speed;
+            }
+            clip.start_us = (clip.start_us as f64 / speed).round() as u64;
+            clip.duration_us = (clip.duration_us as f64 / speed).round() as u64;
+            clip.link = None;
+        }
+    }
+    let replayed = ((to - from) as f64 / speed).round() as u64;
+    let out = join_slices(sequence, assets, &[(0, to)]);
+    let out = append_slices(out, &replay, assets, &[(0, replayed)]);
+    let out = append_slices(out, sequence, assets, &[(to, length)]);
+    if out.duration_us() > MAX_SHORT_US {
+        return Err("That makes it longer than 3 min".into());
+    }
+    Ok(out)
+}
+
+/// Two stretches of the edited video, `a` and `b` (start, end), stacked: `a` in the top half,
+/// `b` in the bottom, lined up so moment `at.0` of `a` and `at.1` of `b` play together, for
+/// as long as both last (GAM-1). The sound is `a`'s. Returns the sequence and the two
+/// stretches as played.
+pub fn stack_sequence(
+    document: &EditDocument,
+    a: (u64, u64),
+    b: (u64, u64),
+    at: (u64, u64),
+) -> Result<(Sequence, (u64, u64), (u64, u64)), String> {
+    if !(a.0..=a.1).contains(&at.0) || !(b.0..=b.1).contains(&at.1) {
+        return Err("Each moment to line up must be inside its piece".into());
+    }
+    let before = (at.0 - a.0).min(at.1 - b.0);
+    let after = (a.1 - at.0).min(b.1 - at.1);
+    if before + after < MIN_SHORT_US {
+        return Err("Lined up, the two overlap less than 3 s; give longer pieces".into());
+    }
+    let top = (at.0 - before, at.0 + after);
+    let bottom = (at.1 - before, at.1 + after);
+    let mut sequence = join_slices(&document.sequence, &document.assets, &[top]);
+    // Each half is the screen picture of its stretch on an overlay track of its own, above
+    // everything else.
+    let halves = [
+        (top, crate::sequence::Fit::Top, "stack-top"),
+        (bottom, crate::sequence::Fit::Bottom, "stack-bottom"),
+    ];
+    let mut ids: std::collections::HashSet<String> =
+        sequence.clips().map(|(_, c)| c.id.clone()).collect();
+    for (range, fit, name) in halves {
+        let slice = slice_sequence(&document.sequence, &document.assets, range.0, range.1);
+        let mut track = crate::sequence::Track::new(
+            crate::ids::free_id(name, |id| sequence.tracks.iter().any(|t| t.id == id)),
+            crate::sequence::TrackKind::Video,
+        );
+        track.role = Some(crate::sequence::Role::Overlay);
+        for source in slice.video_tracks() {
+            for clip in &source.clips {
+                if crate::sequence::clip_role(&document.assets, source, clip)
+                    != Some(crate::sequence::Role::Screen)
+                {
+                    continue;
+                }
+                let mut clip = clip.clone();
+                clip.fit = fit;
+                clip.link = None;
+                let base = format!("{}-{name}", clip.id);
+                clip.id = crate::ids::free_id(&base, |id| ids.contains(id));
+                ids.insert(clip.id.clone());
+                track.clips.push(clip);
+            }
+        }
+        if track.clips.is_empty() {
+            return Err("A piece shows no screen recording to stack".into());
+        }
+        let at = sequence.video_tracks().count();
+        sequence.tracks.insert(at, track);
+    }
+    Ok((sequence, top, bottom))
 }
 
 /// Plays a gathered clip's pieces in `order` (indices into its pieces; one left out is
