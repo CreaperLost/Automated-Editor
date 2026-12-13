@@ -872,6 +872,7 @@ impl SceneEvaluator {
     /// slot's shape, following the zooms (a short's own zoom and pan on top).
     fn fill_view(
         &self,
+        clip_id: &str,
         asset: &str,
         local: u64,
         frame: (u32, u32),
@@ -880,6 +881,19 @@ impl SceneEvaluator {
     ) -> (crate::layouts::arrange::Rect, (f32, f32, f32, f32)) {
         let short = self.document.short_layout.clone().unwrap_or_default();
         let crop = self.screen_crop_at(asset, local, style);
+        // Framed by hand (GAM-1): its own centre and zoom, nothing followed.
+        if let Some(framing) = short.screen_clips.get(clip_id) {
+            let (placed, uv) = crate::shorts::screen_placement(
+                frame.0,
+                frame.1,
+                crop,
+                rect.pixels(self.width, self.height),
+                framing.zoom,
+                framing.center(crop),
+                (0.0, 0.0),
+            );
+            return (crate::layouts::arrange::Rect::of(placed), uv);
+        }
         // Where the work is, when the view is narrower than the screen (DLV-5); else the
         // crop's middle.
         let base = short
@@ -1080,9 +1094,14 @@ impl SceneEvaluator {
             (screen, parts.screen, screen_clip, local)
         {
             let size = (picture.width, picture.height);
+            let framed = self
+                .document
+                .short_layout
+                .as_ref()
+                .is_some_and(|l| l.screen_clips.contains_key(&clip.id));
             let view = |s: &crate::layouts::arrange::ScreenSlot| {
-                if s.fill {
-                    self.fill_view(&clip.asset, local, size, s.rect, screen_style)
+                if s.fill || framed {
+                    self.fill_view(&clip.id, &clip.asset, local, size, s.rect, screen_style)
                 } else {
                     (s.rect, self.screen_view(&clip.asset, local, screen_style))
                 }
@@ -1270,7 +1289,38 @@ impl SceneEvaluator {
                 });
                 frame.pts_us = edited_us;
                 let before = scene.layers.len();
-                scene.push_overlay(frame, clip.fit == crate::sequence::Fit::Cover, key);
+                use crate::sequence::Fit;
+                let framing = self
+                    .document
+                    .short_layout
+                    .as_ref()
+                    .and_then(|l| l.screen_clips.get(&clip.id))
+                    .copied();
+                let (w, h) = (self.width, self.height);
+                // A half of two stacked clips, or a clip framed by hand (GAM-1).
+                let rect = match clip.fit {
+                    Fit::Top => Some((0, 0, w, h / 2)),
+                    Fit::Bottom => Some((0, h / 2, w, h - h / 2)),
+                    Fit::Cover if framing.is_some() => Some((0, 0, w, h)),
+                    _ => None,
+                };
+                match rect {
+                    Some(rect) => {
+                        let framing = framing.unwrap_or_default();
+                        let full = (0.0, 0.0, 1.0, 1.0);
+                        let (placed, uv) = crate::shorts::screen_placement(
+                            frame.width,
+                            frame.height,
+                            full,
+                            rect,
+                            framing.zoom,
+                            framing.center(full),
+                            (0.0, 0.0),
+                        );
+                        scene.push_overlay_in(frame, placed, uv, key);
+                    }
+                    None => scene.push_overlay(frame, clip.fit == Fit::Cover, key),
+                }
                 if screen_track.is_some_and(|screen| *index < screen) {
                     scene.move_under_main(before);
                 }

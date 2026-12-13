@@ -927,6 +927,35 @@ impl Scene {
         self.layers.insert(at, layer);
     }
 
+    /// An overlay in `rect` (x, y, w, h on the canvas) showing `uv` of its picture, under the
+    /// captions (GAM-1: a half of two stacked clips, or a clip framed by hand).
+    pub fn push_overlay_in(
+        &mut self,
+        frame: VideoFrame,
+        rect: (u32, u32, u32, u32),
+        uv: (f32, f32, f32, f32),
+        cache_key: Option<u64>,
+    ) {
+        let (x, y, w, h) = rect;
+        if self.layers.len() >= MAX_LAYERS
+            || frame.width == 0
+            || frame.height == 0
+            || w == 0
+            || h == 0
+        {
+            return;
+        }
+        let mut layer = Layer::placed(frame, x, y, w, h).with_role(LayerRole::Overlay);
+        (layer.uv_x, layer.uv_y, layer.uv_w, layer.uv_h) = uv;
+        layer.cache_key = cache_key;
+        let at = self
+            .layers
+            .iter()
+            .position(|l| l.role == LayerRole::Caption)
+            .unwrap_or(self.layers.len());
+        self.layers.insert(at, layer);
+    }
+
     /// A graphic in its slot `rect` (x, y, w, h: the whole canvas, or a part of a short's
     /// split), above every layer pushed so far.
     pub fn push_graphic(

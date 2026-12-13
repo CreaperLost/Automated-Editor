@@ -182,7 +182,7 @@ pub fn with_document_evaluator<T>(
 /// Runs `use_it` on an evaluator of the open project's current edit (or `short`'s) at `width`
 /// (the height follows the canvas shape), with `at_us` clamped into the edit. Returns its
 /// result, the moment used, and the full canvas size.
-fn with_evaluator<T>(
+pub(super) fn with_evaluator<T>(
     state: &AppState,
     short: Option<&str>,
     at_us: u64,

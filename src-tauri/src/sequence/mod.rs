@@ -285,6 +285,10 @@ pub enum Fit {
     Contain,
     /// The whole canvas, cropping the picture's edges.
     Cover,
+    /// The canvas's top half, cropping the picture's edges: two clips stacked (GAM-1).
+    Top,
+    /// The canvas's bottom half, cropping the picture's edges.
+    Bottom,
 }
 
 impl Fit {

@@ -156,6 +156,14 @@ static TEMPLATES: &[Template] = &[
          report says\"."
     ),
     template!(
+        "rank",
+        "Ranking place",
+        3000,
+        "One place of a countdown (#5 to #1): the place big, \"3 of 5\" with a bar that fills \
+         as the count nears #1, the moment's title and a detail. Before each moment of a \
+         ranking."
+    ),
+    template!(
         "verdict",
         "Claim and verdict",
         6000,

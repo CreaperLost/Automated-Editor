@@ -1,0 +1,291 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"rank","type":"number","label":"Place","default":3,"min":1,"max":99,"step":1},
+    {"id":"total","type":"number","label":"Places in all (0 to leave out)","default":5,"min":0,"max":99,"step":1},
+    {"id":"title","type":"string","label":"Title","default":"The wall ride"},
+    {"id":"detail","type":"string","label":"Detail","default":""}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Ranking place</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      .card {
+        box-sizing: border-box;
+        background: var(--color-surface);
+        border: var(--surface-border) solid var(--color-line);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      [data-mode="over"] .layout .card {
+        border: none;
+        box-shadow: none;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: calc(var(--surface-gap) * 1.6);
+        text-align: left;
+        max-width: 84vw;
+      }
+      .badge {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 17vmin;
+        height: 17vmin;
+        border-radius: calc(var(--surface-radius) * 1.4);
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: 7vmin;
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        font-variant-numeric: tabular-nums;
+      }
+      .text {
+        display: flex;
+        flex-direction: column;
+        gap: calc(var(--surface-gap) * 0.6);
+        min-width: 0;
+      }
+      .count {
+        display: flex;
+        align-items: center;
+        gap: 1.6vmin;
+        font-size: var(--type-label);
+        font-weight: 600;
+        color: var(--color-muted);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .segments {
+        display: flex;
+        gap: 0.6vmin;
+      }
+      .segments span {
+        width: 4vmin;
+        height: 0.8vmin;
+        border-radius: 99vmin;
+        background: var(--color-line);
+      }
+      .segments span.done {
+        background: var(--color-accent);
+      }
+      .row .title,
+      .row .muted {
+        max-width: 60vw;
+      }
+      @media (orientation: portrait) {
+        .row {
+          flex-direction: column;
+          align-items: flex-start;
+          max-width: none;
+        }
+        .badge {
+          width: 22vmin;
+          height: 22vmin;
+          font-size: 12vmin;
+        }
+        .count {
+          font-size: calc(var(--type-label) * 1.35);
+        }
+        .segments span {
+          width: 6vmin;
+          height: 1.1vmin;
+        }
+        .row .title,
+        .row .muted {
+          max-width: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="4"
+    >
+      <div id="card-back"></div>
+      <div class="layout" id="layout">
+        <div class="row">
+          <div class="badge" id="badge"><span id="number">#3</span></div>
+          <div class="text">
+            <div class="count" id="count"><span class="segments" id="segments"></span><span id="count-text">3 of 5</span></div>
+            <h1 class="title" id="title" data-var-text="title">The wall ride</h1>
+            <p class="muted" id="detail" data-var-text="detail"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+      // Text a long value would push out of its box (its max-height) gets smaller until it
+      // fits. It wraps anywhere, so only its height can overflow.
+      function fit(el) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        // Glyphs reach a little past tight lines; only a real extra line counts.
+        for (let n = 0; n < 40 && el.scrollHeight - el.clientHeight > size * 0.25; n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+      }
+      const step = Math.round(Number(vars.rank ?? 3) || 1);
+      const total = Math.round(Number(vars.total ?? 5) || 0);
+      document.getElementById("number").textContent = `#${step}`;
+      document.getElementById("count-text").textContent = total > 0 ? `${step} of ${total}` : "";
+      // A countdown: a segment per place, filled from the last place up to this one (up to
+      // 12 drawn), so #5 fills one and #1 fills them all.
+      const segments = document.getElementById("segments");
+      for (let i = 1; i <= Math.min(total, 12); i++) {
+        const segment = document.createElement("span");
+        segment.id = `segment-${i}`;
+        if (i <= total - step + 1) segment.className = "done";
+        segments.appendChild(segment);
+      }
+      fit(document.getElementById("title"));
+      fit(document.getElementById("detail"));
+      // The video's motion pack moves it (motion.js).
+      const m = AeroMotion.timeline();
+      m.enter("#badge", 0.12);
+      m.tl.fromTo("#number", { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, immediateRender: true }, 0.22);
+      m.stagger(["#count", "#title", "#detail"], 0.26, { each: m.n.stagger * 1.5 });
+      for (let i = 1; i <= Math.min(total, 12) && i <= total - step + 1; i++) {
+        m.draw(`#segment-${i}`, 0.4 + (i * m.n.stagger * 0.6) / 1000, { duration: m.n.duration, origin: "50% 50%" });
+      }
+      // The card fills the frame, so it cuts in and out. Only when AeroEdits asks for an ease
+      // (in a short's slot over the full-screen camera) does it fade in and out.
+      if (root.dataset.entrance === "ease") {
+        m.enter("#card-back", 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, m.length - m.n.out / 1000), { entry: "fade" });
+      }
+      m.done();
+    </script>
+  </body>
+</html>
