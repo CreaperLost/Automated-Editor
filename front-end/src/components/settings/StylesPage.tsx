@@ -1,0 +1,275 @@
+import React, { useMemo, useState } from "react";
+import { ArrowLeft, Check, Copy, FolderOpen, ImagePlus, Search, Trash2 } from "lucide-react";
+import { api } from "../../lib/ipc";
+import type { StylesView, StyleView } from "../../lib/types";
+import { freeStyleName, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
+import { useProjectStore } from "../../stores/projectStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
+import { StyleFromReferences } from "../style/StyleFromReferences";
+import { StyleSample, type SampleLook } from "../style/StyleSample";
+import { Badge, Button, IconButton } from "../ui";
+
+/** The colours (in the project's colour set) and fonts a style's parts give its sketch. */
+function sampleLook(view: StylesView, style: StyleView): SampleLook {
+  const palette = view.parts.colours.find((p) => p.name === style.style.parts.colours);
+  const type = view.parts.type.find((p) => p.name === style.style.parts.type);
+  return { roles: palette?.part[view.colorSet ?? "light"], fonts: type?.part.fonts };
+}
+
+/// Styles, a page of Settings (UI-17): every style as a card with a sketch of its look, its
+/// line of description and what it holds; the user's own first, the built-ins below to start
+/// from. A card opens the style's page: a big sketch and its parts (captions, graphics, motion,
+/// sounds), with Use for this video, Make a copy and Remove. "Copy from a video" starts the
+/// style-copying flow (a request the user's agent picks up).
+export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
+  const project = useProjectStore((s) => s.openedProject);
+  const view = useStyles(project?.projectHandle, project?.revision);
+  const open = useSettingsWindow((s) => s.style);
+  const openStyle = useSettingsWindow((s) => s.openStyle);
+  const [query, setQuery] = useState("");
+  const [copying, setCopying] = useState(false);
+  const groups = useMemo(() => (view ? styleGroups(view.styles, query, view.parts) : undefined), [view, query]);
+
+  if (open) {
+    const style = view?.styles.find((s) => s.name.toLowerCase() === open.toLowerCase());
+    if (!view || !style) {
+      return (
+        <div className="space-y-3 text-label text-studio-400">
+          <p>{view ? `There is no style “${open}”.` : `Opening ${open}…`}</p>
+          <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => openStyle(null)}>
+            All styles
+          </Button>
+        </div>
+      );
+    }
+    return <StyleDetail key={style.name} view={view} style={style} onError={onError} />;
+  }
+
+  const grid = (label: string, styles: StyleView[]) => (
+    <ul aria-label={label} className="grid grid-cols-1 min-[560px]:grid-cols-2 gap-3">
+      {styles.map((s) => (
+        <li key={s.name}>
+          <button
+            type="button"
+            onClick={() => openStyle(s.name)}
+            aria-label={s.name}
+            className="w-full text-left rounded-control border border-studio-800 p-2 space-y-1.5 hover:border-studio-600 hover:bg-studio-850 focus-visible:border-accent-500 outline-hidden"
+          >
+            {view && <StyleSample style={s.style} parts={sampleLook(view, s)} />}
+            <span className="flex items-center gap-2">
+              <span className="font-medium text-studio-100 truncate">{s.name}</span>
+              {s.name === view?.projectStyle && <Badge tone="accent">This video</Badge>}
+            </span>
+            <span className="block text-meta text-studio-400 line-clamp-2 min-h-[2lh]">
+              {view ? styleDescription(s, view.parts) : ""}
+            </span>
+            <span className="block text-meta text-studio-500 truncate">{styleCounts(s)}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="space-y-5 text-label">
+      <p className="text-studio-400">
+        A style is how a video looks: its colours and fonts, captions, graphics, motion and sounds. Click one to see its
+        parts. Change the open video&apos;s style in the Style panel.
+      </p>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="relative flex-1 min-w-[12rem]">
+          <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-studio-500" aria-hidden />
+          <input
+            type="search"
+            aria-label="Search styles"
+            placeholder="Search by name or description"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="ui-field w-full pl-7"
+          />
+        </label>
+        <Button size="sm" variant="primary" icon={ImagePlus} onClick={() => setCopying(true)}>
+          Copy from a video
+        </Button>
+        {view && (
+          <IconButton icon={FolderOpen} size="sm" label="Open the styles folder" onClick={() => void api.showInFinder(view.folder)} />
+        )}
+      </div>
+
+      {groups && (
+        <section className="space-y-2">
+          <h3 className="text-label font-semibold text-studio-300">Your styles</h3>
+          {groups.own.length > 0 ? (
+            grid("Your styles", groups.own)
+          ) : (
+            <p className="text-meta text-studio-500">
+              {query.trim()
+                ? `None of yours matches “${query.trim()}”.`
+                : "None yet. Copy one from a video, or open a built-in below and make a copy."}
+            </p>
+          )}
+        </section>
+      )}
+      {groups && groups.builtin.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-label font-semibold text-studio-300">Built in, to start from</h3>
+          {grid("Built-in styles", groups.builtin)}
+        </section>
+      )}
+
+      {copying && <StyleFromReferences onClose={() => setCopying(false)} />}
+    </div>
+  );
+};
+
+/** A part of the style, as a heading and its lines. */
+const Part: React.FC<{ title: string; lines: string[]; empty: string }> = ({ title, lines, empty }) => (
+  <section className="space-y-1" aria-label={title}>
+    <h4 className="text-label font-semibold text-studio-300">{title}</h4>
+    {lines.length ? (
+      <ul className="space-y-0.5 text-meta text-studio-400">
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+    ) : (
+      <p className="text-meta text-studio-500">{empty}</p>
+    )}
+  </section>
+);
+
+/** One style's page: a big sketch, its description, and its parts on the right. */
+const StyleDetail: React.FC<{ view: StylesView; style: StyleView; onError: (message: string) => void }> = ({
+  view,
+  style,
+  onError,
+}) => {
+  const project = useProjectStore((s) => s.openedProject);
+  const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
+  const openStyle = useSettingsWindow((s) => s.openStyle);
+  const [removing, setRemoving] = useState(false);
+  const s = style.style;
+  const motion = view.parts.motion.find((p) => p.name === s.parts.motion);
+  const palette = view.parts.colours.find((p) => p.name === s.parts.colours);
+  const type = view.parts.type.find((p) => p.name === s.parts.type);
+  const caption = s.captions;
+  const isProjects = style.name === view.projectStyle;
+
+  const use = async () => {
+    const opened = useProjectStore.getState().openedProject;
+    if (!opened) return;
+    try {
+      applyOpenedProject(await api.projectStyleSet(opened.projectHandle, opened.revision, style.name));
+    } catch (err) {
+      onError(String(err));
+    }
+  };
+  const copy = async () => {
+    const name = freeStyleName(view.styles, style.builtin ? `My ${style.name.toLowerCase()}` : `${style.name} copy`);
+    // A new style, never `previous` (that would rename this one); its files go with it.
+    const copied = structuredClone(s);
+    if (style.folder) {
+      const at = (file?: string | null) => (file ? `${style.folder}/${file}` : file);
+      copied.logo = at(copied.logo);
+      copied.references = copied.references?.map((r) => ({ ...r, file: at(r.file) ?? r.file }));
+    }
+    try {
+      await api.styleSave({ name, style: copied, design: style.design || null });
+      stylesChanged();
+      openStyle(name);
+    } catch (err) {
+      onError(String(err));
+    }
+  };
+  const remove = async () => {
+    try {
+      await api.styleRemove(style.name);
+      stylesChanged();
+      openStyle(null);
+    } catch (err) {
+      onError(String(err));
+    }
+  };
+
+  const captionLine = [
+    `${caption.style[0].toUpperCase()}${caption.style.slice(1)} captions`,
+    caption.weight ? `weight ${caption.weight}` : "",
+    caption.emphasis ? "one word in colour" : "",
+    caption.outline ? "outlined" : "",
+    caption.box?.on ? "on a box" : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <div className="space-y-4 text-label" role="region" aria-label={`${style.name} style`}>
+      <div className="flex flex-wrap items-center gap-2">
+        <IconButton icon={ArrowLeft} size="sm" label="All styles" onClick={() => openStyle(null)} />
+        <h3 className="text-body font-semibold text-studio-100 truncate">{style.name}</h3>
+        {style.builtin && <Badge>Built in</Badge>}
+        {isProjects && <Badge tone="accent">This video</Badge>}
+        <span className="flex-1" />
+        {project && !isProjects && (
+          <Button size="sm" variant="primary" icon={Check} onClick={() => void use()}>
+            Use for this video
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" icon={Copy} onClick={() => void copy()}>
+          Make a copy
+        </Button>
+        {!style.builtin &&
+          (removing ? (
+            <Button size="sm" variant="danger" icon={Trash2} onClick={() => void remove()} onBlur={() => setRemoving(false)} autoFocus>
+              Remove it
+            </Button>
+          ) : (
+            <IconButton icon={Trash2} size="sm" label="Remove this style" onClick={() => setRemoving(true)} />
+          ))}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="space-y-2 min-w-0">
+          <StyleSample style={s} parts={sampleLook(view, style)} />
+          <p className="text-studio-300">{styleDescription(style, view.parts)}</p>
+          {style.design && (
+            <details className="rounded-control border border-studio-800">
+              <summary className="px-3 py-1.5 cursor-pointer select-none text-studio-200">Its design in words</summary>
+              <pre className="px-3 pb-2 whitespace-pre-wrap font-sans text-meta text-studio-400">{style.design}</pre>
+            </details>
+          )}
+          {style.builtin && (
+            <p className="text-meta text-studio-500">Built in: make a copy to change it in the Style panel.</p>
+          )}
+        </div>
+        <div className="space-y-3 min-w-0">
+          <Part
+            title="Colours and type"
+            lines={[
+              palette ? `${palette.part.label}: ${palette.part.description}` : s.parts.colours,
+              `Type and surface: ${type?.part.label ?? s.parts.type}${type?.part.fonts?.title?.family ? `, ${type.part.fonts.title.family}` : ""}`,
+            ]}
+            empty=""
+          />
+          <Part title="Captions" lines={[captionLine]} empty="" />
+          <Part
+            title="Graphics"
+            lines={(s.kinds ?? []).map((k) => (k.job ? `${k.name}: ${k.job}` : k.name))}
+            empty="No kinds of its own: the agent picks from every template."
+          />
+          <Part
+            title="Motion and transitions"
+            lines={[...(motion ? [`${motion.part.label}: ${motion.part.description}`] : []), ...(s.motion ?? [])]}
+            empty="The app's motion."
+          />
+          <Part
+            title="Sounds"
+            lines={[...(s.sound?.policy ? [s.sound.policy] : []), ...(s.sound?.cues ?? []).map((c) => `${c.role}: ${c.sound}`)]}
+            empty="None: graphics come in silently."
+          />
+        </div>
+      </div>
+    </div>
+  );
+};

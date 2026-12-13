@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Keyboard, Layers, SlidersHorizontal, Upload, X, type LucideIcon } from "lucide-react";
+import { Bot, Keyboard, Layers, Palette, SlidersHorizontal, Upload, X, type LucideIcon } from "lucide-react";
 import { DialogBackdrop, IconButton, Switch, cn, groupKey } from "../ui";
 import { SETTINGS_PAGES, useSettingsWindow, type SettingsPage } from "../../stores/settingsWindowStore";
 import { useUiMode } from "../../stores/uiModeStore";
@@ -10,18 +10,20 @@ const AccountsPage = React.lazy(() => import("./AccountsDialog").then((m) => ({ 
 const AgentsPage = React.lazy(() => import("./AgentsDialog").then((m) => ({ default: m.AgentsPage })));
 const HotkeysPage = React.lazy(() => import("./HotkeysDialog").then((m) => ({ default: m.HotkeysPage })));
 const PresetsPage = React.lazy(() => import("./PresetsPage").then((m) => ({ default: m.PresetsPage })));
+const StylesPage = React.lazy(() => import("./StylesPage").then((m) => ({ default: m.StylesPage })));
 
 const PAGES: Record<SettingsPage, { label: string; icon: LucideIcon }> = {
   general: { label: "General", icon: SlidersHorizontal },
   accounts: { label: "Accounts", icon: Upload },
   agents: { label: "AI agents", icon: Bot },
   presets: { label: "Presets", icon: Layers },
+  styles: { label: "Styles", icon: Palette },
   shortcuts: { label: "Shortcuts", icon: Keyboard },
 };
 
 /// Settings (UI-15): one window with a side list of pages. Accounts, AI agents and Keyboard
 /// shortcuts, once dialogs of their own, are pages here; Presets lists every preset and what
-/// the agent can do. Styles join it with UI-17.
+/// the agent can do; Styles shows every style as a card with a sketch of its look (UI-17).
 export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const page = useSettingsWindow((s) => s.page);
   const openSettings = useSettingsWindow((s) => s.openSettings);
@@ -102,6 +104,7 @@ export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = 
               {page === "accounts" && <AccountsPage />}
               {page === "agents" && <AgentsPage />}
               {page === "presets" && <PresetsPage onError={onError} />}
+              {page === "styles" && <StylesPage onError={onError} />}
               {page === "shortcuts" && <HotkeysPage />}
             </Suspense>
           </div>

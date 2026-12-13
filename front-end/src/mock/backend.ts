@@ -85,6 +85,31 @@ function presets(): unknown {
   return view;
 }
 
+/** A style of the user's own next to the built-ins, so Settings › Styles shows one (UI-17). */
+function styles(): unknown {
+  const view = structuredClone(answers.styles) as { styles: Array<Record<string, unknown> & { style: Record<string, unknown> }> };
+  const app = view.styles[0];
+  const look = structuredClone(app.style) as Record<string, Record<string, unknown>>;
+  look.captions = { ...look.captions, style: "pop", weight: 800, emphasisColor: "#39FF14", box: { on: true, color: "#000000", opacity: 0.6 } };
+  look.frame = { ...look.frame, background: { type: "gradient", preset: "aurora", colorStart: "#0B0F1A", colorEnd: "#1B2B4A" } };
+  view.styles.push({
+    ...app,
+    name: "Gaming neon",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/styles/Gaming neon",
+    design: "# Gaming neon\n\nDark with one neon green word in big captions. Cards stay off the game's own score.",
+    style: {
+      ...look,
+      kinds: [
+        { name: "kill count", job: "pin a number", trigger: "a number of kills or a score" },
+        { name: "round title", job: "signpost a part", trigger: "a new round or map" },
+      ],
+      sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
+    },
+  });
+  return view;
+}
+
 /** Four pauses in the 6 s smoke project, so Jump cuts shows a list after Find. */
 function silences(trackId: string): unknown {
   const pause = (n: number, startUs: number, endUs: number) => ({
@@ -209,6 +234,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
   if (cmd === "presets") return presets();
+  if (cmd === "styles") return styles();
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
   if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];

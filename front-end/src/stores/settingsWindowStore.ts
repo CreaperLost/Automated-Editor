@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** The pages of the Settings window (UI-15), in the order its side list shows them. */
-export const SETTINGS_PAGES = ["general", "accounts", "agents", "presets", "shortcuts"] as const;
+export const SETTINGS_PAGES = ["general", "accounts", "agents", "presets", "styles", "shortcuts"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 interface SettingsWindowStore {
@@ -9,9 +9,13 @@ interface SettingsWindowStore {
   page: SettingsPage | null;
   /** On the Presets page, the preset whose edit page (UI-16) is open; null for the list. */
   preset: string | null;
+  /** On the Styles page, the style whose page (UI-17) is open; null for the cards. */
+  style: string | null;
   openSettings: (page: SettingsPage) => void;
   /** Opens Settings at preset `name`'s edit page, or at the list with null. */
   openPreset: (name: string | null) => void;
+  /** Opens Settings at style `name`'s page, or at the cards with null. */
+  openStyle: (name: string | null) => void;
   closeSettings: () => void;
 }
 
@@ -19,7 +23,9 @@ interface SettingsWindowStore {
 export const useSettingsWindow = create<SettingsWindowStore>((set) => ({
   page: null,
   preset: null,
-  openSettings: (page) => set({ page, preset: null }),
-  openPreset: (preset) => set({ page: "presets", preset }),
-  closeSettings: () => set({ page: null, preset: null }),
+  style: null,
+  openSettings: (page) => set({ page, preset: null, style: null }),
+  openPreset: (preset) => set({ page: "presets", preset, style: null }),
+  openStyle: (style) => set({ page: "styles", preset: null, style }),
+  closeSettings: () => set({ page: null, preset: null, style: null }),
 }));
