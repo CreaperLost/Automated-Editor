@@ -2112,12 +2112,28 @@ export interface CaptionCueView {
   emphasis?: string;
   /** A graphic fills the frame over some of it; the caption gives way there. */
   underGraphic?: boolean;
+  /** What hand splits, joins, hidden words and the shortest time on screen made of it. */
+  counts?: CaptionCounts;
+}
+
+/** How captions were split, joined or hidden: for one caption, or summed over the track. */
+export interface CaptionCounts {
+  /** Captions that start at a break made by hand. */
+  split: number;
+  /** Words kept by hand in the caption before them where it would have broken. */
+  joined: number;
+  /** Short captions joined to the one before them so it stays `minOnScreenMs` on screen. */
+  held: number;
+  /** Heard words hidden from the captions. */
+  hidden: number;
 }
 
 export interface CaptionTrackView {
   /** The transcript captions read from; absent until something is transcribed. */
   trackId?: string | null;
   cues: CaptionCueView[];
+  /** The cues' counts summed. */
+  counts?: CaptionCounts;
   /** The short after a change to its own caption marks (an edit of the project). */
   project?: OpenedProject | null;
 }

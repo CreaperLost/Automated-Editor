@@ -2261,8 +2261,20 @@
     "resolution": 720
   },
   "project_caption_cues": {
+    "counts": {
+      "held": 1,
+      "hidden": 2,
+      "joined": 0,
+      "split": 1
+    },
     "cues": [
       {
+        "counts": {
+          "held": 1,
+          "hidden": 0,
+          "joined": 0,
+          "split": 0
+        },
         "endUs": 2350000,
         "startUs": 100000,
         "text": "Today we cut the pauses out.",
@@ -2285,6 +2297,12 @@
         ]
       },
       {
+        "counts": {
+          "held": 0,
+          "hidden": 2,
+          "joined": 0,
+          "split": 1
+        },
         "endUs": 5300000,
         "startUs": 4100000,
         "text": "Like this.",

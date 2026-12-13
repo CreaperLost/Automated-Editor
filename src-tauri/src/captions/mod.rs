@@ -372,6 +372,47 @@ pub struct CaptionCue {
     pub start_us: u64,
     pub end_us: u64,
     pub words: Vec<CueWord>,
+    /// What the caption marks and `minOnScreenMs` made of it.
+    pub counts: CueCounts,
+}
+
+/// How captions were split, joined or hidden: for one caption, or summed over a track.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CueCounts {
+    /// Captions that start at a break made by hand.
+    pub split: u32,
+    /// Words kept by hand in the caption before them where it would have broken.
+    pub joined: u32,
+    /// Short captions joined to the one before them so it stays `minOnScreenMs` on screen.
+    pub held: u32,
+    /// Heard words hidden from the captions (counted with the caption after them).
+    pub hidden: u32,
+}
+
+impl CueCounts {
+    pub fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl std::ops::AddAssign for CueCounts {
+    fn add_assign(&mut self, other: Self) {
+        self.split += other.split;
+        self.joined += other.joined;
+        self.held += other.held;
+        self.hidden += other.hidden;
+    }
+}
+
+impl std::iter::Sum for CueCounts {
+    fn sum<I: Iterator<Item = Self>>(iter: I) -> Self {
+        let mut total = Self::default();
+        for counts in iter {
+            total += counts;
+        }
+        total
+    }
 }
 
 fn ends_sentence(text: &str) -> bool {
@@ -402,13 +443,15 @@ pub fn build_cues(
     let max_words = settings
         .max_words
         .clamp(MAX_WORDS_RANGE.0, MAX_WORDS_RANGE.1) as usize;
-    // (word, source start, source end), in playback order once clips are reordered.
-    let mut words = Vec::new();
+    // In playback order once clips are reordered.
+    let mut words: Vec<ShownWord> = Vec::new();
     // Whether the transcript's next word starts a sentence, and whether a sentence's first
     // words were cut or hidden: the first one kept then starts it with a capital ("Um, today"
     // cut to "Today", not "today").
     let mut sentence_start = true;
     let mut capitalize = false;
+    // Heard words hidden since the last shown one: counted with the next shown word.
+    let mut hidden = 0;
     for word in &transcript.words {
         if word.kind != WordKind::Word || word.text.trim().is_empty() {
             continue;
@@ -418,6 +461,7 @@ pub fn build_cues(
         let span = mapper.edited_span_of(word.source_start_us, word.source_end_us);
         let Some((start_us, end_us)) = span.filter(|_| !mark.hidden) else {
             capitalize |= starts;
+            hidden += u32::from(span.is_some());
             continue;
         };
         let text = if settings.uppercase {
@@ -429,7 +473,7 @@ pub fn build_cues(
         };
         // Punctuation given as a word of its own joins the word before ("video" "." → "video.").
         if text.chars().all(|c| !c.is_alphanumeric()) {
-            if let Some((last, _, _)) = words.last_mut() {
+            if let Some((last, _, _, _)) = words.last_mut() {
                 let last: &mut CueWord = last;
                 last.text.push_str(&text);
                 continue;
@@ -445,18 +489,87 @@ pub fn build_cues(
             },
             word.source_start_us,
             word.source_end_us,
+            std::mem::take(&mut hidden),
         ));
     }
-    words.sort_by_key(|(word, _, _)| word.start_us);
+    words.sort_by_key(|(word, _, _, _)| word.start_us);
+    let marks: Vec<crate::transcript::CaptionMark> = words
+        .iter()
+        .map(|(word, _, _, _)| settings.mark(transcript, &word.id))
+        .collect();
+    let groups = grouped(&words, &marks, max_words);
+    // The same words grouped as if no caption were split or joined by hand: where the two
+    // differ is what the hand marks did.
+    let unmarked: Vec<_> = marks
+        .iter()
+        .map(|m| crate::transcript::CaptionMark {
+            cue_break: false,
+            cue_join: false,
+            ..*m
+        })
+        .collect();
+    let mut auto_cue = vec![0; words.len()];
+    for (n, group) in grouped(&words, &unmarked, max_words).iter().enumerate() {
+        for &i in group {
+            auto_cue[i] = n;
+        }
+    }
+    let mut cues: Vec<CaptionCue> = groups
+        .iter()
+        .map(|group| {
+            let mut cue = cue_from(group.iter().map(|&i| words[i].0.clone()).collect());
+            let first = group[0];
+            cue.counts = CueCounts {
+                split: u32::from(first > 0 && auto_cue[first - 1] == auto_cue[first]),
+                joined: group
+                    .windows(2)
+                    .filter(|w| auto_cue[w[0]] != auto_cue[w[1]])
+                    .count() as u32,
+                held: 0,
+                hidden: group.iter().map(|&i| words[i].3).sum(),
+            };
+            cue
+        })
+        .collect();
+    // Hidden words after the last caption count with it.
+    if let Some(last) = cues.last_mut() {
+        last.counts.hidden += hidden;
+    }
+    let hand_breaks: Vec<bool> = groups.iter().map(|g| marks[g[0]].cue_break).collect();
+    cues = held_on_screen(
+        cues,
+        &hand_breaks,
+        u64::from(settings.min_on_screen_ms) * 1_000,
+    );
+    // Each cue lingers briefly but never overlaps the next one.
+    for i in 0..cues.len() {
+        let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
+        let cue = &mut cues[i];
+        cue.end_us = (cue.end_us + LINGER_US)
+            .min(next_start)
+            .max(cue.start_us + 1);
+    }
+    cues
+}
 
+/// A shown word: the word, its source start and end, and the heard words hidden before it.
+type ShownWord = (CueWord, u64, u64, u32);
+
+/// `words` (in edited order) grouped into captions by `marks` (one per word): a caption breaks
+/// at a sentence end, a pause, `max_words`, or after [`MAX_CUE_US`].
+fn grouped(
+    words: &[ShownWord],
+    marks: &[crate::transcript::CaptionMark],
+    max_words: usize,
+) -> Vec<Vec<usize>> {
     // Whether a caption must end before word `i` whatever its length: a user's break, a
     // reordered clip, a sentence end or a pause before it.
     let natural_break = |i: usize| -> bool {
         let Some(prev) = i.checked_sub(1).map(|p| &words[p]) else {
             return true;
         };
-        let (word, source_start, _) = &words[i];
-        let mark = settings.mark(transcript, &word.id);
+        let (word, source_start, _, _) = &words[i];
+        let mark = &marks[i];
         mark.cue_break
             || *source_start < prev.2
             || (!mark.cue_join
@@ -471,19 +584,18 @@ pub fn build_cues(
             - i
     };
 
-    let mut cues: Vec<CaptionCue> = Vec::new();
-    let mut current: Vec<CueWord> = Vec::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut current: Vec<usize> = Vec::new();
     for i in 0..words.len() {
         let word = &words[i].0;
-        if let Some(last) = current.last() {
-            let first_start = current[0].start_us;
-            let mark = settings.mark(transcript, &word.id);
+        if let Some(&last) = current.last() {
+            let first_start = words[current[0]].0.start_us;
             // A user's break or join (from the caption track) wins over the automatic rules.
-            let full = !mark.cue_join
+            let full = !marks[i].cue_join
                 && (current.len() >= max_words
                     || word.end_us.saturating_sub(first_start) > MAX_CUE_US);
             if natural_break(i) {
-                cues.push(cue_from(std::mem::take(&mut current)));
+                groups.push(std::mem::take(&mut current));
             } else if full {
                 let mut next = Vec::new();
                 // Full one word before a sentence ends: that word would flash up alone
@@ -491,45 +603,38 @@ pub fn build_cues(
                 if current.len() >= 3
                     && current.len() >= max_words
                     && run_from(i) == 1
-                    && !settings.mark(transcript, &last.id).cue_join
+                    && !marks[last].cue_join
                 {
                     next.extend(current.pop());
                 }
-                cues.push(cue_from(std::mem::replace(&mut current, next)));
+                groups.push(std::mem::replace(&mut current, next));
             }
         }
-        current.push(word.clone());
+        current.push(i);
     }
     if !current.is_empty() {
-        cues.push(cue_from(current));
+        groups.push(current);
     }
-    let cues = held_on_screen(cues, u64::from(settings.min_on_screen_ms) * 1_000);
-    let mut cues = cues;
-    // Each cue lingers briefly but never overlaps the next one.
-    for i in 0..cues.len() {
-        let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
-        let cue = &mut cues[i];
-        cue.end_us = (cue.end_us + LINGER_US)
-            .min(next_start)
-            .max(cue.start_us + 1);
-    }
-    cues
+    groups
 }
 
 /// Cues shorter than `min_us` joined to the next one when it starts before they would have
-/// been on screen that long (and the two fit in [`MAX_CUE_US`]); the rest are held by the
-/// linger and `min_us` in [`build_cues`].
-fn held_on_screen(cues: Vec<CaptionCue>, min_us: u64) -> Vec<CaptionCue> {
+/// been on screen that long (and the two fit in [`MAX_CUE_US`]), unless that one starts at a
+/// break made by hand (`hand_breaks`, one per cue); the rest are held by the linger and
+/// `min_us` in [`build_cues`].
+fn held_on_screen(cues: Vec<CaptionCue>, hand_breaks: &[bool], min_us: u64) -> Vec<CaptionCue> {
     if min_us == 0 {
         return cues;
     }
     let mut out: Vec<CaptionCue> = Vec::with_capacity(cues.len());
-    for cue in cues {
+    for (cue, &hand_break) in cues.into_iter().zip(hand_breaks) {
         if let Some(last) = out.last_mut() {
             let short = cue.start_us.saturating_sub(last.start_us) < min_us;
-            if short && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
+            if short && !hand_break && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
                 last.end_us = cue.end_us;
                 last.words.extend(cue.words);
+                last.counts += cue.counts;
+                last.counts.held += 1;
                 continue;
             }
         }
@@ -599,6 +704,7 @@ fn cue_from(words: Vec<CueWord>) -> CaptionCue {
         start_us: words[0].start_us,
         end_us: words.last().map(|w| w.end_us).unwrap_or(words[0].end_us),
         words,
+        counts: CueCounts::default(),
     }
 }
 
@@ -1393,6 +1499,7 @@ pub fn rasterize_badge(keys: &[String], canvas_w: u32, canvas_h: u32) -> Option<
                 emphasis: false,
             })
             .collect(),
+        counts: CueCounts::default(),
     };
     let settings = CaptionSettings {
         enabled: true,
@@ -1511,6 +1618,74 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn captions_count_hand_splits_joins_hidden_words_and_held_lines() {
+        let mut t = transcript(&[
+            ("Go!", 0, 150),
+            ("Now", 350, 500),
+            ("we", 550, 650),
+            ("run.", 700, 900),
+            ("Then", 3000, 3200),
+            ("um", 3250, 3400),
+            ("we", 3450, 3600),
+            ("stop.", 3650, 3900),
+            ("And", 3950, 4100),
+            ("rest.", 4150, 4400),
+            ("Bye.", 4700, 4900),
+            ("Gone", 8000, 8200),
+        ]);
+        t.set_caption_mark("w-5", |m| m.hidden = true).unwrap();
+        // A new line at "we" 0.45 s after "Then": too soon for 0.8 s, but made by hand.
+        t.set_caption_mark("w-6", |m| m.cue_break = true).unwrap();
+        // "And" stays with "stop." over the sentence end.
+        t.set_caption_mark("w-8", |m| m.cue_join = true).unwrap();
+        // Hidden after the last line, and hidden but cut (never heard).
+        t.set_caption_mark("w-10", |m| m.hidden = true).unwrap();
+        t.set_caption_mark("w-11", |m| m.hidden = true).unwrap();
+        let map = mapper(&[(0, 5000)]);
+        let cues = |min: u32| {
+            let settings = CaptionSettings {
+                min_on_screen_ms: min,
+                ..Default::default()
+            };
+            build_cues(&t, &map, &settings)
+        };
+        let texts = |cues: &[CaptionCue]| -> Vec<String> {
+            cues.iter()
+                .map(|c| {
+                    c.words
+                        .iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        let off = cues(0);
+        assert_eq!(
+            texts(&off),
+            ["Go!", "Now we run.", "Then", "we stop. And rest."]
+        );
+        let total = |cues: &[CaptionCue]| cues.iter().map(|c| c.counts).sum::<CueCounts>();
+        let by_hand = CueCounts {
+            split: 1,
+            joined: 1,
+            held: 0,
+            hidden: 2,
+        };
+        assert_eq!(total(&off), by_hand);
+        // "um" counts with the line after it, "Bye." with the last.
+        assert_eq!(off[3].counts, by_hand);
+        // 0.8 s: "Go!" joins the next line (one held); the hand break before "we" stays.
+        let held = cues(800);
+        assert_eq!(
+            texts(&held),
+            ["Go! Now we run.", "Then", "we stop. And rest."]
+        );
+        assert_eq!(held[0].counts.held, 1);
+        assert_eq!(total(&held), CueCounts { held: 1, ..by_hand });
     }
 
     #[test]

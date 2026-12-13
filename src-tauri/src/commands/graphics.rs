@@ -1514,6 +1514,7 @@ fn style_caption_still(
                 emphasis: i == 1,
             })
             .collect(),
+        counts: Default::default(),
     };
     let (w, h) = (1280, 720);
     let raster = captions::rasterize_cue(&cue, &settings, &look, w, h)

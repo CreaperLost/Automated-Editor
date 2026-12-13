@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Captions } from "lucide-react";
 import { Button } from "../ui";
 import { api } from "../../lib/ipc";
+import { captionCountsText, captionTrackMeta } from "../../lib/captionCounts";
 import type { CaptionCueView, CaptionEdit, CaptionTrackView } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { HeaderRow, ResizeGrip, type TimelineView } from "./timelineShared";
@@ -142,6 +143,7 @@ export function useCaptionLane({
   });
 
   const shown = !!track.trackId;
+  const minOnScreenMs = openedProject?.captions?.minOnScreenMs ?? 0;
   const header = shown ? (
     <HeaderRow
       key="captions"
@@ -149,7 +151,8 @@ export function useCaptionLane({
       tone="caption"
       icon={Captions}
       name="Captions"
-      meta={openedProject?.captions?.enabled ? `${track.cues.length} shown` : "Off in export"}
+      meta={openedProject?.captions?.enabled ? captionTrackMeta(track.cues.length, track.counts) : "Off in export"}
+      title={captionCountsText(track.counts, minOnScreenMs) || undefined}
       grip={<ResizeGrip label="the captions track" height={height} onResize={onResize} />}
       actions={
         cue && (
@@ -208,7 +211,7 @@ export function useCaptionLane({
                 width: view.pct(Math.max(1, endUs - startUs)),
                 minWidth: editing ? 160 : undefined,
               }}
-              title={`${item.text}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
+              title={`${item.text}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
               onClick={(event) => {
                 event.stopPropagation();
                 setSelected(index);
