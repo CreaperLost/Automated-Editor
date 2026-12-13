@@ -99,7 +99,9 @@ fn gather_batch(out: &mut Corrections, batch: &Batch) {
                 }
             }
         }
-        Change::Edits { .. } if matches!(batch.status, Status::Rejected | Status::Undone) => {
+        Change::Edits { .. } | Change::Hype { .. }
+            if matches!(batch.status, Status::Rejected | Status::Undone) =>
+        {
             out.edits_turned_down
                 .push(batch.reason.chars().take(120).collect());
         }

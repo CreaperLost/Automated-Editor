@@ -50,6 +50,7 @@ function kindLabel(batch: ProposalBatch) {
   if (batch.kind === "edits") return "Edits";
   if (batch.kind === "rule") return "Rule";
   if (batch.kind === "stock") return "Stock";
+  if (batch.kind === "hype") return "Hype";
   return ACTION_LABEL[batch.action ?? ""] ?? batch.action ?? "Action";
 }
 

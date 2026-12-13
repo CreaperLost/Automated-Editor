@@ -100,6 +100,8 @@ pub enum Change {
     /// Stock footage or photos to download and import (FTG-6). Only the user accepts it
     /// (never autopilot): nothing is downloaded before.
     Stock { items: Vec<crate::stock::StockItem> },
+    /// The hype pass's sounds, zooms, shakes and pop words (HYP-3), replacing its last ones.
+    Hype { hits: Vec<crate::hype::Hit> },
 }
 
 const MAX_RULE_CHARS: usize = 400;
@@ -804,6 +806,33 @@ pub fn propose_edits(
     })
 }
 
+/// The hype pass's `hits` as a pending batch, made for the edit as it is now.
+pub fn propose_hype(
+    reader: &ProjectReader,
+    proposals: &mut Proposals,
+    agent: &str,
+    hits: Vec<crate::hype::Hit>,
+    reason: &str,
+) -> Result<String, String> {
+    if hits.is_empty() {
+        return Err("No moment to hit".into());
+    }
+    let summary = hits.iter().map(crate::hype::line).collect();
+    proposals.add(Batch {
+        id: String::new(),
+        agent: agent.to_string(),
+        reason: check_reason(reason)?,
+        created_at: now(),
+        base_revision: reader.document().revision,
+        change: Change::Hype { hits },
+        status: Status::Pending,
+        decided_at: None,
+        auto: false,
+        applied_revision: None,
+        summary,
+    })
+}
+
 /// A rule for the user to accept into preset `preset` (the project's when none).
 pub fn propose_rule(
     reader: &ProjectReader,
@@ -1038,6 +1067,32 @@ pub fn accept(
                 Vec::new(),
             )
         }
+        Change::Hype { hits } => {
+            if batch.status != Status::Pending {
+                return Err(format!("{id} is already decided"));
+            }
+            if document.revision != base_revision {
+                return Err(format!(
+                    "{id} was made for revision {base_revision} and the edit has changed since. \
+                     Run the hype pass again."
+                ));
+            }
+            let root = reader.root().to_path_buf();
+            let mut imported = Vec::new();
+            let done = crate::hype::apply(document, &root, hits, &mut imported).and_then(|next| {
+                reader.name_next_step("Hype pass".into());
+                reader.commit_document(expected_revision, next)
+            });
+            match done {
+                Ok(project) => (Some(project), Vec::new()),
+                Err(e) => {
+                    for asset in &imported {
+                        crate::media_bin::remove_files(&root, asset);
+                    }
+                    return Err(e);
+                }
+            }
+        }
         Change::Cuts {
             stream,
             words,
@@ -1112,7 +1167,7 @@ pub fn accept(
     }
     match &mut batch.change {
         Change::Action { .. } | Change::Rule { .. } | Change::Stock { .. } => {}
-        Change::Edits { .. } => {
+        Change::Edits { .. } | Change::Hype { .. } => {
             batch.status = Status::Accepted;
             batch.decided_at = Some(now());
         }
@@ -1146,7 +1201,7 @@ pub fn reject(
     }
     match &mut batch.change {
         Change::Action { .. } => return Err(format!("{id} was already applied; undo it instead")),
-        Change::Edits { .. } | Change::Rule { .. } | Change::Stock { .. } => {
+        Change::Edits { .. } | Change::Hype { .. } | Change::Rule { .. } | Change::Stock { .. } => {
             match (batch.status, rejected) {
                 (Status::Pending, true) => {
                     batch.status = Status::Rejected;
@@ -1327,7 +1382,7 @@ fn set_undone(batch: &mut Batch, undone: impl Fn(u64) -> bool, by_agent: bool) {
         Change::Action { .. } | Change::Rule { .. } | Change::Stock { .. } => {
             batch.status = Status::Undone
         }
-        Change::Edits { .. } => batch.status = Status::Pending,
+        Change::Edits { .. } | Change::Hype { .. } => batch.status = Status::Pending,
         Change::Cuts { items, .. } => {
             for item in items.iter_mut() {
                 if item.state == ItemState::Accepted && item.revision.is_some_and(&undone) {
@@ -1465,6 +1520,11 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
                     out.preset = Some(preset.clone());
                 }
                 Change::Stock { .. } => out.kind = "stock",
+                Change::Hype { .. } => {
+                    out.kind = "hype";
+                    out.stale =
+                        batch.status == Status::Pending && batch.base_revision != document.revision;
+                }
                 Change::Edits { edits, .. } => {
                     out.edits = Some(edits.clone());
                     out.stale =

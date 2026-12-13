@@ -13,7 +13,7 @@ pub const MERGE_US: u64 = 1_000_000;
 /// An input burst this close to a moment makes it stronger.
 const BURST_NEAR_US: u64 = 500_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Joke,
@@ -349,7 +349,7 @@ fn path(root: &Path) -> PathBuf {
 }
 
 /// The edit's times, in a word: every clip's place, source and speed. A cut changes it; a
-/// zoom, a layout or a caption doesn't.
+/// zoom, a layout, a caption or a sound effect doesn't.
 pub fn stamp(document: &crate::project::revision::EditDocument) -> String {
     // FNV-1a, so the stamp is the same on every build.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -359,9 +359,21 @@ pub fn stamp(document: &crate::project::revision::EditDocument) -> String {
             hash = hash.wrapping_mul(0x0100_0000_01b3);
         }
     };
+    // Sound effects (the hype pass's own) move no time.
+    let effect = |asset: &str| {
+        document.asset(asset).is_some_and(|a| {
+            !a.streams.is_empty()
+                && a.streams
+                    .iter()
+                    .all(|s| s.role == crate::sequence::Role::Effects)
+        })
+    };
     for track in &document.sequence.tracks {
+        if !track.clips.is_empty() && track.clips.iter().all(|c| effect(&c.asset)) {
+            continue;
+        }
         eat(track.id.as_bytes());
-        for clip in &track.clips {
+        for clip in track.clips.iter().filter(|c| !effect(&c.asset)) {
             eat(clip.asset.as_bytes());
             eat(clip.stream.as_bytes());
             for n in [clip.start_us, clip.in_us, clip.duration_us] {

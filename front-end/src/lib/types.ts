@@ -1143,7 +1143,7 @@ export interface Style {
   /** Images and clips it was made from: files in its folder, or full paths to copy in. */
   /** `thumbnail`: an example thumbnail, shown to the image model when one is generated. */
   references?: { file: string; note?: string; thumbnail?: boolean }[];
-  sound?: { policy?: string; cues?: { role: string; sound: string }[] };
+  sound?: { policy?: string; cues?: { role: string; sound: string }[]; perMinute?: number; gapS?: number };
   /** How a generated thumbnail looks, in a few rules (PUB-1). */
   thumbnail?: string[];
 }
@@ -2583,7 +2583,7 @@ export interface ProposalBatch {
   baseRevision: number;
   /** `action`: one of the app's own actions the agent ran, applied at once. */
   /** `stock`: Pexels files to download and import, only once the user accepts. */
-  kind: "cuts" | "edits" | "action" | "rule" | "stock";
+  kind: "cuts" | "edits" | "action" | "rule" | "stock" | "hype";
   /** For an action: which (`silence`, `fillers`, ...). */
   action?: string;
   /** For cuts on a take short's own timeline: that short. */

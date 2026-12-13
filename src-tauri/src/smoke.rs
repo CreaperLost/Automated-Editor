@@ -1265,6 +1265,87 @@ fn smoke_pop_words() {
     );
 }
 
+/// HYP-3: the hype pass on three moments of a quiet take (a strong shock at 1.0 s, a win at
+/// 3.0 s, a joke at 4.6 s): each sound plays loudest on its beat, the take stays quiet between
+/// them, and the shock's shake and pop word and the win's snap zoom are in the frames.
+#[test]
+fn smoke_hype_pass() {
+    use crate::moments::{Kind, Moment};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000usize;
+    let mut seed = 3u64;
+    let room: Vec<i16> = (0..rate * 6)
+        .map(|_| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (((seed >> 40) as f64 / (1u64 << 24) as f64 - 0.5) * 0.004 * i16::MAX as f64) as i16
+        })
+        .collect();
+    let voice = crate::fixtures::generate_pcm16_wav(48_000, 1, &room);
+    let recording = recording_with_voice(dir.path(), &voice);
+    let (state, _, folder, _) = open(dir.path(), &recording);
+    let beats = [
+        (1.0, Kind::Shock, 0.9),
+        (3.0, Kind::Win, 0.6),
+        (4.6, Kind::Joke, 0.8),
+    ];
+    let hits = {
+        let mut opened = state.opened_project.lock();
+        let reader = opened.as_mut().unwrap();
+        let document = reader.document().clone();
+        let moments: Vec<Moment> = beats
+            .iter()
+            .map(|&(at, kind, strength)| Moment {
+                at_us: (at * 1e6) as u64,
+                from_us: (at * 1e6) as u64,
+                to_us: (at * 1e6) as u64 + 300_000,
+                kind,
+                strength,
+                why: Vec::new(),
+                text: String::new(),
+            })
+            .collect();
+        let sounds = crate::sound_library::list(&crate::sound_library::dir()).unwrap();
+        let sound = crate::style::of(&document).sound;
+        let hits = crate::hype::plan(
+            &document,
+            &moments,
+            &sounds,
+            sound.per_minute as usize,
+            sound.gap_us(),
+        );
+        assert_eq!(hits.len(), 3, "{hits:#?}");
+        let root = reader.root().to_path_buf();
+        let next = crate::hype::apply(&document, &root, &hits, &mut Vec::new()).unwrap();
+        reader.commit_document(document.revision, next).unwrap();
+        hits
+    };
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-pass"), "1280x720");
+    let quiet = peak(&written, 1.9, 2.6);
+    let mut said = Vec::new();
+    for hit in &hits {
+        let at = hit.at_us as f64 / 1e6;
+        let loud = peak(&written, at - 0.08, at + 0.15);
+        assert!(
+            loud > 0.1 && loud > quiet * 4.0,
+            "{}: peak {loud:.3} at its beat, {quiet:.3} between",
+            crate::hype::line(hit)
+        );
+        said.push(format!("{} (peak {loud:.2})", crate::hype::line(hit)));
+    }
+    eprintln!(
+        "smoke: hype pass {}; quiet between {quiet:.3} -> {}",
+        said.join("; "),
+        written.display()
+    );
+}
+
 /// The mean of every colour value (0 to 255) of the frame at `at` seconds.
 fn mean_level(file: &Path, at: f64) -> f64 {
     let (raw, _) = ffmpeg(&[

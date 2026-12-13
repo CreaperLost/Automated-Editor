@@ -170,15 +170,14 @@ pub fn project_graphic_cues_impl(
     apply: bool,
 ) -> Result<GraphicCuesPlaced, String> {
     use crate::graphic_cues as gc;
-    use crate::sequence::edit::{apply_reserving, SequenceEdit};
-    use crate::sequence::{Role, SourceRange};
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
     require_handle(reader, project_handle)?;
     let root = reader.root().to_path_buf();
     let document = reader.document().clone();
-    let mut set = crate::style::of(&document).sound.cues.clone();
+    let sound_style = crate::style::of(&document).sound;
+    let mut set = sound_style.cues.clone();
     for cue in cues {
         set.retain(|c| !c.role.eq_ignore_ascii_case(&cue.role));
         set.push(cue);
@@ -195,7 +194,12 @@ pub fn project_graphic_cues_impl(
             Err(_) => Vec::new(),
         }
     });
-    let planned = gc::plan(&moments, &set);
+    let planned = gc::plan(
+        &moments,
+        &set,
+        sound_style.per_minute as usize,
+        sound_style.gap_us(),
+    );
     let mut out = GraphicCuesPlaced {
         project: None,
         moments: moments.len(),
@@ -205,112 +209,26 @@ pub fn project_graphic_cues_impl(
     let existing = document
         .sequence
         .audio_tracks()
-        .find(|t| t.name == gc::TRACK_NAME && !t.locked)
-        .map(|t| t.id.clone());
-    if !apply || (out.planned.is_empty() && existing.is_none()) {
+        .any(|t| t.name == gc::TRACK_NAME && !t.locked);
+    if !apply || (out.planned.is_empty() && !existing) {
         return Ok(out);
     }
-    let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
     let mut next = document.clone();
-    let track_id = match existing {
-        Some(id) => {
-            if let Some(track) = next.sequence.tracks.iter_mut().find(|t| t.id == id) {
-                track.clips.clear();
-            }
-            id
-        }
-        None => {
-            let (sequence, id) = library::add_track(
-                &next,
-                Role::Effects,
-                gc::TRACK_NAME,
-                taken.iter().map(String::as_str),
-            )?;
-            next.sequence = sequence;
-            id
-        }
-    };
-    // Each sound once: its media in the project and where its loudest moment is.
-    let lib = library::dir();
     let mut imported: Vec<Asset> = Vec::new();
-    let mut sounds: std::collections::BTreeMap<String, (String, u64, u64)> = Default::default();
-    let mut placed_ok = || -> Result<(), String> {
-        for p in &out.planned {
-            if sounds.contains_key(&p.sound) {
-                continue;
-            }
-            let sound = library::find(&lib, &p.sound)?;
-            let (asset, new) = library::asset_for(&next, &root, &sound)?;
-            sounds.insert(
-                p.sound.clone(),
-                (asset.id.clone(), asset.duration_us.max(1), sound.peak_us),
-            );
-            if new {
-                imported.push(asset.clone());
-            }
-            if next.asset(&asset.id).is_none() {
-                next.assets.push(asset);
-            }
-        }
-        let starts: Vec<(u64, &str)> = out
-            .planned
-            .iter()
-            .map(|p| {
-                let peak = sounds[&p.sound].2;
-                (p.moment.at_us.saturating_sub(peak), p.sound.as_str())
-            })
-            .collect();
-        let length_before = next.sequence.duration_us();
-        for (i, &(at, sound)) in starts.iter().enumerate() {
-            let (asset_id, length, _) = sounds[sound].clone();
-            let room = starts
-                .get(i + 1)
-                .map_or(u64::MAX, |n| n.0.saturating_sub(at));
-            let length = length.min(room);
-            if length == 0 {
-                continue;
-            }
-            let before: Vec<String> = next.sequence.clips().map(|(_, c)| c.id.clone()).collect();
-            let (placed, _) = apply_reserving(
-                &next.sequence,
-                &next.assets,
-                &SequenceEdit::PlaceAsset {
-                    asset_id: asset_id.clone(),
-                    at_us: at,
-                    track_id: Some(track_id.clone()),
-                    streams: Vec::new(),
-                    range: Some(SourceRange {
-                        start_us: 0,
-                        end_us: length,
-                    }),
-                },
-                taken.iter().map(String::as_str),
-            )?;
-            if placed.duration_us() > length_before.max(at + length) {
-                return Err("Placing the cues would have moved the video".into());
-            }
-            next.sequence = placed;
-            if length == room {
-                let fresh = next
-                    .sequence
-                    .tracks
-                    .iter_mut()
-                    .flat_map(|t| t.clips.iter_mut())
-                    .find(|c| c.asset == asset_id && !before.contains(&c.id));
-                if let Some(clip) = fresh {
-                    clip.mix.fade_out_us = gc::TAIL_FADE_US.min(length / 2);
-                }
-            }
-        }
-        next.audio
-            .tracks
-            .entry(track_id.clone())
-            .or_default()
-            .duck_db
-            .get_or_insert(gc::DUCK_DB);
-        Ok(())
-    };
-    let result = placed_ok().and_then(|()| reader.commit_document(expected_revision, next));
+    let hits: Vec<(u64, String)> = out
+        .planned
+        .iter()
+        .map(|p| (p.moment.at_us, p.sound.clone()))
+        .collect();
+    let result = library::place_hits(
+        &mut next,
+        &root,
+        gc::TRACK_NAME,
+        &hits,
+        gc::DUCK_DB,
+        &mut imported,
+    )
+    .and_then(|()| reader.commit_document(expected_revision, next));
     match result {
         Ok(project) => {
             out.project = Some(project);
