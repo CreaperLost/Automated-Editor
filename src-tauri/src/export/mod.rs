@@ -1216,6 +1216,29 @@ impl SceneEvaluator {
                 }
                 None => y,
             };
+            // Off the camera wherever this moment's layout puts it (GAM-4), moving with it.
+            let (x, y) =
+                if self.document.short_layout.is_none() && self.document.captions.clear_camera {
+                    let at = |parts: &crate::layouts::arrange::Arrangement| {
+                        let placed = match parts.camera.filter(|c| c.opacity > 0.05) {
+                            Some(c) => crate::captions::clear_of_camera(
+                                (x, y),
+                                (caption.width, caption.height),
+                                (self.width, self.height),
+                                (c.rect.x, c.rect.y, c.rect.w, c.rect.h),
+                            ),
+                            None => (x, y),
+                        };
+                        (placed.0 as f32, placed.1 as f32)
+                    };
+                    let ((ax, ay), (bx, by), t) = (at(&from), at(&to), frame.weight);
+                    (
+                        (ax + (bx - ax) * t).round() as u32,
+                        (ay + (by - ay) * t).round() as u32,
+                    )
+                } else {
+                    (x, y)
+                };
             scene.push_caption(caption, x, y);
         }
         self.push_graphics(&mut scene, &shown, edited_us, false)?;

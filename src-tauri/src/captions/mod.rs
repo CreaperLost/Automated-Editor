@@ -125,6 +125,14 @@ pub struct CaptionSettings {
     /// Most lines a caption takes; a longer one is drawn smaller to fit.
     #[serde(default = "default_max_lines")]
     pub max_lines: u32,
+    /// A caption stays at least this long, ms (GAM-4): held over the pause after it, or joined
+    /// to the next one when that starts sooner. 0 turns it off.
+    #[serde(default)]
+    pub min_on_screen_ms: u32,
+    /// Moved off the camera wherever the layout puts it (GAM-4): beside it, else above or
+    /// below it. A camera filling most of the frame is left alone.
+    #[serde(default = "default_true")]
+    pub clear_camera: bool,
     // How they look: never stored, put on from the project's style as the document is drawn
     // (`style::dress`).
     #[serde(skip, default = "default_text_color")]
@@ -196,6 +204,8 @@ impl Default for CaptionSettings {
             uppercase: false,
             max_words: default_max_words(),
             max_lines: default_max_lines(),
+            min_on_screen_ms: 0,
+            clear_camera: true,
             own_marks: Default::default(),
         }
     }
@@ -231,6 +241,9 @@ impl CaptionSettings {
                 "Words per caption must be between {} and {}",
                 MAX_WORDS_RANGE.0, MAX_WORDS_RANGE.1
             ));
+        }
+        if self.min_on_screen_ms > 3_000 {
+            return Err("A caption's shortest time on screen is 0 to 3000 ms".into());
         }
         if !(1..=MAX_LINES as u32).contains(&self.max_lines) {
             return Err(format!("A caption takes 1 to {MAX_LINES} lines"));
@@ -490,6 +503,8 @@ pub fn build_cues(
     if !current.is_empty() {
         cues.push(cue_from(current));
     }
+    let cues = held_on_screen(cues, u64::from(settings.min_on_screen_ms) * 1_000);
+    let mut cues = cues;
     // Each cue lingers briefly but never overlaps the next one.
     for i in 0..cues.len() {
         let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
@@ -499,6 +514,84 @@ pub fn build_cues(
             .max(cue.start_us + 1);
     }
     cues
+}
+
+/// Cues shorter than `min_us` joined to the next one when it starts before they would have
+/// been on screen that long (and the two fit in [`MAX_CUE_US`]); the rest are held by the
+/// linger and `min_us` in [`build_cues`].
+fn held_on_screen(cues: Vec<CaptionCue>, min_us: u64) -> Vec<CaptionCue> {
+    if min_us == 0 {
+        return cues;
+    }
+    let mut out: Vec<CaptionCue> = Vec::with_capacity(cues.len());
+    for cue in cues {
+        if let Some(last) = out.last_mut() {
+            let short = cue.start_us.saturating_sub(last.start_us) < min_us;
+            if short && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
+                last.end_us = cue.end_us;
+                last.words.extend(cue.words);
+                continue;
+            }
+        }
+        out.push(cue);
+    }
+    // What is left short is held into the gap after it.
+    for i in 0..out.len() {
+        let next = out.get(i + 1).map_or(u64::MAX, |c| c.start_us);
+        let cue = &mut out[i];
+        cue.end_us = cue.end_us.max((cue.start_us + min_us).min(next));
+    }
+    out
+}
+
+/// Caption `(x, y)` of `w` x `h` moved off `camera` (x, y, w, h on the canvas) when it lies
+/// over it: centred beside it when there is room, else above it (a low caption) or below it.
+/// A camera over most of the frame (camera only, a presenter) is left alone.
+pub fn clear_of_camera(
+    (x, y): (u32, u32),
+    (w, h): (u32, u32),
+    (canvas_w, canvas_h): (u32, u32),
+    camera: (f32, f32, f32, f32),
+) -> (u32, u32) {
+    let (cx, cy, cw, ch) = camera;
+    let (cw_, ch_) = (canvas_w as f32, canvas_h as f32);
+    if cw <= 0.0 || ch <= 0.0 || cw * ch > 0.5 * cw_ * ch_ {
+        return (x, y);
+    }
+    let margin = (ch_ * 0.02).round();
+    let over = |x: f32, y: f32| {
+        x < cx + cw + margin
+            && cx - margin < x + w as f32
+            && y < cy + ch + margin
+            && cy - margin < y + h as f32
+    };
+    let (fx, fy) = (x as f32, y as f32);
+    if !over(fx, fy) {
+        return (x, y);
+    }
+    // Beside it: the wider side, if the caption fits there.
+    let left = cx - margin;
+    let right = cw_ - (cx + cw + margin);
+    let (band_x, band_w) = if left >= right {
+        (0.0, left)
+    } else {
+        (cx + cw + margin, right)
+    };
+    if band_w >= w as f32 {
+        let nx = band_x + (band_w - w as f32) / 2.0;
+        return (nx.round().max(0.0) as u32, y);
+    }
+    // Above a low camera, below a high one.
+    let low = cy + ch / 2.0 > ch_ / 2.0;
+    let ny = if low {
+        cy - margin - h as f32
+    } else {
+        cy + ch + margin
+    };
+    if ny >= 0.0 && ny + h as f32 <= ch_ {
+        return (x, ny.round() as u32);
+    }
+    (x, y)
 }
 
 fn cue_from(words: Vec<CueWord>) -> CaptionCue {
@@ -1382,6 +1475,68 @@ mod tests {
         crate::shorts::set_caption_mark(&mut short, &t, "w-2", |m| m.cue_break = false).unwrap();
         assert!(short.caption_marks.is_empty());
         assert!(crate::shorts::set_caption_mark(&mut short, &t, "w-9", |_| {}).is_err());
+    }
+
+    #[test]
+    fn short_captions_stay_long_enough_to_read() {
+        // "Go!" then, 0.2 s later, a new sentence: "Go!" would flash for 0.2 s.
+        let t = transcript(&[
+            ("Go!", 0, 150),
+            ("Now", 350, 500),
+            ("we", 550, 650),
+            ("run.", 700, 900),
+            ("Wait.", 3000, 3200),
+        ]);
+        let map = mapper(&[(0, 5000)]);
+        let spans = |min: u32| -> Vec<(u64, u64, usize)> {
+            let settings = CaptionSettings {
+                min_on_screen_ms: min,
+                ..Default::default()
+            };
+            build_cues(&t, &map, &settings)
+                .iter()
+                .map(|c| (c.start_us / 1000, c.end_us / 1000, c.words.len()))
+                .collect()
+        };
+        // Off: as before.
+        assert_eq!(spans(0)[0], (0, 350, 1));
+        // 0.8 s: "Go!" joins the next line; the lone "Wait." is held 0.8 s.
+        let held = spans(800);
+        assert_eq!(held[0].2, 4, "{held:?}");
+        assert_eq!(held[1].0, 3000);
+        assert!(held[1].1 >= 3800, "{held:?}");
+        assert!(CaptionSettings {
+            min_on_screen_ms: 4000,
+            ..Default::default()
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn captions_move_off_the_camera() {
+        let canvas = (1920, 1080);
+        let caption = (800, 80);
+        // A bubble bottom right, a low caption over it: it moves left of the bubble.
+        let at = (560, 900);
+        let bubble = (1500.0, 760.0, 380.0, 280.0);
+        let (x, y) = clear_of_camera(at, caption, canvas, bubble);
+        assert_eq!(y, 900);
+        assert!(x + 800 <= 1500, "{x}");
+        // A wide camera strip along the bottom: the caption goes above it.
+        let strip = (0.0, 860.0, 1920.0, 220.0);
+        let (x, y) = clear_of_camera(at, caption, canvas, strip);
+        assert_eq!(x, 560);
+        assert!(y + 80 <= 860, "{y}");
+        // Clear already, or a camera filling the frame: left where it was.
+        assert_eq!(
+            clear_of_camera((560, 100), caption, canvas, bubble),
+            (560, 100)
+        );
+        assert_eq!(
+            clear_of_camera(at, caption, canvas, (0.0, 0.0, 1920.0, 1080.0)),
+            at
+        );
     }
 
     /// Dogfood 30 Nov: "Um, today I ..." with "Um," cut showed "today I ...".

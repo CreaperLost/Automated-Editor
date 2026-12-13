@@ -186,6 +186,16 @@ export const CaptionsSection: React.FC = () => {
             unit=""
             onChange={(maxLines) => update({ maxLines })}
           />
+          <RangeRow
+            label="Shortest time on screen"
+            value={(draft.minOnScreenMs ?? 0) / 1000}
+            min={0}
+            max={3}
+            step={0.1}
+            unit=" s"
+            onChange={(s) => update({ minOnScreenMs: Math.round(s * 1000) })}
+          />
+          <Toggle label="Keep off the camera" checked={draft.clearCamera ?? true} onChange={(clearCamera) => update({ clearCamera })} />
         </MoreSettings>
         <Toggle label="ALL CAPS" checked={draft.uppercase} onChange={(uppercase) => update({ uppercase })} />
       </fieldset>

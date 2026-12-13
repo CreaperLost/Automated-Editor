@@ -80,6 +80,11 @@ pub struct PickSettings {
     pub paced: bool,
     /// With `paced`: picked shots that may start in any minute (1 to 10).
     pub shots_per_minute: u32,
+    /// Screen only while the speaker is quiet: the camera shows only while they talk (GAM-4,
+    /// gameplay). Reads speech even when `require_speech` is off.
+    pub quiet: bool,
+    /// With `quiet`: shorter quiet stretches keep the camera.
+    pub quiet_min_ms: u32,
 }
 
 impl Default for PickSettings {
@@ -97,6 +102,8 @@ impl Default for PickSettings {
             rest_size_pct: 100.0,
             paced: false,
             shots_per_minute: 3,
+            quiet: false,
+            quiet_min_ms: 4_000,
         }
     }
 }
@@ -136,6 +143,9 @@ impl PickSettings {
         if !(1..=10).contains(&self.shots_per_minute) {
             return Err("Shots a minute is 1 to 10".into());
         }
+        if !(1_000..=60_000).contains(&self.quiet_min_ms) {
+            return Err("Shortest quiet stretch is 1 to 60 s".into());
+        }
         Ok(())
     }
 }
@@ -170,14 +180,24 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
     } else {
         Vec::new()
     };
+    let quiet: Vec<(u64, u64)> = if settings.quiet {
+        quiet_ranges(input.speech, start, end, settings.quiet_min_ms)
+    } else {
+        Vec::new()
+    };
     let mut camera: Vec<(u64, u64)> = Vec::new();
     if settings.rest {
-        let speech: Vec<(u64, u64)> = input
-            .speech
-            .iter()
-            .map(|&r| clip(r))
-            .filter(|(a, b)| b > a)
-            .collect();
+        // Speech is read for the quiet rule too; the rest rule needs it only when required.
+        let speech: Vec<(u64, u64)> = if settings.require_speech {
+            input
+                .speech
+                .iter()
+                .map(|&r| clip(r))
+                .filter(|(a, b)| b > a)
+                .collect()
+        } else {
+            vec![(start, end)]
+        };
         camera.extend(rest_ranges(
             &speech,
             input.telemetry,
@@ -197,7 +217,11 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
         }
     }
     let screen = merge(screen, MERGE_GAP_US);
-    let camera = subtract(&merge(camera, MERGE_GAP_US), &screen);
+    let quiet = subtract(&quiet, &screen);
+    let camera = subtract(
+        &merge(camera, MERGE_GAP_US),
+        &merge([screen.clone(), quiet.clone()].concat(), 0),
+    );
     let camera_layout = Layout::CameraOnly(CameraOnly {
         size_pct: settings.rest_size_pct,
         punch_in: 1.0,
@@ -205,6 +229,9 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
     let mut picked: Vec<(u64, u64, Layout, &str)> = Vec::new();
     for &(a, b) in screen.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
         picked.push((a, b, Layout::ScreenOnly(ScreenOnly::default()), "busy"));
+    }
+    for &(a, b) in quiet.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
+        picked.push((a, b, Layout::ScreenOnly(ScreenOnly::default()), "quiet"));
     }
     for &(a, b) in camera.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
         let rule = if settings.hook && a == start {
@@ -239,6 +266,21 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
                 Some(layout),
             )
         })
+        .collect()
+}
+
+/// The stretches of `[start, end)` with no speech for at least `min_ms`: where the quiet rule
+/// hides the camera.
+pub fn quiet_ranges(speech: &[(u64, u64)], start: u64, end: u64, min_ms: u32) -> Vec<(u64, u64)> {
+    let min_us = u64::from(min_ms) * 1_000;
+    let talk: Vec<(u64, u64)> = speech
+        .iter()
+        .map(|&(a, b)| (a.max(start), b.min(end)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    subtract(&[(start, end)], &merge(talk, 0))
+        .into_iter()
+        .filter(|(a, b)| b - a >= min_us)
         .collect()
 }
 
@@ -698,6 +740,53 @@ mod tests {
         let lead = MOVE + ACTIVITY_LEAD_US;
         assert_eq!(spans, vec![(11 * S, 30 * S - lead), (40 * S, 60 * S)]);
         assert!(picked.iter().all(|s| s.media.as_deref() == Some("rec")));
+    }
+
+    #[test]
+    fn quiet_hides_the_camera_while_the_player_is_silent() {
+        // Gameplay: input all the time, talk at 0-10 s, 12-20 s and 40-45 s.
+        let telemetry = stream((0..60).map(|i| click(i * S)).collect());
+        let settings = PickSettings {
+            rest: false,
+            quiet: true,
+            require_speech: false,
+            ..PickSettings::default()
+        };
+        let picked = pick(
+            &PickInput {
+                start_us: 0,
+                end_us: 60 * S,
+                media: Some("rec".into()),
+                telemetry: &telemetry,
+                speech: &[(0, 10 * S), (12 * S, 20 * S), (40 * S, 45 * S)],
+                move_us: MOVE,
+            },
+            &settings,
+        );
+        let spans: Vec<(u64, u64, &str)> = picked
+            .iter()
+            .map(|s| {
+                (
+                    s.source_start_us,
+                    s.source_end_us,
+                    s.rule.as_deref().unwrap_or(""),
+                )
+            })
+            .collect();
+        // The 2 s pause keeps the camera; long silences show the game alone.
+        assert_eq!(
+            spans,
+            vec![(20 * S, 40 * S, "quiet"), (45 * S, 60 * S, "quiet")]
+        );
+        assert!(picked
+            .iter()
+            .all(|s| matches!(s.layout, Some(Layout::ScreenOnly(_)))));
+        assert!(PickSettings {
+            quiet_min_ms: 500,
+            ..settings
+        }
+        .validate()
+        .is_err());
     }
 
     #[test]

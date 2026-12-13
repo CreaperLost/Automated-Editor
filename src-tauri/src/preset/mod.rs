@@ -181,8 +181,11 @@ pub fn builtin() -> Vec<Preset> {
             values: object(serde_json::json!({
                 "audio": { "normalize": true, "matchTakes": true },
                 "layout": { "screenScalePct": 100.0 },
-                "layouts": { "transitionMs": 0 },
-                "captions": { "enabled": false },
+                "layouts": {
+                    "transitionMs": 0,
+                    "pick": { "rest": false, "quiet": true, "quietMinMs": 4000 }
+                },
+                "captions": { "enabled": false, "minOnScreenMs": 800 },
                 "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
             })),
             short: Map::new(),
@@ -192,6 +195,7 @@ pub fn builtin() -> Vec<Preset> {
                 "gaps": { "apply": true, "preset": "balanced" },
                 "silence": { "apply": false },
                 "fillers": { "apply": true },
+                "layouts": { "apply": true },
                 "zooms": { "apply": false },
                 "chapters": { "apply": true },
                 "graphics": { "apply": false },
@@ -629,6 +633,8 @@ mod tests {
         assert!(!document.cleanup.mute_only);
         assert!(!document.captions.enabled);
         assert_eq!(document.layout.screen_scale_pct, 100.0);
+        // The facecam shows only while the player talks.
+        assert!(document.layouts.pick.quiet && !document.layouts.pick.rest);
         // Tutorial is unchanged by it.
         let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
         assert_eq!(
