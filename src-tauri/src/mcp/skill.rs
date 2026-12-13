@@ -768,13 +768,10 @@ mod tests {
             "{auto}"
         );
         // Under 80 % before AI-1's trims (24 Oct), which took most from the step-by-step parts.
-        // Without the online rule, which reads this computer's settings: the ratio is the same
-        // on every machine.
-        let online = online_rule();
-        let (auto_len, guide_len) = (
-            auto.replace(&online, "").len(),
-            guide.replace(&online, "").len(),
-        );
+        // The method only (from its heading): the rules before it are the same in both modes,
+        // so text added there never moves the ratio.
+        let method = |text: &str| text.len() - text.find("# Preset: Tutorial").unwrap();
+        let (auto_len, guide_len) = (method(&auto), method(&guide));
         assert!(auto_len * 100 < guide_len * 85, "{auto_len} vs {guide_len}");
         let export = call(
             "preset",

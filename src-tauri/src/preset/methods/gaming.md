@@ -4,6 +4,7 @@ A story gameplay walkthrough, long form (16:9): the player's commentary cleaned 
 cutscenes, dialogue and action kept, the facecam only while they talk, no zooms, no captions,
 chapters at the end. Run the steps
 in order, with one line to the user after each action.
+For the goal: dead time out; the action and its payoff kept.
 
 <!-- steps -->
 Step by step by default; automatic (the rules' Automatically) when the user says so, at the
