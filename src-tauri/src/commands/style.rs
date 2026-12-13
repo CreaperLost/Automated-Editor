@@ -191,6 +191,16 @@ pub fn style_patch_impl(
     Ok((saved, copied))
 }
 
+/// Writes style `name` (one of the user's) as a style file at `path` (UI-17).
+pub fn style_export_impl(name: String, path: String) -> Result<style::transfer::Exported, String> {
+    style::transfer::export(&name, std::path::Path::new(&path))
+}
+
+/// Adds the style in the style file at `path`, with the parts it carries (UI-17).
+pub fn style_import_impl(path: String) -> Result<style::transfer::Imported, String> {
+    style::transfer::import(std::path::Path::new(&path))
+}
+
 pub fn style_remove_impl(state: &AppState, name: String) -> Result<(), String> {
     store::remove(&name)?;
     restyled(state);

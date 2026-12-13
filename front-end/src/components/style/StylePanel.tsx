@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Captions, Copy, Eye, FolderOpen, Frame, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
 import { StyleFromReferences } from "./StyleFromReferences";
 import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
 import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/CaptionsSection";
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { api } from "../../lib/ipc";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
 import {
@@ -466,6 +467,12 @@ export const StylePanel: React.FC = () => {
             size="sm"
             label="New style from references: pictures or clips whose look you want, made by your agent"
             onClick={() => setFromReferences(true)}
+          />
+          <IconButton
+            icon={GalleryHorizontalEnd}
+            size="sm"
+            label="All styles: each as a card, with its parts"
+            onClick={() => useSettingsWindow.getState().openStyle(null)}
           />
           <IconButton icon={FolderOpen} size="sm" label="Open the styles folder" onClick={() => void api.showInFinder(view.folder)} />
           <IconButton

@@ -1124,6 +1124,27 @@ export interface StyleView {
   design: string;
 }
 
+/** A style written as a style file (UI-17). */
+export interface StyleExported {
+  path: string;
+  /** Parts of the user's own it carries ("palette Neon"). */
+  parts: string[];
+  /** What it could not carry, and why. */
+  leftOut: string[];
+}
+
+/** A style added from a style file (UI-17). */
+export interface StyleImported {
+  /** Its name here (another when the file's was taken). */
+  name: string;
+  /** The name in the file. */
+  was: string;
+  /** Parts added; a part already here and the same is used as it is. */
+  parts: string[];
+  /** Graphics and sounds it names that this computer lacks. */
+  missing: string[];
+}
+
 export interface StylesView {
   styles: StyleView[];
   /** The open project's style. */
@@ -1323,6 +1344,8 @@ export interface StyleInput {
   name: string;
   previous?: string | null;
   style: Style;
+  /** Its design.md; absent keeps the one it has. */
+  design?: string | null;
 }
 
 /** A graphic's card on the Graphics page (UI-12): `frames[0]` its fullest moment, the rest its entrance (played on hover); JPEG data URLs. */
@@ -1474,6 +1497,8 @@ export interface ClipMix {
   gainDb?: number;
   fadeInUs?: number;
   fadeOutUs?: number;
+  /** Silent; the gain stays for when it is unmuted. */
+  muted?: boolean;
 }
 
 export interface SeqTrack {
@@ -1536,8 +1561,8 @@ export type SequenceEdit =
   | { kind: "unlink"; clipIds: string[] }
   | { kind: "setMagnetic"; magnetic: boolean }
   | { kind: "setClip"; clipId: string; fit: Fit }
-  /** Sets clips' own gain and fades; fields left out stay as they are. */
-  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number }
+  /** Sets clips' own gain, fades and mute; fields left out stay as they are. */
+  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number; muted?: boolean }
   /** Plays clips (and their partners), or what plays in `range`, at `speed`, keeping their media: they get shorter or longer. */
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */
@@ -2816,6 +2841,12 @@ export interface McpAppState {
 }
 
 /** The local MCP server AI agents connect to, through `aeroedits --mcp-stdio`. */
+/** The agent's tools in plain-word groups (`mcp::tool_groups`, UI-15). */
+export interface ToolGroup {
+  group: string;
+  tools: { name: string; summary: string; online: boolean }[];
+}
+
 export interface McpStatus {
   enabled: boolean;
   /** Agents' proposals are accepted as they arrive. */

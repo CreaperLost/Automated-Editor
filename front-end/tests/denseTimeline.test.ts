@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { groupDenseClips, groupDenseMarks, runClipAt, runMutes } from "../src/lib/sequence";
-import type { Clip } from "../src/lib/types";
+import * as sequenceLib from "../src/lib/sequence";
+import type { Clip, Sequence, SeqTrack } from "../src/lib/types";
 
 const clip = (id: string, startUs: number, durationUs: number, more: Partial<Clip> = {}): Clip => ({
   id,
@@ -79,4 +80,23 @@ test("a dense timeline zoomed out comes down to a handful of runs", () => {
   assert.equal(groupDenseClips(drawn(...many), pxPerUs, () => false).length, 1);
   // Zoomed in far enough, each is itself again.
   assert.equal(groupDenseClips(drawn(...many), 100 / 450_000, () => false).length, 8000);
+});
+
+test("Mute in the clip menu acts on the sound clips only, and says Unmute when all are muted", () => {
+  const { soundOf } = sequenceLib;
+  const track = (id: string, kind: "video" | "audio", clips: Clip[], locked = false) =>
+    ({ id, kind, name: "", hidden: false, muted: false, locked, clips }) as unknown as SeqTrack;
+  const seq = (micMuted: boolean, sysMuted: boolean): Sequence => ({
+    magnetic: true,
+    tracks: [
+      track("V1", "video", [clip("v", 0, 10, { stream: "screen" })]),
+      track("A1", "audio", [clip("m", 0, 10, { mix: { muted: micMuted } })]),
+      track("A2", "audio", [clip("s", 0, 10, { stream: "sys", mix: { muted: sysMuted } })]),
+      track("A3", "audio", [clip("l", 0, 10, { stream: "sys" })], true),
+    ],
+  });
+  assert.deepEqual(soundOf(seq(false, false), ["v", "m", "s", "l"]), { ids: ["m", "s"], muted: false });
+  assert.equal(soundOf(seq(true, false), ["v", "m", "s"]).muted, false);
+  assert.equal(soundOf(seq(true, true), ["v", "m", "s"]).muted, true);
+  assert.deepEqual(soundOf(seq(true, true), ["v"]), { ids: [], muted: false });
 });
