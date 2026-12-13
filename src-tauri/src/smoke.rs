@@ -1011,6 +1011,73 @@ fn smoke_snap_zoom_shake_and_flash() {
     );
 }
 
+/// HYP-4: three pop words at 16:9 ("NO WAY" at 0.3 s, "+1 STAR" at 2.0 s, "LET'S GO" at
+/// 4.3 s), exported; six frames at 0.5, 1.5 ... 5.5 s show two bouncing in, one settled and
+/// three without. The settled word is checked by its accent pixels against a frame without
+/// (the test screen's own bars count some too).
+#[test]
+fn smoke_pop_words() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let words = [
+        ("no way", 300_000),
+        ("+1 star", 2_000_000),
+        ("let's go", 4_300_000),
+    ];
+    crate::commands::pop_words::project_pop_words_edit_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        words.iter().map(|(t, at)| (t.to_string(), *at)).collect(),
+        Vec::new(),
+    )
+    .unwrap();
+    let accent = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        assert_eq!(document.pop_words.len(), 3);
+        crate::captions::CaptionLook::of(document).accent
+    };
+    let accent = crate::project::layout::parse_hex_rgb(&accent).unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "pop-words"), "1280x720");
+    let lit = |at: f64| {
+        let (raw, _) = ffmpeg(&[
+            "-v",
+            "error",
+            "-ss",
+            &format!("{at:.3}"),
+            "-i",
+            &written.to_string_lossy(),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]);
+        raw.chunks_exact(3)
+            .filter(|p| (0..3).all(|i| p[i].abs_diff(accent[i]) < 40))
+            .count()
+    };
+    let (with_word, without) = (lit(2.6), lit(3.5));
+    assert!(
+        with_word > without * 3 + 2_000,
+        "pop word: {with_word} accent pixels at 2.6 s, {without} at 3.5 s"
+    );
+    eprintln!(
+        "smoke: pop words at 0.3, 2.0, 4.3 s; {with_word} accent pixels at 2.6 s, {without} \
+         at 3.5 s -> {}",
+        written.display()
+    );
+}
+
 /// The mean of every colour value (0 to 255) of the frame at `at` seconds.
 fn mean_level(file: &Path, at: f64) -> f64 {
     let (raw, _) = ffmpeg(&[

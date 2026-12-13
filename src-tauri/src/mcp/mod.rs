@@ -24,6 +24,7 @@ mod library;
 pub(crate) mod look_check;
 mod moments;
 mod plan;
+mod pop_words;
 mod presets;
 mod propose;
 mod publish;

@@ -8,6 +8,7 @@
 //! still ([`CaptionStyle`]). Everything depends on the edited time alone, so the preview and
 //! the export draw the same frame.
 pub mod fonts;
+pub mod pop;
 
 use crate::media::{ColorInfo, PixelFormat, VideoFrame};
 use crate::project::layout::parse_hex_rgb;

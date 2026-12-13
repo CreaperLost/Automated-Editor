@@ -811,6 +811,20 @@ impl Scene {
         self.layers.push(layer);
     }
 
+    /// Adds a caption drawn into `rect` (x, y, w, h), scaled to fit it, on top of everything
+    /// else (HYP-4's pop words as they bounce).
+    pub fn push_caption_in(&mut self, frame: VideoFrame, rect: (u32, u32, u32, u32)) {
+        let (x, y, w, h) = rect;
+        if self.layers.len() >= MAX_LAYERS || w == 0 || h == 0 || frame.width == 0 {
+            return;
+        }
+        if x.saturating_add(w) > self.width || y.saturating_add(h) > self.height {
+            return;
+        }
+        let layer = Layer::placed(frame, x, y, w, h).with_role(LayerRole::Caption);
+        self.layers.push(layer);
+    }
+
     /// Moves the layers added since `from` (a track below V1) to just above the background.
     pub fn move_under_main(&mut self, from: usize) {
         let added: Vec<Layer> = self.layers.drain(from..).collect();

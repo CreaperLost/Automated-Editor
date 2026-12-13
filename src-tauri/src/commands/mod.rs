@@ -21,6 +21,7 @@ pub mod history;
 pub mod images;
 pub mod music;
 pub mod noises;
+pub mod pop_words;
 pub mod preset;
 pub mod proposals;
 pub mod publish;
