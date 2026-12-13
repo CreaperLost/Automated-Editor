@@ -612,6 +612,10 @@ export interface SilenceConfig {
   windowMs?: number;
   stepMs?: number;
   channelPolicy?: string;
+  /** How the second source guards pauses when two are scanned (default any sound). */
+  secondaryGuard?: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity?: number;
 }
 
 export interface SilenceBlock {
@@ -636,6 +640,10 @@ export interface TranscriptGapConfig {
   edgeThresholdDb?: number;
   /** Keep sounds the transcriber tagged between words ("[keyboard clacking]"); default cut. */
   keepSoundEvents?: boolean;
+  /** How the protected source guards gaps (default any sound). */
+  secondaryGuard?: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity?: number;
 }
 
 /** A range of an asset's own time. */
