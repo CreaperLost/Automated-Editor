@@ -1583,8 +1583,9 @@ mod tests {
         // 53,971; 54,000. 12 Dec (GAM-2): `silence` `keepGameMoments`, 54,115; 54,200.
         // 12 Dec (GAM-6): `timeline_view` `slice` (a 20 s file for agents that hear), 54,323;
         // 54,400. 13 Dec (HYP-2): `effects` `snap_zoom`, `shake` and `flash` with their
-        // settings, 54,710; 54,800.
+        // settings, 54,710; 54,800. 13 Dec (RET-2): `check` `retention` (the retention
+        // review), with the GAM-4 caption looks, 54,941; 55,000.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 54_800, "the tool list grew to {size} characters");
+        assert!(size < 55_000, "the tool list grew to {size} characters");
     }
 }

@@ -178,11 +178,7 @@ George (13 Dec) guessed the agent is never told to edit like a professional edit
 is high view duration. Right for the long video: `mcp/skill/rules.md` frames the agent as running
 passes in order and reporting back; the Tutorial and Gaming methods never name the viewer's
 watch time; the app's filler prompt says "be conservative". Only the clips/shorts prompt (hook
-first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it. RET-1 (built 13 Dec, [Architecture](architecture.md#ret-1-built)) now says the goal once in `rules.md` and the two methods.
-
-| ID | Work and acceptance boundary | Size |
-|---|---|---|
-| <a id="ret-2"></a>RET-2 | **Retention review pass.** After cleanup and before export, one cheap AI pass over the edited transcript and pace numbers (gaps, shots and changes a minute) lists at most five places a viewer is likely to leave (slow opening, no hook in 15 s, a long stretch with nothing changing, a tangent, a repeat), each with its words and a fix the user accepts as a batch: a cut, the result moved to the front as a hook, a zoom or layout change. Uses the faceless review's `leave_points` idea. Acceptance: on a made-up take with a planted slow intro, tangent and repeat, all three are listed with their fixes; AI mocked in tests, cost listed. | M |
+first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it. RET-1 (built 13 Dec, [Architecture](architecture.md#ret-1-built)) now says the goal once in `rules.md` and the two methods. RET-2 (built 13 Dec, [Architecture](architecture.md#ret-2-built)) adds the retention review before export.
 
 ## Next: high-energy edits (HYP)
 

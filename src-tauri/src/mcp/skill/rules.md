@@ -20,6 +20,8 @@ Edit like a professional editor whose goal is that viewers watch to the end. The
 show what the viewer gets. No dead air, repeats or tangents. Something changes on screen every
 few seconds. Each part ends on its payoff. Never cut what the viewer needs to follow: a step, a
 result, the game moment. The user's rules and the preset win over this.
+After the cleanup passes and before chapters, `check` with `retention: true` lists where viewers
+may leave and proposes the fixes as one batch; tell the user what it found.
 
 ## The look check
 

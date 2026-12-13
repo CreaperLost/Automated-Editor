@@ -494,6 +494,7 @@ pub fn propose_edit(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             &agent,
             args.expected_revision,
             edits,
+            Vec::new(),
             &args.reason,
             report,
         )

@@ -80,8 +80,12 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         short: Option<String>,
     },
-    /// Timeline edits applied in order, all or nothing.
-    Edits { edits: Vec<SequenceEdit> },
+    /// Timeline edits applied in order, all or nothing, then `zooms` (source time) added.
+    Edits {
+        edits: Vec<SequenceEdit>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        zooms: Vec<crate::zoom::ZoomKeyframe>,
+    },
     /// One of the app's own actions the agent ran (jump cuts, fillers, zooms, ...), applied
     /// at once like a click; kept so the user sees it and can undo it.
     Action { action: String },
@@ -627,6 +631,21 @@ pub fn apply_edits(
     Ok(next)
 }
 
+/// `apply_edits`, then `zooms` added (on source time, so the edits leave them where they are).
+pub fn apply_change(
+    document: &EditDocument,
+    edits: &[SequenceEdit],
+    zooms: &[crate::zoom::ZoomKeyframe],
+) -> Result<EditDocument, String> {
+    let mut next = apply_edits(document, edits)?;
+    if !zooms.is_empty() {
+        next.zooms.extend(zooms.iter().cloned());
+        crate::project::revision::sort_zooms(&mut next.zooms);
+        next.validate()?;
+    }
+    Ok(next)
+}
+
 /// The clips added, removed and changed between two edits, one line each.
 pub fn sequence_diff(before: &EditDocument, after: &EditDocument) -> Vec<String> {
     use std::collections::HashMap;
@@ -755,18 +774,19 @@ pub fn propose_edits(
     agent: &str,
     expected_revision: u64,
     edits: Vec<SequenceEdit>,
+    zooms: Vec<crate::zoom::ZoomKeyframe>,
     reason: &str,
     notes: Vec<String>,
 ) -> Result<String, String> {
     let document = reader.document();
     check_revision(document, expected_revision)?;
-    if edits.is_empty() {
+    if edits.is_empty() && zooms.is_empty() {
         return Err("Propose at least one edit".into());
     }
     if edits.len() > MAX_EDITS {
         return Err(format!("At most {MAX_EDITS} edits in one batch"));
     }
-    let next = apply_edits(document, &edits)?;
+    let next = apply_change(document, &edits, &zooms)?;
     let mut summary = sequence_diff(document, &next);
     summary.extend(notes);
     proposals.add(Batch {
@@ -775,7 +795,7 @@ pub fn propose_edits(
         reason: check_reason(reason)?,
         created_at: now(),
         base_revision: expected_revision,
-        change: Change::Edits { edits },
+        change: Change::Edits { edits, zooms },
         status: Status::Pending,
         decided_at: None,
         auto: false,
@@ -1002,7 +1022,7 @@ pub fn accept(
                 "{id} is stock: it is downloaded when the user accepts it in the Agent panel"
             ))
         }
-        Change::Edits { edits } => {
+        Change::Edits { edits, zooms } => {
             if batch.status != Status::Pending {
                 return Err(format!("{id} is already decided"));
             }
@@ -1012,7 +1032,7 @@ pub fn accept(
                      Ask the agent to propose it again."
                 ));
             }
-            let next = apply_edits(document, edits)?;
+            let next = apply_change(document, edits, zooms)?;
             (
                 Some(reader.commit_document(expected_revision, next)?),
                 Vec::new(),
@@ -1445,7 +1465,7 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
                     out.preset = Some(preset.clone());
                 }
                 Change::Stock { .. } => out.kind = "stock",
-                Change::Edits { edits } => {
+                Change::Edits { edits, .. } => {
                     out.edits = Some(edits.clone());
                     out.stale =
                         batch.status == Status::Pending && batch.base_revision != document.revision;
@@ -2082,6 +2102,7 @@ mod tests {
                 "codex",
                 revision,
                 edits.clone(),
+                Vec::new(),
                 "Split at the topic change",
                 Vec::new(),
             )
@@ -2097,8 +2118,17 @@ mod tests {
             // A bad edit is refused when proposed, naming which one.
             let bad: Vec<SequenceEdit> =
                 serde_json::from_value(json!([{ "kind": "delete", "clipIds": ["nope"] }])).unwrap();
-            let error = propose_edits(reader, proposals, "codex", revision, bad, "", Vec::new())
-                .unwrap_err();
+            let error = propose_edits(
+                reader,
+                proposals,
+                "codex",
+                revision,
+                bad,
+                vec![],
+                "",
+                vec![],
+            )
+            .unwrap_err();
             assert!(error.starts_with("Edit 1 (delete)"), "{error}");
 
             accept(reader, proposals, &id, revision, None, false, false).unwrap();
@@ -2110,8 +2140,17 @@ mod tests {
 
             // A batch made before another change goes stale rather than guessing.
             let revision = reader.document().revision;
-            let late =
-                propose_edits(reader, proposals, "codex", revision, edits, "", Vec::new()).unwrap();
+            let late = propose_edits(
+                reader,
+                proposals,
+                "codex",
+                revision,
+                edits,
+                vec![],
+                "",
+                vec![],
+            )
+            .unwrap();
             reader.ripple_cuts(revision, &[(0, 100_000)]).unwrap();
             assert!(view(reader, proposals).batches[0].stale);
             let revision = reader.document().revision;
@@ -2174,7 +2213,10 @@ mod tests {
             reason: String::new(),
             created_at: String::new(),
             base_revision: 0,
-            change: Change::Edits { edits: Vec::new() },
+            change: Change::Edits {
+                edits: Vec::new(),
+                zooms: Vec::new(),
+            },
             status,
             decided_at: None,
             auto: false,

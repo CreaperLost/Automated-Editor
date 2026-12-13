@@ -11,6 +11,7 @@ pub mod client;
 pub mod fillers;
 pub mod local;
 pub mod moments;
+pub mod retention;
 #[cfg(test)]
 mod review_probe;
 pub mod shorts;
