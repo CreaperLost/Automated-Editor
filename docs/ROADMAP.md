@@ -57,8 +57,8 @@ reachable through the tools only). Size M.
 
 ## Next: what George liked in Scarlet (10 Dec)
 
-George installed Scarlet, another AI video editor, and named four things he likes; UI-18 (the
-timeline's right-click menu) and UI-15 (the Settings window and its Presets page) are built. Build the rest in the UI-13 look. Leave out the parts that
+George installed Scarlet, another AI video editor, and named four things he likes; all four
+(UI-15 to UI-18) are built in a first form, with leftovers in their rows. Build the rest in the UI-13 look. Leave out the parts that
 clash with standing decisions: no chat box on these pages (AeroEdits has no built-in chat; the
 user's agent works over MCP), and no colour looks or `.cube` import (colour grading was turned
 down).
