@@ -574,6 +574,18 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     for d in &result.diagnostics {
         out.push_str(&format!(" {d}"));
     }
+    // You can't hear the take: say who reads in which voice.
+    if !v.cast.is_empty() {
+        out.push_str(&format!(
+            "\nVoices: narrator {}, {}.",
+            v.voice,
+            v.cast
+                .iter()
+                .map(|(speaker, voice)| format!("{speaker} {voice}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     if result.graphics_moved > 0 {
         out.push_str(&format!(
             "\n{} graphic(s) moved to stay on their words, actions too; `op: visuals` checks them again.",
@@ -1084,6 +1096,16 @@ fn review_text(review: &crate::faceless::script::Review) -> String {
     out
 }
 
+/// What to do with no script: a fiction genre has no research to read.
+fn no_script_text(genre: &crate::faceless::genre::Genre) -> String {
+    if genre.story.needs_research() {
+        "No script yet. Read the research (`faceless_research`), then write one with `op: write`."
+            .into()
+    } else {
+        "No script yet. Write one from the topic with `op: write`.".into()
+    }
+}
+
 fn script_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     use crate::faceless::script as fs;
     let args: ScriptArgs = params(args)?;
@@ -1092,7 +1114,7 @@ fn script_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     match args.op {
         ScriptOp::Read => {
             let Some(script) = fs::load_script(&root) else {
-                return text("No script yet. Read the research (`faceless_research`), then write one with `op: write`.");
+                return text(no_script_text(&production.genre));
             };
             let dossier = evidence::load(&root);
             let check = if production.genre.story.needs_research() && dossier.is_none() {
@@ -1310,5 +1332,44 @@ fn sources(_ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 crate::faceless::treg::dollars(cost)
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GEN-1 dogfood: a fiction production with no script isn't sent to research it hasn't got.
+    #[test]
+    fn a_fiction_script_is_written_from_the_topic() {
+        use crate::faceless::genre::{Genre, Story};
+        assert!(no_script_text(&Genre::default()).contains("faceless_research"));
+        let fiction = Genre {
+            story: Story::Fiction,
+            ..Genre::default()
+        };
+        assert!(!no_script_text(&fiction).contains("research"));
+    }
+
+    /// GEN-2 dogfood: a cast's take says which voice each speaker got (the draft picks its own).
+    #[test]
+    fn a_cast_take_names_each_speakers_voice() {
+        let result = fc::VoiceResult {
+            voice: crate::faceless::voice::Voice {
+                model: crate::faceless::kokoro::MODEL.into(),
+                voice: "am_michael".into(),
+                cast: [("Mara", "af_bella"), ("Robo", "af_heart")]
+                    .into_iter()
+                    .map(|(s, v)| (s.to_string(), v.to_string()))
+                    .collect(),
+                ..Default::default()
+            },
+            done: true,
+            diagnostics: vec![],
+            graphics_moved: 0,
+            opened: None,
+        };
+        assert!(voice_text(&result)
+            .contains("Voices: narrator am_michael, Mara af_bella, Robo af_heart."));
     }
 }
