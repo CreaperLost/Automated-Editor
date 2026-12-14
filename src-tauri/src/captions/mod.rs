@@ -582,8 +582,9 @@ pub fn build_cues(
 /// A shown word: the word, its source start and end, and the heard words hidden before it.
 type ShownWord = (CueWord, u64, u64, u32);
 
-/// `words` (in edited order) grouped into captions by `marks` (one per word): a caption breaks
-/// at a sentence end, a pause, `max_words`, or after [`MAX_CUE_US`].
+/// `words` (in edited order) grouped into captions by `marks` (one per word): a caption always
+/// ends at a sentence end, a pause, a hand break or a jump back in the source; between those it
+/// breaks where [`chunked`] reads best within `max_words` and [`MAX_CUE_US`].
 fn grouped(
     words: &[ShownWord],
     marks: &[crate::transcript::CaptionMark],
@@ -603,45 +604,194 @@ fn grouped(
                 && (ends_sentence(&prev.0.text)
                     || word.start_us.saturating_sub(prev.0.end_us) >= CUE_PAUSE_US))
     };
-    // How many words from `i` on until the next natural break (or the end).
-    let run_from = |i: usize| -> usize {
-        (i + 1..words.len())
-            .find(|&j| natural_break(j))
-            .unwrap_or(words.len())
-            - i
-    };
+    let mut groups = Vec::new();
+    let mut start = 0;
+    for end in 1..=words.len() {
+        if end == words.len() || natural_break(end) {
+            groups.extend(chunked(words, marks, start..end, max_words));
+            start = end;
+        }
+    }
+    groups
+}
 
-    let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut current: Vec<usize> = Vec::new();
-    for i in 0..words.len() {
-        let word = &words[i].0;
-        if let Some(&last) = current.last() {
-            let first_start = words[current[0]].0.start_us;
-            // A user's break or join (from the caption track) wins over the automatic rules.
-            let full = !marks[i].cue_join
-                && (current.len() >= max_words
-                    || word.end_us.saturating_sub(first_start) > MAX_CUE_US);
-            if natural_break(i) {
-                groups.push(std::mem::take(&mut current));
-            } else if full {
-                let mut next = Vec::new();
-                // Full one word before a sentence ends: that word would flash up alone
-                // ("need."), so the word before it goes along ("you need.").
-                if current.len() >= 3
-                    && current.len() >= max_words
-                    && run_from(i) == 1
-                    && !marks[last].cue_join
-                {
-                    next.extend(current.pop());
+/// The word with its outer punctuation off, in lower case, for the word lists below.
+fn bare(text: &str) -> String {
+    text.trim_matches(|c: char| !c.is_alphanumeric())
+        .replace('\u{2019}', "'")
+        .to_lowercase()
+}
+
+/// Words that lean on the word after them: a caption never ends on one when it can help it
+/// ("I | got", "the | thing", "a | lot").
+const LEANS_ON_NEXT: &[&str] = &[
+    "a", "an", "the", "i", "we", "they", "he", "she", "my", "your", "our", "their", "his", "its",
+    "to", "of", "i'm", "i'll", "i've", "i'd", "we're", "we'll", "we've", "they're", "you're",
+    "you'll", "it's", "that's", "there's", "let's", "don't", "can't", "won't", "didn't", "doesn't",
+    "ο", "η", "το", "τα", "οι", "τον", "την", "του", "της", "των", "στο", "στη", "στην", "στον",
+    "στα",
+];
+/// Particles that belong to the verb before them ("set up", "log out").
+const PARTICLES: &[&str] = &["up", "out", "off", "down", "back", "away"];
+/// Conjunctions and prepositions: a caption breaks well before one.
+const JOINERS: &[&str] = &[
+    "and",
+    "but",
+    "or",
+    "so",
+    "because",
+    "then",
+    "when",
+    "while",
+    "if",
+    "which",
+    "where",
+    "until",
+    "unless",
+    "although",
+    "though",
+    "since",
+    "after",
+    "before",
+    "in",
+    "on",
+    "at",
+    "for",
+    "with",
+    "from",
+    "into",
+    "onto",
+    "about",
+    "through",
+    "by",
+    "under",
+    "without",
+    "between",
+    "across",
+    "during",
+    "within",
+    "και",
+    "αλλά",
+    "αλλα",
+    "ή",
+    "γιατί",
+    "ότι",
+    "που",
+    "σε",
+    "με",
+    "για",
+    "από",
+];
+/// Words that start a phrase: a fair place to break.
+const STARTS_PHRASE: &[&str] = &[
+    "i", "we", "you", "they", "he", "she", "the", "a", "an", "this", "these", "those", "my",
+    "your", "our", "their",
+];
+
+/// Ends on a comma, colon, semicolon or dash: a pause in the sentence.
+fn ends_clause(text: &str) -> bool {
+    text.ends_with([',', ':', ';', '\u{2014}', '\u{2013}', '\u{37E}', '\u{387}'])
+}
+
+/// What a caption break between `prev` and `next` costs, `gap_us` apart: least at a sentence
+/// end, then after a comma, then before a conjunction or preposition, then at a pause; more
+/// where it would part a word from the one it leans on.
+fn break_cost(prev: &str, next: &str, gap_us: u64) -> f32 {
+    if ends_sentence(prev) {
+        return 0.0;
+    }
+    if ends_clause(prev) {
+        return 0.5;
+    }
+    let (prev, next) = (bare(prev), bare(next));
+    let pause = 4.0 - 2.5 * (gap_us as f32 / CUE_PAUSE_US as f32).min(1.0);
+    let place: f32 = if JOINERS.contains(&next.as_str()) {
+        1.0
+    } else if STARTS_PHRASE.contains(&next.as_str()) {
+        2.0
+    } else {
+        4.0
+    };
+    let mut cost = place.min(pause);
+    if LEANS_ON_NEXT.contains(&prev.as_str()) || PARTICLES.contains(&next.as_str()) {
+        cost += 8.0;
+    } else if JOINERS.contains(&prev.as_str()) {
+        cost += 3.0;
+    }
+    cost
+}
+
+/// The words `run` (with no natural break inside) split into captions of at most `max_words`
+/// and [`MAX_CUE_US`] where the breaks cost least ([`break_cost`]), with captions of even
+/// length (8 words at 6 a caption are 4 + 4, not 6 + 2), never a last caption of one word and
+/// rarely of two. A word joined by hand never starts a caption.
+fn chunked(
+    words: &[ShownWord],
+    marks: &[crate::transcript::CaptionMark],
+    run: std::ops::Range<usize>,
+    max_words: usize,
+) -> Vec<Vec<usize>> {
+    let (base, n) = (run.start, run.len());
+    let word = |i: usize| &words[base + i].0;
+    let breakable = |i: usize| i > 0 && !marks[base + i].cue_join;
+    let max = max_words as f32;
+    let chunk_cost = |i: usize, k: usize| -> f32 {
+        let len = k - i;
+        let short = (max - len as f32).max(0.0) / max;
+        let mut cost = 16.0 * short * short;
+        if len == 1 && n > 1 {
+            cost += if k == n {
+                40.0
+            } else if ends_clause(&word(i).text) {
+                1.0
+            } else {
+                12.0
+            };
+        }
+        if len == 2 && k == n && n > 2 && max_words >= 4 {
+            cost += 5.0;
+        }
+        cost
+    };
+    // `best[k]`: the least cost of captions over the first `k` words, and where the last starts.
+    let mut best: Vec<Option<(f32, usize)>> = vec![None; n + 1];
+    best[0] = Some((0.0, 0));
+    for k in 1..=n {
+        if k < n && !breakable(k) {
+            continue;
+        }
+        // Whether a break could fall inside words `i..k`.
+        let mut inner = false;
+        for i in (0..k).rev() {
+            if i == 0 || breakable(i) {
+                let span = word(k - 1).end_us.saturating_sub(word(i).start_us);
+                if (k - i > max_words || span > MAX_CUE_US) && inner {
+                    break;
                 }
-                groups.push(std::mem::replace(&mut current, next));
+                if let Some((before, _)) = best[i] {
+                    let at = if i == 0 {
+                        0.0
+                    } else {
+                        let gap = word(i).start_us.saturating_sub(word(i - 1).end_us);
+                        break_cost(&word(i - 1).text, &word(i).text, gap)
+                    };
+                    let cost = before + at + chunk_cost(i, k);
+                    if best[k].is_none_or(|(b, _)| cost < b) {
+                        best[k] = Some((cost, i));
+                    }
+                }
+                inner |= i > 0;
             }
         }
-        current.push(i);
     }
-    if !current.is_empty() {
-        groups.push(current);
+    let mut groups = Vec::new();
+    let mut k = n;
+    while k > 0 {
+        let (_, i) = best[k].expect("every word can start a caption run");
+        groups.push((base + i..base + k).collect());
+        k = i;
     }
+    groups.reverse();
     groups
 }
 
@@ -2011,13 +2161,13 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "Here is one export tip",
-                "you need.",
-                "Then press Export and you",
-                "are done"
+                "Here is one",
+                "export tip you need.",
+                "Then press Export",
+                "and you are done"
             ]
         );
-        // A full caption with two or more words still to come is left as it was.
+        // With no sentence end, 12 words fill two captions.
         let t = transcript(
             &words[..6]
                 .iter()
@@ -2026,7 +2176,80 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         let cues = build_cues(&t, &mapper(&[(0, 4000)]), &CaptionSettings::default());
-        assert_eq!(cues[0].words.len(), 6);
+        let lengths: Vec<usize> = cues.iter().map(|c| c.words.len()).collect();
+        assert_eq!(lengths, [6, 6]);
+    }
+
+    /// Captions of `text` said a word every 0.2 s, with `max_words` a caption.
+    fn lines_of(text: &str, max_words: u32) -> Vec<String> {
+        let words: Vec<(&str, u64, u64)> = text
+            .split(' ')
+            .enumerate()
+            .map(|(i, w)| (w, i as u64 * 200, i as u64 * 200 + 150))
+            .collect();
+        let settings = CaptionSettings {
+            max_words,
+            ..Default::default()
+        };
+        build_cues(&transcript(&words), &mapper(&[(0, 20_000)]), &settings)
+            .iter()
+            .map(|c| {
+                c.words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    }
+
+    /// Dogfood: "set | up", "Okay, I | got him." and a two-word tail.
+    #[test]
+    fn captions_break_where_they_read_well() {
+        // A verb keeps its particle.
+        assert_eq!(
+            lines_of("Then I think we should set up the project.", 6),
+            ["Then I think", "we should set up the project."]
+        );
+        // After the comma, not after "I".
+        assert_eq!(lines_of("Okay, I got him.", 3), ["Okay,", "I got him."]);
+        // Before the conjunction, not "you | are".
+        assert_eq!(
+            lines_of("Then press Export and you are done.", 6),
+            ["Then press Export", "and you are done."]
+        );
+        // An article stays with its noun.
+        assert_eq!(
+            lines_of("It saves a lot of time.", 4),
+            ["It saves", "a lot of time."]
+        );
+        assert_eq!(
+            lines_of("Now click the thing on the left.", 4),
+            ["Now click the thing", "on the left."]
+        );
+    }
+
+    #[test]
+    fn the_last_captions_of_a_sentence_are_balanced() {
+        // 8 words at 6 a caption: 4 + 4, not 6 + 2.
+        assert_eq!(
+            lines_of("We can now open this new project folder.", 6),
+            ["We can now open", "this new project folder."]
+        );
+        // 14 words at 6: three captions of 4 or 5, none of one or two.
+        let lines = lines_of(
+            "Here we have one big panel full of small buttons that nobody ever uses.",
+            6,
+        );
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .all(|l| (4..=5).contains(&l.split(' ').count())),
+            "{lines:?}"
+        );
+        // Fits in one: never split.
+        assert_eq!(lines_of("Okay, so I got him.", 6), ["Okay, so I got him."]);
     }
 
     #[test]

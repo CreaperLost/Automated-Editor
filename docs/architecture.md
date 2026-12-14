@@ -90,9 +90,12 @@ mounted at `recordings/<asset id>/`.
   (`full`/`split`/`over`) on the root.
   The short's caption words and lines per caption apply in `shorts::short_timeline`, so the
   caption track, the agent's `captions` list, subtitles and the export break lines alike.
-- **Caption lines** (`captions::build_cues`) end at a sentence end, a pause of 0.7 s, the word
-  limit or 5 s. A line full one word before a sentence ends hands its last word on, so no word
-  flashes up alone ("you need.", not "need.").
+- **Caption lines** (`captions::build_cues`) always end at a sentence end, a pause of 0.7 s, a
+  hand break or a jump back in the source, and hold at most the word limit and 5 s. Between those,
+  `captions::chunked` picks the breaks that cost least: after a comma, colon or semicolon first,
+  then before a conjunction or preposition, then at a pause; not after "I", "the" or "a" or
+  before a particle ("set up") when another break fits; lines of even length (8 words at 6 are
+  4 + 4), no last line of one word and rarely one of two.
 
 ## Transcription
 
