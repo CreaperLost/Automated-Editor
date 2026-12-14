@@ -3,6 +3,7 @@
 //! exist, or say a number none of their cited quotes has, and notes what a program can judge of
 //! the style (long sentences, a long first sentence, tired phrases, length).
 use super::evidence::{normalize, numbers, Dossier};
+use super::genre::{Genre, ScriptKind, NARRATOR};
 use super::Format;
 use serde::{Deserialize, Serialize};
 
@@ -43,11 +44,48 @@ pub fn word_limits(format: Format, speed: f64) -> (usize, usize) {
     )
 }
 
+/// One thing a speaker says (GEN-1).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Line {
+    /// Who says it: a character, or "narrator".
+    pub speaker: String,
+    pub text: String,
+    /// How it is said ("angry", "whispered"), if it matters.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub emotion: String,
+}
+
+/// One shot of a scene (GEN-1).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Shot {
+    /// What is seen.
+    pub what: String,
+    /// Who is in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub characters: Vec<String>,
+    /// The camera move ("push in", "pan left"), if any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub camera: String,
+    /// Its length in seconds, if planned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<f64>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
-    /// What the voice says. Measured numbers in digits ("40%", "$6.34 billion").
+    /// What the narrator says: one line by "narrator" (give it or `lines`). Measured numbers
+    /// in digits ("40%", "$6.34 billion").
+    #[serde(default)]
     pub narration: String,
+    /// Lines by speaker, for a genre whose script is lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<Line>,
+    /// The shots, when planned in the script.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shots: Vec<Shot>,
     /// Facts this scene states (ids from the research). Empty only for analysis.
     #[serde(default)]
     pub fact_ids: Vec<String>,
@@ -91,6 +129,48 @@ pub struct Script {
     /// Facts deliberately left out, and why.
     #[serde(default)]
     pub left_out: Vec<String>,
+}
+
+impl Scene {
+    /// Its lines: `lines`, or the narration as one line by the narrator.
+    pub fn all_lines(&self) -> Vec<Line> {
+        if self.lines.is_empty() && !self.narration.trim().is_empty() {
+            vec![Line {
+                speaker: NARRATOR.into(),
+                text: self.narration.clone(),
+                emotion: String::new(),
+            }]
+        } else {
+            self.lines.clone()
+        }
+    }
+
+    /// Everything said in it, in order: the narration itself for a narrated scene.
+    pub fn spoken(&self) -> String {
+        if self.lines.is_empty() {
+            self.narration.clone()
+        } else {
+            self.lines
+                .iter()
+                .map(|l| l.text.trim())
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    }
+}
+
+impl Script {
+    /// Who speaks, in order of their first line.
+    pub fn speakers(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for line in self.scenes.iter().flat_map(Scene::all_lines) {
+            let speaker = line.speaker.trim().to_string();
+            if !speaker.is_empty() && !out.contains(&speaker) {
+                out.push(speaker);
+            }
+        }
+        out
+    }
 }
 
 fn sentences(text: &str) -> Vec<String> {
@@ -155,7 +235,7 @@ fn content_stems(text: &str) -> std::collections::BTreeSet<String> {
 /// else the first question the narration asks), so it may not pay the opening off.
 fn payoff_note(script: &Script) -> Option<String> {
     let opening = if script.spine.trim().is_empty() {
-        let first = &script.scenes.first()?.narration;
+        let first = &script.scenes.first()?.spoken();
         sentences(first).into_iter().find(|s| s.ends_with('?'))?
     } else {
         script.spine.trim().to_string()
@@ -164,7 +244,7 @@ fn payoff_note(script: &Script) -> Option<String> {
     if asked.len() < 2 || script.scenes.len() < 2 {
         return None;
     }
-    let last = sentences(&script.scenes.last()?.narration);
+    let last = sentences(&script.scenes.last()?.spoken());
     let ending = last[last.len().saturating_sub(2)..].join(" ");
     if content_stems(&ending).is_disjoint(&asked) {
         Some(format!(
@@ -187,7 +267,7 @@ fn shape_notes(script: &Script, format: Format, speed: f64) -> Vec<String> {
     let mut said = Vec::new();
     let mut at = 0usize;
     for (i, scene) in script.scenes.iter().enumerate() {
-        for s in sentences(&scene.narration) {
+        for s in sentences(&scene.spoken()) {
             said.push((at as f64 / pace, i, s.clone()));
             at += words(&s);
         }
@@ -288,10 +368,25 @@ pub struct Check {
     pub estimated_seconds: f64,
 }
 
-/// Checks a script against the research.
+/// Checks an explainer's script against the research.
 pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> Check {
+    check_in(script, Some(dossier), &Genre::default(), format, speed)
+}
+
+/// Checks a script of `genre`'s: against the research (`dossier`) only when its story needs
+/// research; its lines against its script kind; its shots against its pace.
+pub fn check_in(
+    script: &Script,
+    dossier: Option<&Dossier>,
+    genre: &Genre,
+    format: Format,
+    speed: f64,
+) -> Check {
     let mut errors = Vec::new();
     let mut notes = Vec::new();
+    let researched = genre.story.needs_research();
+    let empty = Dossier::new("");
+    let dossier = dossier.unwrap_or(&empty);
     let facts: std::collections::BTreeMap<&str, &str> = dossier
         .facts
         .iter()
@@ -303,9 +398,49 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
     if script
         .scenes
         .first()
-        .is_some_and(|s| s.narration.trim().is_empty())
+        .is_some_and(|s| s.spoken().trim().is_empty())
     {
         errors.push("The opening scene must have narration.".into());
+    }
+    for (i, scene) in script.scenes.iter().enumerate() {
+        let n = i + 1;
+        if !scene.narration.trim().is_empty() && !scene.lines.is_empty() {
+            errors.push(format!("Scene {n} has narration and lines: give one."));
+        }
+        if scene
+            .lines
+            .iter()
+            .any(|l| l.speaker.trim().is_empty() || l.text.trim().is_empty())
+        {
+            errors.push(format!("Scene {n} has a line with no speaker or no text."));
+        }
+        if genre.script == ScriptKind::Narrated
+            && scene.lines.iter().any(|l| l.speaker.trim() != NARRATOR)
+        {
+            errors.push(format!(
+                "Scene {n} has a line by someone other than the narrator: this genre's script \
+                 is narrated."
+            ));
+        }
+        let [low, high] = genre.pace;
+        for (k, shot) in scene.shots.iter().enumerate() {
+            match shot.seconds {
+                Some(s) if s.is_nan() || s <= 0.0 => {
+                    errors.push(format!("Scene {n} shot {} has no length.", k + 1))
+                }
+                Some(s) if s < low || s > high => notes.push(format!(
+                    "Scene {n} shot {} is {s} s; this genre's pace is {low} to {high} s a shot.",
+                    k + 1
+                )),
+                _ => {}
+            }
+            if shot.what.trim().is_empty() {
+                errors.push(format!(
+                    "Scene {n} shot {} says nothing of what is seen.",
+                    k + 1
+                ));
+            }
+        }
     }
     if script.first_frame.trim().is_empty() {
         errors.push("Say what the first frame shows (it must make sense on mute).".into());
@@ -336,7 +471,9 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
     } else {
         script.title_fact_ids.iter().collect()
     };
-    if title_ids.is_empty() || title_ids.iter().any(|id| !facts.contains_key(id.as_str())) {
+    if !researched {
+        // Fiction: nothing to rest on.
+    } else if title_ids.is_empty() || title_ids.iter().any(|id| !facts.contains_key(id.as_str())) {
         errors.push("The title must rest on existing facts: give titleFactIds.".into());
     } else {
         let quotes = title_ids
@@ -375,48 +512,50 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
     let mut said: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for (i, scene) in script.scenes.iter().enumerate() {
         let n = i + 1;
-        let unknown: Vec<&String> = scene
-            .fact_ids
-            .iter()
-            .filter(|id| !facts.contains_key(id.as_str()))
-            .collect();
-        if !unknown.is_empty() {
-            errors.push(format!(
-                "Scene {n} cites facts that don't exist: {}.",
-                unknown
-                    .iter()
-                    .map(|s| s.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
-        let known: Vec<&str> = scene
-            .fact_ids
-            .iter()
-            .filter_map(|id| facts.get(id.as_str()).copied())
-            .collect();
-        if known.is_empty() && !scene.analysis {
-            errors.push(format!(
-                "Scene {n} cites no fact and isn't marked analysis."
-            ));
-        }
-        let quoted = number_set(&known.join(" "));
-        for number in number_set(&scene.narration) {
-            if quoted.contains(&number) {
-                continue;
-            }
-            // Analysis may use a number any fact has, never a new one.
-            if scene.analysis && all_quoted.contains(&number) {
-                continue;
-            }
-            let holders: Vec<&str> = dossier
-                .facts
+        let spoken = scene.spoken();
+        if researched {
+            let unknown: Vec<&String> = scene
+                .fact_ids
                 .iter()
-                .filter(|f| number_set(&f.input.quote).contains(&number))
-                .map(|f| f.id.as_str())
-                .take(5)
+                .filter(|id| !facts.contains_key(id.as_str()))
                 .collect();
-            errors.push(if holders.is_empty() {
+            if !unknown.is_empty() {
+                errors.push(format!(
+                    "Scene {n} cites facts that don't exist: {}.",
+                    unknown
+                        .iter()
+                        .map(|s| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            let known: Vec<&str> = scene
+                .fact_ids
+                .iter()
+                .filter_map(|id| facts.get(id.as_str()).copied())
+                .collect();
+            if known.is_empty() && !scene.analysis {
+                errors.push(format!(
+                    "Scene {n} cites no fact and isn't marked analysis."
+                ));
+            }
+            let quoted = number_set(&known.join(" "));
+            for number in number_set(&spoken) {
+                if quoted.contains(&number) {
+                    continue;
+                }
+                // Analysis may use a number any fact has, never a new one.
+                if scene.analysis && all_quoted.contains(&number) {
+                    continue;
+                }
+                let holders: Vec<&str> = dossier
+                    .facts
+                    .iter()
+                    .filter(|f| number_set(&f.input.quote).contains(&number))
+                    .map(|f| f.id.as_str())
+                    .take(5)
+                    .collect();
+                errors.push(if holders.is_empty() {
                 format!("Scene {n} says {number}, which no fact has: cut it.")
             } else {
                 format!(
@@ -425,15 +564,16 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
                     if holders.len() == 1 { "has" } else { "have" }
                 )
             });
-        }
-        if let Some(m) = spelled.find(&scene.narration) {
-            errors.push(format!(
-                "Scene {n} spells out \"{}\": write it in digits so it can be checked.",
-                m.as_str()
-            ));
+            }
+            if let Some(m) = spelled.find(&spoken) {
+                errors.push(format!(
+                    "Scene {n} spells out \"{}\": write it in digits so it can be checked.",
+                    m.as_str()
+                ));
+            }
         }
         // Style: notes, not refusals.
-        let ss = sentences(&scene.narration);
+        let ss = sentences(&spoken);
         if n == 1 {
             if let Some(first) = ss.first() {
                 if words(first) > MAX_HOOK_WORDS {
@@ -498,7 +638,7 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
                 }
             }
         }
-        if let Some(m) = tired.find(&scene.narration) {
+        if let Some(m) = tired.find(&spoken) {
             notes.push(format!(
                 "Scene {n} says \"{}\": say it plainly or cut it.",
                 m.as_str()
@@ -510,12 +650,12 @@ pub fn check(script: &Script, dossier: &Dossier, format: Format, speed: f64) -> 
     }
     notes.extend(shape_notes(script, format, speed));
     let analysis = script.scenes.iter().filter(|s| s.analysis).count();
-    if format == Format::Long && analysis < 2 && !script.scenes.is_empty() {
+    if researched && format == Format::Long && analysis < 2 && !script.scenes.is_empty() {
         notes.push("A long video should have at least two analysis passages.".into());
     }
 
     // Length.
-    let total: usize = script.scenes.iter().map(|s| words(&s.narration)).sum();
+    let total: usize = script.scenes.iter().map(|s| words(&s.spoken())).sum();
     let (low, high) = word_limits(format, speed);
     let ceiling = if format == Format::Short {
         high as f64
@@ -595,7 +735,7 @@ pub fn still_says(script: &Script, finding: &Finding) -> bool {
         && (script
             .scenes
             .iter()
-            .any(|s| normalize(&s.narration).contains(&claim))
+            .any(|s| normalize(&s.spoken()).contains(&claim))
             || normalize(&script.title).contains(&claim))
 }
 
@@ -657,6 +797,64 @@ mod tests {
             words.push("so".into());
         }
         words.join(" ")
+    }
+
+    /// GEN-1: narration is one line by the narrator; a narrated genre refuses other speakers;
+    /// fiction drops the fact checks but keeps the rest.
+    #[test]
+    fn narration_is_the_narrators_line_and_fiction_checks_no_facts() {
+        let narrated = scene("Binance said $6.34 billion was hit.", &["f1"], false);
+        assert_eq!(narrated.all_lines()[0].speaker, NARRATOR);
+        assert_eq!(narrated.spoken(), narrated.narration);
+        let line = |speaker: &str, text: &str| Line {
+            speaker: speaker.into(),
+            text: text.into(),
+            emotion: String::new(),
+        };
+        let by_lines = Scene {
+            lines: vec![line("Ana", "It costs 9 dollars."), line("Bo", "No way.")],
+            ..Default::default()
+        };
+        assert_eq!(by_lines.spoken(), "It costs 9 dollars. No way.");
+        let script = short(vec![narrated.clone(), by_lines.clone()]);
+        assert_eq!(script.speakers(), ["narrator", "Ana", "Bo"]);
+
+        // The explainer: other speakers refused, the unsourced 9 refused.
+        let explainer = check(&script, &dossier(), Format::Short, 1.2);
+        assert!(explainer
+            .errors
+            .iter()
+            .any(|e| e.contains("other than the narrator")));
+        assert!(explainer.errors.iter().any(|e| e.contains("says 9")));
+        // Fiction with lines: neither, and no fact ids needed; the length still counts.
+        let fiction = Genre {
+            story: crate::faceless::genre::Story::Fiction,
+            script: ScriptKind::Lines,
+            ..Genre::default()
+        };
+        let mut uncited = script.clone();
+        uncited.title_fact_ids.clear();
+        uncited.scenes.iter_mut().for_each(|s| s.fact_ids.clear());
+        uncited.scenes[1].shots = vec![Shot {
+            what: "Ana laughs".into(),
+            seconds: Some(20.0),
+            ..Default::default()
+        }];
+        let made_up = check_in(&uncited, None, &fiction, Format::Short, 1.2);
+        assert!(
+            made_up.errors.iter().all(|e| e.contains("words;")),
+            "{:?}",
+            made_up.errors
+        );
+        assert!(made_up.notes.iter().any(|n| n.contains("pace is 5 to 8")));
+        // A scene gives narration or lines, never both.
+        let mut both = uncited.clone();
+        both.scenes[1].narration = "And more.".into();
+        let refused = check_in(&both, None, &fiction, Format::Short, 1.2);
+        assert!(refused
+            .errors
+            .iter()
+            .any(|e| e.contains("narration and lines")));
     }
 
     /// FCL-15 acceptance: a chapter that opens no question and runs 40% over its budget gets
@@ -898,9 +1096,17 @@ pub fn script_hash(script: &Script) -> String {
 /// Returns the check either way.
 pub fn write(root: &std::path::Path, script: Script, speed: f64) -> Result<Check, String> {
     let production = super::load(root).ok_or("The open project is not a faceless video")?;
-    let dossier = super::evidence::load(root)
-        .ok_or("Research the story first: there are no checked facts yet")?;
-    let check = check(&script, &dossier, production.format, speed);
+    let dossier = super::evidence::load(root);
+    if production.genre.story.needs_research() && dossier.is_none() {
+        return Err("Research the story first: there are no checked facts yet".into());
+    }
+    let check = check_in(
+        &script,
+        dossier.as_ref(),
+        &production.genre,
+        production.format,
+        speed,
+    );
     if check.errors.is_empty() {
         crate::files::save_json(&script_path(root), &script)?;
         super::record_stage(root, "script")?;

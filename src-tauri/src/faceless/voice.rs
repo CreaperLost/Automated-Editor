@@ -307,7 +307,7 @@ pub fn make(
     let spoken: Vec<String> = script
         .scenes
         .iter()
-        .map(|s| spoken_text(s.narration.trim()))
+        .map(|s| spoken_text(s.spoken().trim()))
         .collect();
     if let Some(i) = spoken.iter().position(|s| s.is_empty()) {
         return Err(format!("Scene {} has no narration", i + 1));
@@ -679,7 +679,7 @@ pub fn heard_issues(script: &Script, voice: &Voice, words: &[(String, u64, u64)]
             .map(|(w, _, _)| w.as_str())
             .collect();
         let heard = tokens(&said.join(" "));
-        for (kind, expected) in checked_terms(&scene.narration) {
+        for (kind, expected) in checked_terms(&scene.spoken()) {
             let bare = expected.trim_start_matches('$');
             let mut forms = vec![bare.to_string()];
             if let Some(digits) = bare

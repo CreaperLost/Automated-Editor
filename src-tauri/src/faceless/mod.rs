@@ -11,6 +11,7 @@
 pub mod demand;
 pub mod discover;
 pub mod evidence;
+pub mod genre;
 pub mod ideas;
 pub mod kokoro;
 pub mod profile;
@@ -67,8 +68,9 @@ pub struct StageDef {
     pub file: &'static str,
 }
 
-/// The stages, in order. Ideas come before them and belong to no production.
-pub const STAGES: [StageDef; 7] = [
+/// Every stage, in order; a production runs those its genre picks ([`genre::Genre::stages`]).
+/// Ideas come before them and belong to no production.
+pub const STAGES: [StageDef; 8] = [
     StageDef {
         id: "research",
         label: "Research",
@@ -83,6 +85,11 @@ pub const STAGES: [StageDef; 7] = [
         id: "review",
         label: "Review",
         file: "review.json",
+    },
+    StageDef {
+        id: "cast",
+        label: "Cast",
+        file: "cast.json",
     },
     StageDef {
         id: "voice",
@@ -117,6 +124,9 @@ pub struct Production {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
     pub created_at: String,
+    /// The genre it was made in (its preset's `faceless` part): the stages it runs.
+    #[serde(default)]
+    pub genre: genre::Genre,
     /// Per stage id: what it read and wrote when it last finished.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stages: BTreeMap<String, StageRecord>,
@@ -162,6 +172,7 @@ pub struct ProductionSummary {
     pub topic: String,
     pub links: Vec<String>,
     pub created_at: String,
+    pub genre: genre::Genre,
     pub stages: Vec<StageStatus>,
     /// The first stage not done or stale; none when every stage is done.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -198,14 +209,27 @@ fn clean_topic(topic: &str) -> Result<String, String> {
     Ok(topic)
 }
 
-/// Makes a new production's project folder in `parent` (named after the topic) and returns it.
-/// The caller opens it and sets the canvas to the format's shape. `links`: the story's reports.
+/// [`create_in`] for an explainer.
 pub fn create(
     parent: &Path,
     topic: &str,
     format: Format,
     links: &[String],
 ) -> Result<PathBuf, String> {
+    create_in(parent, topic, format, links, &genre::Genre::default())
+}
+
+/// Makes a new production of `genre`'s in `parent` (a project folder named after the topic)
+/// and returns it. The caller opens it and sets the canvas to the format's shape. `links`: the
+/// story's reports.
+pub fn create_in(
+    parent: &Path,
+    topic: &str,
+    format: Format,
+    links: &[String],
+    genre: &genre::Genre,
+) -> Result<PathBuf, String> {
+    genre.validate()?;
     let topic = clean_topic(topic)?;
     let folder = crate::project::folder::create_project_folder(parent, &topic, None)?;
     let production = Production {
@@ -213,6 +237,7 @@ pub fn create(
         topic,
         links: links.iter().take(10).cloned().collect(),
         created_at: chrono::Utc::now().to_rfc3339(),
+        genre: genre.clone(),
         stages: BTreeMap::new(),
     };
     if let Err(error) = save(&folder, &production) {
@@ -227,21 +252,50 @@ fn hash(bytes: &[u8]) -> String {
     digest.iter().take(12).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The hash of stage `index`'s file now, `None` when it isn't there.
-fn file_hash(root: &Path, index: usize) -> Option<String> {
-    std::fs::read(root.join(DIR).join(STAGES[index].file))
+/// The stage `id` (any genre's).
+pub fn stage(id: &str) -> Option<&'static StageDef> {
+    STAGES.iter().find(|s| s.id == id)
+}
+
+impl Production {
+    /// The stages it runs, in order.
+    pub fn stages(&self) -> Vec<&'static StageDef> {
+        self.genre.stages()
+    }
+
+    /// Where stage `id` is in its stages, or why it has none.
+    fn stage_index(&self, id: &str) -> Result<usize, String> {
+        match self.stages().iter().position(|s| s.id == id) {
+            Some(index) => Ok(index),
+            None if stage(id).is_some() => {
+                Err(format!("This production's genre has no {id} stage"))
+            }
+            None => Err(format!("No faceless stage {id}")),
+        }
+    }
+}
+
+/// The hash of `stage`'s file now, `None` when it isn't there.
+fn file_hash(root: &Path, stage: &StageDef) -> Option<String> {
+    std::fs::read(root.join(DIR).join(stage.file))
         .ok()
         .map(|bytes| hash(&bytes))
 }
 
-/// What stage `index` reads, hashed: the stage before it's file, or the format and topic.
-fn input_hash(root: &Path, production: &Production, index: usize) -> Option<String> {
+/// What stage `index` of `stages` reads, hashed: the stage before it's file, or the format and
+/// topic.
+fn input_hash(
+    root: &Path,
+    production: &Production,
+    stages: &[&StageDef],
+    index: usize,
+) -> Option<String> {
     if index == 0 {
         Some(hash(
             format!("{}\n{}", production.format.label(), production.topic).as_bytes(),
         ))
     } else {
-        file_hash(root, index - 1)
+        file_hash(root, stages[index - 1])
     }
 }
 
@@ -254,13 +308,13 @@ pub fn record_stage(root: &Path, id: &str) -> Result<(), String> {
 /// What stage `id` reads now, when every stage before it is done: capture it when the stage's
 /// work begins and hand it to [`record_stage_for`] when the work ends.
 pub fn ready_inputs(root: &Path, id: &str) -> Option<String> {
-    let index = STAGES.iter().position(|s| s.id == id)?;
     let production = load(root)?;
+    let index = production.stage_index(id).ok()?;
     let states = stage_states(root, &production);
     if states[..index].iter().any(|s| s.state != StageState::Done) {
         return None;
     }
-    input_hash(root, &production, index)
+    input_hash(root, &production, &production.stages(), index)
 }
 
 /// [`record_stage`], only while what the stage reads is still `inputs` and every stage before
@@ -275,18 +329,16 @@ pub fn record_stage_for(root: &Path, id: &str, inputs: &str) -> Result<bool, Str
 }
 
 fn record(root: &Path, id: &str, expected: Option<&str>) -> Result<bool, String> {
-    let index = STAGES
-        .iter()
-        .position(|s| s.id == id)
-        .ok_or_else(|| format!("No faceless stage {id}"))?;
+    let mut production = load(root).ok_or("This project is not a faceless video")?;
+    let stages = production.stages();
+    let index = production.stage_index(id)?;
     if expected.is_some_and(|e| ready_inputs(root, id).as_deref() != Some(e)) {
         return Ok(false);
     }
-    let mut production = load(root).ok_or("This project is not a faceless video")?;
-    let output = file_hash(root, index)
-        .ok_or_else(|| format!("{} has not been written", STAGES[index].file))?;
-    let inputs = input_hash(root, &production, index)
-        .ok_or_else(|| format!("{} comes first", STAGES[index - 1].label))?;
+    let output = file_hash(root, stages[index])
+        .ok_or_else(|| format!("{} has not been written", stages[index].file))?;
+    let inputs = input_hash(root, &production, &stages, index)
+        .ok_or_else(|| format!("{} comes first", stages[index - 1].label))?;
     production.stages.insert(
         id.to_string(),
         StageRecord {
@@ -308,20 +360,21 @@ pub fn clear_stage(root: &Path, id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Each stage's state, in order. A stage is stale when what it read changed since it ran, or
-/// any stage before it is stale or not done.
+/// Each of the production's stages' state, in order. A stage is stale when what it read changed
+/// since it ran, or any stage before it is stale or not done.
 pub fn stage_states(root: &Path, production: &Production) -> Vec<StageStatus> {
     let mut earlier_ok = true;
-    STAGES
+    let stages = production.stages();
+    stages
         .iter()
         .enumerate()
         .map(|(index, stage)| {
             let state = match production.stages.get(stage.id) {
-                Some(record) if file_hash(root, index).is_some() => {
-                    let current = input_hash(root, production, index);
+                Some(record) if file_hash(root, stage).is_some() => {
+                    let current = input_hash(root, production, &stages, index);
                     // Its own file must still be the one it wrote: a file replaced or damaged
                     // since is not certified by the old record (GAP-027).
-                    let output = file_hash(root, index);
+                    let output = file_hash(root, stage);
                     if earlier_ok
                         && current.as_deref() == Some(record.inputs.as_str())
                         && output.as_deref() == Some(record.output.as_str())
@@ -363,6 +416,7 @@ pub fn summary(root: &Path) -> Option<ProductionSummary> {
         topic: production.topic,
         links: production.links,
         created_at: production.created_at,
+        genre: production.genre,
         stages,
         next,
     })
@@ -464,7 +518,7 @@ pub fn sync_package(root: &Path) -> Result<(), String> {
         && !package.tags.is_empty()
         && (thumbnail.is_some() || production.format == Format::Short);
     // Written before the visuals exist, it waits: the stage is recorded once they do.
-    let visuals = root.join(DIR).join(STAGES[4].file).is_file();
+    let visuals = stage("visuals").is_some_and(|s| root.join(DIR).join(s.file).is_file());
     if complete && visuals {
         record_stage(root, "package")
     } else {
@@ -496,8 +550,7 @@ mod tests {
     use super::*;
 
     fn write_stage(root: &Path, id: &str, contents: &str) {
-        let stage = STAGES.iter().find(|s| s.id == id).unwrap();
-        std::fs::write(root.join(DIR).join(stage.file), contents).unwrap();
+        std::fs::write(root.join(DIR).join(stage(id).unwrap().file), contents).unwrap();
         record_stage(root, id).unwrap();
     }
 
@@ -519,7 +572,7 @@ mod tests {
         }
         let done = vec![StageState::Done; 3];
         assert_eq!(states(&root)[..3], done[..]);
-        let review = root.join(DIR).join(STAGES[2].file);
+        let review = root.join(DIR).join(stage("review").unwrap().file);
         for replaced in [Some("{\"review\": 2}"), Some("{not json"), None] {
             match replaced {
                 Some(text) => std::fs::write(&review, text).unwrap(),

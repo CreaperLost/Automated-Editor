@@ -169,6 +169,9 @@ pub fn summary(preset: &Preset) -> String {
     if !preset.choices.is_empty() {
         lines.push(format!("Steps: {}", list(&preset.choices, &choice)));
     }
+    if let Some(genre) = &preset.faceless {
+        lines.push(format!("Faceless genre: {}", genre.summary()));
+    }
     if let Some(settings) = settings(preset) {
         lines.push(format!("Settings: {settings}"));
     }

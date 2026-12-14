@@ -212,6 +212,7 @@ async fn faceless_create(
             topic,
             format,
             links.unwrap_or_default(),
+            None,
         )
     })
     .await

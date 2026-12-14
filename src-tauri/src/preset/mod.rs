@@ -81,6 +81,10 @@ pub struct Preset {
     /// shape the method gives: the agent reads and saves them here.
     #[schemars(with = "Map<String, Value>")]
     pub choices: Map<String, Value>,
+    /// A faceless genre's part (GEN-1): story, script kind, voices, shot makers, pace. A
+    /// production made with the preset runs the stages it picks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faceless: Option<crate::faceless::genre::Genre>,
     /// The agent's steps for this kind of video (Markdown, `method.md`).
     #[serde(skip)]
     pub method: String,
@@ -303,6 +307,7 @@ pub fn builtin() -> Vec<Preset> {
             values: object(serde_json::json!({ "audio": faceless_audio() })),
             short: Map::new(),
             choices: faceless_choices(),
+            faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-long.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
@@ -320,6 +325,7 @@ pub fn builtin() -> Vec<Preset> {
             })),
             short: Map::new(),
             choices: faceless_choices(),
+            faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-short.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
@@ -456,6 +462,11 @@ impl Preset {
             .map_err(|e| format!("The preset's short: {e}"))?;
         if self.method.len() > 200_000 || self.rules.len() > 100_000 {
             return Err("A preset's method or rules are too long".into());
+        }
+        if let Some(genre) = &self.faceless {
+            genre
+                .validate()
+                .map_err(|e| format!("The preset's faceless part: {e}"))?;
         }
         workflow::validate(self)?;
         Ok(())
@@ -670,6 +681,34 @@ mod tests {
         }
         assert!(is_builtin("tutorial") && is_builtin("Clips") && is_builtin("gaming"));
         assert!(!is_builtin("Racing"));
+    }
+
+    /// GEN-1: the explainer is the first genre; a genre's part is checked like the rest.
+    #[test]
+    fn the_faceless_presets_are_the_explainer_genre() {
+        use crate::faceless::genre::Genre;
+        for preset in builtin() {
+            let faceless = [FACELESS_LONG, FACELESS_SHORT].contains(&preset.name.as_str());
+            assert_eq!(
+                preset.faceless,
+                faceless.then(Genre::default),
+                "{}",
+                preset.name
+            );
+        }
+        let short = builtin()
+            .into_iter()
+            .find(|p| p.name == FACELESS_SHORT)
+            .unwrap();
+        assert!(workflow::summary(&short).contains("Faceless genre: facts story, narrated"));
+        let mut value = serde_json::to_value(&short).unwrap();
+        value["faceless"] = serde_json::json!({ "story": "fiction", "voices": "cast" });
+        let fiction: Preset = serde_json::from_value(value.clone()).unwrap();
+        fiction.validate().unwrap();
+        assert_eq!(fiction.faceless.unwrap().pace, [5.0, 8.0]);
+        value["faceless"]["pace"] = serde_json::json!([0, 3]);
+        let bad: Preset = serde_json::from_value(value).unwrap();
+        assert!(bad.validate().unwrap_err().contains("faceless part"));
     }
 
     #[test]

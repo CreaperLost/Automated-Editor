@@ -134,8 +134,9 @@ video, 3D in a blocky game look), improved over time as the baseline for faceles
 architecture first; the topic of a video is not part of it. Not started: he gives one reference
 video of the first genre when this begins.
 
-Today faceless is one genre, the checked news explainer: its stages ([`faceless/mod.rs`](../src-tauri/src/faceless/mod.rs)),
-writing rules and visuals check are fixed. The plan splits the genre from the pipeline:
+Faceless had one genre, the checked news explainer, with fixed stages, writing rules and
+visuals check. GEN-1 split the genre from the pipeline ([`faceless/genre.rs`](../src-tauri/src/faceless/genre.rs));
+the writing rules and visuals check are still the explainer's. The plan:
 
 - **A genre is a preset** (method, rules, choices, default style), with a new `faceless` part.
   Format (long, short) stays on the production, so genres and formats don't multiply.
@@ -153,7 +154,7 @@ writing rules and visuals check are fixed. The plan splits the genre from the pi
 
 | ID | Work and acceptance boundary | Size |
 |---|---|---|
-| <a id="gen-1"></a>GEN-1 | **Genre part and one script model.** The preset's `faceless` part as above. A scene gets `lines` (speaker, text, emotion) and `shots` (what is seen, characters, camera move, length); narration is one speaker, "narrator". Fact-id checks run only when the story source needs research; the stage list comes from the genre. Acceptance: the explainer becomes the first genre and its long and short productions behave exactly as before (existing tests pass); a test genre with fiction and a cast skips research and needs a cast. | M |
+| <a id="gen-1"></a>GEN-1 | **Genre part and one script model: what is left.** Built ([Architecture](architecture.md#gen-1-built)): the preset's `faceless` part (story, script kind, voices, shot makers, pace), the stage list from it (fiction skips research, a cast adds the cast stage), scenes with `lines` and `shots`, narration as the narrator's line, fact checks only when the genre researches; the explainer is the first genre. Left: picking a genre in the Faceless tab (agents pass `preset` to `create`); a cast is voiced in GEN-2. | S |
 | <a id="gen-2"></a>GEN-2 | **Characters.** `library` `kind: character`: name, look references, voice, and one block per shot maker (stickman pose and line settings, a 3D model, reference stills for AI video). Kept in the library so a series reuses its cast. A cast reads each character's lines in its own voice. Acceptance: two characters voice a two-line scene with two voices; a second production reuses them. | M |
 | <a id="gen-3"></a>GEN-3 | **Shot makers behind one contract**: a shot spec in, a timeline clip out. `graphics` (today's templates), `still` (library or drawn picture with the FCL-11 depth push), `stickman` (an SVG rig in HyperFrames: poses, walk and talk cycles, props; local, free, deterministic), `scene3d` (three.js with CC0 models, KIT-11 with characters), `aivideo` (paid image-to-video from a character's still, price shown first). The visuals check takes the genre's pace and shot makers instead of the fixed 12 s (with FCL-14). Acceptance: each maker passes the graphics gate at 16:9 and 9:16; one shot of each in a contact sheet. One maker per genre, as the genres come. | L |
 | <a id="gen-4"></a>GEN-4 | **Genres from reference videos.** `video_research` `recipe` drafts a genre (shot types and shares from RES-8, pace, how many voices, music, style) the user accepts, like RES-2 drafts a preset. Acceptance: a recipe from George's reference gives a genre whose test production matches its pace within 20%. | M |
