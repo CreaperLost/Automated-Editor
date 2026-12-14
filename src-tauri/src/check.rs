@@ -2314,6 +2314,22 @@ mod tests {
         let mut variables = serde_json::Map::new();
         variables.insert("statement".into(), "Three clicks clean a tutorial".into());
         assert!(check(variables).is_none());
+        // A shot the graphics shot maker made has none of it (GEN-3).
+        use crate::faceless::shots::ShotMaker;
+        let shot = crate::faceless::shots::Graphics
+            .make(
+                &crate::faceless::shots::ShotSpec {
+                    shot: crate::faceless::script::Shot {
+                        what: "Ana finds the letter".into(),
+                        template: Some("key-point".into()),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                5 * S,
+            )
+            .unwrap();
+        assert!(check(shot.variables).is_none());
     }
 
     /// Text under 2.8% of the screen's short side is flagged as too small for a phone; the

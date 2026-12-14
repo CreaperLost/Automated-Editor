@@ -742,8 +742,9 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect::<Vec<_>>()
                 .join("\n");
             text(format!(
-                "Placed {} shot(s):\n{lines}\nFill them in with `graphic_set`; a still's picture \
-                 with `library` `kind: image` (`use` or `draw`). Then `op: visuals`.",
+                "Placed {} shot(s):\n{lines}\nA graphics shot shows its `what`, its other text \
+                 empty: give it its words with `graphic_set`; a still's picture with `library` \
+                 `kind: image` (`use` or `draw`). Then `op: visuals`.",
                 placed.len()
             ))
         }

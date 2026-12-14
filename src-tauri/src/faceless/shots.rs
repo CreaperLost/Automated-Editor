@@ -1,7 +1,8 @@
 //! Shot makers (GEN-3, docs/ROADMAP.md#gen-3): one contract, a shot spec in and a timeline clip
 //! out. A spec is a script's planned shot (what is seen, who, the camera, its seconds) with where
 //! it starts and each character's block for the maker. Two makers are built over today's
-//! graphics: `graphics` (a template, filled in after with `graphic_set`) and `still` (the
+//! graphics: `graphics` (a template, its main text the shot's `what` and its other example text
+//! cleared, rewritten after with `graphic_set`) and `still` (the
 //! `picture` template, a library or drawn picture with the FCL-11 depth push). `stickman`,
 //! `scene3d` and `aivideo` are named by genres but not built yet: they refuse.
 //!
@@ -42,6 +43,45 @@ pub struct Graphics;
 /// A picture with the depth push.
 pub struct Still;
 
+/// The text a template leads with, first found: the graphics maker writes the shot's `what` there.
+const MAIN_TEXT: [&str; 8] = [
+    "statement",
+    "headline",
+    "claim",
+    "quote",
+    "title",
+    "prompt",
+    "action",
+    "label",
+];
+
+/// A template's text with none of its example left: the shot's `what` in its main text, every
+/// other example text cleared. None for a template this build doesn't ship.
+fn template_text(template: &str, what: &str) -> Map<String, Value> {
+    let mut variables = Map::new();
+    let Ok(found) = crate::graphics::templates::find(template) else {
+        return variables;
+    };
+    let texts: Vec<_> = crate::graphics::parse_declarations(found.html())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| d.kind == "string")
+        .collect();
+    let main = MAIN_TEXT
+        .iter()
+        .find(|id| texts.iter().any(|d| d.id == **id))
+        .copied()
+        .or_else(|| texts.first().map(|d| d.id.as_str()));
+    for d in &texts {
+        if Some(d.id.as_str()) == main {
+            variables.insert(d.id.clone(), Value::from(what.trim()));
+        } else if d.default.as_str().is_some_and(|t| !t.is_empty()) {
+            variables.insert(d.id.clone(), Value::from(""));
+        }
+    }
+    variables
+}
+
 fn named(spec: &ShotSpec) -> String {
     spec.shot.what.trim().chars().take(60).collect()
 }
@@ -71,7 +111,8 @@ impl ShotMaker for Graphics {
             at_us: spec.at_us,
             length_us: Some(length_us),
             name: Some(named(spec)),
-            variables: Map::new(),
+            // No template example text on screen (PR #107's check): the shot's own words.
+            variables: template_text(template, &spec.shot.what),
             html: None,
         })
     }
@@ -298,6 +339,51 @@ mod tests {
         for template in [None, Some("blank"), Some("picture")] {
             assert!(make(&spec("x", Some("graphics"), template, ""), &explainer).is_err());
         }
+    }
+
+    /// A fresh graphics shot shows the shot's words, never a template's example ones.
+    #[test]
+    fn a_graphics_shot_leaves_no_template_example_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let explainer = Genre::default();
+        for template in crate::graphics::templates::all() {
+            if matches!(template.name, "blank" | STILL_TEMPLATE) {
+                continue;
+            }
+            let what = "Ana finds the letter";
+            let made = make(
+                &spec(what, Some("graphics"), Some(template.name), ""),
+                &explainer,
+            )
+            .unwrap();
+            let asset =
+                crate::graphics::create(dir.path(), template.name, None, &made.variables).unwrap();
+            let shown =
+                crate::graphics::read_source(&crate::graphics::folder(dir.path(), &asset.id))
+                    .unwrap()
+                    .variables;
+            let declared = crate::graphics::parse_declarations(template.html()).unwrap();
+            let mut texts = declared.iter().filter(|d| d.kind == "string");
+            assert!(
+                texts
+                    .clone()
+                    .any(|d| shown.get(&d.id) == Some(&Value::from(what))),
+                "{}: {shown:?}",
+                template.name
+            );
+            let left = texts.find(|d| {
+                d.default.as_str().is_some_and(|t| !t.is_empty())
+                    && shown.get(&d.id).unwrap_or(&d.default) == &d.default
+            });
+            assert!(left.is_none(), "{}: {left:?}", template.name);
+        }
+        let point = make(
+            &spec("Keep the plan", Some("graphics"), Some("key-point"), ""),
+            &explainer,
+        )
+        .unwrap();
+        assert_eq!(point.variables["statement"], "Keep the plan");
+        assert_eq!(point.variables["label"], "");
     }
 
     #[test]
