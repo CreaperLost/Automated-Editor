@@ -296,6 +296,28 @@ fn file_url(path: &Path) -> String {
         .unwrap_or_else(|_| format!("file://{}", path.display()))
 }
 
+/// A frame rate as FCP7 XML writes it: a whole `timebase`, and `ntsc` for the 1000/1001
+/// rates (29.97 is 30 with NTSC on).
+fn xmeml_rate((num, den): (u32, u32)) -> (u32, bool) {
+    let rate = num as f64 / den.max(1) as f64;
+    let whole = rate.round().max(1.0);
+    if (rate - whole).abs() / rate <= 1e-4 {
+        return (whole as u32, false);
+    }
+    let ntsc = (rate * 1.001).round().max(1.0);
+    if (rate - ntsc / 1.001).abs() / rate <= 1e-4 {
+        return (ntsc as u32, true);
+    }
+    (whole as u32, false)
+}
+
+fn rate_tag((timebase, ntsc): (u32, bool)) -> String {
+    format!(
+        "<rate><timebase>{timebase}</timebase><ntsc>{}</ntsc></rate>",
+        if ntsc { "TRUE" } else { "FALSE" }
+    )
+}
+
 fn gcd(a: u64, b: u64) -> u64 {
     if b == 0 {
         a
@@ -465,10 +487,7 @@ impl Handoff {
 
     /// Final Cut Pro 7 XML (xmeml 4), which Premiere Pro and DaVinci Resolve open.
     pub fn xmeml(&self) -> String {
-        let rate = format!(
-            "<rate><timebase>{}</timebase><ntsc>FALSE</ntsc></rate>",
-            self.fps
-        );
+        let rate = rate_tag((self.fps, false));
         let sound_format =
             "<samplecharacteristics><depth>16</depth><samplerate>48000</samplerate></samplecharacteristics>";
         let mut defined = vec![false; self.sources.len()];
@@ -480,18 +499,32 @@ impl Handoff {
             }
             defined[index] = true;
             let source = &self.sources[index];
+            // The file at its own rate (a 30 fps file on a 60 fps timeline says 30); a file
+            // with no rate of its own (a still, a sound) takes the timeline's.
+            let (file_rate, file_frames) = match source.rate {
+                Some(own) if !source.still => {
+                    let (timebase, ntsc) = xmeml_rate(own);
+                    let per_second = if ntsc {
+                        timebase as f64 / 1.001
+                    } else {
+                        timebase as f64
+                    };
+                    let frames = (source.duration_us as f64 * per_second / 1e6).round() as u64;
+                    (rate_tag((timebase, ntsc)), frames.max(1))
+                }
+                _ => (rate.clone(), self.file_frames(index)),
+            };
             let _ = write!(
                 out,
-                "<file id=\"file-{}\"><name>{}</name><pathurl>{}</pathurl>{rate}<duration>{}</duration><media>",
+                "<file id=\"file-{}\"><name>{}</name><pathurl>{}</pathurl>{file_rate}<duration>{file_frames}</duration><media>",
                 index + 1,
                 esc(&file_name(&source.path)),
                 esc(&file_url(&source.path).replacen("file:///", "file://localhost/", 1)),
-                self.file_frames(index)
             );
             if let Some((w, h)) = source.size {
                 let _ = write!(
                     out,
-                    "<video><samplecharacteristics>{rate}<width>{w}</width><height>{h}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></video>"
+                    "<video><samplecharacteristics>{file_rate}<width>{w}</width><height>{h}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></video>"
                 );
             }
             if let Some((rate, channels)) = source.sound {
@@ -629,6 +662,121 @@ mod tests {
             }
         }
         assert_eq!(depth, 0);
+    }
+
+    /// The text of every element at `path` (names from the root, `/` between).
+    fn texts(xml: &str, path: &str) -> Vec<String> {
+        use quick_xml::events::Event;
+        let mut reader = quick_xml::Reader::from_str(xml);
+        let mut stack: Vec<String> = Vec::new();
+        let mut found = Vec::new();
+        loop {
+            match reader.read_event().expect("well-formed XML") {
+                Event::Start(e) => stack.push(e.name().as_ref().to_string()),
+                Event::End(_) => {
+                    stack.pop();
+                }
+                Event::Text(t) if stack.join("/") == path => {
+                    found.push(t.as_ref().to_string());
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        found
+    }
+
+    fn movie(name: &str, seconds: u64, rate: (u32, u32)) -> Source {
+        Source {
+            path: PathBuf::from(format!("/media/{name}")),
+            duration_us: seconds * 1_000_000,
+            size: Some((1920, 1080)),
+            rate: Some(rate),
+            sound: Some((48_000, 2)),
+            still: false,
+        }
+    }
+
+    fn piece(source: usize, start: u64, from: u64, frames: u64) -> Piece {
+        Piece {
+            source,
+            name: format!("clip {source}"),
+            start,
+            from,
+            frames,
+            enabled: true,
+        }
+    }
+
+    /// A 60 fps timeline over `sources`, one video lane of `pieces`.
+    fn timeline(sources: Vec<Source>, pieces: Vec<Piece>) -> Handoff {
+        let frames = pieces.iter().map(|p| p.start + p.frames).max().unwrap_or(1);
+        Handoff {
+            name: "Rates".into(),
+            canvas: (1920, 1080),
+            fps: 60,
+            frames,
+            sources,
+            video: vec![Lane {
+                name: "V1".into(),
+                enabled: true,
+                pieces,
+            }],
+            audio: Vec::new(),
+            chapters: Vec::new(),
+            notes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn rates_are_written_as_timebase_and_ntsc() {
+        assert_eq!(xmeml_rate((30, 1)), (30, false));
+        assert_eq!(xmeml_rate((60, 1)), (60, false));
+        assert_eq!(xmeml_rate((25, 1)), (25, false));
+        assert_eq!(xmeml_rate((30000, 1001)), (30, true));
+        assert_eq!(xmeml_rate((60000, 1001)), (60, true));
+        assert_eq!(xmeml_rate((24000, 1001)), (24, true));
+        // A recording's measured average lands on the rate it is near.
+        assert_eq!(xmeml_rate((2997, 100)), (30, true));
+    }
+
+    /// Each file says its own rate (30 for a 30 fps file, 29.97 as 30 with NTSC), and its
+    /// length in its own frames; the clip's times stay in the timeline's 60 fps.
+    #[test]
+    fn each_file_says_its_own_rate_in_fcp7_xml() {
+        let handoff = timeline(
+            vec![
+                movie("thirty.mp4", 10, (30, 1)),
+                movie("ntsc.mov", 10, (30000, 1001)),
+            ],
+            vec![piece(0, 0, 120, 60), piece(1, 60, 30, 60)],
+        );
+        let xml = handoff.xmeml();
+        well_formed(&xml);
+        let clip = "xmeml/sequence/media/video/track/clipitem";
+        assert_eq!(texts(&xml, &format!("{clip}/rate/timebase")), ["60", "60"]);
+        assert_eq!(
+            texts(&xml, &format!("{clip}/file/rate/timebase")),
+            ["30", "30"]
+        );
+        assert_eq!(
+            texts(&xml, &format!("{clip}/file/rate/ntsc")),
+            ["FALSE", "TRUE"]
+        );
+        let sample = format!("{clip}/file/media/video/samplecharacteristics/rate");
+        assert_eq!(texts(&xml, &format!("{sample}/timebase")), ["30", "30"]);
+        assert_eq!(texts(&xml, &format!("{sample}/ntsc")), ["FALSE", "TRUE"]);
+        // Ten seconds: 300 frames at 30, 299.7 (300) at 29.97; 600 at the timeline's 60.
+        assert_eq!(
+            texts(&xml, &format!("{clip}/file/duration")),
+            ["300", "300"]
+        );
+        assert_eq!(texts(&xml, &format!("{clip}/duration")), ["600", "600"]);
+        assert_eq!(texts(&xml, &format!("{clip}/in")), ["120", "30"]);
+        assert_eq!(texts(&xml, &format!("{clip}/out")), ["180", "90"]);
+        assert_eq!(texts(&xml, &format!("{clip}/start")), ["0", "60"]);
+        // The sequence keeps the timeline's rate.
+        assert_eq!(texts(&xml, "xmeml/sequence/rate/timebase"), ["60"]);
     }
 
     fn clip(id: &str, asset: &str, stream: &str, start_s: f64, in_s: f64, length_s: f64) -> Clip {
