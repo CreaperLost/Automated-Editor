@@ -42,7 +42,7 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7
 
 | ID | Left to do | Size |
 |---|---|---|
-| <a id="kit-6"></a>KIT-6 | The agent builds from parts ([built](architecture.md#kit-6)). Left: the EVAL-1 runs (tutorial no worse on corrections and cost; one short in a non-App style uses the style's graphics for at least 80% of its graphics) and allowed placements as a preset part. | S-M |
+| <a id="kit-6"></a>KIT-6 | The agent builds from parts ([built](architecture.md#kit-6)). Left: the EVAL-1 runs (tutorial no worse on corrections and cost; one short in a non-App style uses the style's graphics for at least 80% of its graphics). | S-M |
 | <a id="kit-8"></a>KIT-8 | Intake into parts ([built](architecture.md#kit-8)). Left: a run on a folder of HTML graphics George picks (every graphic passes or is listed with its reason), and intake from references through RES-2's measures. | S |
 | <a id="kit-9"></a>KIT-9 | Look check at the start of every video ([built](architecture.md#kit-9)). Left: the EVAL-1 run showing the agent asks it once per run. | S |
 | <a id="kit-10"></a>KIT-10 | Copying a style in seven steps ([built](architecture.md#kit-10)). Left: its acceptance run, which is STY-2 / KIT-5. | — |

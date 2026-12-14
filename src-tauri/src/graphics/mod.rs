@@ -846,6 +846,19 @@ pub fn is_overlay(html: &str) -> bool {
     root_has(html, OVERLAY_ATTR)
 }
 
+/// Where a graphic sits on the video (KIT-6): `full` fills the frame, `overlay` covers part of
+/// it (a lower third, a callout: [`OVERLAY_ATTR`] on its root). A preset may allow only some.
+pub const PLACEMENTS: [&str; 2] = ["full", "overlay"];
+
+/// The placement of the composition `html`: one of [`PLACEMENTS`].
+pub fn placement(html: &str) -> &'static str {
+    if is_overlay(html) {
+        "overlay"
+    } else {
+        "full"
+    }
+}
+
 /// Where the camera alone takes the frame on `document`'s timeline (a camera-only layout),
 /// sorted and merged. Empty without a camera.
 pub fn full_camera_ranges(document: &crate::project::revision::EditDocument) -> Vec<(u64, u64)> {
@@ -1272,7 +1285,12 @@ mod tests {
         assert!(!is_overlay(
             "<div data-composition-id=\"g\" data-overlay-ish>"
         ));
+        assert_eq!(
+            placement("<div data-composition-id=\"g\" data-overlay>"),
+            "overlay"
+        );
         for template in templates::all() {
+            assert_eq!(placement(template.html()), "full");
             assert!(
                 !is_overlay(template.html()),
                 "{} fills the frame",

@@ -5214,12 +5214,27 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if items.is_empty() {
         return Err("Give `template`, `library` or `kind` (or `items`)".into());
     }
-    let items = with_kinds(ctx, items)?;
+    // A clip follows its own preset: the video's placements are for the video's graphics.
+    let allowed = match clip {
+        Some(_) => None,
+        None => with_reader(ctx.state, |reader| {
+            Ok(crate::preset::of(reader.document()).placements())
+        })?,
+    };
+    let items = with_kinds(ctx, items, allowed.as_deref())?;
     if let Some(clip) = clip {
         return clip_graphics(ctx, &before, &clip, items);
     }
+    if let Some(allowed) = &allowed {
+        for (n, item) in items.iter().enumerate() {
+            check_placement(item, allowed).map_err(|e| match items.len() {
+                1 => e,
+                _ => format!("Graphic {}: {e}", n + 1),
+            })?;
+        }
+    }
     if args.plan {
-        return graphic_plan(ctx, &items, args.stream.clone());
+        return graphic_plan(ctx, &items, args.stream.clone(), allowed.as_deref());
     }
     if let Some(count) = args.options {
         if items.len() != 1 {
@@ -5366,9 +5381,46 @@ fn clip_graphics(
     text(applied(ctx, "graphic_add", before, lines)?)
 }
 
+/// Where `item` sits on the video ([`crate::graphics::PLACEMENTS`]): `None` for a `blank` with
+/// no `html` yet (what is written into it decides).
+fn placement_of(item: &GraphicItem) -> Result<Option<&'static str>, String> {
+    if let Some(html) = own_html(item)? {
+        return Ok(Some(crate::graphics::placement(&html)));
+    }
+    match (item.template.as_deref(), item.library.as_deref()) {
+        (Some("blank"), _) => Ok(None),
+        (Some(template), _) => Ok(Some(crate::graphics::placement(
+            crate::graphics::templates::find(template)?.html(),
+        ))),
+        (None, Some(id)) => {
+            let entry = crate::graphics::library::find(&crate::graphics::library::dir(), id)?
+                .join(crate::graphics::ENTRY);
+            let html =
+                std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
+            Ok(Some(crate::graphics::placement(&html)))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+/// Refuses `item` when the preset's `graphics.placements` leave out its placement (KIT-6).
+fn check_placement(item: &GraphicItem, allowed: &[String]) -> Result<(), String> {
+    match placement_of(item)? {
+        Some(placement) if !allowed.iter().any(|a| a == placement) => Err(format!(
+            "it is a {placement} graphic and the preset's `graphics.placements` allow only {}",
+            allowed.join(", ")
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// `items` with each `kind` turned into the project style's graphic for it: a bundled template
-/// or a library item, the kind's first (KIT-6).
-fn with_kinds(ctx: &Ctx, items: Vec<GraphicItem>) -> Result<Vec<GraphicItem>, String> {
+/// or a library item, the kind's first whose placement the preset allows (KIT-6).
+fn with_kinds(
+    ctx: &Ctx,
+    items: Vec<GraphicItem>,
+    allowed: Option<&[String]>,
+) -> Result<Vec<GraphicItem>, String> {
     if items.iter().all(|i| i.kind.is_none()) {
         return Ok(items);
     }
@@ -5411,18 +5463,42 @@ fn with_kinds(ctx: &Ctx, items: Vec<GraphicItem>) -> Result<Vec<GraphicItem>, St
             if item.template.is_some() || item.library.is_some() {
                 return Ok(item);
             }
-            let graphic = found.graphics.first().ok_or_else(|| {
-                at(format!(
+            if found.graphics.is_empty() {
+                return Err(at(format!(
                     "The kind \"{}\" has no graphic yet: give `template` or `library`",
                     found.name
-                ))
-            })?;
-            if crate::graphics::templates::find(graphic).is_ok() {
-                item.template = Some(graphic.clone());
-            } else {
-                item.library = Some(graphic.clone());
+                )));
             }
-            Ok(item)
+            for graphic in &found.graphics {
+                let mut picked = GraphicItem {
+                    template: None,
+                    library: None,
+                    ..item
+                };
+                if crate::graphics::templates::find(graphic).is_ok() {
+                    picked.template = Some(graphic.clone());
+                } else {
+                    picked.library = Some(graphic.clone());
+                }
+                match allowed {
+                    Some(allowed)
+                        if matches!(placement_of(&picked),
+                            Ok(Some(p)) if !allowed.iter().any(|a| a == p)) =>
+                    {
+                        item = GraphicItem {
+                            template: None,
+                            library: None,
+                            ..picked
+                        };
+                    }
+                    _ => return Ok(picked),
+                }
+            }
+            Err(at(format!(
+                "The kind \"{}\" has no graphic the preset's `graphics.placements` allow ({})",
+                found.name,
+                allowed.unwrap_or_default().join(", ")
+            )))
         })
         .collect()
 }
@@ -5443,6 +5519,7 @@ fn graphic_plan(
     ctx: &Ctx,
     items: &[GraphicItem],
     stream: Option<String>,
+    allowed: Option<&[String]>,
 ) -> Result<Vec<Output>, String> {
     let key = pick_sound(ctx, stream.clone(), Want::Transcribed).ok();
     let words: Vec<(u64, String)> = match &key {
@@ -5580,6 +5657,12 @@ fn graphic_plan(
             } else {
                 shows.join("; ")
             }),
+        ));
+    }
+    if let Some(allowed) = allowed {
+        rows.push(format!(
+            "The preset allows these placements: {}.",
+            allowed.join(", ")
         ));
     }
     rows.extend(super::graphic_board::against_playbook(
@@ -9246,6 +9329,86 @@ mod tests {
             json!({ "graphic": first, "use": true }),
         );
         assert!(again.unwrap_err().contains("plays already"));
+    }
+
+    #[test]
+    fn graphic_add_keeps_to_the_presets_placements() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let mut preset = crate::preset::builtin().into_iter().next().unwrap();
+        preset.choices["graphics"]["placements"] = json!(["overlay"]);
+        let saved = crate::preset::store::save(&crate::preset::store::PresetInput {
+            name: "Overlays only".into(),
+            previous: None,
+            method: preset.method.clone(),
+            rules: String::new(),
+            preset,
+        })
+        .unwrap();
+        let open = opened(&ctx).unwrap();
+        commands::preset::project_preset_set_impl(
+            ctx.state,
+            open.handle,
+            open.revision,
+            saved.name,
+            commands::preset::PresetTarget::Video,
+        )
+        .unwrap();
+        // A full-screen template is refused, with what the preset allows.
+        let refused = call(
+            &ctx,
+            "graphic_add",
+            json!({ "template": "title", "atUs": 0, "plan": true }),
+        )
+        .unwrap_err();
+        assert!(
+            refused.contains("full graphic") && refused.contains("allow only overlay"),
+            "{refused}"
+        );
+        // An overlay of its own goes in; the plan says what is allowed.
+        let html = "<div id=\"root\" data-composition-id=\"graphic\" data-overlay></div>";
+        let planned = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "template": "blank", "html": html, "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(
+            planned.contains("The preset allows these placements: overlay."),
+            "{planned}"
+        );
+        // A kind takes its first graphic in an allowed placement, or is refused.
+        // Saved as a style of its own, so the built-in's copy other tests make stays theirs.
+        let kinds = |graphics: Value| {
+            call(
+                &ctx,
+                "library",
+                json!({ "kind": "style", "op": "set", "saveAs": "Placement kinds", "set": {
+                    "kinds": [{ "name": "note", "trigger": "a note", "graphics": graphics }]
+                } }),
+            )
+            .unwrap();
+        };
+        kinds(json!(["title", "blank"]));
+        let picked = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "note", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(picked.contains("| blank |"), "{picked}");
+        kinds(json!(["title", "quote"]));
+        let none = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "note", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap_err();
+        assert!(none.contains("allow (overlay)"), "{none}");
     }
 
     #[test]

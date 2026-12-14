@@ -469,6 +469,52 @@ impl Preset {
                 .map_err(|e| format!("The preset's faceless part: {e}"))?;
         }
         workflow::validate(self)?;
+        self.check_placements()?;
+        Ok(())
+    }
+
+    /// The placements its graphics may take (`choices.graphics.placements`, KIT-6): `None` when
+    /// it names none, so every placement is allowed.
+    pub fn placements(&self) -> Option<Vec<String>> {
+        let listed = self
+            .choices
+            .get("graphics")?
+            .get("placements")?
+            .as_array()?;
+        Some(
+            listed
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
+        )
+    }
+
+    fn check_placements(&self) -> Result<(), String> {
+        let Some(given) = self
+            .choices
+            .get("graphics")
+            .and_then(|g| g.get("placements"))
+        else {
+            return Ok(());
+        };
+        let known = crate::graphics::PLACEMENTS;
+        let bad = || {
+            format!(
+                "The choices' `graphics.placements` list one or more of {} (leave it out for all)",
+                known.join(", ")
+            )
+        };
+        let listed = given.as_array().ok_or_else(bad)?;
+        let mut seen = Vec::new();
+        for name in listed {
+            match name.as_str() {
+                Some(n) if known.contains(&n) && !seen.contains(&n) => seen.push(n),
+                _ => return Err(bad()),
+            }
+        }
+        if seen.is_empty() {
+            return Err(bad());
+        }
         Ok(())
     }
 
@@ -709,6 +755,27 @@ mod tests {
         value["faceless"]["pace"] = serde_json::json!([0, 3]);
         let bad: Preset = serde_json::from_value(value).unwrap();
         assert!(bad.validate().unwrap_err().contains("faceless part"));
+    }
+
+    #[test]
+    fn graphics_placements_are_checked_and_read() {
+        let mut preset = builtin().into_iter().next().unwrap();
+        assert_eq!(preset.placements(), None);
+        preset.choices["graphics"]["apply"] = Value::Bool(true);
+        preset.choices["graphics"]["placements"] = serde_json::json!(["overlay"]);
+        preset.validate().unwrap();
+        assert_eq!(preset.placements(), Some(vec!["overlay".to_string()]));
+        assert!(workflow::summary(&preset).contains("placements overlay"));
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!(["lower"]),
+            serde_json::json!(["full", "full"]),
+            serde_json::json!("full"),
+        ] {
+            preset.choices["graphics"]["placements"] = bad;
+            let error = preset.validate().unwrap_err();
+            assert!(error.contains("full, overlay"), "{error}");
+        }
     }
 
     #[test]

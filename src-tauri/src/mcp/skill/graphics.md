@@ -62,7 +62,8 @@ action or a change, show it: a timeline collapsing, a prompt typing, items routi
 a before and after. Where the idea is a quote, a number, a label or a punchline, a calm card is
 right. Neither is the default. Ask of each: with the text removed, does the animation still say
 something? (A number or a quote may honestly say no.) How many: the preset's choices
-(`graphics.perMinute`, `graphics.fullScreenShare`); give an action the time it needs.
+(`graphics.perMinute`, `graphics.fullScreenShare`); give an action the time it needs. Its
+`graphics.placements` (`full`, `overlay`), when set, are the only ones `graphic_add` takes.
 
 The list below has the bundled templates and the user's library, each library item with when
 to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations
