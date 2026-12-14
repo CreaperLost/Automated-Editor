@@ -17,6 +17,7 @@ pub mod kokoro;
 pub mod profile;
 pub mod release;
 pub mod script;
+pub mod shots;
 pub mod stories;
 pub mod treg;
 pub mod visuals;

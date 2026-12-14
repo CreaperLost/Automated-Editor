@@ -106,7 +106,9 @@ pub static TOOLS: [ToolDef; 4] = [
         narration's words, `actionWord` for each action) and records the stage when nothing \
         blocks it: nothing on screen anywhere blocks; too long without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
-        noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next.",
+        noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next. \
+        `shots` places the script's planned shots of `scenes` (default all) back to back from \
+        each scene's first word, each by its `maker` (graphics: its `template`; still: a picture).",
         schema: schema::<FacelessArgs>,
         read_only: false,
         run: faceless,
@@ -444,6 +446,7 @@ pub enum FacelessOp {
     AcceptVoice,
     Visuals,
     Cast,
+    Shots,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -498,7 +501,8 @@ pub struct FacelessArgs {
     /// pin, separate: false undoes it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// voice: scenes (1-based) to voice again although their words didn't change.
+    /// voice: scenes (1-based) to voice again although their words didn't change; shots: the
+    /// scenes whose shots to place (default all).
     #[serde(default)]
     pub scenes: Vec<usize>,
     #[serde(default)]
@@ -687,6 +691,35 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 ctx.changed_project();
             }
             text(visuals_text(&result))
+        }
+        FacelessOp::Shots => {
+            let before = super::actions::opened(ctx)?;
+            let (_, placed) = fc::faceless_shots_impl(
+                ctx.state,
+                before.handle.clone(),
+                before.revision,
+                &args.scenes,
+            )?;
+            ctx.changed_project();
+            let lines = placed
+                .iter()
+                .map(|g| {
+                    format!(
+                        "{} \"{}\" ({}) for {:.1} s, clip {}.",
+                        g.asset_id,
+                        g.name,
+                        g.said,
+                        g.length_us as f64 / 1e6,
+                        g.clip_id
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            text(format!(
+                "Placed {} shot(s):\n{lines}\nFill them in with `graphic_set`; a still's picture \
+                 with `library` `kind: image` (`use` or `draw`). Then `op: visuals`.",
+                placed.len()
+            ))
         }
         FacelessOp::Cast => {
             let root = fc::production_root(ctx.state)?;

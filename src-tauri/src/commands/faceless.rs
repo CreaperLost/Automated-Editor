@@ -1091,13 +1091,14 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     let duration_us = document.duration_us();
     let mut beats = visuals::gather(document, &root);
     visuals::caption(&mut beats, &words);
-    let hold = visuals::hold_for(&crate::style::of(document));
+    let hold = visuals::hold_for(&crate::style::of(document), &production.genre);
     let (errors, notes) = visuals::judge(
         &beats,
         &words,
         duration_us,
         production.format,
         (hold.0, &hold.1),
+        &production.genre,
     );
     let result = visuals::Visuals {
         beats,
@@ -1121,6 +1122,72 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
         done,
         opened: project,
     })
+}
+
+/// GEN-3: places the planned shots of `scenes` (1-based; none: every scene with shots), each
+/// from its shot maker, back to back from the scene's first word, in one undo step. A
+/// character's block for the maker comes from the library through the cast.
+pub fn faceless_shots_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    scenes: &[usize],
+) -> Result<(OpenedProject, Vec<super::graphics::VideoGraphicPlaced>), String> {
+    let root = production_root(state)?;
+    let production = faceless::load(&root).ok_or("Not a faceless video")?;
+    let script = faceless::script::load_script(&root).ok_or("No script yet")?;
+    let voice = faceless::voice::load(&root)
+        .ok_or("Voice the script first: a scene's shots start where it is said")?;
+    let sound = voice.sound.clone().ok_or("Voice the script first")?;
+    // Each scene starts at its first word on the timeline; the first at 0:00.
+    let starts: Vec<u64> = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        let document = reader.document();
+        let words: Vec<(u64, u64)> = match crate::transcript::store::load_transcript(&root, &sound)?
+        {
+            Some(transcript) => crate::transcript::edit::view(
+                &transcript,
+                &document.transcript_clock(&sound)?,
+                document.revision,
+            )
+            .words
+            .into_iter()
+            .filter_map(|w| Some((w.word.source_start_us, w.edited_start_us?)))
+            .collect(),
+            None => Vec::new(),
+        };
+        voice
+            .scenes
+            .iter()
+            .enumerate()
+            .map(|(i, scene)| match i {
+                0 => 0,
+                _ => words
+                    .iter()
+                    .find(|(source, _)| *source >= scene.start_us)
+                    .map_or(scene.start_us, |(_, edited)| *edited),
+            })
+            .collect()
+    };
+    let cast = faceless::genre::load_cast(&root).unwrap_or_default();
+    let library = crate::character_library::list(&crate::character_library::dir());
+    let graphics = faceless::shots::plan(
+        &script,
+        &production.genre,
+        &starts,
+        scenes,
+        |name, maker| {
+            let id = cast.characters.get(name)?;
+            library
+                .iter()
+                .find(|c| &c.id == id)?
+                .makers
+                .get(maker)
+                .cloned()
+        },
+    )?;
+    super::graphics::project_graphics_add_impl(state, project_handle, expected_revision, graphics)
 }
 
 /// The open production's last visuals check, if any.

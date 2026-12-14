@@ -53,6 +53,7 @@ pub struct GraphicCreated {
 }
 
 /// One graphic for the video's timeline: where it comes from, where and how long it plays.
+#[derive(Debug)]
 pub struct VideoGraphic {
     pub from: ShortGraphicFrom,
     pub at_us: u64,
