@@ -22,6 +22,7 @@ pub mod stories;
 pub mod treg;
 pub mod visuals;
 pub mod voice;
+pub mod voices;
 pub mod watch;
 
 use schemars::JsonSchema;

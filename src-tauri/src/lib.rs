@@ -670,6 +670,13 @@ async fn character_look_remove(
     .await
 }
 
+/// The voices a character can pick (GEN-2).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn character_voices() -> Vec<faceless::voices::VoiceChoice> {
+    commands::characters::character_voices_impl()
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn character_remove(id: String) -> Result<(), String> {
@@ -4253,6 +4260,7 @@ pub fn run() {
             character_looks_add,
             character_look_remove,
             character_remove,
+            character_voices,
             pick_look_pictures,
             photos_list,
             photo_add,

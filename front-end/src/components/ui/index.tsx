@@ -807,11 +807,13 @@ export const Field: React.FC<{
   hint?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
-}> = ({ label, hint, children, className }) => {
+  /** The label stays beside the control's first line (a control that opens a list under it). */
+  top?: boolean;
+}> = ({ label, hint, children, className, top }) => {
   const id = useId();
   return (
-    <div className={cn("grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1", className)}>
-      <span id={id} className="text-label text-studio-400">
+    <div className={cn("grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1", top ? "items-start" : "items-center", className)}>
+      <span id={id} className={cn("text-label text-studio-400", top && "leading-8")}>
         {label}
       </span>
       <div aria-labelledby={id} className="min-w-0">

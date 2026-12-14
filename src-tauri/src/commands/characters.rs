@@ -100,6 +100,11 @@ pub fn character_pictures_impl(dir: &Path, id: &str) -> Result<Vec<LookPicture>,
         .collect())
 }
 
+/// The voices a character can pick, from the code (no key, no network).
+pub fn character_voices_impl() -> Vec<crate::faceless::voices::VoiceChoice> {
+    crate::faceless::voices::choices()
+}
+
 /// Makes a character (`id` None) or changes character `id`: its name, voice and note.
 pub fn character_save_impl(
     dir: &Path,

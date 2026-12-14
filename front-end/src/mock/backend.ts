@@ -122,6 +122,31 @@ const CHARACTERS = [
   { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
 ];
 
+/** The voices a character can pick (`faceless::voices::choices`), as id:about. */
+const voices = (provider: string, model: string, list: string) =>
+  list.split(" ").map((entry) => {
+    const [id, about] = entry.split(":");
+    const name = id.replace(/^[ab][fm]_/, "");
+    return { id, name: name.charAt(0).toUpperCase() + name.slice(1), provider, model, about: about.replace(/-/g, ", ") };
+  });
+const VOICE_CHOICES = [
+  ...voices(
+    "ElevenLabs",
+    "elevenlabs/eleven-v4-turbo",
+    "adam:male-American alice:female-British bella:female-American bill:male-American brian:male-American callum:male-Transatlantic charlie:male-Australian chris:male-American daniel:male-British eric:male-American george:male-British harry:male-American jessica:female-American laura:female-American liam:male-American lily:female-British matilda:female-American river:American roger:male-American sarah:female-American will:male-American",
+  ),
+  ...voices(
+    "OpenAI",
+    "openai/gpt-4o-mini-tts",
+    "alloy:American ash:male-American ballad:male-American coral:female-American echo:male-American fable:male-British nova:female-American onyx:male-American sage:female-American shimmer:female-American verse:male-American",
+  ),
+  ...voices(
+    "Free draft",
+    "kokoro-82m",
+    "am_adam:male-American af_bella:female-American bf_emma:female-British am_fenrir:male-American bm_george:male-British af_heart:female-American bm_lewis:male-British am_michael:male-American af_nicole:female-American",
+  ),
+];
+
 /** The Faceless tab (GEN-1): a fiction genre with a cast, and one production of each genre. */
 const FICTION = { story: "fiction", script: "lines", voices: "cast", shotMakers: ["still"], pace: [6, 10] };
 const EXPLAINER = { story: "facts", script: "narrated", voices: "narrator", shotMakers: ["graphics", "still"], pace: [5, 8] };
@@ -436,6 +461,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   }
   if (cmd === "character_save") return { ...(CHARACTERS.find((x) => x.id === args.id) ?? CHARACTERS[0]), ...args };
   if (cmd === "pick_look_pictures") return [];
+  if (cmd === "character_voices") return structuredClone(VOICE_CHOICES);
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
