@@ -1248,6 +1248,8 @@ export interface Preset {
   checks?: string[];
   /** The edit the user approved it on. */
   approved?: { from: string; on: string; note?: string };
+  /** A faceless genre's part; only faceless presets have one. */
+  faceless?: FacelessGenre;
 }
 
 /** What the user adds when saving an edit as a workflow; what is left out stays as it was. */
@@ -1733,7 +1735,7 @@ export interface PublishPackageView {
 /** A faceless video's shape: long is 5 to 8 minutes at 16:9, short 30 to 58 seconds at 9:16. */
 export type FacelessFormat = "long" | "short";
 
-export type FacelessStageId = "research" | "script" | "review" | "voice" | "visuals" | "package" | "publish";
+export type FacelessStageId = "research" | "script" | "review" | "cast" | "voice" | "visuals" | "package" | "publish";
 
 /** Todo: not done yet. Stale: done, but something before it changed since. */
 export type FacelessStageState = "todo" | "done" | "stale";
@@ -1752,9 +1754,24 @@ export interface FacelessProduction {
   format: FacelessFormat;
   topic: string;
   createdAt: string;
+  /** The genre it was made in, copied from its preset: the stages it runs. */
+  genre: FacelessGenre;
   stages: FacelessStage[];
   /** The first stage not done; absent when all are. */
   next?: FacelessStageId;
+}
+
+/** A preset's `faceless` part (GEN-1): what kind of faceless video it makes. */
+export interface FacelessGenre {
+  /** Facts and research are checked against their pages; fiction skips research. */
+  story: "facts" | "research" | "fiction";
+  script: "narrated" | "lines";
+  /** One narrator, or a voice per speaker (adds the cast stage). */
+  voices: "narrator" | "cast";
+  /** What makes the shots: graphics, still, stickman, scene3d, aivideo. */
+  shotMakers: string[];
+  /** Seconds a shot, shortest and longest. */
+  pace: [number, number];
 }
 
 /** A video already made, so no story is made twice. */

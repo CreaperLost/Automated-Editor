@@ -197,7 +197,7 @@ fn faceless_made() -> Vec<faceless::Made> {
     commands::faceless::faceless_made_impl()
 }
 
-/// Makes a faceless production for `topic` and opens it.
+/// Makes a faceless production for `topic` in genre `preset` (default the explainer); opens it.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn faceless_create(
@@ -205,6 +205,7 @@ async fn faceless_create(
     topic: String,
     format: faceless::Format,
     links: Option<Vec<String>>,
+    preset: Option<String>,
 ) -> Result<commands::faceless::FacelessCreated, String> {
     let app_handle = app.clone();
     let created = tauri::async_runtime::spawn_blocking(move || {
@@ -213,7 +214,7 @@ async fn faceless_create(
             topic,
             format,
             links.unwrap_or_default(),
-            None,
+            preset,
         )
     })
     .await

@@ -10,6 +10,7 @@ import { VoiceView } from "./VoiceView";
 import { VisualsView } from "./VisualsView";
 import { ScriptView } from "./ScriptView";
 import { FacelessWorking, useAgentWork, useWorkingStage } from "./FacelessWorking";
+import { genreLine } from "./genre";
 
 /** What each stage does, who does it, and the roadmap item that builds it. */
 const STAGE_TEXT: Record<FacelessStageId, { what: string; who: string; item: string }> = {
@@ -27,6 +28,11 @@ const STAGE_TEXT: Record<FacelessStageId, { what: string; who: string; item: str
     what: "Attention, cold-reader and fairness reviews; a blocker sends the script back.",
     who: "Your agent",
     item: "FCL-3",
+  },
+  cast: {
+    what: "A voice for each speaker in the script.",
+    who: "Your agent",
+    item: "GEN-1, GEN-2",
   },
   voice: {
     what: "Each scene read by the channel's voice, put on the timeline as speech and transcribed; names and numbers heard differently are listed to listen to.",
@@ -93,6 +99,7 @@ export const FacelessPanel: React.FC = () => {
         }
       />
       <div className="px-3 py-2 space-y-2 border-b border-studio-800">
+        <p className="text-meta text-studio-500">Genre: {genreLine(production.genre)}</p>
         <StageRail stages={production.stages} next={production.next} working={working} />
         <FacelessWorking production={production} />
       </div>

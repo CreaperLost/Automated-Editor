@@ -89,8 +89,53 @@ function presets(): unknown {
       "3. Make three Shorts from the best kills.\n\n<!-- auto -->\nRunning automatically: skip the questions.\n<!-- /auto -->",
     rules: "- Never cut a round's end.\n- **Keep** the game's sound under my voice.",
   });
+  // A genre of the user's own (GEN-1), so the Faceless tab's genre picker has a choice.
+  const short = view.presets.find((p) => p.name === "Faceless short") ?? tutorial;
+  view.presets.push({
+    ...short,
+    name: "Bedtime stories",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/presets/Bedtime stories",
+    preset: {
+      ...short.preset,
+      description: "Short made-up stories told by a cast of characters.",
+      faceless: FICTION,
+    },
+    method: "# Preset: Bedtime stories\n\nA made-up story, lines by a cast.",
+    rules: "",
+  });
   return view;
 }
+
+/** The Faceless tab (GEN-1): a fiction genre with a cast, and one production of each genre. */
+const FICTION = { story: "fiction", script: "lines", voices: "cast", shotMakers: ["still"], pace: [6, 10] };
+const EXPLAINER = { story: "facts", script: "narrated", voices: "narrator", shotMakers: ["graphics", "still"], pace: [5, 8] };
+const stages = (ids: string[], done: number) =>
+  ids.map((id, i) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1), state: i < done ? "done" : "todo" }));
+const FACELESS_LIST = [
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/Copilot hijacked",
+    name: "Copilot hijacked",
+    format: "short",
+    topic: "Researchers hijacked Copilot with one hidden line of text",
+    links: [],
+    createdAt: "2026-12-12T09:00:00Z",
+    genre: EXPLAINER,
+    stages: stages(["research", "script", "review", "voice", "visuals", "package", "publish"], 3),
+    next: "voice",
+  },
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/The robot who could not sleep",
+    name: "The robot who could not sleep",
+    format: "short",
+    topic: "The robot who could not sleep",
+    links: [],
+    createdAt: "2026-12-13T20:00:00Z",
+    genre: FICTION,
+    stages: stages(["script", "review", "cast", "voice", "visuals", "package", "publish"], 1),
+    next: "review",
+  },
+];
 
 /** A style of the user's own next to the built-ins, so Settings › Styles shows one (UI-17). */
 function styles(): unknown {
@@ -295,6 +340,9 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
   if (cmd === "presets") return presets();
+  if (cmd === "faceless_list") return structuredClone(FACELESS_LIST);
+  if (cmd === "faceless_made" || cmd === "faceless_watchlist") return [];
+  if (cmd === "faceless_ideas") return { profile: "Aero", about: "AI news", stories: 0, ideas: [] };
   if (cmd === "styles") return styles();
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;

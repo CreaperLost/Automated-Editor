@@ -538,8 +538,9 @@ export const api = {
     }),
   facelessList: () => invokeTauri<FacelessProduction[]>("faceless_list"),
   facelessMade: () => invokeTauri<FacelessMade[]>("faceless_made"),
-  facelessCreate: (topic: string, format: FacelessFormat, links?: string[]) =>
-    invokeTauri<FacelessCreated>("faceless_create", { topic, format, links: links ?? null }),
+  /** `preset`: the genre (a preset with a faceless part); default the format's explainer. */
+  facelessCreate: (topic: string, format: FacelessFormat, links?: string[], preset?: string) =>
+    invokeTauri<FacelessCreated>("faceless_create", { topic, format, links: links ?? null, preset: preset ?? null }),
   /** Searches the web for stories (about half a minute). */
   facelessDiscover: () => invokeTauri<FacelessDiscovered>("faceless_discover"),
   facelessIdeas: (format: FacelessFormat, days?: number, limit?: number) =>

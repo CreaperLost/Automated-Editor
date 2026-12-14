@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the timeline's right-click menu (clip, range, caption, layout), Zoom,
 // Jump cuts, the other dock panels and Inspector pages (UI-13), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
@@ -63,6 +63,15 @@ try {
     const recent = page.getByRole("button", { name: /AeroEdits\/Smoke/ }).first();
     await recent.waitFor();
     await shot("1-start");
+    // The Faceless tab (GEN-1): short videos, the explainer genre, then a genre of the user's.
+    await page.getByRole("button", { name: /Faceless video/ }).click();
+    await page.getByRole("radiogroup", { name: "Format" }).getByRole("radio", { name: /Short/ }).click();
+    await page.getByText("Researchers hijacked Copilot").waitFor();
+    await shot("1-faceless");
+    await page.getByRole("combobox", { name: "Genre" }).selectOption("Bedtime stories");
+    await shot("1-faceless-genre");
+    await page.getByRole("button", { name: "Back" }).click();
+    await recent.waitFor();
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
