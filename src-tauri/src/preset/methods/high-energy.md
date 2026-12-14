@@ -50,7 +50,8 @@ Automatic: `guard: true` on `mouth_noises`, `silence` and `fillers`.
 
 ## 4. When a result looks wrong (also in automatic)
 
-Stop and ask when a dry run would cut more than a third of the video, keeps no game moment over
+Stop and ask when a dry run would cut more than a quarter of the video (the passes together more
+than a third), keeps no game moment over
 a long recording with game sound, or reports an error or a warning.
 
 ## 5. Moments and hype (automatic, after the last cut)
