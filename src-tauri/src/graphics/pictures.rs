@@ -40,7 +40,8 @@ pub struct Picture {
     /// Its path in the graphic's folder (`images/own-chat-window.png`).
     pub file: String,
     pub origin: Origin,
-    /// A file's credit, as the description gives it; empty for the user's own.
+    /// A file's credit, as the description gives it; empty for one with no web origin (the
+    /// user's own, or made by the agent).
     #[serde(default)]
     pub source: String,
     /// The file's own name, when it came from one.
@@ -74,7 +75,9 @@ impl Picture {
                 self.model.as_deref().unwrap_or("an image model"),
                 self.brief.as_deref().unwrap_or("")
             ),
-            Origin::File if self.source.is_empty() => format!("{}: the user's own", self.file),
+            Origin::File if self.source.is_empty() => {
+                format!("{}: no web origin, no credit", self.file)
+            }
             Origin::File => format!("{}: credit {}", self.file, self.source),
             Origin::Web => format!(
                 "{}: {} from {}{}",

@@ -2,12 +2,12 @@
 //! this computer, with no key and nothing paid, so timing and visuals can be checked before a
 //! paid take. Text to speech only. The model (quantized, 92 MB), six voices (0.5 MB each) and
 //! misaki's US English pronunciation lists (Apache-2.0, 6 MB) download on first use, each
-//! checked by its hash. The narrator reads in [`VOICE`]; each other speaker of a cast gets one
-//! of [`CAST_VOICES`] ([`draft_cast`]). Words become phonemes from those lists (numbers spelled out, endings
+//! checked by its hash. The narrator reads in [`VOICE`]; each other speaker of a cast gets the
+//! one of [`CAST_VOICES`] nearest their own voice ([`draft_cast`]). Words become phonemes from those lists (numbers spelled out, endings
 //! like -s, -ed and -ing built from their stem, acronyms spelled, unknown words pieced from
 //! known ones); the model runs through ONNX Runtime on the CPU (the `parakeet` feature).
 use crate::models::Part;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// What the narration records as its model and voice.
@@ -96,30 +96,65 @@ fn parts() -> [Part; 9] {
     ]
 }
 
-/// The draft's voice for each of a cast's `speakers`: the narrator reads in [`VOICE`], every
-/// other speaker in one of [`CAST_VOICES`], picked by a hash of their name and moved on to
-/// the next free one when two names land on the same voice (in name order). The same cast
-/// gets the same voices on every draft; past five speakers, voices repeat.
-pub fn draft_cast<'a>(speakers: impl IntoIterator<Item = &'a str>) -> BTreeMap<String, String> {
+/// The draft voice nearest a paid voice: its gender (`true` for male) and whether it is
+/// British. OpenAI's voices; `None` for one it doesn't know or that has no clear gender.
+fn paid_voice_kind(voice: &str) -> Option<(bool, bool)> {
+    let voice = voice.trim().to_ascii_lowercase();
+    // A full id like `openai/onyx` names the same voice.
+    let voice = voice.rsplit('/').next().unwrap_or_default();
+    Some(match voice {
+        "ash" | "ballad" | "echo" | "onyx" | "verse" => (true, false),
+        "fable" => (true, true),
+        "coral" | "nova" | "sage" | "shimmer" => (false, false),
+        _ => return None,
+    })
+}
+
+/// The draft's voice for each speaker of a cast (speaker → their own voice): the narrator
+/// reads in [`VOICE`]; a speaker whose own voice is a known paid one gets a free voice of
+/// [`CAST_VOICES`] of the same gender (British first for a British voice), and anyone else
+/// one picked by a hash of their name. A taken voice moves on to the next free one (known
+/// voices first, then in name order), so speakers differ while voices last; past them,
+/// voices repeat. The same cast gets the same voices on every draft.
+pub fn draft_cast<'a>(
+    cast: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> BTreeMap<String, String> {
     use sha2::{Digest, Sha256};
-    let names: BTreeSet<&str> = speakers.into_iter().map(str::trim).collect();
+    let speakers: BTreeMap<&str, &str> = cast
+        .into_iter()
+        .map(|(name, voice)| (name.trim(), voice))
+        .collect();
     let mut taken = [false; CAST_VOICES.len()];
-    let mut cast = BTreeMap::new();
-    for name in names {
-        let voice = if name == super::genre::NARRATOR {
-            VOICE
-        } else {
-            let start = Sha256::digest(name.as_bytes())[0] as usize % CAST_VOICES.len();
-            let slot = (0..CAST_VOICES.len())
-                .map(|i| (start + i) % CAST_VOICES.len())
-                .find(|&i| !taken[i])
-                .unwrap_or(start);
-            taken[slot] = true;
-            CAST_VOICES[slot]
-        };
-        cast.insert(name.to_string(), voice.to_string());
+    let mut out = BTreeMap::new();
+    let hash = |name: &str| Sha256::digest(name.as_bytes())[0] as usize;
+    // Speakers with a known voice choose first, so a hashed one can't take their only match.
+    let mut order: Vec<(&str, Option<(bool, bool)>)> = speakers
+        .iter()
+        .filter(|(name, _)| **name != super::genre::NARRATOR)
+        .map(|(name, voice)| (*name, paid_voice_kind(voice)))
+        .collect();
+    order.sort_by_key(|(_, kind)| kind.is_none());
+    for (name, kind) in order {
+        let mut pool: Vec<usize> = (0..CAST_VOICES.len())
+            .filter(|&i| {
+                kind.is_none_or(|(male, _)| {
+                    CAST_VOICES[i].as_bytes()[1] == if male { b'm' } else { b'f' }
+                })
+            })
+            .collect();
+        let start = hash(name) % pool.len();
+        pool.rotate_left(start);
+        if let Some((_, true)) = kind {
+            pool.sort_by_key(|&i| !CAST_VOICES[i].starts_with('b'));
+        }
+        let slot = pool.iter().copied().find(|&i| !taken[i]).unwrap_or(pool[0]);
+        taken[slot] = true;
+        out.insert(name.to_string(), CAST_VOICES[slot].to_string());
     }
-    cast
+    if speakers.contains_key(super::genre::NARRATOR) {
+        out.insert(super::genre::NARRATOR.to_string(), VOICE.to_string());
+    }
+    out
 }
 
 pub fn model_dir() -> PathBuf {
@@ -923,6 +958,7 @@ impl super::voice::Speak for Kokoro {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn lexicon() -> Lexicon {
         Lexicon::of(&[
@@ -1011,7 +1047,12 @@ mod tests {
     /// GEN-2: each speaker of a cast gets their own draft voice, the same on every draft.
     #[test]
     fn each_speaker_of_a_cast_gets_their_own_draft_voice() {
-        let cast = draft_cast(["narrator", "Mara", "Lamp", "Old Tom", "Mara"]);
+        let cast = draft_cast([
+            ("narrator", "alloy"),
+            ("Mara", "x1"),
+            ("Lamp", "x2"),
+            ("Old Tom", "x3"),
+        ]);
         assert_eq!(cast.len(), 4);
         assert_eq!(cast["narrator"], VOICE);
         let others: BTreeSet<&str> = ["Mara", "Lamp", "Old Tom"]
@@ -1021,7 +1062,13 @@ mod tests {
         assert_eq!(others.len(), 3, "three speakers, three voices: {cast:?}");
         assert!(others.iter().all(|v| CAST_VOICES.contains(v)));
         // Stable: the same cast in another order gets the same voices.
-        assert_eq!(draft_cast(["Old Tom", "Lamp", "Mara", "narrator"]), cast);
+        let again = draft_cast([
+            ("Old Tom", "x3"),
+            ("Lamp", "x2"),
+            ("Mara", "x1"),
+            ("narrator", "alloy"),
+        ]);
+        assert_eq!(again, cast);
         // Every voice is one the download brings.
         let files: Vec<&str> = parts().iter().map(|p| p.file).collect();
         for voice in std::iter::once(VOICE).chain(CAST_VOICES) {
@@ -1029,9 +1076,29 @@ mod tests {
         }
         // Past five speakers, voices repeat rather than fail.
         let crowd: Vec<String> = (0..7).map(|i| format!("Speaker {i}")).collect();
-        let many = draft_cast(crowd.iter().map(String::as_str));
+        let many = draft_cast(crowd.iter().map(|s| (s.as_str(), "")));
         let distinct: BTreeSet<&String> = many.values().collect();
         assert_eq!((many.len(), distinct.len()), (7, CAST_VOICES.len()));
+    }
+
+    #[test]
+    fn the_draft_follows_each_characters_own_voice() {
+        let male = |v: &str| v.as_bytes()[1] == b'm';
+        // The dogfood's cast: Mara in onyx came out af_bella.
+        let cast = draft_cast([("Mara", "onyx"), ("Lamp", "nova"), ("narrator", "ash")]);
+        assert!(male(&cast["Mara"]), "{cast:?}");
+        assert!(!male(&cast["Lamp"]), "{cast:?}");
+        assert_eq!(cast["narrator"], VOICE);
+        // Two men get the two male voices; a British voice gets the British one first.
+        let cast = draft_cast([("A", "openai/echo"), ("B", "fable"), ("C", "shimmer")]);
+        assert_eq!(cast["B"], "bm_george");
+        assert_eq!(cast["A"], "am_adam");
+        assert!(!male(&cast["C"]));
+        // A third man shares a male voice rather than read as a woman; a speaker with an
+        // unknown voice takes what is left.
+        let cast = draft_cast([("A", "echo"), ("B", "onyx"), ("C", "verse"), ("D", "?")]);
+        assert!(["A", "B", "C"].iter().all(|s| male(&cast[*s])), "{cast:?}");
+        assert!(!male(&cast["D"]), "{cast:?}");
     }
 
     #[test]

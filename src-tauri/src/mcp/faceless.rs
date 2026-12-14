@@ -453,7 +453,7 @@ pub enum FacelessOp {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FacelessArgs {
-    /// status (default), discover, ideas, setAside, create, list or made.
+    /// What to do (default status); the description says each op.
     #[serde(default)]
     pub op: FacelessOp,
     /// create: an idea's id from `ideas`; its title becomes the topic and its reports the links.
@@ -506,6 +506,7 @@ pub struct FacelessArgs {
     /// scenes whose shots to place (default all).
     #[serde(default)]
     pub scenes: Vec<usize>,
+    /// voice: a free local take to check timing, never to go out.
     #[serde(default)]
     pub draft: bool,
     /// visuals: first start the first graphic at 0:00 and stretch each to meet the next (one undo step).

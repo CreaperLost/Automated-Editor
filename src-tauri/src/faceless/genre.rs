@@ -121,6 +121,37 @@ impl Genre {
             .collect()
     }
 
+    /// What the guide says before a genre's method, when the genre isn't the explainer the
+    /// built-in methods are written for: a copy of "Faceless short" made fiction keeps the
+    /// explainer's research and fact steps, and this note wins over them.
+    pub fn guide_note(&self) -> Option<String> {
+        let mut said = Vec::new();
+        if self.story == Story::Fiction {
+            said.push(
+                "The story is made up: skip finding stories, research, facts, fact ids and \
+                 source tags in the method below. Write it from the production's topic with a \
+                 hook, a turn and an ending worth repeating; the method's rules on attention \
+                 and endings still hold.",
+            );
+        }
+        if self.script == ScriptKind::Lines {
+            said.push("The script is lines: each scene's `lines` say who speaks each line.");
+        }
+        if self.voices == Voices::Cast {
+            said.push(
+                "Give every speaker a voice (`faceless` `op: cast`) before `voice`; the \
+                 narrator reads in the channel's voice unless cast.",
+            );
+        }
+        (!said.is_empty()).then(|| {
+            format!(
+                "## This genre\n\n{}. It wins over the method where they differ.\n\n{}",
+                self.summary(),
+                said.join("\n\n")
+            )
+        })
+    }
+
     /// One line for a preset's summary.
     pub fn summary(&self) -> String {
         format!(
