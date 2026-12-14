@@ -38,9 +38,6 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7
 4. Compare relevance, readability at phone size, timing and coherence. George must want to keep
    it. Then a full short, another topic or aspect ratio, and an EVAL-1 rerun.
 
-Also missing: editor lists in the Style panel for the motion, kinds and examples fields (they are
-reachable through the tools only). Size M.
-
 ### Leftovers of built items
 
 | ID | Left to do | Size |

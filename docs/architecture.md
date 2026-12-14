@@ -302,6 +302,10 @@ export stay with the agent and the user.
   `#[serde(skip)]` fields of `EditLayout` and `CaptionSettings`: never stored). Projects and
   graphics store a style's **name**, so a rename is recorded in `styles/renamed.json` and every
   lookup follows it. A save builds the new folder beside the old one and swaps it in.
+  The Style panel's "Scene types and motion" section (`style/StyleKindsEditor.tsx`,
+  `lib/styleKinds.ts`) edits `motion` and `kinds` (name, job, trigger, timing, look, up to three
+  examples, up to eight graphics); a kind the playbook uses can't be removed, and a rename
+  renames it in the playbook too.
 - **Presets** (`src-tauri/src/preset/`): built in (Tutorial, Gaming, Shorts, Clips, Faceless long, Faceless short) or app-level
   `<config>/AeroEdits/presets/<name>/` (`preset.json`, `method.md`, `rules.md`). A document is
   stored with `preset::stored` (the parts a preset sets written as `presetChanges`, a JSON merge
