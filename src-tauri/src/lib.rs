@@ -13,6 +13,7 @@ pub mod assemble;
 pub mod bubble_hide;
 pub mod captions;
 pub mod chapters;
+pub mod character_library;
 pub mod check;
 pub mod commands;
 pub mod corrections;

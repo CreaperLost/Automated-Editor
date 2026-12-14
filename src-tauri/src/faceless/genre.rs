@@ -4,7 +4,8 @@
 //! A production copies its genre when it is made, so a preset changed later doesn't move it.
 //!
 //! A cast genre adds the cast stage: `faceless/cast.json` maps each speaker of the script to a
-//! voice, and the stage is done once every speaker has one.
+//! voice, and the stage is done once every speaker has one. A library character (GEN-2) casts
+//! itself: its name is the speaker, its voice the voice, so a series reuses its cast.
 use super::{StageDef, STAGES};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -148,6 +149,9 @@ fn name<T: Serialize>(value: &T) -> String {
 #[serde(rename_all = "camelCase")]
 pub struct Cast {
     pub voices: BTreeMap<String, String>,
+    /// Speakers cast from the character library: speaker → character id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub characters: BTreeMap<String, String>,
 }
 
 /// Where the cast stands.
@@ -171,9 +175,14 @@ pub fn load_cast(root: &Path) -> Option<Cast> {
     crate::files::load_json(&cast_path(root))
 }
 
-/// Gives speakers voices (an empty voice takes one away) and records the cast stage when every
+/// Gives speakers voices (an empty voice takes one away) and casts library `characters` (each
+/// the speaker of its own name, in its own voice), and records the cast stage when every
 /// speaker of the reviewed script has one.
-pub fn set_cast(root: &Path, voices: BTreeMap<String, String>) -> Result<CastStatus, String> {
+pub fn set_cast(
+    root: &Path,
+    voices: BTreeMap<String, String>,
+    characters: &[crate::character_library::Character],
+) -> Result<CastStatus, String> {
     let production = super::load(root).ok_or("The open project is not a faceless video")?;
     if production.genre.voices != Voices::Cast {
         return Err("This production's genre has one narrator, not a cast".into());
@@ -184,10 +193,23 @@ pub fn set_cast(root: &Path, voices: BTreeMap<String, String>) -> Result<CastSta
         if speaker.is_empty() {
             return Err("Name each speaker".into());
         }
+        cast.characters.remove(&speaker);
         match voice.trim() {
             "" => cast.voices.remove(&speaker),
             voice => cast.voices.insert(speaker, voice.to_string()),
         };
+    }
+    for character in characters {
+        if character.voice.trim().is_empty() {
+            return Err(format!(
+                "{} has no voice yet: give it one (`library` `kind: character` `op: save`)",
+                character.name
+            ));
+        }
+        cast.voices
+            .insert(character.name.clone(), character.voice.clone());
+        cast.characters
+            .insert(character.name.clone(), character.id.clone());
     }
     crate::files::save_json(&cast_path(root), &cast)?;
     cast_status(root)
@@ -337,7 +359,12 @@ mod tests {
         let check = script::write(&root, lines_script(&["Mara", "Lamp"]), 1.2).unwrap();
         assert!(check.errors.is_empty(), "{:?}", check.errors);
         // Before the review the cast can't be done.
-        let early = set_cast(&root, BTreeMap::from([("Mara".into(), "alloy".into())])).unwrap();
+        let early = set_cast(
+            &root,
+            BTreeMap::from([("Mara".into(), "alloy".into())]),
+            &[],
+        )
+        .unwrap();
         assert!(!early.done);
         script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
         assert_eq!(states(&root)[..3], [Done, Done, Todo]);
@@ -348,19 +375,19 @@ mod tests {
         assert_eq!(fl::summary(&root).unwrap().next, Some("cast"));
         assert!(fl::ready_inputs(&root, "voice").is_none());
 
-        let full = set_cast(&root, BTreeMap::from([("Lamp".into(), "onyx".into())])).unwrap();
+        let full = set_cast(&root, BTreeMap::from([("Lamp".into(), "onyx".into())]), &[]).unwrap();
         assert!(full.done && full.missing.is_empty());
         assert_eq!(states(&root)[..4], [Done, Done, Done, Todo]);
         assert_eq!(fl::summary(&root).unwrap().next, Some("voice"));
         assert!(fl::ready_inputs(&root, "voice").is_some());
 
         // Taking a voice away undoes the stage.
-        let less = set_cast(&root, BTreeMap::from([("Lamp".into(), " ".into())])).unwrap();
+        let less = set_cast(&root, BTreeMap::from([("Lamp".into(), " ".into())]), &[]).unwrap();
         assert!(!less.done);
         assert_eq!(states(&root)[2], Todo);
 
         // An explainer has no cast.
         let explainer = fl::create(dir.path(), "News", fl::Format::Short, &[]).unwrap();
-        assert!(set_cast(&explainer, BTreeMap::new()).is_err());
+        assert!(set_cast(&explainer, BTreeMap::new(), &[]).is_err());
     }
 }

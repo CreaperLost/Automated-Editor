@@ -18,6 +18,7 @@ pub enum Kind {
     Music,
     Image,
     Photo,
+    Character,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq)]
@@ -48,7 +49,7 @@ pub enum Op {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryArgs {
-    /// style, preset, layout, sound, music, image or photo.
+    /// style, preset, layout, sound, music, image, photo or character.
     pub kind: Kind,
     /// list (default), show, use (in this project), set, remove; each kind's others are in
     /// the tool's description.
@@ -94,7 +95,7 @@ pub struct LibraryArgs {
     #[serde(default)]
     pub part: Option<String>,
     /// Styles, propose: image or clip files (full paths), graphics library items (id or
-    /// name) or `video_research` ids, to make a style from.
+    /// name) or `video_research` ids, to make a style from. Characters, save: look pictures.
     #[serde(default)]
     pub references: Vec<String>,
     /// Styles, propose: the user's own words about the look they want.
@@ -167,7 +168,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         draw (`brief`: drawn in the look, paid, about 7 cents, only where no library picture \
         fits; `mark`). Photos (the user's \
         own, for thumbnails): list/show (a board), save (`file`, `note` what it is: only the \
-        user's), remove.",
+        user's), remove. Characters (a series' cast): list, show, save (`name`, `set` {voice, \
+        note, makers: {<shot maker>: {settings} or null}}, `references` pictures; again \
+        changes it), remove.",
     schema: schema::<LibraryArgs>,
     read_only: false,
     run: library,
@@ -183,6 +186,90 @@ fn library(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Kind::Music => music(ctx, args),
         Kind::Image => image(ctx, args),
         Kind::Photo => photo(args),
+        Kind::Character => character(args),
+    }
+}
+
+/// `kind: character` (GEN-2): a series' cast, each with its voice, looks and maker blocks.
+fn character(args: LibraryArgs) -> Result<Vec<Output>, String> {
+    use crate::character_library as characters;
+    let dir = characters::dir();
+    let shown = |c: &characters::Character| {
+        let looks: Vec<String> = c
+            .looks
+            .iter()
+            .map(|l| characters::look_path(&dir, c, l).display().to_string())
+            .collect();
+        serde_json::to_string_pretty(&json!({
+            "name": c.name,
+            "voice": c.voice,
+            "note": c.note,
+            "looks": looks,
+            "makers": c.makers,
+        }))
+        .unwrap_or_default()
+    };
+    match (args.op, args.name) {
+        (Op::List, None) => {
+            let all = characters::list(&dir);
+            if all.is_empty() {
+                return text(
+                    "No characters yet: `op: save` with `name`, `set` {voice, makers} and \
+                     `references` (look pictures)."
+                        .to_string(),
+                );
+            }
+            text(
+                all.iter()
+                    .map(|c| {
+                        format!(
+                            "- {} (voice {}{}){}",
+                            c.name,
+                            if c.voice.is_empty() { "none" } else { &c.voice },
+                            if c.makers.is_empty() {
+                                String::new()
+                            } else {
+                                format!(
+                                    "; {}",
+                                    c.makers.keys().cloned().collect::<Vec<_>>().join(", ")
+                                )
+                            },
+                            if c.note.is_empty() {
+                                String::new()
+                            } else {
+                                format!(": {}", c.note)
+                            }
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        }
+        (Op::List | Op::Show, Some(which)) => text(shown(&characters::find(&dir, &which)?)),
+        (Op::Save, Some(name)) => {
+            let change: characters::Change = match args.set {
+                Some(set) => serde_json::from_value(set)
+                    .map_err(|e| format!("`set` takes voice, note and makers: {e}"))?,
+                None => Default::default(),
+            };
+            let looks: Vec<std::path::PathBuf> = args
+                .references
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect();
+            let saved = characters::save(&dir, &name, change, &looks)?;
+            text(format!(
+                "Saved character {}:\n{}",
+                saved.name,
+                shown(&saved)
+            ))
+        }
+        (Op::Remove, Some(which)) => {
+            let gone = characters::remove(&dir, &which)?;
+            text(format!("Removed character {}.", gone.name))
+        }
+        (Op::Show | Op::Save | Op::Remove, None) => Err("Give the character's `name`".into()),
+        _ => Err("Characters take list, show, save or remove".into()),
     }
 }
 
