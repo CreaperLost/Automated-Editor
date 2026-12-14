@@ -661,7 +661,8 @@ fn voice_take(
     if !review.open_blockers().is_empty() {
         return Err("A blocker in the review is still open".into());
     }
-    // A cast reads each line in its speaker's voice; the draft voice has one voice for all.
+    // A cast reads each line in its speaker's voice; the draft gives each speaker one of its
+    // own voices, the same on every draft.
     let mut cast = if production.genre.voices == faceless::genre::Voices::Cast {
         faceless::genre::load_cast(&root)
             .ok_or("Cast the speakers first (`faceless` `op: cast`)")?
@@ -670,9 +671,7 @@ fn voice_take(
         Default::default()
     };
     if draft {
-        for voice in cast.values_mut() {
-            *voice = settings.voice.clone();
-        }
+        cast = faceless::kokoro::draft_cast(cast.keys().map(String::as_str));
     }
     let redo: Vec<usize> = redo.iter().filter_map(|n| n.checked_sub(1)).collect();
     let previous = voice::load(&root);

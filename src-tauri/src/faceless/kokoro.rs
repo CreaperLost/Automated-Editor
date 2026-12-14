@@ -1,27 +1,30 @@
 //! The free local draft voice (FCL-12): Kokoro 82M (Apache-2.0) reads a faceless script on
 //! this computer, with no key and nothing paid, so timing and visuals can be checked before a
-//! paid take. Text to speech only. The model (quantized, 92 MB), one voice (0.5 MB) and
+//! paid take. Text to speech only. The model (quantized, 92 MB), six voices (0.5 MB each) and
 //! misaki's US English pronunciation lists (Apache-2.0, 6 MB) download on first use, each
-//! checked by its hash. Words become phonemes from those lists (numbers spelled out, endings
+//! checked by its hash. The narrator reads in [`VOICE`]; each other speaker of a cast gets one
+//! of [`CAST_VOICES`] ([`draft_cast`]). Words become phonemes from those lists (numbers spelled out, endings
 //! like -s, -ed and -ing built from their stem, acronyms spelled, unknown words pieced from
 //! known ones); the model runs through ONNX Runtime on the CPU (the `parakeet` feature).
 use crate::models::Part;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// What the narration records as its model and voice.
 pub const MODEL: &str = "kokoro-82m";
 pub const VOICE: &str = "am_michael";
+/// The voices a cast's other speakers read in, in the draft.
+pub const CAST_VOICES: [&str; 5] = ["af_heart", "bm_george", "af_bella", "am_adam", "bf_emma"];
 /// The model's sample rate.
 pub const RATE: u32 = 24_000;
 /// Phoneme tokens one run takes (the model's 512 less its two pads).
 const MAX_TOKENS: usize = 510;
 macro_rules! hf {
-    ($path:literal) => {
+    ($($path:literal),+) => {
         concat!(
             "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/",
             "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
-            $path
+            $($path),+
         )
     };
 }
@@ -35,7 +38,18 @@ macro_rules! misaki {
     };
 }
 
-fn parts() -> [Part; 4] {
+macro_rules! voice {
+    ($name:literal, $sha256:literal) => {
+        Part {
+            url: hf!("/voices/", $name, ".bin"),
+            file: concat!($name, ".bin"),
+            bytes: 522_240,
+            sha256: $sha256,
+        }
+    };
+}
+
+fn parts() -> [Part; 9] {
     [
         Part {
             url: hf!("/onnx/model_quantized.onnx"),
@@ -43,12 +57,30 @@ fn parts() -> [Part; 4] {
             bytes: 92_361_116,
             sha256: "fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478",
         },
-        Part {
-            url: hf!("/voices/am_michael.bin"),
-            file: "am_michael.bin",
-            bytes: 522_240,
-            sha256: "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1",
-        },
+        voice!(
+            "am_michael",
+            "1d1f21dd8da39c30705cd4c75d039d265e9bc4a2a93ed09bc9e1b1225eb95ba1"
+        ),
+        voice!(
+            "af_heart",
+            "d583ccff3cdca2f7fae535cb998ac07e9fcb90f09737b9a41fa2734ec44a8f0b"
+        ),
+        voice!(
+            "bm_george",
+            "c4b235a4c1f2cd3b939fed08b899ce9385638b763f7b73a59616c4fc9bd6c9bc"
+        ),
+        voice!(
+            "af_bella",
+            "f69d836209b78eb8c66e75e3cda491e26ea838a3674257e9d4e5703cbaf55c8b"
+        ),
+        voice!(
+            "am_adam",
+            "162b035ed91cfc48b6046982184c645f72edcdd1b82843347f605d7bf7b15716"
+        ),
+        voice!(
+            "bf_emma",
+            "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73"
+        ),
         Part {
             url: misaki!("/us_gold.json"),
             file: "us_gold.json",
@@ -62,6 +94,32 @@ fn parts() -> [Part; 4] {
             sha256: "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475",
         },
     ]
+}
+
+/// The draft's voice for each of a cast's `speakers`: the narrator reads in [`VOICE`], every
+/// other speaker in one of [`CAST_VOICES`], picked by a hash of their name and moved on to
+/// the next free one when two names land on the same voice (in name order). The same cast
+/// gets the same voices on every draft; past five speakers, voices repeat.
+pub fn draft_cast<'a>(speakers: impl IntoIterator<Item = &'a str>) -> BTreeMap<String, String> {
+    use sha2::{Digest, Sha256};
+    let names: BTreeSet<&str> = speakers.into_iter().map(str::trim).collect();
+    let mut taken = [false; CAST_VOICES.len()];
+    let mut cast = BTreeMap::new();
+    for name in names {
+        let voice = if name == super::genre::NARRATOR {
+            VOICE
+        } else {
+            let start = Sha256::digest(name.as_bytes())[0] as usize % CAST_VOICES.len();
+            let slot = (0..CAST_VOICES.len())
+                .map(|i| (start + i) % CAST_VOICES.len())
+                .find(|&i| !taken[i])
+                .unwrap_or(start);
+            taken[slot] = true;
+            CAST_VOICES[slot]
+        };
+        cast.insert(name.to_string(), voice.to_string());
+    }
+    cast
 }
 
 pub fn model_dir() -> PathBuf {
@@ -744,11 +802,11 @@ pub fn wav(samples: &[f32]) -> Vec<u8> {
     out
 }
 
-/// The voice, ready to read: its style table, the pronunciations and the model.
+/// The voices, ready to read: their style tables, the pronunciations and the model.
 pub struct Kokoro {
     lexicon: Lexicon,
-    /// One 256-value style per phoneme count, 0 to 509.
-    styles: Vec<f32>,
+    /// Each voice's styles: one 256-value style per phoneme count, 0 to 509.
+    styles: HashMap<&'static str, Vec<f32>>,
     #[cfg(feature = "parakeet")]
     session: parking_lot::Mutex<ort::session::Session>,
 }
@@ -762,13 +820,18 @@ impl Kokoro {
         if !present(dir) {
             download(dir, progress)?;
         }
-        let bytes = std::fs::read(dir.join("am_michael.bin")).map_err(|e| e.to_string())?;
-        let styles: Vec<f32> = bytes
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect();
-        if styles.len() < MAX_TOKENS * 256 {
-            return Err("The draft voice file is too short".into());
+        let mut styles = HashMap::new();
+        for name in std::iter::once(VOICE).chain(CAST_VOICES) {
+            let bytes =
+                std::fs::read(dir.join(format!("{name}.bin"))).map_err(|e| e.to_string())?;
+            let table: Vec<f32> = bytes
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect();
+            if table.len() < MAX_TOKENS * 256 {
+                return Err(format!("The draft voice file {name}.bin is too short"));
+            }
+            styles.insert(name, table);
         }
         let lexicon = Lexicon::load(dir)?;
         #[cfg(feature = "parakeet")]
@@ -792,8 +855,13 @@ impl Kokoro {
         }
     }
 
-    /// `text` read aloud: samples at [`RATE`].
-    pub fn read(&self, text: &str) -> Result<Vec<f32>, String> {
+    /// `text` read aloud in `voice` (one of [`VOICE`] and [`CAST_VOICES`]): samples at
+    /// [`RATE`].
+    pub fn read(&self, text: &str, voice: &str) -> Result<Vec<f32>, String> {
+        let styles = self
+            .styles
+            .get(voice)
+            .ok_or_else(|| format!("The draft voice has no voice {voice}"))?;
         let phonemes = self.lexicon.phonemes(text);
         let mut samples = Vec::new();
         for run in runs(&phonemes) {
@@ -801,7 +869,7 @@ impl Kokoro {
             if ids.is_empty() {
                 continue;
             }
-            let style = &self.styles[ids.len().min(MAX_TOKENS - 1) * 256..][..256];
+            let style = &styles[ids.len().min(MAX_TOKENS - 1) * 256..][..256];
             samples.extend(self.run(&ids, style)?);
         }
         if samples.is_empty() {
@@ -839,8 +907,8 @@ impl Kokoro {
 }
 
 impl super::voice::Speak for Kokoro {
-    fn speak(&self, _model: &str, _voice: &str, text: &str, _how: &str) -> Result<Vec<u8>, String> {
-        Ok(wav(&self.read(text)?))
+    fn speak(&self, _model: &str, voice: &str, text: &str, _how: &str) -> Result<Vec<u8>, String> {
+        Ok(wav(&self.read(text, voice)?))
     }
 
     fn price_per_char(&self, _model: &str) -> Option<f64> {
@@ -940,6 +1008,32 @@ mod tests {
         );
     }
 
+    /// GEN-2: each speaker of a cast gets their own draft voice, the same on every draft.
+    #[test]
+    fn each_speaker_of_a_cast_gets_their_own_draft_voice() {
+        let cast = draft_cast(["narrator", "Mara", "Lamp", "Old Tom", "Mara"]);
+        assert_eq!(cast.len(), 4);
+        assert_eq!(cast["narrator"], VOICE);
+        let others: BTreeSet<&str> = ["Mara", "Lamp", "Old Tom"]
+            .iter()
+            .map(|s| cast[*s].as_str())
+            .collect();
+        assert_eq!(others.len(), 3, "three speakers, three voices: {cast:?}");
+        assert!(others.iter().all(|v| CAST_VOICES.contains(v)));
+        // Stable: the same cast in another order gets the same voices.
+        assert_eq!(draft_cast(["Old Tom", "Lamp", "Mara", "narrator"]), cast);
+        // Every voice is one the download brings.
+        let files: Vec<&str> = parts().iter().map(|p| p.file).collect();
+        for voice in std::iter::once(VOICE).chain(CAST_VOICES) {
+            assert!(files.contains(&format!("{voice}.bin").as_str()), "{voice}");
+        }
+        // Past five speakers, voices repeat rather than fail.
+        let crowd: Vec<String> = (0..7).map(|i| format!("Speaker {i}")).collect();
+        let many = draft_cast(crowd.iter().map(String::as_str));
+        let distinct: BTreeSet<&String> = many.values().collect();
+        assert_eq!((many.len(), distinct.len()), (7, CAST_VOICES.len()));
+    }
+
     #[test]
     fn samples_become_a_wav() {
         let bytes = wav(&[0.0, 0.5, -1.0]);
@@ -965,7 +1059,8 @@ mod tests {
         println!("loaded in {:?}", started.elapsed());
         println!("{}", voice.lexicon.phonemes(&text));
         let started = std::time::Instant::now();
-        let samples = voice.read(&text).unwrap();
+        let which = std::env::var("KOKORO_VOICE").unwrap_or_else(|_| VOICE.into());
+        let samples = voice.read(&text, &which).unwrap();
         println!(
             "{:.1} s of speech in {:?}",
             samples.len() as f64 / RATE as f64,

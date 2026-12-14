@@ -215,7 +215,7 @@ pub struct Issue {
 pub struct Voice {
     pub model: String,
     pub voice: String,
-    /// A cast's voices: speaker → voice.
+    /// A cast's voices: speaker → voice (on a draft, the draft voice each speaker got).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cast: BTreeMap<String, String>,
     /// Lines with an emotion this voice doesn't take ([`takes_emotion`]): read plainly.
