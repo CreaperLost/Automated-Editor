@@ -1713,6 +1713,26 @@ export interface Photo {
   added: string;
 }
 
+/** A character of the series' cast (GEN-2), as Settings › Characters lists it. */
+export interface CharacterView {
+  id: string;
+  name: string;
+  /** The voice its lines are read in (the speech model's voice id). */
+  voice: string;
+  note: string;
+  /** Its look pictures' file names. */
+  looks: string[];
+  /** Shot makers with settings for it (the agent's). */
+  makers: string[];
+  /** The first look picture, small, as a data URL. */
+  picture: string | null;
+}
+
+export interface LookPicture {
+  file: string;
+  src: string;
+}
+
 export interface ThumbnailGenerated {
   view: PublishPackageView;
   model: string;

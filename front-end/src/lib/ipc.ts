@@ -13,6 +13,8 @@ import {
   PublishUpload,
   ThumbnailGenerated,
   Photo,
+  CharacterView,
+  LookPicture,
   FacelessCreated,
   FacelessDiscovered,
   FacelessDossier,
@@ -591,6 +593,16 @@ export const api = {
   photosList: () => invokeTauri<Photo[]>("photos_list"),
   photoAdd: (path: string, label: string) => invokeTauri<Photo>("photo_add", { path, label }),
   photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
+  /** The series' cast (GEN-2): the characters the agent casts from. */
+  charactersList: () => invokeTauri<CharacterView[]>("characters_list"),
+  characterPictures: (id: string) => invokeTauri<LookPicture[]>("character_pictures", { id }),
+  /** Makes a character (`id` null) or changes one's name, voice and note. */
+  characterSave: (id: string | null, name: string, voice: string, note: string) =>
+    invokeTauri<CharacterView>("character_save", { id, name, voice, note }),
+  characterLooksAdd: (id: string, paths: string[]) => invokeTauri<CharacterView>("character_looks_add", { id, paths }),
+  characterLookRemove: (id: string, look: string) => invokeTauri<CharacterView>("character_look_remove", { id, look }),
+  characterRemove: (id: string) => invokeTauri<void>("character_remove", { id }),
+  pickLookPictures: () => invokeTauri<string[]>("pick_look_pictures"),
   /** Uploads a finished export to YouTube through Zernio. Never public without the user's click. */
   publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
     invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),

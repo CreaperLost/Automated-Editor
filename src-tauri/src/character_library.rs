@@ -109,6 +109,17 @@ fn slug(name: &str) -> String {
     }
 }
 
+fn checked_name(name: &str) -> Result<&str, String> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err("Name the character in 1 to 40 characters".into());
+    }
+    if name.eq_ignore_ascii_case(crate::faceless::genre::NARRATOR) {
+        return Err("\"narrator\" is the narration's speaker, not a character".into());
+    }
+    Ok(name)
+}
+
 /// Makes the character `name`, or changes the one already called that: what `change` gives,
 /// and `looks` (files) copied in beside its others.
 pub fn save(
@@ -117,13 +128,7 @@ pub fn save(
     change: Change,
     looks: &[PathBuf],
 ) -> Result<Character, String> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 40 {
-        return Err("Name the character in 1 to 40 characters".into());
-    }
-    if name.eq_ignore_ascii_case(crate::faceless::genre::NARRATOR) {
-        return Err("\"narrator\" is the narration's speaker, not a character".into());
-    }
+    let name = checked_name(name)?;
     for (maker, block) in &change.makers {
         if !crate::faceless::genre::SHOT_MAKERS.contains(&maker.as_str()) {
             return Err(format!(
@@ -223,6 +228,48 @@ pub fn save(
     Ok(saved)
 }
 
+/// Gives a character a new name; its id and pictures stay. Productions cast under the old
+/// name keep it.
+pub fn rename(dir: &Path, which: &str, name: &str) -> Result<Character, String> {
+    let name = checked_name(name)?;
+    let id = find(dir, which)?.id;
+    let mut characters = list(dir);
+    if characters
+        .iter()
+        .any(|c| c.id != id && c.name.eq_ignore_ascii_case(name))
+    {
+        return Err(format!("There is already a character called {name}"));
+    }
+    let character = characters
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or("The character went while it was renamed")?;
+    character.name = name.to_string();
+    let renamed = character.clone();
+    store(dir, &characters)?;
+    Ok(renamed)
+}
+
+/// Takes look reference `look` (a file in its folder) from a character, the file too.
+pub fn remove_look(dir: &Path, which: &str, look: &str) -> Result<Character, String> {
+    let id = find(dir, which)?.id;
+    let mut characters = list(dir);
+    let character = characters
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or("The character went while its picture was taken off")?;
+    let at = character
+        .looks
+        .iter()
+        .position(|l| l == look)
+        .ok_or_else(|| format!("{} has no look reference \"{look}\"", character.name))?;
+    character.looks.remove(at);
+    let changed = character.clone();
+    store(dir, &characters)?;
+    let _ = std::fs::remove_file(look_path(dir, &changed, look));
+    Ok(changed)
+}
+
 /// Takes a character out of the library, its pictures too. Productions cast with it keep
 /// their voices.
 pub fn remove(dir: &Path, which: &str) -> Result<Character, String> {
@@ -278,6 +325,19 @@ mod tests {
         assert!(save(&dir, "Bo", Change::default(), &[temp.path().join("a.txt")]).is_err());
         assert!(save(&dir, "Narrator", Change::default(), &[]).is_err());
         assert!(serde_json::from_value::<Change>(json!({ "colour": "red" })).is_err());
+        // A new name keeps the id and pictures; a taken name is refused.
+        save(&dir, "Bo", Change::default(), &[]).unwrap();
+        assert!(rename(&dir, "mara", "BO").is_err());
+        assert!(rename(&dir, "mara", "narrator").is_err());
+        let renamed = rename(&dir, "mara", "Mara Vell").unwrap();
+        assert_eq!((renamed.id.as_str(), renamed.looks.len()), ("mara", 2));
+        assert_eq!(rename(&dir, "Bo", "bo").unwrap().name, "bo");
+        // A look reference comes off with its file.
+        let fewer = remove_look(&dir, "mara", "mara-front.png").unwrap();
+        assert_eq!(fewer.looks, ["mara-front-2.png"]);
+        assert!(!dir.join("mara/mara-front.png").exists());
+        assert!(remove_look(&dir, "mara", "mara-front.png").is_err());
+        remove(&dir, "bo").unwrap();
         remove(&dir, "mara").unwrap();
         assert!(list(&dir).is_empty());
         assert!(!dir.join("mara").exists());

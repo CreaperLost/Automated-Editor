@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the timeline's right-click menu (clip, range, caption, layout), Zoom,
+// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page and one character's page, the timeline's right-click menu (clip, range, caption, layout), Zoom,
 // Jump cuts, the other dock panels and Inspector pages (UI-13), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -127,6 +127,14 @@ try {
     await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
     await page.getByRole("list", { name: "Broadsheet playing" }).waitFor();
     await shot("2-style-page-playing");
+    // Characters (GEN-2): the cast with their first look pictures, then one character's page.
+    await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Characters" }).click();
+    await page.getByRole("list", { name: "Your characters" }).waitFor();
+    await shot("2-settings-characters");
+    await page.getByRole("list", { name: "Your characters" }).getByRole("button", { name: /^Mara/ }).click();
+    await page.getByRole("list", { name: "Look pictures" }).getByRole("img").first().waitFor();
+    await shot("2-character-page");
+    await page.getByRole("button", { name: "All characters" }).click();
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     const clip = page.locator("[data-clip]").first();

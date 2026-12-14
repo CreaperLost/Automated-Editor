@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+pub mod characters;
 pub mod effects;
 pub mod faceless;
 pub mod graphics;

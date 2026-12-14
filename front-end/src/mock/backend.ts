@@ -107,6 +107,21 @@ function presets(): unknown {
   return view;
 }
 
+/** Settings › Characters (GEN-2). */
+const CHARACTERS = [
+  {
+    id: "mara",
+    name: "Mara",
+    voice: "alloy",
+    note: "A tired inventor who talks to her machines",
+    looks: ["mara-front.png", "mara-side.png", "mara-workshop.png"],
+    makers: ["stickman", "still"],
+    picture: keyPoint0,
+  },
+  { id: "bolt", name: "Bolt", voice: "echo", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
+  { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
+];
+
 /** The Faceless tab (GEN-1): a fiction genre with a cast, and one production of each genre. */
 const FICTION = { story: "fiction", script: "lines", voices: "cast", shotMakers: ["still"], pace: [6, 10] };
 const EXPLAINER = { story: "facts", script: "narrated", voices: "narrator", shotMakers: ["graphics", "still"], pace: [5, 8] };
@@ -360,6 +375,14 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
       { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z" },
       { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z" },
     ];
+  // Settings › Characters (GEN-2): a cast of three, two with look pictures.
+  if (cmd === "characters_list") return structuredClone(CHARACTERS);
+  if (cmd === "character_pictures") {
+    const c = CHARACTERS.find((x) => x.id === args.id);
+    return (c?.looks ?? []).map((file, i) => ({ file, src: [keyPoint0, quote1, keyPoint2][i % 3] }));
+  }
+  if (cmd === "character_save") return { ...(CHARACTERS.find((x) => x.id === args.id) ?? CHARACTERS[0]), ...args };
+  if (cmd === "pick_look_pictures") return [];
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
