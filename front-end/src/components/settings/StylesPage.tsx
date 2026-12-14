@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, Copy, Download, FolderOpen, ImagePlus, Loader2, Play, Search, Square, Trash2, Upload } from "lucide-react";
 import { api, isTauriEnvironment } from "../../lib/ipc";
+import { MovingPicture } from "../style/MovingPicture";
 import type { ColorSet, StyleMoving, StylePlayPart, StylesView, StyleStills, StyleView } from "../../lib/types";
 import { exportedNotice, freeStyleName, importedNotice, styleCounts, styleDescription, styleGroups } from "../../lib/styleList";
 import { useProjectStore } from "../../stores/projectStore";
@@ -61,30 +62,6 @@ const StylePicture: React.FC<{ view: StylesView; style: StyleView }> = ({ view, 
   ) : (
     <StyleSample style={style.style} parts={sampleLook(view, style)} />
   );
-};
-
-/** A sample playing: its frames in turn, 0.1 s apart, then `onDone`. */
-const MovingPicture: React.FC<{ moving: StyleMoving; alt: string; onDone: () => void }> = ({ moving, alt, onDone }) => {
-  const [at, setAt] = useState(0);
-  const done = useRef(onDone);
-  done.current = onDone;
-  useEffect(() => {
-    setAt(0);
-    let n = 0;
-    // A one-frame sample still shows for a moment.
-    const last = Math.max(moving.frames.length - 1, 10);
-    const timer = window.setInterval(() => {
-      n += 1;
-      if (n > last) {
-        window.clearInterval(timer);
-        done.current();
-        return;
-      }
-      setAt(Math.min(n, moving.frames.length - 1));
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [moving]);
-  return <img src={moving.frames[at]} alt={alt} className="w-full aspect-video rounded-sm object-cover" />;
 };
 
 /** A style's page picture: its caption, chapter title and card as drawn (the sketch until they

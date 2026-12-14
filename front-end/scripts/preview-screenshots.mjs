@@ -220,6 +220,10 @@ try {
     await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
     await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
     await shot("6-style");
+    // Its graphics coming in (KIT-9), shot while they play.
+    await page.getByRole("button", { name: /^Play this style's graphics/ }).click();
+    await page.getByRole("list", { name: /graphics playing$/ }).waitFor();
+    await shot("6-style-graphics-playing");
     // Its captions: a row of five choices wraps in the panel instead of cutting words.
     await page.getByRole("radiogroup", { name: "Words appear" }).first().scrollIntoViewIfNeeded();
     await shot("6-style-captions");

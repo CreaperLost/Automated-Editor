@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
+import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Play, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
+import { MovingPicture } from "./MovingPicture";
 import { StyleFromReferences } from "./StyleFromReferences";
 import { StyleKindsEditor } from "./StyleKindsEditor";
 import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
@@ -26,6 +27,7 @@ import {
   type LookBoard,
   type LookStill,
   type Style,
+  type StyleMoving,
   type StyleBackground,
 } from "../../lib/types";
 
@@ -180,6 +182,21 @@ export const StylePanel: React.FC = () => {
       setError(String(err));
     } finally {
       setChecking(false);
+    }
+  };
+  // The style's graphics coming in (KIT-9): null while they are drawn.
+  const [moving, setMoving] = useState<StyleMoving[] | null>();
+  const playGraphics = async (name: string, colorSet: ColorSet) => {
+    if (moving !== undefined) {
+      setMoving(undefined);
+      return;
+    }
+    setMoving(null);
+    try {
+      setMoving(await api.stylePlay(name, colorSet, "graphics"));
+    } catch (err) {
+      setMoving(undefined);
+      setError(String(err));
     }
   };
   const [plans, setPlans] = useState<InLinePlan[]>([]);
@@ -433,13 +450,13 @@ export const StylePanel: React.FC = () => {
       )}
       {notice && <Notice onDismiss={() => setNotice(undefined)}>{notice}</Notice>}
       <div className="p-2 space-y-1.5 border-b border-studio-800">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {renaming === undefined ? (
             <select
               aria-label="The project's style"
               value={view.projectStyle ?? ""}
               onChange={(e) => void useStyle(e.target.value)}
-              className={fieldClass}
+              className={cn(fieldClass, "flex-[1_1_7rem]")}
               title="The style this project wears (one undo step to change)"
             >
               {view.styles.map((v) => (
@@ -491,6 +508,13 @@ export const StylePanel: React.FC = () => {
             disabled={checking || !handle}
             onClick={() => void lookCheck()}
           />
+          <IconButton
+            icon={moving === null ? Loader2 : Play}
+            size="sm"
+            label="Play this style's graphics: its chapter title and a card coming in"
+            disabled={moving === null}
+            onClick={() => void playGraphics(current.name, view.colorSet ?? "light")}
+          />
         </div>
         {fromReferences && <StyleFromReferences onClose={() => setFromReferences(false)} />}
         {board && (
@@ -502,6 +526,19 @@ export const StylePanel: React.FC = () => {
           >
             <img src={board.image} alt="The look check: this video in each style" className="w-full rounded-sm border border-studio-800" />
           </button>
+        )}
+        {moving && moving.length > 0 && (
+          <ul aria-label={`${current.name}'s graphics playing`} className="grid grid-cols-2 gap-1.5">
+            {moving.map((m, i) => (
+              <li key={m.label}>
+                <figure className="space-y-0.5">
+                  {/* The first sample ends the play: they all run as long. */}
+                  <MovingPicture moving={m} alt={`${m.label}, playing`} onDone={i === 0 ? () => setMoving(undefined) : () => {}} />
+                  <figcaption className="text-meta text-studio-500">{m.label}</figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
         )}
         <p className="text-meta text-studio-500 leading-relaxed">
           {editing?.builtin
