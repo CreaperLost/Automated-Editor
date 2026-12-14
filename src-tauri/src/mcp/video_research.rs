@@ -1584,6 +1584,17 @@ fn sound_text(read: &crate::media::sound_read::Reading, transcript: bool) -> Str
     if let Some(under) = read.bed_under_voice_db() {
         out.push(format!("- The bed sits {under:.0} dB under the voice."));
     }
+    if !read.changes.is_empty() {
+        out.push(format!(
+            "- The music changes at {} (its level away from speech; a new song as loud is not found).",
+            read.changes
+                .iter()
+                .take(20)
+                .map(|(at, moved)| format!("{} ({moved:+.0} dB)", moment(*at)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     match read.ducks_db() {
         Some(d) if d >= 3.0 => {
             out.push(format!("- It ducks about {d:.0} dB while someone speaks."))
@@ -1939,6 +1950,7 @@ mod tests {
                 dip_db: None,
                 bed: vec![(0, 120_000_000)],
                 hits: Vec::new(),
+                changes: Vec::new(),
             }),
         };
         let (said, preset, style) = recipe_draft(&measures);
@@ -1988,6 +2000,7 @@ mod tests {
                 length_us: 300_000,
                 in_speech: false,
             }],
+            changes: vec![(6_000_000, -8.0)],
         };
         let text = sound_text(&read, true);
         for said in [
@@ -1997,6 +2010,7 @@ mod tests {
             "ducks about 12 dB",
             "1 short sound(s) hit (1 in pauses):",
             "0:04 for 0.3 s, +4 dB against the voice",
+            "The music changes at 0:06 (-8 dB)",
         ] {
             assert!(text.contains(said), "{said:?} in:\n{text}");
         }

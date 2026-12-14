@@ -230,7 +230,7 @@ export function Segmented<T extends string | number>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn("inline-flex max-w-full rounded-control border border-studio-700 bg-studio-900 p-0.5 gap-0.5", className)}
+      className={cn("inline-flex flex-wrap max-w-full rounded-control border border-studio-700 bg-studio-900 p-0.5 gap-0.5", className)}
       onKeyDown={(event) =>
         groupKey(
           event,
@@ -255,9 +255,9 @@ export function Segmented<T extends string | number>({
             disabled={option.disabled}
             onClick={() => onChange(option.value)}
             className={cn(
-              // In a narrow panel the options cut their text
-              // instead of pushing the group past the panel's edge.
-              "flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-[5px] px-2 font-medium whitespace-nowrap overflow-hidden text-ellipsis transition-colors disabled:opacity-40",
+              // In a narrow panel the options wrap onto a second row, whole, instead of
+              // pushing the group past the panel's edge or cutting their words.
+              "flex-1 inline-flex items-center justify-center gap-1.5 rounded-[5px] px-2 font-medium whitespace-nowrap transition-colors disabled:opacity-40",
               size === "sm" ? "h-6 text-meta" : "h-7 text-label",
               selected
                 ? "bg-accent/20 text-accent-fg shadow-[inset_0_0_0_1px_rgb(var(--accent-hover)/0.55)]"

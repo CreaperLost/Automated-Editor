@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Play, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
+import { MovingPicture } from "./MovingPicture";
 import { StyleFromReferences } from "./StyleFromReferences";
+import { StyleKindsEditor } from "./StyleKindsEditor";
 import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
 import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/CaptionsSection";
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
@@ -25,8 +27,13 @@ import {
   type LookBoard,
   type LookStill,
   type Style,
+  type StyleMoving,
   type StyleBackground,
 } from "../../lib/types";
+
+/** The style's sound hit numbers when it gives none (`style::DEFAULT_PER_MINUTE`, `DEFAULT_GAP_S`). */
+const SOUND_PER_MINUTE = 6;
+const SOUND_GAP_S = 1.5;
 
 const fieldClass =
   "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
@@ -175,6 +182,21 @@ export const StylePanel: React.FC = () => {
       setError(String(err));
     } finally {
       setChecking(false);
+    }
+  };
+  // The style's graphics coming in (KIT-9): null while they are drawn.
+  const [moving, setMoving] = useState<StyleMoving[] | null>();
+  const playGraphics = async (name: string, colorSet: ColorSet) => {
+    if (moving !== undefined) {
+      setMoving(undefined);
+      return;
+    }
+    setMoving(null);
+    try {
+      setMoving(await api.stylePlay(name, colorSet, "graphics"));
+    } catch (err) {
+      setMoving(undefined);
+      setError(String(err));
     }
   };
   const [plans, setPlans] = useState<InLinePlan[]>([]);
@@ -428,13 +450,13 @@ export const StylePanel: React.FC = () => {
       )}
       {notice && <Notice onDismiss={() => setNotice(undefined)}>{notice}</Notice>}
       <div className="p-2 space-y-1.5 border-b border-studio-800">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {renaming === undefined ? (
             <select
               aria-label="The project's style"
               value={view.projectStyle ?? ""}
               onChange={(e) => void useStyle(e.target.value)}
-              className={fieldClass}
+              className={cn(fieldClass, "flex-[1_1_7rem]")}
               title="The style this project wears (one undo step to change)"
             >
               {view.styles.map((v) => (
@@ -486,6 +508,13 @@ export const StylePanel: React.FC = () => {
             disabled={checking || !handle}
             onClick={() => void lookCheck()}
           />
+          <IconButton
+            icon={moving === null ? Loader2 : Play}
+            size="sm"
+            label="Play this style's graphics: its chapter title and a card coming in"
+            disabled={moving === null}
+            onClick={() => void playGraphics(current.name, view.colorSet ?? "light")}
+          />
         </div>
         {fromReferences && <StyleFromReferences onClose={() => setFromReferences(false)} />}
         {board && (
@@ -497,6 +526,19 @@ export const StylePanel: React.FC = () => {
           >
             <img src={board.image} alt="The look check: this video in each style" className="w-full rounded-sm border border-studio-800" />
           </button>
+        )}
+        {moving && moving.length > 0 && (
+          <ul aria-label={`${current.name}'s graphics playing`} className="grid grid-cols-2 gap-1.5">
+            {moving.map((m, i) => (
+              <li key={m.label}>
+                <figure className="space-y-0.5">
+                  {/* The first sample ends the play: they all run as long. */}
+                  <MovingPicture moving={m} alt={`${m.label}, playing`} onDone={i === 0 ? () => setMoving(undefined) : () => {}} />
+                  <figcaption className="text-meta text-studio-500">{m.label}</figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
         )}
         <p className="text-meta text-studio-500 leading-relaxed">
           {editing?.builtin
@@ -585,6 +627,40 @@ export const StylePanel: React.FC = () => {
             </Button>
           </div>
         )}
+      </InspectorSection>
+
+      <InspectorSection
+        id="style-sound-hits"
+        title="Sound hits"
+        icon={Volume2}
+        help="How dense the sounds on graphic moments and the hype pass's hits can get: at most this many in any minute, and at least this far apart."
+      >
+        <RangeRow
+          label="Hits a minute, at most"
+          value={s.sound?.perMinute ?? SOUND_PER_MINUTE}
+          min={1}
+          max={30}
+          unit=""
+          onChange={(perMinute) => change((style) => ({ ...style, sound: { ...style.sound, perMinute } }))}
+        />
+        <RangeRow
+          label="Seconds apart, at least"
+          value={s.sound?.gapS ?? SOUND_GAP_S}
+          min={0.5}
+          max={10}
+          step={0.1}
+          unit="s"
+          onChange={(gapS) => change((style) => ({ ...style, sound: { ...style.sound, gapS } }))}
+        />
+      </InspectorSection>
+
+      <InspectorSection
+        id="style-kinds"
+        title="Scene types and motion"
+        icon={Shapes}
+        help="The kinds of graphics this style uses: why each is there (its job and what in the words calls for it), when, how it looks and its graphics. The agent picks graphics by these. Motion is how they move, in words."
+      >
+        <StyleKindsEditor style={s} onChange={change} />
       </InspectorSection>
 
       <InspectorSection id="style-captions" title="Captions" icon={Captions}>

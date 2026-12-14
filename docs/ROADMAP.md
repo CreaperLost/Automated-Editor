@@ -38,22 +38,19 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7
 4. Compare relevance, readability at phone size, timing and coherence. George must want to keep
    it. Then a full short, another topic or aspect ratio, and an EVAL-1 rerun.
 
-Also missing: editor lists in the Style panel for the motion, kinds and examples fields (they are
-reachable through the tools only). Size M.
-
 ### Leftovers of built items
 
 | ID | Left to do | Size |
 |---|---|---|
 | <a id="kit-6"></a>KIT-6 | The agent builds from parts ([built](architecture.md#kit-6)). Left: the EVAL-1 runs (tutorial no worse on corrections and cost; one short in a non-App style uses the style's graphics for at least 80% of its graphics) and allowed placements as a preset part. | S-M |
 | <a id="kit-8"></a>KIT-8 | Intake into parts ([built](architecture.md#kit-8)). Left: a run on a folder of HTML graphics George picks (every graphic passes or is listed with its reason), and intake from references through RES-2's measures. | S |
-| <a id="kit-9"></a>KIT-9 | Look check at the start of every video ([built](architecture.md#kit-9)). Left: a short sample clip of a graphic moving for the user, and the EVAL-1 run showing the agent asks it once per run. | S |
+| <a id="kit-9"></a>KIT-9 | Look check at the start of every video ([built](architecture.md#kit-9)). Left: the EVAL-1 run showing the agent asks it once per run. | S |
 | <a id="kit-10"></a>KIT-10 | Copying a style in seven steps ([built](architecture.md#kit-10)). Left: its acceptance run, which is STY-2 / KIT-5. | — |
 | <a id="kit-12"></a>KIT-12 | Picture board of proposed graphics ([built](architecture.md#kit-12)). Left: the EVAL-1 run showing the agent proposes with the board. | S |
 | <a id="kit-11"></a>KIT-11 | **3D in the four parts.** 3D graphics take materials from the palette's roles, a 3D finish from type and surface (clay, glass, metal, flat-shaded) and camera moves from the `turn` verb, so they swap like any graphic; the matrix gate covers them. Four to six more 3D graphics: a hero object, cards orbiting, floating icons, an isometric diagram, a globe. Objects from a small CC0 model library (Poly Haven, Kenney, Quaternius; licence kept per model) or built in code. Acceptance: each passes KIT-2 on software GL; George judges one in a real video. Only when a reference needs it; wait for George's GFX-9 verdict first. | M/L |
 | <a id="res-2"></a>RES-2 | Edit like a researched video ([built](architecture.md#res-2) for one video). Left: more than one video at once, graphics timing measured (the agent counts graphics on frames today), and a run on a real video George picks. | M |
 | <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). Left: the hand count on 3 real videos, within 10%. | S |
-| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: where music changes (found only where a bed plays), and a split model if levels under speech prove too rough on real videos. | S-M |
+| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a split model if levels under speech prove too rough on real videos (it would also find a new song as loud as the old one). | S-M |
 
 ## Next: what George liked in Scarlet (10 Dec)
 
@@ -194,7 +191,7 @@ pitch up, echo and bleep: [Architecture](architecture.md#hyp-6-built)).
 |---|---|---|
 | <a id="hyp-1"></a>HYP-1 | **Moment finder pass: what is left.** Built 13 Dec ([Architecture](architecture.md#hyp-1-built)): `moments` finds jokes, fails, wins, shocks and reactions with a strength, from loud lines and phrases, game spikes, sudden quiet, laughter, input bursts and one AI pass; kept per project, cleared by a cut, named in `status`. Left: a check on a real gameplay recording, and tuning of the spike and quiet levels on it. | S |
 | <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7), and a headless dogfood edit of a longer made-up gameplay take with game sound and a transcript. | S |
-| <a id="hyp-6"></a>HYP-6 | **Extras: what is left.** An arrow on a freeze frame (today a box gives a spotlight; an arrow needs a new drawn layer or a graphic). The hype pass proposing the sound kinds with no screen recording (the `effects` tool places them on the speech since 14 Dec). Acceptance: an arrow in the HYP-6 smoke render's freeze frame. (Pitch and echo on sped clips and a bleep on a faceless narration built 14 Dec.) | S |
+| <a id="hyp-6"></a>HYP-6 | **Extras: what is left.** An arrow on a freeze frame (today a box gives a spotlight; an arrow needs a new drawn layer or a graphic). Acceptance: an arrow in the HYP-6 smoke render's freeze frame. (Pitch and echo on sped clips and a bleep on a faceless narration built 14 Dec.) | S |
 | <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
 
 ## Deferred work

@@ -220,6 +220,19 @@ try {
     await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
     await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
     await shot("6-style");
+    // Its graphics coming in (KIT-9), shot while they play.
+    await page.getByRole("button", { name: /^Play this style's graphics/ }).click();
+    await page.getByRole("list", { name: /graphics playing$/ }).waitFor();
+    await shot("6-style-graphics-playing");
+    // Its captions: a row of five choices wraps in the panel instead of cutting words.
+    await page.getByRole("radiogroup", { name: "Words appear" }).first().scrollIntoViewIfNeeded();
+    await shot("6-style-captions");
+    // Its sound hit numbers (HYP-3): how dense graphic cues and the hype pass's hits get.
+    await page.getByRole("slider", { name: "Hits a minute, at most" }).scrollIntoViewIfNeeded();
+    await shot("6-style-sound-hits");
+    // Its scene types and motion, editable by hand (STY-2).
+    await page.getByRole("list", { name: "Scene types" }).scrollIntoViewIfNeeded();
+    await shot("6-style-kinds");
     await page.getByRole("button", { name: /export/i }).first().click();
     await shot("7-export");
     // What changed since the last video export (DLV-6).
