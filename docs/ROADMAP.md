@@ -65,7 +65,7 @@ down).
 | <a id="ui-15"></a>UI-15 | Settings window and Presets page ([built](architecture.md#ui-15)). Left: a Styles page (UI-17) in the side list. | — |
 | <a id="ui-16"></a>UI-16 | Preset edit page ([built](architecture.md#ui-16)). Left: nothing beyond George trying it in the app. | — |
 | <a id="ui-17"></a>UI-17 | Styles page in Settings ([built](architecture.md#ui-17)), with style file import and export and each style drawn. Left: a Default toggle once it is settled what "default" means beside the preset's own style. | S |
-| <a id="ui-13"></a>UI-13 | Every panel on the shared kit ([built](architecture.md#ui-13)). Left: a layout section and a graphic clip in the preview mock, so their timeline menus are screenshotted too. | S |
+| <a id="ui-13"></a>UI-13 | Every panel on the shared kit ([built](architecture.md#ui-13)). Nothing left. | S |
 
 ## Next: FCL faceless videos
 

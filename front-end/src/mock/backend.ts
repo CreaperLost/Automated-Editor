@@ -286,6 +286,55 @@ const CLIPS = [
   { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
 ];
 
+/** A graphic on its own Graphics track and a layout section, so the timeline's right-click menus
+ * for both are shot (UI-13). The graphic is the key-point template, drawn by `graphic_card`. */
+const GRAPHIC_ID = "graphic-key-point";
+const GRAPHIC = {
+  assetId: GRAPHIC_ID,
+  name: "Key point",
+  template: "key-point",
+  folder: "/home/george/AeroEdits/Smoke/graphics/key-point",
+  variables: { text: "Cut the pauses first" },
+  declarations: [{ id: "text", type: "string", label: "Text", default: "One sentence to remember" }],
+  render: { state: "idle", progress: 1 },
+  style: null,
+};
+type MockProject = {
+  assets: unknown[];
+  sequence: { tracks: unknown[] };
+  layouts: { sections: unknown[] };
+};
+/** The canned project with the graphic, the layout section, the zooms and the clips. */
+function project(): unknown {
+  const opened = structuredClone(answers.open_project) as MockProject;
+  opened.assets.push({
+    id: GRAPHIC_ID,
+    name: GRAPHIC.name,
+    kind: "graphic",
+    path: GRAPHIC.folder,
+    streams: [{ id: "picture", kind: "picture", role: "overlay", name: "Picture" }],
+    durationUs: 3_600_000_000,
+    width: 1920,
+    height: 1080,
+  });
+  opened.sequence.tracks.splice(1, 0, {
+    id: "g1",
+    kind: "video",
+    name: "Graphics",
+    clips: [{ id: "gc1", asset: GRAPHIC_ID, stream: "picture", startUs: 1_000_000, inUs: 0, durationUs: 2_000_000 }],
+  });
+  opened.layouts.sections.push({
+    id: "section-1",
+    sourceStartUs: 3_500_000,
+    sourceEndUs: 5_500_000,
+    layout: { kind: "cameraOnly", sizePct: 100, punchIn: 1.2 },
+    name: "Camera big",
+    transition: "auto",
+    editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
+  });
+  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+}
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -361,7 +410,11 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "styles") return styles();
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
-  if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
+  if (cmd === "graphics_library") return [];
+  if (cmd === "project_graphics_list") return [{ ...structuredClone(GRAPHIC), clips: [["gc1", 1_000_000, 2_000_000]] }];
+  if (cmd === "project_graphic_get") return structuredClone(GRAPHIC);
+  // The frame under the graphic: its drawn card.
+  if (cmd === "project_frame_thumbnail") return keyPoint1;
   if (cmd === "style_stills") return styleStills(String(args.name));
   // A part playing: its drawn stills as one-frame samples.
   if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
@@ -386,10 +439,9 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
-  if (name === "open_project") return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  if (name === "open_project") return project();
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
-  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd))
-    return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
     return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
