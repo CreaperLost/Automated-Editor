@@ -33,6 +33,8 @@ pub struct Piece {
     pub start: u64,
     pub from: u64,
     pub frames: u64,
+    /// False for a muted sound clip: it comes in turned off, as a muted track does (GAP-045).
+    pub enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -193,6 +195,7 @@ pub fn build(
                     start: start_frame,
                     from: frame(from, fps),
                     frames,
+                    enabled: !(sound && clip.mix.muted),
                 });
             }
         }
@@ -406,7 +409,7 @@ impl Handoff {
                         if sound { "audio" } else { "video" }
                     );
                 }
-                if !track.enabled {
+                if !track.enabled || !piece.enabled {
                     attrs.push_str(" enabled=\"0\"");
                 }
                 let tag = if source.still { "video" } else { "asset-clip" };
@@ -487,7 +490,7 @@ impl Handoff {
                         out,
                         "<clipitem id=\"clipitem-{item}\"><name>{}</name><enabled>{}</enabled><duration>{}</duration>{rate}<start>{}</start><end>{}</end><in>{from}</in><out>{}</out>",
                         esc(&piece.name),
-                        if lane.enabled { "TRUE" } else { "FALSE" },
+                        if lane.enabled && piece.enabled { "TRUE" } else { "FALSE" },
                         self.file_frames(piece.source),
                         piece.start,
                         piece.start + piece.frames,
@@ -547,8 +550,8 @@ impl Handoff {
             "{name}.fcpxml opens in Final Cut Pro (File > Import > XML) and DaVinci Resolve \
              (File > Import > Timeline).\n{name}.xml opens in Premiere Pro (File > Import) and \
              DaVinci Resolve.\n\nCarried over: every cut and where each clip sits, on the same \
-             tracks, at {w}x{h} and {fps} fps. Hidden and muted tracks come in turned off. The \
-             graphics are the see-through MOVs in the Graphics folder.\n",
+             tracks, at {w}x{h} and {fps} fps. Hidden and muted tracks and muted clips come in \
+             turned off. The graphics are the see-through MOVs in the Graphics folder.\n",
             w = self.canvas.0,
             h = self.canvas.1,
             fps = self.fps
@@ -657,7 +660,12 @@ mod tests {
         let mut sound = clip("c2", "v", "sound0", 0.0, 1.0, 2.0);
         sound.speed = 2.0;
         a1.clips.push(sound);
-        document.sequence.tracks = vec![v1, v2, a1];
+        // A muted clip comes in turned off.
+        let mut a2 = Track::new("t4".into(), TrackKind::Audio);
+        let mut quiet = clip("c3", "v", "sound0", 0.0, 0.0, 1.0);
+        quiet.mix.muted = true;
+        a2.clips.push(quiet);
+        document.sequence.tracks = vec![v1, v2, a1, a2];
         let made = Written {
             clip: "g1".into(),
             path: footage.clone(),
@@ -686,6 +694,11 @@ mod tests {
         assert!(fcpxml.contains("lane=\"2\" offset=\"1/2s\""), "{fcpxml}");
         assert!(fcpxml.contains("lane=\"-1\" offset=\"0s\""), "{fcpxml}");
         assert!(fcpxml.contains("srcEnable=\"audio\""));
+        assert!(
+            fcpxml.contains("lane=\"-2\" offset=\"0s\" name=\"Talk &amp; demo\" duration=\"1s\" start=\"0s\" srcEnable=\"audio\" enabled=\"0\"/>"),
+            "{fcpxml}"
+        );
+        assert_eq!(fcpxml.matches("enabled=\"0\"").count(), 1);
         assert!(fcpxml.contains("src=\"file:///"));
 
         let xml = handoff.xmeml();
@@ -701,8 +714,13 @@ mod tests {
         assert!(xml.contains("<pathurl>file://localhost/"));
         // The file is described once, then pointed at.
         assert_eq!(xml.matches("<pathurl>").count(), 1);
-        assert_eq!(xml.matches("<file id=\"file-1\"/>").count(), 2);
+        assert_eq!(xml.matches("<file id=\"file-1\"/>").count(), 3);
         assert!(xml.contains("<mediatype>audio</mediatype>"));
+        assert_eq!(
+            xml.matches("<enabled>FALSE</enabled><duration>").count(),
+            1,
+            "only the muted clip is off"
+        );
 
         write(&handoff, dir.path()).unwrap();
         // HANDOFF_OUT=<dir> keeps a copy to open in an editor.
