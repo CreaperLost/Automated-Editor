@@ -16,7 +16,7 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   or like a warp; any tearing at edges (hair, thin objects)?
 - **FCL-12, free draft voice.** Open a faceless production with a reviewed script → Voice →
   "Free draft". It reads the script on this computer with a free voice (Kokoro, about 98 MB the
-  first time, 30 s to load), then places and times it like the paid voice. Play it. Judge: good
+  first time, 30 s to load), then places it and times its words with Parakeet on this computer (its model downloads once if it isn't there). Play it. A draft can't be accepted or uploaded. Judge: good
   enough only to check timing and pictures before paying for the real voice, or good enough to
   publish? Voicing again without "Free draft" replaces it with the channel's paid voice.
 - **LAY-5, a graphic behind the person.** Have the camera on screen (the bubble, side by side,

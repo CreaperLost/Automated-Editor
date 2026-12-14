@@ -786,6 +786,25 @@ mod tests {
         d
     }
 
+    /// The review certifies the saved file: a script saved before a field was added (the
+    /// fixture's had no `chapter`) is still the reviewed one (14 Dec dogfood).
+    #[test]
+    fn script_hash_is_of_the_saved_file() {
+        use sha2::Digest;
+        let dir = tempfile::tempdir().unwrap();
+        let path = script_path(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = r#"{"title": "T", "scenes": [{"narration": "It walks.", "factIds": ["f1"]}]}"#;
+        std::fs::write(&path, old).unwrap();
+        let hash = script_hash(dir.path());
+        let digest = sha2::Sha256::digest(old.as_bytes());
+        let expected: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hash, expected);
+        // Today's struct writes more fields; the hash must not come from re-saving it.
+        let resaved = serde_json::to_vec(&load_script(dir.path()).unwrap()).unwrap();
+        assert_ne!(resaved, old.as_bytes());
+    }
+
     fn scene(narration: &str, ids: &[&str], analysis: bool) -> Scene {
         Scene {
             narration: narration.into(),
@@ -1102,9 +1121,11 @@ pub fn load_review(root: &std::path::Path) -> Option<Review> {
     crate::files::load_json(&review_path(root))
 }
 
-pub fn script_hash(script: &Script) -> String {
+/// The saved script, hashed as its file's bytes (as the stages hash files), so a field the
+/// app adds later doesn't make every review look like one of another script.
+pub fn script_hash(root: &std::path::Path) -> String {
     use sha2::Digest;
-    let bytes = serde_json::to_vec(script).unwrap_or_default();
+    let bytes = std::fs::read(script_path(root)).unwrap_or_default();
     sha2::Sha256::digest(&bytes)
         .iter()
         .take(8)
@@ -1141,7 +1162,7 @@ pub fn save_review(
     findings: Vec<Finding>,
     cold_reader: serde_json::Value,
 ) -> Result<Review, String> {
-    let script = load_script(root).ok_or("Write the script first")?;
+    load_script(root).ok_or("Write the script first")?;
     for f in &findings {
         if !["attention", "coldReader", "fairness"].contains(&f.review.as_str()) {
             return Err(format!(
@@ -1154,7 +1175,7 @@ pub fn save_review(
         }
     }
     let review = Review {
-        script: script_hash(&script),
+        script: script_hash(root),
         findings,
         cold_reader,
     };
@@ -1184,7 +1205,7 @@ pub fn resolve(root: &std::path::Path, indexes: &[usize]) -> Result<Review, Stri
         }
         finding.resolved = true;
     }
-    review.script = script_hash(&script);
+    review.script = script_hash(root);
     crate::files::save_json(&review_path(root), &review)?;
     if !review.open_blockers().is_empty() {
         super::clear_stage(root, "review")?;

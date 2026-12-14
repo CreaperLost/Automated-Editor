@@ -101,8 +101,9 @@ pub static TOOLS: [ToolDef; 4] = [
         key, puts the narration on the timeline as speech (graphics already placed move with \
         their words), transcribes it and lists names and numbers the transcription heard \
         differently; only changed scenes are paid for again, `scenes` redoes others; `draft` \
-        uses a free local voice to check timing first. Ask the \
-        user to listen to those; `acceptVoice` only when they say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
+        uses a free local voice, timed by Parakeet on this computer ($0), to check timing and \
+        visuals first, never to go out. Ask the \
+        user to listen to those; `acceptVoice` (not a draft) only when they say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
         narration's words, `actionWord` for each action) and records the stage when nothing \
         blocks it: nothing on screen anywhere blocks; too long without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
@@ -556,7 +557,7 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     let v = &result.voice;
     let mut out = format!(
         "{}: {} scenes, {:.1} s ({} voiced now{}), {} words heard, on the timeline as {}.",
-        if v.model == crate::faceless::kokoro::MODEL {
+        if v.is_draft() {
             "Draft narration (local voice; `voice` without `draft` for the real take)"
         } else {
             "Narration"
@@ -582,6 +583,12 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     if let Some(problem) = &v.length_problem {
         out.push_str(&format!("\nLength: {problem}"));
     }
+    if v.emotions_unsent > 0 {
+        out.push_str(&format!(
+            "\n{} line(s) have an emotion {} doesn't take: read plainly.",
+            v.emotions_unsent, v.model
+        ));
+    }
     if !v.issues.is_empty() {
         out.push_str(
             "\nHeard differently (ask the user to listen; fix the script, or `scenes` to voice \
@@ -591,8 +598,14 @@ fn voice_text(result: &fc::VoiceResult) -> String {
             out.push_str(&format!("\n- scene {} {}: {}", i.scene, i.kind, i.expected));
         }
     }
-    out.push_str(if result.done {
+    out.push_str(if result.done && v.is_draft() {
+        "\nDraft voice done, for timing only. Next: the visuals on its words; voice it again \
+         without `draft` before it goes out (the graphics follow their words)."
+    } else if result.done {
         "\nVoice done. Next: the visuals, timed on the narration's words."
+    } else if v.is_draft() {
+        "\nDraft not done until its length fits: shorten the script, review it and voice the \
+         draft again."
     } else {
         "\nVoice not done until the user listens and accepts (`acceptVoice`) or the script is \
          fixed."
