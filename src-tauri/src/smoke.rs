@@ -19,6 +19,10 @@ use crate::project::{JournalRecord, TrackDescriptor, TrackType};
 use crate::sequence::edit::SequenceEdit;
 use std::path::{Path, PathBuf};
 
+/// Held while a test adds a track of its own to the shared music library and uses it: two at
+/// once overwrite each other's list, and one's removal drops the other's track.
+static MUSIC_LIBRARY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const FIXTURE_US: u64 = 6_000_000;
 
 fn fixtures() -> PathBuf {
@@ -615,6 +619,8 @@ fn smoke_faceless_bed_sits_under_the_narration() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = MUSIC_LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
@@ -711,6 +717,8 @@ fn research_reads_the_bed_and_a_hit_under_our_own_export() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = MUSIC_LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
@@ -1047,6 +1055,8 @@ fn smoke_freeze_music_drop_voice_and_bleep() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = MUSIC_LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
