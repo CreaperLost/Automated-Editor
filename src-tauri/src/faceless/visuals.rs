@@ -231,11 +231,9 @@ pub fn late_opening(beats: &[Beat]) -> Option<(String, String, u64)> {
     })
 }
 
-/// Each graphic's new end so it meets the next one (and the last the end of the video):
-/// `(clip id, end)` for those that fall short.
-pub fn fills(beats: &[Beat], duration_us: u64) -> Vec<(String, u64)> {
-    // A graphic inside another (on a layer above it) is left as it is.
-    let main: Vec<&Beat> = beats
+/// The beats that are shots, in order: not inside an earlier one (an overlay on a layer above).
+fn shots(beats: &[Beat]) -> Vec<&Beat> {
+    beats
         .iter()
         .enumerate()
         .filter(|(i, b)| {
@@ -244,7 +242,14 @@ pub fn fills(beats: &[Beat], duration_us: u64) -> Vec<(String, u64)> {
                 .any(|o| o.start_us <= b.start_us && o.end_us >= b.end_us)
         })
         .map(|(_, b)| b)
-        .collect();
+        .collect()
+}
+
+/// Each graphic's new end so it meets the next one (and the last the end of the video):
+/// `(clip id, end)` for those that fall short.
+pub fn fills(beats: &[Beat], duration_us: u64) -> Vec<(String, u64)> {
+    // A graphic inside another (on a layer above it) is left as it is.
+    let main = shots(beats);
     let mut out = Vec::new();
     for (i, beat) in main.iter().enumerate() {
         let next = main.get(i + 1).map_or(duration_us, |b| b.start_us);
@@ -458,15 +463,27 @@ pub fn judge(
             ));
         }
     }
-    for pair in beats.windows(2) {
-        if let (Some(a), Some(b)) = (&pair[0].template, &pair[1].template) {
-            if a == b && a != "blank" {
-                notes.push(format!(
-                    "Two {a} graphics in a row at {}: use another kind unless the same one explains better.",
-                    clock(pair[1].start_us)
-                ));
-            }
+    // The same kind in a row: once a run of shots (an overlay is not one).
+    let main = shots(beats);
+    let mut i = 0;
+    while i < main.len() {
+        let kind = main[i].template.as_deref();
+        let run = main[i..]
+            .iter()
+            .take_while(|b| b.template.as_deref() == kind)
+            .count();
+        if let Some(a) = kind.filter(|a| *a != "blank" && run > 1) {
+            let count = match run {
+                2 => "Two".to_string(),
+                3 => "Three".to_string(),
+                n => n.to_string(),
+            };
+            notes.push(format!(
+                "{count} {a} graphics in a row at {}: use another kind unless the same one explains better.",
+                clock(main[i + 1].start_us)
+            ));
         }
+        i += run;
     }
     let mut kinds: Vec<&str> = beats
         .iter()
@@ -648,6 +665,55 @@ mod tests {
         );
         assert!(!notes.join("\n").contains("for 22 s"), "{notes:?}");
         assert!(!notes.join("\n").contains("kinds"));
+    }
+
+    /// A run of one kind is said once, in a dialogue genre as in any; an overlay between two
+    /// shots doesn't break the run or make one.
+    #[test]
+    fn the_same_kind_in_a_row_is_noted_once_a_run() {
+        use crate::faceless::genre::{ScriptKind, Story, Voices};
+        let dialogue = Genre {
+            story: Story::Fiction,
+            script: ScriptKind::Lines,
+            voices: Voices::Cast,
+            ..Genre::default()
+        };
+        let in_a_row = |beats: &[Beat]| -> Vec<String> {
+            let end = beats.iter().map(|b| b.end_us).max().unwrap();
+            let (_, notes) = judge(
+                beats,
+                &words(&[0, 6, 12, 18]),
+                end,
+                Format::Short,
+                RULE,
+                &dialogue,
+            );
+            notes
+                .into_iter()
+                .filter(|n| n.contains("in a row"))
+                .collect()
+        };
+        let two = in_a_row(&[beat("a", "key-point", 0, 6), beat("b", "key-point", 6, 12)]);
+        assert_eq!(
+            two,
+            ["Two key-point graphics in a row at 0:06.0: use another kind unless the same one explains better."]
+        );
+        let three = in_a_row(&[
+            beat("a", "key-point", 0, 6),
+            beat("b", "key-point", 6, 12),
+            beat("c", "key-point", 12, 18),
+            beat("d", "quote", 18, 24),
+        ]);
+        assert_eq!(three.len(), 1, "{three:?}");
+        assert!(three[0].starts_with("Three key-point graphics in a row at 0:06.0"));
+        // A key-point over the first is an overlay: still one note, for the two shots.
+        let over = in_a_row(&[
+            beat("a", "key-point", 0, 6),
+            beat("o", "key-point", 2, 4),
+            beat("b", "key-point", 6, 12),
+        ]);
+        assert_eq!(over.len(), 1, "{over:?}");
+        assert!(over[0].starts_with("Two key-point graphics in a row at 0:06.0"));
     }
 
     /// GEN-3: the hold, the shortest shot and the makers come from the genre.
