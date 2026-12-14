@@ -839,7 +839,7 @@ impl Kokoro {
 }
 
 impl super::voice::Speak for Kokoro {
-    fn speak(&self, _model: &str, _voice: &str, text: &str) -> Result<Vec<u8>, String> {
+    fn speak(&self, _model: &str, _voice: &str, text: &str, _how: &str) -> Result<Vec<u8>, String> {
         Ok(wav(&self.read(text)?))
     }
 

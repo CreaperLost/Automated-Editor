@@ -54,8 +54,9 @@ impl Default for VoiceSettings {
 
 /// Something that reads text aloud; tests answer with a tone.
 pub trait Speak: Sync {
-    /// MP3 bytes of `text` read by `voice`.
-    fn speak(&self, model: &str, voice: &str, text: &str) -> Result<Vec<u8>, String>;
+    /// MP3 bytes of `text` read by `voice`. `how`: the line's emotion, for a model that
+    /// takes it ([`takes_emotion`]); "" reads it plainly.
+    fn speak(&self, model: &str, voice: &str, text: &str, how: &str) -> Result<Vec<u8>, String>;
     /// Dollars per character read, when the provider says.
     fn price_per_char(&self, _model: &str) -> Option<f64> {
         None
@@ -66,10 +67,17 @@ pub trait Speak: Sync {
     }
 }
 
+/// Whether `model` reads a line the way its `instructions` say (OpenAI's gpt-4o-mini-tts).
+/// Other models are sent the words alone, so a line's emotion doesn't reach them.
+pub fn takes_emotion(model: &str) -> bool {
+    model.rsplit('/').next() == Some("gpt-4o-mini-tts")
+}
+
 /// OpenRouter's speech endpoint on the key the app already keeps for transcription and review.
 pub struct OpenRouter {
     client: reqwest::blocking::Client,
     key: String,
+    url: String,
 }
 
 impl OpenRouter {
@@ -79,7 +87,11 @@ impl OpenRouter {
             .connect_timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { client, key })
+        Ok(Self {
+            client,
+            key,
+            url: SPEECH_URL.into(),
+        })
     }
 
     /// The OpenRouter key in the keychain (or `OPENROUTER_API_KEY`), if one is set.
@@ -103,18 +115,22 @@ fn refusal(status: u16, body: &str) -> String {
 }
 
 impl Speak for OpenRouter {
-    fn speak(&self, model: &str, voice: &str, text: &str) -> Result<Vec<u8>, String> {
+    fn speak(&self, model: &str, voice: &str, text: &str, how: &str) -> Result<Vec<u8>, String> {
+        let mut body = serde_json::json!({
+            "model": model,
+            "input": text,
+            "voice": voice,
+            "response_format": "mp3",
+        });
+        if !how.is_empty() && takes_emotion(model) {
+            body["instructions"] = format!("Say it {how}.").into();
+        }
         let response = self
             .client
-            .post(SPEECH_URL)
+            .post(&self.url)
             .bearer_auth(&self.key)
             .header("X-Title", "AeroEdits")
-            .json(&serde_json::json!({
-                "model": model,
-                "input": text,
-                "voice": voice,
-                "response_format": "mp3",
-            }))
+            .json(&body)
             .send()
             .map_err(|e| format!("Could not reach OpenRouter: {e}"))?;
         let status = response.status().as_u16();
@@ -202,6 +218,9 @@ pub struct Voice {
     /// A cast's voices: speaker → voice.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cast: BTreeMap<String, String>,
+    /// Lines with an emotion this voice doesn't take ([`takes_emotion`]): read plainly.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub emotions_unsent: usize,
     pub speed: f64,
     /// The joined narration, relative to `faceless/`.
     pub narration: String,
@@ -235,6 +254,17 @@ pub struct Voice {
     pub at: String,
 }
 
+impl Voice {
+    /// Read by the free local draft voice (FCL-12): for timing and visuals, never to go out.
+    pub fn is_draft(&self) -> bool {
+        self.model == super::kokoro::MODEL
+    }
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 pub fn folder(root: &Path) -> PathBuf {
     root.join(super::DIR).join(FOLDER)
 }
@@ -259,8 +289,14 @@ fn hash(text: &str) -> String {
         .collect()
 }
 
-fn fingerprint(model: &str, voice: &str, spoken: &str) -> String {
-    hash(&format!("{model}|{voice}|{spoken}"))
+/// What a take was read from. `how` counts only when the model takes it, so a changed emotion
+/// re-voices that line there and nothing elsewhere.
+fn fingerprint(model: &str, voice: &str, spoken: &str, how: &str) -> String {
+    if how.is_empty() || !takes_emotion(model) {
+        hash(&format!("{model}|{voice}|{spoken}"))
+    } else {
+        hash(&format!("{model}|{voice}|{spoken}|{how}"))
+    }
 }
 
 /// The productions being voiced now (their voice folders).
@@ -298,6 +334,8 @@ struct Take {
     speaker: String,
     voice: String,
     text: String,
+    /// The line's emotion ("" for none).
+    how: String,
 }
 
 /// Voices the scenes not voiced yet (or changed, or listed in `redo`, 0-based), plays each at
@@ -364,6 +402,7 @@ pub fn make(
                 speaker,
                 voice,
                 text,
+                how: line.emotion.trim().to_string(),
             });
         }
     }
@@ -377,7 +416,7 @@ pub fn make(
     let raw = |key: &str| dir.join(format!("raw{key}.{}", speak.extension()));
     let prints: Vec<String> = takes
         .iter()
-        .map(|t| fingerprint(&settings.model, &t.voice, &t.text))
+        .map(|t| fingerprint(&settings.model, &t.voice, &t.text, &t.how))
         .collect();
     let todo: Vec<usize> = (0..takes.len())
         .filter(|&t| {
@@ -400,7 +439,9 @@ pub fn make(
                     let take = &takes[t];
                     (
                         t,
-                        scope.spawn(move || speak.speak(&settings.model, &take.voice, &take.text)),
+                        scope.spawn(move || {
+                            speak.speak(&settings.model, &take.voice, &take.text, &take.how)
+                        }),
                     )
                 })
                 .collect();
@@ -515,6 +556,10 @@ pub fn make(
         model: settings.model.clone(),
         voice: settings.voice.clone(),
         cast: used,
+        emotions_unsent: takes
+            .iter()
+            .filter(|t| !t.how.is_empty() && !takes_emotion(&settings.model))
+            .count(),
         speed: settings.speed,
         narration: format!("{FOLDER}/{name}"),
         duration_us: cursor,
@@ -955,10 +1000,16 @@ mod tests {
             go: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
         }
         impl Speak for Slow {
-            fn speak(&self, model: &str, voice: &str, text: &str) -> Result<Vec<u8>, String> {
+            fn speak(
+                &self,
+                model: &str,
+                voice: &str,
+                text: &str,
+                how: &str,
+            ) -> Result<Vec<u8>, String> {
                 let _ = self.started.send(());
                 let _ = self.go.lock().unwrap().recv();
-                self.tone.speak(model, voice, text)
+                self.tone.speak(model, voice, text, how)
             }
         }
         let dir = tempfile::tempdir().unwrap();
@@ -1023,12 +1074,143 @@ mod tests {
         assert_eq!(after.generated, 1);
     }
 
+    /// A speech endpoint on this computer: answers each request with audio and hands over the
+    /// JSON it was sent.
+    fn speech_server(requests: usize) -> (String, std::sync::mpsc::Receiver<serde_json::Value>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/speech", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut bytes = Vec::new();
+                let mut buf = [0u8; 4096];
+                let body_at = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    bytes.extend_from_slice(&buf[..n]);
+                    if let Some(i) = bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break i + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&bytes[..body_at]).to_lowercase();
+                let length: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length:"))
+                    .and_then(|v| v.trim().parse().ok())
+                    .unwrap_or(0);
+                while bytes.len() < body_at + length {
+                    let n = stream.read(&mut buf).unwrap();
+                    bytes.extend_from_slice(&buf[..n]);
+                }
+                tx.send(serde_json::from_slice(&bytes[body_at..body_at + length]).unwrap())
+                    .unwrap();
+                let audio = vec![7u8; 512];
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    audio.len()
+                );
+                let _ = stream.write_all(&audio);
+            }
+        });
+        (url, rx)
+    }
+
+    /// GEN-2: a line's emotion goes to a model that takes instructions, and to no other.
+    #[test]
+    fn the_emotion_is_sent_to_a_voice_that_takes_it() {
+        let (url, sent) = speech_server(3);
+        let mut speak = OpenRouter::new("key".into()).unwrap();
+        speak.url = url;
+        speak
+            .speak("openai/gpt-4o-mini-tts", "onyx", "Get out.", "angry")
+            .unwrap();
+        let body = sent.recv().unwrap();
+        assert_eq!(body["instructions"], "Say it angry.");
+        assert_eq!(body["input"], "Get out.");
+        speak
+            .speak("openai/gpt-4o-mini-tts", "onyx", "Get out.", "")
+            .unwrap();
+        assert!(sent.recv().unwrap().get("instructions").is_none());
+        speak.speak(MODEL, VOICE, "Get out.", "angry").unwrap();
+        assert!(sent.recv().unwrap().get("instructions").is_none());
+    }
+
+    /// GEN-2: a changed emotion re-voices only its line on a model that takes it; elsewhere it
+    /// changes nothing and is counted as not sent.
+    #[test]
+    fn a_changed_emotion_voices_only_that_line_again() {
+        use crate::faceless::script::Line;
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        struct Heard(Tone, std::sync::Mutex<Vec<(String, String)>>);
+        impl Speak for Heard {
+            fn speak(
+                &self,
+                model: &str,
+                voice: &str,
+                text: &str,
+                how: &str,
+            ) -> Result<Vec<u8>, String> {
+                self.1.lock().unwrap().push((text.into(), how.into()));
+                self.0.speak(model, voice, text, how)
+            }
+        }
+        let line = |speaker: &str, text: &str, emotion: &str| Line {
+            speaker: speaker.into(),
+            text: text.into(),
+            emotion: emotion.into(),
+        };
+        let script = |first: &str| Script {
+            scenes: vec![Scene {
+                lines: vec![
+                    line("Mara", "Who keeps the light on?", first),
+                    line("Lamp", "I do.", "calm"),
+                ],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let cast = BTreeMap::from([
+            ("Mara".to_string(), "alloy".to_string()),
+            ("Lamp".to_string(), "onyx".to_string()),
+        ]);
+        let heard = Heard(Tone(Default::default()), Default::default());
+        for model in ["openai/gpt-4o-mini-tts", MODEL] {
+            let dir = tempfile::tempdir().unwrap();
+            let settings = VoiceSettings {
+                model: model.into(),
+                ..Default::default()
+            };
+            let voice = |s: &Script| {
+                make(dir.path(), s, &settings, &cast, &heard, &[], &|_, _| {}).unwrap()
+            };
+            let first = voice(&script("curious"));
+            assert_eq!(first.generated, 2);
+            heard.1.lock().unwrap().clear();
+            let changed = voice(&script("afraid"));
+            if takes_emotion(model) {
+                assert_eq!(changed.generated, 1);
+                assert_eq!(changed.emotions_unsent, 0);
+                assert_eq!(
+                    *heard.1.lock().unwrap(),
+                    [("Who keeps the light on?".to_string(), "afraid".to_string())]
+                );
+            } else {
+                assert_eq!(changed.generated, 0, "nothing new to say to {model}");
+                assert_eq!(changed.emotions_unsent, 2);
+            }
+        }
+    }
+
     /// A tone for every scene, to test the rest without paying. Each call is pitched a little
     /// higher than the last: a provider's new take of the same words is other audio.
     struct Tone(std::sync::atomic::AtomicUsize);
 
     impl Speak for Tone {
-        fn speak(&self, _: &str, _: &str, text: &str) -> Result<Vec<u8>, String> {
+        fn speak(&self, _: &str, _: &str, text: &str, _: &str) -> Result<Vec<u8>, String> {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
             let file = dir.path().join("t.mp3");
@@ -1154,9 +1336,15 @@ mod tests {
         /// Remembers each call's voice and words, and answers with a tone.
         struct Heard(Tone, std::sync::Mutex<Vec<(String, String)>>);
         impl Speak for Heard {
-            fn speak(&self, model: &str, voice: &str, text: &str) -> Result<Vec<u8>, String> {
+            fn speak(
+                &self,
+                model: &str,
+                voice: &str,
+                text: &str,
+                how: &str,
+            ) -> Result<Vec<u8>, String> {
                 self.1.lock().unwrap().push((voice.into(), text.into()));
-                self.0.speak(model, voice, text)
+                self.0.speak(model, voice, text, how)
             }
         }
         let temp = tempfile::tempdir().unwrap();

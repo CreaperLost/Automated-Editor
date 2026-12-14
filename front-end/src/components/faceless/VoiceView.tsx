@@ -86,7 +86,7 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
           size="sm"
           variant="secondary"
           disabled={!ready || busy !== null}
-          title="A free voice on this computer (Kokoro), to check timing and visuals before the paid take. Downloads about 100 MB once."
+          title="A free voice on this computer (Kokoro), to check timing and visuals before the paid take. Downloads about 100 MB once, and the Parakeet model to time it if it isn't here."
           onClick={() => void run(() => api.facelessVoice(undefined, true))}
         >
           Free draft
@@ -140,7 +140,12 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
               </ul>
             </div>
           )}
-          {(voice.issues.length > 0 || voice.lengthProblem) &&
+          {voice.model === "kokoro-82m" ? (
+            <p className="text-studio-500">
+              A draft is for timing and pictures: voice the script for the real take before it goes out.
+            </p>
+          ) : (
+            (voice.issues.length > 0 || voice.lengthProblem) &&
             (voice.accepted ? (
               <p className="flex items-center gap-1 text-success-fg">
                 <CheckCircle2 className="w-3 h-3" aria-hidden /> You listened and accepted it
@@ -158,7 +163,8 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
                 </Button>
                 <span className="text-studio-500">or fix the script and voice again</span>
               </div>
-            ))}
+            ))
+          )}
         </div>
       )}
     </div>
