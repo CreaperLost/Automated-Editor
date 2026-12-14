@@ -2,8 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowLeft, ImagePlus, Plus, Trash2, UserRound, X } from "lucide-react";
 import { api } from "../../lib/ipc";
-import type { CharacterView, LookPicture } from "../../lib/types";
+import type { CharacterView, LookPicture, VoiceChoice } from "../../lib/types";
 import { Button, DialogBackdrop, Field, IconButton } from "../ui";
+import { VoicePicker, useVoiceChoices } from "./VoicePicker";
 
 /** A character has this many look pictures at most (`character_library`). */
 const MAX_LOOKS = 12;
@@ -15,6 +16,7 @@ export const CharactersPage: React.FC<{ onError: (message: string) => void }> = 
   const [characters, setCharacters] = useState<CharacterView[]>();
   const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const voices = useVoiceChoices(onError);
 
   const reload = useCallback(
     () =>
@@ -30,7 +32,7 @@ export const CharactersPage: React.FC<{ onError: (message: string) => void }> = 
 
   const character = open ? characters?.find((c) => c.id === open) : undefined;
   if (open && character) {
-    return <CharacterPage key={character.id} character={character} onBack={() => setOpen(null)} onChanged={reload} onError={onError} />;
+    return <CharacterPage key={character.id} character={character} voices={voices} onBack={() => setOpen(null)} onChanged={reload} onError={onError} />;
   }
 
   return (
@@ -73,6 +75,7 @@ export const CharactersPage: React.FC<{ onError: (message: string) => void }> = 
       {creating &&
         createPortal(
           <NewCharacterDialog
+            voices={voices}
             onClose={() => setCreating(false)}
             onSaved={(made) => {
               setCreating(false);
@@ -96,16 +99,17 @@ const Thumb: React.FC<{ src: string | null }> = ({ src }) => (
   </span>
 );
 
-/** The voice is the speech model's voice id; the app has no list of them to offer. */
-const VOICE_HINT = "The voice id of your speech model, e.g. alloy.";
+/** A character's voice is read by the channel's speech model. */
+const VOICE_HINT = "Pick a voice of your channel's speech model, or type any voice id.";
 
 /** A character's page: name, voice, note, look pictures; Remove with a second click. */
 const CharacterPage: React.FC<{
   character: CharacterView;
+  voices: VoiceChoice[] | undefined;
   onBack: () => void;
   onChanged: () => Promise<void>;
   onError: (message: string) => void;
-}> = ({ character, onBack, onChanged, onError }) => {
+}> = ({ character, voices, onBack, onChanged, onError }) => {
   const [name, setName] = useState(character.name);
   const [voice, setVoice] = useState(character.voice);
   const [note, setNote] = useState(character.note);
@@ -185,8 +189,8 @@ const CharacterPage: React.FC<{
         <Field label="Name">
           <input aria-label="Name" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} className="ui-field w-full" />
         </Field>
-        <Field label="Voice" hint={VOICE_HINT}>
-          <input aria-label="Voice" value={voice} onChange={(e) => setVoice(e.target.value)} className="ui-field w-full" />
+        <Field label="Voice" hint={VOICE_HINT} top>
+          <VoicePicker value={voice} onChange={setVoice} choices={voices} />
         </Field>
         <Field label="Note">
           <input
@@ -260,10 +264,11 @@ const CharacterPage: React.FC<{
 
 /** A new character: its name, voice and note; pictures come on its page. */
 const NewCharacterDialog: React.FC<{
+  voices: VoiceChoice[] | undefined;
   onClose: () => void;
   onSaved: (made: CharacterView) => void;
   onError: (message: string) => void;
-}> = ({ onClose, onSaved, onError }) => {
+}> = ({ voices, onClose, onSaved, onError }) => {
   const [name, setName] = useState("");
   const [voice, setVoice] = useState("");
   const [note, setNote] = useState("");
@@ -300,7 +305,7 @@ const NewCharacterDialog: React.FC<{
           onChange={(e) => setName(e.target.value)}
           className="ui-field"
         />
-        <input aria-label="Voice" placeholder="Voice, e.g. alloy" value={voice} onChange={(e) => setVoice(e.target.value)} className="ui-field" />
+        <VoicePicker value={voice} onChange={setVoice} choices={voices} placeholder="Voice, e.g. will" />
         <input aria-label="Note" placeholder="Who it is, in a line" value={note} onChange={(e) => setNote(e.target.value)} className="ui-field" />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

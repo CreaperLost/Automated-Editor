@@ -14,6 +14,7 @@ import {
   ThumbnailGenerated,
   Photo,
   CharacterView,
+  VoiceChoice,
   LookPicture,
   FacelessCreated,
   FacelessDiscovered,
@@ -602,6 +603,8 @@ export const api = {
   characterLooksAdd: (id: string, paths: string[]) => invokeTauri<CharacterView>("character_looks_add", { id, paths }),
   characterLookRemove: (id: string, look: string) => invokeTauri<CharacterView>("character_look_remove", { id, look }),
   characterRemove: (id: string) => invokeTauri<void>("character_remove", { id }),
+  /** The voices a character can pick, listed from the code. */
+  characterVoices: () => invokeTauri<VoiceChoice[]>("character_voices"),
   pickLookPictures: () => invokeTauri<string[]>("pick_look_pictures"),
   /** Uploads a finished export to YouTube through Zernio. Never public without the user's click. */
   publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>

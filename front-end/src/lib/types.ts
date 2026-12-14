@@ -1728,6 +1728,19 @@ export interface CharacterView {
   picture: string | null;
 }
 
+/** A voice a character can pick (GEN-2): a voice of the channel's speech model, or a draft one. */
+export interface VoiceChoice {
+  /** What the character's voice holds. */
+  id: string;
+  name: string;
+  /** "ElevenLabs", "OpenAI" or "Free draft". */
+  provider: string;
+  /** The speech model that reads it. */
+  model: string;
+  /** Gender and accent, where known. */
+  about: string;
+}
+
 export interface LookPicture {
   file: string;
   src: string;

@@ -117,26 +117,13 @@ fn parts() -> [Part; 12] {
     ]
 }
 
-/// The draft voice nearest a paid voice: its gender (`true` for male) and whether it is
-/// British. OpenAI's voices; `None` for one it doesn't know or that has no clear gender.
-fn paid_voice_kind(voice: &str) -> Option<(bool, bool)> {
-    let voice = voice.trim().to_ascii_lowercase();
-    // A full id like `openai/onyx` names the same voice.
-    let voice = voice.rsplit('/').next().unwrap_or_default();
-    Some(match voice {
-        "ash" | "ballad" | "echo" | "onyx" | "verse" => (true, false),
-        "fable" => (true, true),
-        "coral" | "nova" | "sage" | "shimmer" => (false, false),
-        _ => return None,
-    })
-}
-
 /// The draft's voice for each speaker of a cast (speaker → their own voice): the narrator
-/// reads in [`VOICE`]; a speaker whose own voice is a known paid one gets a free voice of
-/// [`CAST_VOICES`] of the same gender (British first for a British voice), and anyone else
-/// one picked by a hash of their name. A taken voice moves on to the next free one (known
-/// voices first, then in name order), so speakers differ while voices last; past them,
-/// voices repeat. The same cast gets the same voices on every draft.
+/// reads in [`VOICE`]; a speaker whose own voice is one of [`CAST_VOICES`] gets it; one whose
+/// own voice is a known paid one ([`super::voices::paid_kind`]) gets a free voice of the same
+/// gender (British first for a British voice), and anyone else one picked by a hash of their
+/// name. A taken voice moves on to the next free one (draft voices first, then known voices,
+/// then in name order), so speakers differ while voices last; past them, voices repeat. The
+/// same cast gets the same voices on every draft.
 pub fn draft_cast<'a>(
     cast: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> BTreeMap<String, String> {
@@ -148,14 +135,27 @@ pub fn draft_cast<'a>(
     let mut taken = [false; CAST_VOICES.len()];
     let mut out = BTreeMap::new();
     let hash = |name: &str| Sha256::digest(name.as_bytes())[0] as usize;
-    // Speakers with a known voice choose first, so a hashed one can't take their only match.
-    let mut order: Vec<(&str, Option<(bool, bool)>)> = speakers
+    // Speakers with their own draft voice choose first, then those with a known voice, so a
+    // hashed one can't take their only match.
+    let mut order: Vec<(&str, Option<usize>, Option<(bool, bool)>)> = speakers
         .iter()
         .filter(|(name, _)| **name != super::genre::NARRATOR)
-        .map(|(name, voice)| (*name, paid_voice_kind(voice)))
+        .map(|(name, voice)| {
+            let own = CAST_VOICES
+                .iter()
+                .position(|v| v.eq_ignore_ascii_case(voice.trim()));
+            let kind = match own {
+                Some(i) => Some((
+                    CAST_VOICES[i].as_bytes()[1] == b'm',
+                    CAST_VOICES[i].starts_with('b'),
+                )),
+                None => super::voices::paid_kind(voice),
+            };
+            (*name, own, kind)
+        })
         .collect();
-    order.sort_by_key(|(_, kind)| kind.is_none());
-    for (name, kind) in order {
+    order.sort_by_key(|(_, own, kind)| (own.is_none(), kind.is_none()));
+    for (name, own, kind) in order {
         let mut pool: Vec<usize> = (0..CAST_VOICES.len())
             .filter(|&i| {
                 kind.is_none_or(|(male, _)| {
@@ -168,7 +168,10 @@ pub fn draft_cast<'a>(
         if let Some((_, true)) = kind {
             pool.sort_by_key(|&i| !CAST_VOICES[i].starts_with('b'));
         }
-        let slot = pool.iter().copied().find(|&i| !taken[i]).unwrap_or(pool[0]);
+        let slot = own
+            .filter(|&i| !taken[i])
+            .or_else(|| pool.iter().copied().find(|&i| !taken[i]))
+            .unwrap_or(pool[0]);
         taken[slot] = true;
         out.insert(name.to_string(), CAST_VOICES[slot].to_string());
     }
@@ -1147,6 +1150,12 @@ mod tests {
             "{cast:?}"
         );
         assert!(!male(&cast["F"]), "{cast:?}");
+        // A character whose voice is a draft voice reads in it; an ElevenLabs voice counts
+        // like an OpenAI one.
+        let cast = draft_cast([("A", "bm_lewis"), ("B", "lily"), ("C", "AF_NICOLE")]);
+        assert_eq!(cast["A"], "bm_lewis");
+        assert_eq!(cast["B"], "bf_emma");
+        assert_eq!(cast["C"], "af_nicole");
     }
 
     #[test]
