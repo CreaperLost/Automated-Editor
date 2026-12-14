@@ -313,6 +313,12 @@ export stay with the agent and the user.
   states alike.
 - **Agent file writes** (`write_file`): plain relative paths only, and no symlink or junction
   anywhere in the path (the graphic's folder included), like the project's `safe_path`.
+- **Lint** (`render::lint`): `graphic_write_file` (an `.html`) and `graphic_render` answer with
+  `hyperframes lint` of the graphic. The app puts `motion.js` beside a graphic only when it
+  stages a render, and HyperFrames' `missing_timeline_registry` looks for the
+  `window.__timelines` registration in the page and the scripts beside it, so a graphic that
+  loads `motion.js` without its own copy is linted as a copy with it beside, as it renders.
+  Test: `templates_lint_clean_real` (every built-in template, 0 errors).
 - **Library** (`library.rs`) and **gate** (`gate.rs`): saving to the library runs a no-model check
   (lint, network refs, kit colours, layout overflow and contrast at 16:9 and 9:16 with long text,
   first/last-frame coverage, variable changes visible, and at 9:16 words kept off a short's
