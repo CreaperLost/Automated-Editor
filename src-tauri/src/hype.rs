@@ -177,6 +177,9 @@ pub fn plan(
     }
     kept.sort_by_key(|m| m.at_us);
     let mut turns = std::collections::HashMap::<Kind, usize>::new();
+    // Pop words take turns among the pops, not the hits: a pop skipped for the gap must not
+    // leave every pop of a kind on the same word.
+    let mut pop_turns = std::collections::HashMap::<Kind, usize>::new();
     let mut last_pop: Option<u64> = None;
     let mut hits = Vec::new();
     for m in kept {
@@ -207,7 +210,9 @@ pub fn plan(
         .then(|| {
             last_pop = Some(m.at_us);
             let words = pop_words(m.kind);
-            words[n % words.len()].to_string()
+            let turn = pop_turns.entry(m.kind).or_insert(0);
+            *turn += 1;
+            words[(*turn - 1) % words.len()].to_string()
         });
         hits.push(Hit {
             at_us: m.at_us,
@@ -426,6 +431,19 @@ mod tests {
             "hit-soft",
             "a strong fail too (the thud tag)"
         );
+    }
+
+    /// Shocks 1.7 s apart get a pop every other hit (the pop gap): the pops still take the
+    /// kind's words in turn (the G5 dogfood had four "WHAT?!" in a row).
+    #[test]
+    fn pops_of_a_kind_take_its_words_in_turn() {
+        let moments: Vec<Moment> = (0..6)
+            .map(|i| moment(40 * S + i * 1_700_000, Kind::Shock, 0.9))
+            .collect();
+        let hits = plan(&take(), &moments, &sounds(), 12, 1_000_000);
+        let pops: Vec<&str> = hits.iter().filter_map(|h| h.pop.as_deref()).collect();
+        assert!(pops.len() >= 2, "{hits:#?}");
+        assert!(pops.windows(2).all(|w| w[0] != w[1]), "{pops:?}");
     }
 
     /// The acceptance test: a denser take (about 20 moments a minute, some 1 s apart) at 12

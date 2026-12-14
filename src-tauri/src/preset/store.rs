@@ -34,7 +34,22 @@ pub fn folder_of(preset: &Preset) -> Option<PathBuf> {
 }
 
 /// Preset `name` from `presets` (the built-ins first; any case).
+/// The preset named `name`, or written as `preset` lists it ("high-energy" for High energy).
 pub fn load_in(presets: &Path, name: &str) -> Result<Preset, String> {
+    load_exact(presets, name).or_else(|error| {
+        let wanted = crate::graphics::library::slug(name.trim());
+        builtin()
+            .into_iter()
+            .map(|p| p.name)
+            .chain(crate::style::store::folders_with(presets, FILE))
+            .find(|n| {
+                crate::graphics::library::slug(n) == wanted && !n.eq_ignore_ascii_case(name.trim())
+            })
+            .map_or(Err(error), |real| load_exact(presets, &real))
+    })
+}
+
+fn load_exact(presets: &Path, name: &str) -> Result<Preset, String> {
     let wanted = name.trim();
     if let Some(preset) = builtin()
         .into_iter()
@@ -419,6 +434,23 @@ mod tests {
             method: "# Steps\n".into(),
             rules: "Never cut the intro.\n".into(),
         }
+    }
+
+    /// `preset` lists "high-energy"; `library` and the rest find it by that too (G5 dogfood).
+    #[test]
+    fn a_preset_is_found_as_the_preset_list_writes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            load_in(dir.path(), "high-energy").unwrap().name,
+            "High energy"
+        );
+        assert_eq!(
+            load_in(dir.path(), "Faceless-short").unwrap().name,
+            "Faceless short"
+        );
+        assert!(load_in(dir.path(), "high-energy-2")
+            .unwrap_err()
+            .contains("There is no preset"));
     }
 
     #[test]

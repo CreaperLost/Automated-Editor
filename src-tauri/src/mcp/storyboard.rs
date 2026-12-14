@@ -153,6 +153,9 @@ pub struct Tile {
     pub zooms: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub graphic: Option<String>,
+    /// Effects and pop words starting within the tile, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hits: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chapter: Option<String>,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -258,6 +261,8 @@ pub(crate) struct Facts {
     pub inputs: Vec<(u64, Input)>,
     /// The game sound's level, (start, end, rms, peak) linear, once measured (GAM-6).
     pub game_levels: Vec<(u64, u64, f32, f32)>,
+    /// Effects (shake, snap zoom, bleep...) and pop words, by where they start (HYP).
+    pub hits: Vec<(u64, String)>,
 }
 
 /// One input from the recorder's telemetry.
@@ -363,6 +368,29 @@ impl Facts {
             facts.zooms.extend(pieces);
         }
         facts.zooms.sort_by_key(|z| z.0);
+        // What a high-energy edit hits its moments with, so a tile says where they are.
+        facts.hits = document
+            .effects
+            .iter()
+            .filter(|e| {
+                e.kind.whole_frame()
+                    || e.kind.sound()
+                    || e.kind == crate::effects::EffectKind::Freeze
+            })
+            .filter_map(|e| {
+                Some((
+                    crate::effects::edited_span(document, e)?.0,
+                    e.kind.label().to_string(),
+                ))
+            })
+            .chain(document.pop_words.iter().filter_map(|w| {
+                Some((
+                    crate::captions::pop::edited_at(w, document)?,
+                    format!("pop \"{}\"", w.text),
+                ))
+            }))
+            .collect();
+        facts.hits.sort();
         for track in document.sequence.video_tracks().filter(|t| !t.hidden) {
             for clip in &track.clips {
                 if let Some(asset) = document.asset(&clip.asset).filter(|a| a.is_graphic()) {
@@ -605,6 +633,12 @@ impl Facts {
                 .map(|z| (z.2 * 100.0).round() / 100.0),
             zooms: self.zooms.iter().filter(|z| z.0 >= a && z.0 < b).count(),
             graphic: graphic.map(|g| g.2.clone()),
+            hits: self
+                .hits
+                .iter()
+                .filter(|h| h.0 >= a && h.0 < b)
+                .map(|h| h.1.clone())
+                .collect(),
             chapter: self
                 .chapters
                 .iter()
@@ -1261,6 +1295,9 @@ fn tile_line(tile: &Tile) -> String {
     if let Some(chapter) = &tile.chapter {
         line.push_str(&format!(", chapter \"{chapter}\""));
     }
+    if !tile.hits.is_empty() {
+        line.push_str(&format!(", hits: {}", tile.hits.join(", ")));
+    }
     if !tile.activity.is_empty() {
         line.push_str(&format!("; {}", tile.activity));
     }
@@ -1535,6 +1572,25 @@ mod tests {
         );
         // A project with neither says nothing.
         assert_eq!(Facts::default().activity(0, S), "");
+    }
+
+    /// A high-energy edit's hits show on the tile they start in (G5 dogfood: the storyboard
+    /// said nothing of 10 shakes, zooms and pop words).
+    #[test]
+    fn a_tile_names_the_hits_starting_in_it() {
+        const S: u64 = 1_000_000;
+        let facts = Facts {
+            hits: vec![
+                (S, "shake".into()),
+                (S, "pop \"WHAT?!\"".into()),
+                (7 * S, "snap zoom".into()),
+            ],
+            ..Default::default()
+        };
+        let tile = facts.tile(1, (0, 5 * S), 2 * S, None);
+        assert_eq!(tile.hits, ["shake", "pop \"WHAT?!\""]);
+        assert!(tile_line(&tile).contains(", hits: shake, pop \"WHAT?!\""));
+        assert!(facts.tile(2, (5 * S, 6 * S), 5 * S, None).hits.is_empty());
     }
 
     #[test]

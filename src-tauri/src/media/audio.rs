@@ -455,13 +455,14 @@ impl AudioMixer {
                 let before = if cross_in { FADE_US } else { 0 };
                 let after = if cross_out { FADE_US } else { 0 };
                 // The effects on this clip's stretch of its sound: bleeped and pitched words
-                // go silent here; a pitched word and a word's echoes play on spans of their own.
+                // go silent here; a pitched word and a word's echoes play on spans of their own,
+                // at the clip's speed.
                 let mut hush = Vec::new();
                 for e in sound_effects
                     .iter()
                     .filter(|e| e.asset.as_deref() == Some(clip.asset.as_str()))
                 {
-                    let voice = lane.speech && clip.speed == 1.0;
+                    let voice = lane.speech;
                     let (a, b) = (
                         e.start_us.max(clip.in_us),
                         e.end_us.min(clip.in_us + clip.len),
@@ -484,10 +485,11 @@ impl AudioMixer {
                     };
                     for (delay, level, pitch) in copies {
                         stretches += 1;
-                        let at = clip.edited_start + (a - clip.in_us) + delay;
+                        let at = clip.edited_at(a) + delay;
+                        let len = timeline_len(b - a, clip.speed);
                         extras.push(vec![Span {
                             edited_start: at,
-                            edited_end: at + (b - a),
+                            edited_end: at + len,
                             source_start: a,
                             source_end: b,
                             fade_in: Edge::Fade,
@@ -501,8 +503,8 @@ impl AudioMixer {
                             room: None,
                             mix: Default::default(),
                             clip_start: at,
-                            clip_len: b - a,
-                            speed: 1.0,
+                            clip_len: len,
+                            speed: clip.speed,
                             stretch: stretches,
                             stretch_edited: at,
                             stretch_source: a,
@@ -876,7 +878,8 @@ impl AudioMixer {
     }
 
     /// A pitched word (HYP-6) for frames `start..end`: grains of its sound every
-    /// [`PITCH_HOP`] frames, each read `pitch` times faster from about where it would play
+    /// [`PITCH_HOP`] frames (`speed` times that far apart in its sound, so a sped clip's word
+    /// keeps its timeline length), each read `pitch` times faster from about where it would play
     /// (moved by up to [`GRAIN_SEEK`] to line up with the grain before), so it sounds higher
     /// and keeps its length; with its track's gain and ducking. The moves are worked out from
     /// the word's start on every read, so any chunk is the same however the output is read.
@@ -892,7 +895,7 @@ impl AudioMixer {
         let source = (span.source_start as f64 * SAMPLE_RATE as f64 / 1e6).round() as i64;
         let last = (ceil_frame(span.edited_end) as i64 - origin + hop).div_euclid(hop);
         let reach = (hop as f64 * rate).ceil() as i64 + GRAIN_SEEK + 2;
-        let centre = |k: i64| source + k * hop;
+        let centre = |k: i64| source + (k as f64 * hop as f64 * span.speed).round() as i64;
         let base = centre(0) - reach;
         let sound = self.sound(span, vec![(base, centre(last) + reach)])?;
         let all = sound.frames(base, (centre(last) + reach - base) as usize);
@@ -1535,6 +1538,117 @@ mod tests {
         let mut b = mixer.read_frames(30_000, 1_111).unwrap();
         b.extend(mixer.read_frames(31_111, 1_889).unwrap());
         assert_eq!(a, b);
+    }
+
+    /// A sound effect of `kind` over `start_us..end_us` of the fixture's sound.
+    fn voice_effect(
+        doc: &mut EditDocument,
+        kind: crate::effects::EffectKind,
+        start_us: u64,
+        end_us: u64,
+        amount: f32,
+    ) {
+        let asset = doc.assets[0].id.clone();
+        doc.effects.push(crate::effects::ScreenEffect {
+            id: format!("fx{}", doc.effects.len() + 1),
+            kind,
+            asset: Some(asset),
+            start_us,
+            end_us,
+            area: crate::effects::Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: Some(amount),
+            graphic: None,
+            hype: None,
+        });
+    }
+
+    /// On a clip played twice as fast, a pitched word goes up and keeps the clip's pace, and
+    /// a word's echoes are as short as the word plays, each its delay after the one before.
+    #[test]
+    fn voice_effects_follow_a_sped_clip() {
+        use crate::effects::EffectKind;
+        let rate = 48_000usize;
+        let tone = |i: usize| {
+            (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+        };
+        let values: Vec<i16> = (0..rate * 2).map(tone).collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        clips_at_speed(&mut doc, &[(0, 0, 1_000_000, 2.0)]);
+        voice_effect(&mut doc, EffectKind::PitchUp, 1_000_000, 1_600_000, 2.0);
+        let mixer = AudioMixer::new(dir.path(), &doc).unwrap();
+        let whole = mix_all(&mixer);
+        assert_eq!(whole.len(), 96_000);
+        // The word plays from 0.5 s to 0.8 s of the timeline: 0.24 s at 440 Hz is 105.6
+        // cycles; before it, 0.3 s at 220 Hz is 66.
+        let up = rising_crossings(seconds(&whole, 0.53, 0.77));
+        assert!((up as i64 - 106).abs() <= 3, "{up} cycles pitched");
+        let plain = rising_crossings(seconds(&whole, 0.1, 0.4));
+        assert!((plain as i64 - 66).abs() <= 1, "{plain} cycles plain");
+        let after = rising_crossings(seconds(&whole, 0.85, 0.95));
+        assert!((after as i64 - 22).abs() <= 1, "{after} cycles after");
+        let a = mixer.read_frames(30_000, 3_000).unwrap();
+        let mut b = mixer.read_frames(30_000, 1_111).unwrap();
+        b.extend(mixer.read_frames(31_111, 1_889).unwrap());
+        assert_eq!(a, b);
+
+        // A word of tone from 0.4 s to 0.6 s of the sound, silence round it.
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                if (19_200..28_800).contains(&i) {
+                    tone(i)
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        clips_at_speed(&mut doc, &[(0, 0, 1_000_000, 2.0)]);
+        voice_effect(&mut doc, EffectKind::Echo, 400_000, 600_000, 0.5);
+        let whole = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        // The word at 0.2-0.3 s, its echoes at 0.38-0.48, 0.56-0.66 and 0.74-0.84 s.
+        let word = rms(seconds(&whole, 0.22, 0.28));
+        let first = rms(seconds(&whole, 0.40, 0.46)) / word;
+        assert!((first - 0.5).abs() < 0.08, "first echo {first}");
+        let second = rms(seconds(&whole, 0.58, 0.64)) / word;
+        assert!((second - 0.25).abs() < 0.05, "second echo {second}");
+        for (from, to) in [(0.31, 0.37), (0.495, 0.545), (0.675, 0.725)] {
+            let gap = rms(seconds(&whole, from, to));
+            assert!(gap < word * 0.01, "sound at {from}-{to} s: {gap}");
+        }
+    }
+
+    /// A bleep on speech with no screen recording (a faceless narration, HYP-6) anchors on the
+    /// speech and plays over its word, the voice gone under it.
+    #[test]
+    fn a_bleep_on_a_narration_with_no_picture_plays() {
+        use crate::effects::EffectKind;
+        let rate = 48_000usize;
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        assert!(doc.sequence.video_tracks().all(|t| t.clips.is_empty()));
+        assert!(crate::effects::anchor(&doc, 500_000, 900_000).is_err());
+        let (asset, start, end) =
+            crate::effects::anchor_sound(&doc, 500_000, 900_000).expect("anchors on the speech");
+        assert_eq!(
+            (asset.as_str(), start, end),
+            (doc.assets[0].id.as_str(), 500_000, 900_000)
+        );
+        voice_effect(&mut doc, EffectKind::Bleep, start, end, 1.0);
+        let whole = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        let (voice, bleeped) = (rms(seconds(&whole, 0.1, 0.4)), seconds(&whole, 0.55, 0.85));
+        assert!(rms(bleeped) > voice * 0.5, "the bleep's tone plays");
+        // 0.3 s of 1 kHz: 300 cycles, not 66 of the voice.
+        let cycles = rising_crossings(bleeped);
+        assert!((cycles as i64 - 300).abs() <= 3, "{cycles} cycles");
     }
 
     #[test]
