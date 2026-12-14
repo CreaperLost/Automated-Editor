@@ -149,8 +149,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         style's fonts, graphics and sounds; with a project, graphics not following it), \
         bring_in_line (one batch rewriting those graphics), propose (a new style from \
         `references`: shows them to you and the steps; saves nothing), look (the look check: \
-        the video in its style and 2 more, or `references` names), kit (`references`: a folder of HTML graphics, measured \
-        into parts) and part (`part` \
+        the video in its style and 2 more, or `references` names), kit (`references`: a folder of HTML graphics or \
+        `video_research` ids, measured into parts) and part (`part` \
         colours, type, motion or ground: list, show, save with `set`). \
         Presets also: save (the project's settings into its preset, or a new one: \
         `saveAs`; with `exceptions`, `checks`, `note` it is a workflow the user approved on this \
@@ -742,7 +742,7 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             ))
         }
         Op::Look => super::look_check::look(ctx, &args.references),
-        Op::Kit => kit_intake(&args.references),
+        Op::Kit => kit_intake(ctx, &args.references),
         Op::Preview => {
             let before = opened(ctx)?;
             let base = store::load(&named())?;
@@ -969,11 +969,29 @@ fn propose(references: &[String], brief: Option<&str>) -> Result<Vec<Output>, St
 
 /// Intake into parts (KIT-8): a folder of HTML graphics measured into the four parts' terms,
 /// each graphic checked on its files, and the steps to convert them. Nothing is saved.
-fn kit_intake(references: &[String]) -> Result<Vec<Output>, String> {
-    use crate::style::{intake, parts};
+fn kit_intake(ctx: &Ctx, references: &[String]) -> Result<Vec<Output>, String> {
+    use crate::style::intake;
+    // Videos researched with `video_research`: RES-2's measures in the parts' terms.
+    let root = crate::video_research::root();
+    let ids: Vec<&str> = references.iter().map(|r| r.trim()).collect();
+    if !ids.is_empty()
+        && ids
+            .iter()
+            .all(|id| crate::video_research::load(&root, id).is_ok())
+    {
+        return text(super::video_research::kit_intake(&root, &ids, &|| {
+            ctx.stopped()
+        })?);
+    }
     let folder = match references {
         [one] => std::path::PathBuf::from(one.trim()),
-        _ => return Err("Give one folder (full path) of HTML graphics in `references`".into()),
+        _ => {
+            return Err(
+                "Give one folder (full path) of HTML graphics, or `video_research` ids, \
+                 in `references`"
+                    .into(),
+            )
+        }
     };
     let graphics = intake::find(&folder)?;
     let found = intake::measure(&graphics);
@@ -1013,10 +1031,7 @@ fn kit_intake(references: &[String]) -> Result<Vec<Output>, String> {
                 .join(", ")
         )
     });
-    let packs: Vec<(String, f32)> = parts::names(parts::Kind::Motion)
-        .into_iter()
-        .filter_map(|name| parts::motion(&name).ok().map(|p| (name, p.duration)))
-        .collect();
+    let packs = intake::packs();
     lines.push(match intake::median(&found.durations) {
         Some(d) => format!(
             "Motion: {} timing(s), {d:.2} s at the median{}; nearest motion pack `{}`.",

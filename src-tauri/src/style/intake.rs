@@ -310,6 +310,15 @@ fn motion_values(text: &str) -> (Vec<f32>, Vec<String>) {
     (durations, eases)
 }
 
+/// Every motion pack's name and duration (ms), for [`nearest_pack`].
+pub fn packs() -> Vec<(String, f32)> {
+    use super::parts;
+    parts::names(parts::Kind::Motion)
+        .into_iter()
+        .filter_map(|name| parts::motion(&name).ok().map(|p| (name, p.duration)))
+        .collect()
+}
+
 /// The motion pack whose duration is nearest `seconds`, from `packs` (name, duration in ms).
 pub fn nearest_pack(seconds: f32, packs: &[(String, f32)]) -> Option<String> {
     let ms = seconds * 1000.0;

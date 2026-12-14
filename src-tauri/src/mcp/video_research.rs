@@ -948,26 +948,7 @@ fn colours(root: &std::path::Path, id: &str, args: &VideoResearchArgs) -> Result
     {
         return Err("`region` is [left, top, width, height], shares of the frame inside it".into());
     }
-    let mut all = Vec::new();
-    let mut lines = Vec::new();
-    for at in &times {
-        let jpeg = research::frame(root, &found, *at, 480)?;
-        let picture = image::load_from_memory(&jpeg)
-            .map_err(|e| format!("Could not read a frame: {e}"))?
-            .to_rgb8();
-        let pixels = region_pixels(&picture, region);
-        let main = measure::swatches(pixels.iter().copied());
-        lines.push(format!(
-            "{}: {}",
-            moment(*at),
-            main.iter()
-                .take(5)
-                .map(|s| format!("{} {:.0}%", s.hex(), s.share * 100.0))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-        all.extend(pixels);
-    }
+    let (all, lines) = frame_pixels(root, &found, &times, region)?;
     let main = measure::swatches(all);
     let mut out = vec![format!(
         "Main colours of {} frame(s){}, biggest first:",
@@ -1010,6 +991,177 @@ fn colours(root: &std::path::Path, id: &str, args: &VideoResearchArgs) -> Result
 }
 
 /// The pixels of `picture` inside `region` ([left, top, width, height] as shares).
+/// The pixels of the frames at `times` in `region`, and each frame's main colours as a line.
+fn frame_pixels(
+    root: &std::path::Path,
+    found: &Research,
+    times: &[u64],
+    region: [f64; 4],
+) -> Result<(Vec<[u8; 3]>, Vec<String>), String> {
+    use crate::style::measure;
+    let mut all = Vec::new();
+    let mut lines = Vec::new();
+    for at in times {
+        let jpeg = research::frame(root, found, *at, 480)?;
+        let picture = image::load_from_memory(&jpeg)
+            .map_err(|e| format!("Could not read a frame: {e}"))?
+            .to_rgb8();
+        let pixels = region_pixels(&picture, region);
+        let main = measure::swatches(pixels.iter().copied());
+        lines.push(format!(
+            "{}: {}",
+            moment(*at),
+            main.iter()
+                .take(5)
+                .map(|s| format!("{} {:.0}%", s.hex(), s.share * 100.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        all.extend(pixels);
+    }
+    Ok((all, lines))
+}
+
+/// Intake into parts from researched videos (KIT-8, `library` style `op: kit`): RES-2's
+/// measures in the parts' terms. Colours are the main colours of frames where graphics show
+/// (else spread over the shots) with their likely roles; motion is the measured moves and
+/// dissolves (their median length's nearest pack) and how long graphics stay; fonts are not
+/// measured. Nothing is saved.
+pub(crate) fn kit_intake(
+    root: &std::path::Path,
+    ids: &[&str],
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    use crate::media::graphics_read;
+    use crate::style::{intake, measure};
+    let frames_each = (COLOUR_FRAMES / ids.len().max(1)).max(2);
+    let mut pixels = Vec::new();
+    let mut at_graphics = 0;
+    let mut shown = Vec::new();
+    let mut graphics_minutes = 0.0;
+    let mut unread = Vec::new();
+    let mut moves = Vec::new();
+    let mut eased = 0;
+    let mut camera = 0;
+    let mut titles = Vec::new();
+    for id in ids {
+        let found = research::measured(root, id, stop)?;
+        titles.push(format!("{} ({})", found.title, found.id));
+        let video = research::folder(root, id)?.join(&found.video);
+        let starts = found.shot_starts().unwrap_or_default();
+        let times = match graphics_read::read(&video, &starts, stop) {
+            Ok(read) if !read.shown.is_empty() => {
+                graphics_minutes += read.duration_us as f64 / 60e6;
+                shown.extend(read.shown.iter().map(|(a, b)| b - a));
+                at_graphics += 1;
+                // The middle of each graphic, evenly picked.
+                let n = read.shown.len();
+                (0..frames_each.min(n))
+                    .map(|i| {
+                        let (a, b) = read.shown[i * n / frames_each.min(n)];
+                        (a + b) / 2
+                    })
+                    .collect()
+            }
+            found_none => {
+                match found_none {
+                    Ok(read) => graphics_minutes += read.duration_us as f64 / 60e6,
+                    Err(_) => unread.push(found.id.clone()),
+                }
+                research::frame_times(0, found.duration_us, frames_each, Some(&starts))
+            }
+        };
+        if stop() {
+            return Err("Stopped".into());
+        }
+        pixels.extend(frame_pixels(root, &found, &times, [0.0, 0.0, 1.0, 1.0])?.0);
+        for m in found.moves.iter().flatten() {
+            moves.push(m.end_us.saturating_sub(m.start_us) as f32 / 1e6);
+            eased += m.eased as usize;
+            camera += 1;
+        }
+        moves.extend(
+            found
+                .transitions
+                .iter()
+                .flatten()
+                .filter(|t| t.kind == Kind::Dissolve)
+                .map(|t| t.end_us.saturating_sub(t.start_us) as f32 / 1e6),
+        );
+    }
+    let total = ids.len();
+    let mut lines = vec![format!("Intake of {}:", titles.join(", "))];
+    let main = measure::swatches(pixels);
+    let roles = measure::guess_roles(&main);
+    lines.push(format!(
+        "Colours (share of frames {}, likely role; a guess from area, contrast and colour): {}.",
+        if at_graphics == total {
+            "where graphics show"
+        } else if at_graphics == 0 {
+            "spread over the shots, no graphics found"
+        } else {
+            "where graphics show, else spread over the shots"
+        },
+        main.iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let role = roles.iter().find(|(_, j)| *j == i).map(|(r, _)| *r);
+                format!(
+                    "{} {:.0}%{}",
+                    s.hex(),
+                    s.share * 100.0,
+                    role.map_or(String::new(), |r| format!(" {r}"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    lines.push(
+        "Fonts: not measured from video. Read them by eye on `video_research` `frames` \
+         `sharp: true`, or ask the user."
+            .into(),
+    );
+    lines.push(match intake::median(&moves) {
+        Some(d) => format!(
+            "Motion: {} measured move(s) and dissolve(s), {d:.2} s at the median, {eased} of \
+             {camera} zooms and pans eased; nearest motion pack `{}` (from the camera's moves \
+             and dissolves: graphics' own entrances are not measured).",
+            moves.len(),
+            intake::nearest_pack(d, &intake::packs()).unwrap_or_default()
+        ),
+        None => "Motion: no moves or dissolves measured, so no pack named: pick one by eye \
+                 from `frames`."
+            .into(),
+    });
+    let median_shown = {
+        let mut sorted = shown.clone();
+        sorted.sort_unstable();
+        sorted.get(sorted.len() / 2).map(|v| *v as f64 / 1e6)
+    };
+    lines.push(match median_shown {
+        Some(s) => format!(
+            "Graphics: {} found, about {:.1} a minute, on screen {s:.1} s at the median \
+             (frames, an estimate).",
+            shown.len(),
+            shown.len() as f64 / graphics_minutes.max(1.0 / 60.0)
+        ),
+        None if unread.len() == total => {
+            "Graphics: not measured (the frames could not be read).".into()
+        }
+        None => "Graphics: none found over the shots.".into(),
+    });
+    if !unread.is_empty() && unread.len() < total {
+        lines.push(format!("Graphics not read in: {}.", unread.join(", ")));
+    }
+    lines.push(
+        "Nothing is saved. Next: show the user the colours as roles (light and dark) and the \
+         pack; on their yes save them with `op: part` (`colours`, `motion`, `type` once fonts \
+         are named, `set`). A part not measured here is the user's choice, not a guess."
+            .into(),
+    );
+    Ok(lines.join("\n"))
+}
+
 fn region_pixels(picture: &image::RgbImage, region: [f64; 4]) -> Vec<[u8; 3]> {
     let (w, h) = (picture.width() as f64, picture.height() as f64);
     let x0 = (region[0] * w) as u32;
@@ -2377,6 +2529,87 @@ mod tests {
         assert!(first.contains("100") || first.contains(" 9"), "{inside}");
         boxed.region = Some([0.8, 0.0, 0.4, 1.0]);
         assert!(colours(root.path(), "made", &boxed).is_err());
+    }
+
+    #[test]
+    fn a_researched_video_comes_in_as_parts_from_its_measures() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        // A cream shot with a red card on from 1.5 to 4 s: one graphic.
+        let dir = root.path().join("card");
+        std::fs::create_dir_all(&dir).unwrap();
+        let status = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap())
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg(
+                "color=c=0xF4EEE2:s=640x360:d=6:r=25,drawbox=x=160:y=120:w=320:h=120:\
+                 color=0xD62828:t=fill:enable='between(t,1.5,4)'",
+            )
+            .args(["-pix_fmt", "yuv420p"])
+            .arg(dir.join("video.mp4"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        // Saved as measured: one shot and two eased 0.4 s zooms (RES-4's moves).
+        let zoom = |at: u64| Move {
+            kind: MoveKind::ZoomIn,
+            start_us: at,
+            end_us: at + 400_000,
+            scale: 1.3,
+            toward: Some((0.5, 0.5)),
+            shift: (0.0, 0.0),
+            eased: true,
+        };
+        let mut research = Research {
+            id: "card".into(),
+            title: "Card".into(),
+            duration_us: 6_000_000,
+            video: "video.mp4".into(),
+            transitions: Some(Vec::new()),
+            moves: Some(vec![zoom(500_000), zoom(4_500_000)]),
+            change: Some(Vec::new()),
+            ..Default::default()
+        };
+        crate::files::save_json(&dir.join("research.json"), &research).unwrap();
+        let said = kit_intake(root.path(), &["card"], &|| false).unwrap();
+        let role = |name: &str| {
+            let at = said
+                .find(&format!("% {name}"))
+                .unwrap_or_else(|| panic!("{name} in:\n{said}"));
+            let hex = said[..at].rfind('#').unwrap();
+            crate::project::layout::parse_hex_rgb(&said[hex..hex + 7]).unwrap()
+        };
+        let near = |got: [u8; 3], want: [u8; 3]| {
+            got.iter()
+                .zip(want)
+                .all(|(g, w)| (*g as i32 - w as i32).abs() <= 12)
+        };
+        assert!(near(role("ground"), [0xF4, 0xEE, 0xE2]), "{said}");
+        assert!(near(role("accent"), [0xD6, 0x28, 0x28]), "{said}");
+        let pack = crate::style::intake::nearest_pack(0.4, &crate::style::intake::packs()).unwrap();
+        for line in [
+            "Intake of Card (card):",
+            "share of frames where graphics show",
+            "Fonts: not measured from video.",
+            &format!(
+                "2 measured move(s) and dissolve(s), 0.40 s at the median, 2 of 2 zooms and pans \
+                 eased; nearest motion pack `{pack}`"
+            ),
+            "Graphics: 1 found",
+            "save them with `op: part`",
+        ] {
+            assert!(said.contains(line), "{line:?} in:\n{said}");
+        }
+        // No moves: the pack is left to the user, not guessed.
+        research.moves = Some(Vec::new());
+        crate::files::save_json(&dir.join("research.json"), &research).unwrap();
+        let said = kit_intake(root.path(), &["card"], &|| false).unwrap();
+        assert!(
+            said.contains("no moves or dissolves measured, so no pack named"),
+            "{said}"
+        );
+        assert!(kit_intake(root.path(), &["missing"], &|| false).is_err());
     }
 
     #[test]
