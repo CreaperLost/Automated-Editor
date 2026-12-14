@@ -243,6 +243,9 @@ struct ProbeStream {
     r_frame_rate: Option<String>,
     codec_name: Option<String>,
     pix_fmt: Option<String>,
+    /// Sound streams: ffprobe writes the rate as a string.
+    sample_rate: Option<String>,
+    channels: Option<u32>,
     #[serde(default)]
     tags: Option<ProbeTags>,
 }
@@ -328,6 +331,28 @@ pub fn duration_us(path: &Path) -> Result<u64, String> {
         return Err("Media file reports an invalid duration".into());
     }
     Ok((seconds * 1_000_000.0).round() as u64)
+}
+
+/// The first sound stream's sample rate and channel count; `None` when the file has no sound.
+pub fn audio_format(path: &Path) -> Result<Option<(u32, u32)>, String> {
+    let output = probe(
+        path,
+        &[
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,channels",
+        ],
+    )?;
+    Ok(output.streams.into_iter().next().map(|stream| {
+        (
+            stream
+                .sample_rate
+                .and_then(|rate| rate.trim().parse().ok())
+                .unwrap_or(48_000),
+            stream.channels.unwrap_or(2).max(1),
+        )
+    }))
 }
 
 /// Display names of the file's audio streams, in stream order: the stream's title, or

@@ -20,7 +20,8 @@ pub struct Source {
     pub size: Option<(u32, u32)>,
     /// Frames per second as a fraction, when it moves.
     pub rate: Option<(u32, u32)>,
-    pub sound: bool,
+    /// Sample rate and channels of its first sound stream, when it has sound.
+    pub sound: Option<(u32, u32)>,
     pub still: bool,
 }
 
@@ -90,7 +91,7 @@ pub fn build(
                 duration_us: 0,
                 size: None,
                 rate: None,
-                sound: false,
+                sound: None,
                 still,
             });
             sources.len() - 1
@@ -252,7 +253,7 @@ fn probe(source: &mut Source) {
     }
     if !source.still {
         source.duration_us = ffmpeg::duration_us(&source.path).unwrap_or(0);
-        source.sound = ffmpeg::audio_stream_names(&source.path).is_ok_and(|n| !n.is_empty());
+        source.sound = ffmpeg::audio_format(&source.path).ok().flatten();
     }
 }
 
@@ -365,9 +366,10 @@ impl Handoff {
                 let f = format(&mut resources, rate, source.size);
                 let _ = write!(attrs, " hasVideo=\"1\" format=\"{f}\"");
             }
-            if source.sound {
-                attrs.push_str(
-                    " hasAudio=\"1\" audioSources=\"1\" audioChannels=\"2\" audioRate=\"48000\"",
+            if let Some((rate, channels)) = source.sound {
+                let _ = write!(
+                    attrs,
+                    " hasAudio=\"1\" audioSources=\"1\" audioChannels=\"{channels}\" audioRate=\"{rate}\""
                 );
             }
             let _ = writeln!(
@@ -402,7 +404,7 @@ impl Handoff {
                     let _ = write!(attrs, " start=\"{}\"", self.time(piece.from));
                 }
                 // Each track keeps to its own kind: sound comes from the sound tracks.
-                if source.size.is_some() && source.sound {
+                if source.size.is_some() && source.sound.is_some() {
                     let _ = write!(
                         attrs,
                         " srcEnable=\"{}\"",
@@ -471,10 +473,10 @@ impl Handoff {
                     "<video><samplecharacteristics>{rate}<width>{w}</width><height>{h}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></video>"
                 );
             }
-            if source.sound {
+            if let Some((rate, channels)) = source.sound {
                 let _ = write!(
                     out,
-                    "<audio>{sound_format}<channelcount>2</channelcount></audio>"
+                    "<audio><samplecharacteristics><depth>16</depth><samplerate>{rate}</samplerate></samplecharacteristics><channelcount>{channels}</channelcount></audio>"
                 );
             }
             out.push_str("</media></file>");
@@ -675,7 +677,9 @@ mod tests {
         let handoff = build(dir.path(), &document, "Lesson", (1920, 1080), 30, &[made]).unwrap();
         assert_eq!(handoff.frames, 60);
         assert_eq!(handoff.sources.len(), 1, "one file read three times");
-        assert!(handoff.sources[0].sound && handoff.sources[0].size.is_some());
+        // The fixture's sound is mono at 48 kHz: the files say so, not stereo.
+        assert_eq!(handoff.sources[0].sound, Some((48_000, 1)));
+        assert!(handoff.sources[0].size.is_some());
         assert!(
             handoff.notes[1].contains("Talk & demo at 0:00"),
             "{:?}",
@@ -687,6 +691,12 @@ mod tests {
         assert!(fcpxml.contains("<fcpxml version=\"1.9\">"));
         assert!(fcpxml.contains("frameDuration=\"1/30s\" width=\"1920\" height=\"1080\""));
         assert!(fcpxml.contains("name=\"Talk &amp; demo\""));
+        assert!(
+            fcpxml.contains(
+                "hasAudio=\"1\" audioSources=\"1\" audioChannels=\"1\" audioRate=\"48000\""
+            ),
+            "{fcpxml}"
+        );
         assert!(
             fcpxml.contains("lane=\"1\" offset=\"0s\" name=\"Talk &amp; demo\" duration=\"2s\" start=\"1s\" srcEnable=\"video\""),
             "{fcpxml}"
@@ -712,6 +722,9 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("<pathurl>file://localhost/"));
+        assert!(xml.contains(
+            "<samplerate>48000</samplerate></samplecharacteristics><channelcount>1</channelcount>"
+        ));
         // The file is described once, then pointed at.
         assert_eq!(xml.matches("<pathurl>").count(), 1);
         assert_eq!(xml.matches("<file id=\"file-1\"/>").count(), 3);
