@@ -1433,13 +1433,17 @@ pub fn take_short_of<'a>(document: &'a EditDocument, key: &str) -> Option<&'a Sh
         .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
 }
 
+/// Why a clip can't follow the video's edit: its first or last words are gone from it.
+pub const ENDS_CUT: &str = "The video's edit has since cut this clip's first or last words, \
+    so it can't take the video's cuts and keeps its own timeline: trim it there, or give it \
+    the words to play now with `clips` `range`.";
+
 /// What a clip plays of the video as edited now, every track: its stretch, or a gathered
 /// clip's pieces one after another in their order. A piece the video has since trimmed plays
 /// what is kept of it, and one it cut whole is left out.
 pub fn video_sequence(short: &Short, document: &EditDocument) -> Result<Sequence, String> {
     if short.pieces.len() < 2 {
-        let (start, end) = edited_range_in(short, document)
-            .ok_or("Part of this short was cut from the video; adjust it first")?;
+        let (start, end) = edited_range_in(short, document).ok_or(ENDS_CUT)?;
         return Ok(slice_sequence(
             &document.sequence,
             &document.assets,
@@ -2243,7 +2247,10 @@ pub(crate) mod tests {
         assert_eq!(after.duration_us(), 18 * S);
         // Taking the video's cuts again: its first 20 s were cut, so the short's start is gone
         // and it keeps its own timeline.
-        assert!(history.resync_short(3, "s1", dir.path()).is_err());
+        assert_eq!(
+            history.resync_short(3, "s1", dir.path()).unwrap_err(),
+            ENDS_CUT
+        );
         assert_eq!(after.duration_us(), 18 * S);
         // A cut that leaves its ends: it takes the video's timeline as it is now.
         history.undo(3, dir.path()).unwrap();
