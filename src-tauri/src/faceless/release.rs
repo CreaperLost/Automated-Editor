@@ -84,20 +84,20 @@ pub fn stale_wording(
     release_at: DateTime<Utc>,
 ) -> Vec<String> {
     let hours = (release_at - written_at).num_hours();
-    let mut places: Vec<(String, &str)> = vec![
-        ("The title".into(), title),
-        ("The description".into(), description),
+    let mut places: Vec<(String, String)> = vec![
+        ("The title".into(), title.to_string()),
+        ("The description".into(), description.to_string()),
     ];
     for (i, scene) in script.scenes.iter().enumerate() {
-        places.push((format!("Scene {}", i + 1), scene.narration.as_str()));
+        places.push((format!("Scene {}", i + 1), scene.spoken()));
         places.push((
             format!("Scene {}'s on-screen words", i + 1),
-            scene.on_screen.as_str(),
+            scene.on_screen.clone(),
         ));
     }
     let mut out = Vec::new();
     for (place, text) in places {
-        let stale: Vec<String> = time_words(text)
+        let stale: Vec<String> = time_words(&text)
             .into_iter()
             .filter(|(_, true_for)| hours > *true_for)
             .map(|(word, _)| format!("\"{word}\""))

@@ -364,31 +364,42 @@ pub fn faceless_join_impl(ids: &[u64], to: u64) -> Result<(), String> {
     })
 }
 
-/// Makes a production for `topic` in the Faceless folder, opens it, and puts it on the format's
-/// preset (Faceless long or short: the method, 9:16 and captions for a short; one undo step).
+/// Makes a production for `topic` in the Faceless folder, opens it, and puts it on `preset`, a
+/// genre (GEN-1), or else the format's explainer preset (Faceless long or short: the method,
+/// 9:16 and captions for a short; one undo step). The production runs the genre's stages.
 pub fn faceless_create_impl(
     state: &AppState,
     topic: String,
     format: Format,
     links: Vec<String>,
+    preset: Option<String>,
 ) -> Result<FacelessCreated, String> {
+    let preset = match preset.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(name) => crate::preset::store::load(name)?,
+        None => crate::preset::store::resolve(match format {
+            Format::Long => crate::preset::FACELESS_LONG,
+            Format::Short => crate::preset::FACELESS_SHORT,
+        }),
+    };
+    let genre = preset.faceless.clone().ok_or_else(|| {
+        format!(
+            "Preset {} is not a faceless genre: it has no `faceless` part",
+            preset.name
+        )
+    })?;
     let made = faceless_made_impl();
     let already_made = links
         .iter()
         .find_map(|link| faceless::already_made(&made, &topic, Some(link)))
         .or_else(|| faceless::already_made(&made, &topic, None))
         .cloned();
-    let folder = faceless::create(&faceless::home(), &topic, format, &links)?;
+    let folder = faceless::create_in(&faceless::home(), &topic, format, &links, &genre)?;
     let opened = super::open_project_impl(state, folder.to_string_lossy().into_owned())?;
-    let preset = match format {
-        Format::Long => crate::preset::FACELESS_LONG,
-        Format::Short => crate::preset::FACELESS_SHORT,
-    };
     let opened = super::preset::project_preset_set_impl(
         state,
         opened.project_handle.clone(),
         opened.revision,
-        preset.into(),
+        preset.name.clone(),
         super::preset::PresetTarget::Video,
     )?;
     let production = faceless::summary(&folder).ok_or("The production was not saved")?;
@@ -533,6 +544,9 @@ pub fn faceless_voice_impl(
     use faceless::voice;
     let root = production_root(state)?;
     let production = faceless::load(&root).ok_or("Not a faceless video")?;
+    if production.genre.voices == faceless::genre::Voices::Cast {
+        return Err("Voicing a cast, each speaker in their own voice, is not built yet".into());
+    }
     let states = faceless::stage_states(&root, &production);
     let review = states.iter().find(|s| s.id == "review");
     if review.is_none_or(|s| s.state != faceless::StageState::Done) {
@@ -672,7 +686,7 @@ pub fn faceless_voice_impl(
     let spoken_words: usize = script
         .scenes
         .iter()
-        .map(|s| s.narration.split_whitespace().count())
+        .map(|s| s.spoken().split_whitespace().count())
         .sum();
     made.length_problem = voice::length_problem(made.duration_us, production.format, spoken_words);
     // A listen already given stays with the same audio.
@@ -1142,7 +1156,13 @@ pub fn faceless_script_get_impl(state: &AppState) -> Result<Option<ScriptView>, 
     };
     let dossier = faceless::evidence::load(&root)
         .unwrap_or_else(|| faceless::evidence::Dossier::new(&production.topic));
-    let check = script::check(&written, &dossier, production.format, script::DEFAULT_SPEED);
+    let check = script::check_in(
+        &written,
+        Some(&dossier),
+        &production.genre,
+        production.format,
+        script::DEFAULT_SPEED,
+    );
     let mut facts = Vec::new();
     let mut missing_facts = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
