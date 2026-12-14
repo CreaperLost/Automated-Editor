@@ -52,3 +52,6 @@ validation) were removed on 7 Dec; read them with
 | <a id="gap-042"></a>GAP-042 | Fixed | Spelled-out numbers were reported as misheard after voicing |
 | <a id="gap-043"></a>GAP-043 | Fixed | `op: create` from an idea failed when the idea was a long post |
 | <a id="gap-044"></a>GAP-044 | Fixed | Template words sat under a short's platform bars at 9:16 |
+| <a id="gap-045"></a>GAP-045 | Fixed | A muted clip played in the editor hand-off (DLV-3) |
+| <a id="gap-046"></a>GAP-046 | Fixed | The editor hand-off called every sound stereo at 48 kHz, a mono microphone too |
+| <a id="gap-047"></a>GAP-047 | Fixed | The editor hand-off's read-me named a speed change once per linked clip |
