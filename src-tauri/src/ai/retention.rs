@@ -469,7 +469,13 @@ fn hook_edits(
         return Err("nothing plays there".into());
     }
     let before = ids(&work);
-    push(&mut work, SequenceEdit::Duplicate { clip_ids: inside })?;
+    push(
+        &mut work,
+        SequenceEdit::Duplicate {
+            clip_ids: inside,
+            at_us: None,
+        },
+    )?;
     let copies: Vec<String> = ids(&work).difference(&before).cloned().collect();
     let at = work
         .sequence

@@ -24,6 +24,8 @@ import {
   Plus,
   RotateCcw,
   Scissors,
+  ClipboardCopy,
+  ClipboardPaste,
   CopyPlus,
   Bookmark,
   Trash2,
@@ -36,6 +38,7 @@ import {
 } from "lucide-react";
 import { Badge, Button, ContextMenu, IconButton, cn, modalOpen, type ContextMenuAt, type MenuEntry } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
+import { pasteEdit } from "../../lib/clipPaste";
 import { useAgentStore } from "../../stores/agentStore";
 import { useTimeline } from "../../hooks/useTimeline";
 import { ClipWaveform, RunWaveform } from "../waveform/ClipWaveform";
@@ -1153,6 +1156,16 @@ export const TimelineStudio: React.FC = () => {
     if (selectedClipIds.length === 0) return;
     void edit({ kind: "duplicate", clipIds: selectedClipIds });
   };
+  /** Clips copied for Paste: their ids, read again when pasted. */
+  const [copiedClipIds, setCopiedClipIds] = useState<string[]>([]);
+  const copySelection = (ids = selectedClipIds) => {
+    if (ids.length > 0) setCopiedClipIds(withPartners(sequence, ids));
+  };
+  const pasteEditAt = (atUs: number) => pasteEdit(copiedClipIds, (id) => clipIndex.has(id), atUs);
+  const pasteAt = (atUs: number) => {
+    const pasted = pasteEditAt(atUs);
+    if (pasted) void edit(pasted);
+  };
   /** Keep only the range: everything else goes. */
   const keepOnlyRange = () => {
     if (!range) return;
@@ -1300,6 +1313,8 @@ export const TimelineStudio: React.FC = () => {
     deselectAll: () => setSelectedClipIds([]),
     toggleLink,
     duplicate: duplicateSelection,
+    copy: () => copySelection(),
+    paste: () => pasteAt(nowUs()),
     marker: () => toggleMarker(),
     previousMarker: () => jumpToMarker(-1),
     nextMarker: () => jumpToMarker(1),
@@ -1370,6 +1385,7 @@ export const TimelineStudio: React.FC = () => {
         onSelect: () => void edit({ kind: "split", atUs: at, clipIds: ids }),
       },
       { label: "Duplicate after it", icon: CopyPlus, hint: shortcut("duplicate"), onSelect: () => void edit({ kind: "duplicate", clipIds: ids }) },
+      { label: "Copy", icon: ClipboardCopy, hint: shortcut("copy"), onSelect: () => copySelection(ids) },
       {
         label: sound.muted ? "Unmute" : "Mute",
         icon: sound.muted ? Volume2 : VolumeX,
@@ -1413,6 +1429,14 @@ export const TimelineStudio: React.FC = () => {
     openedProject?.shortView
       ? []
       : [
+          {
+            label: "Paste here",
+            icon: ClipboardPaste,
+            hint: shortcut("paste"),
+            disabled: !pasteEditAt(atUs),
+            disabledReason: "Copy clips first",
+            onSelect: () => pasteAt(atUs),
+          },
           {
             label: placedMarkers.some((m) => Math.abs(m.editedUs - atUs) <= MARKER_NEAR_US) ? "Remove the marker here" : "Add a marker here",
             icon: Bookmark,
@@ -1493,7 +1517,7 @@ export const TimelineStudio: React.FC = () => {
   openMenuRef.current = openMenuFromKeyboard;
 
   // Actions that act once per press; the rest (stepping, zoom) repeat while the key is held.
-  const ONCE: HotkeyAction[] = ["playPause", "shuttleForward", "pause", "split", "rippleTrimPrevious", "rippleTrimNext", "toggleLink", "duplicate", "marker", "previousMarker", "nextMarker", "deleteSelection", "rippleDelete", "selectAll", "deselectAll"];
+  const ONCE: HotkeyAction[] = ["playPause", "shuttleForward", "pause", "split", "rippleTrimPrevious", "rippleTrimNext", "toggleLink", "duplicate", "copy", "paste", "marker", "previousMarker", "nextMarker", "deleteSelection", "rippleDelete", "selectAll", "deselectAll"];
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // A key another part handled (a transcript cut, a tab's arrows), or pressed while a dialog
@@ -1514,6 +1538,8 @@ export const TimelineStudio: React.FC = () => {
         if (!event.repeat) pressLayoutKey(layout);
         return;
       }
+      // Copy with text selected (a transcript line) or no clip selected copies as the page does.
+      if (action === "copy" && (!window.getSelection()?.isCollapsed || useProjectStore.getState().selectedClipIds.length === 0)) return;
       event.preventDefault();
       if (event.repeat && ONCE.includes(action)) return;
       actions.current[action]?.();
