@@ -7995,6 +7995,9 @@ mod tests {
         // The replay keeps the piece's framing.
         let slow = screen_uv(after - 1_000_000);
         assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        assert!(listed.contains(", framed by hand "), "{listed}");
+        assert!(listed.contains(", replay 0:03.50-0:05.50"), "{listed}");
         let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
         assert!(unframed.contains("own framing again"), "{unframed}");
         assert!(clip_of("Stunts").layout.screen_clips.is_empty());
@@ -8021,6 +8024,10 @@ mod tests {
             .collect();
         assert!(fits.contains(&crate::sequence::Fit::Top));
         assert!(fits.contains(&crate::sequence::Fit::Bottom));
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        let line = listed.lines().find(|l| l.contains("\"Both\"")).unwrap();
+        // A still has no place in the video to name.
+        assert!(line.ends_with(", stacked"), "{listed}");
         call(
             &ctx,
             "frame_render",
