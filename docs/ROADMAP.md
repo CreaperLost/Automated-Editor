@@ -184,14 +184,13 @@ work". Analysis: [High-energy edit style](https://claude.ai/artifact/8CpakX5Dcw2
 Build the general style, never their branding or assets. HYP-1 to HYP-6 need nothing from
 George; HYP-7 waits for his references and picks. HYP-2 (snap zoom, shake and flash) is built
 ([Architecture](architecture.md#hyp-2-built)), and HYP-4 pop words
-([Architecture](architecture.md#hyp-4-built)); so is most of HYP-6 (freeze frame, music drop,
-pitch up, echo and bleep: [Architecture](architecture.md#hyp-6-built)).
+([Architecture](architecture.md#hyp-4-built)); so is HYP-6 (freeze frame with a spotlight and an
+arrow, music drop, pitch up, echo and bleep: [Architecture](architecture.md#hyp-6-built)).
 
 | ID | Work and acceptance boundary | Size |
 |---|---|---|
 | <a id="hyp-1"></a>HYP-1 | **Moment finder pass: what is left.** Built 13 Dec ([Architecture](architecture.md#hyp-1-built)): `moments` finds jokes, fails, wins, shocks and reactions with a strength, from loud lines and phrases, game spikes, sudden quiet, laughter, input bursts and one AI pass; kept per project, cleared by a cut, named in `status`. Left: a check on a real gameplay recording, and tuning of the spike and quiet levels on it. | S |
 | <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7), and a headless dogfood edit of a longer made-up gameplay take with game sound and a transcript. | S |
-| <a id="hyp-6"></a>HYP-6 | **Extras: what is left.** An arrow on a freeze frame (today a box gives a spotlight; an arrow needs a new drawn layer or a graphic). Acceptance: an arrow in the HYP-6 smoke render's freeze frame. (Pitch and echo on sped clips and a bleep on a faceless narration built 14 Dec.) | S |
 | <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
 
 ## Deferred work

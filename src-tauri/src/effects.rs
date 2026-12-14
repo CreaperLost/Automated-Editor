@@ -177,7 +177,8 @@ pub struct ScreenEffect {
     pub hype: Option<Hype>,
 }
 
-/// Settings of a snap zoom, shake or flash (HYP-2); each defaults when left out.
+/// Settings of a snap zoom, shake or flash (HYP-2), or a freeze's arrow (HYP-6); each
+/// defaults when left out.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Hype {
@@ -196,6 +197,9 @@ pub struct Hype {
     /// Flash: its colour, `#RRGGBB` (default white).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// Freeze with a box: an arrow points at the box as well.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arrow: bool,
 }
 
 /// One frame of the 30 a second that a snap zoom's `frames` counts.
@@ -258,6 +262,11 @@ impl ScreenEffect {
 impl ScreenEffect {
     fn hype(&self) -> Hype {
         self.hype.clone().unwrap_or_default()
+    }
+
+    /// A freeze frame's arrow pointing at its box (HYP-6).
+    pub fn arrow(&self) -> bool {
+        self.kind == EffectKind::Freeze && self.hype.as_ref().is_some_and(|h| h.arrow)
     }
 
     /// How far in a snap zoom, shake or flash is `elapsed` µs after it starts (0 to 1).
@@ -442,7 +451,8 @@ pub fn flash_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option
 }
 
 /// The freeze frame on `asset` at `source_us` of its clock (HYP-6): the moment of the clock
-/// its pictures hold, and itself with how far its spotlight is in when it has a box.
+/// its pictures hold, and itself with how far its spotlight (and arrow, if it has one) is in
+/// when it has a box.
 pub fn freeze_at<'a>(
     effects: &'a [ScreenEffect],
     asset: &str,
@@ -551,7 +561,15 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
             crate::project::layout::parse_hex_rgb(color)?;
         }
         hype.frames = hype.frames.map(|f| f.min(3));
+        hype.arrow = false;
         effect.hype = (hype != Hype::default()).then_some(hype);
+    } else if effect.kind == EffectKind::Freeze && effect.area != whole() {
+        // A freeze keeps only its arrow, and only with a box to point at.
+        let arrow = effect.hype.take().is_some_and(|h| h.arrow);
+        effect.hype = arrow.then(|| Hype {
+            arrow,
+            ..Hype::default()
+        });
     } else {
         effect.hype = None;
     }
@@ -771,6 +789,33 @@ mod tests {
         }
         .clamped()
         .is_none());
+    }
+
+    #[test]
+    fn a_freeze_keeps_its_arrow_only_with_a_box() {
+        let rec = crate::sequence::tests::recording("rec", 10_000_000, &[]);
+        let document = EditDocument::from_recording(rec).unwrap();
+        let arrow = Some(Hype {
+            arrow: true,
+            face: true,
+            ..Hype::default()
+        });
+        let mut freeze = effect(EffectKind::Freeze, 1_000_000, 3_000_000);
+        freeze.hype = arrow.clone();
+        let kept = checked(&document, freeze.clone()).unwrap();
+        assert!(kept.arrow());
+        assert_eq!(
+            kept.hype,
+            Some(Hype {
+                arrow: true,
+                ..Hype::default()
+            })
+        );
+        freeze.area = whole();
+        assert!(checked(&document, freeze).unwrap().hype.is_none());
+        let mut flash = effect(EffectKind::Flash, 1_000_000, 2_000_000);
+        flash.hype = arrow;
+        assert!(!checked(&document, flash).unwrap().arrow());
     }
 
     #[test]

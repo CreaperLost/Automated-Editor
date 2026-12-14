@@ -797,13 +797,14 @@ export type EffectKind =
   | "pitchUp"
   | "echo";
 
-/** A snap zoom's, shake's or flash's own settings (HYP-2). */
+/** A snap zoom's, shake's or flash's own settings (HYP-2), or a freeze's arrow (HYP-6). */
 export interface EffectHype {
   face?: boolean;
   frames?: number;
   easeOut?: boolean;
   decay?: number;
   color?: string;
+  arrow?: boolean;
 }
 
 /** A rectangle, each value 0 to 1 of a picture's width or height. */
