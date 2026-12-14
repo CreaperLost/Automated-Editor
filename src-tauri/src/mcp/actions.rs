@@ -1427,24 +1427,13 @@ pub struct CreateArgs {
 
 fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CreateArgs = params(args)?;
-    let parent = args
-        .location
-        .filter(|p| !p.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(commands::default_projects_dir);
-    let folder = crate::project::folder::create_project_folder(
-        &parent,
+    let opened = commands::create_project_impl(
+        ctx.state,
         &args.name,
-        args.recording.as_deref().map(std::path::Path::new),
+        args.location.as_deref(),
+        args.recording.as_deref(),
     )?;
-    let path = folder.to_string_lossy().into_owned();
-    if let Err(error) = commands::open_project_impl(ctx.state, path.clone()) {
-        // Nothing half-made stays behind to take the name.
-        let _ = std::fs::remove_dir_all(&folder);
-        return Err(format!(
-            "The project did not open, so it was not made: {error}"
-        ));
-    }
+    let path = opened.project_path.unwrap_or_default();
     ctx.host.project_opened(&path);
     ctx.changed_proposals();
     text(format!(
