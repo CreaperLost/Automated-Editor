@@ -1161,6 +1161,9 @@ impl SceneEvaluator {
                     *weight,
                     unit,
                 )?;
+                if spot.arrow() {
+                    scene.push_arrow([a.x, a.y, a.w, a.h], *weight, unit)?;
+                }
             }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {

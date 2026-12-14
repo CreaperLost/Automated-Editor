@@ -25,7 +25,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         `atUs`/`atWord`) until `untilUs` (default +5 s); it stays on what the recording shows \
         there. snap_zoom (`box` middle or `face`; amount 1.1-1.6, `frames` 0-3, `easeOut`), \
         shake (amount 0.1-1, `decay` 0-1), flash (`color`): the whole frame under captions, \
-        0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights), music_drop (1 s, back \
+        0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights, `arrow` points at it), music_drop (1 s, back \
         with a hit), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
         move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
@@ -126,10 +126,12 @@ pub struct EffectsArgs {
     pub decay: Option<f32>,
     #[serde(default)]
     pub color: Option<String>,
+    #[serde(default)]
+    pub arrow: bool,
 }
 
 impl EffectsArgs {
-    /// A snap zoom's, shake's or flash's own settings, if any were given.
+    /// A snap zoom's, shake's, flash's or freeze's own settings, if any were given.
     fn hype(&self) -> Option<Hype> {
         let hype = Hype {
             face: self.face,
@@ -137,6 +139,7 @@ impl EffectsArgs {
             ease_out: self.ease_out,
             decay: self.decay,
             color: self.color.clone(),
+            arrow: self.arrow,
         };
         (hype != Hype::default()).then_some(hype)
     }

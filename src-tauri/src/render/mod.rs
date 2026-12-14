@@ -246,6 +246,52 @@ fn invert3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     Some(inv.map(|row| row.map(|v| v / det)))
 }
 
+/// A thick arrow whose tip is at `tip`, pointing along unit vector `d`, `length` long:
+/// shaft then head, as a polygon in canvas pixels.
+fn arrow_polygon(tip: (f32, f32), d: (f32, f32), length: f32, unit: f32) -> [(f32, f32); 7] {
+    let n = (-d.1, d.0);
+    let (shaft, head_w) = (14.0 * unit, 38.0 * unit);
+    let head_l = (60.0 * unit).min(0.6 * length);
+    let at = |along: f32, across: f32| {
+        (
+            tip.0 - d.0 * along + n.0 * across,
+            tip.1 - d.1 * along + n.1 * across,
+        )
+    };
+    [
+        at(length, shaft),
+        at(head_l, shaft),
+        at(head_l, head_w),
+        at(0.0, 0.0),
+        at(head_l, -head_w),
+        at(head_l, -shaft),
+        at(length, -shaft),
+    ]
+}
+
+/// How far `p` is outside `polygon` (negative inside), in pixels.
+fn signed_distance(polygon: &[(f32, f32)], p: (f32, f32)) -> f32 {
+    let mut nearest = f32::MAX;
+    let mut inside = false;
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let t =
+            (((p.0 - a.0) * ex + (p.1 - a.1) * ey) / (ex * ex + ey * ey).max(1e-6)).clamp(0.0, 1.0);
+        let (dx, dy) = (p.0 - a.0 - ex * t, p.1 - a.1 - ey * t);
+        nearest = nearest.min(dx * dx + dy * dy);
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * ex {
+            inside = !inside;
+        }
+    }
+    let distance = nearest.sqrt();
+    if inside {
+        -distance
+    } else {
+        distance
+    }
+}
+
 impl Layer {
     pub fn placed(frame: VideoFrame, x: u32, y: u32, width: u32, height: u32) -> Self {
         Self {
@@ -1157,6 +1203,94 @@ impl Scene {
             | EffectKind::PitchUp
             | EffectKind::Echo => {}
         }
+        Ok(())
+    }
+
+    /// An arrow pointing at `area` of the screen's picture (a freeze frame's, HYP-6), from the
+    /// corner of the screen with the most room, sliding in and fading `weight` of the way in.
+    /// A picture of its own drawn here, so both compositors draw it as any other layer. Over
+    /// the screen and its effects, under the camera: call it right after them.
+    pub fn push_arrow(&mut self, area: [f32; 4], weight: f32, unit: f32) -> Result<(), String> {
+        let Some((index, [x, y, w, h], _)) = self.screen_area(area) else {
+            return Ok(());
+        };
+        if self.layers.len() >= MAX_LAYERS || weight <= 0.0 {
+            return Ok(());
+        }
+        let s = &self.layers[index];
+        let (sx, sy) = (s.x as f32, s.y as f32);
+        let (sx1, sy1) = (
+            (s.x + s.width).min(self.width) as f32,
+            (s.y + s.height).min(self.height) as f32,
+        );
+        let (x0, y0, x1, y1) = (x as f32, y as f32, (x + w) as f32, (y + h) as f32);
+        // The tail sits off the box's corner toward the most room (down and right unless
+        // clearly less); the tip clears the spotlight's edge.
+        let slack = 8.0 * unit;
+        let right = sx1 - x1 + slack >= x0 - sx;
+        let down = sy1 - y1 + slack >= y0 - sy;
+        let (hx, vy) = (
+            if right { 1.0 } else { -1.0 },
+            if down { 1.0 } else { -1.0 },
+        );
+        let gap = 14.0 * unit;
+        let corner = (if right { x1 } else { x0 }, if down { y1 } else { y0 });
+        let room = if right { sx1 - corner.0 } else { corner.0 - sx }.min(if down {
+            sy1 - corner.1
+        } else {
+            corner.1 - sy
+        }) - gap;
+        let length =
+            (room * std::f32::consts::SQRT_2 - 8.0 * unit).clamp(80.0 * unit, 200.0 * unit);
+        let d = (
+            -hx * std::f32::consts::FRAC_1_SQRT_2,
+            -vy * std::f32::consts::FRAC_1_SQRT_2,
+        );
+        let back = (1.0 - weight.clamp(0.0, 1.0)) * 0.3 * length;
+        let tip = (
+            corner.0 + hx * gap - d.0 * back,
+            corner.1 + vy * gap - d.1 * back,
+        );
+        let polygon = arrow_polygon(tip, d, length, unit);
+        let outline = (5.0 * unit).max(1.5);
+        let pad = outline + 2.0;
+        let fold = |f: fn(f32, f32) -> f32, pick: fn(&(f32, f32)) -> f32, start: f32| {
+            polygon.iter().map(pick).fold(start, f)
+        };
+        let bx0 = (fold(f32::min, |p| p.0, f32::MAX) - pad).max(sx).floor();
+        let by0 = (fold(f32::min, |p| p.1, f32::MAX) - pad).max(sy).floor();
+        let bx1 = (fold(f32::max, |p| p.0, f32::MIN) + pad).min(sx1).ceil();
+        let by1 = (fold(f32::max, |p| p.1, f32::MIN) + pad).min(sy1).ceil();
+        if bx1 - bx0 < 1.0 || by1 - by0 < 1.0 {
+            return Ok(());
+        }
+        let (bw, bh) = ((bx1 - bx0) as u32, (by1 - by0) as u32);
+        let mut frame = VideoFrame::solid(bw, bh, 0, 0, 0, 0)?;
+        let mut data = vec![0u8; (frame.stride * bh) as usize];
+        // Straight alpha BGRA: yellow inside, a dark outline around it.
+        const FILL: [f32; 3] = [10.0, 214.0, 255.0];
+        const EDGE: [f32; 3] = [17.0, 17.0, 17.0];
+        for py in 0..bh {
+            for px in 0..bw {
+                let p = (bx0 + px as f32 + 0.5, by0 + py as f32 + 0.5);
+                let sd = signed_distance(&polygon, p);
+                let alpha = (outline + 0.5 - sd).clamp(0.0, 1.0);
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let fill = (0.5 - sd).clamp(0.0, 1.0);
+                let i = (py * frame.stride + px * 4) as usize;
+                for c in 0..3 {
+                    data[i + c] = (EDGE[c] + (FILL[c] - EDGE[c]) * fill).round() as u8;
+                }
+                data[i + 3] = (alpha * 255.0).round() as u8;
+            }
+        }
+        frame.data = crate::media::PixelBuffer::from(data);
+        let mut layer =
+            Layer::placed(frame, bx0 as u32, by0 as u32, bw, bh).with_role(LayerRole::Effect);
+        layer.opacity = weight.min(1.0) * s.opacity;
+        self.layers.push(layer);
         Ok(())
     }
 
@@ -4481,6 +4615,68 @@ mod tests {
         assert_eq!(off.layers.len(), 1);
     }
 
+    /// A grey 320x180 screen filling the canvas, spotlit on its middle with a freeze's arrow
+    /// `weight` of the way in (HYP-6).
+    fn arrow_scene(weight: f32) -> Scene {
+        use crate::effects::EffectKind;
+        let grey = VideoFrame::solid(64, 36, 128, 128, 128, 0).unwrap();
+        let mut scene = Scene {
+            width: 320,
+            height: 180,
+            background: [0.0, 0.0, 0.0, 1.0],
+            layers: vec![Layer::placed(grey, 0, 0, 320, 180)],
+        };
+        let area = [0.4, 0.4, 0.2, 0.2];
+        scene
+            .push_screen_effect(EffectKind::Spotlight, area, 0.6, weight, 1.0)
+            .unwrap();
+        scene.push_arrow(area, weight, 1.0).unwrap();
+        scene
+    }
+
+    #[test]
+    fn a_freeze_arrow_points_at_its_box_from_the_most_room() {
+        let sc = arrow_scene(1.0);
+        let frame = Compositor::composite_cpu(&sc).unwrap();
+        // BGRA at canvas (x, y).
+        let at = |f: &VideoFrame, x: u32, y: u32| {
+            let i = (y * f.stride + x * 4) as usize;
+            [f.data[i], f.data[i + 1], f.data[i + 2]]
+        };
+        let yellow = |p: [u8; 3]| p[2] > 200 && p[1] > 170 && p[0] < 90;
+        // The box (128..192 x 72..108) has most room right and below: the tip sits 14 px off
+        // its lower right corner, the shaft runs down and right from there.
+        let (tip_x, tip_y) = (206.0f32, 122.0f32);
+        let along = |t: f32| ((tip_x + t * 0.707) as u32, (tip_y + t * 0.707) as u32);
+        for t in [8.0, 30.0, 60.0] {
+            let (x, y) = along(t);
+            assert!(
+                yellow(at(&frame, x, y)),
+                "yellow {t} px back: {:?}",
+                at(&frame, x, y)
+            );
+        }
+        // Across the shaft, past its 14 px half-width, the outline is dark.
+        let (x, y) = along(60.0);
+        let edge = at(
+            &frame,
+            (x as f32 + 16.0 * 0.707) as u32,
+            (y as f32 - 16.0 * 0.707) as u32,
+        );
+        assert!(edge.iter().all(|&v| v < 40), "outline {edge:?}");
+        // The box itself stays as the spotlight left it; up and left of it nothing is drawn.
+        assert_eq!(at(&frame, 160, 90), [128, 128, 128]);
+        assert!(!yellow(at(&frame, 100, 50)));
+        // Half in, it is fainter and further back.
+        let half = Compositor::composite_cpu(&arrow_scene(0.5)).unwrap();
+        let (x, y) = along(8.0);
+        assert!(!yellow(at(&half, x, y)));
+        // Nothing when the box isn't on screen.
+        let mut off = effects_scene();
+        off.push_arrow([0.0, 0.0, 0.1, 0.1], 1.0, 1.0).unwrap();
+        assert_eq!(off.layers.len(), 1);
+    }
+
     /// A camera of vertical stripes over the whole canvas (red on the left, blue on the
     /// right) whose matte says the left half is the person, over a green backdrop.
     fn backdrop_scene(backdrop: crate::style::CameraBackdrop) -> Scene {
@@ -4832,6 +5028,25 @@ mod tests {
             assert!(
                 mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE + 1.0,
                 "{kind:?}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_freeze_arrow_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        for weight in [0.5, 1.0] {
+            let scene = arrow_scene(weight);
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE,
+                "arrow {weight}: GPU vs CPU mean {mean} max {max}"
             );
         }
     }

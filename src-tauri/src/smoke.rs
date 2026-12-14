@@ -1011,14 +1011,15 @@ fn smoke_snap_zoom_shake_and_flash() {
     );
 }
 
-/// HYP-6: a freeze frame with a spotlight (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
+/// HYP-6: a freeze frame with a spotlight and an arrow (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
 /// word (1.7-2.0 s, its repeats in the pause), a music drop (2.8-3.6 s, back in with a hit)
 /// and a bleep (4.2-4.6 s), over a 330 Hz bed under the 440 Hz voice. The sound is checked
-/// by the tones' levels, the freeze by two of its frames being the same.
+/// by the tones' levels, the freeze by two of its frames being the same and its arrow by
+/// its colour by the box.
 #[test]
 fn smoke_freeze_music_drop_voice_and_bleep() {
     use crate::commands::effects::project_effect_add_with_impl;
-    use crate::effects::{Area, EffectKind};
+    use crate::effects::{Area, EffectKind, Hype};
     use crate::music_library as library;
     if let Some(reason) = missing_tools() {
         eprintln!("SKIPPED smoke test: {reason}");
@@ -1098,7 +1099,10 @@ fn smoke_freeze_music_drop_voice_and_bleep() {
             length,
             area,
             None,
-            None,
+            (kind == EffectKind::Freeze).then(|| Hype {
+                arrow: true,
+                ..Hype::default()
+            }),
         )
         .unwrap_or_else(|e| panic!("add {kind:?}: {e}"))
         .project
@@ -1187,9 +1191,27 @@ fn smoke_freeze_music_drop_voice_and_bleep() {
         held < 1.5 && moving > held + 2.0,
         "freeze: frames change {held:.2} in it, {moving:.2} after"
     );
+    // Its arrow: its amber (255, 214, 10) below and right of the box (the canvas's lower
+    // right quarter, clear of the fixture's yellow bar) while it holds, none after.
+    let yellow = |at: f64| {
+        frame(at)
+            .chunks_exact(3)
+            .enumerate()
+            .filter(|(i, p)| {
+                let (x, y) = (i % 1280, i / 1280);
+                x >= 640 && y >= 400 && p[0] > 200 && (170..236).contains(&p[1]) && p[2] < 90
+            })
+            .count()
+    };
+    let (arrow, after) = (yellow(1.8), yellow(3.0));
+    assert!(
+        arrow > 800 && after < arrow / 10,
+        "freeze arrow: {arrow} yellow pixels in it, {after} after"
+    );
     let lufs = loudness(&written);
     eprintln!(
-        "smoke: extras: freeze 1.0-2.6 s (frames change {held:.2} in it, {moving:.2} after); \
+        "smoke: extras: freeze 1.0-2.6 s (frames change {held:.2} in it, {moving:.2} after, \
+         arrow {arrow} yellow px); \
          pitch up 660 Hz {pitched:.1} dB vs 440 Hz {plain:.1} dB; echo {echo:.1} dB in the \
          pause (voice {voice:.1}); music drop bed {bed_before:.1} -> {bed_dropped:.1} -> \
          {bed_back:.1} dB, hit peak {hit:.2}; bleep 1 kHz {tone:.1} dB, voice under it \
