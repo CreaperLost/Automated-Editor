@@ -30,10 +30,11 @@ pub struct Source {
 pub struct Piece {
     pub source: usize,
     pub name: String,
-    /// Where it starts on the timeline, and from where in the file, in frames.
+    /// Where it starts on the timeline and how long it plays there, in frames.
     pub start: u64,
-    pub from: u64,
     pub frames: u64,
+    /// From where in the file, in microseconds of the file's own time.
+    pub from_us: u64,
     /// False for a muted sound clip: it comes in turned off, as a muted track does (GAP-045).
     pub enabled: bool,
 }
@@ -198,8 +199,8 @@ pub fn build(
                         asset.name.clone()
                     },
                     start: start_frame,
-                    from: frame(from, fps),
                     frames,
+                    from_us: from,
                     enabled: !(sound && clip.mix.muted),
                 });
             }
@@ -216,7 +217,7 @@ pub fn build(
     // A file that would not say how long it is runs at least as far as it is used.
     let pieces = video.iter().chain(&audio).flat_map(|l| &l.pieces);
     for piece in pieces.clone() {
-        let needed = (piece.from + piece.frames) * 1_000_000 / fps as u64;
+        let needed = piece.from_us + piece.frames * 1_000_000 / fps as u64;
         let source = &mut sources[piece.source];
         source.duration_us = source.duration_us.max(needed);
     }
@@ -318,7 +319,7 @@ fn rate_tag((timebase, ntsc): (u32, bool)) -> String {
     )
 }
 
-fn gcd(a: u64, b: u64) -> u64 {
+fn gcd(a: u128, b: u128) -> u128 {
     if b == 0 {
         a
     } else {
@@ -326,19 +327,34 @@ fn gcd(a: u64, b: u64) -> u64 {
     }
 }
 
+/// `num / den` seconds as FCPXML writes a time: `0s`, `2s` or `13/60s`.
+fn seconds(num: u128, den: u128) -> String {
+    if num == 0 {
+        return "0s".into();
+    }
+    let d = gcd(num, den);
+    let (n, den) = (num / d, den / d);
+    if den == 1 {
+        format!("{n}s")
+    } else {
+        format!("{n}/{den}s")
+    }
+}
+
 impl Handoff {
     /// `frames` at the timeline's rate as FCPXML writes a time.
     fn time(&self, frames: u64) -> String {
-        if frames == 0 {
-            return "0s".into();
+        seconds(frames as u128, self.fps as u128)
+    }
+
+    /// The frame rate of an asset's format in FCPXML: its own when it moves, the timeline's
+    /// when that is not known, none for a still or a sound.
+    fn asset_rate(&self, index: usize) -> Option<(u32, u32)> {
+        let source = &self.sources[index];
+        if source.still || source.size.is_none() {
+            return None;
         }
-        let d = gcd(frames, self.fps as u64);
-        let (n, den) = (frames / d, self.fps as u64 / d);
-        if den == 1 {
-            format!("{n}s")
-        } else {
-            format!("{n}/{den}s")
-        }
+        Some(source.rate.unwrap_or((self.fps, 1)))
     }
 
     fn source_frames(&self, index: usize) -> u64 {
@@ -391,12 +407,7 @@ impl Handoff {
                 self.time(self.source_frames(index))
             );
             if source.size.is_some() {
-                let rate = if source.still {
-                    None
-                } else {
-                    Some(source.rate.unwrap_or((self.fps, 1)))
-                };
-                let f = format(&mut resources, rate, source.size);
+                let f = format(&mut resources, self.asset_rate(index), source.size);
                 let _ = write!(attrs, " hasVideo=\"1\" format=\"{f}\"");
             }
             if let Some((rate, channels)) = source.sound {
@@ -433,8 +444,14 @@ impl Handoff {
                     esc(&piece.name),
                     self.time(piece.frames)
                 );
+                // The in point on the file's own frames (13/60 s would be off a 30 fps
+                // file's), so Final Cut has nothing to snap; places stay on the timeline's.
                 if !source.still {
-                    let _ = write!(attrs, " start=\"{}\"", self.time(piece.from));
+                    let (num, den) = self.asset_rate(piece.source).unwrap_or((self.fps, 1));
+                    let (num, den) = (num as u128, den as u128);
+                    let us = piece.from_us as u128;
+                    let frames = (2 * us * num + den * 1_000_000) / (2 * den * 1_000_000);
+                    let _ = write!(attrs, " start=\"{}\"", seconds(frames * den, num));
                 }
                 // Each track keeps to its own kind: sound comes from the sound tracks.
                 if source.size.is_some() && source.sound.is_some() {
@@ -541,7 +558,11 @@ impl Handoff {
                 for piece in &lane.pieces {
                     item += 1;
                     let source = &self.sources[piece.source];
-                    let from = if source.still { 0 } else { piece.from };
+                    let from = if source.still {
+                        0
+                    } else {
+                        frame(piece.from_us, self.fps)
+                    };
                     let _ = write!(
                         out,
                         "<clipitem id=\"clipitem-{item}\"><name>{}</name><enabled>{}</enabled><duration>{}</duration>{rate}<start>{}</start><end>{}</end><in>{from}</in><out>{}</out>",
@@ -686,6 +707,30 @@ mod tests {
         found
     }
 
+    /// Every element named `tag`, as its attributes by name (as written), in document order.
+    fn elements(xml: &str, tag: &str) -> Vec<HashMap<String, String>> {
+        use quick_xml::events::Event;
+        let mut reader = quick_xml::Reader::from_str(xml);
+        let mut found = Vec::new();
+        loop {
+            match reader.read_event().expect("well-formed XML") {
+                Event::Start(e) | Event::Empty(e) if e.name().as_ref() == tag => {
+                    found.push(
+                        e.attributes()
+                            .map(|a| {
+                                let a = a.unwrap();
+                                (a.key.as_ref().to_string(), a.value.to_string())
+                            })
+                            .collect(),
+                    );
+                }
+                Event::Eof => break,
+                _ => {}
+            }
+        }
+        found
+    }
+
     fn movie(name: &str, seconds: u64, rate: (u32, u32)) -> Source {
         Source {
             path: PathBuf::from(format!("/media/{name}")),
@@ -697,13 +742,14 @@ mod tests {
         }
     }
 
-    fn piece(source: usize, start: u64, from: u64, frames: u64) -> Piece {
+    /// A piece at `start` for `frames` (both at 60 fps) from `from_s` seconds into its file.
+    fn piece(source: usize, start: u64, from_s: f64, frames: u64) -> Piece {
         Piece {
             source,
             name: format!("clip {source}"),
             start,
-            from,
             frames,
+            from_us: (from_s * 1e6).round() as u64,
             enabled: true,
         }
     }
@@ -749,7 +795,7 @@ mod tests {
                 movie("thirty.mp4", 10, (30, 1)),
                 movie("ntsc.mov", 10, (30000, 1001)),
             ],
-            vec![piece(0, 0, 120, 60), piece(1, 60, 30, 60)],
+            vec![piece(0, 0, 2.0, 60), piece(1, 60, 0.5, 60)],
         );
         let xml = handoff.xmeml();
         well_formed(&xml);
@@ -777,6 +823,82 @@ mod tests {
         assert_eq!(texts(&xml, &format!("{clip}/start")), ["0", "60"]);
         // The sequence keeps the timeline's rate.
         assert_eq!(texts(&xml, "xmeml/sequence/rate/timebase"), ["60"]);
+    }
+
+    /// An FCPXML time (`2s`, `13/60s`) in seconds.
+    fn secs(time: &str) -> f64 {
+        let time = time.trim_end_matches('s');
+        match time.split_once('/') {
+            Some((n, d)) => n.parse::<f64>().unwrap() / d.parse::<f64>().unwrap(),
+            None => time.parse().unwrap(),
+        }
+    }
+
+    /// The asset-clips on each lane, as (offset, duration, start) in seconds.
+    fn lanes(fcpxml: &str) -> HashMap<String, Vec<(f64, f64, f64)>> {
+        let mut lanes: HashMap<String, Vec<(f64, f64, f64)>> = HashMap::new();
+        for clip in elements(fcpxml, "asset-clip") {
+            lanes.entry(clip["lane"].clone()).or_default().push((
+                secs(&clip["offset"]),
+                secs(&clip["duration"]),
+                secs(&clip["start"]),
+            ));
+        }
+        lanes
+    }
+
+    /// In points land on each file's own frames (a 30 fps file and a 29.97 one on a 60 fps
+    /// timeline), while places and lengths stay on the timeline's, end to end.
+    #[test]
+    fn in_points_sit_on_each_files_own_frames_in_fcpxml() {
+        let thirteen = 13.0 / 60.0;
+        let handoff = timeline(
+            vec![
+                movie("thirty.mp4", 10, (30, 1)),
+                movie("ntsc.mov", 10, (30000, 1001)),
+            ],
+            vec![
+                // 13/60 s is between the 30 fps file's frames 6 and 7.
+                piece(0, 0, thirteen, 13),
+                // Cut on from the same place: 26/60 s is its frame 13.
+                piece(0, 13, 2.0 * thirteen, 7),
+                // 2 s is frame 59.94 of a 29.97 file: frame 60 is 1001/500 s.
+                piece(1, 20, 2.0, 40),
+            ],
+        );
+        let fcpxml = handoff.fcpxml();
+        well_formed(&fcpxml);
+        let clips = elements(&fcpxml, "asset-clip");
+        let starts: Vec<&str> = clips.iter().map(|c| c["start"].as_str()).collect();
+        assert_eq!(starts, ["7/30s", "13/30s", "1001/500s"], "{fcpxml}");
+        let offsets: Vec<&str> = clips.iter().map(|c| c["offset"].as_str()).collect();
+        assert_eq!(offsets, ["0s", "13/60s", "1/3s"]);
+        let durations: Vec<&str> = clips.iter().map(|c| c["duration"].as_str()).collect();
+        assert_eq!(durations, ["13/60s", "7/60s", "2/3s"]);
+        // Each start is a whole number of its file's frames.
+        let formats = elements(&fcpxml, "format");
+        let assets = elements(&fcpxml, "asset");
+        for clip in &clips {
+            let asset = assets.iter().find(|a| a["id"] == clip["ref"]).unwrap();
+            let format = formats.iter().find(|f| f["id"] == asset["format"]).unwrap();
+            let frame = &format["frameDuration"];
+            let frames = secs(&clip["start"]) / secs(frame);
+            assert!(
+                (frames - frames.round()).abs() < 1e-9,
+                "{clip:?} is off its frames"
+            );
+        }
+        // No gap or overlap: each clip ends where the next begins.
+        let lane = &lanes(&fcpxml)["1"];
+        for pair in lane.windows(2) {
+            assert!((pair[0].0 + pair[0].1 - pair[1].0).abs() < 1e-9, "{lane:?}");
+        }
+        // FCP7 XML keeps the timeline's frames.
+        let xml = handoff.xmeml();
+        assert_eq!(
+            texts(&xml, "xmeml/sequence/media/video/track/clipitem/in"),
+            ["13", "26", "120"]
+        );
     }
 
     fn clip(id: &str, asset: &str, stream: &str, start_s: f64, in_s: f64, length_s: f64) -> Clip {
