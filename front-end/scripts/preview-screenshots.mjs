@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the timeline's right-click menu (clip, range, caption, layout), Zoom,
+// desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page and one character's page, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom,
 // Jump cuts, the other dock panels and Inspector pages (UI-13), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -63,6 +63,15 @@ try {
     const recent = page.getByRole("button", { name: /AeroEdits\/Smoke/ }).first();
     await recent.waitFor();
     await shot("1-start");
+    // The Faceless tab (GEN-1): short videos, the explainer genre, then a genre of the user's.
+    await page.getByRole("button", { name: /Faceless video/ }).click();
+    await page.getByRole("radiogroup", { name: "Format" }).getByRole("radio", { name: /Short/ }).click();
+    await page.getByText("Researchers hijacked Copilot").waitFor();
+    await shot("1-faceless");
+    await page.getByRole("combobox", { name: "Genre" }).selectOption("Bedtime stories");
+    await shot("1-faceless-genre");
+    await page.getByRole("button", { name: "Back" }).click();
+    await recent.waitFor();
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
@@ -118,11 +127,26 @@ try {
     await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
     await page.getByRole("list", { name: "Broadsheet playing" }).waitFor();
     await shot("2-style-page-playing");
+    // Characters (GEN-2): the cast with their first look pictures, then one character's page.
+    await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Characters" }).click();
+    await page.getByRole("list", { name: "Your characters" }).waitFor();
+    await shot("2-settings-characters");
+    await page.getByRole("list", { name: "Your characters" }).getByRole("button", { name: /^Mara/ }).click();
+    await page.getByRole("list", { name: "Look pictures" }).getByRole("img").first().waitFor();
+    await shot("2-character-page");
+    await page.getByRole("button", { name: "All characters" }).click();
     await page.keyboard.press("Escape");
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
-    const clip = page.locator("[data-clip]").first();
+    // Scrolled into view first: Playwright's own scroll would land after the menu opens and close it.
+    const rightClick = async (target) => {
+      await target.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await target.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+    };
+    const clip = page.locator('[data-track-row="track:t1"] [data-clip]').first();
     if (await clip.isVisible()) {
-      await clip.click({ button: "right" });
+      await rightClick(clip);
       await page.getByRole("menu").waitFor();
       await shot("2-timeline-menu-clip");
       await page.keyboard.press("Escape");
@@ -134,17 +158,22 @@ try {
       await page.mouse.up();
       await page.keyboard.up("Shift");
       await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
-      if (await page.getByRole("menu", { name: "Range" }).isVisible()) await shot("2-timeline-menu-range");
+      await page.getByRole("menu", { name: "Range" }).waitFor();
+      await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
     }
+    // On a graphic clip: its menu starts with "New version of the graphic".
+    const graphic = page.locator('[data-track-row="track:g1"] [data-clip]').first();
+    await rightClick(graphic);
+    await shot("2-timeline-menu-graphic");
+    await page.keyboard.press("Escape");
     // The same menu on a caption and on a layout section (folded lanes open on hover).
     for (const [selector, name] of [["[data-caption-index]", "caption"], ["[data-layout-section]", "layout"]]) {
       const block = page.locator(selector).first();
-      if (!(await block.count())) continue;
-      await block.hover({ force: true }).catch(() => undefined);
-      if (!(await block.isVisible())) continue;
-      await block.click({ button: "right" });
-      if (await page.getByRole("menu").isVisible()) await shot(`2-timeline-menu-${name}`);
+      await block.scrollIntoViewIfNeeded();
+      await block.hover({ force: true });
+      await rightClick(block);
+      await shot(`2-timeline-menu-${name}`);
       await page.keyboard.press("Escape");
     }
     // A dock tab, also when it sits in the tab overflow.
@@ -239,7 +268,7 @@ try {
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
     await shot("8-export-changes");
     } catch (error) {
-      problems.push(`${name}: ${error.message.split("\n")[0]}`);
+      problems.push(`${name}: ${error.message.split("\n").slice(0, 3).join(" / ")}`);
       await shot("failed");
     }
     await page.close();

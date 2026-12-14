@@ -2159,6 +2159,19 @@
               "musicUnderSpeechDb": 18.0,
               "normalize": true
             }
+          },
+          "faceless": {
+            "story": "facts",
+            "script": "narrated",
+            "voices": "narrator",
+            "shotMakers": [
+              "graphics",
+              "still"
+            ],
+            "pace": [
+              5.0,
+              8.0
+            ]
           }
         },
         "rules": "",
@@ -2199,6 +2212,19 @@
             "layout": {
               "aspectRatio": "9:16"
             }
+          },
+          "faceless": {
+            "story": "facts",
+            "script": "narrated",
+            "voices": "narrator",
+            "shotMakers": [
+              "graphics",
+              "still"
+            ],
+            "pace": [
+              5.0,
+              8.0
+            ]
           }
         },
         "rules": "",

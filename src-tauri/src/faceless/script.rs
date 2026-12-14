@@ -678,7 +678,7 @@ pub fn check_in(
     };
     if (total as f64) < low as f64 * (1.0 - LENGTH_TOLERANCE) || total as f64 > ceiling {
         errors.push(format!(
-            "The narration has {total} words; a {} video needs {low} to {high} at this pace.{}",
+            "Its narration and lines speak {total} words; a {} video needs {low} to {high} at this pace.{}",
             format.label(),
             if total > high {
                 " Cut the longest scenes first."

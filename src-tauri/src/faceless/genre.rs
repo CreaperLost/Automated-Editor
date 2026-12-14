@@ -121,6 +121,37 @@ impl Genre {
             .collect()
     }
 
+    /// What the guide says before a genre's method, when the genre isn't the explainer the
+    /// built-in methods are written for: a copy of "Faceless short" made fiction keeps the
+    /// explainer's research and fact steps, and this note wins over them.
+    pub fn guide_note(&self) -> Option<String> {
+        let mut said = Vec::new();
+        if self.story == Story::Fiction {
+            said.push(
+                "The story is made up: skip finding stories, research, facts, fact ids and \
+                 source tags in the method below. Write it from the production's topic with a \
+                 hook, a turn and an ending worth repeating; the method's rules on attention \
+                 and endings still hold.",
+            );
+        }
+        if self.script == ScriptKind::Lines {
+            said.push("The script is lines: each scene's `lines` say who speaks each line.");
+        }
+        if self.voices == Voices::Cast {
+            said.push(
+                "Give every speaker a voice (`faceless` `op: cast`) before `voice`; the \
+                 narrator reads in the channel's voice unless cast.",
+            );
+        }
+        (!said.is_empty()).then(|| {
+            format!(
+                "## This genre\n\n{}. It wins over the method where they differ.\n\n{}",
+                self.summary(),
+                said.join("\n\n")
+            )
+        })
+    }
+
     /// One line for a preset's summary.
     pub fn summary(&self) -> String {
         format!(
@@ -161,7 +192,7 @@ pub struct CastStatus {
     pub voices: BTreeMap<String, String>,
     /// Who speaks in the script, in order of first line.
     pub speakers: Vec<String>,
-    /// Speakers with no voice yet.
+    /// Speakers with no voice yet (the narrator reads in the channel's voice unless cast).
     pub missing: Vec<String>,
     /// The stage is done.
     pub done: bool,
@@ -224,7 +255,7 @@ pub fn cast_status(root: &Path) -> Result<CastStatus, String> {
         .unwrap_or_default();
     let missing: Vec<String> = speakers
         .iter()
-        .filter(|s| !cast.voices.contains_key(*s))
+        .filter(|s| s.as_str() != NARRATOR && !cast.voices.contains_key(*s))
         .cloned()
         .collect();
     let reviewed = super::stage_states(root, &production)
@@ -356,8 +387,18 @@ mod tests {
                 .collect()
         };
 
-        // Written with no research and no fact ids; two speakers.
-        let check = script::write(&root, lines_script(&["Mara", "Lamp"]), 1.2).unwrap();
+        // Written with no research and no fact ids; two speakers and the narrator, who reads
+        // in the channel's voice and so needs no cast.
+        let mut written = lines_script(&["Mara", "Lamp"]);
+        written.scenes[0].lines.insert(
+            0,
+            script::Line {
+                speaker: NARRATOR.into(),
+                text: "On a rock in the sea, a keeper and her lamp keep watch.".into(),
+                emotion: String::new(),
+            },
+        );
+        let check = script::write(&root, written, 1.2).unwrap();
         assert!(check.errors.is_empty(), "{:?}", check.errors);
         // Before the review the cast can't be done.
         let early = set_cast(
@@ -370,7 +411,7 @@ mod tests {
         script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
         assert_eq!(states(&root)[..3], [Done, Done, Todo]);
         let half = cast_status(&root).unwrap();
-        assert_eq!(half.speakers, ["Mara", "Lamp"]);
+        assert_eq!(half.speakers, [NARRATOR, "Mara", "Lamp"]);
         assert_eq!(half.missing, ["Lamp"]);
         assert!(!half.done);
         assert_eq!(fl::summary(&root).unwrap().next, Some("cast"));

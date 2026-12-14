@@ -2574,7 +2574,7 @@ pub(crate) mod tests {
         assert!(!shown.no_picture);
         assert_eq!(
             shown.pictures,
-            ["images/own-screen-shot-1.png: the user's own"]
+            ["images/own-screen-shot-1.png: no web origin, no credit"]
         );
         assert_eq!(
             beat(&created.asset_id).pictures.len(),

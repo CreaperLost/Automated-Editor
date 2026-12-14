@@ -11,6 +11,20 @@ pub struct Part {
     pub sha256: &'static str,
 }
 
+/// Holds `dir` for one download at a time in this process. A second call for the same model
+/// (an agent's retry while the first still downloads) waits, then finds the files there,
+/// instead of downloading them again beside the first.
+pub fn hold_dir(dir: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static HELD: OnceLock<Mutex<HashMap<std::path::PathBuf, Arc<Mutex<()>>>>> = OnceLock::new();
+    let mut held = HELD
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    held.entry(dir.to_path_buf()).or_default().clone()
+}
+
 /// Whether every part is in `dir` at its size.
 pub fn present(dir: &Path, parts: &[Part]) -> bool {
     parts
@@ -27,6 +41,8 @@ pub fn download(
     progress: &dyn Fn(f64),
 ) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let held = hold_dir(dir);
+    let _held = held.lock().unwrap_or_else(|e| e.into_inner());
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(600))
         .connect_timeout(std::time::Duration::from_secs(30))

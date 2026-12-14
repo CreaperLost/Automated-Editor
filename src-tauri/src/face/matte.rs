@@ -702,12 +702,12 @@ mod tests {
     }
 
     /// The real model on a picture of a person, run by hand:
-    /// `AEROEDITS_MATTE_PROBE=<video> cargo test --lib --features parakeet matte_probe -- --ignored --nocapture`
+    /// `AEROEDITS_MATTE_PROBE=<video> cargo test --lib --features parakeet matte_model_probe -- --ignored --nocapture`
     /// (downloads the model on first use). Writes the middle matte beside the video as a PGM.
     #[cfg(feature = "parakeet")]
     #[test]
     #[ignore]
-    fn matte_probe() {
+    fn matte_model_probe() {
         let video = PathBuf::from(std::env::var("AEROEDITS_MATTE_PROBE").unwrap());
         let dir = tempfile::tempdir().unwrap();
         let asset = crate::media_bin::import(dir.path(), &video).unwrap();

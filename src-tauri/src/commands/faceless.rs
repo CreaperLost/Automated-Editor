@@ -553,6 +553,20 @@ pub fn faceless_voice_impl(
                 .into(),
         );
     }
+    // A cast genre voices after the cast: said before any download or payment.
+    if states
+        .iter()
+        .any(|s| s.id == "cast" && s.state != faceless::StageState::Done)
+    {
+        let cast = faceless::genre::cast_status(&root)?;
+        if !cast.done {
+            return Err(format!(
+                "Voice comes after the cast: give {} a voice (`faceless` `op: cast` with \
+                 `characters` or `voices`)",
+                cast.missing.join(", ")
+            ));
+        }
+    }
     let profile = faceless::profile::load(&crate::transcript::settings::config_dir())?;
     let mut settings = profile.profile.voice.clone();
     let (speak, with): (Box<dyn voice::Speak>, _) = if draft {
@@ -661,8 +675,8 @@ fn voice_take(
     if !review.open_blockers().is_empty() {
         return Err("A blocker in the review is still open".into());
     }
-    // A cast reads each line in its speaker's voice; the draft gives each speaker one of its
-    // own voices, the same on every draft.
+    // A cast reads each line in its speaker's voice; the draft gives each speaker the free
+    // voice nearest their own, the same on every draft.
     let mut cast = if production.genre.voices == faceless::genre::Voices::Cast {
         faceless::genre::load_cast(&root)
             .ok_or("Cast the speakers first (`faceless` `op: cast`)")?
@@ -671,7 +685,7 @@ fn voice_take(
         Default::default()
     };
     if draft {
-        cast = faceless::kokoro::draft_cast(cast.keys().map(String::as_str));
+        cast = faceless::kokoro::draft_cast(cast.iter().map(|(n, v)| (n.as_str(), v.as_str())));
     }
     let redo: Vec<usize> = redo.iter().filter_map(|n| n.checked_sub(1)).collect();
     let previous = voice::load(&root);
@@ -1860,6 +1874,53 @@ mod tests {
             ..draft
         };
         assert!(!finish_voice(&root, long, Vec::new(), None).unwrap().done);
+    }
+
+    /// GEN-2 dogfood: a cast genre's voice, draft too, says the cast comes first and who
+    /// lacks a voice, before any download (it said "Review the script first" after Parakeet's).
+    #[test]
+    fn a_cast_is_asked_for_before_the_voice_downloads_anything() {
+        use faceless::genre::{Genre, ScriptKind, Story, Voices};
+        use faceless::script::{Line, Scene, Script};
+        let dir = tempfile::tempdir().unwrap();
+        let genre = Genre {
+            story: Story::Fiction,
+            script: ScriptKind::Lines,
+            voices: Voices::Cast,
+            ..Default::default()
+        };
+        let root = faceless::create_in(dir.path(), "Cast", Format::Short, &[], &genre).unwrap();
+        let line = |speaker: &str| Line {
+            speaker: speaker.into(),
+            text: "The storm is coming from the west tonight.".into(),
+            emotion: String::new(),
+        };
+        let script = Script {
+            title: "A storm".into(),
+            scenes: vec![Scene {
+                lines: vec![line("narrator"), line("Mara"), line("Robo")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        crate::files::save_json(&faceless::script::script_path(&root), &script).unwrap();
+        faceless::record_stage(&root, "script").unwrap();
+        faceless::script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let mut said = Vec::new();
+        let error = faceless_voice_impl(state, &host.transcripts, &[], true, &mut |_, m| {
+            said.push(m.to_string())
+        })
+        .err()
+        .unwrap();
+        assert!(error.contains("after the cast"), "{error}");
+        assert!(
+            error.contains("Mara, Robo"),
+            "the narrator needs no cast: {error}"
+        );
+        assert!(said.is_empty(), "nothing downloaded: {said:?}");
     }
 
     /// The Script panel's view: cited facts in order, a missing one named, and the revision

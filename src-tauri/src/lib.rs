@@ -197,7 +197,7 @@ fn faceless_made() -> Vec<faceless::Made> {
     commands::faceless::faceless_made_impl()
 }
 
-/// Makes a faceless production for `topic` and opens it.
+/// Makes a faceless production for `topic` in genre `preset` (default the explainer); opens it.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn faceless_create(
@@ -205,6 +205,7 @@ async fn faceless_create(
     topic: String,
     format: faceless::Format,
     links: Option<Vec<String>>,
+    preset: Option<String>,
 ) -> Result<commands::faceless::FacelessCreated, String> {
     let app_handle = app.clone();
     let created = tauri::async_runtime::spawn_blocking(move || {
@@ -213,7 +214,7 @@ async fn faceless_create(
             topic,
             format,
             links.unwrap_or_default(),
-            None,
+            preset,
         )
     })
     .await
@@ -604,6 +605,92 @@ async fn photo_add(path: String, label: String) -> Result<photo_library::Photo, 
 #[tauri::command]
 fn photo_remove(id: String) -> Result<photo_library::Photo, String> {
     photo_library::remove(&photo_library::dir(), &id)
+}
+
+/// Settings › Characters (GEN-2): the series' cast.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn characters_list() -> Result<Vec<commands::characters::CharacterView>, String> {
+    blocking(|| {
+        Ok(commands::characters::characters_list_impl(
+            &character_library::dir(),
+        ))
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_pictures(id: String) -> Result<Vec<commands::characters::LookPicture>, String> {
+    blocking(move || commands::characters::character_pictures_impl(&character_library::dir(), &id))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_save(
+    id: Option<String>,
+    name: String,
+    voice: String,
+    note: String,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_save_impl(
+            &character_library::dir(),
+            id.as_deref(),
+            &name,
+            &voice,
+            &note,
+        )
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_looks_add(
+    id: String,
+    paths: Vec<String>,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_looks_add_impl(&character_library::dir(), &id, &paths)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_look_remove(
+    id: String,
+    look: String,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_look_remove_impl(&character_library::dir(), &id, &look)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn character_remove(id: String) -> Result<(), String> {
+    commands::characters::character_remove_impl(&character_library::dir(), &id)
+}
+
+/// Look references for a character: PNG, JPEG, WebP or SVG pictures.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn pick_look_pictures(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose look pictures")
+            .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "svg"])
+            .pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    })
+    .await
 }
 
 /// A thumbnail drawn from a brief in the project's style by an image model (paid, OpenRouter).
@@ -4160,6 +4247,13 @@ pub fn run() {
             publish_thumbnail_frame,
             publish_thumbnail_edit,
             publish_thumbnail_generate,
+            characters_list,
+            character_pictures,
+            character_save,
+            character_looks_add,
+            character_look_remove,
+            character_remove,
+            pick_look_pictures,
             photos_list,
             photo_add,
             photo_remove,

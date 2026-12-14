@@ -237,11 +237,11 @@ export const IdeasList: React.FC<{
 
   return (
     <section className="mt-10">
-      <div className="flex items-center gap-3 border-b border-studio-800 pb-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-studio-800 pb-2">
         <h2 className="text-label font-semibold text-studio-300 whitespace-nowrap">
           Ranking · {format === "long" ? "Long" : "Short"}
         </h2>
-        <span className="text-meta text-studio-500 truncate">
+        <span className="text-meta text-studio-500 truncate min-w-0">
           {view ? `${view.profile} · last search ${ago(view.lastDiscoverAt)} · ${view.stories} stories this week` : "…"}
         </span>
         <Button

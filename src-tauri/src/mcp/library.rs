@@ -125,7 +125,7 @@ pub struct LibraryArgs {
     /// Images, draw: recreation or illustration, shown on it, for a real person, place, document.
     #[serde(default)]
     pub mark: Option<String>,
-    /// Images, use a `file`: who to credit ("" for the user's own).
+    /// Images, use a `file`: who to credit ("" for the user's own or one you made).
     #[serde(default)]
     pub source: Option<String>,
     /// Images, list: broadsheet, light, dark, editorial, neon or all; default the project
@@ -477,7 +477,7 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 &page,
                 &commands::graphics::Web,
             )?;
-            let mut lines = brought_lines(&graphic, &brought, true);
+            let mut lines = brought_lines(&graphic, &brought, Some(true));
             lines.pop();
             lines.push(if licence.credit.is_empty() {
                 format!("{} on its page: no credit needed.", licence.name)
@@ -495,8 +495,9 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 .ok_or("Give the `graphic` (id) the picture goes into")?;
             let source = args.source.ok_or(
                 "Say who to credit as `source` (\"Screenshot: example.com\"), or \"\" when \
-                 the picture is the user's own",
+                 the picture is the user's own or you made it",
             )?;
+            let credited = !source.trim().is_empty();
             let before = opened(ctx)?;
             let brought = commands::graphics::project_graphic_picture_file_impl(
                 ctx.state,
@@ -510,7 +511,7 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 ctx,
                 "library",
                 &before,
-                brought_lines(&graphic, &brought, true),
+                brought_lines(&graphic, &brought, Some(credited)),
             )?)
         }
         Op::Draw => {
@@ -534,7 +535,7 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 ctx,
                 "library",
                 &before,
-                brought_lines(&graphic, &brought, false),
+                brought_lines(&graphic, &brought, None),
             )?)
         }
         Op::Use => {
@@ -594,7 +595,8 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
 fn brought_lines(
     graphic: &str,
     brought: &commands::graphics::PictureBrought,
-    file: bool,
+    // A file: whether it has a credit to give; `None` for a drawn picture.
+    file: Option<bool>,
 ) -> Vec<String> {
     let mut lines = vec![if brought.shown {
         format!(
@@ -607,12 +609,15 @@ fn brought_lines(
             brought.src, brought.width, brought.height
         )
     }];
-    if file {
-        lines.push(
-            "Show it as what it is: a real screen only where it is one. `check` asks for its \
-             credit in the description."
-                .into(),
-        );
+    if let Some(credited) = file {
+        lines.push(format!(
+            "Show it as what it is: a real screen only where it is one.{}",
+            if credited {
+                " `check` asks for its credit in the description."
+            } else {
+                ""
+            }
+        ));
     } else {
         lines.push(format!(
             "Drawn{}: it stands for the idea, never shown as a real screen or event. Look at \
@@ -1701,6 +1706,37 @@ mod tests {
             Some(Output::Text(text)) => text,
             _ => panic!("expected text"),
         }
+    }
+
+    /// Dogfood: a picture the agent made itself (`source: ""`) was told `check` asks for its
+    /// credit. Only a file with someone to credit is.
+    #[test]
+    fn a_picture_with_no_web_origin_asks_no_credit() {
+        let brought = commands::graphics::PictureBrought {
+            project: None,
+            src: "images/ship.png".into(),
+            width: 10,
+            height: 10,
+            cost_usd: None,
+            shown: true,
+        };
+        let own = brought_lines("g1", &brought, Some(false)).join("\n");
+        assert!(!own.contains("credit"), "{own}");
+        let credited = brought_lines("g1", &brought, Some(true)).join("\n");
+        assert!(credited.contains("asks for its credit"), "{credited}");
+        let picture = crate::graphics::pictures::Picture {
+            file: "images/ship.png".into(),
+            origin: crate::graphics::pictures::Origin::File,
+            source: String::new(),
+            from: None,
+            brief: None,
+            model: None,
+            cost_usd: None,
+            licence: None,
+            page: None,
+            mark: None,
+        };
+        assert_eq!(picture.credit(), None);
     }
 
     #[test]

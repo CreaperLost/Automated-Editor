@@ -253,6 +253,8 @@ pub fn download_files_checked(
 ) -> Result<(), String> {
     use sha2::{Digest, Sha256};
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let held = crate::models::hold_dir(dir);
+    let _held = held.lock().unwrap_or_else(|e| e.into_inner());
     // The blocking client's timeout bounds the wait for headers and each read on its own, not
     // the whole download: a stalled server fails (and frees Cancel) within a minute.
     let client = reqwest::blocking::Client::builder()
@@ -675,6 +677,53 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("checksum"), "{error}");
         assert!(!dir.path().join("m.onnx").exists());
+    }
+
+    /// Dogfood: an agent's retry while Parakeet still downloaded fetched the model a second
+    /// time beside the first. The second call now waits and finds the file there.
+    #[test]
+    fn a_second_download_of_the_same_folder_waits_for_the_first() {
+        use std::io::Write as _;
+        use std::sync::atomic::AtomicUsize;
+        use std::sync::Arc;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let gets = Arc::new(AtomicUsize::new(0));
+        let counted = gets.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut buf = [0u8; 1024];
+                let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+                if buf[..n].starts_with(b"GET") {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    // Slow enough that the second call starts while this one downloads.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+                );
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let repo = format!("http://127.0.0.1:{port}");
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    download_files(
+                        dir.path(),
+                        &repo,
+                        &[("m.onnx", "m.onnx")],
+                        &AtomicBool::new(false),
+                        &mut |_, _| {},
+                    )
+                    .unwrap();
+                });
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        });
+        assert_eq!(gets.load(Ordering::SeqCst), 1);
+        assert_eq!(std::fs::read(dir.path().join("m.onnx")).unwrap(), b"hello");
     }
 
     /// The model the probes run: `AEROEDITS_PARAKEET_MODEL=verbatim` for TDT v3.

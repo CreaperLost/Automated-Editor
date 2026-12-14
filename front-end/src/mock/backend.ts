@@ -89,8 +89,68 @@ function presets(): unknown {
       "3. Make three Shorts from the best kills.\n\n<!-- auto -->\nRunning automatically: skip the questions.\n<!-- /auto -->",
     rules: "- Never cut a round's end.\n- **Keep** the game's sound under my voice.",
   });
+  // A genre of the user's own (GEN-1), so the Faceless tab's genre picker has a choice.
+  const short = view.presets.find((p) => p.name === "Faceless short") ?? tutorial;
+  view.presets.push({
+    ...short,
+    name: "Bedtime stories",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/presets/Bedtime stories",
+    preset: {
+      ...short.preset,
+      description: "Short made-up stories told by a cast of characters.",
+      faceless: FICTION,
+    },
+    method: "# Preset: Bedtime stories\n\nA made-up story, lines by a cast.",
+    rules: "",
+  });
   return view;
 }
+
+/** Settings › Characters (GEN-2). */
+const CHARACTERS = [
+  {
+    id: "mara",
+    name: "Mara",
+    voice: "alloy",
+    note: "A tired inventor who talks to her machines",
+    looks: ["mara-front.png", "mara-side.png", "mara-workshop.png"],
+    makers: ["stickman", "still"],
+    picture: keyPoint0,
+  },
+  { id: "bolt", name: "Bolt", voice: "echo", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
+  { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
+];
+
+/** The Faceless tab (GEN-1): a fiction genre with a cast, and one production of each genre. */
+const FICTION = { story: "fiction", script: "lines", voices: "cast", shotMakers: ["still"], pace: [6, 10] };
+const EXPLAINER = { story: "facts", script: "narrated", voices: "narrator", shotMakers: ["graphics", "still"], pace: [5, 8] };
+const stages = (ids: string[], done: number) =>
+  ids.map((id, i) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1), state: i < done ? "done" : "todo" }));
+const FACELESS_LIST = [
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/Copilot hijacked",
+    name: "Copilot hijacked",
+    format: "short",
+    topic: "Researchers hijacked Copilot with one hidden line of text",
+    links: [],
+    createdAt: "2026-12-12T09:00:00Z",
+    genre: EXPLAINER,
+    stages: stages(["research", "script", "review", "voice", "visuals", "package", "publish"], 3),
+    next: "voice",
+  },
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/The robot who could not sleep",
+    name: "The robot who could not sleep",
+    format: "short",
+    topic: "The robot who could not sleep",
+    links: [],
+    createdAt: "2026-12-13T20:00:00Z",
+    genre: FICTION,
+    stages: stages(["script", "review", "cast", "voice", "visuals", "package", "publish"], 1),
+    next: "review",
+  },
+];
 
 /** A style of the user's own next to the built-ins, so Settings › Styles shows one (UI-17). */
 function styles(): unknown {
@@ -226,6 +286,55 @@ const CLIPS = [
   { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
 ];
 
+/** A graphic on its own Graphics track and a layout section, so the timeline's right-click menus
+ * for both are shot (UI-13). The graphic is the key-point template, drawn by `graphic_card`. */
+const GRAPHIC_ID = "graphic-key-point";
+const GRAPHIC = {
+  assetId: GRAPHIC_ID,
+  name: "Key point",
+  template: "key-point",
+  folder: "/home/george/AeroEdits/Smoke/graphics/key-point",
+  variables: { text: "Cut the pauses first" },
+  declarations: [{ id: "text", type: "string", label: "Text", default: "One sentence to remember" }],
+  render: { state: "idle", progress: 1 },
+  style: null,
+};
+type MockProject = {
+  assets: unknown[];
+  sequence: { tracks: unknown[] };
+  layouts: { sections: unknown[] };
+};
+/** The canned project with the graphic, the layout section, the zooms and the clips. */
+function project(): unknown {
+  const opened = structuredClone(answers.open_project) as MockProject;
+  opened.assets.push({
+    id: GRAPHIC_ID,
+    name: GRAPHIC.name,
+    kind: "graphic",
+    path: GRAPHIC.folder,
+    streams: [{ id: "picture", kind: "picture", role: "overlay", name: "Picture" }],
+    durationUs: 3_600_000_000,
+    width: 1920,
+    height: 1080,
+  });
+  opened.sequence.tracks.splice(1, 0, {
+    id: "g1",
+    kind: "video",
+    name: "Graphics",
+    clips: [{ id: "gc1", asset: GRAPHIC_ID, stream: "picture", startUs: 1_000_000, inUs: 0, durationUs: 2_000_000 }],
+  });
+  opened.layouts.sections.push({
+    id: "section-1",
+    sourceStartUs: 3_500_000,
+    sourceEndUs: 5_500_000,
+    layout: { kind: "cameraOnly", sizePct: 100, punchIn: 1.2 },
+    name: "Camera big",
+    transition: "auto",
+    editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
+  });
+  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+}
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -295,10 +404,17 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
   if (cmd === "presets") return presets();
+  if (cmd === "faceless_list") return structuredClone(FACELESS_LIST);
+  if (cmd === "faceless_made" || cmd === "faceless_watchlist") return [];
+  if (cmd === "faceless_ideas") return { profile: "Aero", about: "AI news", stories: 0, ideas: [] };
   if (cmd === "styles") return styles();
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
-  if (cmd === "graphics_library" || cmd === "project_graphics_list") return [];
+  if (cmd === "graphics_library") return [];
+  if (cmd === "project_graphics_list") return [{ ...structuredClone(GRAPHIC), clips: [["gc1", 1_000_000, 2_000_000]] }];
+  if (cmd === "project_graphic_get") return structuredClone(GRAPHIC);
+  // The frame under the graphic: its drawn card.
+  if (cmd === "project_frame_thumbnail") return keyPoint1;
   if (cmd === "style_stills") return styleStills(String(args.name));
   // A part playing: its drawn stills as one-frame samples.
   if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
@@ -312,13 +428,20 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
       { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z" },
       { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z" },
     ];
+  // Settings › Characters (GEN-2): a cast of three, two with look pictures.
+  if (cmd === "characters_list") return structuredClone(CHARACTERS);
+  if (cmd === "character_pictures") {
+    const c = CHARACTERS.find((x) => x.id === args.id);
+    return (c?.looks ?? []).map((file, i) => ({ file, src: [keyPoint0, quote1, keyPoint2][i % 3] }));
+  }
+  if (cmd === "character_save") return { ...(CHARACTERS.find((x) => x.id === args.id) ?? CHARACTERS[0]), ...args };
+  if (cmd === "pick_look_pictures") return [];
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
-  if (name === "open_project") return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  if (name === "open_project") return project();
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
-  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd))
-    return { ...structuredClone(answers.open_project as object), zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
     return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };

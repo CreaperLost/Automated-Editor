@@ -103,6 +103,10 @@ fn compose_preset(preset: &Preset, auto: bool, export: bool) -> String {
         )
     };
     let own_rules = format!("{own_rules}{}", preset::workflow::for_the_guide(preset));
+    let own_rules = match preset.faceless.as_ref().and_then(|g| g.guide_note()) {
+        Some(note) => format!("{own_rules}{note}\n\n---\n\n"),
+        None => own_rules,
+    };
     let export = if export {
         format!("{}\n\n---\n\n", EXPORT.trim())
     } else {
@@ -693,6 +697,30 @@ mod tests {
             .find(|p| p.name == "Tutorial")
             .unwrap();
         assert!(!chosen(&tutorial, &tutorial.choices).contains("The settings"));
+    }
+
+    /// GEN-1 dogfood: a fiction genre copied from "Faceless short" kept the explainer's
+    /// research and fact steps; a note on the genre now comes before the method and wins.
+    #[test]
+    fn a_fiction_copy_of_the_faceless_short_is_told_its_genre_first() {
+        use crate::faceless::genre::{Genre, ScriptKind, Story, Voices};
+        let mut tale = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == preset::FACELESS_SHORT)
+            .unwrap();
+        assert!(!compose_preset(&tale, false, false).contains("## This genre"));
+        tale.name = "Tales".into();
+        tale.faceless = Some(Genre {
+            story: Story::Fiction,
+            script: ScriptKind::Lines,
+            voices: Voices::Cast,
+            ..Genre::default()
+        });
+        let guide = compose_preset(&tale, false, false);
+        let note = guide.find("## This genre").expect("a genre note");
+        assert!(note < guide.find("# Preset: Faceless short").unwrap());
+        assert!(guide[note..].contains("fiction story") && guide.contains("skip finding stories"));
+        assert!(guide.contains("`op: cast`") && guide.contains("each scene's `lines`"));
     }
 
     mod guide {

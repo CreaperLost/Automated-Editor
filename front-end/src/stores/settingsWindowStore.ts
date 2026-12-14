@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** The pages of the Settings window (UI-15), in the order its side list shows them. */
-export const SETTINGS_PAGES = ["general", "accounts", "agents", "presets", "styles", "shortcuts"] as const;
+export const SETTINGS_PAGES = ["general", "accounts", "agents", "presets", "styles", "characters", "shortcuts"] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 interface SettingsWindowStore {

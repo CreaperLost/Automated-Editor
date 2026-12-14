@@ -1526,11 +1526,43 @@ fn run_hyperframes(
 /// "0 errors, 0 warnings".
 pub fn lint(dir: &Path) -> Result<String, String> {
     let paths = runtime::paths()?;
+    static LINTS: AtomicU64 = AtomicU64::new(0);
+    let work = runtime::runtime_dir().join("work").join(format!(
+        "lint-{}-{}",
+        std::process::id(),
+        LINTS.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&work);
+    let result = lint_staged(&paths, dir, &work);
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+/// The folder to lint for `dir`: `dir` itself, or a copy under `work` with `motion.js` beside
+/// it when it loads one it lacks. The app puts `motion.js` (whose `done()` registers the
+/// timeline on `window.__timelines`) beside a graphic only when it renders it, so the bare
+/// source fails HyperFrames' `missing_timeline_registry`, which reads the scripts beside the
+/// page. The copy is linted as it renders; the source stays as it is.
+fn lint_folder(dir: &Path, work: &Path) -> Result<PathBuf, String> {
+    use crate::style::parts::{loads_motion, stage_motion, MOTION_FILE};
+    let html = std::fs::read_to_string(dir.join(super::ENTRY)).unwrap_or_default();
+    if !loads_motion(&html) || dir.join(MOTION_FILE).is_file() {
+        return Ok(dir.to_path_buf());
+    }
+    // Same folder name, so the findings read as they would for the source.
+    let copy = work.join(dir.file_name().unwrap_or_else(|| "graphic".as_ref()));
+    copy_dir(dir, &copy)?;
+    stage_motion(&copy)?;
+    Ok(copy)
+}
+
+fn lint_staged(paths: &runtime::RuntimePaths, dir: &Path, work: &Path) -> Result<String, String> {
+    let dir = lint_folder(dir, work)?;
     let mut command = Command::new(&paths.node);
     command
         .arg(&paths.cli)
         .arg("lint")
-        .arg(dir)
+        .arg(&dir)
         .env("HYPERFRAMES_BROWSER_PATH", &paths.chrome)
         .env("HYPERFRAMES_NO_TELEMETRY", "1")
         .env("HYPERFRAMES_SKIP_SKILLS", "1")
@@ -2222,5 +2254,56 @@ mod tests {
     #[test]
     fn progress_noise_is_stripped_from_errors() {
         assert_eq!(strip_ansi("\u{1b}[31mBad\u{1b}[0m thing"), "Bad thing");
+    }
+
+    /// A graphic that loads `motion.js` is linted as it renders: a copy with `motion.js`
+    /// beside it, so HyperFrames sees the `window.__timelines` registration. The source is
+    /// left alone, and one without `motion.js` (or with its own) is linted in place.
+    #[test]
+    fn lint_sees_motion_js_as_the_render_does() {
+        use crate::style::parts::MOTION_FILE;
+        let root = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let asset =
+            super::super::create(root.path(), "key-point", None, &Default::default()).unwrap();
+        let dir = super::super::folder(root.path(), &asset.id);
+        assert!(!dir.join(MOTION_FILE).exists());
+        let linted = lint_folder(&dir, work.path()).unwrap();
+        assert_ne!(linted, dir);
+        assert_eq!(linted.file_name(), dir.file_name());
+        let motion = std::fs::read_to_string(linted.join(MOTION_FILE)).unwrap();
+        assert!(motion.contains("window.__timelines = window.__timelines || {}"));
+        assert!(linted.join(super::super::ENTRY).is_file());
+        assert!(!dir.join(MOTION_FILE).exists(), "the source is not changed");
+
+        // Its own motion.js is linted as it is.
+        std::fs::write(dir.join(MOTION_FILE), "// own").unwrap();
+        assert_eq!(lint_folder(&dir, work.path()).unwrap(), dir);
+        // A page that does not load motion.js needs nothing beside it.
+        let plain = tempfile::tempdir().unwrap();
+        std::fs::write(plain.path().join(super::super::ENTRY), "<html></html>").unwrap();
+        assert_eq!(
+            lint_folder(plain.path(), work.path()).unwrap(),
+            plain.path()
+        );
+    }
+
+    /// Every built-in template passes HyperFrames' lint as `graphic_write_file` and
+    /// `graphic_render` run it. Needs `AEROEDITS_GRAPHICS_RUNTIME`.
+    #[test]
+    #[ignore]
+    fn templates_lint_clean_real() {
+        let root = tempfile::tempdir().unwrap();
+        let mut failed = Vec::new();
+        for template in super::super::templates::all() {
+            let asset = super::super::create(root.path(), template.name, None, &Default::default())
+                .unwrap();
+            let out = lint(&super::super::folder(root.path(), &asset.id)).unwrap();
+            eprintln!("{}: {}", template.name, out.lines().last().unwrap_or(""));
+            if !out.contains("0 error") {
+                failed.push(format!("{}: {out}", template.name));
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n\n"));
     }
 }
