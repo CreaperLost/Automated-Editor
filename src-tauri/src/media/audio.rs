@@ -1622,6 +1622,35 @@ mod tests {
         }
     }
 
+    /// A bleep on speech with no screen recording (a faceless narration, HYP-6) anchors on the
+    /// speech and plays over its word, the voice gone under it.
+    #[test]
+    fn a_bleep_on_a_narration_with_no_picture_plays() {
+        use crate::effects::EffectKind;
+        let rate = 48_000usize;
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        assert!(doc.sequence.video_tracks().all(|t| t.clips.is_empty()));
+        assert!(crate::effects::anchor(&doc, 500_000, 900_000).is_err());
+        let (asset, start, end) =
+            crate::effects::anchor_sound(&doc, 500_000, 900_000).expect("anchors on the speech");
+        assert_eq!(
+            (asset.as_str(), start, end),
+            (doc.assets[0].id.as_str(), 500_000, 900_000)
+        );
+        voice_effect(&mut doc, EffectKind::Bleep, start, end, 1.0);
+        let whole = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        let (voice, bleeped) = (rms(seconds(&whole, 0.1, 0.4)), seconds(&whole, 0.55, 0.85));
+        assert!(rms(bleeped) > voice * 0.5, "the bleep's tone plays");
+        // 0.3 s of 1 kHz: 300 cycles, not 66 of the voice.
+        let cycles = rising_crossings(bleeped);
+        assert!((cycles as i64 - 300).abs() <= 3, "{cycles} cycles");
+    }
+
     #[test]
     fn music_drops_and_bleeps_follow_the_timeline() {
         let drops = [(1_000_000, 2_000_000)];

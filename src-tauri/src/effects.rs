@@ -603,10 +603,54 @@ pub fn anchor(
 ) -> Result<(String, u64, u64), String> {
     let first = screen_clip_at(document, from_us)
         .ok_or("No screen recording plays there to put an effect on")?;
-    let asset = first.asset.clone();
+    anchor_on(document, first.asset.clone(), false, from_us, to_us)
+        .ok_or_else(|| "No screen recording plays there to put an effect on".into())
+}
+
+/// [`anchor`] for a sound effect (HYP-6): the screen recording playing at `from_us`, else the
+/// speech playing there (a faceless narration, a camera-only take's sound), on its own clock.
+pub fn anchor_sound(
+    document: &EditDocument,
+    from_us: u64,
+    to_us: u64,
+) -> Result<(String, u64, u64), String> {
+    if let Some(first) = screen_clip_at(document, from_us) {
+        if let Some(found) = anchor_on(document, first.asset.clone(), false, from_us, to_us) {
+            return Ok(found);
+        }
+    }
+    let speech = document
+        .sequence
+        .audio_tracks()
+        .filter(|t| !t.muted)
+        .flat_map(|t| t.clips.iter().map(move |c| (t, c)))
+        .find(|(t, c)| {
+            c.local_us(from_us).is_some()
+                && crate::sequence::clip_role(&document.assets, t, c) == Some(Role::Mic)
+        })
+        .map(|(_, c)| c.asset.clone())
+        .ok_or("No recording or speech plays there to put a sound effect on")?;
+    anchor_on(document, speech, true, from_us, to_us)
+        .ok_or_else(|| "No recording or speech plays there to put a sound effect on".into())
+}
+
+/// Media `asset`'s earliest and latest moments playing in edited `[from_us, to_us)`, on video
+/// tracks (or audio tracks with `sound`).
+fn anchor_on(
+    document: &EditDocument,
+    asset: String,
+    sound: bool,
+    from_us: u64,
+    to_us: u64,
+) -> Option<(String, u64, u64)> {
     let mut start = u64::MAX;
     let mut end = 0;
-    for track in document.sequence.video_tracks() {
+    let tracks: Vec<&crate::sequence::Track> = if sound {
+        document.sequence.audio_tracks().collect()
+    } else {
+        document.sequence.video_tracks().collect()
+    };
+    for track in tracks {
         for clip in track.clips.iter().filter(|c| c.asset == asset) {
             let a = clip.start_us.max(from_us);
             let b = clip.end_us().min(to_us.max(from_us + 1));
@@ -619,10 +663,7 @@ pub fn anchor(
             }
         }
     }
-    if start >= end {
-        return Err("No screen recording plays there to put an effect on".into());
-    }
-    Ok((asset, start, end))
+    (start < end).then_some((asset, start, end))
 }
 
 /// The edited stretch an effect plays in (its first moment to its last on the timeline), if it
@@ -633,19 +674,29 @@ pub fn edited_span(document: &EditDocument, effect: &ScreenEffect) -> Option<(u6
         return Some((clip.start_us, clip.end_us()));
     }
     let asset = effect.asset.as_deref()?;
-    let mut span: Option<(u64, u64)> = None;
-    for track in document.sequence.video_tracks() {
-        for clip in track.clips.iter().filter(|c| c.asset == asset) {
-            let a = effect.start_us.max(clip.in_us);
-            let b = effect.end_us.min(clip.out_us());
-            if a >= b {
-                continue;
+    let on = |tracks: Vec<&crate::sequence::Track>| {
+        let mut span: Option<(u64, u64)> = None;
+        for track in tracks {
+            for clip in track.clips.iter().filter(|c| c.asset == asset) {
+                let a = effect.start_us.max(clip.in_us);
+                let b = effect.end_us.min(clip.out_us());
+                if a >= b {
+                    continue;
+                }
+                let (s, e) = (clip.timeline_at(a), clip.timeline_at(b));
+                span = Some(span.map_or((s, e), |(x, y)| (x.min(s), y.max(e))));
             }
-            let (s, e) = (clip.timeline_at(a), clip.timeline_at(b));
-            span = Some(span.map_or((s, e), |(x, y)| (x.min(s), y.max(e))));
         }
-    }
-    span
+        span
+    };
+    // A sound effect on speech with no picture plays on the speech's clock (HYP-6).
+    on(document.sequence.video_tracks().collect()).or_else(|| {
+        effect
+            .kind
+            .sound()
+            .then(|| on(document.sequence.audio_tracks().collect()))
+            .flatten()
+    })
 }
 
 /// A new effect id not taken in `document`.

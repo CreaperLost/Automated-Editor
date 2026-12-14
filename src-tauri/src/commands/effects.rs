@@ -182,6 +182,18 @@ pub fn project_effect_add_with_impl(
         return Err(format!("A {} is set on its graphic", kind.label()));
     }
     let (document, root) = document_and_root(state, &project_handle)?;
+    if kind.sound() {
+        return add_sound(
+            state,
+            project_handle,
+            expected_revision,
+            &document,
+            kind,
+            at_us,
+            duration_us,
+            amount,
+        );
+    }
     let at = screen_at(root, &document, at_us)?
         .ok_or("No screen recording plays at the playhead to put an effect on")?;
     let boxed = kind == EffectKind::SnapZoom && !hype.as_ref().is_some_and(|h| h.face);
@@ -216,6 +228,49 @@ pub fn project_effect_add_with_impl(
                 amount,
                 graphic: None,
                 hype,
+            },
+        )?;
+        next.effects.push(effect.clone());
+        added = Some(effect.clone());
+        reader.name_next_step(format!("Add {}", kind.label()));
+        reader.commit_document(expected_revision, next)
+    })?;
+    Ok(EffectAdded {
+        project,
+        effect: added.expect("set when committed"),
+    })
+}
+
+/// A sound effect (HYP-6): no box, on the screen recording's clock, else the speech's (a
+/// faceless narration, a camera-only take).
+#[allow(clippy::too_many_arguments)]
+fn add_sound(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    document: &EditDocument,
+    kind: EffectKind,
+    at_us: u64,
+    duration_us: u64,
+    amount: Option<f32>,
+) -> Result<EffectAdded, String> {
+    let end_us = (at_us + duration_us.max(100_000)).min(document.duration_us());
+    let (asset, start, end) = effects::anchor_sound(document, at_us, end_us.max(at_us + 1))?;
+    let mut added = None;
+    let project = mutate_opened(state, project_handle, |reader| {
+        let mut next = reader.document().clone();
+        let effect = effects::checked(
+            &next,
+            ScreenEffect {
+                id: effects::new_id(&next),
+                kind,
+                asset: Some(asset),
+                start_us: start,
+                end_us: end,
+                area: whole(),
+                amount,
+                graphic: None,
+                hype: None,
             },
         )?;
         next.effects.push(effect.clone());
