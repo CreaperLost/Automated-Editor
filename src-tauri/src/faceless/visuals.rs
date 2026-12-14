@@ -1,8 +1,9 @@
 //! Visuals (FCL-6): the graphics on a production's timeline, checked as the explainer's
 //! storyboard gate checked its parts. The agent places graphics with `graphic_add` at the
 //! narration's words (`atWord`, `actionWord`); this reads what is there and says what fails:
-//! a stretch with nothing on screen, too long without a visual change (12 s, or twice the copied
-//! style's average shot, FCL-14), a card that
+//! a stretch with nothing on screen, too long without a visual change (1.5 times the genre's
+//! longest shot, 12 s for the explainer, or twice the copied style's average shot, FCL-14), a
+//! shot under half the genre's shortest, a shot by a maker the genre doesn't list, a card that
 //! needs more time to read than it shows, the same kind twice in a row, a graphic that starts
 //! between words, too few kinds in a long video. `fill` starts the first graphic at 0:00 and
 //! stretches each to meet the next, so the picture never drops to the background.
@@ -10,15 +11,13 @@ use super::Format;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-/// A visual change at least this often (the explainer's "no more than 12 seconds"), unless the
-/// style says otherwise ([`hold_for`]).
-pub const MAX_HOLD_US: u64 = 12_000_000;
 /// The shortest hold a style's pace may ask for.
 const MIN_HOLD_US: u64 = 2_000_000;
 
 /// How long a picture may hold (FCL-14): about twice the average shot of the video the style was
-/// copied from (its playbook's research, RES-8), else [`MAX_HOLD_US`]. With where it came from.
-pub fn hold_for(style: &crate::style::Style) -> (u64, String) {
+/// copied from (its playbook's research, RES-8), else the genre's pace ([`super::shots::hold_us`]:
+/// 12 s for the explainer). With where it came from.
+pub fn hold_for(style: &crate::style::Style, genre: &super::genre::Genre) -> (u64, String) {
     let measured = style.playbook.from.as_deref().and_then(|id| {
         let found = crate::video_research::load(&crate::video_research::root(), id).ok()?;
         Some((hold_from_spans(&found.shot_spans()?)?, found.title))
@@ -31,7 +30,10 @@ pub fn hold_for(style: &crate::style::Style) -> (u64, String) {
                 style.name
             ),
         ),
-        None => (MAX_HOLD_US, "12 s, the explainer's rule".into()),
+        None => (
+            super::shots::hold_us(genre),
+            format!("1.5 times this genre's longest shot of {} s", genre.pace[1]),
+        ),
     }
 }
 
@@ -331,6 +333,7 @@ pub fn judge(
     duration_us: u64,
     format: Format,
     hold: (u64, &str),
+    genre: &super::genre::Genre,
 ) -> (Vec<String>, Vec<String>) {
     let mut errors = Vec::new();
     let mut notes = Vec::new();
@@ -426,6 +429,35 @@ pub fn judge(
             ));
         }
     }
+    // The genre's shots: long enough, by its makers. A graphic inside another is an overlay.
+    let shortest = super::shots::shortest_us(genre);
+    for (i, beat) in beats.iter().enumerate() {
+        if beats[..i]
+            .iter()
+            .any(|o| o.start_us <= beat.start_us && o.end_us >= beat.end_us)
+        {
+            continue;
+        }
+        if beat.end_us - beat.start_us < shortest {
+            notes.push(format!(
+                "\"{}\" at {} holds {:.1} s; this genre's shots run {} to {} s.",
+                beat.name,
+                clock(beat.start_us),
+                (beat.end_us - beat.start_us) as f64 / 1e6,
+                genre.pace[0],
+                genre.pace[1]
+            ));
+        }
+        let maker = super::shots::maker_of(beat.template.as_deref());
+        if !genre.shot_makers.iter().any(|m| m == maker) {
+            notes.push(format!(
+                "\"{}\" at {} is a {maker} shot; this genre's shots are made by {}.",
+                beat.name,
+                clock(beat.start_us),
+                genre.shot_makers.join(", ")
+            ));
+        }
+    }
     for pair in beats.windows(2) {
         if let (Some(a), Some(b)) = (&pair[0].template, &pair[1].template) {
             if a == b && a != "blank" {
@@ -455,7 +487,9 @@ pub fn judge(
 mod tests {
     use super::*;
 
-    const RULE: (u64, &str) = (MAX_HOLD_US, "12 s");
+    use crate::faceless::genre::Genre;
+
+    const RULE: (u64, &str) = (12_000_000, "12 s");
 
     /// FCL-14's acceptance: a style copied from a video of 4 s shots flags a 10 s still; the
     /// App style (no reference) does not.
@@ -467,8 +501,8 @@ mod tests {
         assert_eq!(hold_from_spans(&shots), Some(8_000_000));
         assert_eq!(hold_from_spans(&[(0, 500_000)]), Some(MIN_HOLD_US));
         assert_eq!(hold_from_spans(&[]), None);
-        let app = hold_for(&crate::style::Style::default());
-        assert_eq!(app.0, MAX_HOLD_US);
+        let app = hold_for(&crate::style::Style::default(), &Genre::default());
+        assert_eq!(app.0, 12_000_000, "{}", app.1);
         // One 10 s still, then a second graphic to the end.
         let beats = vec![
             Beat {
@@ -489,6 +523,7 @@ mod tests {
             14_000_000,
             Format::Short,
             (8_000_000, "the copied style"),
+            &Genre::default(),
         );
         assert!(
             fast.1
@@ -498,7 +533,14 @@ mod tests {
             "{:?}",
             fast.1
         );
-        let (_, notes) = judge(&beats, &words, 14_000_000, Format::Short, (app.0, &app.1));
+        let (_, notes) = judge(
+            &beats,
+            &words,
+            14_000_000,
+            Format::Short,
+            (app.0, &app.1),
+            &Genre::default(),
+        );
         assert!(
             !notes.iter().any(|n| n.starts_with("No visual change")),
             "{notes:?}"
@@ -578,7 +620,14 @@ mod tests {
             beat("c", "quote", 30, 40),
         ];
         beats[1].words = 90;
-        let (errors, notes) = judge(&beats, &words(&[0, 8, 30]), 44_000_000, Format::Long, RULE);
+        let (errors, notes) = judge(
+            &beats,
+            &words(&[0, 8, 30]),
+            44_000_000,
+            Format::Long,
+            RULE,
+            &Genre::default(),
+        );
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].contains("0:05.0 to 0:08.0"), "{errors:?}");
         assert!(errors[1].contains("0:40.0 to 0:44.0"), "{errors:?}");
@@ -589,16 +638,89 @@ mod tests {
         assert!(all.contains("at least 6 kinds"), "{all}");
         // An action inside the long hold is a change; a short needs fewer kinds.
         beats[1].cue_us = Some(19_000_000);
-        let (_, notes) = judge(&beats, &words(&[0, 8, 30]), 44_000_000, Format::Short, RULE);
+        let (_, notes) = judge(
+            &beats,
+            &words(&[0, 8, 30]),
+            44_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert!(!notes.join("\n").contains("for 22 s"), "{notes:?}");
         assert!(!notes.join("\n").contains("kinds"));
+    }
+
+    /// GEN-3: the hold, the shortest shot and the makers come from the genre.
+    #[test]
+    fn the_genres_pace_and_makers_are_checked() {
+        let beats = vec![
+            beat("a", "bars", 0, 7),
+            beat("b", "picture", 7, 8),
+            beat("c", "picture", 8, 12),
+        ];
+        let quick = Genre {
+            shot_makers: vec!["still".into()],
+            pace: [3.0, 4.0],
+            ..Genre::default()
+        };
+        let hold = hold_for(&crate::style::Style::default(), &quick);
+        assert_eq!(hold.0, 6_000_000);
+        let at = words(&[0, 7, 8]);
+        let (_, notes) = judge(
+            &beats,
+            &at,
+            12_000_000,
+            Format::Short,
+            (hold.0, &hold.1),
+            &quick,
+        );
+        let all = notes.join("\n");
+        assert!(
+            all.contains("No visual change for 7 s") && all.contains("longest shot of 4 s"),
+            "{all}"
+        );
+        assert!(
+            all.contains("\"b\" at 0:07.0 holds 1.0 s; this genre's shots run 3 to 4 s"),
+            "{all}"
+        );
+        assert!(
+            all.contains(
+                "\"a\" at 0:00.0 is a graphics shot; this genre's shots are made by still"
+            ),
+            "{all}"
+        );
+        // The explainer: 12 s, 2.5 s, both makers.
+        let (_, notes) = judge(
+            &beats,
+            &at,
+            12_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
+        let all = notes.join("\n");
+        assert!(
+            !all.contains("No visual change") && !all.contains("made by"),
+            "{all}"
+        );
+        assert!(
+            all.contains("holds 1.0 s; this genre's shots run 5 to 8 s"),
+            "{all}"
+        );
     }
 
     #[test]
     fn an_example_source_tag_blocks() {
         let mut beats = vec![beat("a", "quote", 0, 6)];
         beats[0].example_source = true;
-        let (errors, _) = judge(&beats, &words(&[0]), 6_000_000, Format::Short, RULE);
+        let (errors, _) = judge(
+            &beats,
+            &words(&[0]),
+            6_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains("example source tag"), "{errors:?}");
     }
@@ -607,7 +729,14 @@ mod tests {
     fn a_picture_part_with_no_picture_blocks() {
         let mut beats = vec![beat("a", "picture", 0, 6)];
         beats[0].no_picture = true;
-        let (errors, _) = judge(&beats, &words(&[0]), 6_000_000, Format::Short, RULE);
+        let (errors, _) = judge(
+            &beats,
+            &words(&[0]),
+            6_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains("no picture yet"), "{errors:?}");
     }
@@ -615,7 +744,14 @@ mod tests {
     #[test]
     fn a_graphic_between_words_is_noted() {
         let beats = vec![beat("a", "headline", 0, 6), beat("b", "bars", 6, 12)];
-        let (errors, notes) = judge(&beats, &words(&[0, 2]), 12_000_000, Format::Short, RULE);
+        let (errors, notes) = judge(
+            &beats,
+            &words(&[0, 2]),
+            12_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert!(errors.is_empty());
         assert!(
             notes.iter().any(|n| n.contains("between words")),
@@ -628,7 +764,14 @@ mod tests {
         // The narration's lead-in: the first word, and the first graphic, at 0.34 s.
         let mut beats = vec![beat("a", "headline", 0, 6), beat("b", "bars", 6, 12)];
         beats[0].start_us = 340_000;
-        let (errors, _) = judge(&beats, &words(&[0, 6]), 12_000_000, Format::Short, RULE);
+        let (errors, _) = judge(
+            &beats,
+            &words(&[0, 6]),
+            12_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
             errors[0].contains("opens on an empty frame until 0:00.3"),
@@ -640,7 +783,14 @@ mod tests {
         );
         beats[0].start_us = 0;
         assert_eq!(late_opening(&beats), None);
-        let (errors, _) = judge(&beats, &words(&[0, 6]), 12_000_000, Format::Short, RULE);
+        let (errors, _) = judge(
+            &beats,
+            &words(&[0, 6]),
+            12_000_000,
+            Format::Short,
+            RULE,
+            &Genre::default(),
+        );
         assert!(errors.is_empty(), "{errors:?}");
     }
 

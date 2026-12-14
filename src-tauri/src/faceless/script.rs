@@ -71,6 +71,12 @@ pub struct Shot {
     /// Its length in seconds, if planned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seconds: Option<f64>,
+    /// The shot maker (`faceless` `shots` places it); default the genre's first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maker: Option<String>,
+    /// A graphics shot's template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
@@ -433,6 +439,14 @@ pub fn check_in(
                     k + 1
                 )),
                 _ => {}
+            }
+            let maker = crate::faceless::shots::maker_name(shot, genre);
+            if !genre.shot_makers.iter().any(|m| m == maker) {
+                errors.push(format!(
+                    "Scene {n} shot {} is made by {maker}; this genre's shots are made by {}.",
+                    k + 1,
+                    genre.shot_makers.join(", ")
+                ));
             }
             if shot.what.trim().is_empty() {
                 errors.push(format!(
@@ -840,6 +854,12 @@ mod tests {
             seconds: Some(20.0),
             ..Default::default()
         }];
+        let mut unlisted = uncited.clone();
+        unlisted.scenes[1].shots[0].maker = Some("stickman".into());
+        let refused = check_in(&unlisted, None, &fiction, Format::Short, 1.2);
+        assert!(refused.errors.iter().any(
+            |e| e.contains("made by stickman; this genre's shots are made by graphics, still")
+        ));
         let made_up = check_in(&uncited, None, &fiction, Format::Short, 1.2);
         assert!(
             made_up.errors.iter().all(|e| e.contains("words;")),

@@ -316,6 +316,7 @@ mod tests {
                         characters: vec![speakers[0].into()],
                         camera: "push in".into(),
                         seconds: Some(3.0),
+                        ..Default::default()
                     }],
                     ..Scene::default()
                 })
