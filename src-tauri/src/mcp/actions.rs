@@ -574,6 +574,8 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
+    /// Game or desktop sound.
+    game: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -597,6 +599,7 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
+                game: stream.role == Role::Background,
                 placed,
                 transcribed,
             });
@@ -1176,7 +1179,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ScanArgs = params(args)?;
     // A level asked for, else the project's own levels.
     let preset = args.preset;
-    let (mut lines, transcribed, cameras, mouse) =
+    let (mut lines, transcribed, cameras, mouse, game) =
         with_reader(ctx.state, |reader| {
             let document = reader.document();
             let all = sounds(reader);
@@ -1217,10 +1220,17 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut).",
+                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut, \
+                     with `keepGameMoments` only its speech and action; `moments` finds the \
+                     jokes, fails and wins in it).",
                     others.join(", ")
                 ));
             }
+            // Game sound on the timeline, for the dry run of a gaming edit's silence pass.
+            let game = all
+                .iter()
+                .find(|s| s.game && s.placed)
+                .map(|s| s.key.clone());
             let cameras: Vec<String> = document
                 .assets
                 .iter()
@@ -1258,6 +1268,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 all.iter().any(|s| s.transcribed),
                 !cameras.is_empty(),
                 mouse > 0,
+                game,
             ))
         })?;
 
@@ -1359,6 +1370,23 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             "Gaps between words (the jump cut), fillers and retakes: transcribe first.".into(),
         );
         silence(&mut lines);
+    }
+    // With game sound, what a gaming edit's silence pass would cut.
+    if let Some(game) = game {
+        pass(
+            &mut lines,
+            &format!("Silence keeping game moments (`protect: {game}`, `keepGameMoments`)"),
+            run_silence(
+                ctx,
+                SilenceArgs {
+                    preset,
+                    protect: Some(game.clone()),
+                    keep_game_moments: Some(true),
+                    apply: dry,
+                    ..Default::default()
+                },
+            ),
+        );
     }
     if cameras {
         pass(
@@ -9933,6 +9961,72 @@ mod tests {
         assert!(!cut.contains("blip"), "{cut}");
         assert!(length(&ctx) > 2_780_000, "{cut}");
         assert_eq!(blips(&ctx), 1);
+    }
+
+    #[test]
+    fn scan_says_what_a_gaming_edit_keeps_of_the_game_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let state = &host.state;
+        // Game sound: a loud burst in the first pause, quiet elsewhere.
+        let rate = 48_000u64;
+        let samples: Vec<i16> = (0..rate * 4)
+            .map(|i| {
+                let ms = i * 1000 / rate;
+                if (1000..1400).contains(&ms) {
+                    ((i as f64 * 440.0 * std::f64::consts::TAU / rate as f64).sin() * 20000.0)
+                        as i16
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let wav = dir.path().join("game.wav");
+        std::fs::write(
+            &wav,
+            crate::fixtures::generate_pcm16_wav(rate as u32, 1, &samples),
+        )
+        .unwrap();
+        let ctx = Ctx::new(&host, "agent", false);
+        let open = opened(&ctx).unwrap();
+        let opened = commands::project_media_import_impl(
+            state,
+            open.handle,
+            open.revision,
+            vec![wav.to_string_lossy().into()],
+        )
+        .unwrap();
+        let asset = opened.assets.last().unwrap().clone();
+        // An imported sound is game or desktop sound until said otherwise.
+        assert_eq!(asset.streams[0].role, Role::Background);
+        commands::project_sequence_edit_impl(
+            state,
+            opened.project_handle.clone(),
+            opened.revision,
+            serde_json::from_value(json!({
+                "kind": "placeAsset", "assetId": asset.id, "atUs": 0
+            }))
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        let game = format!("{}.{}", asset.id, asset.streams[0].id);
+        let report = call(&ctx, "scan", json!({})).unwrap();
+        assert!(
+            report.contains(&format!("Other sound: {game} (music, game or desktop;"))
+                && report.contains("`moments` finds the jokes, fails and wins"),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Silence keeping game moments (`protect: {game}`, `keepGameMoments`): Found"
+            )),
+            "{report}"
+        );
+        assert!(history(&ctx).is_empty(), "a scan changes nothing");
     }
 
     #[test]
