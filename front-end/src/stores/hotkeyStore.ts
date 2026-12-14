@@ -18,6 +18,8 @@ export type HotkeyAction =
   | "deselect"
   | "toggleLink"
   | "duplicate"
+  | "copy"
+  | "paste"
   | "marker"
   | "previousMarker"
   | "nextMarker"
@@ -59,6 +61,8 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string; group: strin
   { action: "rippleDelete", label: "Ripple delete selection", group: "Editing", defaults: ["Shift+Delete", "Shift+Backspace"] },
   { action: "toggleLink", label: "Link / unlink clips", group: "Editing", defaults: ["KeyU"] },
   { action: "duplicate", label: "Duplicate the selected clips after them", group: "Editing", defaults: ["Mod+Shift+KeyD"] },
+  { action: "copy", label: "Copy the selected clips", group: "Editing", defaults: ["Mod+KeyC"] },
+  { action: "paste", label: "Paste the copied clips at the playhead", group: "Editing", defaults: ["Mod+KeyV"] },
   { action: "marker", label: "Drop a marker at the playhead, or remove the one there", group: "Editing", defaults: ["KeyM"] },
   { action: "undo", label: "Undo", group: "Editing", defaults: ["Mod+KeyZ"] },
   { action: "redo", label: "Redo", group: "Editing", defaults: ["Mod+Shift+KeyZ", "Mod+KeyY"] },
