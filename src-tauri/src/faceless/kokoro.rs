@@ -1,6 +1,6 @@
 //! The free local draft voice (FCL-12): Kokoro 82M (Apache-2.0) reads a faceless script on
 //! this computer, with no key and nothing paid, so timing and visuals can be checked before a
-//! paid take. Text to speech only. The model (quantized, 92 MB), six voices (0.5 MB each) and
+//! paid take. Text to speech only. The model (quantized, 92 MB), nine voices (0.5 MB each) and
 //! misaki's US English pronunciation lists (Apache-2.0, 6 MB) download on first use, each
 //! checked by its hash. The narrator reads in [`VOICE`]; each other speaker of a cast gets the
 //! one of [`CAST_VOICES`] nearest their own voice ([`draft_cast`]). Words become phonemes from those lists (numbers spelled out, endings
@@ -13,8 +13,17 @@ use std::path::{Path, PathBuf};
 /// What the narration records as its model and voice.
 pub const MODEL: &str = "kokoro-82m";
 pub const VOICE: &str = "am_michael";
-/// The voices a cast's other speakers read in, in the draft.
-pub const CAST_VOICES: [&str; 5] = ["af_heart", "bm_george", "af_bella", "am_adam", "bf_emma"];
+/// The voices a cast's other speakers read in, in the draft: four men and four women.
+pub const CAST_VOICES: [&str; 8] = [
+    "af_heart",
+    "bm_george",
+    "af_bella",
+    "am_adam",
+    "bf_emma",
+    "am_fenrir",
+    "bm_lewis",
+    "af_nicole",
+];
 /// The model's sample rate.
 pub const RATE: u32 = 24_000;
 /// Phoneme tokens one run takes (the model's 512 less its two pads).
@@ -49,7 +58,7 @@ macro_rules! voice {
     };
 }
 
-fn parts() -> [Part; 9] {
+fn parts() -> [Part; 12] {
     [
         Part {
             url: hf!("/onnx/model_quantized.onnx"),
@@ -80,6 +89,18 @@ fn parts() -> [Part; 9] {
         voice!(
             "bf_emma",
             "669fe0647f9dd04fcab92f1439a40eeb4c8b4ab1f82e4996fe3d918ce4a63b73"
+        ),
+        voice!(
+            "am_fenrir",
+            "c27989f741f7ee34d273a39d8a595cc0837d35f5ced9a29b7cc162614616df43"
+        ),
+        voice!(
+            "bm_lewis",
+            "b8f671cef828c30e66fdf0b0756a76bba58f6bb3398cbbf27058642acbcedb97"
+        ),
+        voice!(
+            "af_nicole",
+            "cd2191ab31b914ed7b318416b0e4440fdf392ddad9106a060819aa600a64f59a"
         ),
         Part {
             url: misaki!("/us_gold.json"),
@@ -1074,11 +1095,34 @@ mod tests {
         for voice in std::iter::once(VOICE).chain(CAST_VOICES) {
             assert!(files.contains(&format!("{voice}.bin").as_str()), "{voice}");
         }
-        // Past five speakers, voices repeat rather than fail.
-        let crowd: Vec<String> = (0..7).map(|i| format!("Speaker {i}")).collect();
+        // Past the draft's voices, voices repeat rather than fail.
+        let crowd: Vec<String> = (0..10).map(|i| format!("Speaker {i}")).collect();
         let many = draft_cast(crowd.iter().map(|s| (s.as_str(), "")));
         let distinct: BTreeSet<&String> = many.values().collect();
-        assert_eq!((many.len(), distinct.len()), (7, CAST_VOICES.len()));
+        assert_eq!((many.len(), distinct.len()), (10, CAST_VOICES.len()));
+    }
+
+    /// A cast of four men and four women gets eight different draft voices, each of the
+    /// speaker's own gender.
+    #[test]
+    fn four_men_and_four_women_get_distinct_draft_voices() {
+        let men = [("A", "fable"), ("B", "onyx"), ("C", "echo"), ("D", "ash")];
+        let women = [
+            ("E", "coral"),
+            ("F", "nova"),
+            ("G", "sage"),
+            ("H", "shimmer"),
+        ];
+        let cast = draft_cast(men.into_iter().chain(women));
+        let distinct: BTreeSet<&String> = cast.values().collect();
+        assert_eq!(distinct.len(), 8, "{cast:?}");
+        for (name, _) in men {
+            assert_eq!(cast[name].as_bytes()[1], b'm', "{cast:?}");
+        }
+        for (name, _) in women {
+            assert_eq!(cast[name].as_bytes()[1], b'f', "{cast:?}");
+        }
+        assert!(cast["A"].starts_with('b'), "fable is British: {cast:?}");
     }
 
     #[test]
@@ -1089,16 +1133,20 @@ mod tests {
         assert!(male(&cast["Mara"]), "{cast:?}");
         assert!(!male(&cast["Lamp"]), "{cast:?}");
         assert_eq!(cast["narrator"], VOICE);
-        // Two men get the two male voices; a British voice gets the British one first.
+        // A British voice gets a British one first.
         let cast = draft_cast([("A", "openai/echo"), ("B", "fable"), ("C", "shimmer")]);
-        assert_eq!(cast["B"], "bm_george");
-        assert_eq!(cast["A"], "am_adam");
+        assert!(cast["B"].starts_with("bm_"), "{cast:?}");
+        assert!(male(&cast["A"]), "{cast:?}");
         assert!(!male(&cast["C"]));
-        // A third man shares a male voice rather than read as a woman; a speaker with an
+        // A fifth man shares a male voice rather than read as a woman; a speaker with an
         // unknown voice takes what is left.
-        let cast = draft_cast([("A", "echo"), ("B", "onyx"), ("C", "verse"), ("D", "?")]);
-        assert!(["A", "B", "C"].iter().all(|s| male(&cast[*s])), "{cast:?}");
-        assert!(!male(&cast["D"]), "{cast:?}");
+        let men = [("A", "echo"), ("B", "onyx"), ("C", "verse"), ("D", "ash")];
+        let cast = draft_cast(men.into_iter().chain([("E", "ballad"), ("F", "?")]));
+        assert!(
+            ["A", "B", "C", "D", "E"].iter().all(|s| male(&cast[*s])),
+            "{cast:?}"
+        );
+        assert!(!male(&cast["F"]), "{cast:?}");
     }
 
     #[test]
