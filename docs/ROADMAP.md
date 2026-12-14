@@ -50,7 +50,7 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7
 | <a id="kit-11"></a>KIT-11 | **3D in the four parts.** 3D graphics take materials from the palette's roles, a 3D finish from type and surface (clay, glass, metal, flat-shaded) and camera moves from the `turn` verb, so they swap like any graphic; the matrix gate covers them. Four to six more 3D graphics: a hero object, cards orbiting, floating icons, an isometric diagram, a globe. Objects from a small CC0 model library (Poly Haven, Kenney, Quaternius; licence kept per model) or built in code. Acceptance: each passes KIT-2 on software GL; George judges one in a real video. Only when a reference needs it; wait for George's GFX-9 verdict first. | M/L |
 | <a id="res-2"></a>RES-2 | Edit like a researched video ([built](architecture.md#res-2) for one video). Left: more than one video at once, graphics timing measured (the agent counts graphics on frames today), and a run on a real video George picks. | M |
 | <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). Left: the hand count on 3 real videos, within 10%. | S |
-| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: where music changes (found only where a bed plays), and a split model if levels under speech prove too rough on real videos. | S-M |
+| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a split model if levels under speech prove too rough on real videos (it would also find a new song as loud as the old one). | S-M |
 
 ## Next: what George liked in Scarlet (10 Dec)
 

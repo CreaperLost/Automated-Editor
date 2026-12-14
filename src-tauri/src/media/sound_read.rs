@@ -25,6 +25,16 @@ const HIT_DB: f32 = 8.0;
 const HIT_BEFORE: usize = 15;
 /// The window a bed is looked for in: it plays when even its quietest frame is above the floor.
 const BED_WINDOW: usize = 50;
+/// The music changes where its level in the pauses moves this far and stays there.
+const CHANGE_DB: f32 = 6.0;
+/// Frames in a step of the bed's level (0.5 s).
+const STEP: usize = 25;
+/// Steps on each side of a change it is measured over (3 s).
+const CHANGE_SIDE: usize = 6;
+/// A side needs this many measured steps (the rest fall in speech).
+const CHANGE_SIDE_MEASURED: usize = 2;
+/// Two changes are at least this far apart.
+const CHANGE_GAP_US: u64 = 4_000_000;
 
 /// What was measured. Levels are dBFS, differences dB.
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +51,10 @@ pub struct Reading {
     pub bed: Vec<(u64, u64)>,
     /// Short sounds that hit: when, how loud against the voice (or the level before), how long.
     pub hits: Vec<Hit>,
+    /// Where the bed changes (a new song, a drop, a build): when, and how far its level moved
+    /// (dB, + louder). Read from its level away from speech only, so a duck is not a change,
+    /// and a new song as loud as the old one is not found.
+    pub changes: Vec<(u64, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -197,6 +211,7 @@ pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
         }
         i += 1;
     }
+    let changes = bed_changes(levels, from_us, &bed, &|t| near_speech(t));
     Reading {
         from_us,
         to_us: at(levels.len()),
@@ -205,7 +220,63 @@ pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
         dip_db,
         bed,
         hits,
+        changes,
     }
+}
+
+/// Where the bed's level away from speech moves by `CHANGE_DB` or more and stays: each half
+/// second's quiet floor (10th percentile of its frames clear of speech), the 3 s after against
+/// the 3 s before, inside one stretch of bed, the biggest move of each run kept.
+fn bed_changes(
+    levels: &[f32],
+    from_us: u64,
+    bed: &[(u64, u64)],
+    near_speech: &dyn Fn(u64) -> bool,
+) -> Vec<(u64, f32)> {
+    let at = |i: usize| from_us + i as u64 * FRAME_US;
+    let floors: Vec<Option<f32>> = (0..levels.len() / STEP)
+        .map(|step| {
+            let clear: Vec<f32> = (step * STEP..(step + 1) * STEP)
+                .filter(|&i| !near_speech(at(i)))
+                .map(|i| levels[i])
+                .collect();
+            (clear.len() >= STEP / 2).then(|| percentile(&clear, 0.1))
+        })
+        .collect();
+    let side = |range: std::ops::Range<usize>| {
+        let measured: Vec<f32> = floors[range].iter().flatten().copied().collect();
+        (measured.len() >= CHANGE_SIDE_MEASURED).then(|| percentile(&measured, 0.5))
+    };
+    let mut found: Vec<(u64, f32)> = Vec::new();
+    for step in CHANGE_SIDE..floors.len().saturating_sub(CHANGE_SIDE - 1) {
+        let (a, b) = (
+            at((step - CHANGE_SIDE) * STEP),
+            at((step + CHANGE_SIDE) * STEP),
+        );
+        if !bed.iter().any(|&(x, y)| x <= a && b <= y) {
+            continue;
+        }
+        let (Some(before), Some(after)) = (
+            side(step - CHANGE_SIDE..step),
+            side(step..step + CHANGE_SIDE),
+        ) else {
+            continue;
+        };
+        let moved = after - before;
+        if moved.abs() < CHANGE_DB {
+            continue;
+        }
+        let t = at(step * STEP);
+        match found.last_mut() {
+            Some(last) if t - last.0 < CHANGE_GAP_US => {
+                if moved.abs() > last.1.abs() {
+                    *last = (t, moved);
+                }
+            }
+            _ => found.push((t, moved)),
+        }
+    }
+    found
 }
 
 fn percentile(values: &[f32], share: f32) -> f32 {
@@ -274,5 +345,45 @@ mod tests {
         assert_eq!(read.bed_under_voice_db(), None);
         assert_eq!(read.ducks_db(), None);
         assert!(read.hits.is_empty(), "{:?}", read.hits);
+    }
+
+    /// RES-7's leftover: a bed that drops 10 dB at 12 s (a new, quieter song) is one change,
+    /// found in the pauses; the same bed ducking 12 dB under every line is no change.
+    #[test]
+    fn the_music_changing_is_found_and_a_duck_is_not() {
+        // Lines of 2 s with 2 s pauses from 1 s; the bed at -24 in the pauses, -36 under
+        // speech, then -34 in the pauses (-46 under speech) from 12 s.
+        let speech: Vec<(u64, u64)> = (0..6)
+            .map(|n| (1_000_000 + n * 4_000_000, 3_000_000 + n * 4_000_000))
+            .collect();
+        let levels = frames(24.0, |t, _| {
+            let talking = speech
+                .iter()
+                .any(|&(a, b)| t >= a as f64 / 1e6 && t < b as f64 / 1e6);
+            let bed = if t < 12.0 { -24.0 } else { -34.0 };
+            if talking {
+                -18.0
+            } else {
+                bed
+            }
+        });
+        let read = analyse(&levels, 0, &speech);
+        assert_eq!(read.bed, vec![(0, 24_000_000)]);
+        assert_eq!(read.changes.len(), 1, "{:?}", read.changes);
+        let (at, moved) = read.changes[0];
+        assert!((10_000_000..=14_000_000).contains(&at), "{at}");
+        assert_eq!(moved, -10.0);
+        // A steady bed ducked under speech: no change.
+        let steady = frames(24.0, |t, _| {
+            let talking = speech
+                .iter()
+                .any(|&(a, b)| t >= a as f64 / 1e6 && t < b as f64 / 1e6);
+            if talking {
+                -18.0
+            } else {
+                -24.0
+            }
+        });
+        assert!(analyse(&steady, 0, &speech).changes.is_empty());
     }
 }
