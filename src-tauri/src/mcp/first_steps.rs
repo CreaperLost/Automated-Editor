@@ -601,7 +601,12 @@ mod tests {
             .choices
     }
 
+    /// The plan's tools, each step's arguments checked against what its tool takes.
     fn tools_of(plan: &Plan) -> Vec<&str> {
+        for step in &plan.steps {
+            let tool = crate::mcp::tools::find(step.tool).unwrap();
+            crate::mcp::tools::unknown_arguments(tool, &step.args).unwrap();
+        }
         plan.steps.iter().map(|s| s.tool).collect()
     }
 

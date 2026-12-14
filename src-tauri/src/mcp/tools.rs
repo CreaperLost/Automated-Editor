@@ -365,6 +365,7 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
         }
         None => {}
     }
+    unknown_arguments(tool, &args)?;
     ctx.project = project;
     let agent = ctx.agent.clone();
     crate::project::history::as_agent(&agent, tool.name, || {
@@ -376,6 +377,63 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
         }
         (tool.run)(ctx, args)
     })
+}
+
+/// Refuses an argument `tool` does not take, naming the ones it does: a misspelt or guessed
+/// name (`fromWord` on `speed`, `aply`) would otherwise be dropped without a word and the tool
+/// run as if it were not given. Only the top level is checked, and only for an object schema.
+pub(crate) fn unknown_arguments(tool: &ToolDef, args: &Value) -> Result<(), String> {
+    let Some(given) = args.as_object() else {
+        return Ok(());
+    };
+    let published = (tool.schema)();
+    let none = serde_json::Map::new();
+    let known = match published.get("properties").and_then(Value::as_object) {
+        Some(known) => known,
+        // A plain object with no properties takes nothing (`NoParams`).
+        None if published.get("type") == Some(&json!("object"))
+            && ["anyOf", "oneOf", "allOf", "additionalProperties"]
+                .iter()
+                .all(|k| published.get(*k).is_none()) =>
+        {
+            &none
+        }
+        None => return Ok(()),
+    };
+    // `graphic_add` still reads one graphic's fields at the top level (unpublished).
+    let legacy = (tool.name == "graphic_add").then(schema::<super::actions::GraphicItem>);
+    let legacy = legacy
+        .as_ref()
+        .and_then(|s| s.get("properties"))
+        .and_then(Value::as_object);
+    let unknown: Vec<&str> = given
+        .keys()
+        .filter(|k| !known.contains_key(*k) && !legacy.is_some_and(|l| l.contains_key(*k)))
+        .map(String::as_str)
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let mut takes: Vec<&str> = known.keys().map(String::as_str).collect();
+    takes.retain(|k| *k != "project");
+    Err(format!(
+        "{} takes no {}; it takes {}.",
+        tool.name,
+        unknown
+            .iter()
+            .map(|k| format!("`{k}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if takes.is_empty() {
+            "no arguments".to_string()
+        } else {
+            takes
+                .iter()
+                .map(|k| format!("`{k}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    ))
 }
 
 static TOOLS: [ToolDef; 14] = [
@@ -1179,6 +1237,41 @@ fn layout_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_argument_a_tool_does_not_take_is_refused_by_name() {
+        let host = crate::mcp::tests_support::BareHost::default();
+        let mut ctx = Ctx::new(&host, "agent", false);
+        let speed = find("speed").unwrap();
+        let error = call(
+            speed,
+            &mut ctx,
+            json!({ "fromWord": "w-1", "toWord": "w-3", "speed": 2 }),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("speed takes no `fromWord`, `toWord`; it takes `clips`, `fromUs`, "),
+            "{error}"
+        );
+        // Through `more` too, and `project` is not listed as missing.
+        let error = call(
+            find("more").unwrap(),
+            &mut ctx,
+            json!({ "tool": "speed", "args": { "aply": true } }),
+        )
+        .unwrap_err();
+        assert!(error.starts_with("speed takes no `aply`;") && !error.contains("`project`"));
+        // graphic_add still reads one graphic's fields at the top level.
+        let add = find("graphic_add").unwrap();
+        unknown_arguments(add, &json!({ "template": "title", "atUs": 0 })).unwrap();
+        assert!(unknown_arguments(add, &json!({ "templat": "title" })).is_err());
+        // A tool with no arguments.
+        assert_eq!(
+            unknown_arguments(find("project_info").unwrap(), &json!({ "x": 1 })).unwrap_err(),
+            "project_info takes no `x`; it takes no arguments."
+        );
+        unknown_arguments(find("status").unwrap(), &json!({})).unwrap();
+    }
     use crate::transcript::TranscriptWord;
 
     fn word(index: usize, text: &str, start_ms: u64, end_ms: u64) -> TranscriptViewWord {
@@ -1419,6 +1512,8 @@ mod tests {
                 | "faceless_sources" | "video_research" => continue,
                 _ => json!({}),
             };
+            // Every name used here is one the tool takes.
+            unknown_arguments(tool, &args).unwrap();
             let error = (tool.run)(&ctx, args).unwrap_err();
             assert_eq!(error, NO_PROJECT_MESSAGE, "{}", tool.name);
         }

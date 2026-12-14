@@ -228,6 +228,9 @@ export stay with the agent and the user.
   open; `propose_cuts`, `propose_edit` and `undo_batch` require it, and proposals check it again
   under the command lock (`with_proposals(state, Some(handle), …)`), as the UI's commands do.
   `tools::takes_project` adds the argument to every writing tool's schema.
+- **Unknown arguments.** `tools::call` refuses a top-level argument a tool's schema does not
+  list, naming the ones it takes (14 Dec: `speed` dropped a guessed `fromWord` without a word
+  and asked for `fromUs`). `graphic_add` also takes one graphic's fields at the top level.
 - **Tool hints.** `read_only` means nothing changes, files included; `tools::DESTRUCTIVE` lists
   the tools that overwrite without undo. Both become MCP `readOnlyHint` / `destructiveHint`.
   `propose_edit`'s schema is derived from `SequenceEdit`, so it always lists every edit kind.
