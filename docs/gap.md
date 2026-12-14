@@ -55,3 +55,7 @@ validation) were removed on 7 Dec; read them with
 | <a id="gap-045"></a>GAP-045 | Fixed | A muted clip played in the editor hand-off (DLV-3) |
 | <a id="gap-046"></a>GAP-046 | Fixed | The editor hand-off called every sound stereo at 48 kHz, a mono microphone too |
 | <a id="gap-047"></a>GAP-047 | Fixed | The editor hand-off's read-me named a speed change once per linked clip |
+| <a id="gap-048"></a>GAP-048 | Fixed | A clip's slow replay lost its piece's framing and moved later pieces' framing onto other pictures |
+| <a id="gap-049"></a>GAP-049 | Fixed | A new clip took another clip's per-picture framing |
+| <a id="gap-050"></a>GAP-050 | Fixed | `check` called a clip's slow replay repeated footage |
+| <a id="gap-051"></a>GAP-051 | Fixed | `create` with a recording that does not open left a folder that took the name. The app's New project did too; both now go through `commands::create_project_impl`, which removes the folder |

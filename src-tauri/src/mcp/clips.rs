@@ -446,7 +446,8 @@ fn clips(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
     let clips = of_kind(ctx, Kind::Clip)?;
     // Where each gathered clip's pieces are in the video now, by number.
-    let pieces: Vec<Vec<String>> = with_reader(ctx.state, |reader| {
+    // And what its own timeline does beyond playing the video.
+    let pieces: Vec<(Vec<String>, String)> = with_reader(ctx.state, |reader| {
         let document = reader.document();
         Ok(clips
             .iter()
@@ -456,9 +457,10 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
                     .map(|a| document.asset_clock(a))
                     .filter(|_| c.pieces.len() > 1)
                 else {
-                    return Vec::new();
+                    return (Vec::new(), own_notes(document, c));
                 };
-                c.pieces
+                let pieces = c
+                    .pieces
                     .iter()
                     .enumerate()
                     .map(|(n, p)| {
@@ -473,7 +475,8 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
                             None => format!("  {}. an end was cut from the video since", n + 1),
                         }
                     })
-                    .collect()
+                    .collect();
+                (pieces, own_notes(document, c))
             })
             .collect())
     })?;
@@ -484,7 +487,7 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
         );
     }
     let mut lines = vec![format!("{}:", plural(clips.len(), "clip"))];
-    lines.extend(clips.iter().zip(&pieces).flat_map(|(c, pieces)| {
+    lines.extend(clips.iter().zip(&pieces).flat_map(|(c, (pieces, notes))| {
         let place = match (c.edited_start_us, c.edited_end_us, &c.edit) {
             (_, _, Some(_)) => "on its own timeline".to_string(),
             (Some(a), Some(b), None) => format!("{}-{} of the video", clock(a), clock(b)),
@@ -505,7 +508,7 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
             format!(": {}", c.reason)
         };
         std::iter::once(format!(
-            "{} \"{}\"{idea}, {}, {}{reason}",
+            "{} \"{}\"{idea}, {}, {}{notes}{reason}",
             c.id,
             c.title,
             place,
@@ -514,6 +517,81 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
         .chain(pieces.iter().cloned())
     }));
     text(lines.join("\n"))
+}
+
+/// What a clip's own timeline does beyond playing the video (GAM-1), on its own clock: the
+/// stretches framed by hand, the replays, and the stretch of the video stacked below.
+fn own_notes(document: &crate::project::revision::EditDocument, clip: &Short) -> String {
+    use crate::sequence::Clip;
+    let Some(own) = clip.edit.as_ref() else {
+        return String::new();
+    };
+    let pictures = || own.sequence.video_tracks().flat_map(|t| &t.clips);
+    let spans = |keep: &dyn Fn(&Clip) -> bool| {
+        let mut spans: Vec<(u64, u64)> = pictures()
+            .filter(|c| keep(c))
+            .map(|c| (c.start_us, c.end_us()))
+            .collect();
+        spans.sort_unstable();
+        joined(spans)
+    };
+    let mut notes = Vec::new();
+    let framed = spans(&|c| clip.layout.screen_clips.contains_key(&c.id));
+    if !framed.is_empty() {
+        notes.push(format!("framed by hand {framed}"));
+    }
+    let replays = spans(&|c| c.id.contains("-replay"));
+    if !replays.is_empty() {
+        notes.push(format!("replay {replays}"));
+    }
+    // The bottom half, where it is in the video now (a still has no place of its own).
+    let bottom: Vec<&Clip> = own
+        .sequence
+        .video_tracks()
+        .filter(|t| t.id.starts_with("stack-bottom"))
+        .flat_map(|t| &t.clips)
+        .collect();
+    let footage: Vec<&Clip> = bottom
+        .iter()
+        .copied()
+        .filter(|c| document.asset(&c.asset).is_some_and(|a| !a.is_still()))
+        .collect();
+    let below = joined(
+        footage
+            .iter()
+            .flat_map(|c| {
+                document
+                    .asset_clock(&c.asset)
+                    .source_range_to_edited(c.in_us, c.out_us())
+            })
+            .collect(),
+    );
+    if !below.is_empty() {
+        notes.push(format!(
+            "stacked: the bottom half plays {below} of the video"
+        ));
+    } else if !footage.is_empty() {
+        notes.push("stacked: the bottom half was cut from the video since".into());
+    } else if !bottom.is_empty() {
+        notes.push("stacked".into());
+    }
+    notes.iter().map(|n| format!(", {n}")).collect()
+}
+
+/// `spans`, in order, with touching ones joined: "0:01.00-0:03.00, 0:05.00-0:06.00".
+fn joined(spans: Vec<(u64, u64)>) -> String {
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in spans {
+        match merged.last_mut() {
+            Some(last) if a <= last.1 => last.1 = last.1.max(b),
+            _ => merged.push((a, b)),
+        }
+    }
+    merged
+        .iter()
+        .map(|(a, b)| format!("{}-{}", clock(*a), clock(*b)))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The kept words of transcript `key` in play order, and the measured loudness of its speech.
@@ -881,7 +959,7 @@ fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
                 f.focus_x,
                 f.focus_y,
                 f.zoom,
-                plural(count, "clip")
+                plural(count, "screen picture")
             ),
             None => format!(
                 "Clip \"{}\": {what} follows the clip's own framing again.",
@@ -914,7 +992,7 @@ fn replay_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         )?;
         let short = &shorts[i];
         let line = format!(
-            "Clip \"{}\": {}-{} plays again at {speed}x right after, with no sound; now {:.1} s.",
+            "Clip \"{}\": {}-{} of its own timeline plays again at {speed}x right after, with no sound; now {:.1} s.",
             short.title,
             clock(start),
             clock(to),
@@ -1188,4 +1266,41 @@ fn shorts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     };
     save(ctx, &before, shorts)?;
     text(applied(ctx, "shorts", &before, vec![line])?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const S: u64 = 1_000_000;
+
+    #[test]
+    fn a_stacked_clip_says_where_its_bottom_half_plays() {
+        let document = crate::project::revision::EditDocument::from_recording(
+            crate::sequence::tests::recording("rec", 20 * S, &[]),
+        )
+        .unwrap();
+        let (clip, _, bottom) = crate::shorts::stacked_clip(
+            &document,
+            "rec",
+            (0, 6 * S),
+            (10 * S, 16 * S),
+            (0, 10 * S),
+            "Both".into(),
+        )
+        .unwrap();
+        assert_eq!(bottom, (10 * S, 16 * S));
+        assert_eq!(
+            own_notes(&document, &clip),
+            ", stacked: the bottom half plays 0:10.00-0:16.00 of the video"
+        );
+        // Cut from the video since: it says so.
+        let mut cut = document.clone();
+        cut.sequence =
+            crate::shorts::slice_sequence(&document.sequence, &document.assets, 0, 8 * S);
+        assert_eq!(
+            own_notes(&cut, &clip),
+            ", stacked: the bottom half was cut from the video since"
+        );
+    }
 }

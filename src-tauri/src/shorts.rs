@@ -649,7 +649,7 @@ pub struct Short {
 
 /// The look and base layout a new short starts with: those of the first one of its kind made
 /// so far (a short from a take, `take`, or a clip cut from the video), so they match, else its
-/// preset's. Each gets its own layout sections, graphic places and camera framing.
+/// preset's. Each gets its own layout sections, graphic places, camera and screen framing.
 pub fn new_look(document: &EditDocument, take: bool) -> (ShortLayout, crate::layouts::LayoutTrack) {
     let first = document.shorts.iter().find(|s| s.take.is_some() == take);
     let preset = if take {
@@ -662,6 +662,8 @@ pub fn new_look(document: &EditDocument, take: bool) -> (ShortLayout, crate::lay
         .unwrap_or_else(|| crate::preset::store::resolve(preset).short_layout());
     layout.graphic_slots.clear();
     layout.camera_clips.clear();
+    // By clip id: the same ids are other pictures on another clip's timeline.
+    layout.screen_clips.clear();
     let mut layouts = first
         .map(|s| s.layouts.clone())
         .unwrap_or_else(crate::layouts::LayoutTrack::for_short);
@@ -1076,13 +1078,14 @@ pub fn piece_spans(
 
 /// `sequence` with `from..to` played again right after `to`, at `speed` (0.25 to 1) and with
 /// no sound of its own: a stunt's landing in slow motion (GAM-1). What came after moves along.
+/// The clips there keep their ids; also returns each new clip's id with the one it copies.
 pub fn insert_replay(
     sequence: &Sequence,
     assets: &[crate::sequence::Asset],
     from: u64,
     to: u64,
     speed: f64,
-) -> Result<Sequence, String> {
+) -> Result<(Sequence, Vec<(String, String)>), String> {
     let length = sequence.duration_us();
     if !(crate::sequence::MIN_SPEED..=1.0).contains(&speed) {
         return Err("A replay plays at 0.25x to 1x".into());
@@ -1090,6 +1093,9 @@ pub fn insert_replay(
     if to <= from || to > length || to - from < 500_000 {
         return Err("Replay at least 0.5 s of what the clip plays".into());
     }
+    let had: std::collections::HashSet<String> =
+        sequence.clips().map(|(_, c)| c.id.clone()).collect();
+    let mut copies: Vec<(String, String)> = Vec::new();
     let mut replay = slice_sequence(sequence, assets, from, to);
     for track in &mut replay.tracks {
         if track.kind == crate::sequence::TrackKind::Audio {
@@ -1104,6 +1110,11 @@ pub fn insert_replay(
             clip.start_us = (clip.start_us as f64 / speed).round() as u64;
             clip.duration_us = (clip.duration_us as f64 / speed).round() as u64;
             clip.link = None;
+            // A fresh id, so what plays after the replay keeps its own.
+            let id = crate::ids::free_id(&format!("{}-replay", clip.id), |id| {
+                had.contains(id) || copies.iter().any(|(new, _)| new == id)
+            });
+            copies.push((id.clone(), std::mem::replace(&mut clip.id, id)));
         }
     }
     let replayed = ((to - from) as f64 / speed).round() as u64;
@@ -1113,7 +1124,15 @@ pub fn insert_replay(
     if out.duration_us() > MAX_SHORT_US {
         return Err("That makes it longer than 3 min".into());
     }
-    Ok(out)
+    // A clip going on past `to` is cut there; its rest is `<id>-p<n>` (see `append_slices`).
+    for (_, clip) in out.clips() {
+        if !had.contains(&clip.id) && !copies.iter().any(|(new, _)| *new == clip.id) {
+            if let Some((origin, _)) = clip.id.rsplit_once("-p") {
+                copies.push((clip.id.clone(), origin.to_string()));
+            }
+        }
+    }
+    Ok((out, copies))
 }
 
 /// Two stretches of the edited video, `a` and `b` (start, end), stacked: `a` in the top half,
@@ -1270,8 +1289,18 @@ pub fn replay_clip(
     }
     let (i, (from, to)) = own_span(document, shorts, id, piece)?;
     let start = to.saturating_sub((seconds * 1e6) as u64).max(from);
-    let own = shorts[i].edit.as_mut().ok_or("This clip has no timeline")?;
-    own.sequence = insert_replay(&own.sequence, &document.assets, start, to, speed)?;
+    let short = &mut shorts[i];
+    let own = short.edit.as_mut().ok_or("This clip has no timeline")?;
+    let (sequence, copies) = insert_replay(&own.sequence, &document.assets, start, to, speed)?;
+    own.sequence = sequence;
+    // The replay keeps its pictures' framing.
+    let framed = &mut short.layout.screen_clips;
+    for (new, origin) in copies {
+        if let Some(f) = framed.get(&origin).copied() {
+            framed.insert(new, f);
+        }
+    }
+    short.layout.validate()?;
     Ok((i, (start, to)))
 }
 
@@ -1786,6 +1815,14 @@ pub(crate) mod tests {
         made.id = "clip-a".into();
         made.media = Some("rec".into());
         made.layout.caption_max_words = 2;
+        made.layout.screen_clips.insert(
+            "c1".into(),
+            ScreenFraming {
+                focus_x: 0.2,
+                focus_y: 0.2,
+                zoom: 2.0,
+            },
+        );
         document.shorts = vec![take, made];
         let found = |pieces: Vec<(u64, u64)>| crate::ai::shorts::Found {
             title: "Found".into(),
@@ -1805,6 +1842,8 @@ pub(crate) mod tests {
         assert_eq!(ids, ["take", "clip-a", "clip-30000"]);
         assert_eq!(shorts[2].media.as_deref(), Some("rec"));
         assert_eq!(shorts[2].layout.caption_max_words, 2);
+        // Framing by clip id stays with its clip: the same ids are other pictures here.
+        assert!(shorts[2].layout.screen_clips.is_empty());
         assert_eq!(shorts[2].idea, "An idea");
         assert!(shorts[2].edit.is_none());
         // Nothing new: refused, so the list is never emptied or replaced.
@@ -2309,6 +2348,47 @@ pub(crate) mod tests {
             // Each plays its own stretch of the source.
             assert_eq!(second.in_us + 3 * S, first.in_us - 27 * S);
             assert_ne!(first.id, second.id);
+        }
+    }
+
+    #[test]
+    fn a_replay_leaves_the_ids_of_what_follows_alone() {
+        let base = doc(60 * S);
+        let joined = join_slices(
+            &base.sequence,
+            &base.assets,
+            &[(10 * S, 14 * S), (40 * S, 44 * S)],
+        );
+        let ids = |sequence: &Sequence| -> Vec<(String, u64)> {
+            sequence
+                .clips()
+                .map(|(_, c)| (c.id.clone(), c.start_us))
+                .collect()
+        };
+        let had = ids(&joined);
+        let (out, copies) = insert_replay(&joined, &base.assets, 2 * S, 4 * S, 0.5).unwrap();
+        assert_eq!(out.duration_us(), 12 * S);
+        // Every clip keeps its id, the second piece 4 s later; the replay's are new.
+        let now = ids(&out);
+        for (id, start) in &had {
+            let moved = if *start >= 4 * S {
+                start + 4 * S
+            } else {
+                *start
+            };
+            assert!(now.contains(&(id.clone(), moved)), "{id} {now:?}");
+        }
+        let video: Vec<&(String, String)> = copies
+            .iter()
+            .filter(|(new, _)| {
+                out.clips()
+                    .any(|(t, c)| c.id == *new && t.kind == crate::sequence::TrackKind::Video)
+            })
+            .collect();
+        assert!(!video.is_empty(), "{copies:?}");
+        for (new, origin) in video {
+            assert!(had.iter().any(|(id, _)| id == origin), "{origin}");
+            assert!(!had.iter().any(|(id, _)| id == new), "{new}");
         }
     }
 
