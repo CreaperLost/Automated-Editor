@@ -36,8 +36,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         min) measures them: place, size, lines, words at once, colours, word by word or by \
         phrase. `sound` with `id` (`fromS`, `toS`) measures the voice, a bed under it (how \
         far under, ducked or not) and where short sounds hit. `recipe` with `id` (`region` for \
-        its captions) drafts a preset and caption look to edit like it, for the user to \
-        approve. `frames` with `id` shows a board of `count` \
+        its captions), or `ids` for several (medians), drafts a preset and caption look to \
+        edit like it, for the user to approve. `frames` with `id` shows a board of `count` \
         frames (default 12, up to 24) spread over `fromS`..`toS`, each with what is said then; \
         `shots: true` one per shot; `atS: [s, ...]` exact moments, e.g. where the transcript \
         points at something on screen or the change peaks; `sharp: true` 1024 px frames (at \
@@ -83,6 +83,9 @@ pub struct VideoResearchArgs {
     /// The research id `get` gave (`transcript`, `frames`, `notes`; `get` without `url`).
     #[serde(default)]
     pub id: Option<String>,
+    /// Several research ids (`recipe`: the medians of their measures).
+    #[serde(default)]
+    pub ids: Vec<String>,
     /// Seconds from the video's start.
     #[serde(default)]
     pub from_s: Option<f64>,
@@ -237,7 +240,18 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Op::Compare => compare(ctx, &root, id()?, &args),
         Op::Captions => text(captions(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Sound => text(sound(&root, id()?, &args, &|| ctx.stopped())?),
-        Op::Recipe => text(recipe(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Recipe => {
+            let mut ids: Vec<&str> = Vec::new();
+            for i in args.id.iter().chain(&args.ids).map(|i| i.trim()) {
+                if !i.is_empty() && !ids.contains(&i) {
+                    ids.push(i);
+                }
+            }
+            if ids.is_empty() {
+                ids.push(id()?);
+            }
+            text(recipe(&root, &ids, &args, &|| ctx.stopped())?)
+        }
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Rhythm => {
             let id = id()?;
@@ -1219,18 +1233,34 @@ struct Measures {
     /// Captions read in the `region` given, with words said a change.
     captions: Option<(crate::media::caption_read::Reading, Option<f64>)>,
     sound: Option<crate::media::sound_read::Reading>,
+    graphics: Option<crate::media::graphics_read::Reading>,
 }
 
-/// Edit like a researched video (RES-2): its measures as a draft preset (pace, zooms, captions,
-/// music and sounds) and a draft caption look for the style, each number saying where it came
-/// from. Nothing is saved: the agent shows the draft and saves it on the user's yes.
+/// Edit like researched videos (RES-2): their measures as a draft preset (pace, zooms, captions,
+/// music, sounds and graphics) and a draft caption look for the style, each number saying where
+/// it came from; with several videos, the medians and how many videos each came from. Nothing
+/// is saved: the agent shows the draft and saves it on the user's yes.
 fn recipe(
+    root: &std::path::Path,
+    ids: &[&str],
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let all = ids
+        .iter()
+        .map(|id| measures(root, id, args, stop))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(recipe_text(&all))
+}
+
+/// One researched video's measures for `recipe`.
+fn measures(
     root: &std::path::Path,
     id: &str,
     args: &VideoResearchArgs,
     stop: &dyn Fn() -> bool,
-) -> Result<String, String> {
-    use crate::media::{caption_read, sound_read};
+) -> Result<Measures, String> {
+    use crate::media::{caption_read, graphics_read, sound_read};
     let found = research::measured(root, id, stop)?;
     let dir = research::folder(root, id)?;
     let video = dir.join(&found.video);
@@ -1273,7 +1303,11 @@ fn recipe(
     };
     let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
     let sound = sound_read::read(&video, 0, found.duration_us, &speech, stop).ok();
-    let measures = Measures {
+    let graphics = graphics_read::read(&video, &found.shot_starts().unwrap_or_default(), stop).ok();
+    if stop() {
+        return Err("Stopped".into());
+    }
+    Ok(Measures {
         id: id.to_string(),
         title: found.title.clone(),
         duration_us: found.duration_us,
@@ -1284,52 +1318,30 @@ fn recipe(
         moves: found.moves.clone().unwrap_or_default(),
         captions,
         sound,
-    };
-    Ok(recipe_text(&measures))
+        graphics,
+    })
 }
 
-/// The recipe's lines, its draft preset and its draft caption look (when captions were read).
-fn recipe_draft(m: &Measures) -> (Vec<String>, Value, Option<Value>) {
+/// One video's numbers, as the recipe drafts from them.
+struct Numbers {
+    /// Words a minute, when the transcript has enough.
+    wpm: Option<f64>,
+    /// Cuts a minute, the median shot (s) and the dissolves; None for one shot.
+    cuts: Option<(f64, f64, usize)>,
+    /// Zoom-ins a minute, their median scale and whether most ease; None with none.
+    zooms: Option<(f64, f64, bool)>,
+    /// The share of the time a bed plays, how far under the voice, sound hits a minute.
+    sound: Option<(f64, Option<f64>, f64)>,
+    /// Graphics a minute and their median time on screen (s).
+    graphics: Option<(f64, Option<f64>)>,
+}
+
+fn numbers(m: &Measures) -> Numbers {
     let minutes = (m.duration_us as f64 / 60e6).max(1.0 / 60.0);
-    let mut said = vec![format!("Recipe from {} ({}):", m.title, m.id)];
-    let mut values = serde_json::Map::new();
-    let mut choices = serde_json::Map::new();
-    let mut rules = vec![format!(
-        "Edited like {} (`video_research` {}): pace, zooms, captions and sound as measured there.",
-        m.title, m.id
-    )];
-    if m.portrait {
-        values.insert("layout".into(), json!({ "aspectRatio": "9:16" }));
-        said.push("- Shape: portrait, so 9:16.".into());
-    }
-
-    // Pace: words a minute picks how hard silence is cut.
-    if m.words >= 30 && m.spoken_us > 0 {
-        let wpm = m.words as f64 / (m.spoken_us as f64 / 60e6);
-        let preset = if wpm >= 190.0 {
-            "tight"
-        } else if wpm >= 155.0 {
-            "balanced"
-        } else {
-            "gentle"
-        };
-        said.push(format!(
-            "- Pace: {wpm:.0} words a minute (transcript), so silence cuts `{preset}` (a guess \
-             from the pace)."
-        ));
-        choices.insert(
-            "silence".into(),
-            json!({ "apply": true, "preset": preset, "microphones": "all" }),
-        );
-    } else {
-        said.push("- Pace: too few words in the transcript to say.".into());
-    }
-
-    // Cuts.
+    let wpm =
+        (m.words >= 30 && m.spoken_us > 0).then(|| m.words as f64 / (m.spoken_us as f64 / 60e6));
     let starts: Vec<u64> = m.transitions.iter().map(Transition::shot_start).collect();
-    if starts.is_empty() {
-        said.push("- Shots: one shot, no cuts.".into());
-    } else {
+    let cuts = (!starts.is_empty()).then(|| {
         let mut lengths: Vec<f64> = std::iter::once(0)
             .chain(starts.iter().copied())
             .chain(std::iter::once(m.duration_us))
@@ -1343,40 +1355,250 @@ fn recipe_draft(m: &Measures) -> (Vec<String>, Value, Option<Value>) {
             .iter()
             .filter(|t| t.kind == Kind::Dissolve)
             .count();
-        said.push(format!(
-            "- Shots: {:.1} cuts a minute, a shot {:.1} s at the median ({} dissolves) \
-             (rhythm). No setting holds this: match it with layout switches and b-roll.",
+        (
             starts.len() as f64 / minutes,
             lengths[lengths.len() / 2],
-            dissolves
-        ));
-        rules.push(format!(
-            "A shot lasts about {:.0} s: switch layouts or cut to b-roll that often.",
-            lengths[lengths.len() / 2].max(1.0)
-        ));
-    }
-
-    // Zooms.
+            dissolves,
+        )
+    });
     let zooms: Vec<&Move> = m
         .moves
         .iter()
         .filter(|v| v.kind == MoveKind::ZoomIn)
         .collect();
-    if zooms.is_empty() {
-        said.push("- Zooms: none, so no zooms.".into());
-        choices.insert("zooms".into(), json!({ "apply": false }));
-    } else {
+    let zooms = (!zooms.is_empty()).then(|| {
         let mut scales: Vec<f32> = zooms.iter().map(|v| v.scale).collect();
         scales.sort_by(f32::total_cmp);
-        let scale = (scales[scales.len() / 2] as f64).clamp(1.1, 2.5);
-        let eased = zooms.iter().filter(|v| v.eased).count() * 2 >= zooms.len();
-        let per_minute = zooms.len() as f64 / minutes;
+        (
+            zooms.len() as f64 / minutes,
+            scales[scales.len() / 2] as f64,
+            zooms.iter().filter(|v| v.eased).count() * 2 >= zooms.len(),
+        )
+    });
+    let sound = m.sound.as_ref().map(|read| {
+        let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
+        let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
+        (
+            share,
+            read.bed_under_voice_db().map(f64::from),
+            read.hits.len() as f64 / minutes,
+        )
+    });
+    let graphics = m.graphics.as_ref().map(|g| (g.per_minute(), g.median_s()));
+    Numbers {
+        wpm,
+        cuts,
+        zooms,
+        sound,
+        graphics,
+    }
+}
+
+fn median(values: &[f64]) -> f64 {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    match v.len() {
+        0 => 0.0,
+        n if n % 2 == 1 => v[n / 2],
+        n => (v[n / 2 - 1] + v[n / 2]) / 2.0,
+    }
+}
+
+/// For a recipe of several videos: how many videos a number came from, each one's value, and
+/// whether they differ a lot (the largest over 1.5 times the smallest). Empty for one video.
+fn across(values: &[f64], total: usize, decimals: usize) -> String {
+    if total < 2 {
+        return String::new();
+    }
+    let each: Vec<String> = values.iter().map(|v| format!("{v:.decimals$}")).collect();
+    let (lo, hi) = values
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+    let differ = values.len() > 1 && hi > lo.max(0.0) * 1.5 + 1e-9;
+    format!(
+        " Median of {} of {total} videos ({}){}.",
+        values.len(),
+        each.join(", "),
+        if differ {
+            "; they differ a lot: ask the user which to follow"
+        } else {
+            ""
+        }
+    )
+}
+
+/// For a recipe of several videos whose choice differs: how many chose each. Empty when they
+/// agree.
+fn split(choices: &[&str]) -> String {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for c in choices {
+        match counts.iter_mut().find(|(name, _)| name == c) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((c, 1)),
+        }
+    }
+    if counts.len() < 2 {
+        return String::new();
+    }
+    format!(
+        " They differ: {}.",
+        counts
+            .iter()
+            .map(|(c, n)| format!("`{c}` in {n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
+fn pace_preset(wpm: f64) -> &'static str {
+    if wpm >= 190.0 {
+        "tight"
+    } else if wpm >= 155.0 {
+        "balanced"
+    } else {
+        "gentle"
+    }
+}
+
+/// Several caption readings as one: the medians of their numbers, the first one's colours.
+fn merged_captions(
+    reads: &[&(crate::media::caption_read::Reading, Option<f64>)],
+) -> (crate::media::caption_read::Reading, Option<f64>) {
+    let mut out = reads[0].clone();
+    if reads.len() < 2 {
+        return out;
+    }
+    let m = |f: &dyn Fn(&crate::media::caption_read::Reading) -> f64| {
+        median(&reads.iter().map(|r| f(&r.0)).collect::<Vec<_>>())
+    };
+    let read = &mut out.0;
+    read.shown = m(&|r| r.shown as f64) as f32;
+    read.centre = (
+        m(&|r| r.centre.0 as f64) as f32,
+        m(&|r| r.centre.1 as f64) as f32,
+    );
+    read.top = m(&|r| r.top as f64) as f32;
+    read.bottom = m(&|r| r.bottom as f64) as f32;
+    read.line_height = m(&|r| r.line_height as f64) as f32;
+    read.lines = m(&|r| r.lines as f64).round() as u32;
+    read.words = m(&|r| r.words as f64).round() as u32;
+    let pers: Vec<f64> = reads.iter().filter_map(|r| r.1).collect();
+    out.1 = (!pers.is_empty()).then(|| median(&pers));
+    out
+}
+
+/// The recipe's lines, its draft preset and its draft caption look (when captions were read).
+fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
+    let total = all.len();
+    let nums: Vec<Numbers> = all.iter().map(numbers).collect();
+    let titles = all
+        .iter()
+        .map(|m| m.title.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ids = all
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut said = vec![if total == 1 {
+        format!("Recipe from {} ({}):", all[0].title, all[0].id)
+    } else {
+        format!(
+            "Recipe from {total} videos: {} (medians):",
+            all.iter()
+                .map(|m| format!("{} ({})", m.title, m.id))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }];
+    let mut values = serde_json::Map::new();
+    let mut choices = serde_json::Map::new();
+    let mut rules = vec![format!(
+        "Edited like {titles} (`video_research` {ids}): pace, zooms, captions, sound and \
+         graphics as measured there."
+    )];
+    let portraits = all.iter().filter(|m| m.portrait).count();
+    if portraits * 2 > total {
+        values.insert("layout".into(), json!({ "aspectRatio": "9:16" }));
+        said.push(format!(
+            "- Shape: portrait, so 9:16.{}",
+            if portraits < total {
+                format!(" They differ: portrait in {portraits} of {total}.")
+            } else {
+                String::new()
+            }
+        ));
+    } else if portraits > 0 {
+        said.push(format!(
+            "- Shape: landscape in {} of {total}, so kept.",
+            total - portraits
+        ));
+    }
+
+    // Pace: words a minute picks how hard silence is cut.
+    let wpms: Vec<f64> = nums.iter().filter_map(|n| n.wpm).collect();
+    if wpms.is_empty() {
+        said.push("- Pace: too few words in the transcript to say.".into());
+    } else {
+        let wpm = median(&wpms);
+        let preset = pace_preset(wpm);
+        said.push(format!(
+            "- Pace: {wpm:.0} words a minute (transcript), so silence cuts `{preset}` (a guess \
+             from the pace).{}{}",
+            across(&wpms, total, 0),
+            split(&wpms.iter().map(|&w| pace_preset(w)).collect::<Vec<_>>())
+        ));
+        choices.insert(
+            "silence".into(),
+            json!({ "apply": true, "preset": preset, "microphones": "all" }),
+        );
+    }
+
+    // Cuts.
+    let cut: Vec<(f64, f64, usize)> = nums.iter().filter_map(|n| n.cuts).collect();
+    if cut.is_empty() {
+        said.push("- Shots: one shot, no cuts.".into());
+    } else {
+        let per_minute: Vec<f64> = nums.iter().map(|n| n.cuts.map_or(0.0, |c| c.0)).collect();
+        let shot = median(&cut.iter().map(|c| c.1).collect::<Vec<_>>());
+        said.push(format!(
+            "- Shots: {:.1} cuts a minute, a shot {shot:.1} s at the median ({} dissolves) \
+             (rhythm). No setting holds this: match it with layout switches and b-roll.{}",
+            median(&per_minute),
+            cut.iter().map(|c| c.2).sum::<usize>(),
+            across(&per_minute, total, 1)
+        ));
+        rules.push(format!(
+            "A shot lasts about {:.0} s: switch layouts or cut to b-roll that often.",
+            shot.max(1.0)
+        ));
+    }
+
+    // Zooms.
+    let zoomed: Vec<(f64, f64, bool)> = nums.iter().filter_map(|n| n.zooms).collect();
+    if zoomed.len() * 2 < total || zoomed.is_empty() {
+        said.push(if total == 1 {
+            "- Zooms: none, so no zooms.".into()
+        } else {
+            format!(
+                "- Zooms: in only {} of {total} videos, so no zooms.",
+                zoomed.len()
+            )
+        });
+        choices.insert("zooms".into(), json!({ "apply": false }));
+    } else {
+        let all_rates: Vec<f64> = nums.iter().map(|n| n.zooms.map_or(0.0, |z| z.0)).collect();
+        let per_minute = median(&all_rates);
+        let scale = median(&zoomed.iter().map(|z| z.1).collect::<Vec<_>>()).clamp(1.1, 2.5);
+        let eased = zoomed.iter().filter(|z| z.2).count() * 2 >= zoomed.len();
         // A zoom is held at least until the next is due, at most 5 s.
         let hold_ms = ((60_000.0 / per_minute.max(0.1)) as u32 / 2).clamp(1500, 5000);
         said.push(format!(
             "- Zooms: {per_minute:.1} zoom-ins a minute to {scale:.2}x at the median, {} \
-             (rhythm).",
-            if eased { "eased" } else { "not eased" }
+             (rhythm).{}",
+            if eased { "eased" } else { "not eased" },
+            across(&all_rates, total, 1)
         ));
         choices.insert(
             "zooms".into(),
@@ -1394,114 +1616,177 @@ fn recipe_draft(m: &Measures) -> (Vec<String>, Value, Option<Value>) {
 
     // Captions.
     let mut style = None;
-    match &m.captions {
-        None => said.push(
+    let reads: Vec<_> = all.iter().filter_map(|m| m.captions.as_ref()).collect();
+    let showing: Vec<_> = reads
+        .iter()
+        .copied()
+        .filter(|r| r.0.shown >= 0.05)
+        .collect();
+    let from = |n: usize| {
+        if total < 2 {
+            String::new()
+        } else {
+            format!(" From {n} of {total} videos; colours from the first.")
+        }
+    };
+    if reads.is_empty() {
+        said.push(
             "- Captions: not measured; give `region` (where they sit, from `frames`) to measure them.".into(),
-        ),
-        Some((read, _)) if read.shown < 0.05 => {
-            said.push("- Captions: none in the region, so captions off.".into());
-            values.insert("captions".into(), json!({ "enabled": false }));
-        }
-        Some((read, per)) => {
-            let (position, offset) = if read.centre.1 > 0.66 {
-                ("bottom", (1.0 - read.bottom) * 100.0)
-            } else if read.centre.1 < 0.33 {
-                ("top", read.top * 100.0)
+        );
+    } else if showing.is_empty() || showing.len() * 2 < reads.len() {
+        said.push(format!(
+            "- Captions: none in the region, so captions off.{}",
+            if total < 2 {
+                String::new()
             } else {
-                ("middle", 0.0)
-            };
-            // A line with its outline is about 1.25 of the font's size.
-            let font = read.line_height * 100.0 / 1.25;
-            let way = match per {
-                Some(p) if *p <= 1.6 => "pop",
-                Some(p) if *p <= 4.0 => "static",
-                Some(_) => "static",
-                None => "karaoke",
-            };
-            said.push(format!(
-                "- Captions: on {:.0}% of the time, {position} ({offset:.0}% from the edge), font \
-                 {font:.1}% of the height, {} line(s), about {} words at once, {} (captions).",
-                read.shown * 100.0,
-                read.lines,
-                read.words,
-                match per {
-                    Some(p) => format!("{p:.1} words a change, so `{way}`"),
-                    None => "no words to time changes against, so `karaoke` (a guess)".into(),
-                }
-            ));
-            values.insert(
-                "captions".into(),
-                json!({
-                    "enabled": true,
-                    "position": position,
-                    "offsetPct": (offset * 10.0).round() / 10.0,
-                    "fontSizePct": (font * 10.0).round() / 10.0,
-                    "maxWords": read.words.clamp(1, 12),
-                    "maxLines": read.lines.clamp(1, 3)
-                }),
-            );
-            let mut look = json!({ "style": way, "outline": read.outline.is_some() });
-            if let Some(fill) = &read.fill {
-                look["textColor"] = json!(fill.hex());
+                format!(" Captions in {} of {}.", showing.len(), reads.len())
             }
-            if let Some(emphasis) = &read.emphasis {
-                look["emphasis"] = json!(true);
-                look["emphasisColor"] = json!(emphasis.hex());
+        ));
+        values.insert("captions".into(), json!({ "enabled": false }));
+    } else {
+        let (read, per) = merged_captions(&showing);
+        let (position, offset) = if read.centre.1 > 0.66 {
+            ("bottom", (1.0 - read.bottom) * 100.0)
+        } else if read.centre.1 < 0.33 {
+            ("top", read.top * 100.0)
+        } else {
+            ("middle", 0.0)
+        };
+        // A line with its outline is about 1.25 of the font's size.
+        let font = read.line_height * 100.0 / 1.25;
+        let way_of = |per: Option<f64>| match per {
+            Some(p) if p <= 1.6 => "pop",
+            Some(_) => "static",
+            None => "karaoke",
+        };
+        let way = way_of(per);
+        said.push(format!(
+            "- Captions: on {:.0}% of the time, {position} ({offset:.0}% from the edge), font \
+             {font:.1}% of the height, {} line(s), about {} words at once, {} (captions).{}{}",
+            read.shown * 100.0,
+            read.lines,
+            read.words,
+            match per {
+                Some(p) => format!("{p:.1} words a change, so `{way}`"),
+                None => "no words to time changes against, so `karaoke` (a guess)".into(),
+            },
+            from(showing.len()),
+            if total < 2 {
+                String::new()
+            } else {
+                split(&showing.iter().map(|r| way_of(r.1)).collect::<Vec<_>>())
             }
-            if let Some(boxed) = &read.boxed {
-                look["boxed"] = json!({ "on": true, "color": boxed.hex(), "opacity": 1.0 });
-            }
-            style = Some(json!({ "captions": look }));
+        ));
+        values.insert(
+            "captions".into(),
+            json!({
+                "enabled": true,
+                "position": position,
+                "offsetPct": (offset * 10.0).round() / 10.0,
+                "fontSizePct": (font * 10.0).round() / 10.0,
+                "maxWords": read.words.clamp(1, 12),
+                "maxLines": read.lines.clamp(1, 3)
+            }),
+        );
+        let mut look = json!({ "style": way, "outline": read.outline.is_some() });
+        if let Some(fill) = &read.fill {
+            look["textColor"] = json!(fill.hex());
         }
+        if let Some(emphasis) = &read.emphasis {
+            look["emphasis"] = json!(true);
+            look["emphasisColor"] = json!(emphasis.hex());
+        }
+        if let Some(boxed) = &read.boxed {
+            look["boxed"] = json!({ "on": true, "color": boxed.hex(), "opacity": 1.0 });
+        }
+        style = Some(json!({ "captions": look }));
     }
 
     // Sound.
-    match &m.sound {
-        None => said.push("- Sound: not measured (no sound read).".into()),
-        Some(read) => {
-            let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
-            let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
-            if share >= 0.5 {
-                let under = read.bed_under_voice_db();
-                said.push(format!(
-                    "- Music: a bed {:.0}% of the time{} (sound).",
-                    share * 100.0,
-                    under.map_or(String::new(), |u| format!(", {u:.0} dB under the voice"))
-                ));
-                choices.insert("music".into(), json!({ "apply": true }));
-                if let Some(under) = under {
-                    values.insert(
-                        "audio".into(),
-                        json!({ "normalize": true,
-                                "musicUnderSpeechDb": under.round().clamp(6.0, 30.0) }),
-                    );
-                }
-            } else {
-                said.push(format!(
-                    "- Music: a bed only {:.0}% of the time, so none (sound).",
-                    share * 100.0
-                ));
-                choices.insert("music".into(), json!({ "apply": false }));
-            }
-            let per_minute = read.hits.len() as f64 / minutes;
+    let sounds: Vec<(f64, Option<f64>, f64)> = nums.iter().filter_map(|n| n.sound).collect();
+    if sounds.is_empty() {
+        said.push("- Sound: not measured (no sound read).".into());
+    } else {
+        let shares: Vec<f64> = sounds.iter().map(|s| s.0 * 100.0).collect();
+        let share = median(&shares) / 100.0;
+        if share >= 0.5 {
+            let unders: Vec<f64> = sounds.iter().filter_map(|s| s.1).collect();
+            let under = (!unders.is_empty()).then(|| median(&unders));
             said.push(format!(
-                "- Sound effects: {per_minute:.1} a minute (sound); look at their moments to \
-                 say what they go with."
+                "- Music: a bed {:.0}% of the time{} (sound).{}",
+                share * 100.0,
+                under.map_or(String::new(), |u| format!(", {u:.0} dB under the voice")),
+                across(&shares, total, 0)
+            ));
+            choices.insert("music".into(), json!({ "apply": true }));
+            if let Some(under) = under {
+                values.insert(
+                    "audio".into(),
+                    json!({ "normalize": true,
+                            "musicUnderSpeechDb": under.round().clamp(6.0, 30.0) }),
+                );
+            }
+        } else {
+            said.push(format!(
+                "- Music: a bed only {:.0}% of the time, so none (sound).{}",
+                share * 100.0,
+                across(&shares, total, 0)
+            ));
+            choices.insert("music".into(), json!({ "apply": false }));
+        }
+        let hits: Vec<f64> = sounds.iter().map(|s| s.2).collect();
+        let per_minute = median(&hits);
+        said.push(format!(
+            "- Sound effects: {per_minute:.1} a minute (sound); look at their moments to \
+             say what they go with.{}",
+            across(&hits, total, 1)
+        ));
+        choices.insert(
+            "sounds".into(),
+            json!({ "apply": per_minute >= 0.5,
+                    "perMinute": (per_minute * 10.0).round() / 10.0 }),
+        );
+    }
+
+    // Graphics.
+    let graphics: Vec<(f64, Option<f64>)> = nums.iter().filter_map(|n| n.graphics).collect();
+    if graphics.is_empty() {
+        said.push(
+            "- Graphics: not measured (the frames could not be read): count them on `frames` \
+             and set `choices.graphics.perMinute`."
+                .into(),
+        );
+    } else {
+        let rates: Vec<f64> = graphics.iter().map(|g| g.0).collect();
+        let per_minute = median(&rates);
+        let lengths: Vec<f64> = graphics.iter().filter_map(|g| g.1).collect();
+        if lengths.is_empty() {
+            said.push(format!(
+                "- Graphics: none found over the shots (frames, an estimate), so none.{}",
+                across(&rates, total, 1)
+            ));
+            choices.insert("graphics".into(), json!({ "apply": false }));
+        } else {
+            let length = median(&lengths);
+            said.push(format!(
+                "- Graphics: about {per_minute:.1} a minute, on screen {length:.1} s at the \
+                 median (frames). An estimate: parts of the picture that appear over a shot \
+                 and go; check a few on `frames`.{}",
+                across(&rates, total, 1)
             ));
             choices.insert(
-                "sounds".into(),
-                json!({ "apply": per_minute >= 0.5,
+                "graphics".into(),
+                json!({ "apply": per_minute >= 0.3,
                         "perMinute": (per_minute * 10.0).round() / 10.0 }),
             );
+            rules.push(format!(
+                "About {per_minute:.1} graphics a minute, each on screen about {:.0} s.",
+                length.max(1.0)
+            ));
         }
     }
-    said.push(
-        "- Graphics: not measured here: count them on `frames` (step 2 of copying a style) and \
-         set `choices.graphics.perMinute`."
-            .into(),
-    );
     let preset = json!({
-        "description": format!("Edited like {}.", m.title),
+        "description": format!("Edited like {titles}."),
         "values": values,
         "choices": choices,
         "rules": rules.iter().map(|r| format!("- {r}")).collect::<Vec<_>>().join("\n"),
@@ -1509,8 +1794,8 @@ fn recipe_draft(m: &Measures) -> (Vec<String>, Value, Option<Value>) {
     (said, preset, style)
 }
 
-fn recipe_text(m: &Measures) -> String {
-    let (mut said, preset, style) = recipe_draft(m);
+fn recipe_text(all: &[Measures]) -> String {
+    let (mut said, preset, style) = recipe_draft(all);
     said.push(format!(
         "\nDraft preset, for `library` `kind: preset` `op: set` `set` (name: the preset to start \
          from; `saveAs`: a new name):\n{}",
@@ -1879,6 +2164,7 @@ mod tests {
             op,
             url: None,
             id: Some("made".into()),
+            ids: Vec::new(),
             from_s: None,
             to_s: None,
             count: None,
@@ -1895,9 +2181,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_recipe_drafts_a_preset_and_caption_look_that_save() {
-        use crate::media::{caption_read, sound_read};
+    /// A 2-minute reference's measures: `words` said over all of it, ten cuts, four zooms,
+    /// captions, a bed and six 4 s graphics.
+    fn tips(id: &str, words: usize) -> Measures {
+        use crate::media::{caption_read, graphics_read, sound_read};
         use crate::style::measure::Swatch;
         let swatch = |rgb| Some(Swatch { rgb, share: 0.3 });
         let zoom = |at: u64| Move {
@@ -1909,12 +2196,12 @@ mod tests {
             shift: (0.0, 0.0),
             eased: true,
         };
-        let measures = Measures {
-            id: "abc".into(),
+        Measures {
+            id: id.into(),
             title: "Fast tips".into(),
             duration_us: 120_000_000,
             portrait: true,
-            words: 400,
+            words,
             spoken_us: 120_000_000,
             transitions: (1..=10)
                 .map(|i| Transition {
@@ -1952,8 +2239,18 @@ mod tests {
                 hits: Vec::new(),
                 changes: Vec::new(),
             }),
-        };
-        let (said, preset, style) = recipe_draft(&measures);
+            graphics: Some(graphics_read::Reading {
+                duration_us: 120_000_000,
+                shown: (0..6)
+                    .map(|i| (i * 20_000_000, i * 20_000_000 + 4_000_000))
+                    .collect(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_recipe_drafts_a_preset_and_caption_look_that_save() {
+        let (said, preset, style) = recipe_draft(&[tips("abc", 400)]);
         let said = said.join("\n");
         for line in [
             "200 words a minute (transcript), so silence cuts `tight`",
@@ -1962,12 +2259,15 @@ mod tests {
             "bottom (26% from the edge), font 4.0% of the height, 1 line(s), about 2 words",
             "1.1 words a change, so `pop`",
             "a bed 100% of the time, 14 dB under the voice",
+            "Graphics: about 3.0 a minute, on screen 4.0 s at the median (frames). An estimate",
         ] {
             assert!(said.contains(line), "{line:?} in:\n{said}");
         }
         assert_eq!(preset["values"]["layout"]["aspectRatio"], "9:16");
         assert_eq!(preset["values"]["audio"]["musicUnderSpeechDb"], 14.0);
         assert_eq!(preset["choices"]["zooms"]["settings"]["clickScale"], 1.5);
+        assert_eq!(preset["choices"]["graphics"]["perMinute"], 3.0);
+        assert!(!said.contains("Median of"), "{said}");
 
         // Both drafts save: the preset over the tutorial's, the look over the default style's.
         let tutorial = crate::preset::builtin().remove(0);
@@ -1976,12 +2276,40 @@ mod tests {
         let saved: crate::preset::Preset = serde_json::from_value(value).unwrap();
         saved.validate().unwrap();
         assert_eq!(saved.values["captions"]["maxWords"], 2);
+        assert_eq!(saved.choices["graphics"]["fullScreenShare"], 0.25);
         let mut look = serde_json::to_value(crate::style::builtin().remove(0)).unwrap();
         crate::preset::merge(&mut look, &style.expect("a caption look"));
         let look: crate::style::Style = serde_json::from_value(look).unwrap();
         look.validate().unwrap();
         assert_eq!(look.captions.style, crate::captions::CaptionStyle::Pop);
         assert_eq!(look.captions.text_color, "#FFFFFF");
+    }
+
+    #[test]
+    fn a_recipe_of_several_videos_takes_medians_and_says_where_they_differ() {
+        let mut slow = tips("b", 200);
+        slow.portrait = false;
+        slow.graphics = None;
+        let (said, preset, _) = recipe_draft(&[tips("a", 400), slow, tips("c", 380)]);
+        let said = said.join("\n");
+        for line in [
+            "Recipe from 3 videos: Fast tips (a), Fast tips (b), Fast tips (c) (medians):",
+            "- Shape: portrait, so 9:16. They differ: portrait in 2 of 3.",
+            "190 words a minute (transcript), so silence cuts `tight` (a guess from the pace). \
+             Median of 3 of 3 videos (200, 100, 190); they differ a lot: ask the user which to \
+             follow. They differ: `tight` in 2, `gentle` in 1.",
+            "5.0 cuts a minute, a shot 11.0 s at the median (0 dissolves)",
+            "Median of 3 of 3 videos (5.0, 5.0, 5.0).",
+            "From 3 of 3 videos; colours from the first.",
+            "Graphics: about 3.0 a minute",
+            "Median of 2 of 3 videos (3.0, 3.0).",
+        ] {
+            assert!(said.contains(line), "{line:?} in:\n{said}");
+        }
+        assert_eq!(preset["choices"]["silence"]["preset"], "tight");
+        assert!(preset["rules"].as_str().unwrap().starts_with(
+            "- Edited like Fast tips, Fast tips, Fast tips (`video_research` a, b, c)"
+        ));
     }
 
     #[test]
@@ -2210,6 +2538,7 @@ mod tests {
             op: Op::Transcript,
             url: None,
             id: None,
+            ids: Vec::new(),
             from_s: from,
             to_s: to,
             count: None,

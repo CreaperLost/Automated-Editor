@@ -3,6 +3,7 @@ pub mod audio;
 pub mod caption_read;
 pub mod declick;
 pub mod ffmpeg;
+pub mod graphics_read;
 pub mod motion;
 mod native;
 pub mod polish;
