@@ -93,9 +93,11 @@ pub static TOOLS: [ToolDef; 4] = [
         belong in; `join` with `ids` and `id` puts reports of one event worded differently into \
         that story's group; `create` with `idea` (an idea's id) or `topic`, `format` (long \
         or short) and `preset` (a genre; default the explainer) makes a production and opens \
-        it; `cast` with `voices` ({speaker: voice}) is done once every speaker has one; `list` the productions; `made` the videos already \
+        it; `cast` with `voices` ({speaker: voice}) or `characters` (library names) is done \
+        once every speaker has one; `list` the productions; `made` the videos already \
         made. You pick the story with the user: never one marked made. `voice` (after the \
-        review) reads the script with the channel's voice through OpenRouter on the user's \
+        review) reads the script with the channel's voice (a cast: each speaker's) through \
+        OpenRouter on the user's \
         key, puts the narration on the timeline as speech (graphics already placed move with \
         their words), transcribes it and lists names and numbers the transcription heard \
         differently; only changed scenes are paid for again, `scenes` redoes others; `draft` \
@@ -468,6 +470,9 @@ pub struct FacelessArgs {
     /// cast: {speaker: voice}; an empty voice takes one away.
     #[serde(default)]
     pub voices: std::collections::BTreeMap<String, String>,
+    /// cast: library characters by name, each its own speaker and voice.
+    #[serde(default)]
+    pub characters: Vec<String>,
     /// ideas: how many days back (default 3, at most 7).
     #[serde(default)]
     pub days: Option<i64>,
@@ -685,7 +690,13 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
         FacelessOp::Cast => {
             let root = fc::production_root(ctx.state)?;
-            let cast = crate::faceless::genre::set_cast(&root, args.voices)?;
+            let dir = crate::character_library::dir();
+            let characters = args
+                .characters
+                .iter()
+                .map(|name| crate::character_library::find(&dir, name))
+                .collect::<Result<Vec<_>, _>>()?;
+            let cast = crate::faceless::genre::set_cast(&root, args.voices, &characters)?;
             let voices = cast
                 .voices
                 .iter()

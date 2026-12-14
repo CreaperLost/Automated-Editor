@@ -544,9 +544,6 @@ pub fn faceless_voice_impl(
     use faceless::voice;
     let root = production_root(state)?;
     let production = faceless::load(&root).ok_or("Not a faceless video")?;
-    if production.genre.voices == faceless::genre::Voices::Cast {
-        return Err("Voicing a cast, each speaker in their own voice, is not built yet".into());
-    }
     let states = faceless::stage_states(&root, &production);
     let review = states.iter().find(|s| s.id == "review");
     if review.is_none_or(|s| s.state != faceless::StageState::Done) {
@@ -590,15 +587,36 @@ pub fn faceless_voice_impl(
              key), or use the free draft voice",
         )?)
     };
+    // A cast reads each line in its speaker's voice; the draft voice has one voice for all.
+    let mut cast = if production.genre.voices == faceless::genre::Voices::Cast {
+        faceless::genre::load_cast(&root)
+            .ok_or("Cast the speakers first (`faceless` `op: cast`)")?
+            .voices
+    } else {
+        Default::default()
+    };
+    if draft {
+        for voice in cast.values_mut() {
+            *voice = settings.voice.clone();
+        }
+    }
     let redo: Vec<usize> = redo.iter().filter_map(|n| n.checked_sub(1)).collect();
     let previous = voice::load(&root);
     let mut made = {
         let progress = std::sync::Mutex::new(&mut *progress);
-        voice::make(&root, &script, &settings, speak.as_ref(), &redo, &|f, m| {
-            if let Ok(mut p) = progress.lock() {
-                p(f * 0.7, m)
-            }
-        })?
+        voice::make(
+            &root,
+            &script,
+            &settings,
+            &cast,
+            speak.as_ref(),
+            &redo,
+            &|f, m| {
+                if let Ok(mut p) = progress.lock() {
+                    p(f * 0.7, m)
+                }
+            },
+        )?
     };
     if made.generated > 0 && !draft {
         crate::spend::record(

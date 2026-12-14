@@ -22,6 +22,8 @@ const MODELS_URL: &str = "https://openrouter.ai/api/v1/models?output_modalities=
 pub const LEAD_US: u64 = 250_000;
 /// Silence after each scene: the explainer's `SCENE_PADDING`.
 pub const PADDING_US: u64 = 450_000;
+/// Silence between two lines of a scene.
+pub const LINE_GAP_US: u64 = 200_000;
 /// The production's narration files, in `faceless/`.
 pub const FOLDER: &str = "voice";
 const MANIFEST: &str = "manifest.json";
@@ -166,6 +168,18 @@ fn cents(digits: &str) -> String {
 pub struct VoicedScene {
     pub start_us: u64,
     pub end_us: u64,
+    /// A scene of lines: each line's speaker and span, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<VoicedLine>,
+}
+
+/// One line of a scene of lines, in the narration's time.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VoicedLine {
+    pub speaker: String,
+    pub start_us: u64,
+    pub end_us: u64,
 }
 
 /// Something worth a listen: a name or number the transcription didn't hear as written.
@@ -185,6 +199,9 @@ pub struct Issue {
 pub struct Voice {
     pub model: String,
     pub voice: String,
+    /// A cast's voices: speaker → voice.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cast: BTreeMap<String, String>,
     pub speed: f64,
     /// The joined narration, relative to `faceless/`.
     pub narration: String,
@@ -242,8 +259,8 @@ fn hash(text: &str) -> String {
         .collect()
 }
 
-fn fingerprint(settings: &VoiceSettings, spoken: &str) -> String {
-    hash(&format!("{}|{}|{spoken}", settings.model, settings.voice))
+fn fingerprint(model: &str, voice: &str, spoken: &str) -> String {
+    hash(&format!("{model}|{voice}|{spoken}"))
 }
 
 /// The productions being voiced now (their voice folders).
@@ -273,13 +290,26 @@ impl Drop for Job {
     }
 }
 
+/// One take: a line of a scene, read by its speaker's voice.
+struct Take {
+    scene: usize,
+    /// Its files' name: the scene's number for a scene of one line, else scene-line.
+    key: String,
+    speaker: String,
+    voice: String,
+    text: String,
+}
+
 /// Voices the scenes not voiced yet (or changed, or listed in `redo`, 0-based), plays each at
-/// the channel's pace and joins them into one narration file. What was paid for is kept as
-/// soon as it arrives, so a failure part way loses nothing.
+/// the channel's pace and joins them into one narration file. A scene of lines is voiced line
+/// by line, each in its speaker's voice from `cast` (speaker → voice; the narrator reads in
+/// the channel's voice), the lines a short gap apart. What was paid for is kept as soon as it
+/// arrives, so a failure part way loses nothing.
 pub fn make(
     root: &Path,
     script: &Script,
     settings: &VoiceSettings,
+    cast: &BTreeMap<String, String>,
     speak: &dyn Speak,
     redo: &[usize],
     progress: &dyn Fn(f64, &str),
@@ -297,6 +327,46 @@ pub fn make(
             script.scenes.len()
         ));
     }
+    let mut takes: Vec<Take> = Vec::new();
+    for (i, scene) in script.scenes.iter().enumerate() {
+        let lines = scene.all_lines();
+        if lines.is_empty() {
+            return Err(format!("Scene {} has no narration", i + 1));
+        }
+        for (j, line) in lines.iter().enumerate() {
+            let text = spoken_text(line.text.trim());
+            if text.is_empty() {
+                return Err(if lines.len() == 1 {
+                    format!("Scene {} has no narration", i + 1)
+                } else {
+                    format!("Line {} of scene {} is empty", j + 1, i + 1)
+                });
+            }
+            if text.chars().count() > MAX_SCENE_CHARS {
+                return Err(format!(
+                    "Scene {} is longer than {MAX_SCENE_CHARS} characters: split it",
+                    i + 1
+                ));
+            }
+            let speaker = line.speaker.trim().to_string();
+            let voice = match cast.get(&speaker) {
+                Some(voice) => voice.clone(),
+                None if speaker == super::genre::NARRATOR => settings.voice.clone(),
+                None => return Err(format!("{speaker} has no voice: cast them first")),
+            };
+            takes.push(Take {
+                scene: i,
+                key: if lines.len() == 1 {
+                    i.to_string()
+                } else {
+                    format!("{i}-{j}")
+                },
+                speaker,
+                voice,
+                text,
+            });
+        }
+    }
     let dir = folder(root);
     // One voice job per production: the takes, the manifest and the paced files are shared.
     let _job = Job::start(&dir)?;
@@ -304,30 +374,16 @@ pub fn make(
     let manifest_path = dir.join(MANIFEST);
     let mut manifest: BTreeMap<String, String> =
         crate::files::load_json(&manifest_path).unwrap_or_default();
-    let spoken: Vec<String> = script
-        .scenes
+    let raw = |key: &str| dir.join(format!("raw{key}.{}", speak.extension()));
+    let prints: Vec<String> = takes
         .iter()
-        .map(|s| spoken_text(s.spoken().trim()))
+        .map(|t| fingerprint(&settings.model, &t.voice, &t.text))
         .collect();
-    if let Some(i) = spoken.iter().position(|s| s.is_empty()) {
-        return Err(format!("Scene {} has no narration", i + 1));
-    }
-    if let Some(i) = spoken
-        .iter()
-        .position(|s| s.chars().count() > MAX_SCENE_CHARS)
-    {
-        return Err(format!(
-            "Scene {} is longer than {MAX_SCENE_CHARS} characters: split it",
-            i + 1
-        ));
-    }
-    let raw = |i: usize| dir.join(format!("raw{i}.{}", speak.extension()));
-    let prints: Vec<String> = spoken.iter().map(|s| fingerprint(settings, s)).collect();
-    let todo: Vec<usize> = (0..spoken.len())
-        .filter(|&i| {
-            redo.contains(&i)
-                || manifest.get(&i.to_string()) != Some(&prints[i])
-                || !raw(i).is_file()
+    let todo: Vec<usize> = (0..takes.len())
+        .filter(|&t| {
+            redo.contains(&takes[t].scene)
+                || manifest.get(&takes[t].key) != Some(&prints[t])
+                || !raw(&takes[t].key).is_file()
         })
         .collect();
     let total = todo.len();
@@ -335,75 +391,101 @@ pub fn make(
     for (batch, chunk) in todo.chunks(AT_ONCE).enumerate() {
         progress(
             (batch * AT_ONCE) as f64 / total.max(1) as f64 * 0.8,
-            &format!("Voicing scenes {} of {total}", batch * AT_ONCE + 1),
+            &format!("Voicing {} of {total}", batch * AT_ONCE + 1),
         );
         let results: Vec<(usize, Result<Vec<u8>, String>)> = std::thread::scope(|scope| {
             let handles: Vec<_> = chunk
                 .iter()
-                .map(|&i| {
-                    let text = &spoken[i];
+                .map(|&t| {
+                    let take = &takes[t];
                     (
-                        i,
-                        scope.spawn(move || speak.speak(&settings.model, &settings.voice, text)),
+                        t,
+                        scope.spawn(move || speak.speak(&settings.model, &take.voice, &take.text)),
                     )
                 })
                 .collect();
             handles
                 .into_iter()
-                .map(|(i, h)| {
+                .map(|(t, h)| {
                     (
-                        i,
+                        t,
                         h.join()
                             .unwrap_or_else(|_| Err("The voice call stopped".into())),
                     )
                 })
                 .collect()
         });
-        for (i, result) in results {
+        for (t, result) in results {
+            let take = &takes[t];
             match result {
                 Ok(bytes) => {
-                    std::fs::write(raw(i), bytes).map_err(|e| format!("Saving scene {i}: {e}"))?;
-                    manifest.insert(i.to_string(), prints[i].clone());
+                    std::fs::write(raw(&take.key), bytes)
+                        .map_err(|e| format!("Saving scene {}: {e}", take.scene))?;
+                    manifest.insert(take.key.clone(), prints[t].clone());
                 }
-                Err(error) => failures.push(format!("scene {}: {error}", i + 1)),
+                Err(error) => failures.push(if take.key.contains('-') {
+                    format!("scene {} ({}): {error}", take.scene + 1, take.speaker)
+                } else {
+                    format!("scene {}: {error}", take.scene + 1)
+                }),
             }
         }
         crate::files::save_json(&manifest_path, &manifest)?;
     }
     if !failures.is_empty() {
         return Err(format!(
-            "{} of {total} scenes were not voiced ({}); the rest are kept, so trying again pays only for these",
+            "{} of {total} takes were not voiced ({}); the rest are kept, so trying again pays only for these",
             failures.len(),
             failures.join("; ")
         ));
     }
     progress(0.85, "Setting the pace");
-    let mut parts = Vec::with_capacity(spoken.len());
-    let mut scenes = Vec::with_capacity(spoken.len());
+    let mut parts = Vec::with_capacity(takes.len());
+    let mut scenes: Vec<VoicedScene> = Vec::with_capacity(script.scenes.len());
     let mut cursor = LEAD_US;
-    for i in 0..spoken.len() {
-        let paced = dir.join(format!("vo{i}.wav"));
-        crate::media::ffmpeg::retime_audio_wav(&raw(i), settings.speed, &paced)?;
+    for (t, take) in takes.iter().enumerate() {
+        let first = t == 0 || takes[t - 1].scene != take.scene;
+        if !first {
+            cursor += LINE_GAP_US;
+        }
+        let paced = dir.join(format!("vo{}.wav", take.key));
+        crate::media::ffmpeg::retime_audio_wav(&raw(&take.key), settings.speed, &paced)?;
         let length = crate::media::ffmpeg::duration_us(&paced)?;
-        scenes.push(VoicedScene {
-            start_us: cursor,
-            end_us: cursor + length,
-        });
+        if first {
+            scenes.push(VoicedScene {
+                start_us: cursor,
+                end_us: cursor,
+                lines: Vec::new(),
+            });
+        }
+        let scene = scenes.last_mut().expect("pushed");
+        scene.end_us = cursor + length;
+        if !script.scenes[take.scene].lines.is_empty() {
+            scene.lines.push(VoicedLine {
+                speaker: take.speaker.clone(),
+                start_us: cursor,
+                end_us: cursor + length,
+            });
+        }
         parts.push((paced, cursor));
-        cursor += length + PADDING_US;
+        cursor += length;
+        if takes.get(t + 1).is_none_or(|next| next.scene != take.scene) {
+            cursor += PADDING_US;
+        }
     }
     progress(0.92, "Joining the scenes");
     // Named by the takes' own audio, not the words asked for: a take voiced again from the
     // same words is a new narration, with its own asset, transcript and listen.
-    let mut takes = Sha256::new();
-    for i in 0..spoken.len() {
-        let bytes = std::fs::read(raw(i)).map_err(|e| format!("Reading scene {i}: {e}"))?;
-        takes.update(Sha256::digest(&bytes));
+    let mut heard = Sha256::new();
+    for take in &takes {
+        let bytes = std::fs::read(raw(&take.key))
+            .map_err(|e| format!("Reading scene {}: {e}", take.scene))?;
+        heard.update(Sha256::digest(&bytes));
     }
-    takes.update(format!("|{}|{LEAD_US}|{PADDING_US}", settings.speed).as_bytes());
+    heard.update(format!("|{}|{LEAD_US}|{PADDING_US}", settings.speed).as_bytes());
     let name = format!(
         "narration-{}.wav",
-        takes
+        heard
             .finalize()
             .iter()
             .take(10)
@@ -416,7 +498,7 @@ pub fn make(
         let _ = std::fs::remove_file(paced);
     }
     assembled?;
-    let chars: usize = todo.iter().map(|&i| spoken[i].chars().count()).sum();
+    let chars: usize = todo.iter().map(|&t| takes[t].text.chars().count()).sum();
     let cost_usd = if todo.is_empty() {
         Some(0.0)
     } else {
@@ -424,9 +506,15 @@ pub fn make(
             .price_per_char(&settings.model)
             .map(|price| price * chars as f64)
     };
+    let used: BTreeMap<String, String> = takes
+        .iter()
+        .filter(|t| t.speaker != super::genre::NARRATOR)
+        .map(|t| (t.speaker.clone(), t.voice.clone()))
+        .collect();
     Ok(Voice {
         model: settings.model.clone(),
         voice: settings.voice.clone(),
+        cast: used,
         speed: settings.speed,
         narration: format!("{FOLDER}/{name}"),
         duration_us: cursor,
@@ -740,6 +828,7 @@ mod tests {
                 .map(|i| VoicedScene {
                     start_us: i * 10_000_000,
                     end_us: i * 10_000_000 + 9_000_000,
+                    lines: Vec::new(),
                 })
                 .collect(),
             ..Default::default()
@@ -814,15 +903,42 @@ mod tests {
         };
         let tone = Tone(Default::default());
         let settings = VoiceSettings::default();
-        let first = make(root, &script, &settings, &tone, &[], &|_, _| {}).unwrap();
-        let again = make(root, &script, &settings, &tone, &[0], &|_, _| {}).unwrap();
+        let first = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
+        let again = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[0],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(again.generated, 1);
         assert_ne!(again.narration, first.narration, "new audio, new narration");
         assert!(
             root.join("faceless").join(&first.narration).is_file(),
             "kept for undo"
         );
-        let kept = make(root, &script, &settings, &tone, &[], &|_, _| {}).unwrap();
+        let kept = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!((kept.generated, kept.narration), (0, again.narration));
     }
 
@@ -864,10 +980,27 @@ mod tests {
         };
         let other = Tone(Default::default());
         std::thread::scope(|scope| {
-            let first =
-                scope.spawn(|| make(root, &script("Job A."), &settings, &slow, &[], &|_, _| {}));
+            let first = scope.spawn(|| {
+                make(
+                    root,
+                    &script("Job A."),
+                    &settings,
+                    &BTreeMap::new(),
+                    &slow,
+                    &[],
+                    &|_, _| {},
+                )
+            });
             started.recv().unwrap();
-            let second = make(root, &script("Job B."), &settings, &other, &[], &|_, _| {});
+            let second = make(
+                root,
+                &script("Job B."),
+                &settings,
+                &BTreeMap::new(),
+                &other,
+                &[],
+                &|_, _| {},
+            );
             assert!(second.unwrap_err().contains("already being made"));
             assert_eq!(
                 other.0.load(std::sync::atomic::Ordering::SeqCst),
@@ -877,7 +1010,16 @@ mod tests {
             go.send(()).unwrap();
             first.join().unwrap().unwrap();
         });
-        let after = make(root, &script("Job B."), &settings, &other, &[], &|_, _| {}).unwrap();
+        let after = make(
+            root,
+            &script("Job B."),
+            &settings,
+            &BTreeMap::new(),
+            &other,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(after.generated, 1);
     }
 
@@ -925,7 +1067,16 @@ mod tests {
         };
         let tone = Tone(Default::default());
         let settings = VoiceSettings::default();
-        let first = make(root, &script, &settings, &tone, &[], &|_, _| {}).unwrap();
+        let first = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(first.generated, 2);
         assert_eq!(tone.0.load(std::sync::atomic::Ordering::SeqCst), 2);
         assert_eq!(first.scenes[0].start_us, LEAD_US);
@@ -939,19 +1090,180 @@ mod tests {
         assert_eq!(first.duration_us, first.scenes[1].end_us + PADDING_US);
         assert!(root.join("faceless").join(&first.narration).is_file());
         // Unchanged: nothing is paid for.
-        let again = make(root, &script, &settings, &tone, &[], &|_, _| {}).unwrap();
+        let again = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(
             (again.generated, again.narration.clone()),
             (0, first.narration.clone())
         );
         // One scene changed, one asked for again.
         script.scenes[1].narration = "A different second scene.".into();
-        let changed = make(root, &script, &settings, &tone, &[0], &|_, _| {}).unwrap();
+        let changed = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[0],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(changed.generated, 2);
         assert_ne!(changed.narration, first.narration);
-        let fourth = make(root, &script, &settings, &tone, &[], &|_, _| {}).unwrap();
+        let fourth = make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[],
+            &|_, _| {},
+        )
+        .unwrap();
         assert_eq!(fourth.generated, 0);
         assert_eq!(fourth.narration, changed.narration);
-        assert!(make(root, &script, &settings, &tone, &[5], &|_, _| {}).is_err());
+        assert!(make(
+            root,
+            &script,
+            &settings,
+            &BTreeMap::new(),
+            &tone,
+            &[5],
+            &|_, _| {}
+        )
+        .is_err());
+    }
+
+    /// GEN-2's acceptance: two library characters voice a two-line scene in two voices, line
+    /// by line in order; a second production casts the same characters from the library.
+    #[test]
+    fn two_characters_voice_a_scene_and_a_second_production_reuses_them() {
+        use crate::character_library as characters;
+        use crate::faceless::{self as fl, genre, script};
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        /// Remembers each call's voice and words, and answers with a tone.
+        struct Heard(Tone, std::sync::Mutex<Vec<(String, String)>>);
+        impl Speak for Heard {
+            fn speak(&self, model: &str, voice: &str, text: &str) -> Result<Vec<u8>, String> {
+                self.1.lock().unwrap().push((voice.into(), text.into()));
+                self.0.speak(model, voice, text)
+            }
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("characters");
+        let set = |voice: &str| characters::Change {
+            voice: Some(voice.into()),
+            makers: BTreeMap::from([(
+                "stickman".to_string(),
+                serde_json::json!({ "pose": "waving" }),
+            )]),
+            ..Default::default()
+        };
+        characters::save(&library, "Mara", set("alloy"), &[]).unwrap();
+        characters::save(&library, "Lamp", set("onyx"), &[]).unwrap();
+        let genre = genre::Genre {
+            story: genre::Story::Fiction,
+            script: genre::ScriptKind::Lines,
+            voices: genre::Voices::Cast,
+            shot_makers: vec!["stickman".into()],
+            pace: [2.0, 4.0],
+        };
+        let scene = Scene {
+            lines: vec![
+                script::Line {
+                    speaker: "Mara".into(),
+                    text: "Who keeps the light on at night?".into(),
+                    emotion: String::new(),
+                },
+                script::Line {
+                    speaker: "Lamp".into(),
+                    text: "I do, every night.".into(),
+                    emotion: String::new(),
+                },
+            ],
+            ..Default::default()
+        };
+        let lines_script = Script {
+            title: "The lamp that keeps itself on".into(),
+            first_frame: "A lighthouse at night".into(),
+            scenes: vec![scene],
+            ..Default::default()
+        };
+        let mut voiced_with = Vec::new();
+        for name in ["Lighthouse", "Lighthouse again"] {
+            let root = fl::create_in(temp.path(), name, fl::Format::Short, &[], &genre).unwrap();
+            // Kept as written: a two-line scene is far shorter than a short's length check.
+            crate::files::save_json(&script::script_path(&root), &lines_script).unwrap();
+            fl::record_stage(&root, "script").unwrap();
+            script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
+            // The cast comes from the library, by name.
+            let cast: Vec<characters::Character> = ["mara", "LAMP"]
+                .iter()
+                .map(|n| characters::find(&library, n).unwrap())
+                .collect();
+            let status = genre::set_cast(&root, BTreeMap::new(), &cast).unwrap();
+            assert!(status.done, "{status:?}");
+            let saved = genre::load_cast(&root).unwrap();
+            assert_eq!(saved.characters["Mara"], "mara");
+            let heard = Heard(Tone(Default::default()), Default::default());
+            let made = make(
+                &root,
+                &lines_script,
+                &VoiceSettings::default(),
+                &saved.voices,
+                &heard,
+                &[],
+                &|_, _| {},
+            )
+            .unwrap();
+            let calls = heard.1.into_inner().unwrap();
+            let mut sorted = calls.clone();
+            sorted.sort();
+            assert_eq!(
+                sorted,
+                [
+                    ("alloy".into(), "Who keeps the light on at night?".into()),
+                    ("onyx".into(), "I do, every night.".into())
+                ]
+            );
+            // One scene, its two lines in order, a short gap apart, in the joined narration.
+            let [scene] = made.scenes.as_slice() else {
+                panic!("{:?}", made.scenes)
+            };
+            let speakers: Vec<&str> = scene.lines.iter().map(|l| l.speaker.as_str()).collect();
+            assert_eq!(speakers, ["Mara", "Lamp"]);
+            assert_eq!(scene.lines[1].start_us, scene.lines[0].end_us + LINE_GAP_US);
+            assert_eq!(
+                (scene.start_us, scene.end_us),
+                (scene.lines[0].start_us, scene.lines[1].end_us)
+            );
+            assert_eq!(made.duration_us, scene.end_us + PADDING_US);
+            assert!(root.join("faceless").join(&made.narration).is_file());
+            assert_eq!(made.cast["Lamp"], "onyx");
+            voiced_with.push(made.cast);
+        }
+        assert_eq!(voiced_with[0], voiced_with[1], "the series keeps its cast");
+        // A speaker with no voice is refused before anything is paid for.
+        let other = temp.path().join("other");
+        let refused = make(
+            &other,
+            &lines_script,
+            &VoiceSettings::default(),
+            &BTreeMap::from([("Mara".to_string(), "alloy".to_string())]),
+            &Tone(Default::default()),
+            &[],
+            &|_, _| {},
+        );
+        assert!(refused.unwrap_err().contains("Lamp has no voice"));
     }
 }
