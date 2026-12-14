@@ -7,6 +7,14 @@ import type { ExportStatus } from "../../lib/types";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import { Kbd } from "../ui";
 
+/** " · 1 short · 2 clips": a take short and a clip of the video are told apart. */
+export function countOf(shorts: { take?: unknown }[]): string {
+  const takes = shorts.filter((s) => s.take).length;
+  const clips = shorts.length - takes;
+  const part = (n: number, one: string) => (n > 0 ? ` · ${n} ${one}${n === 1 ? "" : "s"}` : "");
+  return part(takes, "short") + part(clips, "clip");
+}
+
 function formatDuration(us: number): string {
   const total = Math.max(0, Math.round(us / 1_000_000));
   const hours = Math.floor(total / 3600);
@@ -46,7 +54,7 @@ export const StatusBar: React.FC<{
     <footer className="h-statusbar shrink-0 flex items-center gap-4 border-t border-studio-800 bg-studio-900 px-3 text-meta text-studio-400 select-none">
       <span className="truncate">
         {formatDuration(project.durationUs)} edited · Canvas {aspect}
-        {project.shorts && project.shorts.length > 0 ? ` · ${project.shorts.length} shorts` : ""}
+        {countOf(project.shorts ?? [])}
       </span>
 
       {exportJob && exportJob.state !== "idle" && (

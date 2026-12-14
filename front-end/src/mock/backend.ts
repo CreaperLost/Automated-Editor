@@ -327,6 +327,9 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
+  // Settings › Accounts: no upload account connected, no Treg or Pexels key.
+  if (cmd === "publish_accounts") return { connected: false, channels: [], dashboard: "https://zernio.com/dashboard" };
+  if (cmd === "treg_key_source" || cmd === "pexels_key_source") return null;
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;
