@@ -1438,7 +1438,13 @@ fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         args.recording.as_deref().map(std::path::Path::new),
     )?;
     let path = folder.to_string_lossy().into_owned();
-    commands::open_project_impl(ctx.state, path.clone())?;
+    if let Err(error) = commands::open_project_impl(ctx.state, path.clone()) {
+        // Nothing half-made stays behind to take the name.
+        let _ = std::fs::remove_dir_all(&folder);
+        return Err(format!(
+            "The project did not open, so it was not made: {error}"
+        ));
+    }
     ctx.host.project_opened(&path);
     ctx.changed_proposals();
     text(format!(
@@ -7997,6 +8003,9 @@ mod tests {
             (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
             "{before} -> {after}"
         );
+        // The replay keeps the piece's framing.
+        let slow = screen_uv(after - 1_000_000);
+        assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
         let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
         assert!(unframed.contains("own framing again"), "{unframed}");
         assert!(clip_of("Stunts").layout.screen_clips.is_empty());
@@ -8156,6 +8165,18 @@ mod tests {
         )
         .unwrap();
         assert!(card.contains("Clip \"Stunts\""), "{card}");
+        // Its id, for graphic_set and graphic_render.
+        let card_id = with_reader(ctx.state, |r| {
+            Ok(r.document()
+                .assets
+                .iter()
+                .find(|a| a.is_graphic())
+                .unwrap()
+                .id
+                .clone())
+        })
+        .unwrap();
+        assert!(card.contains(&format!("graphic {card_id} \"")), "{card}");
         let graphic = |sequence: &crate::sequence::Sequence| {
             with_reader(ctx.state, |r| {
                 let document = r.document();
@@ -10342,6 +10363,19 @@ mod tests {
         )
         .unwrap();
         assert!(made.contains("Project \"Second\", revision"), "{made}");
+        // A recording that doesn't open leaves no folder behind to take the name.
+        let broken = dir.path().join("broken.aero");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("manifest.json"), "{}").unwrap();
+        let refused = call(
+            &ctx,
+            "create",
+            json!({ "name": "Third", "recording": broken.to_string_lossy(),
+                    "location": dir.path().to_string_lossy() }),
+        )
+        .unwrap_err();
+        assert!(refused.contains("not made"), "{refused}");
+        assert!(!dir.path().join("Third").exists());
         assert!(call(&ctx, "fillers", json!({}))
             .unwrap_err()
             .contains("Nothing is transcribed yet"));

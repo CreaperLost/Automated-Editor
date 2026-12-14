@@ -881,7 +881,7 @@ fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
                 f.focus_x,
                 f.focus_y,
                 f.zoom,
-                plural(count, "clip")
+                plural(count, "screen picture")
             ),
             None => format!(
                 "Clip \"{}\": {what} follows the clip's own framing again.",
@@ -914,7 +914,7 @@ fn replay_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
         )?;
         let short = &shorts[i];
         let line = format!(
-            "Clip \"{}\": {}-{} plays again at {speed}x right after, with no sound; now {:.1} s.",
+            "Clip \"{}\": {}-{} of its own timeline plays again at {speed}x right after, with no sound; now {:.1} s.",
             short.title,
             clock(start),
             clock(to),
