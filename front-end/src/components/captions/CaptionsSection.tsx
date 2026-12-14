@@ -8,6 +8,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { CaptionSettings, CaptionStyle, DEFAULT_CAPTION_SETTINGS } from "../../lib/types";
 
+const POSITION_LABELS = { top: "Top", middle: "Middle", bottom: "Bottom", layout: "By layout" } as const;
+
 export const CAPTION_STYLES: [CaptionStyle, string, string][] = [
   ["pop", "Pop in", "Each word pops in as it is said"],
   ["karaoke", "Karaoke", "The whole caption shows dim, and each word lights up as it is said"],
@@ -133,19 +135,21 @@ export const CaptionsSection: React.FC = () => {
             </select>
           </label>
         )}
-        <div className="grid grid-cols-4 gap-1">
+        {/* Two rows when the panel is too narrow for four. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1">
           {(["top", "middle", "bottom", "layout"] as const).map((position) => (
             <button
               key={position}
               type="button"
+              aria-pressed={draft.position === position}
               onClick={() => update({ position })}
-              className={`py-1 rounded text-label capitalize border ${
+              className={`py-1 rounded text-label border whitespace-nowrap ${
                 draft.position === position
                   ? "bg-accent/30 border-accent-hover text-white"
                   : "bg-studio-850 border-studio-800 text-studio-400 hover:text-white"
               }`}
             >
-              {position === "layout" ? "By layout" : position}
+              {POSITION_LABELS[position]}
             </button>
           ))}
         </div>
