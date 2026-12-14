@@ -60,6 +60,8 @@ pub struct VideoGraphic {
     pub length_us: Option<u64>,
     pub name: Option<String>,
     pub variables: Map<String, Value>,
+    /// The agent's own composition: written as the graphic's index.html.
+    pub html: Option<String>,
 }
 
 /// A graphic `project_graphics_add_impl` placed.
@@ -119,6 +121,14 @@ pub fn project_graphics_add_impl(
             )
             .map_err(at)?;
             folders.push(graphics::folder(&root, &asset.id));
+            if let Some(html) = &graphic.html {
+                graphics::write_file(
+                    &graphics::folder(&root, &asset.id),
+                    graphics::ENTRY,
+                    html.as_bytes(),
+                )
+                .map_err(at)?;
+            }
             let (document, clip_id) =
                 graphics::place(&next, asset.clone(), graphic.at_us, length).map_err(at)?;
             next = document;
