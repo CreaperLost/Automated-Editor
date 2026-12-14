@@ -119,8 +119,10 @@ pub fn build(
             let Some(asset) = document.asset(&clip.asset) else {
                 continue;
             };
-            if (clip.speed - 1.0).abs() > 1e-6 {
-                retimed.push(format!("{} at {}", asset.name, clock(clip.start_us)));
+            // Linked clips (picture and each sound) are one change: named once.
+            let place = format!("{} at {}", asset.name, clock(clip.start_us));
+            if (clip.speed - 1.0).abs() > 1e-6 && !retimed.contains(&place) {
+                retimed.push(place);
             }
             // Its file's own time for each stretch of it: (file, from, timeline start, length).
             let mut stretches: Vec<(PathBuf, u64, u64, u64)> = Vec::new();
@@ -225,7 +227,8 @@ pub fn build(
         ));
     }
     if !missing.is_empty() {
-        missing.dedup();
+        let mut seen = std::collections::HashSet::new();
+        missing.retain(|path| seen.insert(path.clone()));
         notes.push(format!(
             "Left out because the file is missing: {}.",
             missing.join(", ")
@@ -654,7 +657,10 @@ mod tests {
             crate::graphics::create(dir.path(), "title", None, &serde_json::Map::new()).unwrap();
         document.assets.push(graphic.clone());
         let mut v1 = Track::new("t1".into(), TrackKind::Video);
-        v1.clips.push(clip("c1", "v", "picture", 0.0, 1.0, 2.0));
+        // Its picture is played faster too, linked to the sound.
+        let mut picture = clip("c1", "v", "picture", 0.0, 1.0, 2.0);
+        picture.speed = 2.0;
+        v1.clips.push(picture);
         let mut v2 = Track::new("t2".into(), TrackKind::Video);
         v2.clips
             .push(clip("g1", &graphic.id, "picture", 0.5, 0.0, 1.0));
@@ -681,8 +687,8 @@ mod tests {
         assert_eq!(handoff.sources[0].sound, Some((48_000, 1)));
         assert!(handoff.sources[0].size.is_some());
         assert!(
-            handoff.notes[1].contains("Talk & demo at 0:00"),
-            "{:?}",
+            handoff.notes[1].ends_with("in the edit: Talk & demo at 0:00."),
+            "named once: {:?}",
             handoff.notes
         );
 
