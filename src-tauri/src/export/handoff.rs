@@ -6,7 +6,7 @@
 //! is not carried over; the notes say so.
 use super::graphics_out::Written;
 use crate::project::revision::EditDocument;
-use crate::sequence::{AssetKind, StreamKind, TrackKind};
+use crate::sequence::{source_len, timeline_len, AssetKind, Clip, StreamKind, TrackKind};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,8 @@ pub struct Piece {
     pub frames: u64,
     /// From where in the file, in microseconds of the file's own time.
     pub from_us: u64,
+    /// How fast it plays its file: 2 plays twice as much of it in its length.
+    pub speed: f64,
     /// False for a muted sound clip: it comes in turned off, as a muted track does (GAP-045).
     pub enabled: bool,
 }
@@ -71,9 +73,26 @@ fn frame(us: u64, fps: u32) -> u64 {
     ((us as u128 * fps as u128 + 500_000) / 1_000_000) as u64
 }
 
-fn clock(us: u64) -> String {
-    let s = us / 1_000_000;
-    format!("{}:{:02}", s / 60, s % 60)
+/// A clip's speed as a fraction `p / q`; speeds are kept to a thousandth.
+fn speed_ratio(speed: f64) -> (u128, u128) {
+    let p = ((speed * 1000.0).round() as u128).max(1);
+    let d = gcd(p, 1000);
+    (p / d, 1000 / d)
+}
+
+/// The part of `clip` that plays a segment file running from `start_us` to `end_us` of its
+/// recording's time: from where in the file, where on the timeline and for how long there.
+/// At another speed the clip plays its length times the speed of the recording.
+fn within(clip: &Clip, start_us: u64, end_us: u64) -> Option<(u64, u64, u64)> {
+    let (a, b) = (clip.in_us, clip.out_us());
+    let (s, e) = (a.max(start_us), b.min(end_us));
+    (s < e).then(|| {
+        (
+            s - start_us,
+            clip.start_us + timeline_len(s - a, clip.speed),
+            timeline_len(e - s, clip.speed),
+        )
+    })
 }
 
 /// The timeline of `document` on a `canvas` at `fps`, with `graphics` as written for it.
@@ -100,7 +119,6 @@ pub fn build(
             sources.len() - 1
         })
     };
-    let mut retimed = Vec::new();
     let mut missing = Vec::new();
     let (mut video, mut audio) = (Vec::new(), Vec::new());
     let sequence = &document.sequence;
@@ -122,11 +140,6 @@ pub fn build(
             let Some(asset) = document.asset(&clip.asset) else {
                 continue;
             };
-            // Linked clips (picture and each sound) are one change: named once.
-            let place = format!("{} at {}", asset.name, clock(clip.start_us));
-            if (clip.speed - 1.0).abs() > 1e-6 && !retimed.contains(&place) {
-                retimed.push(place);
-            }
             // Its file's own time for each stretch of it: (file, from, timeline start, length).
             let mut stretches: Vec<(PathBuf, u64, u64, u64)> = Vec::new();
             let mut still = false;
@@ -141,12 +154,12 @@ pub fn build(
                         .track(&clip.stream)
                         .map(|(_, s)| s.as_slice())
                         .unwrap_or_default();
-                    let (a, b) = (clip.in_us, clip.in_us + clip.duration_us);
                     for segment in segments {
-                        let (s, e) = (a.max(segment.start_us), b.min(segment.end_us));
-                        if s >= e {
+                        let Some((from, start, length)) =
+                            within(clip, segment.start_us, segment.end_us)
+                        else {
                             continue;
-                        }
+                        };
                         let relative = segment
                             .relative_path
                             .strip_prefix(&mount)
@@ -156,12 +169,7 @@ pub fn build(
                             missing.push(path.display().to_string());
                             continue;
                         }
-                        stretches.push((
-                            path,
-                            s - segment.start_us,
-                            clip.start_us + (s - a),
-                            e - s,
-                        ));
+                        stretches.push((path, from, start, length));
                     }
                 }
                 AssetKind::Graphic => {
@@ -181,6 +189,11 @@ pub fn build(
                     }
                 }
             }
+            // A graphic is written as it plays; a still has no time to speed up.
+            let speed = match asset.kind {
+                AssetKind::Graphic | AssetKind::Image => 1.0,
+                _ => clip.speed,
+            };
             let sound = asset
                 .stream(&clip.stream)
                 .is_some_and(|s| s.kind == StreamKind::Sound);
@@ -201,6 +214,7 @@ pub fn build(
                     start: start_frame,
                     frames,
                     from_us: from,
+                    speed,
                     enabled: !(sound && clip.mix.muted),
                 });
             }
@@ -217,7 +231,7 @@ pub fn build(
     // A file that would not say how long it is runs at least as far as it is used.
     let pieces = video.iter().chain(&audio).flat_map(|l| &l.pieces);
     for piece in pieces.clone() {
-        let needed = piece.from_us + piece.frames * 1_000_000 / fps as u64;
+        let needed = piece.from_us + source_len(piece.frames * 1_000_000 / fps as u64, piece.speed);
         let source = &mut sources[piece.source];
         source.duration_us = source.duration_us.max(needed);
     }
@@ -228,12 +242,6 @@ pub fn build(
         .filter(|(at, _)| *at < frames)
         .collect();
     let mut notes = vec![NOT_CARRIED.to_string()];
-    if !retimed.is_empty() {
-        notes.push(format!(
-            "These play at normal speed here, but faster or slower in the edit: {}.",
-            retimed.join(", ")
-        ));
-    }
     if !missing.is_empty() {
         let mut seen = std::collections::HashSet::new();
         missing.retain(|path| seen.insert(path.clone()));
@@ -446,12 +454,26 @@ impl Handoff {
                 );
                 // The in point on the file's own frames (13/60 s would be off a 30 fps
                 // file's), so Final Cut has nothing to snap; places stay on the timeline's.
+                // At another speed the clip's own time is the retimed one (FCPXML timeMap):
+                // its start is the file's in point over the speed, and the map runs the
+                // whole file, from its start to its end at that speed.
+                let (p, q) = speed_ratio(piece.speed);
+                let mut time_map = None;
                 if !source.still {
                     let (num, den) = self.asset_rate(piece.source).unwrap_or((self.fps, 1));
                     let (num, den) = (num as u128, den as u128);
                     let us = piece.from_us as u128;
                     let frames = (2 * us * num + den * 1_000_000) / (2 * den * 1_000_000);
-                    let _ = write!(attrs, " start=\"{}\"", seconds(frames * den, num));
+                    let _ = write!(attrs, " start=\"{}\"", seconds(frames * den * q, num * p));
+                    if p != q {
+                        let length = self.source_frames(piece.source) as u128;
+                        let fps = self.fps as u128;
+                        time_map = Some(format!(
+                            "<timeMap>\n                                <timept time=\"0s\" value=\"0s\" interp=\"linear\"/>\n                                <timept time=\"{}\" value=\"{}\" interp=\"linear\"/>\n                            </timeMap>",
+                            seconds(length * q, fps * p),
+                            seconds(length, fps)
+                        ));
+                    }
                 }
                 // Each track keeps to its own kind: sound comes from the sound tracks.
                 if source.size.is_some() && source.sound.is_some() {
@@ -465,10 +487,13 @@ impl Handoff {
                     attrs.push_str(" enabled=\"0\"");
                 }
                 let tag = if source.still { "video" } else { "asset-clip" };
-                clips.push((
-                    piece.start,
-                    format!("                        <{tag} {attrs}/>"),
-                ));
+                let element = match time_map {
+                    Some(map) => format!(
+                        "                        <{tag} {attrs}>\n                            {map}\n                        </{tag}>"
+                    ),
+                    None => format!("                        <{tag} {attrs}/>"),
+                };
+                clips.push((piece.start, element));
             }
         }
         clips.sort_by_key(|(start, _)| *start);
@@ -484,9 +509,11 @@ impl Handoff {
             "    </resources>\n    <library>\n        <event name=\"{name}\">\n            <project name=\"{name}\">\n                <sequence format=\"{sequence_format}\" duration=\"{total}\" tcStart=\"0s\" tcFormat=\"NDF\" audioLayout=\"stereo\" audioRate=\"48k\">\n                    <spine>\n                        <gap name=\"Gap\" offset=\"0s\" start=\"0s\" duration=\"{total}\">\n"
         );
         for (_, clip) in clips {
-            out.push_str("    ");
-            out.push_str(&clip);
-            out.push('\n');
+            for line in clip.lines() {
+                out.push_str("    ");
+                out.push_str(line);
+                out.push('\n');
+            }
         }
         // Chapters as chapter markers on the gap, whose time is the timeline's.
         for (at, title) in &self.chapters {
@@ -558,24 +585,42 @@ impl Handoff {
                 for piece in &lane.pieces {
                     item += 1;
                     let source = &self.sources[piece.source];
-                    let from = if source.still {
+                    // Where in the file, in the timeline's frames.
+                    let media_in = if source.still {
                         0
                     } else {
                         frame(piece.from_us, self.fps)
                     };
+                    let file_frames = self.file_frames(piece.source);
+                    // At another speed, the clip's in, out and length are in its retimed
+                    // frames (the file's over the speed), as Final Cut 7, Premiere and
+                    // Resolve write them, and the Time Remap effect maps them to the file's.
+                    let (p, q) = speed_ratio(piece.speed);
+                    let retime = |frames: u64| ((2 * frames as u128 * q + p) / (2 * p)) as u64;
+                    let from = retime(media_in);
+                    let to = from + piece.frames;
+                    let duration = retime(file_frames).max(to);
                     let _ = write!(
                         out,
-                        "<clipitem id=\"clipitem-{item}\"><name>{}</name><enabled>{}</enabled><duration>{}</duration>{rate}<start>{}</start><end>{}</end><in>{from}</in><out>{}</out>",
+                        "<clipitem id=\"clipitem-{item}\"><name>{}</name><enabled>{}</enabled><duration>{duration}</duration>{rate}<start>{}</start><end>{}</end><in>{from}</in><out>{to}</out>",
                         esc(&piece.name),
                         if lane.enabled && piece.enabled { "TRUE" } else { "FALSE" },
-                        self.file_frames(piece.source),
                         piece.start,
                         piece.start + piece.frames,
-                        from + piece.frames
                     );
                     file(out, piece.source, &mut defined);
                     if sound {
                         out.push_str("<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>");
+                    }
+                    if p != q && !source.still {
+                        let media_out = media_in + source_len(piece.frames, piece.speed);
+                        time_remap(
+                            out,
+                            if sound { "audio" } else { "video" },
+                            piece.speed,
+                            [(from, media_in), (to, media_out)],
+                            (duration, file_frames),
+                        );
                     }
                     out.push_str("</clipitem>");
                 }
@@ -636,7 +681,7 @@ impl Handoff {
             "{name}.fcpxml opens in Final Cut Pro (File > Import > XML) and DaVinci Resolve \
              (File > Import > Timeline).\n{name}.xml opens in Premiere Pro (File > Import) and \
              DaVinci Resolve.\n\nCarried over: every cut and where each clip sits, on the same \
-             tracks, at {w}x{h} and {fps} fps. Hidden and muted tracks and muted clips come in \
+             tracks, with its speed, at {w}x{h} and {fps} fps. Hidden and muted tracks and muted clips come in \
              turned off. Chapters are markers. The graphics are the see-through MOVs in the \
              Graphics folder.\n",
             w = self.canvas.0,
@@ -650,6 +695,55 @@ impl Handoff {
         }
         text
     }
+}
+
+/// The FCP7 XML Time Remap effect for a clip at a constant `speed`: its in and out (clip
+/// frames, file frames), and its whole length (clip frames, file frames). The speed graph's
+/// keyframes are the ones Final Cut 7 and Premiere write: from the clip's start (when its in
+/// point is not on it), at its in and out points, to its end.
+fn time_remap(
+    out: &mut String,
+    kind: &str,
+    speed: f64,
+    [(at_in, media_in), (at_out, media_out)]: [(u64, u64); 2],
+    (length, media_length): (u64, u64),
+) {
+    let percent = (speed * 1000.0).round() / 10.0;
+    let parameter = |id: &str, range: Option<(i64, u64)>, value: &str| {
+        let range = range
+            .map(|(min, max)| format!("<valuemin>{min}</valuemin><valuemax>{max}</valuemax>"))
+            .unwrap_or_default();
+        format!("<parameter><parameterid>{id}</parameterid><name>{id}</name>{range}<value>{value}</value></parameter>")
+    };
+    let _ = write!(
+        out,
+        "<filter><effect><name>Time Remap</name><effectid>timeremap</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>{kind}</mediatype>{}{}{}{}",
+        parameter("variablespeed", Some((0, 1)), "0"),
+        parameter("speed", Some((-100_000, 100_000)), &percent.to_string()),
+        parameter("reverse", None, "FALSE"),
+        parameter("frameblending", None, "FALSE"),
+    );
+    let _ = write!(
+        out,
+        "<parameter><parameterid>graphdict</parameterid><name>graphdict</name><valuemin>0</valuemin><valuemax>{media_length}</valuemax><value>0</value>"
+    );
+    let mut key = |when: u64, value: u64, flag: &str| {
+        let _ = write!(
+            out,
+            "<keyframe><when>{when}</when><value>{value}</value><speedvirtualkf>TRUE</speedvirtualkf><{flag}>TRUE</{flag}></keyframe>"
+        );
+    };
+    if at_in > 0 {
+        key(0, 0, "speedkfstart");
+    }
+    key(at_in, media_in, "speedkfin");
+    key(at_out, media_out, "speedkfout");
+    if at_out < length {
+        key(length, media_length, "speedkfend");
+    }
+    out.push_str(
+        "<interpolation><name>FCPCurve</name></interpolation></parameter></effect></filter>",
+    );
 }
 
 /// Writes `handoff` into `folder` as `<name>.fcpxml`, `<name>.xml` and `Read me.txt`.
@@ -750,6 +844,7 @@ mod tests {
             start,
             frames,
             from_us: (from_s * 1e6).round() as u64,
+            speed: 1.0,
             enabled: true,
         }
     }
@@ -901,6 +996,157 @@ mod tests {
         );
     }
 
+    /// A 2x clip then a 0.5x one from a 10 s file, each with its linked sound below: FCPXML
+    /// maps each clip's retimed time onto the file's, and FCP7 XML carries a Time Remap whose
+    /// speed graph covers the same stretch of the file.
+    #[test]
+    fn speed_changes_are_carried_in_both_files() {
+        let fast = Piece {
+            speed: 2.0,
+            ..piece(0, 0, 1.0, 60)
+        };
+        let slow = Piece {
+            speed: 0.5,
+            ..piece(0, 60, 3.0, 120)
+        };
+        let mut handoff = timeline(
+            vec![movie("talk.mp4", 10, (30, 1))],
+            vec![fast.clone(), slow.clone()],
+        );
+        handoff.audio = vec![Lane {
+            name: "A1".into(),
+            enabled: true,
+            pieces: vec![fast, slow],
+        }];
+
+        let fcpxml = handoff.fcpxml();
+        well_formed(&fcpxml);
+        let clips = elements(&fcpxml, "asset-clip");
+        let points = elements(&fcpxml, "timept");
+        assert_eq!(clips.len(), 4);
+        assert_eq!(points.len(), 8, "a map of two points on each clip");
+        assert!(points.iter().all(|p| p["interp"] == "linear"));
+        // Each clip, sound and picture alike: (offset, duration, file in, file out) in seconds.
+        let mut played = Vec::new();
+        for (clip, map) in clips.iter().zip(points.chunks(2)) {
+            assert_eq!(
+                (map[0]["time"].as_str(), map[0]["value"].as_str()),
+                ("0s", "0s")
+            );
+            // The map runs the whole file (10 s) at the clip's speed.
+            assert_eq!(map[1]["value"], "10s");
+            let rate = secs(&map[1]["value"]) / secs(&map[1]["time"]);
+            let (start, duration) = (secs(&clip["start"]), secs(&clip["duration"]));
+            played.push((
+                secs(&clip["offset"]),
+                duration,
+                start * rate,
+                (start + duration) * rate,
+            ));
+        }
+        played.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        assert_eq!(
+            played,
+            [
+                (0.0, 1.0, 1.0, 3.0),
+                (0.0, 1.0, 1.0, 3.0),
+                (1.0, 2.0, 3.0, 4.0),
+                (1.0, 2.0, 3.0, 4.0)
+            ]
+        );
+        assert!(fcpxml.contains("<timept time=\"5s\" value=\"10s\" interp=\"linear\"/>"));
+        assert!(fcpxml.contains("<timept time=\"20s\" value=\"10s\" interp=\"linear\"/>"));
+        // The map comes first inside the clip, as the DTD orders it.
+        assert!(fcpxml.contains("srcEnable=\"video\">\n                                <timeMap>"));
+
+        let xml = handoff.xmeml();
+        well_formed(&xml);
+        for (kind, path) in [
+            ("video", "xmeml/sequence/media/video/track/clipitem"),
+            ("audio", "xmeml/sequence/media/audio/track/clipitem"),
+        ] {
+            let at = |tag: &str| texts(&xml, &format!("{path}/{tag}"));
+            assert_eq!(at("start"), ["0", "60"]);
+            assert_eq!(at("end"), ["60", "180"]);
+            // In and out are the clip's retimed frames: the file's 60 at 2x is 30, its 180
+            // at 0.5x is 360; each spans the clip's length on the timeline.
+            assert_eq!(at("in"), ["30", "360"]);
+            assert_eq!(at("out"), ["90", "480"]);
+            // The file's 600 frames, retimed.
+            assert_eq!(at("duration"), ["300", "1200"]);
+            let effect = format!("{path}/filter/effect");
+            assert_eq!(texts(&xml, &format!("{effect}/effectid")), ["timeremap"; 2]);
+            assert_eq!(texts(&xml, &format!("{effect}/mediatype")), [kind; 2]);
+            let parameter = format!("{effect}/parameter");
+            assert_eq!(
+                texts(&xml, &format!("{parameter}/parameterid")),
+                [
+                    "variablespeed",
+                    "speed",
+                    "reverse",
+                    "frameblending",
+                    "graphdict"
+                ]
+                .repeat(2)
+            );
+            assert_eq!(
+                texts(&xml, &format!("{parameter}/value")),
+                ["0", "200", "FALSE", "FALSE", "0", "0", "50", "FALSE", "FALSE", "0"]
+            );
+            // The speed graph: (clip frame, file frame) at the start, in, out and end.
+            let keys = format!("{parameter}/keyframe");
+            let when = texts(&xml, &format!("{keys}/when"));
+            let value = texts(&xml, &format!("{keys}/value"));
+            let graph: Vec<(&str, &str)> = when
+                .iter()
+                .map(String::as_str)
+                .zip(value.iter().map(String::as_str))
+                .collect();
+            assert_eq!(
+                graph,
+                [
+                    ("0", "0"),
+                    ("30", "60"),
+                    ("90", "180"),
+                    ("300", "600"),
+                    ("0", "0"),
+                    ("360", "180"),
+                    ("480", "240"),
+                    ("1200", "600")
+                ]
+            );
+        }
+        // A clip at normal speed has no Time Remap.
+        handoff.video[0].pieces[0].speed = 1.0;
+        assert_eq!(handoff.xmeml().matches("timeremap").count(), 3);
+        assert_eq!(handoff.fcpxml().matches("<timeMap>").count(), 3);
+        assert!(handoff.read_me().contains("with its speed"));
+    }
+
+    /// A recording's clip at 2x over two segment files (0-3 s and 3-10 s of the recording):
+    /// it plays 1-5 s of the recording, a second of timeline from each file in turn.
+    #[test]
+    fn a_fast_recording_clip_reads_its_whole_stretch_of_each_segment() {
+        let mut fast = clip("c", "r", "screen", 4.0, 1.0, 2.0);
+        fast.speed = 2.0;
+        assert_eq!(
+            within(&fast, 0, 3_000_000),
+            Some((1_000_000, 4_000_000, 1_000_000))
+        );
+        assert_eq!(
+            within(&fast, 3_000_000, 10_000_000),
+            Some((0, 5_000_000, 1_000_000))
+        );
+        assert_eq!(within(&fast, 5_000_000, 10_000_000), None);
+        let mut slow = clip("c", "r", "screen", 0.0, 2.0, 4.0);
+        slow.speed = 0.5;
+        assert_eq!(within(&slow, 0, 3_000_000), Some((2_000_000, 0, 2_000_000)));
+        assert_eq!(
+            within(&slow, 3_000_000, 10_000_000),
+            Some((0, 2_000_000, 2_000_000))
+        );
+    }
+
     fn clip(id: &str, asset: &str, stream: &str, start_s: f64, in_s: f64, length_s: f64) -> Clip {
         Clip {
             mix: Default::default(),
@@ -995,11 +1241,10 @@ mod tests {
         // The fixture's sound is mono at 48 kHz: the files say so, not stereo.
         assert_eq!(handoff.sources[0].sound, Some((48_000, 1)));
         assert!(handoff.sources[0].size.is_some());
-        assert!(
-            handoff.notes[1].ends_with("in the edit: Talk & demo at 0:00."),
-            "named once: {:?}",
-            handoff.notes
-        );
+        // Speed changes are carried, so the read-me has nothing to say of them.
+        assert_eq!(handoff.notes.len(), 1, "{:?}", handoff.notes);
+        assert!(handoff.video[0].pieces[0].speed == 2.0);
+        assert!(handoff.audio[0].pieces[0].speed == 2.0);
 
         // Chapters land where their moment plays (2x: source 2 s is 0.5 s in).
         assert_eq!(
@@ -1022,7 +1267,7 @@ mod tests {
             "{fcpxml}"
         );
         assert!(
-            fcpxml.contains("lane=\"1\" offset=\"0s\" name=\"Talk &amp; demo\" duration=\"2s\" start=\"1s\" srcEnable=\"video\""),
+            fcpxml.contains("lane=\"1\" offset=\"0s\" name=\"Talk &amp; demo\" duration=\"2s\" start=\"1/2s\" srcEnable=\"video\">"),
             "{fcpxml}"
         );
         assert!(fcpxml.contains("lane=\"2\" offset=\"1/2s\""), "{fcpxml}");
@@ -1044,7 +1289,7 @@ mod tests {
         let xml = handoff.xmeml();
         well_formed(&xml);
         assert!(
-            xml.contains("<start>0</start><end>60</end><in>30</in><out>90</out>"),
+            xml.contains("<start>0</start><end>60</end><in>15</in><out>75</out>"),
             "{xml}"
         );
         assert!(
