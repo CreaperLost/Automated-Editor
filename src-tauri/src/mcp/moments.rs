@@ -16,8 +16,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         game loudness spikes, sudden quiet, laughter, key and mouse bursts and one cheap AI \
         pass for punchlines (when a key is set; `ai: false` skips it). `op`: `list` (the \
         default, the kept ones), `find` (run the pass and keep them; changes nothing in the \
-        edit) or `hype` (propose a sound, zoom or shake and some pop words on them, as dense \
-        as the style's `sound` says; replaces the last hype). A cut clears them.",
+        edit) or `hype` (propose a sound, zoom or shake, some pop words and a few freezes, \
+        music drops and voice effects on them, as dense as the style's `sound` says; replaces \
+        the last hype). A cut clears them.",
     schema: schema::<MomentsArgs>,
     read_only: false,
     run: moments,
@@ -67,15 +68,22 @@ fn moments(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
     let sounds = crate::sound_library::list(&crate::sound_library::dir())?;
     let agent = ctx.agent.clone();
+    // The speech's words, for voice effects; none when nothing is transcribed.
+    let speech = pick_sound(ctx, None, Want::Transcribed).ok();
     super::propose::propose(ctx, |reader, proposals| {
         let document = reader.document();
         let stored = crate::moments::load(reader.root(), document)
             .ok_or("No moments kept for this edit: `op: find` first.")?;
         let sound = crate::style::of(document).sound;
+        let words = speech
+            .as_deref()
+            .and_then(|key| spoken(reader, key))
+            .unwrap_or_default();
         let hits = crate::hype::plan(
             document,
             &stored.moments,
             &sounds,
+            &words,
             sound.per_minute as usize,
             sound.gap_us(),
         );
@@ -88,6 +96,27 @@ fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
         );
         crate::proposals::propose_hype(reader, proposals, &agent, hits, &reason)
     })
+}
+
+/// The words of transcribed sound `key` still in the edit, on the edited timeline.
+fn spoken(reader: &crate::project::ProjectReader, key: &str) -> Option<Vec<crate::hype::Word>> {
+    let document = reader.document();
+    let transcript = crate::transcript::store::load_transcript(reader.root(), key).ok()??;
+    let clock = document.transcript_clock(key).ok()?;
+    let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
+    Some(
+        view.words
+            .into_iter()
+            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
+            .filter_map(|w| {
+                Some(crate::hype::Word {
+                    from_us: w.edited_start_us?,
+                    to_us: w.edited_end_us?,
+                    text: w.word.text,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// A game sound to scan: its waveform, its clips and its transcript.

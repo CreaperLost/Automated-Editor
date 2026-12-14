@@ -29,6 +29,8 @@ pub const EASE_US: u64 = 250_000;
 const MIN_SIZE: f32 = 0.01;
 /// At most this many effects in a video.
 pub const MAX_EFFECTS: usize = 500;
+/// The library sound a music drop comes back in with (HYP-6), at its end.
+pub const DROP_HIT: &str = "hit-boom";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -583,7 +585,8 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
     let asset = document
         .asset(asset_id)
         .ok_or_else(|| format!("No media {asset_id}"))?;
-    if asset.is_still() || asset.width == 0 {
+    // A sound effect may sit on speech with no picture (a narration, HYP-6).
+    if !effect.kind.sound() && (asset.is_still() || asset.width == 0) {
         return Err(format!("\"{}\" has no moving picture to mark", asset.name));
     }
     effect.end_us = effect.end_us.min(asset.duration_us);

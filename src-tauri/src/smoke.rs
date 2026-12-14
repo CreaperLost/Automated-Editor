@@ -1338,6 +1338,7 @@ fn smoke_hype_pass() {
             &document,
             &moments,
             &sounds,
+            &[],
             sound.per_minute as usize,
             sound.gap_us(),
         );
