@@ -559,9 +559,11 @@ pub fn faceless_voice_impl(
     // The review itself, not only its stage record: of this script, with no blocker open,
     // before anything is paid for.
     let review = faceless::script::load_review(&root).ok_or("Review the script first")?;
-    if review.script != faceless::script::script_hash(&script) || !review.open_blockers().is_empty()
-    {
-        return Err("The review is not of this script, or a blocker is still open".into());
+    if review.script != faceless::script::script_hash(&root) {
+        return Err("The review is of another script: review this one".into());
+    }
+    if !review.open_blockers().is_empty() {
+        return Err("A blocker in the review is still open".into());
     }
     let profile = faceless::profile::load(&crate::transcript::settings::config_dir())?;
     let mut settings = profile.profile.voice.clone();
@@ -1273,7 +1275,7 @@ pub fn faceless_script_get_impl(state: &AppState) -> Result<Option<ScriptView>, 
     let review = script::load_review(&root);
     let review_current = review
         .as_ref()
-        .is_some_and(|r| r.script == script::script_hash(&written));
+        .is_some_and(|r| r.script == script::script_hash(&root));
     let review_done = faceless::stage_states(&root, &production)
         .iter()
         .any(|s| s.id == "review" && s.state == faceless::StageState::Done);
