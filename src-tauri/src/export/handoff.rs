@@ -55,6 +55,8 @@ pub struct Handoff {
     /// Bottom to top.
     pub video: Vec<Lane>,
     pub audio: Vec<Lane>,
+    /// The chapters that survive the edit: where each starts (in frames) and its title.
+    pub chapters: Vec<(u64, String)>,
     /// What did not carry over, one line each.
     pub notes: Vec<String>,
 }
@@ -219,6 +221,11 @@ pub fn build(
         source.duration_us = source.duration_us.max(needed);
     }
     let frames = pieces.map(|p| p.start + p.frames).max().unwrap_or(0).max(1);
+    let chapters = crate::chapters::timeline(&document.chapters, document)
+        .into_iter()
+        .map(|(at, title)| (frame(at, fps), title))
+        .filter(|(at, _)| *at < frames)
+        .collect();
     let mut notes = vec![NOT_CARRIED.to_string()];
     if !retimed.is_empty() {
         notes.push(format!(
@@ -242,6 +249,7 @@ pub fn build(
         sources,
         video,
         audio,
+        chapters,
         notes,
     })
 }
@@ -441,6 +449,16 @@ impl Handoff {
             out.push_str(&clip);
             out.push('\n');
         }
+        // Chapters as chapter markers on the gap, whose time is the timeline's.
+        for (at, title) in &self.chapters {
+            let _ = writeln!(
+                out,
+                "                            <chapter-marker start=\"{}\" duration=\"{}\" value=\"{}\" posterOffset=\"0s\"/>",
+                self.time(*at),
+                self.time(1),
+                esc(title)
+            );
+        }
         out.push_str("                        </gap>\n                    </spine>\n                </sequence>\n            </project>\n        </event>\n    </library>\n</fcpxml>\n");
         out
     }
@@ -526,10 +544,19 @@ impl Handoff {
             "</video><audio><numOutputChannels>2</numOutputChannels><format>{sound_format}</format>"
         );
         tracks(&mut out, &self.audio, true);
-        let _ = writeln!(
+        let _ = write!(
             out,
-            "</audio></media><timecode>{rate}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode></sequence></xmeml>"
+            "</audio></media><timecode>{rate}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>"
         );
+        // Chapters as sequence markers.
+        for (at, title) in &self.chapters {
+            let _ = write!(
+                out,
+                "<marker><name>{}</name><comment></comment><in>{at}</in><out>-1</out></marker>",
+                esc(title)
+            );
+        }
+        out.push_str("</sequence></xmeml>\n");
         out
     }
 
@@ -556,7 +583,8 @@ impl Handoff {
              (File > Import > Timeline).\n{name}.xml opens in Premiere Pro (File > Import) and \
              DaVinci Resolve.\n\nCarried over: every cut and where each clip sits, on the same \
              tracks, at {w}x{h} and {fps} fps. Hidden and muted tracks and muted clips come in \
-             turned off. The graphics are the see-through MOVs in the Graphics folder.\n",
+             turned off. Chapters are markers. The graphics are the see-through MOVs in the \
+             Graphics folder.\n",
             w = self.canvas.0,
             h = self.canvas.1,
             fps = self.fps
@@ -674,6 +702,17 @@ mod tests {
         quiet.mix.muted = true;
         a2.clips.push(quiet);
         document.sequence.tracks = vec![v1, v2, a1, a2];
+        let chapter = |id: &str, source_s: f64, title: &str| crate::chapters::Chapter {
+            id: id.into(),
+            source_us: (source_s * 1e6) as u64,
+            title: title.into(),
+            media: Some("v".into()),
+            edited_us: None,
+        };
+        document.chapters = vec![
+            chapter("ch1", 1.0, "Intro & setup"),
+            chapter("ch2", 2.0, "The demo"),
+        ];
         let made = Written {
             clip: "g1".into(),
             path: footage.clone(),
@@ -690,6 +729,15 @@ mod tests {
             handoff.notes[1].ends_with("in the edit: Talk & demo at 0:00."),
             "named once: {:?}",
             handoff.notes
+        );
+
+        // Chapters land where their moment plays (2x: source 2 s is 0.5 s in).
+        assert_eq!(
+            handoff.chapters,
+            vec![
+                (0, "Intro & setup".to_string()),
+                (15, "The demo".to_string())
+            ]
         );
 
         let fcpxml = handoff.fcpxml();
@@ -715,6 +763,12 @@ mod tests {
             "{fcpxml}"
         );
         assert_eq!(fcpxml.matches("enabled=\"0\"").count(), 1);
+        assert!(fcpxml.contains("<chapter-marker start=\"0s\" duration=\"1/30s\" value=\"Intro &amp; setup\" posterOffset=\"0s\"/>"));
+        assert!(
+            fcpxml.contains("<chapter-marker start=\"1/2s\" duration=\"1/30s\" value=\"The demo\"")
+        );
+        // Markers follow the clips inside the gap, as the DTD orders them.
+        assert!(fcpxml.rfind("<asset-clip").unwrap() < fcpxml.find("<chapter-marker").unwrap());
         assert!(fcpxml.contains("src=\"file:///"));
 
         let xml = handoff.xmeml();
@@ -735,6 +789,7 @@ mod tests {
         assert_eq!(xml.matches("<pathurl>").count(), 1);
         assert_eq!(xml.matches("<file id=\"file-1\"/>").count(), 3);
         assert!(xml.contains("<mediatype>audio</mediatype>"));
+        assert!(xml.contains("</timecode><marker><name>Intro &amp; setup</name><comment></comment><in>0</in><out>-1</out></marker><marker><name>The demo</name><comment></comment><in>15</in><out>-1</out></marker></sequence>"), "{xml}");
         assert_eq!(
             xml.matches("<enabled>FALSE</enabled><duration>").count(),
             1,
