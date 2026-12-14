@@ -1078,6 +1078,28 @@ mod tests {
     }
 
     #[test]
+    fn a_project_that_does_not_open_leaves_no_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.aero");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("manifest.json"), "{}").unwrap();
+        let state = AppState::new();
+        let location = dir.path().to_string_lossy().into_owned();
+        let error = create_project_impl(
+            &state,
+            "Desk",
+            Some(&location),
+            Some(&broken.to_string_lossy()),
+        )
+        .unwrap_err();
+        assert!(error.contains("not made"), "{error}");
+        assert!(!dir.path().join("Desk").exists());
+        let made = create_project_impl(&state, "Desk", Some(&location), None).unwrap();
+        assert_eq!(made.name, "Desk");
+        assert!(dir.path().join("Desk").is_dir());
+    }
+
+    #[test]
     fn test_show_in_finder_impl_missing_path() {
         let non_existent = "/tmp/does-not-exist-aeroedits-test-finder-12345";
         let err = show_in_finder_impl(non_existent.into()).unwrap_err();
@@ -1100,6 +1122,29 @@ pub fn open_project_impl(state: &AppState, path: String) -> Result<OpenedProject
     *state.playback.lock() = owner;
     state.waveform_epoch.fetch_add(1, Ordering::SeqCst);
     Ok(summary)
+}
+
+/// Makes a project folder (in `location`, or the default projects folder) and opens it. When
+/// it does not open, the folder is removed so nothing half-made takes the name (GAP-051).
+pub fn create_project_impl(
+    state: &AppState,
+    name: &str,
+    location: Option<&str>,
+    recording: Option<&str>,
+) -> Result<OpenedProject, String> {
+    let parent = location
+        .filter(|path| !path.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_projects_dir);
+    let folder = crate::project::folder::create_project_folder(
+        &parent,
+        name,
+        recording.map(std::path::Path::new),
+    )?;
+    open_project_impl(state, folder.to_string_lossy().into_owned()).map_err(|error| {
+        let _ = std::fs::remove_dir_all(&folder);
+        format!("The project did not open, so it was not made: {error}")
+    })
 }
 
 /// Where each camera stream's face track stands (shorts frame their camera on it); `start`

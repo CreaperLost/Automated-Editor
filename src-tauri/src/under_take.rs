@@ -187,9 +187,10 @@ fn put_all(
                         .insert(clip.clone(), mode);
                 }
                 done.lines.push(format!(
-                    "{}-{}: graphic \"{}\" ({said}), {}, in {}",
+                    "{}-{}: graphic {} \"{}\" ({said}), {}, in {}",
                     clock(*at_us),
                     clock(at_us + length),
+                    asset.id,
                     asset.name,
                     mode.describe(),
                     crate::shorts::describe_box(crate::shorts::graphic_box(

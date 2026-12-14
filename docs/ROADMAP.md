@@ -191,7 +191,7 @@ arrow, music drop, pitch up, echo and bleep: [Architecture](architecture.md#hyp-
 | ID | Work and acceptance boundary | Size |
 |---|---|---|
 | <a id="hyp-1"></a>HYP-1 | **Moment finder pass: what is left.** Built 13 Dec ([Architecture](architecture.md#hyp-1-built)): `moments` finds jokes, fails, wins, shocks and reactions with a strength, from loud lines and phrases, game spikes, sudden quiet, laughter, input bursts and one AI pass; kept per project, cleared by a cut, named in `status`. Left: a check on a real gameplay recording, and tuning of the spike and quiet levels on it. | S |
-| <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7), and a headless dogfood edit of a longer made-up gameplay take with game sound and a transcript. | S |
+| <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7). The headless dogfood of a longer made-up gameplay take (1:32, game sound, transcript) ran 14 Dec ([#158](https://github.com/CreaperLost/Automated-Editor/pull/158)). | S |
 | <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
 
 ## Deferred work

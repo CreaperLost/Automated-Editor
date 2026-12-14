@@ -165,20 +165,22 @@ async fn project_create(
     location: Option<String>,
     recording: Option<String>,
 ) -> Result<project::OpenedProject, String> {
-    let folder = tauri::async_runtime::spawn_blocking(move || {
-        let parent = location
-            .filter(|path| !path.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(commands::default_projects_dir);
-        project::folder::create_project_folder(
-            &parent,
+    let app_handle = app.clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        commands::create_project_impl(
+            &app_handle.state::<AppState>(),
             &name,
-            recording.as_deref().map(std::path::Path::new),
+            location.as_deref(),
+            recording.as_deref(),
         )
     })
     .await
     .map_err(|e| e.to_string())??;
-    open_project(app, folder.to_string_lossy().into_owned()).await
+    if let Some(window) = app.get_webview_window("main") {
+        let title = commands::window_title_for_project(Some(&opened.name));
+        let _ = window.set_title(&title);
+    }
+    Ok(opened)
 }
 
 /// The faceless productions in the Faceless folder, newest first.

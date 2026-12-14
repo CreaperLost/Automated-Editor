@@ -574,6 +574,8 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
+    /// Game or desktop sound.
+    game: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -597,6 +599,7 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
+                game: stream.role == Role::Background,
                 placed,
                 transcribed,
             });
@@ -1176,7 +1179,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ScanArgs = params(args)?;
     // A level asked for, else the project's own levels.
     let preset = args.preset;
-    let (mut lines, transcribed, cameras, mouse) =
+    let (mut lines, transcribed, cameras, mouse, game) =
         with_reader(ctx.state, |reader| {
             let document = reader.document();
             let all = sounds(reader);
@@ -1217,10 +1220,17 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut).",
+                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut, \
+                     with `keepGameMoments` only its speech and action; `moments` finds the \
+                     jokes, fails and wins in it).",
                     others.join(", ")
                 ));
             }
+            // Game sound on the timeline, for the dry run of a gaming edit's silence pass.
+            let game = all
+                .iter()
+                .find(|s| s.game && s.placed)
+                .map(|s| s.key.clone());
             let cameras: Vec<String> = document
                 .assets
                 .iter()
@@ -1258,6 +1268,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 all.iter().any(|s| s.transcribed),
                 !cameras.is_empty(),
                 mouse > 0,
+                game,
             ))
         })?;
 
@@ -1360,6 +1371,23 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         );
         silence(&mut lines);
     }
+    // With game sound, what a gaming edit's silence pass would cut.
+    if let Some(game) = game {
+        pass(
+            &mut lines,
+            &format!("Silence keeping game moments (`protect: {game}`, `keepGameMoments`)"),
+            run_silence(
+                ctx,
+                SilenceArgs {
+                    preset,
+                    protect: Some(game.clone()),
+                    keep_game_moments: Some(true),
+                    apply: dry,
+                    ..Default::default()
+                },
+            ),
+        );
+    }
     if cameras {
         pass(
             &mut lines,
@@ -1427,18 +1455,13 @@ pub struct CreateArgs {
 
 fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CreateArgs = params(args)?;
-    let parent = args
-        .location
-        .filter(|p| !p.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(commands::default_projects_dir);
-    let folder = crate::project::folder::create_project_folder(
-        &parent,
+    let opened = commands::create_project_impl(
+        ctx.state,
         &args.name,
-        args.recording.as_deref().map(std::path::Path::new),
+        args.location.as_deref(),
+        args.recording.as_deref(),
     )?;
-    let path = folder.to_string_lossy().into_owned();
-    commands::open_project_impl(ctx.state, path.clone())?;
+    let path = opened.project_path.unwrap_or_default();
     ctx.host.project_opened(&path);
     ctx.changed_proposals();
     text(format!(
@@ -7997,6 +8020,12 @@ mod tests {
             (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
             "{before} -> {after}"
         );
+        // The replay keeps the piece's framing.
+        let slow = screen_uv(after - 1_000_000);
+        assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        assert!(listed.contains(", framed by hand "), "{listed}");
+        assert!(listed.contains(", replay 0:03.50-0:05.50"), "{listed}");
         let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
         assert!(unframed.contains("own framing again"), "{unframed}");
         assert!(clip_of("Stunts").layout.screen_clips.is_empty());
@@ -8023,6 +8052,10 @@ mod tests {
             .collect();
         assert!(fits.contains(&crate::sequence::Fit::Top));
         assert!(fits.contains(&crate::sequence::Fit::Bottom));
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        let line = listed.lines().find(|l| l.contains("\"Both\"")).unwrap();
+        // A still has no place in the video to name.
+        assert!(line.ends_with(", stacked"), "{listed}");
         call(
             &ctx,
             "frame_render",
@@ -8156,6 +8189,18 @@ mod tests {
         )
         .unwrap();
         assert!(card.contains("Clip \"Stunts\""), "{card}");
+        // Its id, for graphic_set and graphic_render.
+        let card_id = with_reader(ctx.state, |r| {
+            Ok(r.document()
+                .assets
+                .iter()
+                .find(|a| a.is_graphic())
+                .unwrap()
+                .id
+                .clone())
+        })
+        .unwrap();
+        assert!(card.contains(&format!("graphic {card_id} \"")), "{card}");
         let graphic = |sequence: &crate::sequence::Sequence| {
             with_reader(ctx.state, |r| {
                 let document = r.document();
@@ -9919,6 +9964,72 @@ mod tests {
     }
 
     #[test]
+    fn scan_says_what_a_gaming_edit_keeps_of_the_game_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let state = &host.state;
+        // Game sound: a loud burst in the first pause, quiet elsewhere.
+        let rate = 48_000u64;
+        let samples: Vec<i16> = (0..rate * 4)
+            .map(|i| {
+                let ms = i * 1000 / rate;
+                if (1000..1400).contains(&ms) {
+                    ((i as f64 * 440.0 * std::f64::consts::TAU / rate as f64).sin() * 20000.0)
+                        as i16
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let wav = dir.path().join("game.wav");
+        std::fs::write(
+            &wav,
+            crate::fixtures::generate_pcm16_wav(rate as u32, 1, &samples),
+        )
+        .unwrap();
+        let ctx = Ctx::new(&host, "agent", false);
+        let open = opened(&ctx).unwrap();
+        let opened = commands::project_media_import_impl(
+            state,
+            open.handle,
+            open.revision,
+            vec![wav.to_string_lossy().into()],
+        )
+        .unwrap();
+        let asset = opened.assets.last().unwrap().clone();
+        // An imported sound is game or desktop sound until said otherwise.
+        assert_eq!(asset.streams[0].role, Role::Background);
+        commands::project_sequence_edit_impl(
+            state,
+            opened.project_handle.clone(),
+            opened.revision,
+            serde_json::from_value(json!({
+                "kind": "placeAsset", "assetId": asset.id, "atUs": 0
+            }))
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        let game = format!("{}.{}", asset.id, asset.streams[0].id);
+        let report = call(&ctx, "scan", json!({})).unwrap();
+        assert!(
+            report.contains(&format!("Other sound: {game} (music, game or desktop;"))
+                && report.contains("`moments` finds the jokes, fails and wins"),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Silence keeping game moments (`protect: {game}`, `keepGameMoments`): Found"
+            )),
+            "{report}"
+        );
+        assert!(history(&ctx).is_empty(), "a scan changes nothing");
+    }
+
+    #[test]
     fn scan_reports_what_each_pass_would_do_and_changes_nothing() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -10342,6 +10453,19 @@ mod tests {
         )
         .unwrap();
         assert!(made.contains("Project \"Second\", revision"), "{made}");
+        // A recording that doesn't open leaves no folder behind to take the name.
+        let broken = dir.path().join("broken.aero");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("manifest.json"), "{}").unwrap();
+        let refused = call(
+            &ctx,
+            "create",
+            json!({ "name": "Third", "recording": broken.to_string_lossy(),
+                    "location": dir.path().to_string_lossy() }),
+        )
+        .unwrap_err();
+        assert!(refused.contains("not made"), "{refused}");
+        assert!(!dir.path().join("Third").exists());
         assert!(call(&ctx, "fillers", json!({}))
             .unwrap_err()
             .contains("Nothing is transcribed yet"));

@@ -2730,6 +2730,30 @@ mod tests {
         assert_eq!(describe(&before, &after), "Added a graphic, Captions");
     }
 
+    #[test]
+    fn clip_and_short_steps_are_named_apart() {
+        use crate::project::history::describe;
+        let before = doc(10 * S);
+        let mut clip = crate::shorts::new_clip(&before, "a-1".into(), 0, S, "One".into());
+        clip.id = "s-1".into();
+        let mut after = before.clone();
+        after.shorts.push(clip.clone());
+        assert_eq!(describe(&before, &after), "Clips");
+        let mut short = clip;
+        short.id = "s-2".into();
+        short.take = Some(crate::shorts::ShortTake {
+            camera: None,
+            voice: "a-1".into(),
+        });
+        let mut both = after.clone();
+        both.shorts.push(short);
+        assert_eq!(describe(&after, &both), "Shorts");
+        assert_eq!(describe(&before, &both), "Clips, Shorts");
+        let mut swapped = both.clone();
+        swapped.shorts.reverse();
+        assert_eq!(describe(&both, &swapped), "Clips, Shorts");
+    }
+
     /// The EVAL-1 rerun's zoom centre: read back with serde_json's fast float parser it came
     /// out one bit off, so the reopened edit hashed as a change made outside the app.
     #[test]

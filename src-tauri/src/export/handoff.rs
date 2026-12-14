@@ -67,7 +67,21 @@ pub struct Handoff {
 /// What the app adds on top of the cut that no timeline file carries.
 const NOT_CARRIED: &str = "Not carried over: layouts and the camera bubble, zooms and the \
     cursor, crops, captions (export the SRT for those), sound cleanup, levels, fades and music \
-    ducking. Each picture sits full frame on its own track.";
+    ducking. Each picture sits on its own track, fitted to the frame (filling it on a short).";
+
+/// What a 9:16 timeline (a short or a clip) leaves out on top of [`NOT_CARRIED`].
+const NOT_CARRIED_SHORT: &str = "A short's framing is not carried over either: which part of \
+    the screen it shows and the camera stacked above it. Each picture is centred; move and \
+    scale it to match the app's export.";
+
+/// The read-me's notes on what a timeline on `canvas` leaves out.
+fn build_notes(canvas: (u32, u32)) -> Vec<String> {
+    let mut notes = vec![NOT_CARRIED.to_string()];
+    if canvas.0 < canvas.1 {
+        notes.push(NOT_CARRIED_SHORT.to_string());
+    }
+    notes
+}
 
 fn frame(us: u64, fps: u32) -> u64 {
     ((us as u128 * fps as u128 + 500_000) / 1_000_000) as u64
@@ -241,7 +255,7 @@ pub fn build(
         .map(|(at, title)| (frame(at, fps), title))
         .filter(|(at, _)| *at < frames)
         .collect();
-    let mut notes = vec![NOT_CARRIED.to_string()];
+    let mut notes = build_notes(canvas);
     if !missing.is_empty() {
         let mut seen = std::collections::HashSet::new();
         missing.retain(|path| seen.insert(path.clone()));
@@ -363,6 +377,22 @@ impl Handoff {
             return None;
         }
         Some(source.rate.unwrap_or((self.fps, 1)))
+    }
+
+    /// How much a picture of another size than the frame is scaled, as a percentage, and
+    /// whether it fills the frame: on a short (9:16) the app fills it, centred, cropping what
+    /// sticks out; on the video it fits inside, as the screen sits in a layout. `None` when
+    /// it is the frame's size already.
+    fn scale(&self, index: usize) -> Option<(f64, bool)> {
+        let (w, h) = self.sources[index].size?;
+        let (cw, ch) = self.canvas;
+        if (w, h) == (cw, ch) || w == 0 || h == 0 {
+            return None;
+        }
+        let fill = cw < ch;
+        let (x, y) = (cw as f64 / w as f64, ch as f64 / h as f64);
+        let scale = if fill { x.max(y) } else { x.min(y) } * 100.0;
+        Some(((scale * 1000.0).round() / 1000.0, fill))
     }
 
     fn source_frames(&self, index: usize) -> u64 {
@@ -487,11 +517,20 @@ impl Handoff {
                     attrs.push_str(" enabled=\"0\"");
                 }
                 let tag = if source.still { "video" } else { "asset-clip" };
-                let element = match time_map {
-                    Some(map) => format!(
-                        "                        <{tag} {attrs}>\n                            {map}\n                        </{tag}>"
-                    ),
-                    None => format!("                        <{tag} {attrs}/>"),
+                // On a short a picture of another shape fills the frame as it does here (Final
+                // Cut and Resolve fit it by default, which leaves bars); fitting is the default.
+                let conform = (!sound && self.scale(piece.source).is_some_and(|(_, fill)| fill))
+                    .then_some("<adjust-conform type=\"fill\"/>");
+                let inner: Vec<&str> = time_map.as_deref().into_iter().chain(conform).collect();
+                let element = if inner.is_empty() {
+                    format!("                        <{tag} {attrs}/>")
+                } else {
+                    let mut element = format!("                        <{tag} {attrs}>\n");
+                    for part in inner {
+                        let _ = writeln!(element, "                            {part}");
+                    }
+                    let _ = write!(element, "                        </{tag}>");
+                    element
                 };
                 clips.push((piece.start, element));
             }
@@ -620,6 +659,14 @@ impl Handoff {
                             piece.speed,
                             [(from, media_in), (to, media_out)],
                             (duration, file_frames),
+                        );
+                    }
+                    // A picture of another size is scaled to the frame as here (Premiere places
+                    // it at 100%).
+                    if let Some((scale, _)) = self.scale(piece.source).filter(|_| !sound) {
+                        let _ = write!(
+                            out,
+                            "<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>video</mediatype><parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax><value>{scale}</value></parameter></effect></filter>"
                         );
                     }
                     out.push_str("</clipitem>");
@@ -867,6 +914,52 @@ mod tests {
             chapters: Vec::new(),
             notes: Vec::new(),
         }
+    }
+
+    #[test]
+    fn pictures_fill_a_short_and_fit_the_video() {
+        let mut screen = movie("screen.mp4", 10, (30, 1));
+        screen.size = Some((1280, 720));
+        let mut big = movie("big.mp4", 10, (30, 1));
+        big.size = Some((3840, 2160));
+        let same = movie("same.mp4", 10, (30, 1));
+        let mut handoff = timeline(
+            vec![screen, big, same],
+            vec![
+                piece(0, 0, 0.0, 60),
+                piece(1, 60, 0.0, 60),
+                piece(2, 120, 0.0, 60),
+            ],
+        );
+        // The video: a picture of another size fits inside, as Final Cut and Resolve do by
+        // default; Premiere is told the scale (it places it at 100%).
+        let fcpxml = handoff.fcpxml();
+        well_formed(&fcpxml);
+        assert!(!fcpxml.contains("adjust-conform"), "{fcpxml}");
+        let scales = |xml: &str| {
+            texts(
+                xml,
+                "xmeml/sequence/media/video/track/clipitem/filter/effect/parameter/value",
+            )
+        };
+        let xml = handoff.xmeml();
+        well_formed(&xml);
+        assert_eq!(scales(&xml), ["150", "50"]);
+        assert!(!handoff.read_me().contains("framing"));
+
+        // A short: each picture fills the 9:16 frame, centred, as the app's export does.
+        handoff.canvas = (1080, 1920);
+        handoff.notes = build_notes((1080, 1920));
+        let fcpxml = handoff.fcpxml();
+        well_formed(&fcpxml);
+        assert_eq!(elements(&fcpxml, "adjust-conform").len(), 3, "{fcpxml}");
+        assert!(fcpxml.contains("<adjust-conform type=\"fill\"/>"));
+        let xml = handoff.xmeml();
+        well_formed(&xml);
+        assert_eq!(scales(&xml), ["266.667", "88.889", "177.778"]);
+        assert!(handoff
+            .read_me()
+            .contains("A short's framing is not carried over"));
     }
 
     #[test]

@@ -722,18 +722,28 @@ pub(super) fn spoken_stream(
     take.or_else(|| super::tools::transcribed_stream(reader, None).ok())
 }
 
-/// Where the game sound's level is read, on the video's timeline (a short's levels are left
-/// out) (GAM-6).
+/// Where the game sound's level is read, on the timeline of the video or of `short` (GAM-6).
 pub(super) fn game_context(
     reader: &crate::project::ProjectReader,
     short: Option<&str>,
 ) -> Option<crate::project::waveform::WaveformTrackContext> {
-    if short.is_some() {
-        return None;
-    }
-    game_sounds(reader.document())
+    let base = reader.document();
+    let own;
+    let timeline = match short {
+        Some(wanted) if !crate::shorts::is_vertical(wanted) => {
+            let short = base.shorts.iter().find(|s| s.id == wanted).or_else(|| {
+                base.shorts
+                    .iter()
+                    .find(|s| s.title.eq_ignore_ascii_case(wanted.trim()))
+            })?;
+            own = crate::shorts::short_timeline(base, short).ok()?;
+            &own
+        }
+        _ => base,
+    };
+    game_sounds(base)
         .iter()
-        .find_map(|key| crate::commands::sound_context(reader, key, true).ok())
+        .find_map(|key| crate::commands::sound_context_in(reader, timeline, key, true).ok())
 }
 
 pub fn build(
@@ -1316,6 +1326,69 @@ mod tests {
     use serde_json::json;
 
     const S: u64 = 1_000_000;
+
+    #[test]
+    fn a_clips_board_reads_the_game_sound_on_its_own_timeline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = super::super::tests_support::lesson(dir.path());
+        let state = &host.state;
+        let (handle, revision) = with_reader(state, |r| {
+            Ok((r.summary.project_handle.clone(), r.document().revision))
+        })
+        .unwrap();
+        let (asset, stream) = key.split_once('.').unwrap();
+        let open = crate::commands::project_media_roles_impl(
+            state,
+            handle,
+            revision,
+            asset.to_string(),
+            vec![crate::commands::StreamRoleInput {
+                stream: stream.to_string(),
+                role: crate::sequence::Role::Background,
+            }],
+        )
+        .unwrap();
+        // A clip of 1-2.5 s: a pause, then the tone from 1.6 s (0.6 s on its own clock).
+        let clip = with_reader(state, |r| {
+            Ok(crate::shorts::new_clip(
+                r.document(),
+                asset.to_string(),
+                S,
+                2_500_000,
+                "Tone".into(),
+            ))
+        })
+        .unwrap();
+        crate::commands::project_shorts_set_impl(
+            state,
+            open.project_handle,
+            open.revision,
+            vec![clip.clone()],
+        )
+        .unwrap();
+        let facts = with_reader(state, |reader| {
+            let game = game_context(reader, Some(&clip.id)).unwrap();
+            let mut facts = Facts::default();
+            facts.measure_game(&game, 0, 1_500_000);
+            Ok(facts)
+        })
+        .unwrap();
+        let loudest = |a: u64, b: u64| {
+            facts
+                .game_levels
+                .iter()
+                .filter(|l| l.0 >= a && l.1 <= b)
+                .map(|l| l.2)
+                .fold(0.0, f32::max)
+        };
+        // The pause (with the mouth click at 0.2 s), then the tone.
+        assert!(loudest(250_000, 500_000) < 0.01, "{:?}", facts.game_levels);
+        assert!(loudest(750_000, 1_250_000) > 0.1, "{:?}", facts.game_levels);
+        assert!(facts.activity(0, S).starts_with("game "));
+        assert!(with_reader(state, |r| Ok(game_context(r, Some("nope"))))
+            .unwrap()
+            .is_none());
+    }
 
     #[test]
     fn scenes_split_at_changes() {

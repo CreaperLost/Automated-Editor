@@ -254,10 +254,16 @@ fn retire_thumbnails(root: &Path, target: &str, keep: &str) {
     }
 }
 
-/// An image too large for YouTube, as a 1280×720-or-smaller JPEG under 2 MB.
+/// An image too large for YouTube, as a JPEG under 2 MB within 1920×1080 (1080×1920 for a
+/// standing picture, a short's).
 fn shrink(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let img = img.resize(1920, 1080, image::imageops::FilterType::Lanczos3);
+    let (w, h) = if img.height() > img.width() {
+        (1080, 1920)
+    } else {
+        (1920, 1080)
+    };
+    let img = img.resize(w, h, image::imageops::FilterType::Lanczos3);
     for quality in [90u8, 80, 70, 60] {
         let mut out = Vec::new();
         let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
@@ -1030,6 +1036,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved.thumbnail.as_deref(), Some(name.as_str()));
+    }
+
+    #[test]
+    fn a_large_standing_thumbnail_shrinks_to_a_shorts_size() {
+        // Noise, so the PNG is over 2 MB.
+        let mut seed = 1u32;
+        let picture = image::RgbImage::from_fn(1440, 2560, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
+        });
+        let mut big = Vec::new();
+        picture
+            .write_to(&mut std::io::Cursor::new(&mut big), image::ImageFormat::Png)
+            .unwrap();
+        assert!(big.len() as u64 > MAX_THUMBNAIL_BYTES);
+        let small = shrink(&big).unwrap();
+        assert_eq!(image_size(&small), Some((1080, 1920)));
     }
 
     fn png(width: u32) -> Vec<u8> {

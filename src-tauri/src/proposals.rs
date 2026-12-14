@@ -754,6 +754,52 @@ pub fn sequence_diff(before: &EditDocument, after: &EditDocument) -> Vec<String>
             before.sequence.number(id).unwrap_or_else(|| id.clone())
         ));
     }
+    // A track's own settings: hiding or muting one changes what plays, with no clip moved.
+    for track in &after.sequence.tracks {
+        let Some(was) = before.sequence.tracks.iter().find(|t| t.id == track.id) else {
+            continue;
+        };
+        let mut what = Vec::new();
+        let flag = |what: &mut Vec<String>, was: bool, now: bool, on: &str, off: &str| {
+            if was != now {
+                what.push(if now { on } else { off }.to_string());
+            }
+        };
+        flag(&mut what, was.hidden, track.hidden, "hidden", "shown");
+        flag(&mut what, was.muted, track.muted, "muted", "heard");
+        flag(&mut what, was.locked, track.locked, "locked", "unlocked");
+        if was.name != track.name {
+            what.push(if track.name.is_empty() {
+                "name cleared".to_string()
+            } else {
+                format!("named \"{}\"", track.name)
+            });
+        }
+        if was.role != track.role {
+            what.push(match track.role {
+                Some(role) => format!(
+                    "role {}",
+                    serde_json::to_string(&role)
+                        .unwrap_or_default()
+                        .trim_matches('"')
+                ),
+                None => "role from its clips".to_string(),
+            });
+        }
+        if was.look != track.look {
+            what.push("framing changed".to_string());
+        }
+        if !what.is_empty() {
+            lines.push(format!(
+                "~ track {}: {}",
+                after
+                    .sequence
+                    .number(&track.id)
+                    .unwrap_or_else(|| track.id.clone()),
+                what.join(", ")
+            ));
+        }
+    }
     let total = lines.len();
     lines.truncate(MAX_SUMMARY_LINES);
     if total > MAX_SUMMARY_LINES {
@@ -1748,6 +1794,25 @@ mod tests {
                 summary: Vec::new(),
             })
             .unwrap()
+    }
+
+    #[test]
+    fn a_track_setting_is_named_in_the_summary() {
+        let before =
+            EditDocument::from_recording(crate::sequence::tests::recording("rec", 10_000_000, &[]))
+                .unwrap();
+        assert_eq!(
+            sequence_diff(&before, &before),
+            ["No change to the timeline"]
+        );
+        let mut after = before.clone();
+        let track = &mut after.sequence.tracks[0];
+        track.hidden = true;
+        track.name = "Screen".into();
+        assert_eq!(
+            sequence_diff(&before, &after),
+            ["~ track V1: hidden, named \"Screen\""]
+        );
     }
 
     #[test]

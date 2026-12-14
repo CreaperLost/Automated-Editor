@@ -1639,7 +1639,8 @@ const REPEAT_MIN_US: u64 = 1_000_000;
 
 /// The same part of one recording or video shown twice, at different moments: a viewer sees the
 /// scene again. Stills and graphics repeat freely; two copies on screen at once (a background
-/// copy under the picture) are a look, not a repeat.
+/// copy under the picture) are a look, not a repeat; nor is a copy played slower, a replay
+/// (GAM-1).
 fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     let mut shown: std::collections::BTreeMap<(&str, &str), Vec<&crate::sequence::Clip>> =
         Default::default();
@@ -1658,7 +1659,7 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
         for (i, later) in clips.iter().enumerate().skip(1) {
             let Some((earlier, from, to)) = clips[..i]
                 .iter()
-                .filter(|e| e.end_us() <= later.start_us)
+                .filter(|e| e.end_us() <= later.start_us && later.speed >= e.speed)
                 .map(|e| (e, e.in_us.max(later.in_us), e.out_us().min(later.out_us())))
                 .filter(|(_, from, to)| to.saturating_sub(*from) >= REPEAT_MIN_US)
                 .max_by_key(|(_, from, to)| to - from)
@@ -1893,6 +1894,13 @@ mod tests {
             "{}",
             repeats[0].detail
         );
+        // Played again slower, it is a replay.
+        let last = doc.sequence.tracks[video].clips.len() - 1;
+        doc.sequence.tracks[video].clips[last].speed = 0.5;
+        doc.sequence.tracks[video].clips[last].duration_us = 8 * S;
+        assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::RepeatedFootage));
+        doc.sequence.tracks[video].clips[last].speed = 1.0;
+        doc.sequence.tracks[video].clips[last].duration_us = 4 * S;
         // Under a second of overlap is fine.
         let clips = &mut doc.sequence.tracks[video].clips;
         let last = clips.len() - 1;
