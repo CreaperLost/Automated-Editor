@@ -81,7 +81,7 @@ there, in the speaker's words, shortened. Read the words around its `atWord` fir
 that only names the topic ("Memory", "Tools") or a line any video could use is not a graphic:
 show what this sentence says ("Reset the chat. Keep the plan."), the numbers it gives, the
 three things it lists, the before and after it describes. If a sentence has nothing to show,
-it gets no graphic. Propose graphics with `graphic_add` `plan: true` (adds nothing): it
+it gets no graphic. Propose graphics with `graphic_add` `plan: true` (adds nothing; an own one with its `html`, which adding then writes): it
 answers with a numbered picture board (each graphic over the video at its moment) and a table.
 Show the user both, one row each: start, end, kind (the style's) and template, library item or
 "own", what the viewer sees (for a demonstration: the start state, the change and the word that

@@ -161,6 +161,7 @@ fn steps(
                 length_us: Some(2_000_000),
                 name: None,
                 variables: Default::default(),
+                html: None,
             }],
         )?;
     }

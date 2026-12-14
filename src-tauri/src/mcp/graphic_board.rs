@@ -25,7 +25,7 @@ const PAD: u32 = 12;
 const TAG_PX: f32 = 30.0;
 const NOTE_PX: f32 = 18.0;
 const SAID_PX: f32 = 16.0;
-const BAND_H: u32 = 70;
+const BAND_H: u32 = 92;
 
 /// One planned graphic, as `graphic_add` would make it.
 pub struct Planned {
@@ -34,8 +34,12 @@ pub struct Planned {
     pub from: GraphicFrom,
     pub name: Option<String>,
     pub variables: Map<String, Value>,
+    /// The agent's own composition (its index.html), drawn instead of the `blank` start.
+    pub html: Option<String>,
     /// Its kind or where it comes from, for the tile.
     pub label: String,
+    /// Its scene type's job for the viewer (KIT-13), when the style says.
+    pub reason: Option<String>,
     /// The sentence it sits on.
     pub said: String,
 }
@@ -77,6 +81,13 @@ pub fn board(state: &crate::commands::AppState, planned: &[Planned]) -> Result<B
                 &p.variables,
                 canvas,
             )?;
+            if let Some(html) = &p.html {
+                crate::graphics::write_file(
+                    &crate::graphics::folder(folder.path(), &asset.id),
+                    crate::graphics::ENTRY,
+                    html.as_bytes(),
+                )?;
+            }
             let mut spec =
                 crate::graphics::render::Spec::new(folder.path(), &asset, canvas, length);
             spec.dress(&style, portrait, document.color_set);
@@ -181,6 +192,7 @@ pub fn board(state: &crate::commands::AppState, planned: &[Planned]) -> Result<B
                 image,
                 tag: (n + 1).to_string(),
                 note: format!("{} · {}{cost}", super::tools::clock(p.start_us), p.label),
+                reason: p.reason.clone(),
                 said: p.said.clone(),
             }
         })
@@ -330,11 +342,13 @@ struct Tile {
     image: RgbaImage,
     tag: String,
     note: String,
+    /// Its scene type's job, under the words.
+    reason: Option<String>,
     said: String,
 }
 
 /// The tiles in rows of `cols`: each still, its number large, its time, kind and render cost,
-/// then the words it sits on.
+/// then the words it sits on and its scene type's job.
 fn draw(tiles: &[Tile], cols: u32, w: u32, h: u32) -> Result<Vec<u8>, String> {
     if tiles.is_empty() {
         return Err("Nothing to show".into());
@@ -370,6 +384,16 @@ fn draw(tiles: &[Tile], cols: u32, w: u32, h: u32) -> Result<Vec<u8>, String> {
             SAID_PX,
             SAID,
         );
+        if let Some(reason) = &tile.reason {
+            draw_text(
+                &mut image,
+                x + left as i64,
+                band + 52,
+                &cut(&format!("for: {reason}"), SAID_PX, room),
+                SAID_PX,
+                ACCENT,
+            );
+        }
     }
     let mut png = std::io::Cursor::new(Vec::new());
     image
@@ -534,11 +558,20 @@ mod tests {
                 image: RgbaImage::from_pixel(640, 360, Rgba([255, 255, 255, 255])),
                 tag: (n + 1).to_string(),
                 note: "0:12 · key-point · renders ~30 s".into(),
+                reason: (n == 0).then(|| "pin a number".into()),
                 said: "Reset the chat and keep the plan, every single time you start".into(),
             })
             .collect();
         let png = draw(&tiles, 2, 640, 360).unwrap();
-        let board = image::load_from_memory(&png).unwrap();
+        let board = image::load_from_memory(&png).unwrap().to_rgba8();
+        // The first tile's scene type is written under its words, in the accent; the second's
+        // has none.
+        let reason_row = |x0: u32| {
+            let y0 = PAD + 360 + 4 + 52;
+            (y0..y0 + 18).any(|y| (x0..x0 + 300).any(|x| *board.get_pixel(x, y) == ACCENT))
+        };
+        assert!(reason_row(PAD + 40));
+        assert!(!reason_row(PAD + 640 + PAD + 40));
         assert_eq!(board.width(), PAD + 2 * (640 + PAD));
         assert_eq!(board.height(), PAD + 2 * (360 + BAND_H + PAD));
         assert!(cut(&"word ".repeat(40), SAID_PX, 300.0).ends_with("..."));

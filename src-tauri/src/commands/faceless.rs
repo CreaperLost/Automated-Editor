@@ -1283,6 +1283,7 @@ mod tests {
                 variables: source
                     .map(|s| serde_json::Map::from_iter([("source".into(), s.into())]))
                     .unwrap_or_default(),
+                html: None,
             }
         };
         super::super::graphics::project_graphics_add_impl(
@@ -1386,6 +1387,7 @@ mod tests {
             length_us: Some(3_000_000),
             name: None,
             variables: serde_json::Map::from_iter([("source".into(), "".into())]),
+            html: None,
         };
         super::super::graphics::project_graphics_add_impl(
             state,

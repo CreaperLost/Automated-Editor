@@ -5143,6 +5143,19 @@ pub struct GraphicItem {
     /// Values for its variables, by id.
     #[serde(default)]
     pub variables: serde_json::Map<String, Value>,
+    /// With `blank`: your own index.html (`plan` draws it).
+    #[serde(default)]
+    pub html: Option<String>,
+}
+
+/// `item`'s own composition, if it has one: only on `blank`.
+fn own_html(item: &GraphicItem) -> Result<Option<String>, String> {
+    match (&item.html, item.template.as_deref()) {
+        (None, _) => Ok(None),
+        (Some(html), Some("blank")) if !html.trim().is_empty() => Ok(Some(html.clone())),
+        (Some(_), Some("blank")) => Err("its `html` is empty".into()),
+        (Some(_), _) => Err("`html` goes with `template: blank`".into()),
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -5231,6 +5244,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             (None, Some(word)) => word_edited_us(ctx, args.stream.clone(), word).map_err(at)?,
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
+        let html = own_html(&item).map_err(at)?;
         let mut variables = item.variables;
         if let Some(word) = &item.action_word {
             let action = word_edited_us(ctx, args.stream.clone(), word).map_err(at)?;
@@ -5247,6 +5261,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             length_us: item.length_us,
             name: item.name,
             variables,
+            html,
         });
     }
     let starts: Vec<u64> = graphics.iter().map(|g| g.at_us).collect();
@@ -5321,6 +5336,11 @@ fn clip_graphics(
         let at_us = item
             .at_us
             .ok_or_else(|| at("on a clip give `atUs`, on the clip's own timeline"))?;
+        if item.html.is_some() {
+            return Err(at(
+                "`html` is for the video's graphics: on a clip add `blank`, then graphic_write_file",
+            ));
+        }
         let from = match (item.template, item.library) {
             (Some(template), None) => commands::graphics::ShortGraphicFrom::Template { template },
             (None, Some(id)) => commands::graphics::ShortGraphicFrom::Library { id },
@@ -5446,6 +5466,12 @@ fn graphic_plan(
         None => Vec::new(),
     };
     let library = crate::graphics::library::dir();
+    let (style, length) = with_reader(ctx.state, |reader| {
+        Ok((
+            crate::style::of(reader.document()),
+            reader.document().duration_us(),
+        ))
+    })?;
     let mut rows = vec![
         "| # | Start | End | Said there | From | Shows |".to_string(),
         "|---|---|---|---|---|---|".to_string(),
@@ -5480,6 +5506,12 @@ fn graphic_plan(
             }
             _ => return Err(at("give one of `template` or `library`".into())),
         };
+        let html = own_html(item).map_err(at)?;
+        let from = if html.is_some() {
+            "own".to_string()
+        } else {
+            from
+        };
         let mut variables = item.variables.clone();
         if let Some(word) = &item.action_word {
             let action = word_edited_us(ctx, stream.clone(), word).map_err(at)?;
@@ -5497,7 +5529,14 @@ fn graphic_plan(
             from: source,
             name: item.name.clone(),
             variables,
+            html,
             label: item.kind.clone().unwrap_or_else(|| from.clone()),
+            reason: item
+                .kind
+                .as_deref()
+                .and_then(|kind| style.kinds.iter().find(|k| k.name == kind))
+                .map(|k| k.job.trim().to_string())
+                .filter(|job| !job.is_empty()),
             said: if said.is_empty() {
                 "(no words)".into()
             } else {
@@ -5543,12 +5582,6 @@ fn graphic_plan(
             }),
         ));
     }
-    let (style, length) = with_reader(ctx.state, |reader| {
-        Ok((
-            crate::style::of(reader.document()),
-            reader.document().duration_us(),
-        ))
-    })?;
     rows.extend(super::graphic_board::against_playbook(
         &style,
         &planned
@@ -8856,6 +8889,51 @@ mod tests {
         )
         .unwrap_err();
         assert!(wrong.starts_with("Graphic 1:"), "{wrong}");
+        // An own composition shows as "own" and goes only with `blank`.
+        let own = call(
+            &ctx,
+            "graphic_add",
+            json!({ "plan": true, "items": [
+                { "template": "blank", "atUs": 0, "html": "<div>Mine</div>" },
+            ] }),
+        )
+        .unwrap();
+        assert!(own.lines().nth(2).unwrap().contains("| own |"), "{own}");
+        let misplaced = call(
+            &ctx,
+            "graphic_add",
+            json!({ "plan": true, "items": [{ "template": "step", "atUs": 0, "html": "<p/>" }] }),
+        )
+        .unwrap_err();
+        assert!(
+            misplaced.contains("`html` goes with `template: blank`"),
+            "{misplaced}"
+        );
+    }
+
+    #[test]
+    fn an_own_composition_is_written_when_added() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let html = "<!doctype html><div id=\"mine\">Reset the chat</div>";
+        call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "template": "blank", "atUs": 0, "html": html }] }),
+        )
+        .unwrap();
+        let (root, id) = with_reader(ctx.state, |reader| {
+            let graphic = reader.document().assets.iter().find(|a| a.is_graphic());
+            Ok((reader.root().to_path_buf(), graphic.unwrap().id.clone()))
+        })
+        .unwrap();
+        let written =
+            crate::graphics::read_file(&crate::graphics::folder(&root, &id), "index.html").unwrap();
+        assert!(written.contains("Reset the chat"), "{written}");
     }
 
     #[test]
