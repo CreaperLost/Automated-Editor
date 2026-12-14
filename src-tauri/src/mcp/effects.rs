@@ -6,13 +6,10 @@
 use super::actions::{applied, opened, plural};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
 use crate::commands::effects as commands;
-use crate::effects::{Area, EffectKind, Hype, ScreenEffect};
+use crate::effects::{Area, EffectKind, Hype, ScreenEffect, DROP_HIT};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
-
-/// The library sound a music drop comes back in with (HYP-6).
-const DROP_HIT: &str = "hit-boom";
 
 /// A box drawn without an end lasts this long.
 const DEFAULT_LENGTH_US: u64 = 5_000_000;

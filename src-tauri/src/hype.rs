@@ -1,9 +1,14 @@
 //! The hype pass (HYP-3): for each HYP-1 moment, by kind and strength, a library sound, a
 //! snap zoom or shake (HYP-2) and, on the strongest now and then, a pop word (HYP-4). As many
 //! a minute and as far apart as the style's sound numbers say (`Style.sound`); none inside a
-//! graphic, and no zoom or shake runs across a cut. The sounds go on their own track, ducked
-//! under speech. Proposed as one batch ([`crate::proposals::Change::Hype`]); accepting it is
-//! one undo step that replaces what the pass placed before.
+//! graphic over a recording, and no zoom or shake runs across a cut. The sounds go on their
+//! own track, ducked under speech. Now and then a HYP-6 effect too: a freeze on the strongest
+//! shock or fail, a music drop before a strong win (ending on its beat, where `hit-boom`
+//! lands), echo or pitch up on the word a joke or reaction lands on. With no screen recording
+//! (a narration, a camera-only take) the sounds and sound effects still go on, anchored on
+//! the speech, and nothing moves the picture. Proposed as one batch
+//! ([`crate::proposals::Change::Hype`]); accepting it is one undo step that replaces what the
+//! pass placed before.
 use crate::effects::{self, Area, EffectKind, ScreenEffect};
 use crate::moments::{Kind, Moment};
 use crate::project::revision::EditDocument;
@@ -27,6 +32,30 @@ const LEAST_VISUAL_US: u64 = 300_000;
 const MINUTE_US: u64 = 60_000_000;
 /// Longer library sounds (risers) are not hits.
 const LONGEST_HIT_US: u64 = 2_500_000;
+
+// The HYP-6 numbers are guesses until HYP-7 (George's review of a hyped edit).
+/// A shock or fail this strong may freeze the picture...
+const FREEZE_STRENGTH: f32 = 0.85;
+/// ...for this long...
+const FREEZE_US: u64 = 1_500_000;
+/// ...when the last freeze was at least this long before.
+const FREEZE_GAP_US: u64 = MINUTE_US;
+/// A freeze cut short by a cut keeps at least this much, else goes.
+const LEAST_FREEZE_US: u64 = 750_000;
+/// A win this strong with music under it gets a music drop...
+const DROP_STRENGTH: f32 = 0.8;
+/// ...this long, ending on its beat...
+const DROP_US: u64 = 1_000_000;
+/// ...when the last drop ended at least this long before.
+const DROP_GAP_US: u64 = 30_000_000;
+/// A drop cut short by a cut keeps at least this much, else goes.
+const LEAST_DROP_US: u64 = 500_000;
+/// A joke or reaction gets echo or pitch up (in turn) on the word it lands on...
+const VOICE_GAP_US: u64 = 20_000_000;
+/// ...a word playing at its beat or starting this soon after it...
+const WORD_REACH_US: u64 = 300_000;
+/// ...and at least this long.
+const LEAST_WORD_US: u64 = 120_000;
 
 /// A snap zoom or shake at a hit.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -54,6 +83,29 @@ pub struct Hit {
     pub visual: Option<Visual>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pop: Option<String>,
+    /// HYP-6 effects at this hit: a freeze, a music drop, a voice effect on a word.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extras: Vec<Extra>,
+}
+
+/// A HYP-6 effect at a hit, on the edited timeline.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    pub kind: EffectKind,
+    pub from_us: u64,
+    pub to_us: u64,
+    /// The word a voice effect is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word: Option<String>,
+}
+
+/// A spoken word on the edited timeline, for voice effects.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Word {
+    pub from_us: u64,
+    pub to_us: u64,
+    pub text: String,
 }
 
 /// Library tags for a kind's sound: for a strong moment, then a lighter one.
@@ -128,6 +180,55 @@ fn in_graphic(document: &EditDocument, at_us: u64) -> bool {
         })
 }
 
+/// A screen or camera recording plays somewhere in the edit. Without one (a faceless
+/// narration) the graphics are the picture, and moments inside them still get sounds.
+fn shows_recording(document: &EditDocument) -> bool {
+    document
+        .sequence
+        .video_tracks()
+        .filter(|t| !t.hidden)
+        .flat_map(|t| t.clips.iter().map(move |c| (t, c)))
+        .any(|(t, c)| {
+            matches!(
+                crate::sequence::clip_role(&document.assets, t, c),
+                Some(Role::Screen | Role::Webcam)
+            )
+        })
+}
+
+/// The clip of `role` playing at `at_us` on a not muted audio track.
+fn sounding(document: &EditDocument, role: Role, at_us: u64) -> Option<&crate::sequence::Clip> {
+    document
+        .sequence
+        .audio_tracks()
+        .filter(|t| !t.muted)
+        .flat_map(|t| t.clips.iter().map(move |c| (t, c)))
+        .find(|(t, c)| {
+            c.start_us <= at_us
+                && at_us < c.end_us()
+                && crate::sequence::clip_role(&document.assets, t, c) == Some(role)
+        })
+        .map(|(_, c)| c)
+}
+
+/// The clip a sound effect at `at_us` anchors on: the screen playing there, else the speech.
+fn anchor_clip(document: &EditDocument, at_us: u64) -> Option<&crate::sequence::Clip> {
+    playing(document, Role::Screen, at_us).or_else(|| sounding(document, Role::Mic, at_us))
+}
+
+/// The word a beat at `at_us` lands on: playing there, or starting just after.
+fn word_at(words: &[Word], at_us: u64) -> Option<&Word> {
+    words
+        .iter()
+        .find(|w| w.from_us <= at_us && at_us < w.to_us)
+        .or_else(|| {
+            words
+                .iter()
+                .find(|w| w.from_us > at_us && w.from_us <= at_us + WORD_REACH_US)
+        })
+        .filter(|w| w.to_us >= w.from_us + LEAST_WORD_US)
+}
+
 /// The clip of `role` playing at `at_us` on a visible video track.
 fn playing(document: &EditDocument, role: Role, at_us: u64) -> Option<&crate::sequence::Clip> {
     document
@@ -144,18 +245,21 @@ fn playing(document: &EditDocument, role: Role, at_us: u64) -> Option<&crate::se
 }
 
 /// The hits for `moments` on `document`: at most `per_minute` in each minute of the edit and
-/// `gap_us` apart, the strongest first; none inside a graphic or past the end.
+/// `gap_us` apart, the strongest first; none inside a graphic over a recording or past the
+/// end. `words` (spoken, edited time) get the voice effects.
 pub fn plan(
     document: &EditDocument,
     moments: &[Moment],
     sounds: &[Sound],
+    words: &[Word],
     per_minute: usize,
     gap_us: u64,
 ) -> Vec<Hit> {
     let end = document.duration_us();
+    let recording = shows_recording(document);
     let mut wanted: Vec<&Moment> = moments
         .iter()
-        .filter(|m| m.at_us < end && !in_graphic(document, m.at_us))
+        .filter(|m| m.at_us < end && !(recording && in_graphic(document, m.at_us)))
         .collect();
     wanted.sort_by(|a, b| {
         b.strength
@@ -175,6 +279,22 @@ pub fn plan(
             kept.push(m);
         }
     }
+    // Freezes go to the strongest shocks and fails first, one a minute.
+    let mut freezes: Vec<u64> = Vec::new();
+    for m in &kept {
+        if matches!(m.kind, Kind::Shock | Kind::Fail)
+            && m.strength >= FREEZE_STRENGTH
+            && freezes
+                .iter()
+                .all(|&f| f.abs_diff(m.at_us) >= FREEZE_GAP_US)
+        {
+            freezes.push(m.at_us);
+        }
+    }
+    let has_drop_hit = sounds.iter().any(|s| s.id == effects::DROP_HIT);
+    let mut last_drop: Option<u64> = None;
+    let mut last_voice: Option<u64> = None;
+    let mut voices = 0usize;
     kept.sort_by_key(|m| m.at_us);
     let mut turns = std::collections::HashMap::<Kind, usize>::new();
     // Pop words take turns among the pops, not the hits: a pop skipped for the gap must not
@@ -214,6 +334,66 @@ pub fn plan(
             *turn += 1;
             words[(*turn - 1) % words.len()].to_string()
         });
+        let mut sound = sound;
+        let mut extras = Vec::new();
+        if freezes.contains(&m.at_us) {
+            // Never across a cut: it ends with the screen clip it starts on.
+            if let Some(clip) = playing(document, Role::Screen, m.at_us) {
+                let to = (m.at_us + FREEZE_US).min(clip.end_us());
+                if to >= m.at_us + LEAST_FREEZE_US {
+                    extras.push(Extra {
+                        kind: EffectKind::Freeze,
+                        from_us: m.at_us,
+                        to_us: to,
+                        word: None,
+                    });
+                }
+            }
+        }
+        if m.kind == Kind::Win
+            && m.strength >= DROP_STRENGTH
+            && has_drop_hit
+            && m.at_us > 0
+            && last_drop.is_none_or(|d| m.at_us >= d + DROP_GAP_US)
+            && sounding(document, Role::Music, m.at_us).is_some()
+        {
+            // The music stops before the beat and comes back with a boom on it; the drop
+            // stays on the clip (screen or speech) playing just before the beat.
+            let from = m.at_us.saturating_sub(DROP_US);
+            let from = anchor_clip(document, m.at_us - 1).map_or(m.at_us, |c| from.max(c.start_us));
+            if m.at_us >= from + LEAST_DROP_US && sounding(document, Role::Music, from).is_some() {
+                extras.push(Extra {
+                    kind: EffectKind::MusicDrop,
+                    from_us: from,
+                    to_us: m.at_us,
+                    word: None,
+                });
+                sound = effects::DROP_HIT.to_string();
+                last_drop = Some(m.at_us);
+            }
+        }
+        if matches!(m.kind, Kind::Joke | Kind::Reaction)
+            && last_voice.is_none_or(|v| m.at_us >= v + VOICE_GAP_US)
+        {
+            let word = word_at(words, m.at_us).filter(|w| {
+                anchor_clip(document, w.from_us).is_some_and(|c| w.to_us <= c.end_us())
+            });
+            if let Some(word) = word {
+                let kind = if voices.is_multiple_of(2) {
+                    EffectKind::Echo
+                } else {
+                    EffectKind::PitchUp
+                };
+                voices += 1;
+                last_voice = Some(m.at_us);
+                extras.push(Extra {
+                    kind,
+                    from_us: word.from_us,
+                    to_us: word.to_us,
+                    word: Some(word.text.clone()),
+                });
+            }
+        }
         hits.push(Hit {
             at_us: m.at_us,
             kind: m.kind,
@@ -221,6 +401,7 @@ pub fn plan(
             sound,
             visual,
             pop,
+            extras,
         });
     }
     hits
@@ -245,14 +426,19 @@ pub fn apply(
         w: 1.0,
         h: 1.0,
     };
-    for (n, hit) in hits.iter().enumerate() {
+    let mut placed = 0;
+    let mut next_id = || {
+        placed += 1;
+        format!("{ID_PREFIX}{placed}")
+    };
+    for hit in hits {
         let Some(visual) = &hit.visual else { continue };
         let (asset, start, end) =
             effects::anchor(&next, hit.at_us, hit.at_us + visual.duration_us)?;
         let effect = effects::checked(
             &next,
             ScreenEffect {
-                id: format!("{ID_PREFIX}{}", n + 1),
+                id: next_id(),
                 kind: visual.kind,
                 asset: Some(asset),
                 start_us: start,
@@ -267,6 +453,31 @@ pub fn apply(
             },
         )?;
         next.effects.push(effect);
+    }
+    // The HYP-6 effects: one that no longer fits the edit is left out, not the whole pass.
+    for extra in hits.iter().flat_map(|h| &h.extras) {
+        let anchored = if extra.kind.sound() {
+            effects::anchor_sound(&next, extra.from_us, extra.to_us)
+        } else {
+            effects::anchor(&next, extra.from_us, extra.to_us)
+        };
+        let Ok((asset, start, end)) = anchored else {
+            continue;
+        };
+        let effect = ScreenEffect {
+            id: next_id(),
+            kind: extra.kind,
+            asset: Some(asset),
+            start_us: start,
+            end_us: end,
+            area: whole,
+            amount: None,
+            graphic: None,
+            hype: None,
+        };
+        if let Ok(effect) = effects::checked(&next, effect) {
+            next.effects.push(effect);
+        }
     }
     if next.effects.len() > effects::MAX_EFFECTS {
         return Err(format!(
@@ -311,6 +522,14 @@ pub fn line(hit: &Hit) -> String {
         parts.push(format!("{} {:.2}{on}", v.kind.label(), v.amount));
     }
     parts.extend(hit.pop.clone());
+    parts.extend(hit.extras.iter().map(|e| match &e.word {
+        Some(word) => format!("{} on \"{word}\"", e.kind.label()),
+        None => format!(
+            "{} {:.1} s",
+            e.kind.label(),
+            (e.to_us - e.from_us) as f64 / 1e6
+        ),
+    }));
     format!(
         "{} {} {:.2}: {}",
         crate::mcp::tools::clock(hit.at_us),
@@ -408,7 +627,7 @@ mod tests {
             .map(|&(at, kind, s)| moment((at * 1e6) as u64, kind, s))
             .collect();
         let document = take();
-        let hits = plan(&document, &moments, &sounds(), 12, 1_500_000);
+        let hits = plan(&document, &moments, &sounds(), &[], 12, 1_500_000);
         // 0:32 is inside the card: no hit there.
         assert_eq!(hits.len(), 9, "{hits:#?}");
         assert!(hits.iter().all(|h| h.at_us != 32 * S));
@@ -440,7 +659,7 @@ mod tests {
         let moments: Vec<Moment> = (0..6)
             .map(|i| moment(40 * S + i * 1_700_000, Kind::Shock, 0.9))
             .collect();
-        let hits = plan(&take(), &moments, &sounds(), 12, 1_000_000);
+        let hits = plan(&take(), &moments, &sounds(), &[], 12, 1_000_000);
         let pops: Vec<&str> = hits.iter().filter_map(|h| h.pop.as_deref()).collect();
         assert!(pops.len() >= 2, "{hits:#?}");
         assert!(pops.windows(2).all(|w| w[0] != w[1]), "{pops:?}");
@@ -476,7 +695,7 @@ mod tests {
         moments.sort_by_key(|m| m.at_us);
         assert!(moments.len() > 50, "{}", moments.len());
         let document = take();
-        let hits = plan(&document, &moments, &sounds(), 12, 1_500_000);
+        let hits = plan(&document, &moments, &sounds(), &[], 12, 1_500_000);
         for minute in 0..3 {
             let n = hits.iter().filter(|h| h.at_us / (60 * S) == minute).count();
             assert!((10..=14).contains(&n), "minute {minute}: {n} hits");
@@ -504,6 +723,179 @@ mod tests {
         assert!(hits.iter().filter(|h| h.pop.is_some()).count() >= 3);
     }
 
+    fn word(from: f64, to: f64, text: &str) -> Word {
+        Word {
+            from_us: (from * 1e6) as u64,
+            to_us: (to * 1e6) as u64,
+            text: text.into(),
+        }
+    }
+
+    /// The HYP-1 take with words said at its jokes and reactions: one freeze, on the strongest
+    /// shock, and echo then pitch up on the words the jokes land on, 20 s apart at least.
+    #[test]
+    fn the_planted_take_gets_one_freeze_and_voice_effects_on_its_words() {
+        let planted = [
+            (20.0, Kind::Shock, 0.9),
+            (50.0, Kind::Shock, 0.8),
+            (63.5, Kind::Joke, 0.7),
+            (77.0, Kind::Reaction, 0.6),
+            (107.0, Kind::Joke, 0.6),
+            (162.0, Kind::Fail, 0.8),
+        ];
+        let moments: Vec<Moment> = planted
+            .iter()
+            .map(|&(at, kind, s)| moment((at * 1e6) as u64, kind, s))
+            .collect();
+        let words = [
+            word(63.4, 63.8, "no"),
+            word(77.1, 77.5, "wow"),
+            word(106.9, 107.5, "seriously"),
+        ];
+        let document = take();
+        let hits = plan(&document, &moments, &sounds(), &words, 12, 1_500_000);
+        let extras: Vec<(u64, &Extra)> = hits
+            .iter()
+            .flat_map(|h| h.extras.iter().map(move |e| (h.at_us, e)))
+            .collect();
+        let kinds: Vec<(u64, EffectKind, Option<&str>)> = extras
+            .iter()
+            .map(|(at, e)| (*at / S, e.kind, e.word.as_deref()))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (20, EffectKind::Freeze, None),
+                (63, EffectKind::Echo, Some("no")),
+                (107, EffectKind::PitchUp, Some("seriously")),
+            ],
+            "{hits:#?}"
+        );
+        let freeze = extras[0].1;
+        assert_eq!((freeze.from_us, freeze.to_us), (20 * S, 20 * S + FREEZE_US));
+        assert_eq!(
+            (extras[1].1.from_us, extras[1].1.to_us),
+            (63_400_000, 63_800_000),
+            "on the word"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let done = apply(&document, dir.path(), &hits, &mut Vec::new()).unwrap();
+        let placed: Vec<EffectKind> = done
+            .effects
+            .iter()
+            .filter(|e| !e.kind.whole_frame())
+            .map(|e| e.kind)
+            .collect();
+        assert_eq!(
+            placed,
+            [EffectKind::Freeze, EffectKind::Echo, EffectKind::PitchUp]
+        );
+        let mut ids: Vec<&str> = done.effects.iter().map(|e| e.id.as_str()).collect();
+        assert!(ids.iter().all(|id| id.starts_with(ID_PREFIX)));
+        ids.dedup();
+        assert_eq!(ids.len(), done.effects.len(), "ids differ");
+        let freeze = done
+            .effects
+            .iter()
+            .find(|e| e.kind == EffectKind::Freeze)
+            .unwrap();
+        assert_eq!(
+            effects::edited_span(&done, freeze),
+            Some((20 * S, 20 * S + FREEZE_US))
+        );
+    }
+
+    /// A faceless narration: a voice, a music bed and graphics filling the picture, no screen
+    /// recording. The moments still get their sounds, a strong win a music drop with the boom
+    /// on its beat, a joke echo on its word, all on the speech's clock; nothing visual.
+    #[test]
+    fn a_narration_with_no_screen_gets_sounds_and_no_visuals() {
+        let mut document = EditDocument::default();
+        for (id, role) in [("voice", "mic"), ("song", "music")] {
+            document.assets.push(
+                serde_json::from_value(serde_json::json!({
+                    "id": id, "name": id, "kind": "audio", "path": "",
+                    "streams": [{ "id": "sound0", "kind": "sound", "role": role, "name": id }],
+                    "durationUs": 120 * S, "width": 0, "height": 0
+                }))
+                .unwrap(),
+            );
+            document.sequence = crate::sequence::edit::apply(
+                &document.sequence,
+                &document.assets,
+                &SequenceEdit::PlaceAsset {
+                    asset_id: id.into(),
+                    at_us: 0,
+                    track_id: None,
+                    streams: vec![],
+                    range: None,
+                },
+            )
+            .unwrap()
+            .0;
+        }
+        document.assets.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "card", "name": "Card", "kind": "graphic", "path": "",
+                "streams": [{ "id": "picture", "kind": "picture", "role": "overlay", "name": "Picture" }],
+                "durationUs": 120 * S, "width": 1920, "height": 1080
+            }))
+            .unwrap(),
+        );
+        document.sequence.tracks.insert(
+            0,
+            serde_json::from_value(serde_json::json!({
+                "id": "V9", "kind": "video", "name": "Graphics",
+                "clips": [{ "id": "g1", "asset": "card", "stream": "picture",
+                    "startUs": 0, "inUs": 0, "durationUs": 120 * S }]
+            }))
+            .unwrap(),
+        );
+        let moments = [
+            moment(10 * S, Kind::Shock, 0.95),
+            moment(30 * S, Kind::Win, 0.9),
+            moment(50 * S, Kind::Joke, 0.8),
+        ];
+        let words = [word(50.0, 50.4, "what")];
+        let hits = plan(&document, &moments, &sounds(), &words, 6, 1_500_000);
+        assert_eq!(hits.len(), 3, "inside the graphics, still hit: {hits:#?}");
+        assert!(hits.iter().all(|h| h.visual.is_none()
+            && h.pop.is_none()
+            && h.extras.iter().all(|e| e.kind.sound())));
+        let win = &hits[1];
+        assert_eq!(
+            win.sound,
+            effects::DROP_HIT,
+            "the music comes back with a boom"
+        );
+        assert_eq!(
+            (
+                win.extras[0].kind,
+                win.extras[0].from_us,
+                win.extras[0].to_us
+            ),
+            (EffectKind::MusicDrop, 29 * S, 30 * S)
+        );
+        assert_eq!(hits[2].extras[0].kind, EffectKind::Echo);
+        let dir = tempfile::tempdir().unwrap();
+        let done = apply(&document, dir.path(), &hits, &mut Vec::new()).unwrap();
+        assert_eq!(done.effects.len(), 2, "{:#?}", done.effects);
+        for e in &done.effects {
+            assert!(
+                e.kind.sound() && e.asset.as_deref() == Some("voice"),
+                "{e:?}"
+            );
+        }
+        let drop = &done.effects[0];
+        assert_eq!((drop.start_us, drop.end_us), (29 * S, 30 * S));
+        let track = done
+            .sequence
+            .audio_tracks()
+            .find(|t| t.name == TRACK_NAME)
+            .unwrap();
+        assert_eq!(track.clips.len(), 3);
+    }
+
     #[test]
     fn applying_again_replaces_the_last_pass() {
         let dir = tempfile::tempdir().unwrap();
@@ -513,7 +905,7 @@ mod tests {
             moment(10 * S, Kind::Win, 0.6),
             moment(20 * S, Kind::Joke, 0.8),
         ];
-        let hits = plan(&document, &moments, &sounds(), 6, 1_500_000);
+        let hits = plan(&document, &moments, &sounds(), &[], 6, 1_500_000);
         assert_eq!(hits.len(), 3);
         let mut imported = Vec::new();
         let once = apply(&document, dir.path(), &hits, &mut imported).unwrap();
@@ -526,7 +918,7 @@ mod tests {
                 .unwrap();
             assert_eq!(track.clips.len(), 3);
             assert_eq!(done.audio.tracks[&track.id].duck_db, Some(DUCK_DB));
-            assert_eq!(done.effects.len(), 3);
+            assert_eq!(done.effects.len(), 4, "three moves and the shock's freeze");
             assert_eq!(done.pop_words.len(), 2);
             assert_eq!(done.duration_us(), document.duration_us(), "nothing moved");
         }
