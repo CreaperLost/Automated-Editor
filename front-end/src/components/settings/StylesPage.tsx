@@ -510,7 +510,14 @@ const StyleDetail: React.FC<{
           />
           <Part
             title="Sounds"
-            lines={[...(s.sound?.policy ? [s.sound.policy] : []), ...(s.sound?.cues ?? []).map((c) => `${c.role}: ${c.sound}`)]}
+            lines={[
+              ...(s.sound?.policy ? [s.sound.policy] : []),
+              ...(s.sound?.cues ?? []).map((c) => `${c.role}: ${c.sound}`),
+              // The hit numbers, once it has sounds or numbers of its own.
+              ...(cues.length || s.sound?.perMinute != null || s.sound?.gapS != null
+                ? [`Hits: at most ${s.sound?.perMinute ?? 6} a minute, ${s.sound?.gapS ?? 1.5} s apart`]
+                : []),
+            ]}
             empty="None: graphics come in silently."
             play={cues.length ? playButton("sounds", "sounds") : undefined}
           />

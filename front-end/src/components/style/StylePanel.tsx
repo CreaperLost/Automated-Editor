@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
 import { StyleFromReferences } from "./StyleFromReferences";
 import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
@@ -27,6 +27,10 @@ import {
   type Style,
   type StyleBackground,
 } from "../../lib/types";
+
+/** The style's sound hit numbers when it gives none (`style::DEFAULT_PER_MINUTE`, `DEFAULT_GAP_S`). */
+const SOUND_PER_MINUTE = 6;
+const SOUND_GAP_S = 1.5;
 
 const fieldClass =
   "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
@@ -585,6 +589,31 @@ export const StylePanel: React.FC = () => {
             </Button>
           </div>
         )}
+      </InspectorSection>
+
+      <InspectorSection
+        id="style-sound-hits"
+        title="Sound hits"
+        icon={Volume2}
+        help="How dense the sounds on graphic moments and the hype pass's hits can get: at most this many in any minute, and at least this far apart."
+      >
+        <RangeRow
+          label="Hits a minute, at most"
+          value={s.sound?.perMinute ?? SOUND_PER_MINUTE}
+          min={1}
+          max={30}
+          unit=""
+          onChange={(perMinute) => change((style) => ({ ...style, sound: { ...style.sound, perMinute } }))}
+        />
+        <RangeRow
+          label="Seconds apart, at least"
+          value={s.sound?.gapS ?? SOUND_GAP_S}
+          min={0.5}
+          max={10}
+          step={0.1}
+          unit="s"
+          onChange={(gapS) => change((style) => ({ ...style, sound: { ...style.sound, gapS } }))}
+        />
       </InspectorSection>
 
       <InspectorSection id="style-captions" title="Captions" icon={Captions}>
