@@ -168,7 +168,8 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
             parts.push("Timeline edit".into());
         }
     }
-    let named: [(bool, &str); 15] = [
+    let (clips, shorts) = changed_kinds(&before.shorts, &after.shorts);
+    let named: [(bool, &str); 16] = [
         (!placed && before.assets != after.assets, "Media"),
         (before.noise_mutes != after.noise_mutes, "Mouth noises"),
         (
@@ -183,7 +184,8 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
         (before.captions != after.captions, "Captions"),
         (before.chapters != after.chapters, "Chapters"),
         (before.markers != after.markers, "Markers"),
-        (before.shorts != after.shorts, "Shorts"),
+        (clips, "Clips"),
+        (shorts, "Shorts"),
         (before.style != after.style, "Style"),
         (before.cleanup != after.cleanup, "Cleanup settings"),
         (before.export != after.export, "Export settings"),
@@ -202,6 +204,30 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
             .map(|(_, n)| n.to_string()),
     );
     finish(parts)
+}
+
+/// Whether clips cut from the video, and shorts made from a take, changed from `before` to
+/// `after`.
+fn changed_kinds(before: &[crate::shorts::Short], after: &[crate::shorts::Short]) -> (bool, bool) {
+    let (mut clips, mut shorts) = (false, false);
+    fn find<'a>(list: &'a [crate::shorts::Short], id: &str) -> Option<&'a crate::shorts::Short> {
+        list.iter().find(|s| s.id == id)
+    }
+    for short in before.iter().chain(after) {
+        if find(before, &short.id) != find(after, &short.id) {
+            *if short.take.is_some() {
+                &mut shorts
+            } else {
+                &mut clips
+            } = true;
+        }
+    }
+    if before != after && !clips && !shorts {
+        // Only their order changed.
+        clips = after.iter().any(|s| s.take.is_none());
+        shorts = after.iter().any(|s| s.take.is_some());
+    }
+    (clips, shorts)
 }
 
 /// The same zooms, leaving out where they fall on the edited video: a cut moves that, and

@@ -65,7 +65,8 @@ mounted at `recordings/<asset id>/`.
   checkpoint lines) and is replayed, checked against `project.json` and rewritten on open. A
   crash between saving the edit and the log comes back as a "Change made outside AeroEdits"
   step. `EditHistory` holds steps, not documents; up to 2 GB of states per project, oldest steps
-  first, no step limit. Steps are named from what changed (`history::describe`) and marked as
+  first, no step limit. Steps are named from what changed (`history::describe`; clips cut from
+  the video are "Clips", shorts made from a take "Shorts") and marked as
   an agent's while its MCP call runs (`history::as_agent`, a thread-local set in `tools::call`).
 - **Agent runs.** An agent's steps carry a run id while the same agent keeps editing within 15
   minutes with nothing of the user's between; `preset` starts a new run. Undoing a run
