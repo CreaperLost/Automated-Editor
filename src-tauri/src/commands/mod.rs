@@ -3723,7 +3723,11 @@ pub fn export_file_impl(
         )
     };
     let requested = match destination {
-        Some(path) if !path.trim().is_empty() => path,
+        Some(path) if !path.trim().is_empty() => {
+            crate::export::destination_in(&path, &stem, kind.extension())
+                .to_string_lossy()
+                .into_owned()
+        }
         _ => crate::export::default_destination(&root, &stem, 0)
             .with_extension(kind.extension())
             .to_string_lossy()

@@ -18,7 +18,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
     description: "The plan for this edit, a Markdown file kept in the project (`plan.md`): \
         per moment the words (ids from `transcript_get`), purpose, what the viewer sees, \
         treatment and reason, then what the user locked. `op`: `read` (the default) gives it \
-        and where each word id in it plays now (or that it was cut); `write` with `text` \
+        and where its words play now (a range `w-1..w-9` as the stretch its kept words play, \
+        or `cut`); `write` with `text` \
         replaces it; `edit` with `edits` (`[{oldText, newText}]`, each old text found once) \
         changes parts. Read it at the start of a turn when `status` names one, keep it \
         current as the user decides, and follow what it locks.",
@@ -94,31 +95,48 @@ pub fn apply_edits(plan: &str, edits: &[PlanEdit]) -> Result<String, String> {
     Ok(out)
 }
 
-/// The word ids (`w-12`, `w-c3`) a plan names, each once, in the order they first appear.
-pub fn word_ids(plan: &str) -> Vec<&str> {
-    let mut out: Vec<&str> = Vec::new();
+/// The word id (`w-12`, `w-c3`) starting at byte `at`, when one starts there as a whole word.
+fn id_at(plan: &str, at: usize) -> Option<&str> {
     let bytes = plan.as_bytes();
+    if !plan[at..].starts_with("w-") || (at > 0 && bytes[at - 1].is_ascii_alphanumeric()) {
+        return None;
+    }
+    let mut end = at + 2;
+    if bytes.get(end) == Some(&b'c') {
+        end += 1;
+    }
+    let digits = bytes[end..]
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    let ends_word = bytes
+        .get(end + digits)
+        .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'-');
+    (digits > 0 && ends_word).then(|| &plan[at..end + digits])
+}
+
+/// The words a plan names, each once, in the order they first appear: a range `w-1..w-12`
+/// as `("w-1", Some("w-12"))`, a lone id as `("w-40", None)`.
+pub fn word_refs(plan: &str) -> Vec<(&str, Option<&str>)> {
+    let mut out: Vec<(&str, Option<&str>)> = Vec::new();
     let mut i = 0;
     while let Some(found) = plan[i..].find("w-") {
         let at = i + found;
         i = at + 2;
-        let mut end = at + 2;
-        if bytes.get(end) == Some(&b'c') {
-            end += 1;
+        let Some(first) = id_at(plan, at) else {
+            continue;
+        };
+        let after = at + first.len();
+        let last = plan[after..]
+            .strip_prefix("..")
+            .and_then(|_| id_at(plan, after + 2));
+        if let Some(last) = last {
+            i = after + 2 + last.len();
         }
-        let digits = bytes[end..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        let starts_word = at == 0 || !bytes[at - 1].is_ascii_alphanumeric();
-        let ends_word = bytes
-            .get(end + digits)
-            .is_none_or(|b| !b.is_ascii_alphanumeric() && *b != b'-');
-        if digits > 0 && starts_word && ends_word {
-            let id = &plan[at..end + digits];
-            if !out.contains(&id) {
-                out.push(id);
-            }
+        let named = |id: &str| out.iter().any(|(a, b)| *a == id || *b == Some(id));
+        let item = (first, last);
+        if !out.contains(&item) && (last.is_some() || !named(first)) {
+            out.push(item);
         }
     }
     out
@@ -163,9 +181,9 @@ fn read(ctx: &Ctx, plan: Option<String>) -> Result<Vec<Output>, String> {
                 .to_string(),
         );
     };
-    let ids = word_ids(&plan);
+    let refs = word_refs(&plan);
     let mut out = plan.clone();
-    if ids.is_empty() {
+    if refs.is_empty() {
         return text(out);
     }
     // Where its words play now, from the transcribed speech.
@@ -175,17 +193,18 @@ fn read(ctx: &Ctx, plan: Option<String>) -> Result<Vec<Output>, String> {
             let transcript =
                 store::load_transcript(reader.root(), &key)?.ok_or("Not transcribed")?;
             let clock_of = document.transcript_clock(&key)?;
-            Ok(ids
+            let at = |id: &str| transcript.words.iter().position(|w| w.id == id);
+            Ok(refs
                 .iter()
-                .map(|id| {
-                    let place = match transcript.words.iter().find(|w| w.id == *id) {
-                        None => "not in the transcript".to_string(),
-                        Some(word) if crate::transcript::edit::kept(word, &clock_of) => clock_of
-                            .source_to_edited_us(word.source_start_us)
-                            .map_or_else(|| "cut".into(), clock),
-                        Some(_) => "cut".to_string(),
+                .map(|&(first, last)| {
+                    let name = last.map_or(first.to_string(), |last| format!("{first}..{last}"));
+                    let words = match (at(first), last.map(at)) {
+                        (Some(a), None) => &transcript.words[a..=a],
+                        (Some(a), Some(Some(b))) if a <= b => &transcript.words[a..=b],
+                        (Some(_), Some(Some(_))) => return format!("{name} out of order"),
+                        _ => return format!("{name} not in the transcript"),
                     };
-                    format!("{id} {place}")
+                    format!("{name} {}", place(words, &clock_of))
                 })
                 .collect::<Vec<_>>())
         })
@@ -197,6 +216,41 @@ fn read(ctx: &Ctx, plan: Option<String>) -> Result<Vec<Output>, String> {
         ));
     }
     text(out)
+}
+
+/// Where `words` play on the edited timeline: the start of a single word, or the stretch from
+/// the first kept word to the last with a count when some are cut; `cut` when none are kept.
+fn place(
+    words: &[crate::transcript::TranscriptWord],
+    clock_of: &crate::timeline::TimelineMapper,
+) -> String {
+    let kept: Vec<_> = words
+        .iter()
+        .filter(|w| crate::transcript::edit::kept(w, clock_of))
+        .collect();
+    let (Some(first), Some(last)) = (kept.first(), kept.last()) else {
+        return "cut".into();
+    };
+    let start = clock_of.source_to_edited_us(first.source_start_us);
+    let Some(start) = start.or_else(|| {
+        let mid = first.source_start_us + (first.source_end_us - first.source_start_us) / 2;
+        clock_of.source_to_edited_us(mid)
+    }) else {
+        return "cut".into();
+    };
+    if words.len() == 1 {
+        return clock(start);
+    }
+    let end = clock_of
+        .source_to_edited_us(last.source_end_us)
+        .or_else(|| clock_of.source_to_edited_us(last.source_start_us))
+        .unwrap_or(start);
+    let span = format!("{}-{}", clock(start), clock(end));
+    if kept.len() == words.len() {
+        span
+    } else {
+        format!("{span} ({} of {} words kept)", kept.len(), words.len())
+    }
 }
 
 #[cfg(test)]
@@ -225,11 +279,39 @@ mod tests {
     }
 
     #[test]
-    fn word_ids_are_found_once_each_and_only_whole() {
+    fn word_refs_are_found_once_each_and_only_whole() {
         let plan = "w-1..w-12 hook; w-12 again; w-c3 fixed; aw-5 no; w-7x no; w- no; (w-40)";
-        assert_eq!(word_ids(plan), vec!["w-1", "w-12", "w-c3", "w-40"]);
-        assert!(word_ids("").is_empty());
-        assert_eq!(word_ids("w-9"), vec!["w-9"]);
+        assert_eq!(
+            word_refs(plan),
+            vec![("w-1", Some("w-12")), ("w-c3", None), ("w-40", None)]
+        );
+        assert!(word_refs("").is_empty());
+        assert_eq!(word_refs("w-9"), vec![("w-9", None)]);
+        // A lone id named before its range stays; the same range twice is listed once.
+        assert_eq!(
+            word_refs("w-3, then w-3..w-5 and w-3..w-5..x"),
+            vec![("w-3", None), ("w-3", Some("w-5"))]
+        );
+    }
+
+    #[test]
+    fn a_range_plays_from_its_first_kept_word_to_its_last() {
+        use crate::transcript::edit::tests::{mapper, transcript};
+        // Words at 0-0.4 s, 1-1.4 s, 2-2.4 s, 3-3.4 s; the first 0.9 s is cut.
+        let t = transcript(&[
+            ("um", 0, 400),
+            ("open", 1000, 1400),
+            ("the", 2000, 2400),
+            ("menu", 3000, 3400),
+        ]);
+        let m = mapper(&[(900, 10_000)]);
+        assert_eq!(place(&t.words[1..=1], &m), "0:00.10");
+        assert_eq!(place(&t.words[1..=3], &m), "0:00.10-0:02.50");
+        assert_eq!(
+            place(&t.words[0..=3], &m),
+            "0:00.10-0:02.50 (3 of 4 words kept)"
+        );
+        assert_eq!(place(&t.words[0..=0], &m), "cut");
     }
 
     #[test]

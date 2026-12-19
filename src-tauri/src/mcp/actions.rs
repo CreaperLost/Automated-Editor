@@ -3242,6 +3242,19 @@ fn zoom_span(ranges: &[crate::zoom::EditedRange]) -> Option<(u64, u64)> {
 
 /// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions, each as long as it
 /// stays on screen in the edit (the recording's time cut out of it is not shown).
+/// Why no zoom was suggested, said plainly: a recording without mouse data has nothing to
+/// zoom from, which the reader's file-by-file notes don't say.
+fn no_zoom_reasons(diagnostics: Vec<String>) -> Vec<String> {
+    if diagnostics.iter().any(|d| d.starts_with("No telemetry")) {
+        return vec![
+            "This recording has no mouse or key data, so there are no clicks to zoom on. \
+             Place zooms yourself with `op: create` where the words point at something."
+                .into(),
+        ];
+    }
+    diagnostics
+}
+
 fn describe_zooms(suggestions: &[crate::zoom::ZoomSuggestion]) -> String {
     let seconds: Vec<f64> = suggestions
         .iter()
@@ -3300,12 +3313,16 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 commands::project_zoom_suggestions_impl(ctx.state, before.handle.clone(), None)?
             }
         };
-        lines.push(if generation.suggestions.is_empty() {
-            "No zoom suggestions to add.".to_string()
+        if generation.suggestions.is_empty() {
+            lines.push("No zoom suggestions to add.".to_string());
+            lines.extend(no_zoom_reasons(generation.diagnostics));
         } else {
-            format!("Would add {}.", describe_zooms(&generation.suggestions))
-        });
-        lines.extend(generation.diagnostics);
+            lines.push(format!(
+                "Would add {}.",
+                describe_zooms(&generation.suggestions)
+            ));
+            lines.extend(generation.diagnostics);
+        }
         if args.settings.is_some() {
             lines.push(
                 "Nothing was saved: run it again without `apply: false` to use these settings."
@@ -3343,7 +3360,7 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 .collect();
             if ids.is_empty() {
                 lines.push("No zoom suggestions left to add.".into());
-                lines.extend(generation.diagnostics);
+                lines.extend(no_zoom_reasons(generation.diagnostics));
             } else if args.op == ZoomOp::Add {
                 commands::project_zoom_accept_impl(
                     ctx.state,
@@ -4583,7 +4600,8 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportArgs {
-    /// The file to write. Default: next to the project, named after it.
+    /// The file to write, or a folder to write it in. Default: next to the project, named
+    /// after it.
     #[serde(default)]
     pub destination: Option<String>,
     /// Export settings to change, as in `settings export`, such as {"quality": "max"}.
@@ -4643,8 +4661,18 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if let Some(wanted) = args.short {
         return export_shorts(ctx, &open.handle, &wanted, settings);
     }
-    if args.destination.is_some() {
-        settings.destination = args.destination;
+    if let Some(destination) = args.destination {
+        let name = with_reader(ctx.state, |reader| Ok(reader.summary.name.clone()))?;
+        let stem = if args.vertical {
+            format!("{name} (vertical)")
+        } else {
+            name
+        };
+        settings.destination = Some(
+            crate::export::destination_in(&destination, &stem, "mp4")
+                .display()
+                .to_string(),
+        );
     }
     if args.vertical {
         let started =
@@ -10510,5 +10538,18 @@ mod tests {
         assert!(call(&ctx, "fillers", json!({}))
             .unwrap_err()
             .contains("Nothing is transcribed yet"));
+    }
+
+    #[test]
+    fn no_mouse_data_is_said_plainly_when_no_zoom_is_suggested() {
+        let missing = vec![
+            "No telemetry geometry file".to_string(),
+            "No telemetry events file".to_string(),
+        ];
+        let said = no_zoom_reasons(missing);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("no mouse or key data") && said[0].contains("`op: create`"));
+        let other = vec!["No zoom interest; telemetry is empty".to_string()];
+        assert_eq!(no_zoom_reasons(other.clone()), other);
     }
 }

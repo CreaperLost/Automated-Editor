@@ -440,13 +440,16 @@ pub fn text(results: &Results, query: &str) -> String {
                 None => "not on the timeline".into(),
             },
         };
+        let words = if h.first_word == h.last_word {
+            h.first_word.clone()
+        } else {
+            format!("{}..{}", h.first_word, h.last_word)
+        };
         out.push_str(&format!(
-            "{} {}-{} {place} {}..{} {}{}\n",
+            "{} {}-{} {place} {words} {}{}\n",
             h.stream,
             clock(h.source_start_us),
             clock(h.source_end_us),
-            h.first_word,
-            h.last_word,
             h.excerpt,
             if h.exact { "" } else { " (close match)" }
         ));

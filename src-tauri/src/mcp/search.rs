@@ -67,7 +67,7 @@ fn source_search_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return media_board(ctx, media, &notes_dir);
     }
     if args.query.trim().is_empty() {
-        return Err("Give a `query`, or a `media` id for its board".into());
+        return Err("Give a `query`, a `media` id for its board, or `stock` words".into());
     }
     let (results, assets, root) = with_reader(ctx.state, |reader| {
         Ok((
