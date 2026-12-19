@@ -366,6 +366,8 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
         None => {}
     }
     unknown_arguments(tool, &args)?;
+    // The decoder names only the first required argument left out: name them all.
+    let missing = missing_arguments(tool, &args);
     ctx.project = project;
     let agent = ctx.agent.clone();
     crate::project::history::as_agent(&agent, tool.name, || {
@@ -376,6 +378,10 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
             }
         }
         (tool.run)(ctx, args)
+    })
+    .map_err(|error| match missing {
+        Err(all) if error.starts_with("Invalid arguments: missing field") => all,
+        _ => error,
     })
 }
 
@@ -434,6 +440,27 @@ pub(crate) fn unknown_arguments(tool: &ToolDef, args: &Value) -> Result<(), Stri
                 .join(", ")
         }
     ))
+}
+
+/// Every required argument left out, named at once: the decoder stops at the first, so an
+/// agent found `expectedRevision` and then `reason` missing one call at a time. Used only
+/// once the decoder has refused the arguments.
+pub(crate) fn missing_arguments(tool: &ToolDef, args: &Value) -> Result<(), String> {
+    let given = args.as_object();
+    let published = (tool.schema)();
+    let missing: Vec<String> = published
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|k| *k != "project" && !given.is_some_and(|g| g.contains_key(*k)))
+        .map(|k| format!("`{k}`"))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} needs {}.", tool.name, missing.join(", ")))
 }
 
 static TOOLS: [ToolDef; 14] = [
@@ -784,7 +811,8 @@ pub(super) fn transcribed_stream(
 fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let state = ctx.state;
     let args: TranscriptParams = params(args)?;
-    let (key, view, on_short) = with_reader(state, |reader| {
+    let named = args.stream.is_some() || args.short.is_some();
+    let (key, view, on_short, others) = with_reader(state, |reader| {
         let document = &reader.history().current;
         let key = transcribed_stream(reader, args.stream)?;
         let transcript = store::load_transcript(reader.root(), &key)?
@@ -810,7 +838,11 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             None => document.transcript_clock(&key)?,
         };
         let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-        Ok((key, view, short.map(|s| s.id.clone())))
+        let others = match named {
+            true => Vec::new(),
+            false => super::actions::also_spoken(reader, &key),
+        };
+        Ok((key, view, short.map(|s| s.id.clone()), others))
     })?;
     let from = args.from_us.unwrap_or(0);
     let to = args.to_us.unwrap_or(u64::MAX);
@@ -834,6 +866,12 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         words.len()
     );
     out.push_str(&pack_lines(&words));
+    if !others.is_empty() {
+        out.push_str(&format!(
+            "Also said on the timeline, each with its own transcript (give `stream`): {}.\n",
+            others.join(", ")
+        ));
+    }
     text(out)
 }
 
@@ -1271,6 +1309,14 @@ mod tests {
             "project_info takes no `x`; it takes no arguments."
         );
         unknown_arguments(find("status").unwrap(), &json!({})).unwrap();
+        // Dogfood 19 Dec: every required argument left out is named in one answer.
+        let propose = find("propose_edit").unwrap();
+        let error = missing_arguments(propose, &json!({ "edits": [] })).unwrap_err();
+        assert!(
+            error.contains("`expectedRevision`") && error.contains("`reason`"),
+            "{error}"
+        );
+        missing_arguments(find("status").unwrap(), &json!({})).unwrap();
     }
     use crate::transcript::TranscriptWord;
 
