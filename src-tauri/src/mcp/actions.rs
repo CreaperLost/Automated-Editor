@@ -1638,13 +1638,17 @@ pub struct SpeedArgs {
     /// Overrides magnetic for this change.
     #[serde(default)]
     pub ripple: Option<bool>,
-    /// A short's or clip's id, for its own timeline instead of the video's.
+    /// A short or clip (id or title), for its own timeline instead of the video's.
     #[serde(default)]
     pub short: Option<String>,
 }
 
 fn speed(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
-    let args: SpeedArgs = params(args)?;
+    let mut args: SpeedArgs = params(args)?;
+    // A short or clip by its title too.
+    if let Some(wanted) = &args.short {
+        args.short = Some(short_named(ctx, wanted)?.id);
+    }
     let before = opened(ctx)?;
     let report = |ctx: &Ctx| -> Result<Vec<String>, String> {
         with_reader(ctx.state, |reader| {
@@ -1730,12 +1734,17 @@ fn undone(ctx: &Ctx, before: &Open, what: &str) -> Result<Vec<Output>, String> {
     let after = opened(ctx)?;
     ctx.changed_project();
     ctx.changed_proposals();
-    text(format!(
-        "{what} Length {} → {}, revision {}.",
-        clock(before.duration),
-        clock(after.duration),
-        after.revision
-    ))
+    // The length only when it changed, as `applied` says it.
+    let length = if after.duration == before.duration {
+        String::new()
+    } else {
+        format!(
+            " Length {} → {}.",
+            clock(before.duration),
+            clock(after.duration)
+        )
+    };
+    text(format!("{what}{length} Revision {}.", after.revision))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -4600,8 +4609,7 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportArgs {
-    /// The file to write, or a folder to write it in. Default: next to the project, named
-    /// after it.
+    /// The file to write, or a folder for it. Default: next to the project, named after it.
     #[serde(default)]
     pub destination: Option<String>,
     /// Export settings to change, as in `settings export`, such as {"quality": "max"}.
@@ -6929,8 +6937,23 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     }
     ctx.changed_project();
     let now = commands::transcript::project_caption_cues_impl(ctx.state, open.handle, short)?;
-    let done = commands::transcript::caption_changes(&track.cues, &now.cues);
-    text(edit_said(&args, done, (track.cues.len(), now.cues.len())))
+    // What the marks did (from the track's by-hand counts before and after), and whether more
+    // lines than that changed on screen as the ones around re-flowed to fit.
+    let (was, is) = (track.counts, now.counts);
+    // A join that takes back a hand split counts as a join, and the other way round.
+    let done = crate::captions::CueCounts {
+        split: is.split.saturating_sub(was.split) + was.joined.saturating_sub(is.joined),
+        joined: is.joined.saturating_sub(was.joined) + was.split.saturating_sub(is.split),
+        held: 0,
+        hidden: is.hidden.saturating_sub(was.hidden),
+    };
+    let seen = commands::transcript::caption_changes(&track.cues, &now.cues);
+    let reflowed = seen.split + seen.joined > done.split + done.joined;
+    let mut said = edit_said(&args, done, (track.cues.len(), now.cues.len()));
+    if reflowed {
+        said.push_str(" Lines around them moved to fit.");
+    }
+    text(said)
 }
 
 /// The caption track's counts as a line of the list; `None` when nothing was split, joined
@@ -8565,6 +8588,9 @@ mod tests {
             .unwrap()
         };
         let (video, short) = lengths(&ctx);
+        // Named by its title, the short's words are its voice's on its own timeline.
+        let words = call(&ctx, "transcript_get", json!({ "short": "take" })).unwrap();
+        assert!(words.contains("on short take-"), "{words}");
         let done = call(&ctx, "fillers", json!({ "short": "Take" })).unwrap();
         assert!(done.contains("Cut them all from short"), "{done}");
         assert!(done.contains(": length "), "the short's own length: {done}");

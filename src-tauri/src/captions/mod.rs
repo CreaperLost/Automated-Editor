@@ -572,11 +572,15 @@ pub fn build_cues(
         .map(|group| {
             let mut cue = cue_from(group.iter().map(|&i| words[i].0.clone()).collect());
             let first = group[0];
+            // Only the marked words count: lines that moved to fit around them are not
+            // splits or joins of their own.
             cue.counts = CueCounts {
-                split: u32::from(first > 0 && auto_cue[first - 1] == auto_cue[first]),
+                split: u32::from(
+                    first > 0 && marks[first].cue_break && auto_cue[first - 1] == auto_cue[first],
+                ),
                 joined: group
                     .windows(2)
-                    .filter(|w| auto_cue[w[0]] != auto_cue[w[1]])
+                    .filter(|w| marks[w[1]].cue_join && auto_cue[w[0]] != auto_cue[w[1]])
                     .count() as u32,
                 held: 0,
                 hidden: group.iter().map(|&i| words[i].3).sum(),
@@ -1865,6 +1869,29 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn lines_that_move_to_fit_a_hand_split_are_not_counted_as_splits() {
+        // Twelve words in one sentence make two lines of six; a break by hand at the fourth
+        // word moves the lines after it too, but only the marked break counts.
+        let words: Vec<(&str, u64, u64)> = [
+            "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+            "eleven", "twelve.",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| (*w, i as u64 * 300, i as u64 * 300 + 200))
+        .collect();
+        let mut t = transcript(&words);
+        let map = mapper(&[(0, 5000)]);
+        let settings = CaptionSettings::default();
+        let before = build_cues(&t, &map, &settings);
+        t.set_caption_mark("w-3", |m| m.cue_break = true).unwrap();
+        let after = build_cues(&t, &map, &settings);
+        assert!(after.len() > before.len(), "{after:?}");
+        let total = after.iter().map(|c| c.counts).sum::<CueCounts>();
+        assert_eq!((total.split, total.joined), (1, 0));
     }
 
     #[test]
