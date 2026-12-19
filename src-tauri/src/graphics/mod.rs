@@ -990,6 +990,22 @@ pub fn with_root_attribute(html: &str, name: &str, value: &str) -> String {
     html
 }
 
+/// `html` with attribute `name` set on its `<html>` tag, when it has one.
+pub fn with_html_attribute(html: &str, name: &str, value: &str) -> String {
+    let mut html = html.to_string();
+    let lower = html.to_ascii_lowercase();
+    let start = lower.match_indices("<html").map(|(at, _)| at).find(|&at| {
+        let in_comment = lower[..at].rfind("<!--") > lower[..at].rfind("-->");
+        !in_comment && lower[at + 5..].starts_with(|c: char| c.is_whitespace() || c == '>')
+    });
+    if let Some(start) = start {
+        let end = html[start..].find('>').map_or(html.len(), |e| start + e);
+        let tag = set_attribute(&html[start..end], name, value);
+        html.replace_range(start..end, &tag);
+    }
+    html
+}
+
 /// A part of a short's split up to this wide (width over height) is laid out as a phone frame.
 pub const SPLIT_PORTRAIT_MAX: f64 = 1.5;
 

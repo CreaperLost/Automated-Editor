@@ -42,7 +42,7 @@ pub struct PopWord {
     pub media: Option<String>,
 }
 
-/// The words as drawn: one line, capitals, trimmed.
+/// The words as drawn: one line, capitals (Greek ones without accents), trimmed.
 pub fn cleaned(text: &str) -> Result<String, String> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() {
@@ -51,7 +51,7 @@ pub fn cleaned(text: &str) -> Result<String, String> {
     if text.chars().count() > MAX_CHARS || text.chars().any(char::is_control) {
         return Err(format!("A pop word is at most {MAX_CHARS} characters"));
     }
-    Ok(text.to_uppercase())
+    Ok(crate::transcript::language::to_caps(&text))
 }
 
 /// Where `word` pops on the edited timeline; `None` when that moment was cut.
@@ -183,6 +183,8 @@ mod tests {
     #[test]
     fn words_are_one_short_line_in_capitals() {
         assert_eq!(cleaned("  no\n way ").unwrap(), "NO WAY");
+        // Greek capitals drop the accent ("ΤΈΛΟΣ" is misspelt).
+        assert_eq!(cleaned("τέλος!").unwrap(), "ΤΕΛΟΣ!");
         assert!(cleaned(" ").is_err());
         assert!(cleaned(&"x".repeat(MAX_CHARS + 1)).is_err());
     }
