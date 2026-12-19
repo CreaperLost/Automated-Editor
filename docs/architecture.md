@@ -524,7 +524,7 @@ the first free video track above the bottom one (or `OnNewTrack`), in the same b
   off) with no part of any microphone's word in it; tagged sounds keep their piece with the
   gap setting `keepSoundEvents`. Dry runs count them. Manual edits leave them to `check`.
 - **`check`** (`check.rs`) reads the selected video or short edit only (no decode, no model, ~3 ms): missing media, black
-  frames, no sound, blips between cuts, words cut partway, flashing zooms, captions over the
+  frames, no sound, blips between cuts, words cut partway, the same words on both sides of a cut, flashing zooms, captions over the
   bubble, captions too fast or with text that its box or outline does not set apart from a dark
   or light picture (under WCAG's 3:1 for large text; the emphasis word is not checked), chapter
   rules, loudness not normalised, pending proposals, the same footage twice. Safe
