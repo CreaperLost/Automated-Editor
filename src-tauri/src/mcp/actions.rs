@@ -4609,8 +4609,7 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportArgs {
-    /// The file to write, or a folder to write it in. Default: next to the project, named
-    /// after it.
+    /// The file to write, or a folder for it. Default: next to the project, named after it.
     #[serde(default)]
     pub destination: Option<String>,
     /// Export settings to change, as in `settings export`, such as {"quality": "max"}.
