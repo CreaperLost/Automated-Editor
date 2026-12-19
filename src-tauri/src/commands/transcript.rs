@@ -251,33 +251,11 @@ pub fn transcript_run_impl(
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Transcription cancelled".into());
     }
-    // Scribe says what it heard. Set, a mismatch means the setting is probably wrong for this
-    // recording; on auto, what it heard is the language.
-    let heard = output
-        .transcript
-        .language
-        .as_deref()
-        .and_then(Language::from_code);
-    let language = match (spoken, heard) {
-        (Some(spoken), Some(heard)) if heard != spoken => {
-            output.diagnostics.push(format!(
-                "The language is set to {}, but Scribe heard {}: check the language in \
-                 transcription settings",
-                spoken.label(),
-                heard.label()
-            ));
-            Some(spoken.code().to_string())
-        }
-        (Some(spoken), _) => Some(spoken.code().to_string()),
-        (None, Some(heard)) => {
-            output
-                .diagnostics
-                .push(format!("Detected {}.", heard.label()));
-            Some(heard.code().to_string())
-        }
-        // A language the passes have no rules for: kept as Scribe gave it (they use English's).
-        (None, None) => output.transcript.language.clone(),
-    };
+    let language = settled_language(
+        spoken,
+        output.transcript.language.as_deref(),
+        &mut output.diagnostics,
+    );
     // Every later pass (fillers, retakes, AI review) reads the language from here.
     output.transcript.language = language;
     let respelled = crate::transcript::vocabulary::apply(
@@ -307,6 +285,45 @@ pub fn transcript_run_impl(
         view,
         diagnostics: output.diagnostics,
     })
+}
+
+/// The language a new transcript keeps. Scribe says what it heard: with a set language, a
+/// mismatch means the setting is probably wrong for this recording; on auto, what it heard is
+/// the language.
+fn settled_language(
+    spoken: Option<Language>,
+    heard_code: Option<&str>,
+    diagnostics: &mut Vec<String>,
+) -> Option<String> {
+    let heard = heard_code.and_then(Language::from_code);
+    match (spoken, heard) {
+        (Some(spoken), Some(heard)) if heard != spoken => {
+            diagnostics.push(format!(
+                "The language is set to {}, but Scribe heard {}: check the language in \
+                 transcription settings",
+                spoken.label(),
+                heard.label()
+            ));
+            Some(spoken.code().to_string())
+        }
+        (Some(spoken), _) => Some(spoken.code().to_string()),
+        (None, Some(heard)) => {
+            diagnostics.push(format!("Detected {}.", heard.label()));
+            Some(heard.code().to_string())
+        }
+        // A language the passes have no rules for: kept as Scribe gave it (they use English's).
+        // A muffled or robotic voice can be heard as the wrong one, spelled in its alphabet.
+        (None, None) => {
+            if let Some(code) = heard_code.filter(|c| !c.trim().is_empty()) {
+                diagnostics.push(format!(
+                    "Scribe heard a language AeroEdits has no rules for ({code}), so the \
+                     passes use English rules. If it is English or Greek, set the language and \
+                     transcribe again."
+                ));
+            }
+            heard_code.map(str::to_string)
+        }
+    }
 }
 
 /// Transcribes online: the saved route first (ElevenLabs by default), then the other one when
@@ -677,6 +694,31 @@ pub fn transcript_download_model_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_language_without_rules_is_kept_and_said() {
+        let mut said = Vec::new();
+        // A robotic Greek voice that Scribe heard as Esperanto.
+        assert_eq!(
+            settled_language(None, Some("epo"), &mut said).as_deref(),
+            Some("epo")
+        );
+        assert!(
+            said[0].contains("(epo)") && said[0].contains("set the language"),
+            "{said:?}"
+        );
+        said.clear();
+        assert_eq!(
+            settled_language(None, Some("ell"), &mut said).as_deref(),
+            Some("el")
+        );
+        assert_eq!(said, ["Detected Greek."]);
+        said.clear();
+        let set = settled_language(Some(Language::Greek), Some("epo"), &mut said);
+        assert_eq!((set.as_deref(), said.len()), (Some("el"), 0));
+        assert_eq!(settled_language(None, None, &mut said), None);
+        assert!(said.is_empty());
+    }
 
     #[test]
     fn only_one_job_runs_at_a_time() {
