@@ -695,6 +695,52 @@ pub fn transcript_download_model_impl(
 mod tests {
     use super::*;
 
+    /// Dogfood 19 Dec: a video of three takes got chapters from the first take's words only.
+    #[test]
+    fn chapters_from_takes_keep_each_takes_clock() {
+        let word = |text: &str, source: u64, edited: u64| edit::TranscriptViewWord {
+            word: crate::transcript::TranscriptWord {
+                id: format!("w-{source}"),
+                text: text.into(),
+                kind: crate::transcript::WordKind::Word,
+                source_start_us: source,
+                source_end_us: source + 400_000,
+                confidence: None,
+                speaker: None,
+            },
+            edited_start_us: Some(edited),
+            edited_end_us: Some(edited + 400_000),
+            caption_hidden: false,
+            caption_break: false,
+            caption_join: false,
+        };
+        // Two takes, each starting at 0 s of its own file; the second plays from 20 s.
+        let words = vec![
+            word("Welcome.", 0, 0),
+            word("Flour.", 1_000_000, 1_000_000),
+            word("Bake.", 0, 20_000_000),
+            word("Done.", 1_000_000, 21_000_000),
+        ];
+        let owners = vec![
+            Some("a".to_string()),
+            Some("a".to_string()),
+            Some("b".to_string()),
+            Some("b".to_string()),
+        ];
+        let chapter = |source: u64| crate::chapters::Chapter {
+            id: format!("ch-{source}"),
+            source_us: source,
+            title: "t".into(),
+            media: None,
+            edited_us: None,
+        };
+        let mut chapters = vec![chapter(0), chapter(0)];
+        set_chapter_media(&mut chapters, &words, &owners, None);
+        assert_eq!(chapters[0].media.as_deref(), Some("a"));
+        assert_eq!(chapters[1].media.as_deref(), Some("b"));
+        assert_ne!(chapters[0].id, chapters[1].id);
+    }
+
     #[test]
     fn a_language_without_rules_is_kept_and_said() {
         let mut said = Vec::new();
@@ -1204,30 +1250,49 @@ pub fn project_chapters_generate_impl(
     let mut client =
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
     let _run = RunGuard::start(transcripts, "Finding chapters".into())?;
-    let (root, words, end_us) = {
+    let (root, words, owners, end_us) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         super::require_handle(reader, &project_handle)?;
         let transcript = store::load_transcript(reader.root(), &track_id)?
             .ok_or("Transcribe this track first")?;
         let document = &reader.history().current;
-        let words = edit::view(
-            &transcript,
-            &document.transcript_clock(&track_id)?,
-            document.revision,
+        // A video put together from takes has a transcript per take: every one on the
+        // timeline is read, in playback order, each word with the asset whose clock it is on.
+        let mut tagged: Vec<(edit::TranscriptViewWord, Option<String>)> = Vec::new();
+        let mut add =
+            |transcript: &crate::transcript::Transcript, key: &str| -> Result<(), String> {
+                let asset = crate::sequence::StreamRef::parse(key).map(|r| r.asset);
+                let view = edit::view(
+                    transcript,
+                    &document.transcript_clock(key)?,
+                    document.revision,
+                );
+                tagged.extend(view.words.into_iter().map(|w| (w, asset.clone())));
+                Ok(())
+            };
+        add(&transcript, &track_id)?;
+        for key in other_speech_on_timeline(document, &track_id) {
+            if let Some(other) = store::load_transcript(reader.root(), &key)? {
+                add(&other, &key)?;
+            }
+        }
+        tagged.retain(|(w, _)| w.edited_start_us.is_some());
+        tagged.sort_by_key(|(w, _)| w.edited_start_us);
+        let (words, owners): (Vec<_>, Vec<_>) = tagged.into_iter().unzip();
+        (
+            reader.root().to_path_buf(),
+            words,
+            owners,
+            document.duration_us(),
         )
-        .words;
-        (reader.root().to_path_buf(), words, document.duration_us())
     };
     let found = crate::ai::chapters::suggest(&mut client, &words, end_us);
     let provider = client.provider_label();
     crate::spend::record_pass(&root, "Chapters", provider, client.spent(), &track_id);
     let mut chapters = found?;
-    // The words' times are their recording's or file's own.
-    let asset = crate::sequence::StreamRef::parse(&track_id).map(|r| r.asset);
-    for chapter in &mut chapters {
-        chapter.media = asset.clone();
-    }
+    let fallback = crate::sequence::StreamRef::parse(&track_id).map(|r| r.asset);
+    set_chapter_media(&mut chapters, &words, &owners, fallback);
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
@@ -1236,6 +1301,63 @@ pub fn project_chapters_generate_impl(
         let revision = reader.history().current.revision;
         reader.set_chapters(revision, chapters)
     })
+}
+
+/// The words' times are their recording's or file's own: each chapter takes the asset of the
+/// line it starts on (lines in order, as the chapters are), else `fallback`. Ids stay unique:
+/// two takes can each have a line at the same moment of their own clock.
+fn set_chapter_media(
+    chapters: &mut [crate::chapters::Chapter],
+    words: &[edit::TranscriptViewWord],
+    owners: &[Option<String>],
+    fallback: Option<String>,
+) {
+    let lines = crate::ai::chapters::lines(words);
+    let mut next_line = 0;
+    let mut ids = std::collections::HashSet::new();
+    for chapter in chapters {
+        let line = (next_line..lines.len()).find(|&i| lines[i].source_us == chapter.source_us);
+        let owner = line.and_then(|i| {
+            next_line = i + 1;
+            words.iter().position(|w| {
+                w.edited_start_us == Some(lines[i].edited_us)
+                    && w.word.source_start_us == lines[i].source_us
+            })
+        });
+        chapter.media = match owner {
+            Some(at) => owners[at].clone(),
+            None => fallback.clone(),
+        };
+        while !ids.insert(chapter.id.clone()) {
+            chapter.id.push('b');
+        }
+    }
+}
+
+/// The other transcribable speech streams playing on the timeline than `key`: microphones
+/// of the recording or of imported takes, each a sound with clips in the sequence.
+fn other_speech_on_timeline(
+    document: &crate::project::revision::EditDocument,
+    key: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for asset in &document.assets {
+        for stream in asset.streams.iter().filter(|s| {
+            s.kind == crate::sequence::StreamKind::Sound && s.role == crate::sequence::Role::Mic
+        }) {
+            let this = format!("{}.{}", asset.id, stream.id);
+            let placed = document
+                .sequence
+                .tracks
+                .iter()
+                .flat_map(|t| &t.clips)
+                .any(|c| c.asset == asset.id && c.stream == stream.id);
+            if placed && this != key {
+                out.push(this);
+            }
+        }
+    }
+    out
 }
 
 /// Asks the AI provider for moments that work as clips and adds them to the project's clips
