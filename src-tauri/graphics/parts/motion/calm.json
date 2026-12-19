@@ -1,0 +1,21 @@
+{
+  "label": "Calm",
+  "description": "Quick and gentle: things rise a little and settle, nothing bounces.",
+  "duration": 700,
+  "out": 350,
+  "stagger": 90,
+  "ease": "expo.out",
+  "easeIn": "power2.in",
+  "cssEase": "cubic-bezier(0.22, 1, 0.36, 1)",
+  "entry": "rise",
+  "distance": 1.8,
+  "blur": 0,
+  "overshoot": 1,
+  "emphasis": 1.06,
+  "draw": 900,
+  "count": 1200,
+  "turn": 1400,
+  "turnDeg": 28,
+  "idle": 0.5,
+  "idlePeriod": 3200
+}

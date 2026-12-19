@@ -1,0 +1,21 @@
+{
+  "label": "Firm",
+  "description": "Things land hard and hold still; never slides far, never bounces or floats.",
+  "duration": 520,
+  "out": 280,
+  "stagger": 70,
+  "ease": "power3.out",
+  "easeIn": "power3.in",
+  "cssEase": "cubic-bezier(0.2, 0.8, 0.2, 1)",
+  "entry": "rise",
+  "distance": 1.2,
+  "blur": 0,
+  "overshoot": 1,
+  "emphasis": 1.04,
+  "draw": 700,
+  "count": 1000,
+  "turn": 1200,
+  "turnDeg": 20,
+  "idle": 0,
+  "idlePeriod": 3200
+}

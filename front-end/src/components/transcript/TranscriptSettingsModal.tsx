@@ -118,7 +118,7 @@ export const TranscriptSettingsModal: React.FC<{
   const english = settings.language === "en";
   const parakeetStatus = view.parakeetModels.find((m) => m.model === settings.parakeetModel);
   const heard = detected ? (LANGUAGE_NAMES[detected] ?? detected) : null;
-  const input = "w-full bg-studio-800 border border-studio-700 rounded px-2 py-1 text-studio-100";
+  const input = "w-full bg-studio-800 border border-studio-700 rounded-sm px-2 py-1 text-studio-100";
 
   /** A one-line row on the right: what it is, its state, and the one button it needs. */
   const row = (label: string, state: React.ReactNode, action?: React.ReactNode) => (
@@ -134,7 +134,7 @@ export const TranscriptSettingsModal: React.FC<{
     </span>
   );
   const missing = (text: string) => <span className="text-studio-500">{text}</span>;
-  const smallButton = "shrink-0 flex items-center gap-1 px-2 py-1 rounded text-meta disabled:opacity-50";
+  const smallButton = "shrink-0 flex items-center gap-1 px-2 py-1 rounded-sm text-meta disabled:opacity-50";
 
   const downloadButton = (model: DownloadKind, bytes: number) => (
     <span className="flex items-center gap-1.5">
@@ -207,7 +207,7 @@ export const TranscriptSettingsModal: React.FC<{
                 type="button"
                 aria-label={`Remove the ${label} key`}
                 onClick={() => void saveKey(name, "")}
-                className="p-1 rounded text-studio-500 hover:text-danger-fg hover:bg-studio-800"
+                className="p-1 rounded-sm text-studio-500 hover:text-danger-fg hover:bg-studio-800"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -342,7 +342,7 @@ export const TranscriptSettingsModal: React.FC<{
                 value={ai.fillerEngine}
                 onChange={(fillerEngine) => void changeAi({ fillerEngine })}
                 options={[
-                  { value: "cloud", label: ai.provider === "openAi" ? "OpenAI" : "OpenRouter" },
+                  { value: "cloud", label: aiView.inUse === "openAi" ? "OpenAI" : "OpenRouter" },
                   { value: "local", label: "Local model", disabled: !aiView.localAvailable },
                 ]}
               />,
@@ -424,6 +424,12 @@ export const TranscriptSettingsModal: React.FC<{
                     { value: "openAi", label: "OpenAI" },
                   ]}
                 />
+                {aiView.inUse !== ai.provider && (
+                  <span className="col-start-2 text-meta text-studio-400">
+                    No {ai.provider === "openAi" ? "OpenAI" : "OpenRouter"} key, so the{" "}
+                    {aiView.inUse === "openAi" ? "OpenAI" : "OpenRouter"} key is used.
+                  </span>
+                )}
                 <span className="text-studio-400">Review model</span>
                 <input
                   key={`${ai.provider}-model`}

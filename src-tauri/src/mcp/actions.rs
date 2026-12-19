@@ -22,7 +22,8 @@ pub static ACTIONS: [ToolDef; 36] = [
             they are transcribed, mouth noises muted, zooms, layouts, captions, chapters, \
             shorts, whether each camera has a face track for framing shorts, and anything \
             running. Call it first and after a cleanup. With no project open, or `readiness`, \
-            it also says what this computer is ready for (keys, models, renderer).",
+            it also says what this computer is ready for (keys, models, renderer); `selfTest` \
+            proves it.",
         schema: schema::<StatusArgs>,
         read_only: true,
         run: status,
@@ -31,7 +32,7 @@ pub static ACTIONS: [ToolDef; 36] = [
         name: "scan",
         description: "An overview before an edit, changing nothing: microphones, cameras, mouse \
             data, the transcribers and AI key ready, and a first estimate of each pass for a \
-            preset (mouth noises, silence, gaps, fillers and retakes, layouts, zooms). \
+            preset (mouth noises, gaps, silence, fillers and retakes, layouts, zooms). \
             Each pass changes what the next finds, so before running one, ask with its own dry \
             run (`apply: false`), not these numbers.",
         schema: schema::<ScanArgs>,
@@ -118,7 +119,8 @@ pub static ACTIONS: [ToolDef; 36] = [
             without words, breaths and noises included. Presets gentle, balanced (default), \
             tight, aggressive; any setting can be given on its own. `stream: speech` listens to \
             every microphone and cuts only where all are quiet. `short` cleans a take short's \
-            own timeline instead of the video's. `apply: false` only reports.",
+            own timeline instead of the video's. Also cuts wordless blips its cuts leave \
+            (setting `blipMaxMs`). `apply: false` only reports.",
         schema: schema::<SilenceArgs>,
         read_only: false,
         run: silence,
@@ -130,8 +132,8 @@ pub static ACTIONS: [ToolDef; 36] = [
             review. By default (`review: auto`) the app runs its OpenRouter/OpenAI review now when the user has a key set, \
             else its built-in local model when downloaded, and otherwise uses the review you \
             saved with `fillers_review` (in-house: you read the transcript). `review: \
-            in-house`, `openrouter` or `local` forces one. `apply: false` only lists. `auto` \
-            reuses a saved review.",
+            in-house`, `openrouter` or `local` forces one. Blips go as in `silence`. `apply: \
+            false` only lists. `auto` reuses a saved review.",
         schema: schema::<FillerArgs>,
         read_only: false,
         run: fillers,
@@ -211,7 +213,8 @@ pub static ACTIONS: [ToolDef; 36] = [
     ToolDef {
         name: "media_import",
         description: "Imports files (videos, sounds, pictures, or .aero recording folders) into \
-            the open project's Media, as the Media panel's Import does. Use it for a take the \
+            the open project's Media, as the Media panel's Import does; a `.cube` LUT goes to \
+            the project's LUTs, for the style's `frame.camera.grade.lut`. Use it for a take the \
             user recorded for a short, whatever its form: a camera video (often with its own \
             microphone) and, if they used one, a separate microphone file, or a .aero \
             recording (its camera and microphone together). Never `open` a take. A short from a \
@@ -268,7 +271,8 @@ pub static ACTIONS: [ToolDef; 36] = [
             waiting, graphics over a face or the captions, words under a platform's bars (it \
             renders each graphic and looks at its frames). Each finding has an id, a time and \
             maybe a safe fix; `fix` applies those ids' fixes (or [\"all\"]), each one undo \
-            step. Run it after the last edit, fix, then ask about export.",
+            step. Run it after the last edit, fix, then ask about export. `retention: true` \
+            instead: an AI pass lists where viewers may leave and proposes fixes as one batch.",
         schema: schema::<CheckArgs>,
         read_only: false,
         run: check,
@@ -287,7 +291,8 @@ pub static ACTIONS: [ToolDef; 36] = [
     ToolDef {
         name: "export_status",
         description: "How the export started with `export` is going. `waitS` waits for it to \
-            finish (up to 300 s) instead of checking again and again.",
+            finish (up to 300 s) instead of checking again and again. `changes`: what \
+            changed since the last video export, timed.",
         schema: schema::<ExportStatusArgs>,
         read_only: true,
         run: export_status,
@@ -439,7 +444,10 @@ pub static ACTIONS: [ToolDef; 36] = [
             `hide` hides a word (or a whole line) from the captions. On the video these are \
             kept on the transcript (not undo steps); in a `short` they are its own (undo \
             steps), and caption text stays shared. Where they sit and their size is `settings` `area: captions`; how they look \
-            (pop/karaoke/static, colours, box) is the project's style (`library`).",
+            (pop/karaoke/static/highlight, colours, box) is the project's style (`library`). `pop` adds \
+            pop words (`text` like \"NO WAY\", `atUs` or `atWord`): they bounce in big in the \
+            accent for 1.2 s, off the camera; a few a minute at most, on a joke, fail or win. \
+            `unpop` removes by id.",
         schema: schema::<CaptionsArgs>,
         read_only: false,
         run: captions,
@@ -457,6 +465,9 @@ pub(super) struct Open {
     pub(super) handle: String,
     pub(super) revision: u64,
     duration: u64,
+    /// A short the action works on, and its length then: its own timeline changes, not the
+    /// video's.
+    short: Option<(String, u64)>,
 }
 
 const PROJECT_SWITCHED: &str =
@@ -469,8 +480,32 @@ fn current(ctx: &Ctx) -> Result<Open, String> {
             handle: reader.summary.project_handle.clone(),
             revision: reader.document().revision,
             duration: reader.document().duration_us(),
+            short: None,
         })
     })
+}
+
+/// The length of short `id`'s own timeline now.
+fn short_length(ctx: &Ctx, id: &str) -> Result<u64, String> {
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let short = document
+            .shorts
+            .iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| format!("No short {id}"))?;
+        Ok(crate::shorts::short_timeline(document, short)?.duration_us())
+    })
+}
+
+impl Open {
+    /// Also reports short `id`'s length before → after when the action changes it.
+    fn on_short(mut self, ctx: &Ctx, id: Option<&str>) -> Result<Self, String> {
+        if let Some(id) = id {
+            self.short = Some((id.to_string(), short_length(ctx, id)?));
+        }
+        Ok(self)
+    }
 }
 
 /// The project open now. A call bound to a project (`project`) runs only on that one; the
@@ -506,6 +541,18 @@ pub(super) fn applied(
                 clock(after.duration)
             ));
         }
+        if let Some((id, was)) = &before.short {
+            // Gone (an undo took the short back): nothing to compare.
+            if let Ok(now) = short_length(ctx, id) {
+                if now != *was {
+                    lines.push(format!(
+                        "Short {id}: length {} → {}.",
+                        clock(*was),
+                        clock(now)
+                    ));
+                }
+            }
+        }
         lines.push(format!(
             "Revision {}; `undo` takes it back.",
             after.revision
@@ -527,6 +574,8 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
+    /// Game or desktop sound.
+    game: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -550,12 +599,23 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
+                game: stream.role == Role::Background,
                 placed,
                 transcribed,
             });
         }
     }
     out
+}
+
+/// Other transcribed speech playing on the timeline than `key`: a video put together from
+/// several takes has a transcript per take, and a pass on one leaves the others.
+pub(super) fn also_spoken(reader: &ProjectReader, key: &str) -> Vec<String> {
+    sounds(reader)
+        .into_iter()
+        .filter(|s| s.placed && s.transcribed && s.speech && s.key != key)
+        .map(|s| s.key)
+        .collect()
 }
 
 pub(super) enum Want {
@@ -666,10 +726,20 @@ pub struct StatusArgs {
     /// Also list what this video's paid calls cost, by provider and step.
     #[serde(default)]
     pub spend: bool,
+    /// Instead, export 4 s of test video with a caption and a graphic and show its frames
+    /// (about a minute): once on a new computer.
+    #[serde(default)]
+    pub self_test: bool,
 }
 
 fn status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: StatusArgs = params(args)?;
+    if args.self_test {
+        let report = crate::self_test::run(&|f, m| ctx.progress(f, m), &|| ctx.stopped());
+        let mut out: Vec<Output> = report.sheet.map(Output::Png).into_iter().collect();
+        out.push(Output::Text(report.lines.join("\n")));
+        return Ok(out);
+    }
     let project = match status_text(ctx) {
         Ok(lines) => lines,
         Err(error) if error == super::tools::NO_PROJECT_MESSAGE => {
@@ -753,7 +823,7 @@ fn readiness_text() -> String {
         ));
     }
     let ai = tc::ai_settings_get_impl();
-    let (provider, ai_key) = match ai.settings.provider {
+    let (provider, ai_key) = match ai.in_use {
         crate::ai::AiProvider::OpenAi => ("OpenAI", &ai.openai_key_source),
         crate::ai::AiProvider::OpenRouter => ("OpenRouter", &ai.openrouter_key_source),
     };
@@ -817,6 +887,7 @@ fn readiness_text() -> String {
                 match s.home {
                     super::skill::SkillHome::ClaudeCode => "Claude Code",
                     super::skill::SkillHome::Codex => "Codex",
+                    super::skill::SkillHome::Antigravity => "Antigravity",
                 },
                 match (s.installed, s.current) {
                     (true, true) => "installed",
@@ -857,18 +928,29 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
         )];
         let mut sound_lines = Vec::new();
         for sound in sounds(reader) {
+            // A take's voice plays on its short's own timeline, not the video's (unless the
+            // video plays it too: then the video's count).
+            let take = document
+                .shorts
+                .iter()
+                .filter(|_| !sound.placed)
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == sound.key));
             let mut line = format!(
                 "{} ({}{})",
                 sound.key,
                 if sound.speech { "speech" } else { "background" },
-                if sound.placed {
-                    ""
-                } else {
-                    ", not on the timeline"
+                match take {
+                    Some(short) => format!(", the take of short {}", short.id),
+                    None if sound.placed => String::new(),
+                    None => ", not on the timeline".into(),
                 }
             );
+            let own = take
+                .map(|short| crate::shorts::short_timeline(document, short))
+                .transpose()?;
+            let on = own.as_ref().unwrap_or(document);
             if let Some(transcript) = store::load_transcript(reader.root(), &sound.key)? {
-                let clock_of = document.transcript_clock(&sound.key)?;
+                let clock_of = on.transcript_clock(&sound.key)?;
                 let kept = transcript
                     .words
                     .iter()
@@ -879,17 +961,27 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                     transcript.words.len()
                 ));
             }
-            let muted = document.noise_mutes.get(&sound.key).map_or(0, |r| r.len());
+            let muted = on.noise_mutes.get(&sound.key).map_or(0, |r| r.len());
             if muted > 0 {
                 line.push_str(&format!(", {} muted", plural(muted, "noise")));
             }
             sound_lines.push(line);
         }
-        lines.push(format!("Sounds: {}.", sound_lines.join("; ")));
+        lines.push(match sound_lines.is_empty() {
+            // A project made with no recording, before anything is imported.
+            true => "Sounds: none yet (`media_import` brings in takes).".to_string(),
+            false => format!("Sounds: {}.", sound_lines.join("; ")),
+        });
         lines.push(format!(
             "Zooms: {} in the edit. Layout: {}, {}. Captions: {}. Chapters: {}. Shorts (from a take): {}. Clips (cut from the video): {}.",
             document.zooms.len(),
-            super::layouts::describe(&document.layouts.base),
+            // With no camera the layout shows nothing of its own (a faceless video, a
+            // screen-only tutorial): naming the camera bubble would send the agent after one.
+            if crate::face::camera_streams(document).is_empty() {
+                "none (no camera)".to_string()
+            } else {
+                super::layouts::describe(&document.layouts.base)
+            },
             plural(document.layouts.sections.len(), "section"),
             if document.captions.enabled {
                 "on"
@@ -913,6 +1005,26 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
             crate::preset::store::resolve(&document.clips_preset).name,
             crate::style::of(document).name,
         ));
+        if let Some(production) = crate::faceless::summary(reader.root()) {
+            let done: Vec<&str> = production
+                .stages
+                .iter()
+                .filter(|s| s.state == crate::faceless::StageState::Done)
+                .map(|s| s.id)
+                .collect();
+            lines.push(format!(
+                "Faceless {}: {}; {} (`more` `tool: faceless`, `op: status`).",
+                production.format.label(),
+                if done.is_empty() {
+                    "no stage done".to_string()
+                } else {
+                    format!("{} done", done.join(", "))
+                },
+                production
+                    .next
+                    .map_or("every stage done".to_string(), |n| format!("next: {n}"))
+            ));
+        }
         let checkpoints = reader.history().steps().checkpoints();
         if let Some(newest) = checkpoints.iter().rev().find(|c| !c.auto) {
             lines.push(format!(
@@ -951,6 +1063,9 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                 "Paid calls for this video: {} (`spend: true` lists them).",
                 spent.short()
             ));
+        }
+        if let Some(found) = crate::moments::load(reader.root(), document) {
+            lines.push(crate::moments::status_line(&found));
         }
         if let Ok(Some(plan)) = super::plan::load(reader.root()) {
             lines.push(format!(
@@ -1078,7 +1193,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ScanArgs = params(args)?;
     // A level asked for, else the project's own levels.
     let preset = args.preset;
-    let (mut lines, transcribed, cameras, mouse) =
+    let (mut lines, transcribed, cameras, mouse, game) =
         with_reader(ctx.state, |reader| {
             let document = reader.document();
             let all = sounds(reader);
@@ -1119,10 +1234,17 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut).",
+                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut, \
+                     with `keepGameMoments` only its speech and action; `moments` finds the \
+                     jokes, fails and wins in it).",
                     others.join(", ")
                 ));
             }
+            // Game sound on the timeline, for the dry run of a gaming edit's silence pass.
+            let game = all
+                .iter()
+                .find(|s| s.game && s.placed)
+                .map(|s| s.key.clone());
             let cameras: Vec<String> = document
                 .assets
                 .iter()
@@ -1160,6 +1282,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 all.iter().any(|s| s.transcribed),
                 !cameras.is_empty(),
                 mouse > 0,
+                game,
             ))
         })?;
 
@@ -1183,7 +1306,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         },
     ));
     let ai = tc::ai_settings_get_impl();
-    let (provider, key) = match ai.settings.provider {
+    let (provider, key) = match ai.in_use {
         crate::ai::AiProvider::OpenAi => ("OpenAI", &ai.openai_key_source),
         crate::ai::AiProvider::OpenRouter => ("OpenRouter", &ai.openrouter_key_source),
     };
@@ -1213,22 +1336,25 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             },
         ),
     );
-    pass(
-        &mut lines,
-        "Silence from the audio",
-        run_silence(
-            ctx,
-            SilenceArgs {
-                preset,
-                apply: dry,
-                ..Default::default()
-            },
-        ),
-    );
+    // The gap pass is a tutorial's jump cut; the audio silence pass is the option.
+    let silence = |lines: &mut Vec<String>| {
+        pass(
+            lines,
+            "Silence from the audio (optional)",
+            run_silence(
+                ctx,
+                SilenceArgs {
+                    preset,
+                    apply: dry,
+                    ..Default::default()
+                },
+            ),
+        )
+    };
     if transcribed {
         pass(
             &mut lines,
-            "Gaps from the transcript",
+            "Gaps between words (the jump cut)",
             run_silence(
                 ctx,
                 SilenceArgs {
@@ -1239,6 +1365,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 },
             ),
         );
+        silence(&mut lines);
         pass(
             &mut lines,
             "Fillers and retakes (the rules, plus any saved review)",
@@ -1253,7 +1380,27 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             ),
         );
     } else {
-        lines.push("Gaps, fillers and retakes: transcribe first.".into());
+        lines.push(
+            "Gaps between words (the jump cut), fillers and retakes: transcribe first.".into(),
+        );
+        silence(&mut lines);
+    }
+    // With game sound, what a gaming edit's silence pass would cut.
+    if let Some(game) = game {
+        pass(
+            &mut lines,
+            &format!("Silence keeping game moments (`protect: {game}`, `keepGameMoments`)"),
+            run_silence(
+                ctx,
+                SilenceArgs {
+                    preset,
+                    protect: Some(game.clone()),
+                    keep_game_moments: Some(true),
+                    apply: dry,
+                    ..Default::default()
+                },
+            ),
+        );
     }
     if cameras {
         pass(
@@ -1322,18 +1469,13 @@ pub struct CreateArgs {
 
 fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CreateArgs = params(args)?;
-    let parent = args
-        .location
-        .filter(|p| !p.trim().is_empty())
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(commands::default_projects_dir);
-    let folder = crate::project::folder::create_project_folder(
-        &parent,
+    let opened = commands::create_project_impl(
+        ctx.state,
         &args.name,
-        args.recording.as_deref().map(std::path::Path::new),
+        args.location.as_deref(),
+        args.recording.as_deref(),
     )?;
-    let path = folder.to_string_lossy().into_owned();
-    commands::open_project_impl(ctx.state, path.clone())?;
+    let path = opened.project_path.unwrap_or_default();
     ctx.host.project_opened(&path);
     ctx.changed_proposals();
     text(format!(
@@ -1496,13 +1638,17 @@ pub struct SpeedArgs {
     /// Overrides magnetic for this change.
     #[serde(default)]
     pub ripple: Option<bool>,
-    /// A short's or clip's id, for its own timeline instead of the video's.
+    /// A short or clip (id or title), for its own timeline instead of the video's.
     #[serde(default)]
     pub short: Option<String>,
 }
 
 fn speed(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
-    let args: SpeedArgs = params(args)?;
+    let mut args: SpeedArgs = params(args)?;
+    // A short or clip by its title too.
+    if let Some(wanted) = &args.short {
+        args.short = Some(short_named(ctx, wanted)?.id);
+    }
     let before = opened(ctx)?;
     let report = |ctx: &Ctx| -> Result<Vec<String>, String> {
         with_reader(ctx.state, |reader| {
@@ -1588,12 +1734,17 @@ fn undone(ctx: &Ctx, before: &Open, what: &str) -> Result<Vec<Output>, String> {
     let after = opened(ctx)?;
     ctx.changed_project();
     ctx.changed_proposals();
-    text(format!(
-        "{what} Length {} → {}, revision {}.",
-        clock(before.duration),
-        clock(after.duration),
-        after.revision
-    ))
+    // The length only when it changed, as `applied` says it.
+    let length = if after.duration == before.duration {
+        String::new()
+    } else {
+        format!(
+            " Length {} → {}.",
+            clock(before.duration),
+            clock(after.duration)
+        )
+    };
+    text(format!("{what}{length} Revision {}.", after.revision))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -1717,6 +1868,33 @@ fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
     );
     for diagnostic in result.diagnostics {
         line.push_str(&format!(" {diagnostic}"));
+    }
+    // GAM-3: words mixing alphabets are mishearings to fix, never cuts.
+    let mixed = crate::transcript::language::mixed_alphabet_words(
+        result.view.words.iter().map(|w| w.word.text.as_str()),
+    );
+    if !mixed.is_empty() {
+        const SHOWN: usize = 10;
+        let mut listed: Vec<String> = mixed
+            .iter()
+            .take(SHOWN)
+            .map(|&i| {
+                let w = &result.view.words[i].word;
+                format!(
+                    "\"{}\" {} ({})",
+                    w.text,
+                    super::tools::clock(w.source_start_us),
+                    w.id
+                )
+            })
+            .collect();
+        if mixed.len() > SHOWN {
+            listed.push(format!("{} more", mixed.len() - SHOWN));
+        }
+        line.push_str(&format!(
+            " Mixed alphabets, likely misheard (fix with transcript_fix, never cut): {}.",
+            listed.join(", ")
+        ));
     }
     Ok(line)
 }
@@ -2007,7 +2185,7 @@ pub struct SilenceArgs {
     #[serde(default)]
     pub edge_threshold_db: Option<f32>,
     /// Gaps: keep the sounds the transcriber tagged between words ("[keyboard clacking]",
-    /// "[laughs]"). Default false: a gap without words is cut, typing and all.
+    /// "[laughs]"). Default: the cleanup setting, off.
     #[serde(default)]
     pub keep_sound_events: Option<bool>,
     /// Sound key to listen to, or `speech` for every microphone (cut only where all are quiet;
@@ -2018,6 +2196,9 @@ pub struct SilenceArgs {
     /// A second sound to keep: cut only where it is quiet too (music, game or video sound).
     #[serde(default)]
     pub protect: Option<String>,
+    /// With `protect`: keep only the game's speech and action. Default: setting `secondaryGuard`.
+    #[serde(default)]
+    pub keep_game_moments: Option<bool>,
     /// false: only report what was found. Default true.
     #[serde(default)]
     pub apply: Option<bool>,
@@ -2028,6 +2209,15 @@ pub struct SilenceArgs {
     /// video's. Its speech is listened to unless `stream` says otherwise.
     #[serde(default)]
     pub short: Option<String>,
+}
+
+/// What a cutting pass says when the cleanup setting `muteOnly` is on (GAM-3).
+const MUTED_ONLY: &str =
+    "Muted the microphone there instead of cutting (setting muteOnly): picture and other sound play on.";
+
+/// Whether the video's cutting passes mute the microphones instead of cutting.
+fn mutes_only(ctx: &Ctx) -> Result<bool, String> {
+    with_reader(ctx.state, |reader| Ok(reader.document().cleanup.mute_only))
 }
 
 fn silence(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -2056,6 +2246,7 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                     padding_ms: gap_padding,
                     refine_word_edges: refine,
                     edge_threshold_db: ours.gaps.edge_threshold_db,
+                    keep_sound_events: ours.gaps.keep_sound_events,
                 },
                 ..ours
             }
@@ -2068,6 +2259,22 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         .map(|s| take_short_id(ctx, s))
         .transpose()?;
     let short = short.as_deref();
+    let before = before.on_short(ctx, short)?;
+    // Tagged sounds between words: the gap pass's own call, else the setting.
+    let keep_sound_events = match args.mode {
+        SilenceMode::Gaps => Some(
+            args.keep_sound_events
+                .unwrap_or(levels.gaps.keep_sound_events),
+        ),
+        SilenceMode::Silence => None,
+    };
+    // A game sound protected: any sound of it, or only its speech and action (GAM-2).
+    let game_moments = args.protect.is_some()
+        && args
+            .keep_game_moments
+            .unwrap_or(levels.secondary_guard == crate::dsp::SecondaryGuardMode::KeepGameMoments);
+    let secondary_guard = game_moments.then_some(crate::dsp::SecondaryGuardMode::KeepGameMoments);
+    let action_sensitivity = game_moments.then_some(levels.action_sensitivity);
     let (result, described) = match args.mode {
         SilenceMode::Silence => {
             let level = &levels.silence;
@@ -2081,6 +2288,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 channel_policy: None,
                 below_speech_db: None,
                 speech_guard: args.speech_guard,
+                secondary_guard,
+                action_sensitivity,
             };
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
@@ -2136,7 +2345,9 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 padding_ms: args.padding_ms.unwrap_or(level.padding_ms),
                 refine_word_edges: args.refine_word_edges.unwrap_or(level.refine_word_edges),
                 edge_threshold_db: args.edge_threshold_db.unwrap_or(level.edge_threshold_db),
-                keep_sound_events: args.keep_sound_events.unwrap_or(false),
+                keep_sound_events: args.keep_sound_events.unwrap_or(level.keep_sound_events),
+                secondary_guard,
+                action_sensitivity,
             };
             // Every microphone: each needs its transcript, which the pass checks.
             let key = match args.stream {
@@ -2169,16 +2380,35 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         .iter()
         .filter(|s| s.selected || matches!(args.mode, SilenceMode::Gaps))
         .collect();
-    let total: u64 = chosen
+    let ranges: Vec<_> = chosen
         .iter()
+        .map(|s| crate::zoom::EditedRange {
+            start_us: s.start_us,
+            end_us: s.end_us,
+        })
+        .collect();
+    // What the cuts would leave between them too short to hear as more than a click.
+    let blips = with_reader(ctx.state, |reader| {
+        commands::pass_blips(reader, short, &ranges, keep_sound_events)
+    })?;
+    let total: u64 = ranges
+        .iter()
+        .chain(&blips)
         .map(|s| s.end_us.saturating_sub(s.start_us))
         .sum();
     let noun = match args.mode {
         SilenceMode::Silence => "pause",
         SilenceMode::Gaps => "gap",
     };
+    let and_blips = match blips.is_empty() {
+        true => String::new(),
+        false => format!(
+            " and {} they leave between cuts",
+            commands::blips_text(&blips)
+        ),
+    };
     let mut lines = vec![format!(
-        "Found {} ({described}), {:.1} s in all.",
+        "Found {} ({described}){and_blips}, {:.1} s in all.",
         plural(chosen.len(), noun),
         total as f64 / 1e6
     )];
@@ -2191,27 +2421,45 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         lines.push(line.clone());
     }
     if args.apply.unwrap_or(true) && hold.is_none() && !chosen.is_empty() {
-        let ranges = chosen
-            .iter()
-            .map(|s| crate::zoom::EditedRange {
-                start_us: s.start_us,
-                end_us: s.end_us,
-            })
-            .collect();
-        commands::transcript_pauses::apply_jump_cuts_for(
+        let (_, removed) = commands::transcript_pauses::apply_pass_cuts(
             ctx.state,
             before.handle.clone(),
             before.revision,
             ranges,
             result.transcript_dependencies.clone(),
             short,
+            keep_sound_events,
         )?;
         lines.push(match short {
             Some(id) => format!("Cut them from every track of short {id}."),
+            None if mutes_only(ctx)? => MUTED_ONLY.into(),
             None => "Cut them from every track.".into(),
         });
+        if !removed.is_empty() {
+            lines.push(format!("Removed {}.", commands::blips_text(&removed)));
+        }
     }
     lines.extend(result.diagnostics);
+    if !result.kept_moments.is_empty() {
+        const SHOWN: usize = 12;
+        let mut kept: Vec<String> = result
+            .kept_moments
+            .iter()
+            .take(SHOWN)
+            .map(|m| {
+                format!(
+                    "{}-{} {}",
+                    super::tools::clock(m.start_us),
+                    super::tools::clock(m.end_us),
+                    m.reason
+                )
+            })
+            .collect();
+        if result.kept_moments.len() > SHOWN {
+            kept.push(format!("{} more", result.kept_moments.len() - SHOWN));
+        }
+        lines.push(format!("Kept: {}.", kept.join(", ")));
+    }
     applied(
         ctx,
         match args.mode {
@@ -2463,7 +2711,7 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// An AI key is set for the AI provider chosen in the settings.
 pub(super) fn ai_key_ready() -> bool {
     let ai = tc::ai_settings_get_impl();
-    match ai.settings.provider {
+    match ai.in_use {
         crate::ai::AiProvider::OpenAi => ai.openai_key_source.is_some(),
         crate::ai::AiProvider::OpenRouter => ai.openrouter_key_source.is_some(),
     }
@@ -2475,6 +2723,7 @@ fn fillers(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 
 fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     let before = opened(ctx)?;
+    let named = args.stream.is_some() || args.short.is_some();
     let stream = match args.stream {
         Some(stream) => Some(stream),
         None => take_voice(ctx, args.short.as_deref())?,
@@ -2487,6 +2736,19 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         .as_deref()
         .map(|s| take_short_id(ctx, s))
         .transpose()?;
+    // A take's own words are cut on its short even when only its voice was named.
+    let cut_on = match &short {
+        Some(id) => Some(id.clone()),
+        None => with_reader(ctx.state, |reader| {
+            Ok(reader
+                .document()
+                .shorts
+                .iter()
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
+                .map(|s| s.id.clone()))
+        })?,
+    };
+    let before = before.on_short(ctx, cut_on.as_deref())?;
     let kinds = args.kinds.unwrap_or_else(|| {
         vec![
             TranscriptSuggestionKind::Filler,
@@ -2618,6 +2880,17 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
             " (the rules only)".to_string()
         },
     )];
+    let others = match named {
+        true => Vec::new(),
+        false => with_reader(ctx.state, |reader| Ok(also_spoken(reader, &key)))?,
+    };
+    if !others.is_empty() {
+        lines.push(format!(
+            "Also said on the timeline, each with its own transcript: {}. Run `fillers` with \
+             `stream` for each.",
+            others.join(", ")
+        ));
+    }
     if let Some(error) = fallback {
         lines.push(format!(
             "The {} could not run ({error}), so the in-house review was used.",
@@ -2641,14 +2914,48 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     if !examples.is_empty() {
         lines.push(format!("For example: {}.", examples.join("; ")));
     }
-    // A short's take is cut much tighter than a video: the guard is for the video.
-    let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => {
-            let cut: u64 = chosen
+    let mut ids: Vec<String> = chosen.iter().flat_map(|s| s.word_ids.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    // What the cuts take, with the blips they would leave between them.
+    let (cut, blips) = match chosen.is_empty() {
+        true => (0, Vec::new()),
+        false => tc::transcript_cut_words_pass_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            key.clone(),
+            ids.clone(),
+            short.clone(),
+            false,
+        )
+        // Estimated from the suggestions when the words can't be timed; cutting says why.
+        .unwrap_or_else(|_| {
+            let cut = chosen
                 .iter()
                 .map(|s| s.edited_end_us.saturating_sub(s.edited_start_us))
                 .sum();
-            cut_looks_wrong(ctx, &before, cut, Some(&key))?.map(|reason| held(&reason))
+            (cut, Vec::new())
+        }),
+    };
+    let blip_us: u64 = blips.iter().map(|r| r.end_us - r.start_us).sum();
+    if !chosen.is_empty() {
+        lines.push(format!(
+            "They cut {:.1} s{}.",
+            (cut + blip_us) as f64 / 1e6,
+            match blips.is_empty() {
+                true => String::new(),
+                false => format!(
+                    " with {} they leave between cuts",
+                    commands::blips_text(&blips)
+                ),
+            }
+        ));
+    }
+    // A short's take is cut much tighter than a video: the guard is for the video.
+    let hold = match args.guard && short.is_none() && !chosen.is_empty() {
+        true => {
+            cut_looks_wrong(ctx, &before, cut + blip_us, Some(&key))?.map(|reason| held(&reason))
         }
         false => None,
     };
@@ -2656,22 +2963,23 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         lines.push(line.clone());
     }
     if args.apply.unwrap_or(true) && hold.is_none() && !chosen.is_empty() {
-        let mut ids: Vec<String> = chosen.iter().flat_map(|s| s.word_ids.clone()).collect();
-        ids.sort();
-        ids.dedup();
-        tc::transcript_cut_words_checked_impl(
+        let (_, removed) = tc::transcript_cut_words_pass_impl(
             ctx.state,
             before.handle.clone(),
             before.revision,
             key,
             ids,
-            None,
             short.clone(),
+            true,
         )?;
         lines.push(match &short {
             Some(id) => format!("Cut them all from short {id}."),
+            None if mutes_only(ctx)? => MUTED_ONLY.into(),
             None => "Cut them all.".into(),
         });
+        if !removed.is_empty() {
+            lines.push(format!("Removed {}.", commands::blips_text(&removed)));
+        }
     }
     applied(ctx, "fillers", &before, lines)
 }
@@ -2828,14 +3136,10 @@ fn list_zooms(ctx: &Ctx) -> Result<String, String> {
                 crate::zoom::ZoomSource::Generated => "from the recording",
             };
             let fixed = if zoom.fixed { ", fixed" } else { "" };
-            let at = match zoom.edited_ranges.first() {
-                Some(r) => format!(
-                    "{}-{} ({}-{} us)",
-                    clock(r.start_us),
-                    clock(r.end_us),
-                    r.start_us,
-                    r.end_us
-                ),
+            let at = match zoom_span(&zoom.edited_ranges) {
+                Some((start, end)) => {
+                    format!("{}-{} ({start}-{end} us)", clock(start), clock(end))
+                }
                 None => "cut out".to_string(),
             };
             lines.push(format!(
@@ -2939,11 +3243,38 @@ fn single_zoom(ctx: &Ctx, before: &Open, args: ZoomArgs) -> Result<String, Strin
     applied(ctx, "zooms", before, vec![line])
 }
 
-/// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions.
+/// Where a zoom plays on the edited timeline: from its first kept stretch to its last. Its
+/// glide plays whole across the cuts between them, as `check` and the storyboard see it.
+fn zoom_span(ranges: &[crate::zoom::EditedRange]) -> Option<(u64, u64)> {
+    Some((ranges.first()?.start_us, ranges.last()?.end_us))
+}
+
+/// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions, each as long as it
+/// stays on screen in the edit (the recording's time cut out of it is not shown).
+/// Why no zoom was suggested, said plainly: a recording without mouse data has nothing to
+/// zoom from, which the reader's file-by-file notes don't say.
+fn no_zoom_reasons(diagnostics: Vec<String>) -> Vec<String> {
+    if diagnostics.iter().any(|d| d.starts_with("No telemetry")) {
+        return vec![
+            "This recording has no mouse or key data, so there are no clicks to zoom on. \
+             Place zooms yourself with `op: create` where the words point at something."
+                .into(),
+        ];
+    }
+    diagnostics
+}
+
 fn describe_zooms(suggestions: &[crate::zoom::ZoomSuggestion]) -> String {
     let seconds: Vec<f64> = suggestions
         .iter()
-        .map(|s| s.source_end_us.saturating_sub(s.source_start_us) as f64 / 1e6)
+        .map(|s| {
+            let shown = if s.edited_ranges.is_empty() {
+                s.source_end_us.saturating_sub(s.source_start_us)
+            } else {
+                s.edited_ranges.iter().map(|r| r.end_us - r.start_us).sum()
+            };
+            shown as f64 / 1e6
+        })
         .collect();
     if seconds.is_empty() {
         return "no zooms".into();
@@ -2991,12 +3322,16 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 commands::project_zoom_suggestions_impl(ctx.state, before.handle.clone(), None)?
             }
         };
-        lines.push(if generation.suggestions.is_empty() {
-            "No zoom suggestions to add.".to_string()
+        if generation.suggestions.is_empty() {
+            lines.push("No zoom suggestions to add.".to_string());
+            lines.extend(no_zoom_reasons(generation.diagnostics));
         } else {
-            format!("Would add {}.", describe_zooms(&generation.suggestions))
-        });
-        lines.extend(generation.diagnostics);
+            lines.push(format!(
+                "Would add {}.",
+                describe_zooms(&generation.suggestions)
+            ));
+            lines.extend(generation.diagnostics);
+        }
         if args.settings.is_some() {
             lines.push(
                 "Nothing was saved: run it again without `apply: false` to use these settings."
@@ -3034,7 +3369,7 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 .collect();
             if ids.is_empty() {
                 lines.push("No zoom suggestions left to add.".into());
-                lines.extend(generation.diagnostics);
+                lines.extend(no_zoom_reasons(generation.diagnostics));
             } else if args.op == ZoomOp::Add {
                 commands::project_zoom_accept_impl(
                     ctx.state,
@@ -3428,7 +3763,7 @@ pub struct MediaImportArgs {
     /// Stock: what it is for, in a sentence the user reads.
     #[serde(default)]
     pub reason: Option<String>,
-    /// Instead: a video link (YouTube, most sites), downloaded and imported with the site's
+    /// Instead: a video link (YouTube, X, most sites), downloaded and imported with the site's
     /// licence.
     #[serde(default)]
     pub url: Option<String>,
@@ -3620,6 +3955,21 @@ fn media_import(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         lines.extend(save_notes(ctx, args.notes)?);
         return text(applied(ctx, "media_import", &before, lines)?);
     }
+    let (luts, paths): (Vec<String>, Vec<String>) = args
+        .paths
+        .into_iter()
+        .partition(|p| p.to_ascii_lowercase().ends_with(".cube"));
+    let mut lut_lines = Vec::new();
+    for path in luts {
+        let name = commands::style::lut_import_impl(ctx.state, before.handle.clone(), path)?;
+        lut_lines.push(format!(
+            "LUT \"{name}\" imported: set the style's `frame.camera.grade.lut` to it."
+        ));
+    }
+    if paths.is_empty() && args.roles.is_empty() && args.licences.is_empty() {
+        lut_lines.extend(save_notes(ctx, args.notes)?);
+        return text(lut_lines.join("\n"));
+    }
     let known: std::collections::HashSet<String> = with_reader(ctx.state, |reader| {
         Ok(reader
             .document()
@@ -3628,15 +3978,20 @@ fn media_import(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .map(|a| a.id.clone())
             .collect())
     })?;
-    ctx.progress(0.1, "Importing");
-    let project = commands::project_media_import_impl(
-        ctx.state,
-        before.handle.clone(),
-        before.revision,
-        args.paths,
-    )?;
-    let mut lines = Vec::new();
-    for asset in project.assets.iter().filter(|a| !known.contains(&a.id)) {
+    let mut lines = lut_lines;
+    let assets = if paths.is_empty() {
+        Vec::new()
+    } else {
+        ctx.progress(0.1, "Importing");
+        commands::project_media_import_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            paths,
+        )?
+        .assets
+    };
+    for asset in assets.iter().filter(|a| !known.contains(&a.id)) {
         let streams: Vec<String> = asset
             .streams
             .iter()
@@ -4177,21 +4532,43 @@ pub struct CheckArgs {
     /// nothing changes.
     #[serde(default)]
     pub fix: Option<Vec<String>>,
-    /// A short or clip (id or title) to check instead.
+    /// A short or clip (id or title) to check instead ("vertical": the video's 9:16 version).
     #[serde(default)]
     pub short: Option<String>,
+    /// Instead: the retention review.
+    #[serde(default)]
+    pub retention: bool,
 }
 
 fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CheckArgs = params(args)?;
     let before = opened(ctx)?;
+    if args.retention {
+        return super::review::retention(ctx);
+    }
     if let Some(wanted) = &args.short {
         if args.fix.as_ref().is_some_and(|ids| !ids.is_empty()) {
+            if crate::shorts::is_vertical(wanted) {
+                return Err("The 9:16 version is the video's edit: fix it on the video \
+                     (`check` with `fix`, no `short`), then check the 9:16 version again"
+                    .into());
+            }
             return Err(
                 "A short's findings are fixed on its own timeline, with the tools that \
                  take `short`; `fix` is for the video"
                     .into(),
             );
+        }
+        if crate::shorts::is_vertical(wanted) {
+            let report = commands::project_check_whole(
+                ctx.state,
+                before.handle,
+                Some(crate::shorts::VERTICAL),
+            )?;
+            return text(format!(
+                "The 9:16 version: {}",
+                crate::check::report_text(&report)
+            ));
         }
         let short = short_named(ctx, wanted)?;
         let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
@@ -4232,7 +4609,7 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportArgs {
-    /// The file to write. Default: next to the project, named after it.
+    /// The file to write, or a folder for it. Default: next to the project, named after it.
     #[serde(default)]
     pub destination: Option<String>,
     /// Export settings to change, as in `settings export`, such as {"quality": "max"}.
@@ -4292,8 +4669,18 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if let Some(wanted) = args.short {
         return export_shorts(ctx, &open.handle, &wanted, settings);
     }
-    if args.destination.is_some() {
-        settings.destination = args.destination;
+    if let Some(destination) = args.destination {
+        let name = with_reader(ctx.state, |reader| Ok(reader.summary.name.clone()))?;
+        let stem = if args.vertical {
+            format!("{name} (vertical)")
+        } else {
+            name
+        };
+        settings.destination = Some(
+            crate::export::destination_in(&destination, &stem, "mp4")
+                .display()
+                .to_string(),
+        );
     }
     if args.vertical {
         let started =
@@ -4304,10 +4691,11 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ctx.host.export_started(&started, false);
         let status = wait_for_export(ctx, &started.job_id, "Exporting the 9:16 version")?;
         return text(format!(
-            "Exported the 9:16 version, {}x{}, to {}.",
+            "Exported the 9:16 version, {}x{}, to {}.{}",
             status.width,
             status.height,
-            status.output_path.unwrap_or_default()
+            status.output_path.clone().unwrap_or_default(),
+            file_check(&status)
         ));
     }
     let stale = chapters_stale(ctx)
@@ -4328,12 +4716,13 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let begun = std::time::Instant::now();
     let status = wait_for_export(ctx, &started.job_id, "Exporting")?;
     text(format!(
-        "Exported {}x{} {} to {} in {:.0} s.{stale}",
+        "Exported {}x{} {} to {} in {:.0} s.{}{stale}",
         status.width,
         status.height,
         status.video_codec,
-        status.output_path.unwrap_or_default(),
-        begun.elapsed().as_secs_f64()
+        status.output_path.clone().unwrap_or_default(),
+        begun.elapsed().as_secs_f64(),
+        file_check(&status)
     ))
 }
 
@@ -4488,13 +4877,27 @@ fn export_shorts(
         let doing = format!("Exporting short {} of {} ({title})", i + 1, chosen.len());
         let status = wait_for_export(ctx, &started.job_id, &doing)?;
         lines.push(format!(
-            "\"{title}\": {}x{} to {}",
+            "\"{title}\": {}x{} to {}.{}",
             status.width,
             status.height,
-            status.output_path.unwrap_or_default()
+            status.output_path.clone().unwrap_or_default(),
+            file_check(&status)
         ));
     }
     text(lines.join("\n"))
+}
+
+/// What the check of the finished file found, to end an export's reply.
+fn file_check(status: &crate::export::ExportStatus) -> String {
+    if status.findings.is_empty() {
+        return " The file check found nothing wrong.".into();
+    }
+    let mut out = String::from(" The file check found:");
+    for line in crate::export::output_check::lines(&status.findings) {
+        out.push_str("\n- ");
+        out.push_str(&line);
+    }
+    out
 }
 
 fn export_failure(status: &crate::export::ExportStatus) -> String {
@@ -4517,10 +4920,17 @@ pub struct ExportStatusArgs {
     /// Seconds to wait for the export to finish before answering, at most 300. Default 0.
     #[serde(default)]
     pub wait_s: Option<u64>,
+    /// Instead: the edit's changes since the last video export.
+    #[serde(default)]
+    pub changes: bool,
 }
 
 fn export_status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ExportStatusArgs = params(args)?;
+    if args.changes {
+        let handle = with_reader(ctx.state, |r| Ok(r.summary.project_handle.clone()))?;
+        return text(commands::export_changes_impl(ctx.state, handle)?.as_text());
+    }
     use crate::export::ExportState::*;
     let until = std::time::Instant::now()
         + std::time::Duration::from_secs(args.wait_s.unwrap_or(0).min(300));
@@ -4550,15 +4960,22 @@ fn export_status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 status.job_id,
                 status.stage_fraction.unwrap_or(0.0) * 100.0
             ),
+            (Some(stage), done) if done > 0 && done == status.progress_denominator => {
+                format!(
+                    "Export {} running: {stage}, after its frames.",
+                    status.job_id
+                )
+            }
             _ => format!(
                 "Export {} running: {}/{} frames.",
                 status.job_id, status.progress_numerator, status.progress_denominator
             ),
         },
         Completed => format!(
-            "Export {} done: {}.",
+            "Export {} done: {}.{}",
             status.job_id,
-            status.output_path.clone().unwrap_or_default()
+            status.output_path.clone().unwrap_or_default(),
+            file_check(&status)
         ),
         Failed | Cancelled => export_failure(&status),
     })
@@ -4599,6 +5016,28 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Ok(open) => commands::graphics::project_graphics_list_impl(ctx.state, open.handle)?,
         Err(_) => Vec::new(),
     };
+    // Where each graphic plays in shorts and clips with a timeline of their own:
+    // (asset, short's title, clip, start, length) on the short's timeline.
+    let in_shorts: Vec<(String, String, String, u64, u64)> = with_reader(ctx.state, |reader| {
+        Ok(reader
+            .document()
+            .shorts
+            .iter()
+            .filter_map(|s| Some((s, s.edit.as_ref()?)))
+            .flat_map(|(s, own)| {
+                own.sequence.clips().map(move |(_, c)| {
+                    (
+                        c.asset.clone(),
+                        s.title.clone(),
+                        c.id.clone(),
+                        c.start_us,
+                        c.duration_us,
+                    )
+                })
+            })
+            .collect())
+    })
+    .unwrap_or_default();
     // Templates and the library as a line each (AI-1: about 40 % fewer characters than JSON):
     // the colours every one takes are said once, since the style sets them.
     let mut lines = vec![format!(
@@ -4642,7 +5081,7 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 } else {
                     ", as is (not general)"
                 },
-                item.item.use_when,
+                sentence(&item.item.use_when),
                 variable_list(&item.variables)
             )
         }));
@@ -4666,6 +5105,16 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })).collect::<Vec<_>>(),
             "render": render_line(&g.graphic.render),
             });
+            let shorts: Vec<Value> = in_shorts
+                .iter()
+                .filter(|p| p.0 == g.graphic.asset_id)
+                .map(|(_, short, clip, start, length)| {
+                    json!({ "short": short, "clip": clip, "at": clock(*start), "lengthUs": length })
+                })
+                .collect();
+            if !shorts.is_empty() {
+                listed["playsInShorts"] = json!(shorts);
+            }
             // Look tokens of its own, only when it has some.
             if !g.graphic.look.is_empty() {
                 listed["look"] = json!(g.graphic.look);
@@ -4703,6 +5152,16 @@ fn seconds(us: u64) -> String {
 
 /// A graphic's variables in a line: `title "Setting up"`, `count 3`, `side (left|right) "left"`,
 /// without the colours the style sets.
+/// `text` ending as a sentence does, so what follows it on the line reads apart.
+fn sentence(text: &str) -> String {
+    let text = text.trim();
+    if text.is_empty() || text.ends_with(['.', '!', '?']) {
+        text.to_string()
+    } else {
+        format!("{text}.")
+    }
+}
+
 fn variable_list(variables: &[crate::graphics::VariableDecl]) -> String {
     let listed: Vec<String> = variables
         .iter()
@@ -4748,6 +5207,9 @@ pub struct GraphicItem {
     /// Or: a library item's id or name from `graphics` (copied into the project).
     #[serde(default)]
     pub library: Option<String>,
+    /// Or: a kind of the project's style: its graphic; beside `template`/`library`, its kind.
+    #[serde(default)]
+    pub kind: Option<String>,
     /// Where it starts on the edited timeline, in microseconds.
     #[serde(default)]
     pub at_us: Option<u64>,
@@ -4766,6 +5228,19 @@ pub struct GraphicItem {
     /// Values for its variables, by id.
     #[serde(default)]
     pub variables: serde_json::Map<String, Value>,
+    /// With `blank`: your own index.html (`plan` draws it).
+    #[serde(default)]
+    pub html: Option<String>,
+}
+
+/// `item`'s own composition, if it has one: only on `blank`.
+fn own_html(item: &GraphicItem) -> Result<Option<String>, String> {
+    match (&item.html, item.template.as_deref()) {
+        (None, _) => Ok(None),
+        (Some(html), Some("blank")) if !html.trim().is_empty() => Ok(Some(html.clone())),
+        (Some(_), Some("blank")) => Err("its `html` is empty".into()),
+        (Some(_), _) => Err("`html` goes with `template: blank`".into()),
+    }
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -4781,35 +5256,78 @@ pub struct GraphicAddArgs {
     /// The sound whose transcript `atWord` is from; default the transcribed speech.
     #[serde(default)]
     pub stream: Option<String>,
-    /// Not here: graphics under a take short go in `short_footage` items.
+    /// A clip's id or title: on its own timeline, `atUs` on it. (Take shorts: `short_footage`.)
     #[serde(default)]
     pub short: Option<String>,
-    /// Add nothing: answer with their table for the user (times, words said, source, shows).
+    /// Add nothing: answer with a picture board and a table of them for the user.
     #[serde(default)]
     pub plan: bool,
+    /// 2 to 4, one graphic: it plus numbered versions in other palettes and motion.
+    #[serde(default)]
+    pub options: Option<usize>,
 }
 
 fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
+    // The graphics and their options go in together: one undo step.
+    crate::project::history::as_one_step(|| graphic_add_parts(ctx, args))
+}
+
+fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicAddArgs = params(args)?;
-    if args.short.is_some() {
-        return Err(
-            "Graphics under a take short go in `short_footage` items (`op: add` with \
+    let clip = match &args.short {
+        Some(wanted) => {
+            let short = super::clips::named(ctx, wanted)?;
+            if short.take.is_some() {
+                return Err(
+                    "Graphics under a take short go in `short_footage` items (`op: add` with \
                     `template`, `library` or `graphic`), proposed as one batch"
-                .into(),
-        );
-    }
+                        .into(),
+                );
+            }
+            Some(short)
+        }
+        None => None,
+    };
     let before = opened(ctx)?;
-    let single = args.one.template.is_some() || args.one.library.is_some();
+    let single =
+        args.one.template.is_some() || args.one.library.is_some() || args.one.kind.is_some();
     let items: Vec<GraphicItem> = single
         .then_some(args.one)
         .into_iter()
         .chain(args.items)
         .collect();
     if items.is_empty() {
-        return Err("Give `template` or `library` (or `items`)".into());
+        return Err("Give `template`, `library` or `kind` (or `items`)".into());
+    }
+    // A clip follows its own preset: the video's placements are for the video's graphics.
+    let allowed = match clip {
+        Some(_) => None,
+        None => with_reader(ctx.state, |reader| {
+            Ok(crate::preset::of(reader.document()).placements())
+        })?,
+    };
+    let items = with_kinds(ctx, items, allowed.as_deref())?;
+    if let Some(clip) = clip {
+        return clip_graphics(ctx, &before, &clip, items);
+    }
+    if let Some(allowed) = &allowed {
+        for (n, item) in items.iter().enumerate() {
+            check_placement(item, allowed).map_err(|e| match items.len() {
+                1 => e,
+                _ => format!("Graphic {}: {e}", n + 1),
+            })?;
+        }
     }
     if args.plan {
-        return text(graphic_plan(ctx, &items, args.stream.clone())?);
+        return graphic_plan(ctx, &items, args.stream.clone(), allowed.as_deref());
+    }
+    if let Some(count) = args.options {
+        if items.len() != 1 {
+            return Err("`options` goes with one graphic".into());
+        }
+        if !(2..=4).contains(&count) {
+            return Err("`options` is 2 to 4".into());
+        }
     }
     let several = items.len() > 1;
     let mut graphics = Vec::with_capacity(items.len());
@@ -4826,6 +5344,7 @@ fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             (None, Some(word)) => word_edited_us(ctx, args.stream.clone(), word).map_err(at)?,
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
+        let html = own_html(&item).map_err(at)?;
         let mut variables = item.variables;
         if let Some(word) = &item.action_word {
             let action = word_edited_us(ctx, args.stream.clone(), word).map_err(at)?;
@@ -4842,6 +5361,7 @@ fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             length_us: item.length_us,
             name: item.name,
             variables,
+            html,
         });
     }
     let starts: Vec<u64> = graphics.iter().map(|g| g.at_us).collect();
@@ -4866,12 +5386,206 @@ fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             )
         })
         .collect();
+    let (width, height) = with_reader(ctx.state, |reader| {
+        Ok(crate::graphics::video_canvas(reader.document()))
+    })?;
+    lines.push(format!(
+        "Made for {width}x{height}, the size it plays at: write for that, in vw/vh/vmin."
+    ));
+    if let (Some(count), Some(first)) = (args.options, placed.first()) {
+        let now = current(ctx)?;
+        let (_, made) = commands::graphics::project_graphic_options_impl(
+            ctx.state,
+            now.handle,
+            now.revision,
+            first.asset_id.clone(),
+            count,
+        )?;
+        lines.push(format!("Option 1 is {} (it plays).", first.asset_id));
+        for (n, (id, note)) in made.iter().enumerate() {
+            lines.push(format!(
+                "Option {} is {id}: {}.",
+                n + 2,
+                note.trim_start_matches("option: ")
+            ));
+        }
+        lines.push(format!(
+            "Show them: frame_render `graphic: {}, options: true`; the user picks by number \
+             (graphic_set `use: true` on it).",
+            first.asset_id
+        ));
+    }
     lines.push(if crate::graphics::runtime::status().installed {
         "They render in the background; graphic_render waits for them.".into()
     } else {
         "The renderer is not installed, so they show as placeholders: ask the user, then graphics_install.".into()
     });
     text(applied(ctx, "graphic_add", &before, lines)?)
+}
+
+/// Graphics on a clip's own timeline (GAM-1): `atUs` on the clip, in its 9:16 frame.
+fn clip_graphics(
+    ctx: &Ctx,
+    before: &Open,
+    clip: &crate::shorts::Short,
+    items: Vec<GraphicItem>,
+) -> Result<Vec<Output>, String> {
+    let mut unders = Vec::with_capacity(items.len());
+    for (n, item) in items.into_iter().enumerate() {
+        let at = |error: &str| format!("Graphic {}: {error}", n + 1);
+        let at_us = item
+            .at_us
+            .ok_or_else(|| at("on a clip give `atUs`, on the clip's own timeline"))?;
+        if item.html.is_some() {
+            return Err(at(
+                "`html` is for the video's graphics: on a clip add `blank`, then graphic_write_file",
+            ));
+        }
+        let from = match (item.template, item.library) {
+            (Some(template), None) => commands::graphics::ShortGraphicFrom::Template { template },
+            (None, Some(id)) => commands::graphics::ShortGraphicFrom::Library { id },
+            _ => return Err(at("give one of `template` or `library`")),
+        };
+        unders.push(crate::under_take::Under::Graphic {
+            from,
+            at_us,
+            length_us: item.length_us,
+            name: item.name,
+            variables: item.variables,
+            mode: None,
+        });
+    }
+    let (_, mut lines) = commands::graphics::project_clip_graphics_add_impl(
+        ctx.state,
+        before.handle.clone(),
+        before.revision,
+        clip.id.clone(),
+        unders,
+    )?;
+    lines.insert(0, format!("Clip \"{}\":", clip.title));
+    text(applied(ctx, "graphic_add", before, lines)?)
+}
+
+/// Where `item` sits on the video ([`crate::graphics::PLACEMENTS`]): `None` for a `blank` with
+/// no `html` yet (what is written into it decides).
+fn placement_of(item: &GraphicItem) -> Result<Option<&'static str>, String> {
+    if let Some(html) = own_html(item)? {
+        return Ok(Some(crate::graphics::placement(&html)));
+    }
+    match (item.template.as_deref(), item.library.as_deref()) {
+        (Some("blank"), _) => Ok(None),
+        (Some(template), _) => Ok(Some(crate::graphics::placement(
+            crate::graphics::templates::find(template)?.html(),
+        ))),
+        (None, Some(id)) => {
+            let entry = crate::graphics::library::find(&crate::graphics::library::dir(), id)?
+                .join(crate::graphics::ENTRY);
+            let html =
+                std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
+            Ok(Some(crate::graphics::placement(&html)))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+/// Refuses `item` when the preset's `graphics.placements` leave out its placement (KIT-6).
+fn check_placement(item: &GraphicItem, allowed: &[String]) -> Result<(), String> {
+    match placement_of(item)? {
+        Some(placement) if !allowed.iter().any(|a| a == placement) => Err(format!(
+            "it is a {placement} graphic and the preset's `graphics.placements` allow only {}",
+            allowed.join(", ")
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// `items` with each `kind` turned into the project style's graphic for it: a bundled template
+/// or a library item, the kind's first whose placement the preset allows (KIT-6).
+fn with_kinds(
+    ctx: &Ctx,
+    items: Vec<GraphicItem>,
+    allowed: Option<&[String]>,
+) -> Result<Vec<GraphicItem>, String> {
+    if items.iter().all(|i| i.kind.is_none()) {
+        return Ok(items);
+    }
+    let style = with_reader(ctx.state, |reader| Ok(crate::style::of(reader.document())))?;
+    let several = items.len() > 1;
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut item)| {
+            let Some(kind) = item.kind.clone() else {
+                return Ok(item);
+            };
+            let at = |error: String| {
+                if several {
+                    format!("Graphic {}: {error}", n + 1)
+                } else {
+                    error
+                }
+            };
+            let found = style
+                .kinds
+                .iter()
+                .find(|k| k.name.eq_ignore_ascii_case(kind.trim()))
+                .ok_or_else(|| {
+                    let known: Vec<&str> = style.kinds.iter().map(|k| k.name.as_str()).collect();
+                    at(if known.is_empty() {
+                        format!(
+                            "Style \"{}\" has no kinds: give `template` or `library`",
+                            style.name
+                        )
+                    } else {
+                        format!(
+                            "Style \"{}\" has no kind \"{kind}\" (it has: {})",
+                            style.name,
+                            known.join(", ")
+                        )
+                    })
+                })?;
+            item.kind = Some(found.name.clone());
+            if item.template.is_some() || item.library.is_some() {
+                return Ok(item);
+            }
+            if found.graphics.is_empty() {
+                return Err(at(format!(
+                    "The kind \"{}\" has no graphic yet: give `template` or `library`",
+                    found.name
+                )));
+            }
+            for graphic in &found.graphics {
+                let mut picked = GraphicItem {
+                    template: None,
+                    library: None,
+                    ..item
+                };
+                if crate::graphics::templates::find(graphic).is_ok() {
+                    picked.template = Some(graphic.clone());
+                } else {
+                    picked.library = Some(graphic.clone());
+                }
+                match allowed {
+                    Some(allowed)
+                        if matches!(placement_of(&picked),
+                            Ok(Some(p)) if !allowed.iter().any(|a| a == p)) =>
+                    {
+                        item = GraphicItem {
+                            template: None,
+                            library: None,
+                            ..picked
+                        };
+                    }
+                    _ => return Ok(picked),
+                }
+            }
+            Err(at(format!(
+                "The kind \"{}\" has no graphic the preset's `graphics.placements` allow ({})",
+                found.name,
+                allowed.unwrap_or_default().join(", ")
+            )))
+        })
+        .collect()
 }
 
 /// A graphic's `cue`: when its action lands (`action_us`), in seconds after it starts.
@@ -4883,13 +5597,15 @@ fn cue_value(start_us: u64, action_us: u64) -> Result<Value, String> {
     Ok(serde_json::json!(seconds))
 }
 
-/// The plan table for `items`, checked as `graphic_add` checks them but adding nothing: a row
-/// each with where it plays, the words said there, where it comes from and what it shows.
+/// The plan for `items`, checked as `graphic_add` checks them but adding nothing: a picture
+/// board of them over the video (KIT-12) and a table, a row each with where it plays, the words
+/// said there, where it comes from and what it shows.
 fn graphic_plan(
     ctx: &Ctx,
     items: &[GraphicItem],
     stream: Option<String>,
-) -> Result<String, String> {
+    allowed: Option<&[String]>,
+) -> Result<Vec<Output>, String> {
     let key = pick_sound(ctx, stream.clone(), Want::Transcribed).ok();
     let words: Vec<(u64, String)> = match &key {
         Some(key) => with_reader(ctx.state, |reader| {
@@ -4912,11 +5628,18 @@ fn graphic_plan(
         None => Vec::new(),
     };
     let library = crate::graphics::library::dir();
+    let (style, length) = with_reader(ctx.state, |reader| {
+        Ok((
+            crate::style::of(reader.document()),
+            reader.document().duration_us(),
+        ))
+    })?;
     let mut rows = vec![
         "| # | Start | End | Said there | From | Shows |".to_string(),
         "|---|---|---|---|---|---|".to_string(),
     ];
     let mut spans: Vec<(u64, u64)> = Vec::new();
+    let mut planned = Vec::with_capacity(items.len());
     for (n, item) in items.iter().enumerate() {
         let at = |error: String| format!("Graphic {}: {error}", n + 1);
         let start = match (item.at_us, &item.at_word) {
@@ -4924,26 +5647,64 @@ fn graphic_plan(
             (None, Some(word)) => word_edited_us(ctx, stream.clone(), word).map_err(at)?,
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
-        let (from, length) = match (&item.template, &item.library) {
+        let (from, length, source) = match (&item.template, &item.library) {
             (Some(template), None) => {
                 let found = crate::graphics::templates::find(template).map_err(at)?;
-                (template.clone(), item.length_us.unwrap_or(found.length_us))
+                (
+                    template.clone(),
+                    item.length_us.unwrap_or(found.length_us),
+                    commands::graphics::ShortGraphicFrom::Template {
+                        template: template.clone(),
+                    },
+                )
             }
             (None, Some(id)) => {
                 let found = crate::graphics::library::view(&library, id).map_err(at)?;
                 (
                     format!("library {}", found.item.name),
                     item.length_us.unwrap_or(found.item.length_us),
+                    commands::graphics::ShortGraphicFrom::Library { id: id.clone() },
                 )
             }
             _ => return Err(at("give one of `template` or `library`".into())),
         };
+        let html = own_html(item).map_err(at)?;
+        let from = if html.is_some() {
+            "own".to_string()
+        } else {
+            from
+        };
+        let mut variables = item.variables.clone();
+        if let Some(word) = &item.action_word {
+            let action = word_edited_us(ctx, stream.clone(), word).map_err(at)?;
+            variables.insert("cue".into(), cue_value(start, action).map_err(at)?);
+        }
         let end = start + length;
         let said: Vec<&str> = words
             .iter()
             .filter(|(t, _)| (start..end).contains(t))
             .map(|(_, w)| w.as_str())
             .collect();
+        planned.push(super::graphic_board::Planned {
+            start_us: start,
+            length_us: length,
+            from: source,
+            name: item.name.clone(),
+            variables,
+            html,
+            label: item.kind.clone().unwrap_or_else(|| from.clone()),
+            reason: item
+                .kind
+                .as_deref()
+                .and_then(|kind| style.kinds.iter().find(|k| k.name == kind))
+                .map(|k| k.job.trim().to_string())
+                .filter(|job| !job.is_empty()),
+            said: if said.is_empty() {
+                "(no words)".into()
+            } else {
+                said.join(" ")
+            },
+        });
         let said = match said.len() {
             0 => "(no words)".to_string(),
             n if n > 12 => format!("{} ...", said[..12].join(" ")),
@@ -4983,12 +5744,57 @@ fn graphic_plan(
             }),
         ));
     }
+    if let Some(allowed) = allowed {
+        rows.push(format!(
+            "The preset allows these placements: {}.",
+            allowed.join(", ")
+        ));
+    }
+    rows.extend(super::graphic_board::against_playbook(
+        &style,
+        &planned
+            .iter()
+            .zip(items)
+            .map(|(p, item)| (p.start_us, p.length_us, item.kind.clone()))
+            .collect::<Vec<_>>(),
+        length,
+    ));
+    let mut outputs = Vec::new();
+    if !crate::graphics::runtime::status().installed {
+        rows.push(
+            "No picture board: the graphics renderer is not installed (ask the user, then \
+             graphics_install)."
+                .into(),
+        );
+    } else {
+        match super::graphic_board::board(ctx.state, &planned) {
+            Ok(board) => {
+                outputs.push(Output::Png(board.png));
+                rows.push(format!(
+                    "The board shows tile n for row n, over the video at that moment. \
+                     Rendering them all takes about {}{}.",
+                    super::graphic_board::seconds(board.render_s),
+                    if board.measured {
+                        ""
+                    } else {
+                        " (a guess until a graphic renders on this computer)"
+                    }
+                ));
+                if let Some(reason) = board.missing {
+                    rows.push(format!("Not drawn: {reason}"));
+                }
+            }
+            Err(e) => rows.push(format!("No picture board: {e}")),
+        }
+    }
     rows.push(
-        "Nothing was added. Show the user this table (with what the viewer sees for each); \
-         once they agree, the same call without `plan` adds them, and `plan` keeps it."
+        "Nothing was added. Show the user the board with this table (what the viewer sees for \
+         each); they answer by number (\"yes\", \"drop 3\", \"5 as a chart\"). Then the same \
+         call without `plan` adds the kept ones; `plan` again redraws only what changed."
             .into(),
     );
-    Ok(rows.join("\n"))
+    outputs.push(Output::Text(rows.join("\n")));
+    Ok(outputs)
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -5007,8 +5813,8 @@ pub struct GraphicSetArgs {
     /// Its style: `project` (the project's) or a style's name from `library`.
     #[serde(default)]
     pub style: Option<String>,
-    /// Graphics look tokens of its own over its style's, by name (`radius`, `ease`...); null
-    /// takes one back.
+    /// Graphics look tokens of its own over its style's, by name (`radius`, `ease`...; a
+    /// role as `color-accent`: #RRGGBB); null takes one back.
     #[serde(default)]
     pub look: std::collections::BTreeMap<String, Option<String>>,
     /// A short or clip (id or title) for `slot`; in a take short, moves and lengths are on its
@@ -5027,6 +5833,12 @@ pub struct GraphicSetArgs {
     /// Play this version in its family's place.
     #[serde(default, rename = "use")]
     pub use_it: bool,
+    /// Its own palette (a colours part; "" takes it back).
+    #[serde(default)]
+    pub colours: Option<String>,
+    /// Its own motion pack (likewise).
+    #[serde(default)]
+    pub motion: Option<String>,
     /// Move it so it starts here, microseconds on the edited timeline...
     #[serde(default)]
     pub move_to_us: Option<u64>,
@@ -5040,6 +5852,15 @@ pub struct GraphicSetArgs {
 
 /// Where word `word` of the transcript of `stream` starts on the edited timeline.
 pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<String>, word: &str) -> Result<u64, String> {
+    word_edited_span(ctx, stream, word).map(|(start, _)| start)
+}
+
+/// Where word `word` starts and ends in the edit.
+pub(super) fn word_edited_span(
+    ctx: &Ctx,
+    stream: Option<String>,
+    word: &str,
+) -> Result<(u64, u64), String> {
     let key = pick_sound(ctx, stream, Want::Transcribed)?;
     with_reader(ctx.state, |reader| {
         let transcript =
@@ -5049,11 +5870,14 @@ pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<String>, word: &str) -> R
             .iter()
             .find(|w| w.id == word)
             .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
-        reader
-            .document()
-            .transcript_clock(&key)?
+        let clock = reader.document().transcript_clock(&key)?;
+        let start = clock
             .source_to_edited_us(found.source_start_us)
-            .ok_or_else(|| format!("Word {word} was cut from the video"))
+            .ok_or_else(|| format!("Word {word} was cut from the video"))?;
+        let end = clock
+            .source_to_edited_us(found.source_end_us.saturating_sub(1))
+            .map_or(start + 1, |end| end + 1);
+        Ok((start, end.max(start + 1)))
     })
 }
 
@@ -5237,6 +6061,22 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     serde_json::to_string(&view.graphic.look).unwrap_or_default()
                 )
             });
+        }
+        if args.colours.is_some() || args.motion.is_some() {
+            let now = current(ctx)?;
+            let view = commands::graphics::project_graphic_parts_set_impl(
+                ctx.state,
+                now.handle,
+                args.graphic.clone(),
+                args.colours.clone(),
+                args.motion.clone(),
+            )?;
+            lines.push(format!(
+                "Graphic {} takes palette {} and motion {}.",
+                args.graphic,
+                view.graphic.colours.as_deref().unwrap_or("of its style"),
+                view.graphic.motion.as_deref().unwrap_or("of its style"),
+            ));
         }
         if let (Some(wanted), Some(slot)) = (&args.short, args.slot) {
             let now = current(ctx)?;
@@ -5526,17 +6366,18 @@ keeping its design and motion, so it takes any text, fits anywhere and takes the
 <html> (type string, or number for counts), shown with data-var-text or set by the script from \
 window.__hyperframes.getVariables(). Defaults are good example text; a list is one string with \
 an item per line. No text written into the markup that no variable fills.
-2. Colours: only the shared color variables background, text and accent (declare all three and \
-use var(--background), var(--text), var(--accent)), so the user's styles apply. Tints come \
-from color-mix() or opacity, not new hex colours.
-3. Timing: read the length from the root's data-duration (parseFloat(root.dataset.duration) * \
-1000) and place every animation as a share of it: when it eases, in over about 300 ms and out \
-over the last 450 ms; nothing at fixed end times, so it fits any clip length.
+2. Colours: only the palette's roles (var(--color-ground), surface, ink, muted, line, accent, \
+accent-2, on-accent, good, bad), no colour variables, so the user's styles apply. Tints come \
+from color-mix() of roles or opacity. A mark that must stay goes in graphic.json signature with why.
+3. Motion: load gsap.min.js then motion.js, take const m = AeroMotion.timeline() and place each \
+move with its verbs (m.enter, exit, reveal, emphasize, stagger, count, draw, turn, idle) in \
+seconds, ending with m.done(). No ease or duration of its own; every move ends before half the \
+clip (m.length), so it holds and fits any clip length.
 4. Layout: vw/vh/vmin with flex or grid, no px sizes; text wraps (max-width, never nowrap) and \
 long text still fits; an @media (orientation: portrait) block re-flows it for 9:16 shorts. \
 The same block lays it out in a part of a short's split up to 3:2 wide (1080x864 at most), so it \
 must fit there too.
-5. In and out: the page is transparent, with a card (var(--background)). A graphic that fills \
+5. In and out: the page is transparent, with a card (var(--color-ground)). A graphic that fills \
 the frame never eases in or out: the app sets data-entrance=\"cut\" on the root and the card \
 shows whole from the first frame to the last. Only a graphic over the full-screen camera eases: \
 the app sets data-entrance=\"ease\" and the card fades (or slides) in and out, so the first and \
@@ -5545,9 +6386,11 @@ that covers only part of the frame (a lower third, a callout) puts data-overlay 
 without it the app treats it as full screen and always cuts it. A graphic meant to hold to the \
 end of its clip (an end card) puts data-holds-end on the root and, when it eases, fades in only.
 6. No network: no CDN scripts, web fonts or http(s) URLs; images and fonts go beside index.html.
-7. The look: copy the [data-composition-id] block of --look-* tokens from the blank template \n(graphic_add blank) and take type, corners, borders, shadows, gaps and motion from it: \nvar(--look-font), var(--look-title), var(--look-body), var(--look-radius), var(--look-shadow), \nvar(--look-line), var(--look-muted), var(--look-gap)...; durations and easing from \ngetComputedStyle(root) (--look-duration, --look-stagger, --look-ease, --look-gsap-ease for \nGSAP). No font, radius or timing of its own, so one change to the video's look restyles it.
+7. Type and surface: fonts as var(--type-font-title), var(--type-font-body), \
+var(--type-font-data); sizes, corners, borders, shadows and gaps from --type-* and --surface-* \
+(blank shows them), so one change to the style restyles it.
 Then graphic_check, which renders it at 16:9, 9:16 and a split part, 3 s and 8 s, eased and cut, with long \
-text and with each text variable changed, and says what fails. Fix and check again until it passes; then ask \
+text, with each text variable changed and in light and dark, calm and snappy, and says what fails. Fix and check again until it passes; then ask \
 the user to keep it and call library_save with a label, a one-line useWhen and lengthUs.";
 
 fn graphic_templatize(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -5599,11 +6442,12 @@ fn graphic_templatize(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
         ),
     ];
-    let seen: Vec<String> = crate::graphics::gate::static_checks(&html, &declared, &texts)
-        .into_iter()
-        .filter(|c| c.status != crate::graphics::gate::Status::Pass)
-        .map(|c| format!("- {}: {}", c.label, c.reason))
-        .collect();
+    let seen: Vec<String> =
+        crate::graphics::gate::static_checks(&html, &texts, &source.manifest.signature)
+            .into_iter()
+            .filter(|c| c.status != crate::graphics::gate::Status::Pass)
+            .map(|c| format!("- {}: {}", c.label, c.reason))
+            .collect();
     if !seen.is_empty() {
         lines.push("What the app sees already:".into());
         lines.extend(seen);
@@ -5898,6 +6742,12 @@ pub struct CaptionsArgs {
     /// A short or clip (id or title): its caption lines.
     #[serde(default)]
     pub short: Option<String>,
+    /// Pop words to add.
+    #[serde(default)]
+    pub pop: Vec<super::pop_words::PopAdd>,
+    /// Pop word ids to remove.
+    #[serde(default)]
+    pub unpop: Vec<String>,
     /// List only the lines from here (seconds on the edited timeline).
     #[serde(default)]
     pub from_s: Option<f64>,
@@ -5908,6 +6758,9 @@ pub struct CaptionsArgs {
 
 fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CaptionsArgs = params(args)?;
+    if !args.pop.is_empty() || !args.unpop.is_empty() {
+        return text(super::pop_words::edit(ctx, &args.pop, &args.unpop)?);
+    }
     let open = opened(ctx)?;
     let picked = args
         .short
@@ -5938,10 +6791,14 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 Some(short) => crate::shorts::short_document(reader.document(), short, true)?,
                 None => reader.document().clone(),
             };
-            Ok((
-                document.captions.clone(),
-                crate::captions::CaptionLook::of(&document),
-            ))
+            // As they export: the style dresses them (its caption style, a short's own).
+            let mut captions = document.captions.clone();
+            crate::style::dress_captions(
+                &mut captions,
+                &crate::style::of(&document),
+                crate::style::is_portrait(&document),
+            );
+            Ok((captions, crate::captions::CaptionLook::of(&document)))
         })?;
         let mut lines = vec![format!(
             "{} caption lines ({}{}, {}; emphasis in {}, font {}).",
@@ -5956,6 +6813,7 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             look.accent,
             look.face.label
         )];
+        lines.extend(counts_line(&track.counts, settings.min_on_screen_ms));
         let mut without = 0;
         for (i, cue) in track.cues.iter().enumerate() {
             if cue.emphasis.is_none() {
@@ -5989,6 +6847,9 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             lines.push(format!("{i} {} {text}{covered}", clock(cue.start_us)));
         }
         lines.push(format!("{without} without an emphasis word."));
+        if short.is_none() {
+            lines.extend(super::pop_words::listed(ctx)?);
+        }
         return text(lines.join("\n"));
     }
     // Each pick names a line and one of its words as listed now: all are found before any
@@ -6075,28 +6936,117 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         )?;
     }
     ctx.changed_project();
-    let said: Vec<String> = [
-        ("emphasis set", args.emphasis.len()),
-        ("split", args.split.len()),
-        ("joined", args.join.len()),
-        ("hidden", args.hide.len()),
-    ]
-    .into_iter()
-    .filter(|(_, n)| *n > 0)
-    .map(|(what, n)| format!("{} {what}", plural(n, "line")))
-    .collect();
     let now = commands::transcript::project_caption_cues_impl(ctx.state, open.handle, short)?;
-    text(format!(
-        "Captions: {}; {} now (list them again for the new numbers).",
+    // What the marks did (from the track's by-hand counts before and after), and whether more
+    // lines than that changed on screen as the ones around re-flowed to fit.
+    let (was, is) = (track.counts, now.counts);
+    // A join that takes back a hand split counts as a join, and the other way round.
+    let done = crate::captions::CueCounts {
+        split: is.split.saturating_sub(was.split) + was.joined.saturating_sub(is.joined),
+        joined: is.joined.saturating_sub(was.joined) + was.split.saturating_sub(is.split),
+        held: 0,
+        hidden: is.hidden.saturating_sub(was.hidden),
+    };
+    let seen = commands::transcript::caption_changes(&track.cues, &now.cues);
+    let reflowed = seen.split + seen.joined > done.split + done.joined;
+    let mut said = edit_said(&args, done, (track.cues.len(), now.cues.len()));
+    if reflowed {
+        said.push_str(" Lines around them moved to fit.");
+    }
+    text(said)
+}
+
+/// The caption track's counts as a line of the list; `None` when nothing was split, joined
+/// or hidden.
+fn counts_line(counts: &crate::captions::CueCounts, min_on_screen_ms: u32) -> Option<String> {
+    let mut said = Vec::new();
+    if counts.split > 0 {
+        said.push(format!("{} split", plural(counts.split as usize, "line")));
+    }
+    if counts.joined > 0 {
+        said.push(format!(
+            "{} joined",
+            plural(counts.joined as usize, "break")
+        ));
+    }
+    if counts.hidden > 0 {
+        said.push(format!("{} hidden", plural(counts.hidden as usize, "word")));
+    }
+    let mut out = String::new();
+    if !said.is_empty() {
+        out = format!("By hand: {}.", said.join(", "));
+    }
+    if counts.held > 0 {
+        out = format!(
+            "{out}{}{} joined to the line before so it stays {} s on screen.",
+            if out.is_empty() { "" } else { " " },
+            plural(counts.held as usize, "short line"),
+            min_on_screen_ms as f64 / 1000.0
+        );
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The answer to a caption edit: what changed on screen (`done`, from the lines before and
+/// after), and the splits or joins asked for that changed nothing.
+fn edit_said(
+    args: &CaptionsArgs,
+    done: crate::captions::CueCounts,
+    lines: (usize, usize),
+) -> String {
+    let mut said = Vec::new();
+    if !args.emphasis.is_empty() {
+        said.push(format!(
+            "emphasis set on {}",
+            plural(args.emphasis.len(), "line")
+        ));
+    }
+    for (what, n) in [("split", done.split), ("joined", done.joined)] {
+        if n > 0 {
+            said.push(format!("{} {what}", plural(n as usize, "line")));
+        }
+    }
+    if done.hidden > 0 {
+        said.push(format!("{} hidden", plural(done.hidden as usize, "word")));
+    }
+    if said.is_empty() {
+        said.push("nothing changed on screen".into());
+    }
+    let mut out = format!(
+        "Captions: {}; {} now, {} before (list them again for the new numbers).",
         said.join(", "),
-        plural(now.cues.len(), "line")
-    ))
+        plural(lines.1, "line"),
+        lines.0
+    );
+    let missed = |asked: usize, done: u32| asked.saturating_sub(done as usize);
+    let split = missed(args.split.len(), done.split);
+    if split > 0 {
+        out.push_str(&format!(
+            " {} changed nothing: the word already starts a line.",
+            plural(split, "split")
+        ));
+    }
+    let join = missed(args.join.len(), done.joined);
+    if join > 0 {
+        out.push_str(&format!(
+            " {} changed nothing: the line is the first, or another recording's.",
+            plural(join, "join")
+        ));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::mcp::tests_support::lesson;
+
+    #[test]
+    fn a_library_items_use_when_ends_as_a_sentence() {
+        assert_eq!(sentence("A share got smaller "), "A share got smaller.");
+        assert_eq!(sentence("For numbers."), "For numbers.");
+        assert_eq!(sentence(""), "");
+    }
 
     fn call(ctx: &Ctx, name: &str, args: Value) -> Result<String, String> {
         let tool = crate::mcp::tools::find(name).unwrap();
@@ -6562,6 +7512,21 @@ mod tests {
                 (length + 2_550_000, 900_000, 2_150_000, id_of("take 2")),
             ]
         );
+        // Dogfood 19 Dec: a pass on the recording's words names the takes' transcripts too.
+        let takes: Vec<&str> = ids.iter().map(|i| i.2.as_str()).collect();
+        for (tool, args) in [
+            ("transcript_get", json!({})),
+            ("fillers", json!({ "apply": false, "review": "in-house" })),
+        ] {
+            let answer = call(&ctx, tool, args).unwrap();
+            assert!(
+                answer.contains("Also said on the timeline")
+                    && takes.iter().all(|t| answer.contains(t)),
+                "{tool}: {answer}"
+            );
+        }
+        let answer = call(&ctx, "transcript_get", json!({ "stream": takes[0] })).unwrap();
+        assert!(!answer.contains("Also said"), "{answer}");
     }
 
     #[test]
@@ -6701,6 +7666,23 @@ mod tests {
             panic!("no text")
         };
         assert!(again.contains("don't describe it again"), "{again}");
+    }
+
+    #[test]
+    fn status_of_a_faceless_video_names_its_stage_and_no_camera_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let root =
+            crate::faceless::create(dir.path(), "Status", crate::faceless::Format::Short, &[])
+                .unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        commands::open_project_impl(&host.state, root.to_string_lossy().into()).unwrap();
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let status = call(&ctx, "status", json!({})).unwrap();
+        assert!(status.contains("Layout: none (no camera)"), "{status}");
+        assert!(
+            status.contains("Faceless short: no stage done; next: research"),
+            "{status}"
+        );
     }
 
     #[test]
@@ -6950,6 +7932,381 @@ mod tests {
             .contains("2.0x"));
     }
 
+    /// A zoom over a cut is listed and measured where it plays in the edit: 22-37 s of the
+    /// recording with two pauses cut out plays 12.8-21.8 s, 9 s on screen, not 15.
+    #[test]
+    fn zooms_across_cuts_are_listed_and_measured_on_the_edit() {
+        use crate::zoom::{EditedRange, ZoomOrigin, ZoomSuggestion};
+        let ranges = vec![
+            EditedRange {
+                start_us: 12_800_000,
+                end_us: 15_900_000,
+            },
+            EditedRange {
+                start_us: 15_900_000,
+                end_us: 19_400_000,
+            },
+            EditedRange {
+                start_us: 19_400_000,
+                end_us: 21_800_000,
+            },
+        ];
+        assert_eq!(zoom_span(&ranges), Some((12_800_000, 21_800_000)));
+        assert_eq!(zoom_span(&[]), None);
+        let suggestion = |edited_ranges: Vec<EditedRange>| ZoomSuggestion {
+            id: "z".into(),
+            source_start_us: 22_200_000,
+            source_end_us: 37_200_000,
+            center_x: 0.3,
+            center_y: 0.4,
+            scale: 1.6,
+            transition_us: 1,
+            origin: ZoomOrigin::Cluster,
+            contributing_event_seqs: Vec::new(),
+            edited_ranges,
+            media: None,
+            path: Vec::new(),
+            score: 0.0,
+            kept: Vec::new(),
+            curve: Default::default(),
+        };
+        assert_eq!(
+            describe_zooms(&[suggestion(ranges)]),
+            "1 zoom, 9.0 s on average (9.0 to 9.0 s), 1.6x in"
+        );
+        // Nothing cut: the recording's own length.
+        assert_eq!(
+            describe_zooms(&[suggestion(Vec::new())]),
+            "1 zoom, 15.0 s on average (15.0 to 15.0 s), 1.6x in"
+        );
+    }
+
+    /// GAM-1: gameplay clips by time, framed by hand, with a slow replay, two stacked, and a
+    /// ranking card on a clip's own timeline.
+    #[test]
+    fn gameplay_clips_take_time_framing_replays_stacks_and_cards() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        // The game: a picture as the screen, under the 4 s voice.
+        let png = dir.path().join("game.png");
+        image::RgbaImage::from_pixel(64, 36, image::Rgba([40, 80, 120, 255]))
+            .save(&png)
+            .unwrap();
+        let imported = call(
+            &ctx,
+            "media_import",
+            json!({ "paths": [png.to_string_lossy()] }),
+        )
+        .unwrap();
+        let media = imported
+            .split_whitespace()
+            .skip_while(|w| *w != "as")
+            .nth(1)
+            .unwrap()
+            .to_string();
+        call(
+            &ctx,
+            "media_import",
+            json!({ "roles": [{ "media": media, "stream": "picture", "role": "screen" }] }),
+        )
+        .unwrap();
+        let open = opened(&ctx).unwrap();
+        commands::project_sequence_edit_impl(
+            ctx.state,
+            open.handle,
+            open.revision,
+            serde_json::from_value(json!({ "kind": "placeAsset", "assetId": media, "atUs": 0 }))
+                .unwrap(),
+            None,
+        )
+        .unwrap();
+        let clip_of = |title: &str| {
+            with_reader(ctx.state, |r| {
+                Ok(r.document()
+                    .shorts
+                    .iter()
+                    .find(|s| s.title == title)
+                    .cloned()
+                    .unwrap())
+            })
+            .unwrap()
+        };
+        let length =
+            |clip: &crate::shorts::Short| clip.edit.as_ref().unwrap().sequence.duration_us();
+
+        let made = call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "Stunts", "scenes": false, "pieces": [
+                { "fromUs": 0, "toUs": 1_500_000 },
+                { "fromUs": 2_000_000, "toUs": 4_000_000 },
+            ] }),
+        )
+        .unwrap();
+        assert!(made.contains("from 2 pieces"), "{made}");
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "x", "fromUs": 3_000_000, "toUs": 1_000_000 })
+        )
+        .unwrap_err()
+        .contains("after `fromUs`"));
+
+        let framed = call(
+            &ctx,
+            "clips",
+            json!({ "op": "frame", "clip": "Stunts", "piece": 2, "focusX": 0.3, "focusY": 0.6, "zoom": 1.5 }),
+        )
+        .unwrap();
+        assert!(
+            framed.contains("piece 2 centres on 0.30, 0.60 at 1.50x"),
+            "{framed}"
+        );
+        let stunts = clip_of("Stunts");
+        assert!(!stunts.layout.screen_clips.is_empty());
+        assert!(stunts.layout.screen_clips.values().all(|f| f.zoom == 1.5));
+        // Framed closer: the screen shows a smaller part of the picture there.
+        let screen_uv = |at: u64| {
+            let (scene, _, _) = super::super::frames::with_evaluator(
+                ctx.state,
+                Some("Stunts"),
+                at,
+                360,
+                |e, at| e.scene_at(at),
+            )
+            .unwrap();
+            let layer = scene
+                .layers
+                .iter()
+                .find(|l| l.role == crate::render::LayerRole::Screen)
+                .unwrap()
+                .clone();
+            (layer.uv_w, layer.uv_h)
+        };
+        let (loose, close) = (screen_uv(500_000), screen_uv(2_500_000));
+        assert!(
+            (close.1 - loose.1 / 1.5).abs() < 0.02,
+            "{loose:?} {close:?}"
+        );
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "frame", "clip": "Stunts", "zoom": 5.0 })
+        )
+        .is_err());
+
+        let before = length(&stunts);
+        let replayed = call(
+            &ctx,
+            "clips",
+            json!({ "op": "replay", "clip": "Stunts", "piece": 2, "replayS": 1.0 }),
+        )
+        .unwrap();
+        assert!(replayed.contains("at 0.5x"), "{replayed}");
+        let after = length(&clip_of("Stunts"));
+        assert!(
+            (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
+            "{before} -> {after}"
+        );
+        // The replay keeps the piece's framing.
+        let slow = screen_uv(after - 1_000_000);
+        assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        assert!(listed.contains(", framed by hand "), "{listed}");
+        assert!(listed.contains(", replay 0:03.50-0:05.50"), "{listed}");
+        let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
+        assert!(unframed.contains("own framing again"), "{unframed}");
+        assert!(clip_of("Stunts").layout.screen_clips.is_empty());
+
+        let stacked = call(
+            &ctx,
+            "clips",
+            json!({ "op": "stack", "title": "Both", "pieces": [
+                { "fromUs": 0, "toUs": 3_500_000 },
+                { "fromUs": 500_000, "toUs": 4_000_000 },
+            ], "alignUs": [600_000, 1_000_000] }),
+        )
+        .unwrap();
+        // 0.5 s before the moments (all the bottom one has), 2.9 s after (the top one's).
+        assert!(stacked.contains(", 3.4 s:"), "{stacked}");
+        let both = clip_of("Both");
+        let fits: Vec<crate::sequence::Fit> = both
+            .edit
+            .as_ref()
+            .unwrap()
+            .sequence
+            .clips()
+            .map(|(_, c)| c.fit)
+            .collect();
+        assert!(fits.contains(&crate::sequence::Fit::Top));
+        assert!(fits.contains(&crate::sequence::Fit::Bottom));
+        let listed = call(&ctx, "clips", json!({})).unwrap();
+        let line = listed.lines().find(|l| l.contains("\"Both\"")).unwrap();
+        // A still has no place in the video to name.
+        assert!(line.ends_with(", stacked"), "{listed}");
+        call(
+            &ctx,
+            "frame_render",
+            json!({ "short": "Both", "atUs": 1_000_000 }),
+        )
+        .unwrap();
+        // One picture fills each half of the 9:16 frame.
+        let (scene, _, _) = super::super::frames::with_evaluator(
+            ctx.state,
+            Some("Both"),
+            1_000_000,
+            360,
+            |e, at| e.scene_at(at),
+        )
+        .unwrap();
+        let halves: Vec<(u32, u32, u32, u32)> = scene
+            .layers
+            .iter()
+            .filter(|l| l.role == crate::render::LayerRole::Overlay)
+            .map(|l| (l.x, l.y, l.width, l.height))
+            .collect();
+        let (w, h) = (scene.width, scene.height);
+        assert_eq!(
+            halves,
+            [(0, 0, w, h / 2), (0, h / 2, w, h - h / 2)],
+            "{w}x{h}"
+        );
+        assert!(call(
+            &ctx,
+            "clips",
+            json!({ "op": "stack", "title": "One", "fromUs": 0, "toUs": 4_000_000 })
+        )
+        .unwrap_err()
+        .contains("two `pieces`"));
+
+        // The Clips tab's controls do the same through their commands.
+        let id_of = |title: &str| clip_of(title).id;
+        let open = opened(&ctx).unwrap();
+        let framed = commands::project_clip_frame_impl(
+            ctx.state,
+            open.handle.clone(),
+            open.revision,
+            id_of("Stunts"),
+            None,
+            Some(crate::shorts::ScreenFraming {
+                focus_x: 0.2,
+                focus_y: 0.8,
+                zoom: 2.0,
+            }),
+        )
+        .unwrap();
+        assert!(clip_of("Stunts")
+            .layout
+            .screen_clips
+            .values()
+            .all(|f| f.zoom == 2.0 && f.focus_x == 0.2));
+        let before = length(&clip_of("Stunts"));
+        let replayed = commands::project_clip_replay_impl(
+            ctx.state,
+            open.handle.clone(),
+            framed.revision,
+            id_of("Stunts"),
+            Some(1),
+            1.0,
+            0.25,
+        )
+        .unwrap();
+        let after = length(&clip_of("Stunts"));
+        assert!(
+            (after as i64 - (before + 4_000_000) as i64).abs() < 50_000,
+            "{before} -> {after}"
+        );
+        assert!(commands::project_clip_replay_impl(
+            ctx.state,
+            open.handle.clone(),
+            replayed.revision,
+            id_of("Stunts"),
+            None,
+            20.0,
+            0.5,
+        )
+        .unwrap_err()
+        .contains("0.5 to 10 s"));
+        let whole = |title: &str, at: u64| commands::StackPart {
+            clip: id_of(title),
+            piece: None,
+            align_us: at,
+        };
+        let stacked = commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle.clone(),
+            replayed.revision,
+            "Twice".into(),
+            whole("Both", 0),
+            whole("Both", 0),
+        );
+        // "Both" is one stretch of the video: stacked on itself it plays twice, in step.
+        let stacked = stacked.unwrap();
+        assert!(clip_of("Twice").edit.is_some());
+        let pieces = |n| commands::StackPart {
+            clip: id_of("Stunts"),
+            piece: Some(n),
+            align_us: 0,
+        };
+        assert!(commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle.clone(),
+            stacked.revision,
+            "Short".into(),
+            pieces(1),
+            pieces(2),
+        )
+        .unwrap_err()
+        .contains("less than 3 s"));
+        assert!(commands::project_clip_stack_impl(
+            ctx.state,
+            open.handle,
+            stacked.revision,
+            "Gathered".into(),
+            whole("Stunts", 0),
+            whole("Both", 0),
+        )
+        .unwrap_err()
+        .contains("pick one"));
+
+        let card = call(
+            &ctx,
+            "graphic_add",
+            json!({ "short": "Stunts", "template": "rank", "atUs": 0,
+                    "variables": { "rank": 5, "total": 5, "title": "First try" } }),
+        )
+        .unwrap();
+        assert!(card.contains("Clip \"Stunts\""), "{card}");
+        // Its id, for graphic_set and graphic_render.
+        let card_id = with_reader(ctx.state, |r| {
+            Ok(r.document()
+                .assets
+                .iter()
+                .find(|a| a.is_graphic())
+                .unwrap()
+                .id
+                .clone())
+        })
+        .unwrap();
+        assert!(card.contains(&format!("graphic {card_id} \"")), "{card}");
+        let graphic = |sequence: &crate::sequence::Sequence| {
+            with_reader(ctx.state, |r| {
+                let document = r.document();
+                Ok(sequence
+                    .clips()
+                    .any(|(_, c)| document.asset(&c.asset).is_some_and(|a| a.is_graphic())))
+            })
+            .unwrap()
+        };
+        assert!(graphic(&clip_of("Stunts").edit.unwrap().sequence));
+        let video = with_reader(ctx.state, |r| Ok(r.document().sequence.clone())).unwrap();
+        assert!(!graphic(&video), "the card stays out of the video");
+    }
+
     #[test]
     fn an_agent_fixes_words_writes_chapters_and_edits_shorts() {
         if !crate::media::ffmpeg::available() {
@@ -7102,6 +8459,22 @@ mod tests {
             listed.split(' ').next().unwrap().parse::<usize>().unwrap()
         };
         let (video, short) = (count(false), count(true));
+        // Each lists the caption style it exports with: the style's, a short's own.
+        let head = |args| {
+            call(&ctx, "captions", args)
+                .unwrap()
+                .lines()
+                .next()
+                .unwrap()
+                .to_string()
+        };
+        assert!(
+            head(json!({})).contains(", karaoke;"),
+            "{}",
+            head(json!({}))
+        );
+        let short_head = head(json!({ "short": "Whole" }));
+        assert!(short_head.contains("in this short, pop;"), "{short_head}");
         // The first line's second word starts a new line, in the short only.
         let listed = call(&ctx, "captions", json!({ "short": "Whole" })).unwrap();
         let first = listed.lines().nth(1).unwrap();
@@ -7121,6 +8494,71 @@ mod tests {
         assert_eq!(step, "Short captions");
         call(&ctx, "undo", json!({})).unwrap();
         assert_eq!(count(true), short);
+        // A split at a line's first word changes nothing, and says so.
+        let first_word = first.split(' ').nth(2).unwrap().trim_matches('*');
+        let nothing = call(
+            &ctx,
+            "captions",
+            json!({ "short": "Whole", "split": [{ "line": 0, "word": first_word }] }),
+        )
+        .unwrap();
+        assert!(
+            nothing.starts_with("Captions: nothing changed on screen")
+                && nothing.contains("1 split changed nothing"),
+            "{nothing}"
+        );
+        // Split, listed as made by hand, then joined back.
+        call(
+            &ctx,
+            "captions",
+            json!({ "short": "Whole", "split": [{ "line": 0, "word": word }] }),
+        )
+        .unwrap();
+        let listed = call(&ctx, "captions", json!({ "short": "Whole" })).unwrap();
+        assert!(listed.contains("By hand: 1 line split."), "{listed}");
+        let joined = call(&ctx, "captions", json!({ "short": "Whole", "join": [1] })).unwrap();
+        assert!(joined.starts_with("Captions: 1 line joined;"), "{joined}");
+        assert_eq!(count(true), short);
+    }
+
+    #[test]
+    fn the_caption_counts_read_as_said() {
+        use crate::captions::CueCounts;
+        assert_eq!(counts_line(&CueCounts::default(), 800), None);
+        let counts = CueCounts {
+            split: 2,
+            joined: 1,
+            held: 3,
+            hidden: 4,
+        };
+        assert_eq!(
+            counts_line(&counts, 800).unwrap(),
+            "By hand: 2 lines split, 1 break joined, 4 words hidden. 3 short lines joined to \
+             the line before so it stays 0.8 s on screen."
+        );
+        let held = CueCounts {
+            held: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            counts_line(&held, 1500).unwrap(),
+            "1 short line joined to the line before so it stays 1.5 s on screen."
+        );
+        let args: CaptionsArgs = serde_json::from_value(json!({
+            "split": [{ "line": 0, "word": "a" }, { "line": 2, "word": "b" }],
+            "join": [0],
+        }))
+        .unwrap();
+        let done = CueCounts {
+            split: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            edit_said(&args, done, (5, 6)),
+            "Captions: 1 line split; 6 lines now, 5 before (list them again for the new \
+             numbers). 1 split changed nothing: the word already starts a line. 1 join changed \
+             nothing: the line is the first, or another recording's."
+        );
     }
 
     #[test]
@@ -7150,8 +8588,12 @@ mod tests {
             .unwrap()
         };
         let (video, short) = lengths(&ctx);
+        // Named by its title, the short's words are its voice's on its own timeline.
+        let words = call(&ctx, "transcript_get", json!({ "short": "take" })).unwrap();
+        assert!(words.contains("on short take-"), "{words}");
         let done = call(&ctx, "fillers", json!({ "short": "Take" })).unwrap();
         assert!(done.contains("Cut them all from short"), "{done}");
+        assert!(done.contains(": length "), "the short's own length: {done}");
         let (video_after, short_after) = lengths(&ctx);
         assert_eq!(video_after, video, "the video keeps its words");
         assert!(short_after < short, "the short lost the filler");
@@ -7184,6 +8626,69 @@ mod tests {
                     "cuts": [{ "fromWord": "w-6" }] }),
         )
         .is_err());
+    }
+
+    #[test]
+    fn status_and_boards_read_a_take_on_its_short() {
+        // A take not on the video: status counts its words on the short, the storyboard reads
+        // what it says there, and a cut on the short gives the short's length.
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let voice = key.split('.').next().unwrap().to_string();
+        call(
+            &ctx,
+            "short_from_take",
+            json!({ "title": "Take", "media": [voice] }),
+        )
+        .unwrap();
+        let (handle, revision, clips) = with_reader(ctx.state, |reader| {
+            let document = reader.document();
+            let clips: Vec<String> = document
+                .sequence
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter().map(|c| c.id.clone()))
+                .collect();
+            Ok((
+                reader.summary.project_handle.clone(),
+                document.revision,
+                clips,
+            ))
+        })
+        .unwrap();
+        commands::project_sequence_edit_impl(
+            ctx.state,
+            handle,
+            revision,
+            serde_json::from_value(json!({ "kind": "delete", "clipIds": clips })).unwrap(),
+            None,
+        )
+        .unwrap();
+        let id = with_reader(ctx.state, |r| Ok(r.document().shorts[0].id.clone())).unwrap();
+        let status = call(&ctx, "status", json!({})).unwrap();
+        assert!(
+            status.contains(&format!(
+                "{key} (speech, the take of short {id}): transcribed, 7 of 7 words kept"
+            )),
+            "{status}"
+        );
+        let spoken = with_reader(ctx.state, |reader| {
+            Ok(super::super::storyboard::spoken_stream(
+                reader,
+                Some("Take"),
+            ))
+        })
+        .unwrap();
+        assert_eq!(spoken.as_deref(), Some(key.as_str()));
+        let done = call(&ctx, "fillers", json!({ "stream": key })).unwrap();
+        assert!(
+            done.contains(&format!("Short {id}: length 0:04.00 →")),
+            "{done}"
+        );
     }
 
     #[test]
@@ -7325,6 +8830,10 @@ mod tests {
         assert_eq!(in_short, 2);
         // The copy took the new text; the video's graphic is its own.
         assert_eq!(copy_title, Some(json!("In the short")));
+        // The list says where the copies play, so none reads as unused.
+        let listed = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert_eq!(listed.matches("\"playsInShorts\"").count(), 2, "{listed}");
+        assert!(listed.contains("\"short\":\"Take\""), "{listed}");
         // Graphics that would play over each other are refused, and nothing is left behind.
         let overlap = call(
             &ctx,
@@ -7603,6 +9112,51 @@ mod tests {
         )
         .unwrap_err();
         assert!(wrong.starts_with("Graphic 1:"), "{wrong}");
+        // An own composition shows as "own" and goes only with `blank`.
+        let own = call(
+            &ctx,
+            "graphic_add",
+            json!({ "plan": true, "items": [
+                { "template": "blank", "atUs": 0, "html": "<div>Mine</div>" },
+            ] }),
+        )
+        .unwrap();
+        assert!(own.lines().nth(2).unwrap().contains("| own |"), "{own}");
+        let misplaced = call(
+            &ctx,
+            "graphic_add",
+            json!({ "plan": true, "items": [{ "template": "step", "atUs": 0, "html": "<p/>" }] }),
+        )
+        .unwrap_err();
+        assert!(
+            misplaced.contains("`html` goes with `template: blank`"),
+            "{misplaced}"
+        );
+    }
+
+    #[test]
+    fn an_own_composition_is_written_when_added() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let html = "<!doctype html><div id=\"mine\">Reset the chat</div>";
+        call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "template": "blank", "atUs": 0, "html": html }] }),
+        )
+        .unwrap();
+        let (root, id) = with_reader(ctx.state, |reader| {
+            let graphic = reader.document().assets.iter().find(|a| a.is_graphic());
+            Ok((reader.root().to_path_buf(), graphic.unwrap().id.clone()))
+        })
+        .unwrap();
+        let written =
+            crate::graphics::read_file(&crate::graphics::folder(&root, &id), "index.html").unwrap();
+        assert!(written.contains("Reset the chat"), "{written}");
     }
 
     #[test]
@@ -7734,6 +9288,91 @@ mod tests {
     }
 
     #[test]
+    fn options_are_versions_with_their_own_parts_shown_on_one_board() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        assert!(call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [
+                { "template": "key-point", "atUs": 0 },
+                { "template": "key-point", "atUs": 3_000_000 }
+            ], "options": 3 }),
+        )
+        .unwrap_err()
+        .contains("one graphic"));
+        let added = call(
+            &ctx,
+            "graphic_add",
+            json!({ "template": "key-point", "atUs": 0, "lengthUs": 2_000_000, "options": 3 }),
+        )
+        .unwrap();
+        assert!(added.contains("Option 3 is"), "{added}");
+        let (root, ids) = with_reader(ctx.state, |reader| {
+            Ok((
+                reader.root().to_path_buf(),
+                reader
+                    .document()
+                    .assets
+                    .iter()
+                    .filter(|a| a.is_graphic())
+                    .map(|a| a.id.clone())
+                    .collect::<Vec<_>>(),
+            ))
+        })
+        .unwrap();
+        assert_eq!(ids.len(), 3, "{added}");
+        let source =
+            |id: &str| crate::graphics::read_source(&crate::graphics::folder(&root, id)).unwrap();
+        assert!(source(&ids[0]).colours.is_none());
+        assert!(source(&ids[1]).colours.is_some() && source(&ids[1]).motion.is_none());
+        assert!(source(&ids[2]).colours.is_some() && source(&ids[2]).motion.is_some());
+        assert_eq!(source(&ids[2]).version_of.as_deref(), Some(ids[0].as_str()));
+
+        // The board needs the renderer (tests get one only through AEROEDITS_GRAPHICS_RUNTIME).
+        if crate::graphics::runtime::status().installed {
+            let outputs = (crate::mcp::tools::find("frame_render").unwrap().run)(
+                &ctx,
+                json!({ "graphic": ids[0], "options": true }),
+            )
+            .unwrap();
+            let Output::Png(png) = &outputs[0] else {
+                panic!("the board comes first")
+            };
+            let image = image::load_from_memory(png).unwrap();
+            // Two 640-pixel options across: readable when a phone fits the board's width.
+            assert!(image.width() < 1400, "{}", image.width());
+            if let Ok(out) = std::env::var("OPTIONS_BOARD_OUT") {
+                std::fs::write(out, png).unwrap();
+            }
+            let Output::Text(board) = &outputs[1] else {
+                panic!("then the lines")
+            };
+            assert!(board.contains("1: ") && board.contains("3: "), "{board}");
+            assert!(board.contains("(plays now)"), "{board}");
+        }
+
+        assert!(call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": ids[1], "colours": "no-such-palette" }),
+        )
+        .unwrap_err()
+        .contains("No part"));
+        call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": ids[1], "colours": "" }),
+        )
+        .unwrap();
+        assert!(source(&ids[1]).colours.is_none());
+    }
+
+    #[test]
     fn a_version_is_changed_beside_the_graphic_then_used_in_one_undo_step() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -7833,6 +9472,86 @@ mod tests {
     }
 
     #[test]
+    fn graphic_add_keeps_to_the_presets_placements() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let mut preset = crate::preset::builtin().into_iter().next().unwrap();
+        preset.choices["graphics"]["placements"] = json!(["overlay"]);
+        let saved = crate::preset::store::save(&crate::preset::store::PresetInput {
+            name: "Overlays only".into(),
+            previous: None,
+            method: preset.method.clone(),
+            rules: String::new(),
+            preset,
+        })
+        .unwrap();
+        let open = opened(&ctx).unwrap();
+        commands::preset::project_preset_set_impl(
+            ctx.state,
+            open.handle,
+            open.revision,
+            saved.name,
+            commands::preset::PresetTarget::Video,
+        )
+        .unwrap();
+        // A full-screen template is refused, with what the preset allows.
+        let refused = call(
+            &ctx,
+            "graphic_add",
+            json!({ "template": "title", "atUs": 0, "plan": true }),
+        )
+        .unwrap_err();
+        assert!(
+            refused.contains("full graphic") && refused.contains("allow only overlay"),
+            "{refused}"
+        );
+        // An overlay of its own goes in; the plan says what is allowed.
+        let html = "<div id=\"root\" data-composition-id=\"graphic\" data-overlay></div>";
+        let planned = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "template": "blank", "html": html, "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(
+            planned.contains("The preset allows these placements: overlay."),
+            "{planned}"
+        );
+        // A kind takes its first graphic in an allowed placement, or is refused.
+        // Saved as a style of its own, so the built-in's copy other tests make stays theirs.
+        let kinds = |graphics: Value| {
+            call(
+                &ctx,
+                "library",
+                json!({ "kind": "style", "op": "set", "saveAs": "Placement kinds", "set": {
+                    "kinds": [{ "name": "note", "trigger": "a note", "graphics": graphics }]
+                } }),
+            )
+            .unwrap();
+        };
+        kinds(json!(["title", "blank"]));
+        let picked = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "note", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(picked.contains("| blank |"), "{picked}");
+        kinds(json!(["title", "quote"]));
+        let none = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "note", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap_err();
+        assert!(none.contains("allow (overlay)"), "{none}");
+    }
+
+    #[test]
     fn graphics_are_added_at_a_word_changed_and_skipped_by_cuts() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -7888,10 +9607,10 @@ mod tests {
         let own = call(
             &ctx,
             "graphic_set",
-            json!({ "graphic": id, "style": "Dark" }),
+            json!({ "graphic": id, "style": "Broadsheet" }),
         )
         .unwrap();
-        assert!(own.contains("style Dark"), "{own}");
+        assert!(own.contains("style Broadsheet"), "{own}");
         let missing = call(
             &ctx,
             "library",
@@ -7902,15 +9621,22 @@ mod tests {
         let project = call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "use", "name": "dark" }),
+            json!({ "kind": "style", "op": "use", "name": "broadsheet", "colorSet": "dark" }),
         )
         .unwrap();
-        assert!(project.contains("dressed in style Dark"), "{project}");
+        assert!(
+            project.contains("dressed in style Broadsheet") && project.contains("dark colour set"),
+            "{project}"
+        );
         assert_eq!(history(&ctx)[0].action.as_deref(), Some("library"));
-        let ours = with_reader(ctx.state, |r| Ok(r.document().style.clone())).unwrap();
-        assert_eq!(ours, "Dark");
+        let (ours, set) = with_reader(ctx.state, |r| {
+            Ok((r.document().style.clone(), r.document().color_set))
+        })
+        .unwrap();
+        assert_eq!(ours, "Broadsheet");
+        assert_eq!(set, crate::style::parts::ColorSet::Dark);
         let listed = call(&ctx, "graphics", json!({})).unwrap();
-        assert!(listed.contains("\"style\":\"Dark\""), "{listed}");
+        assert!(listed.contains("\"style\":\"Broadsheet\""), "{listed}");
         // The graphics rules come with the list, once, instead of in every edit's rules.
         assert!(listed.starts_with("# Graphics"), "{listed}");
         call(
@@ -7923,30 +9649,45 @@ mod tests {
         // A style: shown, never changed when built in, copied and changed app-wide.
         let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
         assert!(
-            shown.starts_with("# Style Dark (built in)")
-                && shown.contains("\"accent\"")
-                && shown.contains("radius")
-                && shown.contains("only a look"),
+            shown.starts_with("# Style Broadsheet (built in)")
+                && shown.contains("Parts: colours broadsheet, type broadsheet, motion firm")
+                && shown.contains("Dark: ground #1C1A16")
+                && shown.contains("radius"),
             "{shown}"
         );
-        // The project wears Light: a change to it goes into a copy the project then wears.
+        // Its parts, listed and shown.
+        let parts = call(&ctx, "library", json!({ "kind": "style", "op": "part" })).unwrap();
+        assert!(parts.contains("- motion: calm, snappy, firm"), "{parts}");
+        let calm = call(
+            &ctx,
+            "library",
+            json!({ "kind": "style", "op": "part", "part": "motion", "name": "calm" }),
+        )
+        .unwrap();
+        assert!(
+            calm.contains("\"ease\": \"expo.out\"") && calm.contains("built in"),
+            "{calm}"
+        );
+        // The project wears App: a change to it goes into a copy the project then wears.
         call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "use", "name": "Light" }),
+            json!({ "kind": "style", "op": "use", "name": "App" }),
         )
         .unwrap();
+        let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
+        assert!(shown.contains("only its parts"), "{shown}");
         let built_in = call(
             &ctx,
             "library",
             json!({ "kind": "style", "op": "set", "set": { "graphics": { "speed": 1.5 } } }),
         )
         .unwrap();
-        assert!(built_in.contains("style My light"), "{built_in}");
+        assert!(built_in.contains("style My app"), "{built_in}");
         let ours = with_reader(ctx.state, |r| Ok(r.document().style.clone())).unwrap();
-        assert_eq!(ours, "My light");
+        assert_eq!(ours, "My app");
         assert_eq!(
-            crate::style::store::load("Light").unwrap().graphics.speed,
+            crate::style::store::load("App").unwrap().graphics.speed,
             1.0
         );
         let bad = call(
@@ -7956,18 +9697,17 @@ mod tests {
         )
         .unwrap_err();
         assert!(bad.contains("speed"), "{bad}");
-        call(
+        // A style saved under a new name (copied or suggested for this video) goes on the
+        // project at once, so its graphics are made in it.
+        let saved = call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "set", "saveAs": "Mine", "set": { "graphics": { "preset": "calm" } } }),
+            json!({ "kind": "style", "op": "set", "saveAs": "Mine", "set": { "parts": { "motion": "snappy" } } }),
         )
         .unwrap();
-        call(
-            &ctx,
-            "library",
-            json!({ "kind": "style", "op": "use", "name": "Mine" }),
-        )
-        .unwrap();
+        assert!(saved.contains("This project wears it now"), "{saved}");
+        let ours = with_reader(ctx.state, |r| Ok(r.document().style.clone())).unwrap();
+        assert_eq!(ours, "Mine");
         let listed = call(&ctx, "library", json!({ "kind": "style" })).unwrap();
         assert!(listed.contains("\"name\": \"Mine\""), "{listed}");
         // How its graphics move, what kinds it uses and its sound, read back as a brief.
@@ -7976,8 +9716,7 @@ mod tests {
             "library",
             json!({ "kind": "style", "op": "set", "set": {
                 "motion": ["Enter with ease-out; hold the result"],
-                "kinds": [{ "name": "quote card", "when": "a line worth reading", "shorts": "overFace" }],
-                "examples": [{ "graphic": "no-such-graphic", "kind": "quote card" }],
+                "kinds": [{ "name": "quote card", "trigger": "a line worth reading", "shorts": "overFace", "graphics": ["no-such-graphic", "quote"] }],
                 "sound": { "policy": "Minimal", "cues": [{ "role": "pop", "sound": "no-such-sound" }, { "role": "hit", "sound": "hit-soft" }] }
             } }),
         )
@@ -7985,34 +9724,80 @@ mod tests {
         let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
         assert!(
             shown.contains("## Motion\n- Enter with ease-out")
-                && shown.contains("- quote card: a line worth reading In a short: over the face")
-                && shown.contains("no-such-graphic, quote card: not in the graphics library")
+                && shown.contains(
+                    "- quote card: trigger: a line worth reading. In a short: over the face"
+                )
+                && shown.contains("  - no-such-graphic: not in the graphics library")
+                && shown.contains("  - template quote")
                 && shown.contains("- pop: no-such-sound, not in the sound library")
                 && shown.contains("- hit: hit-soft (Soft hit, 0.53 s)")
-                && !shown.contains("only a look"),
+                && !shown.contains("only its parts"),
             "{shown}"
         );
         let problems = call(&ctx, "library", json!({ "kind": "style", "op": "check" })).unwrap();
         assert!(
-            problems.contains("example no-such-graphic is not in the graphics library")
+            problems.contains("graphic no-such-graphic is not in the graphics library")
                 && problems.contains("pop cue's sound no-such-sound"),
             "{problems}"
         );
-        // A font the style doesn't carry is refused.
-        let font = call(
+        // A graphic is added by its kind: the style's graphic for it.
+        let unknown = call(
             &ctx,
-            "library",
-            json!({ "kind": "style", "op": "set", "set": { "brand": { "fonts": { "title": { "family": "No Such Font Qzx" } } } } }),
+            "graphic_add",
+            json!({ "kind": "chart", "atUs": 0, "plan": true }),
         )
         .unwrap_err();
-        assert!(
-            font.contains("Not saved: the title font") && font.contains("not installed"),
-            "{font}"
-        );
+        assert!(unknown.contains("(it has: quote card)"), "{unknown}");
+        let missing = call(
+            &ctx,
+            "graphic_add",
+            json!({ "kind": "Quote Card", "atUs": 0, "plan": true }),
+        )
+        .unwrap_err();
+        assert!(missing.contains("no-such-graphic"), "{missing}");
         call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "set", "set": { "motion": null, "kinds": null, "examples": null, "sound": null } }),
+            json!({ "kind": "style", "op": "set", "set": {
+                "kinds": [{ "name": "quote card", "trigger": "a line worth reading", "graphics": ["quote"] }]
+            } }),
+        )
+        .unwrap();
+        let planned = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "quote card", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(planned.contains("| quote |"), "{planned}");
+        // Beside a template the kind names its scene type (KIT-13); an unknown one is refused.
+        let own = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "Quote Card", "template": "title", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap();
+        assert!(own.contains("| title |"), "{own}");
+        assert!(call(
+            &ctx,
+            "graphic_add",
+            json!({ "kind": "chart", "template": "quote", "atUs": 0, "plan": true }),
+        )
+        .unwrap_err()
+        .contains("no kind \"chart\""));
+
+        // A part that isn't there is refused.
+        let part = call(
+            &ctx,
+            "library",
+            json!({ "kind": "style", "op": "set", "set": { "parts": { "type": "no-such-type" } } }),
+        )
+        .unwrap_err();
+        assert!(part.contains("There is no type part"), "{part}");
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "style", "op": "set", "set": { "motion": null, "kinds": null, "sound": null } }),
         )
         .unwrap();
 
@@ -8143,6 +9928,41 @@ mod tests {
     }
 
     #[test]
+    fn mute_only_mutes_the_microphone_and_keeps_the_length() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "codex", false);
+        let before = length(&ctx);
+        let set = call(
+            &ctx,
+            "settings",
+            json!({ "area": "cleanup", "set": { "muteOnly": true } }),
+        );
+        assert!(set.is_ok(), "{set:?}");
+        let mutes = |ctx: &Ctx| {
+            with_reader(ctx.state, |r| {
+                Ok(r.document()
+                    .noise_mutes
+                    .values()
+                    .map(Vec::len)
+                    .sum::<usize>())
+            })
+            .unwrap()
+        };
+        let muted_before = mutes(&ctx);
+        let done = call(&ctx, "silence", json!({ "preset": "tight" })).unwrap();
+        assert!(done.contains(MUTED_ONLY), "{done}");
+        assert_eq!(length(&ctx), before, "nothing is cut");
+        assert!(mutes(&ctx) > muted_before, "{done}");
+        // One undo step takes it all back.
+        call(&ctx, "undo", json!({})).unwrap();
+        assert_eq!(mutes(&ctx), muted_before);
+    }
+
+    #[test]
     fn silence_and_gaps_cut_the_pauses_with_presets_and_overrides() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -8199,6 +10019,112 @@ mod tests {
     }
 
     #[test]
+    fn a_pass_cuts_the_blips_it_leaves_in_the_same_undo_step() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "codex", false);
+        let before = length(&ctx);
+        let blips = |ctx: &Ctx| {
+            let report = call(ctx, "check", json!({})).unwrap();
+            report.matches("Blip between two cuts").count()
+        };
+        // The click at 1.2 s is left between two pause cuts: the dry run counts it.
+        let dry = call(&ctx, "silence", json!({ "apply": false })).unwrap();
+        assert!(
+            dry.starts_with("Found 3 pauses") && dry.contains("and 1 blip (0.1 s)"),
+            "{dry}"
+        );
+        assert!(dry.contains("1.2 s in all"), "{dry}");
+        let cut = call(&ctx, "silence", json!({})).unwrap();
+        assert!(cut.contains("Removed 1 blip (0.1 s)."), "{cut}");
+        assert_eq!(length(&ctx), 2_780_000, "{cut}");
+        assert_eq!(blips(&ctx), 0);
+        // One undo step takes back the pauses and the blip.
+        call(&ctx, "undo", json!({})).unwrap();
+        assert_eq!(length(&ctx), before);
+        // Off: the click stays and the check still flags it.
+        call(
+            &ctx,
+            "settings",
+            json!({ "area": "cleanup", "set": { "blipMaxMs": 0 } }),
+        )
+        .unwrap();
+        let cut = call(&ctx, "silence", json!({})).unwrap();
+        assert!(!cut.contains("blip"), "{cut}");
+        assert!(length(&ctx) > 2_780_000, "{cut}");
+        assert_eq!(blips(&ctx), 1);
+    }
+
+    #[test]
+    fn scan_says_what_a_gaming_edit_keeps_of_the_game_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let state = &host.state;
+        // Game sound: a loud burst in the first pause, quiet elsewhere.
+        let rate = 48_000u64;
+        let samples: Vec<i16> = (0..rate * 4)
+            .map(|i| {
+                let ms = i * 1000 / rate;
+                if (1000..1400).contains(&ms) {
+                    ((i as f64 * 440.0 * std::f64::consts::TAU / rate as f64).sin() * 20000.0)
+                        as i16
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let wav = dir.path().join("game.wav");
+        std::fs::write(
+            &wav,
+            crate::fixtures::generate_pcm16_wav(rate as u32, 1, &samples),
+        )
+        .unwrap();
+        let ctx = Ctx::new(&host, "agent", false);
+        let open = opened(&ctx).unwrap();
+        let opened = commands::project_media_import_impl(
+            state,
+            open.handle,
+            open.revision,
+            vec![wav.to_string_lossy().into()],
+        )
+        .unwrap();
+        let asset = opened.assets.last().unwrap().clone();
+        // An imported sound is game or desktop sound until said otherwise.
+        assert_eq!(asset.streams[0].role, Role::Background);
+        commands::project_sequence_edit_impl(
+            state,
+            opened.project_handle.clone(),
+            opened.revision,
+            serde_json::from_value(json!({
+                "kind": "placeAsset", "assetId": asset.id, "atUs": 0
+            }))
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        let game = format!("{}.{}", asset.id, asset.streams[0].id);
+        let report = call(&ctx, "scan", json!({})).unwrap();
+        assert!(
+            report.contains(&format!("Other sound: {game} (music, game or desktop;"))
+                && report.contains("`moments` finds the jokes, fails and wins"),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Silence keeping game moments (`protect: {game}`, `keepGameMoments`): Found"
+            )),
+            "{report}"
+        );
+        assert!(history(&ctx).is_empty(), "a scan changes nothing");
+    }
+
+    #[test]
     fn scan_reports_what_each_pass_would_do_and_changes_nothing() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -8223,8 +10149,14 @@ mod tests {
         has("Mouth noises: Found 1 mouth noise");
         has("1 would be muted.");
         // The click is not muted yet, so it splits the first pause.
-        has("Silence from the audio: Found 3 pauses");
-        has("Gaps from the transcript: Found ");
+        has("Silence from the audio (optional): Found 3 pauses");
+        has("Gaps between words (the jump cut): Found ");
+        // The gap pass leads: it is a tutorial's jump cut.
+        assert!(
+            report.find("Gaps between words").unwrap()
+                < report.find("Silence from the audio").unwrap(),
+            "{report}"
+        );
         // The scan's dry run never spends the AI key, and says the review finds more.
         has("Fillers and retakes (the rules, plus any saved review): Found 1 filler and 0 retakes");
         has("(the rules only)");
@@ -8475,6 +10407,14 @@ mod tests {
             set.contains("s1 0:00.00-0:01.50 Camera only: Camera only (100 %) (by hand)"),
             "{set}"
         );
+        // A second camera section right after it plays as one piece with it: both show.
+        let set = call(
+            &ctx,
+            "layouts",
+            json!({ "short": "Next step", "op": "add", "sections": [{ "fromS": 1.5, "toS": 3, "layout": "Camera only" }] }),
+        )
+        .unwrap();
+        assert!(!set.contains("not shown"), "{set}");
         let listed = call(&ctx, "layouts", json!({ "short": "clip-0" })).unwrap();
         assert!(
             listed.contains("base Side by side (camera first, 35 %)"),
@@ -8556,6 +10496,8 @@ mod tests {
             exported.starts_with("Exported 640x360 h264 to"),
             "{exported}"
         );
+        // The finished file is checked by itself, and says what it found.
+        assert!(exported.contains("The file check found"), "{exported}");
         assert!(out.metadata().unwrap().len() > 0);
         assert!(call(&ctx, "export_status", json!({}))
             .unwrap()
@@ -8575,6 +10517,24 @@ mod tests {
             dir.path().join("Lesson (vertical).mp4").is_file(),
             "{vertical}"
         );
+        // What changed since the video went out (DLV-6): the 9:16 version is not the video.
+        let changes = |ctx: &Ctx| call(ctx, "export_status", json!({ "changes": true })).unwrap();
+        assert!(
+            changes(&ctx).starts_with("Nothing changed"),
+            "{}",
+            changes(&ctx)
+        );
+        let (handle, revision) = with_reader(ctx.state, |r| {
+            Ok((r.summary.project_handle.clone(), r.document().revision))
+        })
+        .unwrap();
+        let cut = commands::EditCut {
+            start_us: 1_000_000,
+            end_us: 1_500_000,
+        };
+        commands::project_ripple_cuts_impl(ctx.state, handle, revision, vec![cut]).unwrap();
+        let listed = changes(&ctx);
+        assert!(listed.contains("\n- 0:01.0 Cut 0.5 s"), "{listed}");
         assert!(
             call(&ctx, "export", json!({ "settings": { "widht": 640 } }))
                 .unwrap_err()
@@ -8588,8 +10548,34 @@ mod tests {
         )
         .unwrap();
         assert!(made.contains("Project \"Second\", revision"), "{made}");
+        // A recording that doesn't open leaves no folder behind to take the name.
+        let broken = dir.path().join("broken.aero");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("manifest.json"), "{}").unwrap();
+        let refused = call(
+            &ctx,
+            "create",
+            json!({ "name": "Third", "recording": broken.to_string_lossy(),
+                    "location": dir.path().to_string_lossy() }),
+        )
+        .unwrap_err();
+        assert!(refused.contains("not made"), "{refused}");
+        assert!(!dir.path().join("Third").exists());
         assert!(call(&ctx, "fillers", json!({}))
             .unwrap_err()
             .contains("Nothing is transcribed yet"));
+    }
+
+    #[test]
+    fn no_mouse_data_is_said_plainly_when_no_zoom_is_suggested() {
+        let missing = vec![
+            "No telemetry geometry file".to_string(),
+            "No telemetry events file".to_string(),
+        ];
+        let said = no_zoom_reasons(missing);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("no mouse or key data") && said[0].contains("`op: create`"));
+        let other = vec!["No zoom interest; telemetry is empty".to_string()];
+        assert_eq!(no_zoom_reasons(other.clone()), other);
     }
 }

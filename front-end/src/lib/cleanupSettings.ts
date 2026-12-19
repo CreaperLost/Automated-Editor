@@ -5,11 +5,20 @@ import { useJumpCutStore } from "../stores/jumpCutStore";
 import { useNoiseStore } from "../stores/noiseStore";
 import { useProjectStore } from "../stores/projectStore";
 
+/** A blip length picked and not saved yet. */
+let pendingBlipMaxMs: number | undefined;
+/** "Mute me instead of cut" picked and not saved yet. */
+let pendingMuteOnly: boolean | undefined;
+/** "Keep game moments" and its action sensitivity picked and not saved yet. */
+let pendingSecondaryGuard: CleanupSettings["secondaryGuard"] | undefined;
+let pendingActionSensitivity: number | undefined;
+
 /** The panels' settings as the project keeps them (what its preset gives unless changed). */
 function fromPanels(current: CleanupSettings): CleanupSettings {
   const { silenceConfig, gapConfig } = useJumpCutStore.getState();
   const { sensitivity } = useNoiseStore.getState();
   return {
+    ...current,
     silence: {
       thresholdDb: silenceConfig.thresholdDb,
       minDurationMs: silenceConfig.minDurationMs,
@@ -20,9 +29,38 @@ function fromPanels(current: CleanupSettings): CleanupSettings {
       paddingMs: gapConfig.paddingMs,
       refineWordEdges: gapConfig.refineWordEdges ?? current.gaps.refineWordEdges,
       edgeThresholdDb: gapConfig.edgeThresholdDb ?? current.gaps.edgeThresholdDb,
+      keepSoundEvents: gapConfig.keepSoundEvents ?? current.gaps.keepSoundEvents,
     },
     mouthNoiseSensitivity: sensitivity,
+    blipMaxMs: pendingBlipMaxMs ?? current.blipMaxMs,
+    muteOnly: pendingMuteOnly ?? current.muteOnly,
+    secondaryGuard: pendingSecondaryGuard ?? current.secondaryGuard,
+    actionSensitivity: pendingActionSensitivity ?? current.actionSensitivity,
   };
+}
+
+/** Sets whether the video's cutting passes mute only the microphones (GAM-3). */
+export function changeMuteOnly(on: boolean) {
+  pendingMuteOnly = on;
+  saveCleanupSoon();
+}
+
+/** Sets whether a game sound scanned with the mic keeps game speech and action (GAM-2). */
+export function changeKeepGameMoments(on: boolean) {
+  pendingSecondaryGuard = on ? "keepGameMoments" : "anySound";
+  saveCleanupSoon();
+}
+
+/** Sets how much input or game loudness counts as action for "Keep game moments" (0 to 1). */
+export function changeActionSensitivity(level: number) {
+  pendingActionSensitivity = level;
+  saveCleanupSoon();
+}
+
+/** Sets the project's blip length (0 turns blip removal off), saved with the panels' settings. */
+export function changeBlipMaxMs(ms: number) {
+  pendingBlipMaxMs = ms;
+  saveCleanupSoon();
 }
 
 /** Puts the project's cleanup settings into the Cleanup panels whenever they change (a new
@@ -56,6 +94,12 @@ export function saveCleanupSoon() {
     void api
       .projectCleanupSet(project.projectHandle, project.revision, next)
       .then((updated) => useProjectStore.getState().applyOpenedProject(updated))
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (pendingBlipMaxMs === next.blipMaxMs) pendingBlipMaxMs = undefined;
+        if (pendingMuteOnly === next.muteOnly) pendingMuteOnly = undefined;
+        if (pendingSecondaryGuard === next.secondaryGuard) pendingSecondaryGuard = undefined;
+        if (pendingActionSensitivity === next.actionSensitivity) pendingActionSensitivity = undefined;
+      });
   }, 600);
 }

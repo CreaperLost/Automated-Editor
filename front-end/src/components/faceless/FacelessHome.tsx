@@ -2,10 +2,11 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Clapperboard, Loader2, Plus, Smartphone, MonitorPlay } from "lucide-react";
 import { Button, Segmented } from "../ui";
 import { api } from "../../lib/ipc";
-import type { FacelessCreated, FacelessFormat, FacelessMade, FacelessProduction } from "../../lib/types";
+import type { FacelessCreated, FacelessFormat, FacelessMade, FacelessProduction, PresetView } from "../../lib/types";
 import { StageRail } from "./StageRail";
 import { IdeasList } from "./IdeasList";
 import { SourcesPanel } from "./SourcesPanel";
+import { EXPLAINER, genreLine, genresFor } from "./genre";
 
 const FORMAT_TEXT: Record<FacelessFormat, { title: string; detail: string }> = {
   long: { title: "Long", detail: "5 to 8 minutes, 16:9" },
@@ -28,6 +29,9 @@ export const FacelessHome: React.FC<{
   const [creating, setCreating] = useState(false);
   const [productions, setProductions] = useState<FacelessProduction[] | null>(null);
   const [made, setMade] = useState<FacelessMade[]>([]);
+  const [presets, setPresets] = useState<PresetView[]>([]);
+  // The genre picked for each format; none means the format's explainer.
+  const [picked, setPicked] = useState<Partial<Record<FacelessFormat, string>>>({});
 
   useEffect(() => {
     let active = true;
@@ -38,16 +42,23 @@ export const FacelessHome: React.FC<{
         setMade(madeList);
       })
       .catch((err) => active && onError(String(err)));
+    void api
+      .presets()
+      .then((view) => active && setPresets(view.presets))
+      .catch((err) => active && onError(String(err)));
     return () => {
       active = false;
     };
   }, [onError]);
 
+  const genres = genresFor(presets, format);
+  const genre = genres.find((p) => p.name === picked[format]) ?? genres.find((p) => p.name === EXPLAINER[format]) ?? genres[0];
+
   const create = async (text = topic.trim(), links?: string[]) => {
     if (!text) return;
     setCreating(true);
     try {
-      onCreated(await api.facelessCreate(text, format, links));
+      onCreated(await api.facelessCreate(text, format, links, genre?.name));
     } catch (err) {
       onError(String(err));
     } finally {
@@ -103,11 +114,32 @@ export const FacelessHome: React.FC<{
               maxLength={200}
               onChange={(event) => setTopic(event.target.value)}
               placeholder="What is it about? e.g. The Codex installer that shipped adware"
-              className="flex-1 min-w-0 h-9 rounded-control border border-studio-700 bg-studio-950 px-3 text-body text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent"
+              className="flex-1 min-w-0 h-9 rounded-control border border-studio-700 bg-studio-950 px-3 text-body text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent"
             />
             <Button type="submit" variant="primary" icon={creating ? Loader2 : Plus} disabled={busy || creating || !topic.trim()}>
               Create
             </Button>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <label className="flex items-center gap-2 text-label text-studio-300">
+              <span className="shrink-0">Genre</span>
+              <select
+                aria-label="Genre"
+                value={genre?.name ?? ""}
+                disabled={busy || creating || genres.length === 0}
+                onChange={(event) => setPicked((p) => ({ ...p, [format]: event.target.value }))}
+                className="h-8 min-w-0 max-w-[14rem] rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 focus:outline-hidden focus:border-accent"
+              >
+                {genres.map((p) => (
+                  <option key={p.name} value={p.name}>
+                    {p.name === EXPLAINER[format] ? "Explainer" : p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {genre?.preset.faceless && (
+              <span className="min-w-0 text-meta text-studio-500">{genreLine(genre.preset.faceless)}</span>
+            )}
           </div>
           <p className="mt-2 text-meta text-studio-500">
             Type a story, or pick one from the ideas below. Your agent can do both too.
@@ -143,6 +175,7 @@ export const FacelessHome: React.FC<{
                   >
                     <span className="min-w-0 flex-1">
                       <span className="block text-body font-medium text-studio-100 truncate">{production.topic}</span>
+                      <span className="block text-meta text-studio-500 truncate">{genreLine(production.genre)}</span>
                       <span className="mt-1.5 block">
                         <StageRail stages={production.stages} next={production.next} compact />
                       </span>

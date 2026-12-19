@@ -238,6 +238,7 @@ mod tests {
                     emphasis: false,
                 })
                 .collect(),
+            counts: Default::default(),
         }
     }
 

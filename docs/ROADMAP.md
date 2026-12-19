@@ -1,178 +1,301 @@
 # Roadmap
 
-Reconciled 8 November 2026 against `be7179c`. This is the feature and scheduling backlog.
-[gap.md](gap.md) owns detailed bugs/performance gaps, evidence, fix questions and validation.
-[Product](product.md) owns settled scope; [Architecture](architecture.md) owns built behavior;
-[Verification](verification.md) owns measured results and acceptance runs still missing.
-Keep existing IDs. A task listed in two tables below is one task, not two implementations.
+Only the work left to do, in order. Built behavior is in [Architecture](architecture.md) (the
+features built since 21 Nov are in [one list](architecture.md#features-built-since-21-nov));
+settled scope is in [Product](product.md); measurements and acceptance runs are in
+[Verification](verification.md). Keep existing IDs. Every past bug is fixed; [gap.md](gap.md)
+lists them by ID. When an item is done, move what was built to Architecture and delete its row
+here.
 
-<a id="cloud-sessions-start-here"></a>
-## Cloud sessions: start here
+For implementation PRs, run the touched checks and `scripts/test-all.sh` where supported, and mock
+paid services. George's priority questions are in [HANDOFF](HANDOFF.md#questions-for-george).
+Sizes: S ≈ two days, M ≈ a week, L > a week.
 
-Suggested order: persistence/export correctness (the P1s, CL-1..CL-4, are fixed), then cloud tooling
-and features.
-George's priority and branch-policy questions remain in [HANDOFF](HANDOFF.md#questions-for-george).
-For implementation PRs, run the touched checks and `scripts/test-all.sh` where supported;
-mock paid services.
+<a id="style-copying"></a>
+## First: copying styles from videos
 
-| ID | Task / canonical detail | Acceptance or dependency |
-|---|---|---|
-| <a id="cl-1"></a>CL-1 | Publish project binding: [GAP-011](gap.md#gap-011) | Done 8 Nov. Reject A→B stale package/thumbnail/upload actions; no writes to B. |
-| <a id="cl-2"></a>CL-2 | Package close/autosave/upload: [GAP-015](gap.md#gap-015), [GAP-016](gap.md#gap-016) | Done 8 Nov (save queue tests; mounted dialog tests added 20 Nov in CL-15). Latest draft persists to its owner; Upload awaits successful validation/save. |
-| <a id="cl-3"></a>CL-3 | Narration identity/input binding: [GAP-004](gap.md#gap-004), [GAP-008](gap.md#gap-008) | Done 8 Nov, with GAP-037's one-job guard. Changed fake take imports new audio/transcript and clears acceptance; stale script cannot certify old narration. |
-| <a id="cl-4"></a>CL-4 | Linked-cut restoration: [GAP-017](gap.md#gap-017) | Done 8 Nov. Restore independently offset audio/video source clocks from either track without substituting source time. |
-| <a id="cl-5"></a>CL-5 | Remaining correctness follow-ups | Done 9 Nov: every remaining gap.md finding is fixed or decided (see each record). |
-| <a id="cl-6"></a>CL-6 | Remove lib clippy warnings, then gate | Done 9 Nov: 64 warnings to 0 (`clippy --fix` plus a few by hand; `too_many_arguments`, `type_complexity`, `needless_range_loop`, `result_large_err` allowed in `lib.rs`); `test-all.sh` fails on any new one, so Cloud check does. |
-| <a id="cl-7"></a>CL-7 | Broaden `src-tauri/src/smoke.rs` | Done 9 Nov: silence cut; mouth-noise found and muted plus −14 LUFS ±1 normalize; 9:16 project exports 720×1280 with caption pixels. About 2 s each on lavapipe. |
-| <a id="cl-8"></a>CL-8 | Standalone headless render CLI | Done 9 Nov: `aeroedits render <project> [--out x.mp4] [--short ID] [--size WxH] [--fps N] [--frames N]` (`src-tauri/src/render_cli.rs`); the smoke test exports through it. |
-| <a id="cl-9"></a>CL-9 | Linux real graphics gate in CI | Done 9 Nov: `graphics-gate.yml` (graphics PRs or by hand) caches the runtime and gates all 17 templates (about 5 min); contact sheets as `graphics-gate-sheets`. Linux unzips Chrome with `unzip` (GNU tar reads no zip). |
-| <a id="cl-10"></a>CL-10 | Mocked-IPC frontend preview/screenshots | Done 9 Nov: `npm run build:preview` (canned backend in `front-end/src/mock/`, written by the real commands) and `npm run screenshots`; CI's front-end job uploads `ui-screenshots` (start, editor, Export; phone and desktop). Hosting is a separate George decision. |
-| <a id="cl-11"></a>CL-11 | Execute FCL-7 | Done 17 Nov: both faceless presets keep music 18 dB under the narration and choose a calm bed plus a `hit-soft` opening; the method has a Sound step. `smoke_faceless_bed_sits_under_the_narration` exports −14.1 LUFS with the bed 18.3 dB under speech. Listening is still George's. |
-| <a id="cl-12"></a>CL-12 | Execute FCL-9 | Done 17 Nov, mocked: Upload of a faceless video (private or scheduled) refuses time words past their window ("today", "just announced" 12 h; "this week" 72 h after the script) and reads every cited page again (unreadable, quote gone, new correction notice). Retries and drafts skip it. `faceless/release.rs`. The approved private upload stays PUB-2. |
-| <a id="cl-13"></a>CL-13 | Execute FCL-3's Script panel | Done 20 Nov: the faceless tab's Script stage shows length against the format, the check, each scene with its cited facts (exact quotes, folded), the current review's findings and when this revision was accepted (`faceless_script_get`). Mounted test `scriptView.test.ts`; phone screenshot checked. |
-| <a id="cl-14"></a>CL-14 | Execute PUB-1 thumbnail generation | Done 20 Nov: Export page "Draw it" and `publish op: thumbnail` with `brief` draw one in the project's style (colours, `thumbnail` rules, references marked `thumbnail`) with `google/gemini-3.1-flash-image` on OpenRouter (about 7 cents), cut to 16:9 at 1280×720 JPEG, flagged when flat at 160 px. Mocked tests; one live call. |
-| <a id="cl-15"></a>CL-15 | Real React regression coverage: [GAP-024](gap.md#gap-024) | Done 20 Nov: `front-end/tests/dom.ts` (jsdom + real React renderer, StrictMode) with keyboard isolation tests, and `publishDialog.test.ts` with mocked IPC: Close right after typing saves to its project, Upload waits for the save and a failed save stops it, switching projects keeps each draft with its own project. |
+George, 7 Dec: perfecting copying the style of videos he gives comes first. The tools are built
+(see [Architecture](architecture.md#kit-1) for the four-part graphics design). What is left is
+their runs on George's references and the leftovers below.
 
-Other open findings are not deprioritized by their absence from a CL row. Use gap.md's issue
-index for export consistency, captions, outbound requests, stage integrity and UI races.
-GPU/native UI, listening, real recordings, paid-service acceptance and the first private upload
-require their actual environment; cloud unit success does not satisfy those checks.
+<a id="sty-2"></a><a id="kit-5"></a>
+### STY-2 / KIT-5 — First real style: the shorts style from George's references
 
-## Next: STY-2 shorts style
+The first style copied (KIT-10's first run), in the four-part shape: a palette, a type and
+surface, a motion pack, `design.md`, and 8–12 graphics across its kinds. Waits for George to name
+or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7 Dec,
+[skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
+(talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
+(captions with one coloured word, a card or B-roll every few seconds). George picks.
 
-<a id="sty-2"></a>
-**STY-2 — Finish the portrait variant from George's references.** The style fields, My library
-long-form style, reference proposals and sound set are built. GFX-8 is complete. Step 4 is the
-remaining work, waiting for shorts references; it is not a request to rebuild the style system.
-
-1. Break down the references into palette, typography, motion, useful graphic kinds and what
-   to leave out. Keep the breakdown in the style.
+1. Break down the references into palette, typography, motion, useful graphic kinds and what to
+   leave out. Keep the breakdown in the style.
 2. Add portrait motion rules, kinds and linked library examples to the same style. Check fonts
-   and files. The current style sound set remains opt-in; the first cues were judged weak.
-3. Try one representative graphic on the 25 Oct take with the real face, captions and audio.
-   The over-face placement tradeoff is settled (George, 22 Nov): captions and low panels may
-   sit over the mouth to clear platform UI. Show the sample before building a full set.
+   and files. The style's sound set stays opt-in; the first cues were judged weak.
+3. Try one graphic on the 25 Oct take with the real face, captions and audio, through KIT-3's
+   options. Over-face is settled (George, 22 Nov): captions and low panels may sit over the
+   mouth to clear platform UI. Show the sample before building a full set.
 4. Compare relevance, readability at phone size, timing and coherence. George must want to keep
-   it. Then test another topic/aspect ratio and rerun EVAL-1 for workflow or quality changes.
+   it. Then a full short, another topic or aspect ratio, and an EVAL-1 rerun.
 
-The existing Style panel can start reference intake. The richer motion/kinds/examples fields
-are available through the tools; dedicated editor lists for all these fields are still absent.
+### Leftovers of built items
+
+| ID | Left to do | Size |
+|---|---|---|
+| <a id="kit-6"></a>KIT-6 | The agent builds from parts ([built](architecture.md#kit-6)). Left: the EVAL-1 runs (tutorial no worse on corrections and cost; one short in a non-App style uses the style's graphics for at least 80% of its graphics). | S-M |
+| <a id="kit-8"></a>KIT-8 | Intake into parts ([built](architecture.md#kit-8)). Left: a run on a folder of HTML graphics George picks (every graphic passes or is listed with its reason). | S |
+| <a id="kit-9"></a>KIT-9 | Look check at the start of every video ([built](architecture.md#kit-9)). Left: the EVAL-1 run showing the agent asks it once per run. | S |
+| <a id="kit-10"></a>KIT-10 | Copying a style in seven steps ([built](architecture.md#kit-10)). Left: its acceptance run, which is STY-2 / KIT-5. | — |
+| <a id="kit-12"></a>KIT-12 | Picture board of proposed graphics ([built](architecture.md#kit-12)). Left: the EVAL-1 run showing the agent proposes with the board. | S |
+| <a id="kit-11"></a>KIT-11 | **3D in the four parts.** 3D graphics take materials from the palette's roles, a 3D finish from type and surface (clay, glass, metal, flat-shaded) and camera moves from the `turn` verb, so they swap like any graphic; the matrix gate covers them. Four to six more 3D graphics: a hero object, cards orbiting, floating icons, an isometric diagram, a globe. Objects from a small CC0 model library (Poly Haven, Kenney, Quaternius; licence kept per model) or built in code. Acceptance: each passes KIT-2 on software GL; George judges one in a real video. Only when a reference needs it; wait for George's GFX-9 verdict first. | M/L |
+| <a id="res-2"></a>RES-2 | Edit like a researched video ([built](architecture.md#res-2), several videos at once and graphics timing measured). Left: a run on real videos George picks, which also checks the graphics estimate. | M |
+| <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). Left: the hand count on 3 real videos, within 10%. | S |
+| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a split model if levels under speech prove too rough on real videos (it would also find a new song as loud as the old one). | S-M |
+
+## Next: what George liked in Scarlet (10 Dec)
+
+George installed Scarlet, another AI video editor, and named four things he likes; all four
+(UI-15 to UI-18) are built in a first form, with leftovers in their rows. Build the rest in the UI-13 look. Leave out the parts that
+clash with standing decisions: no chat box on these pages (AeroEdits has no built-in chat; the
+user's agent works over MCP). `.cube` import is built (FX-5); colour looks are
+[GRD-1](#grd-1).
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="ui-15"></a>UI-15 | Settings window and Presets page ([built](architecture.md#ui-15)). Left: a Styles page (UI-17) in the side list. | — |
+| <a id="ui-16"></a>UI-16 | Preset edit page ([built](architecture.md#ui-16)). Left: nothing beyond George trying it in the app. | — |
+| <a id="ui-17"></a>UI-17 | Styles page in Settings ([built](architecture.md#ui-17)), with style file import and export and each style drawn. Left: a Default toggle once it is settled what "default" means beside the preset's own style. | S |
+| <a id="ui-13"></a>UI-13 | Every panel on the shared kit ([built](architecture.md#ui-13)). Nothing left. | S |
+
+## Next: what George liked in Final Phase Lite (12 Dec)
+
+George looked at [Final Phase Lite](https://github.com/Jadouminou/final-phase-lite) (MIT), the
+free companion to the paid Final Phase Mac app: a browser window beside a Claude Code or OpenCode
+session that plays a HyperFrames video live, shows the agent's steps and cost, and sends notes
+about a circled spot on a frame. Take these four parts. Circle-and-note is
+[NOTE-1](#note-1) below. Leave out any chat box (the user's agent works over MCP).
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="gfx-11"></a>GFX-11 | **Code places for graphic elements.** When a tool reads or checks a graphic (`graphics` read, the gate's report, `graphic_render` failures), each named element (id, or first class that isn't `clip`) comes with `file:line` for its markup, its CSS rule and its GSAP lines, at most eight lines in all, so a small model can change those lines with `graphic_write_file` `edits` without searching. Lite's `lib/locate.mjs` does this with a grep on `id="x"` / `#x` / `.x`. Acceptance: a test graphic gets the right lines for an id and a class; a local Qwen run (or a cheap OpenRouter model) makes "make the title red" on a library graphic in one edit; the tool text stays short (`the_tool_list_stays_small`). | S |
+| <a id="agt-6"></a>AGT-6 | **Agent activity: status, plain steps, clock, stall warning, plan.** The Agent panel already lists running calls with progress and Stop. Add: (1) a status card at the top of the panel with one plain sentence and a clock ("Cutting silences · 0:42", "Waiting for you", "No news for 6 min. It may be stuck.", "The agent stopped: <error>"), the same sentence as a small pill in the editor's top bar; (2) plain-word labels for each tool call in place of tool names ("Cutting silences", "Finding filler words", "Writing the graphic <name>", "Rendering a frame at 1:12", "Exporting"), with the tool name under a click; one map of tool (and `op`) to sentence, unknown tools shown as "Using <tool>"; (3) how long each call has run; (4) the stall line when a call has sent no progress for 5 minutes (render and export excepted), with Stop beside it; (5) the project's `plan.md` (PLAN-1) as a checklist with "n of m done" when it has `- [ ]` items; (6) when an agent rewrites a graphic that is on screen, the preview stays on the same moment and flashes "Updated: <graphic name>" for 2 s. Acceptance: tests for the stall rule on a fake clock and for the label map (every tool in the list has a sentence); `npm run screenshots` shows a running call, a stalled call, a plan and the top-bar pill. | S-M |
+| <a id="cost-6"></a>COST-6 | **Plan usage for headless agent runs.** `claude -p --output-format stream-json` prints a `rate_limit_event` with the share of the 5-hour and weekly limits used and when each resets (not documented; Lite reads `rate_limit_info.unifiedWindows`). Where the app or a script runs Claude Code headless (EVAL-1 runner, `aeroedits` agent runs started from the app if any), record the fullest window's share and reset time with the run's tokens and API-price dollars, and show it next to the spend. Skip quietly when the line is missing. Acceptance: a parser test on a saved stream; one EVAL-1 run lists plan share used. | S |
+| <a id="eval-2"></a>EVAL-2 | **Fork sessions in headless runs.** When a headless run continues an earlier session, start it with `--resume <id> --fork-session` so the original conversation stays as it was, and with `--permission-mode dontAsk --allowedTools …` so nothing waits on a permission prompt. Update [run.sh](plans/eval/run.sh) and the EVAL-1 notes in [Verification](verification.md#agent-edit-evaluation-eval-1). Acceptance: a resumed run leaves the source session's log unchanged. | S |
+
+## Next: back from the turned-down list (12 Dec)
+
+George, 12 Dec, after the v2.video research (Riley Brown's agent edits): bring back timed notes,
+the user's words with each agent run, and colour grading. These replace the earlier "turned down"
+entries for the same ideas. Nothing here starts on its own: notes wait for the user's agent.
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="note-1"></a>NOTE-1 | **Timed notes for the agent.** The user pauses the preview and adds a note at that moment, with an optional circle or box drawn on the frame; also from a DLV-6 change line and the timeline's right-click menu (UI-18). Notes live in the project (`notes.json`), held in source time like shorts, so a cut before a note moves it with the words; a note on material that was cut away shows as "cut". A Notes list (open and done, click seeks) on the UI-13 kit. The agent reads open notes through `notes` behind `more` (time, text, the circle in frame coordinates; a still only through `frame_render`) and closes each with `resolve` and one line saying what it did; the skill tells it to read open notes at the start of a run. Acceptance: a note survives a cut before it; a note in a cut-away stretch shows "cut"; an EVAL-1 run resolves two notes, one with a circle; `the_tool_list_stays_small` passes; `npm run screenshots` shows the list and a circled note. | M |
+| <a id="agt-7"></a>AGT-7 | **Agent runs as versions, with the user's words.** Each agent run (SAFE-2 run ids, a checkpoint before each) shows as a version, V1, V2…, with what the user asked in their words, the model, a one-line summary, the changes at their times (DLV-6's comparison between the run's checkpoint and its end) and the notes it resolved (NOTE-1). The MCP server does not see the chat, so the agent sends them: `request`, `model` and `summary` on a `more` action, one `request` per user message. History panel lists the versions; "Go back to V3" uses SAFE-2's run undo and is itself a new version. Kept only in the project, inside the 2 GB history. Acceptance: two runs make V1 and V2 with words and change lists; going back to V1 restores its edit as V3; an EVAL-1 run records each user message once. | M |
+| <a id="grd-1"></a>GRD-1 | **Colour grading by the agent.** FX-5 has the controls (exposure, contrast, saturation, warmth, a `.cube` LUT at an amount, camera only). Add: a correction measured from the camera's frames (black and white points, white balance from neutral areas, skin kept natural), a gentle default ("true blacks and whites, soft contrast, warmer skin, light vignette"), a grade per clip for footage from several takes or cameras, matching one clip to another, and an optional grade for the screen recording (off by default). Colour looks are saved in the style. The agent sets it through `effects` and checks before/after stills with `frame_render`. Acceptance: on a camera clip with a colour cast, a grey patch's cast drops under ΔE 3; two clips with different white balance match on skin within ΔE 5; `gpu_cpu_graded_camera_within_tolerance` covers the per-clip grade; a before/after sheet in the PR. | M |
+
+## Next: what eight AI-editing workflow videos teach (12 Dec)
+
+George sent eight videos on editing with Claude Code (27 Nov–11 Dec): Jad M.H.
+([DT1e-Fo5SIU](https://youtu.be/DT1e-Fo5SIU)), Goretska AI ([8-iWyt-L20U](https://youtu.be/8-iWyt-L20U)),
+Jack Roberts ([F1Ou8TWfa_8](https://youtu.be/F1Ou8TWfa_8)), Chase AI ([EYzW3slyG24](https://youtu.be/EYzW3slyG24)),
+Koussay Alabed ([GKk_LBuHvHs](https://youtu.be/GKk_LBuHvHs)), Joseph ([TxiP5B4TzTU](https://youtu.be/TxiP5B4TzTU)),
+Duncan Rogoff ([52beXO-k4lA](https://youtu.be/52beXO-k4lA)) and Ben AI ([tHhlKXpJEHE](https://youtu.be/tHhlKXpJEHE)).
+All of them build by hand, in skills, what AeroEdits already is: steps with an OK after each (cut,
+then a plan, then stills, then motion, then sound), a live preview so nothing re-renders, graphics
+rendered one at a time, a picture board and options before building, one design file for every
+graphic, a library reused before writing new graphics, keep the last take, timed notes (NOTE-1),
+and corrections saved as rules in the preset. Their biggest pain (re-rendering a whole video for
+one change) does not exist here. Joseph's Kallaway style (text on top, graphic in the middle, the
+person cut out at the bottom, 72% full-screen graphics, a change every 0.5–1 s) needs LAY-6's
+cut-out. Goretska's 3D demos use rigged characters with walk cycles: GEN-3's `scene3d` maker
+should take those (licence checked per model). What is new:
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="say-1"></a>SAY-1 | **Said vs shown, in `check`.** Duncan stopped trusting a video when he said "three steps" and the screen showed six boxes. For every graphic, compare the words spoken over it (its window ±2 s) with what it shows: numbers said vs numbers shown, "three things" vs the count of list items or cards (from the gate's DOM), a graphic's key word landing after the word is said, text on screen shorter than its reading time, and captions repeating the words a graphic already shows (Koussay: captions step aside there; full-frame graphics already hide them). Notes only, with the time and both texts. Acceptance: fixtures for each case flag it; a matching graphic gives no note. | S |
+| <a id="scr-1"></a>SCR-1 | **Cut against the user's script.** Ben and Koussay give Claude the script so it knows which lines to keep. The project takes an optional script (pasted or a file). The retake review then keeps the last complete take of each script line and lists lines never said and lines said twice; names in the script go to transcription as spellings. After the cut, a check reads the kept transcript against the script: nothing said twice, no line missing, no word clipped at a cut. Acceptance: a fixture transcript with three takes of one line and one missing line gives one kept take and one "missing" note; without a script nothing changes. | S-M |
+| <a id="sync-1"></a>SYNC-1 | **Camera and mic in sync.** Duncan's "fix I always forgot": the camera picture ran a little behind his voice; Chase checks lip sync on every rough cut. Measure the offset between the webcam picture and the mic: mouth opening from the face tracks (face framing already finds the face) against the speech loudness over 30 s of talk. Over one frame, propose the fix as a stream offset (one undo step); the cause belongs in AeroShoot if it repeats. Acceptance: a fixture shifted by 120 ms is found within 20 ms; an unshifted one gives nothing; preview and export use the offset. | S-M |
+| <a id="var-1"></a>VAR-1 | **Versions of one short.** Chase records three hooks for one body and posts recoloured copies as separate trial posts. A short can carry other hook takes and other palettes from its style (the four parts make a palette swap free): one call makes the versions, each its own short sharing the body's edit, named v1, v2…, each with its own package for PUB. Only when the user asks; never a batch on its own. Acceptance: two hooks × two palettes give four shorts whose bodies match frame for frame; a change to the body reaches all four. | M |
+| <a id="web-1"></a>WEB-1 | **A website as B-roll.** When a line names a website, Duncan has Claude record it: scroll to the part, zoom, a box and a label. Do it without screen recording: a full-page screenshot with chrome-headless-shell (already in the graphics runtime) and the element's box, then a `webpage` graphic that scrolls, zooms and draws the box and label in the video's style. Public pages only, no sign-in; the URL and date are kept with the picture. Acceptance: a local test page gives a 6 s graphic that ends with the box on the named element; it passes the gate at 16:9 and 9:16. | M |
+| <a id="snd-11"></a>SND-11 | **Sound effects you feel but don't notice.** Koussay and Chase: three families (whooshes on transitions and big moves, clicks and pops when something lands, a riser and a hit for a build-up), each with its own level; a small keep list (10–15 sounds) picked by ear, not the whole library; Duncan: "if you can pick out a sound effect while talking, it's too loud". Graphic cues (SND-2) pick the family from the event (full-screen in or out, element lands, `emphasize`/`count`), sit a set number of dB under speech, and a style keeps its keep list, chosen in the Sounds panel with play buttons. Still opt-in. Acceptance: cues on a test graphic get the right family and sit at least 12 dB under speech; only kept sounds are used. | S |
+| <a id="res-9"></a>RES-9 | **Learn from an edit made by hand.** Koussay gave Claude Premiere's XML of two shorts he sound-designed himself, since Claude can't hear. Read FCP7 XML, FCPXML and OTIO files (read-only): cut lengths, each sound effect's name, time and level, music level, graphic times. Feed them as measures into the RES-2 preset draft and RES-7's sound rules, like a researched video but exact. Acceptance: a Premiere-exported fixture with two sound effects gives their times and levels in the draft within one frame and 0.5 dB. | S-M |
+| <a id="eval-3"></a>EVAL-3 | **An edit driven by a free local model.** Jad edits with Qwen 4 on a Mac Mini through Ollama, slower but free. Run the EVAL-1 tutorial with a local open model through an MCP client that supports it (OpenCode, or Codex with a local provider) on George's RTX 3060: tool-call errors, wrong arguments, corrections, time. List where the tool text trips a small model and fix the worst ones (GFX-11 helps). Acceptance: a report in Verification beside the Claude baseline. | S-M |
+| <a id="agt-8"></a>AGT-8 | **A second pair of eyes, and the model split.** Chase has a fresh subagent that didn't build the graphics check the rendered frames; Jack runs critics until they agree; Ben plans on the strongest model and makes small revisions on a cheaper one. In the skill text, said once: when the client has subagents, one that didn't build the graphics checks the boards (`storyboard`, `frame_render`) against the style and the reference, and the builder fixes; plan on the strongest model, small changes may go to a cheaper one. Acceptance: an EVAL-1 run with the text misses fewer planted faults (a covered face, a cut-off word) at no more than 15% more cost. | S |
+
+## Next: Research tab (TRK)
+
+<a id="trk"></a>
+Track YouTube channels per niche (GTA 6 first), see what works, get the next video to make and
+a plan to replicate one. Design, channels, the data sources measured on 12 Dec and questions for
+George: [Research tab](research-tab.md). Order: TRK-1, TRK-2, TRK-6, TRK-3, TRK-4, TRK-5, TRK-7.
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="trk-1"></a>TRK-1 | **Profiles and refresh.** Profiles in the app data folder (GTA 6 seeded from [channels.json](gaming-research/channels.json)); refresh on request from RSS (exact new views and dates) and yt-dlp's flat listing (subscribers, length, last 30 long uploads); shorts with views (one yt-dlp call per recent short), ranked apart from long videos; add a channel from any link; daily snapshots; the numbers (× median, views a day, growth, on-topic share). A `ChannelSource` trait with the keyless source built and a YouTube Data API source stubbed behind an empty `youtubeApiKey` setting, for George to fill later. Acceptance: tests on saved feeds and a saved API answer with no network; a live refresh of the 18 channels under 3 minutes the first time, under 1 after ([details](research-tab.md#trk-1-profiles-and-refresh-back-end--m)). | M |
+| <a id="trk-2"></a>TRK-2 | **Formats.** The agent names each on-topic video's format from a list kept per profile; the app counts score, channels and saturation. Acceptance: the first GTA run finds the six formats of the first read and names every video over 3× median. | M |
+| <a id="trk-3"></a>TRK-3 | **Suggestions.** The agent reads the dashboard in layers and writes 5 ideas, each with sources, numbers, what to record and a thumbnail line; ideas keep a status and say long or short; The Aero (*mine*, Greek) keeps ideas off what George made, and titles come in Greek in his style. Acceptance: an idea citing a video not in the snapshot is refused. | M |
+| <a id="trk-4"></a>TRK-4 | **Replicate a video.** From a row or idea: `video_research get`, beats with times, the hook in full, frame boards per beat, a record list of what to do in the game, RES-2's recipe, title pattern and thumbnail. Acceptance: on one HJDoogan and one FoltynGaming video, the record list covers every beat. | M |
+| <a id="trk-5"></a>TRK-5 | **The Research tab.** A workspace beside Edit, Shorts and Clips, open with no project: videos table, format cards, ideas with "Make it" (new project with the record list in `plan.md`), a channels page. Acceptance: `npm run screenshots` of every area at phone and desktop width on a canned 18-channel profile. | L |
+| <a id="trk-6"></a>TRK-6 | **MCP access.** Ops on `video_research` (`profiles`, `refresh`, `channels`, `dashboard`, `formats`, `suggest`, `idea`), one short skill section. Acceptance: `the_tool_list_stays_small`; a headless run asked "what GTA 6 video next?" cites real videos; cost listed. | S |
+| <a id="trk-7"></a>TRK-7 | **More profiles.** Stickman documentaries, mini-drama stories, automations; faceless niches start a faceless production ([GEN](#gen)). None for now: a niche is added with its channels when George wants it. | S each |
 
 ## Next: FCL faceless videos
 
 <a id="fcl"></a>
 The Rust faceless foundation, research/script validators, narration import, visual checks,
-package integration and Broadsheet assets are already in this commit. They are not uncommitted
-plans. See [Architecture](architecture.md#faceless-productions-and-publishing) for the current
-data flow and [Verification](verification.md#faceless-and-publish-acceptance) for untried paths.
-The Python explainer repository is a historical design input, not a runtime dependency.
+package integration and Broadsheet assets are built. See [Architecture](architecture.md#faceless-productions-and-publishing)
+for the data flow and [Verification](verification.md#faceless-and-publish-acceptance) for untried paths.
+FCL-0, FCL-2, FCL-3, FCL-8 and FCL-13 to FCL-16 are done; their IDs stay reserved.
 
-| ID | Remaining work only | Acceptance / dependencies |
+| ID | Left to do | Acceptance / dependencies |
 |---|---|---|
 | FCL-1 | Improve event grouping and calibrate fit/attention only from labelled examples or our own outcomes | Preserve manual join/separate/triage and visible score parts; low-shared-word event splits remain a tuning limitation, not a failed new test. Needs labelled groups/outcome data. |
-| FCL-3 | Script panel: scenes, cited facts, duration estimate, review findings and accepted revision | Built 20 Nov (CL-13). Agent writes/reviews, no in-app script-writing model. |
-| FCL-4 | Real-script voice acceptance after CL-3 and stage-integrity fixes | No new TTS implementation needed. Follow the voice run in Verification; George listens and approves. GAP-004/008/027 are fixed. |
-| FCL-5 | Finish the dedicated Broadsheet parts | Image-library browser built 21 Nov (Images panel). 21 Nov: `dates` (timeline) and `chart` (a line over time) built, gated at 16:9, 9:16 and the split part, rendered in Broadsheet at both shapes. Covered by existing templates: source `quote`, claim `verdict`, comparison `bars`, flow `steps-link`, objects a picture in a graphic of the agent's own. Left to decide: artifact (a screenshot with its line marked), gates (pass/fail checks), tiles (a grid of names), anchor and flip3d have no definition here; build one when a real story needs it. STY-2 reference approval and runtime compatibility constrain visual work. |
-| FCL-6 | Agent-run real-film visual acceptance; generated-image and screenshot intake workflow | `faceless/visuals.rs` and action-word cues already exist. Intake built 21 Nov: `library` `kind: image` `use` takes a screenshot or the user's picture (`file`, credit `source`) and `draw` makes an illustration in the graphic's look at the video's shape (OpenRouter image model, about 7 cents); each is recorded in the graphic's `pictures.json`, listed per beat in `beats.json`, and `check` asks for the credit in the description and the AI disclosure. The `picture` part places one on a beat (empty, it blocks the visuals stage). Left: verify gap fill, word/action cues, reading time and visual variety on a complete production. Requires accepted voice and source assets. |
-| FCL-7 | Faceless openings/bed in library, enabled by these presets and ducked | Built 17 Nov (CL-11); measured in the smoke test. Left: George listens to a real production's bed and opening before the defaults stay. Library licences are CC0 (`assets/music`, `assets/sounds` LICENSES). |
-| FCL-9 | Release-time wording/source recheck, made-list/status acceptance | Recheck built 17 Nov (CL-12, mocked). Left: an approved private upload (PUB-2) showing the made-list and status outcomes, and a scheduled one. |
-| FCL-10 | Complete Preset Run integration for app-owned steps, then EVAL-1 for long and short | Faceless MCP operations/methods already exist behind `more`. 21 Nov: Preset Run follows a production's stage (reports read, visuals check with fill, opening sound, music bed; paid narration and agent steps listed, never run). Left: EVAL-1. Both formats reach approved private upload with correction/time/cost evidence. Requires preceding FCL/PUB acceptance. |
-
-FCL-0 is built foundation; FCL-2's validator/network defects GAP-013/026 are fixed;
-FCL-8's remaining thumbnail generation is PUB-1. These IDs stay reserved; their completed
-implementation narratives and duplicate tasks were removed.
-
-<a id="pub-1"></a>
-### PUB-1 — Generated thumbnails
-
-Built 20 Nov (CL-14): `publish/generate.rs`. A style's thumbnail look is `Style.thumbnail` (rules)
-and its references marked `thumbnail` (examples sent with the brief), so no new settings store.
-Broadsheet has rules; no style has example thumbnails yet. Left: George judges real generated
-thumbnails, and a style gets example thumbnails once he has ones he likes.
+| FCL-4 | Real-script voice acceptance | No new TTS implementation needed. Follow the voice run in Verification; George listens and approves. |
+| FCL-5 | Finish the dedicated Broadsheet parts | Left to decide: artifact (a screenshot with its line marked), gates (pass/fail checks), tiles (a grid of names), anchor and flip3d have no definition here; build one when a real story needs it. STY-2 reference approval and runtime compatibility constrain visual work. |
+| FCL-6 | Agent-run real-film visual acceptance | Intake is built (`library` `kind: image` `use`/`draw`). Left: verify gap fill, word/action cues, reading time and visual variety on a complete production. Requires accepted voice and source assets. |
+| FCL-7 | Faceless openings and bed | Built 17 Nov (CL-11). Left: George listens to a real production's bed and opening before the defaults stay. |
+| FCL-9 | Made-list and status acceptance | Recheck built 17 Nov (CL-12, mocked). Left: an approved private upload (PUB-2) showing the made-list and status outcomes, and a scheduled one. |
+| FCL-10 | EVAL-1 for long and short | Preset Run follows a production's stage. Left: EVAL-1; both formats reach approved private upload with correction/time/cost evidence. Requires preceding FCL/PUB acceptance. |
 
 <a id="pub-2"></a>
 ### PUB-2 — Validate the existing upload workflow
 
 Zernio account/channel selection, private/scheduled/draft requests, journal and lost-reply
-lookup exist in `publish/{mod,zernio}.rs` and `commands/publish.rs`. Remaining: a real private
+lookup exist in `publish/{mod,zernio}.rs` and `commands/publish.rs`. Left: a real private
 upload approved and performed by George, with saved package, correct disclosure/channel,
 real visibility, Studio link, retry and status behavior. Do not infer success from a returned
-post alone. [GAP-002](gap.md#gap-002) owns release/metadata-change policy; GAP-011/016 own safe
-submission. FCL-9 owns faceless release-time/source checks. No live upload was performed here.
+post alone. FCL-9 owns faceless release-time/source checks. No live upload was performed yet.
 
 ## Checks waiting on George
 
-These do not block unrelated work.
+Built and tested; each needs George's eyes, ears or machine. They do not block other work.
 
-- **FIX-9:** enable Transcription settings → AI agents → Allow, then verify a real Codex
-  transcription session. Verify recorded authorization, not just response wording.
-- <a id="cost-2"></a>**COST-2:** determine whether the Claude desktop app sends every tool
-  upfront. Claude Code and Codex measurements already support on-demand schemas. Change tool
-  exposure only if this client needs it; do not assume Codex refreshes lists mid-session.
-- Listen to built-in music and real take matching. EQ strength (60% of the measured difference,
-  capped at 4 dB) is still a tuning choice, and mood tags need ears.
-- Renew the rejected ElevenLabs key in settings, or continue using OpenRouter fallback.
-- Supply a longer real Greek recording: EL-B is only 13 seconds, so EL-A's synthetic case
-  still carries most of the Greek evaluation.
+- <a id="snd-8"></a>**SND-8** ([built](architecture.md#snd-8)): **bug** (9 Dec): adding music
+  stops the app's playback for good. 10 Dec: playback now recovers: Play, Pause and Seek start
+  again after an error, and a panic no longer ends the media worker. The cause on his machine was
+  not reproduced (a bar-repeated bed mixes fine in a test). He adds music, presses Play, and if it
+  stops, says what the preview area shows; then he listens to a repeat join.
+- <a id="snd-5"></a>**SND-5** ([built](architecture.md#snd-5)): each noise model's cleaned audio
+  is kept in the project (9 Dec); he checks that switching back is quick.
+- <a id="pub-1"></a>**PUB-1** ([built](architecture.md#pub-1)): the thumbnail photo library and
+  prompt improver (9 Dec). He adds his photos, draws real thumbnails and judges them; a style gets
+  example thumbnails once he has ones he likes.
+- <a id="lay-4"></a>**LAY-4** ([built](architecture.md#lay-4)): "not good enough" (9 Dec): the
+  background is not removed well. The fix is [LAY-6](#lay-6).
+- <a id="lay-5"></a>**LAY-5** ([built](architecture.md#lay-5)): graphics behind the person; an
+  STY-2 sample on the 25 Oct take that he keeps.
+- <a id="fcl-11"></a>**FCL-11** ([built](architecture.md#fcl-11)) and <a id="fcl-12"></a>**FCL-12**
+  ([built](architecture.md#fcl-12)): his look at a faceless short with the depth push, and his
+  listen to a full faceless short on the free draft voice (drafts only, or more).
+- How to test, written out for him (9 Dec, [Verification](verification.md#georges-checks)):
+  FCL-11, FCL-12, LAY-5, <a id="fx-1"></a>FX-1, <a id="gfx-9"></a>GFX-9, <a id="snd-2"></a>SND-2,
+  <a id="lay-3"></a>LAY-3 and <a id="ftg-2"></a>FTG-2. They stay here until he has tried them.
+- Greek: a longer real Greek recording (EL-B is 13 s), later (George, 9 Dec).
 
-## Engineering follow-ups
+## Later: a better person cut-out (LAY-6)
 
-The former issue table is merged into [gap.md](gap.md): direct-action ownership → GAP-029,
-sampled graphic/phone checks → GAP-030, reworded restarts → GAP-031, orphan folders → GAP-032.
-Over-face design belongs to STY-2; matched fast/thorough evaluation belongs to
-[Verification](verification.md#fast-against-thorough). These links replace duplicate reports.
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="lay-6"></a>LAY-6 | **Remove the background properly** (George, 9 Dec: "Background is not removed well" in the Presenter cut-out, LAY-4; the same matte drives FX-1 and LAY-5). Seen on his 8 Dec recording: the cut-out keeps his black gaming chair, half-clear smudges of the bag and bed behind him and faint pillows. Causes: MediaPipe selfie segmentation (450 KB) is a small model; the camera picture is squashed from 16:9 to 256×256; each matte is blended 35% with the last (it lags a move); its soft values are used as they come, so a 30% "maybe person" shows the room through. Work: try MODNet (Apache-2.0, 26 MB, CPU) and BiRefNet lite (MIT, 115 MB fp16, needs the GPU pack for a long recording) on his recording with the `matte_probe` sheet (frame beside its cut-out over magenta); keep the one that drops the chair and the clutter; keep the camera's shape (pad, not squash), sharpen the edge against the full-size frame, drop the lag, and store a finer matte. George's OK to download the two models for the test is still needed. Acceptance: on the 8 Dec recording at 5, 15, 30 and 45 s the chair and the clutter are gone and the hair and shoulders keep a clean edge, in a probe sheet George sees; preview and export match (`gpu_cpu_camera_backdrops_within_tolerance`). | M |
+
+<a id="gen"></a>
+## Later: faceless genres (GEN)
+
+George, 9 Dec: styles for kinds of faceless video (documentary, mini-drama, stickman, 3D, AI
+video, 3D in a blocky game look), improved over time as the baseline for faceless videos. The
+architecture first; the topic of a video is not part of it. Not started: he gives one reference
+video of the first genre when this begins.
+
+Faceless had one genre, the checked news explainer, with fixed stages, writing rules and
+visuals check. GEN-1 split the genre from the pipeline ([`faceless/genre.rs`](../src-tauri/src/faceless/genre.rs));
+the writing rules and visuals check are still the explainer's. The plan:
+
+- **A genre is a preset** (method, rules, choices, default style), with a new `faceless` part.
+  Format (long, short) stays on the production, so genres and formats don't multiply.
+- **The `faceless` part decides**: story source (checked facts, research, fiction), script kind
+  (narrated, or lines by character), voices (one narrator or a cast), shot makers, pace (seconds
+  a shot), and which stages run (fiction skips research, a cast adds a cast stage; stage IDs stay).
+
+| Genre | Story | Script | Voices | Shot makers | Pace |
+|---|---|---|---|---|---|
+| Explainer (today) | news, checked facts | narrated | narrator | graphics, pictures | 5–8 s |
+| Documentary | research, facts | narrated | narrator | pictures + depth push, maps, dates | 6–10 s |
+| Mini-drama | fiction | lines | cast | AI stills → AI video | 2–4 s |
+| Stickman | either | lines or narrated | cast or narrator | stickman rig | 2–4 s |
+| 3D / blocky game | either | lines or narrated | cast | three.js scenes | 3–5 s |
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="gen-1"></a>GEN-1 | **Genre part and one script model: what is left.** Built ([Architecture](architecture.md#gen-1-built)): the preset's `faceless` part (story, script kind, voices, shot makers, pace), the stage list from it (fiction skips research, a cast adds the cast stage), scenes with `lines` and `shots`, narration as the narrator's line, fact checks only when the genre researches; the explainer is the first genre. Left: nothing for GEN-1; a genre of one's own is written as a preset (the Faceless tab picks it). | S |
+| <a id="gen-2"></a>GEN-2 | **Characters: what is left.** Built ([Architecture](architecture.md#gen-2-built)): `library` `kind: character` (name, voice, look references, one block per shot maker), `faceless` `cast` `characters`, a cast voiced line by line in each speaker's voice, the free draft too (a Kokoro voice per speaker), Settings › Characters with a voice list. Left: a line's `emotion` reaches only a voice that takes instructions (OpenAI gpt-4o-mini-tts), so Eleven v4 Turbo reads it plainly; the makers reading their blocks come with GEN-3. | M |
+| <a id="gen-3"></a>GEN-3 | **Shot makers: what is left.** Built ([Architecture](architecture.md#gen-3-built)): the contract (a shot spec in, a timeline clip out), `graphics` and `still` over today's templates, `faceless` `shots`, the visuals check on the genre's pace and makers. Left: `stickman` (an SVG rig in HyperFrames: poses, walk and talk cycles, props; local, free, deterministic), `scene3d` (three.js with CC0 models, KIT-11 with characters), `aivideo` (paid image-to-video from a character's still, price shown first); they refuse as not built until George picks a genre. Acceptance: each maker passes the graphics gate at 16:9 and 9:16; one shot of each in a contact sheet. One maker per genre, as the genres come. | L |
+| <a id="gen-4"></a>GEN-4 | **Genres from reference videos.** `video_research` `recipe` drafts a genre (shot types and shares from RES-8, pace, how many voices, music, style) the user accepts, like RES-2 drafts a preset. Acceptance: a recipe from George's reference gives a genre whose test production matches its pace within 20%. | M |
+| <a id="gen-5"></a>GEN-5 | **First new genre end to end**, from George's reference. Suggested: stickman (tests cast, lines, shots and a new maker with no paid video). Then documentary (closest to today), then mini-drama and 3D once AI video and 3D scenes are judged good enough for their cost. A blocky game look uses our own low-poly characters and worlds, never a game's own avatars or art. Acceptance: a short in the genre renders; George judges it. | M/L |
+
+## Later: gaming
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="gam-1"></a>GAM-1 | **Gameplay clip formats: what is left.** Built ([Architecture](architecture.md#gam-1-built)): pieces by time, per-clip framing, slow replays, two clips stacked in step, rank and verdict cards on a clip, and Clips tab controls for framing, replay and stacking. Left: a check on a real gameplay recording. | S |
+| <a id="gam-2"></a>GAM-2 | **Keep game moments: what is left.** Steps 1 and 2 are built ([Architecture](architecture.md#gam-2-built)): `silence` `protect` with `keepGameMoments` keeps game speech and action (input bursts, game loudness spikes) and cuts only dead time. The Jump cuts panel has the switch and the action sensitivity (13 Dec). Left: (2) a check on a real fullscreen gameplay recording that AeroShoot captures keys and mouse in fullscreen, and tuning of the 4 s minimum and the spike level on it; (3) screen motion or a short-clip check ([GAM-6](#gam-6)) only for unclear stretches such as car radio vs cutscene. | S |
+| <a id="gam-4"></a>GAM-4 | **Gaming captions: what is left.** Built so far ([Architecture](architecture.md#gam-4-built)): camera only while talking, the blurred-screen background, a shortest time on screen, captions kept off the camera, split/join counts on the caption track, caption looks that differ clearly (outline width, word colour, position by layout; 13 Dec). Left: George judges the looks on [the contact sheet](architecture.md#gam-4-built) and picks which a preset or style should wear. | S |
+| <a id="gam-6"></a>GAM-6 | **Multimodal payloads for in-app passes (optional).** Built so far ([Architecture](architecture.md#gam-6-built)): game speech, inputs and game loudness in storyboards and `timeline_view`, and `timeline_view` `slice` for agents that hear. Left: send audio or video in `ai/client.rs` if an in-app pass calls Gemini through OpenRouter directly. | S |
+
+## Next: edit for watch time (RET)
+
+George (13 Dec) guessed the agent is never told to edit like a professional editor whose goal
+is high view duration. Right for the long video: `mcp/skill/rules.md` frames the agent as running
+passes in order and reporting back; the Tutorial and Gaming methods never name the viewer's
+watch time; the app's filler prompt says "be conservative". Only the clips/shorts prompt (hook
+first, payoff last) and the faceless script reviews (`leave_points`, `hook_score`) aim at it. RET-1 (built 13 Dec, [Architecture](architecture.md#ret-1-built)) now says the goal once in `rules.md` and the two methods. RET-2 (built 13 Dec, [Architecture](architecture.md#ret-2-built)) adds the retention review before export.
+
+## Next: high-energy edits (HYP)
+
+George (13 Dec) likes the dense gaming edits of Caylus and Foltyn: a sound, a snap zoom, a
+pop-up word or a shake on every joke, fail or win. He likes doing it as passes, "how editors
+work". Analysis: [High-energy edit style](https://claude.ai/artifact/8CpakX5Dcw2Sf7XHDZSBxr).
+Build the general style, never their branding or assets. HYP-1 to HYP-6 need nothing from
+George; HYP-7 waits for his references and picks. HYP-2 (snap zoom, shake and flash) is built
+([Architecture](architecture.md#hyp-2-built)), and HYP-4 pop words
+([Architecture](architecture.md#hyp-4-built)); so is HYP-6 (freeze frame with a spotlight and an
+arrow, music drop, pitch up, echo and bleep: [Architecture](architecture.md#hyp-6-built)).
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="hyp-1"></a>HYP-1 | **Moment finder pass: what is left.** Built 13 Dec ([Architecture](architecture.md#hyp-1-built)): `moments` finds jokes, fails, wins, shocks and reactions with a strength, from loud lines and phrases, game spikes, sudden quiet, laughter, input bursts and one AI pass; kept per project, cleared by a cut, named in `status`. Left: a check on a real gameplay recording, and tuning of the spike and quiet levels on it. | S |
+| <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7). The headless dogfood of a longer made-up gameplay take (1:32, game sound, transcript) ran 14 Dec ([#158](https://github.com/CreaperLost/Automated-Editor/pull/158)). | S |
+| <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
+
+## Deferred work
+
+Order within the table is the suggested order. None supersedes the shorts style or George's next
+real edit.
+
+| ID | Work and acceptance boundary | Size |
+|---|---|---|
+| <a id="loop-1"></a>LOOP-1 | Use accepted/rejected proposals, restored cuts and redone graphics to propose improvements to methods, styles and templates. Built so far: [Architecture](architecture.md#loop-1). Left: across projects, and proposals for style and template changes (their own review step), once George has corrections to learn from. | L |
+| <a id="cost-3"></a>COST-3 | Cheaper narrow reviewers, retained only if EVAL-1 quality holds. Built so far: [Architecture](architecture.md#cost-3). Left: rerun the English cases (their transcripts are on George's disk) and EVAL-1. | M |
+| <a id="ver-1"></a>VER-1 | Repeat Windows bridge-to-export verification on macOS when macOS work resumes. Built so far: [Architecture](architecture.md#ver-1). Left: needs a real Mac: the windowed app (preview window, Swift playback bridges, audio out), the installed app's socket with a real agent (Claude app, Codex), and a real `.aero` from AeroShoot. | M |
+| <a id="ftg-5"></a>FTG-5 | Import external word transcripts only if trivially small; not currently needed. | S |
+| <a id="gen-6"></a>GEN-6 | **Generated shots on the user's own footage** (Ben and Jack, 12 Dec videos): relight, a new background, a second camera angle, extending a clip from its last frame, and AI B-roll for a line no real clip can show, through a paid video model on the user's key. Price shown first, one short sample before the rest, each clip as long as the one it replaces, lips kept in sync. Behind GEN-3's `aivideo` contract. Waits for George: faces and lip sync are the same bar that paused re-voicing on 18 Oct. Acceptance: a sample angle change on the 25 Oct take that George keeps, with its cost. | L |
+| <a id="dep-2"></a>DEP-2 | Quarterly dependency review, next February 2027 (early round done 28 Nov for open advisories: see [Verification](verification.md#dependency-review)), or sooner for an advisory or measured gain; follow Verification. | S |
+| <a id="dep-4"></a>DEP-4 | `ort` 2.0 and parakeet-rs 0.4, when `ort` leaves release candidates (28 Nov: still none; rc.15 is the newest, parakeet-rs is at 0.4.4): one ONNX Runtime environment handed to every model (seven call sites), a CUDA pack matching the newer ONNX Runtime, then the Parakeet, face detection and pack probes. | S-M |
 
 <a id="unscheduled-capabilities"></a>
 ### Unscheduled capabilities
 
-Promote only when a real job needs them. These are missing features, not newly confirmed bugs.
+Promote only when a real job needs them.
 
 | Capability / affected paths | Acceptance and dependency |
 |---|---|
 | Resume stopped long analysis (`mcp/tools.rs`, job-owning command) | First identify a job expensive to restart; persist inputs/progress safely and prove resume equals a fresh run. Cancellation already exists. |
-| Per-video time/provider-spend report (`spend.rs`, job/provider boundaries, UI) | 21 Nov: each paid call the app makes for a project (narration, Treg searches and page reads, release checks, drawn pictures, thumbnails, online transcription) goes to `spend.json`; `status` gives the total and `spend: true` lists it by provider and step. A cost the service didn't report stays unknown. The Export page shows it folded (total, by provider, the latest 30 calls). Left: time spent, the agent's tokens, story discovery and the AI review passes are not counted. |
-| Remaining “changed here” chips (`components/layouts/`, short settings, `preset/`) | 21 Nov: the video's Layouts section shows its chips (hidden while a short is in view), and a short's settings show what its look changed from its own kind's preset (shorts or clips), each taken back for that short only (`presetMarks.test.ts`). Left: none known; reopen if another settings panel lacks them. |
+| Spend report: time and tokens (`spend.rs`) | Paid calls the app makes are already counted per project (`spend.json`, Export page). Left: time spent, the agent's tokens and story discovery. |
 
-## Deferred work
-
-Order within each group is the suggested order. S ≈ two days, M ≈ a week, L > a week.
-None supersedes the shorts style or George's next real edit.
-
-| ID | Work and acceptance boundary | Size |
-|---|---|---|
-| <a id="loop-1"></a>LOOP-1 | Use accepted/rejected proposals, restored cuts and redone graphics to propose improvements to methods, styles and templates. User accepts each change; no hidden learning. 21 Nov, first part (`corrections.rs`): `proposals_list` `corrections: true` counts what the user did with the agent's work on a project (cut items accepted and rejected by kind with examples, timeline edits turned down, actions undone, their own steps since: time put back, graphic files, zooms, layouts), and the skill sends a repeated correction to `propose_rule` for the user to accept. Left: across projects, and proposals for style and template changes (their own review step), once George has corrections to learn from. | L |
-| <a id="snd-2"></a>SND-2 | Opt-in cues at graphic events. Built 21 Nov (`graphic_cues.rs`): `library` `kind: sound` `op: cues` places the style's `sound.cues` (role to library sound) where each graphic comes on (`in`, else `whoosh`), at moments its composition marks (`data-cues="0.4:pop"`) and where one held 2 s goes off (`out`). Each sound's loudest moment lands on the moment; at least 1.5 s apart and 6 a minute (entrances first); its own "Graphic cues" track ducked 8 dB under speech; one undo step that replaces the last. Left: no style has cues yet and the first ones were judged weak, so George listens and picks the sounds before a style or preset uses them. | M/L |
-| <a id="ftg-2"></a>FTG-2 | Saved selects and B-roll from own footage: reviewed batch, video-only streams, free overlay track, narration untouched, word anchors. Built 21 Nov: `propose_edit` `broll` items (`media`, `fromS` or `select` = the words of a FTG-3 notes moment, `lengthS` default 4, `atWord` or `atS`) become placements of the media's picture streams only, each on the first video track above the bottom one that is free there or a new one, checked to move nothing, in the one batch the user accepts. Left: B-roll's own sound (off by design), and a real edit to judge it. | M |
-| <a id="ftg-3"></a>FTG-3 | Cache source descriptions/tags from sparse boards against fingerprints. Built 21 Nov (`source_notes.rs`): `source_search` `media` shows a board of 12 frames spread over it and any notes; `media_import` `notes` (description, tags, moments) keeps them app-wide by a fingerprint of the media's bytes (size, first and last 256 KB), so a copy anywhere is never described again; `source_search` `query` finds footage by its notes beside the transcripts. Left: OCR, only if keyword search misses on real footage. | M |
-| <a id="ftg-4"></a>FTG-4 | Natural take ordering, missing/duplicate checks and script-guided assembly with alternatives in one proposal. Built 21 Nov (`assemble.rs`): `propose_edit` `assemble` puts imported takes together in one batch from `atS` (default the end). With `script`, each line comes from the take that says most of its words in order (60% at least; the later take when as good), trimmed to them with 0.15 s room; the batch lists the other takes that say it, the lines none says and the takes the script doesn't use. Without, the takes go whole in name order (2 before 10), and a take a later one says again is left out. Left: a real multi-take shoot to judge the matching. | M |
-| <a id="ftg-6"></a>FTG-6 | Stock providers using the user's key; record licences and download only on acceptance. Built 21 Nov (`stock.rs`), Pexels only (free, its licence needs no credit): the key goes in Settings → Accounts (`PEXELS_API_KEY` overrides it); `source_search` `stock` shows numbered previews and nothing is downloaded; `media_import` `stock` proposes ids as a batch only the user accepts (never autopilot), which downloads them into `media/stock/` and imports them with their licence and source, one undo step. Left: a live check once George has a key, and other providers only if Pexels runs short. | M |
-| <a id="ftg-5"></a>FTG-5 | Import external word transcripts only if trivially small; not currently needed. | S |
-| <a id="lay-3"></a>LAY-3 | Bounded auto layouts on top of `pick`. Built 21 Nov: the `paced` pick rule (off by default) holds screen 2–8 s and camera 2–5 s, carries a long rest on as a punch-in 1.5–4 s, and starts at most `shotsPerMinute` (default 3) shots in any minute, keeping the opening line first, then busy screen, then rests. One undoable step; the dry run lists the shots and `storyboard` shows them once applied. Left: George judges the pacing on a real edit before any preset turns it on. | M |
-| <a id="fx-1"></a>FX-1 | Cached per-recording camera segmentation for background removal/blur/replacement; composite in wgpu. 21 Nov, first part (`face/matte.rs`): MediaPipe selfie segmentation (Apache-2.0, 450 KB ONNX, downloaded on first use and checked by hash) finds the person 10 times a second of a camera stream in the background (about 11 ms a matte on the CPU), smoothed over time, kept as `mattes/<asset>.<stream>.bin` (256² deflated, about 4 KB a matte) in the asset's own time. 21 Nov, second part: the style's camera `background` (`none`, `blur`, `remove`, `color` with `backgroundColor`; Style panel, Frame, "Behind the person") draws the person over a blurred room, nothing (what is behind the camera shows; its ring and shadow go) or one colour, from the matte at the camera's own time, in the wgpu shader and the CPU path alike (`gpu_cpu_camera_backdrops_within_tolerance`). Mattes start the first time a frame asks for them; an export waits for them. Left: the blur takes a little of the person's edge into the room (a dark halo round hair); George judges it on his own camera. | L |
-| <a id="lay-4"></a>LAY-4 | Presenter cut-out layout, dependent on FX-1's matte. Built 21 Nov: the `presenter` layout (built-in "Presenter"; `right`, `sizePct` 40–90 of the height, `screen`) stands the camera's person, cut out of their room by the matte, on the bottom edge in front of the screen, with no ring or shadow; a move into or out of it takes the room away gradually. Mattes start the first time it shows and an export waits for them; until they exist the camera shows whole. Left: George judges it on his own camera. | M |
-| <a id="dlv-3"></a>DLV-3 | Standalone alpha graphics, then constrained FCP7 XML/OTIO handoff. Test in the destination editor and report what was flattened. 21 Nov, first part (`export/graphics_out.rs`): `export` `file: graphics` (Export page, Graphics) writes each graphic on a shown track, as the export renders it (its slot, size and frame rate), as a QuickTime ProRes 4444 with alpha into `<name> graphics/`, named in timeline order with where it starts (`02 1m13.00s Section title.mov`). 22 Nov, second part (`export/handoff.rs`), for all three editors (George): `export` `file: editor` (Export page, For editors) writes `<name> for editors/` with the cut as `<name>.fcpxml` (FCPXML 1.9: Final Cut, Resolve) and `<name>.xml` (FCP7 XML: Premiere, Resolve), every clip on its track and time read from its own file (a recording's segment files), the graphics in `Graphics/`, and `Read me.txt` saying what is not carried over (layouts, zooms, crops, captions, sound cleanup and levels; speed changes play at normal speed). Both files read back right in OpenTimelineIO's adapters. Left: George opening one in each editor. | M→L |
-| <a id="dlv-5"></a>DLV-5 | Real 16:9→9:16 reformat preserving UI targets, cursor relationships and reading time. 22 Nov, first part (`reframe.rs`): where a screen fills a part narrower than the recording (a short, a 9:16 video), the view goes where the work is, planned once from the telemetry like a camera operator: still while clicks, the typing caret and where the pointer lands stay well inside it; an eased move (0.3 to 0.7 s) that arrives 0.6 s before a click or typing; at least 1.2 s held after each move to read. Zooms take over from it as they start. On by default (`followAction` in the short's look, Shorts → "Follow the work"). 22 Nov, second part: the whole video as a 9:16 version in one step (Export page, "9:16 version"; `export` `vertical: true`; `shorts::vertical_document`): the same edit, both pictures stacked as in a short where the video shows both, its sections kept, captions on when transcribed, as `<project> (vertical).mp4`, in the list of exports like the others. Left: George judging it on a real recording. | L |
-| <a id="snd-5"></a>SND-5 | Neural noise removal. Built 22 Nov (`media/declick.rs`): Audio → Noise reduction → Neural (`noiseModel: neural`) runs RNNoise (`nnnoiseless`, BSD-3, model built in, about 100× real time on one core) once over each speech file where noise reduction is on, at 48 kHz and back, keeping every frame; mixed back so noise falls by the track's dB at most. Loudness and the other analyses measure the cleaned copy. Left: George compares it with Steady on a real recording. | S-M |
-| <a id="snd-6"></a>SND-6 | Speech guard for silence cuts. Built 22 Nov (`dsp/speech.rs`): with `speechGuard: true` on the silence pass, RNNoise's voice probability (every 10 ms, the noise model already built in; Silero would need a download) marks speech, held 150 ms either side, and no silence cut overlaps it, so quiet words under the level threshold stay. It never cuts by itself. Off by default: it also hears steady tones as voice, and it changed eight tests built on tone fixtures. Test: quiet flite speech under -38 dBFS is cut without it and kept with it. Left: George tries it on a real recording before a preset turns it on. | S-M |
-| <a id="ftg-7"></a>FTG-7 | Shot changes in imported footage. Built 22 Nov (`media/shots.rs`): FFmpeg's `scdet` (score 10, on a 256 px copy; cached per file) finds hard cuts in a video file; `source_search` `media` then says where each shot starts and its board shows one frame per shot (the longest 12 when there are more) instead of 12 evenly spread. TransNet V2 only if `scdet` misses on real footage. | S |
-| <a id="snd-7"></a>SND-7 | Voice chain. Built 22 Nov (same cleaned copy as SND-5 and the mouth-click repair): Audio → Voice chain (`voiceChain`) puts speech through FFmpeg's high-pass at 80 Hz, a 3:1 compressor over -20 dBFS and a de-esser; the leveller and normalization still set the level. Off by default. Left: George listens. | S-M |
-| <a id="ftg-8"></a>FTG-8 | Videos from a link. Built 22 Nov (`web_video.rs`): `media_import` `url` (`fromS`/`toS` for part) and the Media panel's link button download with yt-dlp (fetched on first use from its GitHub release and checked against its sums; updated once when a download fails) into `media/downloads/`, H.264 up to 1080p first, then import it with the licence the site states (Creative Commons links; else `unknown` with the link). YouTube needs a JS runtime: the graphics runtime's Node is passed when installed. The panel shows the download's progress and a Stop. Left: a live YouTube check from George's PC (the cloud VM is asked to sign in). | S |
-| <a id="clip-2"></a>CLIP-2 | Excitement as a clip hint, Clipper's idea without chat. Built 22 Nov (`lively.rs`): `clips` `op: lively` lists the edit's lines whose speech runs 4 dB or more over the median of the lines within 5 minutes (from the speech file's measured loudness), and lines with reaction phrases ("no way", "let's go", "look at this"…), loudest first, with their word ids; the clips method reads it first. `create` with `hook: true` opens the clip on its loudest 3 s of speech (inside one line), moved to the front; its piece plays what is before and after it, since a moment plays once in a clip. Left: judging both on a real video. | M |
-| <a id="ui-2"></a>UI-2 | Timeline upgrades seen in OpenCut. Built 22 Nov: Duplicate (toolbar, Ctrl+Shift+D; `duplicate` edit) copies the selected clips with their partners, sound, look and speed to right after them; a gain line drawn on each sound clip, with its fades as ramps, dragged up or down for gain (double-click: 0 dB; the selection moves together). Box-select was already there. Markers: M drops one at the playhead (or removes the one there), [ and ] jump between them, a click on one goes there; anchored in source time like chapters, so they follow cuts; one undo step each; never exported. Zoom glide curve in the zoom settings (Smooth, Snappy, Gentle, Even; `curve` in a preset's zoom settings). Graphics already ease per look (app, calm, bold). Notes on markers in the Chapters tab (each marker with its time, a note to edit and remove). | M |
-| <a id="enc-1"></a>ENC-1 | Software export at x264 `medium`, as HandBrake's quality presets. Done 22 Nov: 7% smaller than `fast` at the same SSIM on an upscaled screen recording, about as fast; CRF values and the GPU encoders unchanged. | S |
-| <a id="gfx-9"></a>GFX-9 | 3D graphics with three.js, raea's 3D without a second renderer. Built 22 Nov (`graphics/three.rs`): a graphic maps `three` and `three/addons/` in an import map and draws on HyperFrames' `hf-seek` event; the render stages three.js 0.187 (MIT, fetched once from npm, 4.8 MB, checked by hash) and each addon it imports, and a CDN link becomes the local name. Templates `scene-title` (flat title over turning blocks in the look's colours) and `device` (a picture on a 3D laptop, or a phone when it is tall, turning to face the viewer by `cue`). `graphic_check`'s "3D drawn from the seek" fails a clock of its own and warns on type set in 3D. Both pass the real gate on software GL. Left: George judges the look on a real video. | M |
-| <a id="fx-6"></a>FX-6 | 3D tilt of the screen recording, George's pick after GFX-9. Built 22 Nov: the style's `frame.screen` `turnDeg` and `leanDeg` (-25 to 25; Style panel, Frame, "Screen 3D turn/lean") turn a fitted screen in 3D about its middle, seen in perspective, with its shadow, cursor and effects; it flattens as a zoom comes in (flat by 1.5×) and tilts back as it leaves. A layer's `Tilt` goes to the GPU as clip-space `w` (perspective-correct) and to the CPU path as the inverse homography (`gpu_cpu_tilted_screen_within_tolerance`). A filled screen never tilts. Left: George picks the angles on a real video. | M |
-| <a id="cost-3"></a>COST-3 | Cheaper narrow reviewers, retained only if EVAL-1 quality holds. Not urgent (1 Nov). | M |
-| <a id="ver-1"></a>VER-1 | Repeat Windows bridge-to-export verification on macOS when macOS work resumes. | M |
-| <a id="dep-2"></a>DEP-2 | Quarterly dependency review, next January 2027, or sooner for an advisory or measured gain; follow Verification. | S |
-| <a id="dep-3"></a>DEP-3 | Tailwind 3 to 4, by hand or checking every change: the upgrade tool changes 266 places in 45 files and also rewrote the saved `EffectKind` value `"blur"`. Then compare every panel with the old build. | M |
-| <a id="dep-4"></a>DEP-4 | `ort` 2.0 and parakeet-rs 0.4, when `ort` leaves release candidates: one ONNX Runtime environment handed to every model (seven call sites), a CUDA pack matching the newer ONNX Runtime, then the Parakeet, face detection and pack probes. | S-M |
-| <a id="fx-5"></a>FX-5 | LUT import/simple grade with preview/export parity. Parked: not needed for the channel. | M |
+Also unscheduled: alternate review timelines, narration fixes, relinking/media bins,
+cross-project copying, arbitrary reference-range export, reduced motion, versioned delivery safe
+zones, music-beat boards, cuts or graphics on the beat. Do not resurrect dropped scope listed in
+[Product](product.md#out-of-scope).
 
 AeroShoot work belongs in the recorder repo: exact segment boundaries (O03, overlap up to one
 frame) and removal of the 10 ms system-audio gap at boundaries (O04). The editor tolerates both.
-
-Promote unscheduled ideas only when a real edit needs them: alternate review timelines,
-narration fixes, relinking/media bins, cross-project copying, arbitrary reference-range export,
-reduced motion, versioned delivery safe zones and
-music-beat boards. Do not resurrect dropped scope listed in [Product](product.md#out-of-scope).

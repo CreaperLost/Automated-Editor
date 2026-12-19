@@ -34,7 +34,22 @@ pub fn folder_of(preset: &Preset) -> Option<PathBuf> {
 }
 
 /// Preset `name` from `presets` (the built-ins first; any case).
+/// The preset named `name`, or written as `preset` lists it ("high-energy" for High energy).
 pub fn load_in(presets: &Path, name: &str) -> Result<Preset, String> {
+    load_exact(presets, name).or_else(|error| {
+        let wanted = crate::graphics::library::slug(name.trim());
+        builtin()
+            .into_iter()
+            .map(|p| p.name)
+            .chain(crate::style::store::folders_with(presets, FILE))
+            .find(|n| {
+                crate::graphics::library::slug(n) == wanted && !n.eq_ignore_ascii_case(name.trim())
+            })
+            .map_or(Err(error), |real| load_exact(presets, &real))
+    })
+}
+
+fn load_exact(presets: &Path, name: &str) -> Result<Preset, String> {
     let wanted = name.trim();
     if let Some(preset) = builtin()
         .into_iter()
@@ -421,6 +436,23 @@ mod tests {
         }
     }
 
+    /// `preset` lists "high-energy"; `library` and the rest find it by that too (G5 dogfood).
+    #[test]
+    fn a_preset_is_found_as_the_preset_list_writes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            load_in(dir.path(), "high-energy").unwrap().name,
+            "High energy"
+        );
+        assert_eq!(
+            load_in(dir.path(), "Faceless-short").unwrap().name,
+            "Faceless short"
+        );
+        assert!(load_in(dir.path(), "high-energy-2")
+            .unwrap_err()
+            .contains("There is no preset"));
+    }
+
     #[test]
     fn each_change_is_a_version_that_can_be_restored() {
         let dir = tempfile::tempdir().unwrap();
@@ -506,36 +538,38 @@ mod tests {
     fn presets_are_saved_listed_renamed_and_removed() {
         let dir = tempfile::tempdir().unwrap();
         let presets = dir.path();
-        let mut first = input("Gaming");
+        let mut first = input("Racing");
         first.preset.values = serde_json::json!({ "captions": { "enabled": true } })
             .as_object()
             .cloned()
             .unwrap();
         save_in(presets, &first).unwrap();
-        let loaded = load_in(presets, "gaming").unwrap();
-        assert_eq!(loaded.name, "Gaming");
+        let loaded = load_in(presets, "racing").unwrap();
+        assert_eq!(loaded.name, "Racing");
         assert_eq!(loaded.rules, "Never cut the intro.\n");
         assert_eq!(loaded.values["captions"]["enabled"], true);
-        assert!(save_in(presets, &input("Gaming"))
+        assert!(save_in(presets, &input("Racing"))
             .unwrap_err()
             .contains("already"));
-        let mut renamed = input("Gaming long");
-        renamed.previous = Some("Gaming".into());
+        let mut renamed = input("Racing long");
+        renamed.previous = Some("Racing".into());
         save_in(presets, &renamed).unwrap();
         let names: Vec<String> = list_in(presets).into_iter().map(|p| p.name).collect();
         assert_eq!(
             names,
             [
                 "Tutorial",
+                "Gaming",
+                "High energy",
                 "Shorts",
                 "Clips",
                 "Faceless long",
                 "Faceless short",
-                "Gaming long"
+                "Racing long"
             ]
         );
         // Projects that stored the old name still find it.
-        assert_eq!(load_in(presets, "gaming").unwrap().name, "Gaming long");
+        assert_eq!(load_in(presets, "racing").unwrap().name, "Racing long");
         for bad in ["", "../x", "Tutorial", "clips"] {
             assert!(save_in(presets, &input(bad)).is_err(), "{bad:?}");
         }
@@ -551,11 +585,11 @@ mod tests {
             .unwrap();
         assert!(save_in(presets, &wrong).is_err());
         // A new preset may take an old name, which is its own from then on.
-        save_in(presets, &input("Gaming")).unwrap();
-        assert_eq!(load_in(presets, "Gaming").unwrap().name, "Gaming");
-        remove_in(presets, "Gaming").unwrap();
-        remove_in(presets, "Gaming long").unwrap();
-        assert!(load_in(presets, "Gaming long").is_err());
+        save_in(presets, &input("Racing")).unwrap();
+        assert_eq!(load_in(presets, "Racing").unwrap().name, "Racing");
+        remove_in(presets, "Racing").unwrap();
+        remove_in(presets, "Racing long").unwrap();
+        assert!(load_in(presets, "Racing long").is_err());
         assert!(remove_in(presets, "Tutorial").is_err());
     }
 }

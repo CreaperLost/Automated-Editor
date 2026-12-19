@@ -1,6 +1,7 @@
-//! Styles: how a video looks. One style holds the brand (colour roles, fonts, a logo), the
-//! graphics look (`graphics::look`), how captions look, how the frame is dressed (background,
-//! screen corners and shadow, camera border) and what changes on a 9:16 canvas.
+//! Styles: how a video looks. One style joins three parts ([`parts`]: colours, type and
+//! surface, motion) and the graphics it prefers for each kind, with a logo, a tuning of the
+//! parts (`graphics::look`), how captions look, how the frame is dressed (background, screen
+//! corners and shadow, camera border), what changes on a 9:16 canvas and its `design.md`.
 //!
 //! Styles are kept by the app, not a project: the built-in ones in code ([`builtin`]) and the
 //! user's in `<config>/AeroEdits/styles/<name>/style.json` with their font and logo files beside
@@ -8,8 +9,12 @@
 //! stored in a project: [`dress`] puts the style's frame and caption look onto a document as it
 //! is drawn, and graphics take theirs as they render (`graphics::render`).
 pub mod brand;
+pub mod intake;
+pub mod measure;
+pub mod parts;
 pub mod request;
 pub mod store;
+pub mod transfer;
 
 use crate::captions::CaptionStyle;
 use crate::graphics::look::{Look, ShortsLook};
@@ -18,7 +23,9 @@ use crate::project::revision::EditDocument;
 use serde::{Deserialize, Serialize};
 
 /// The style a new project uses, and the one a missing style falls back to.
-pub const DEFAULT: &str = "Light";
+pub const DEFAULT: &str = "App";
+/// The file in a style's folder that says how it looks and why, in words.
+pub const DESIGN_FILE: &str = "design.md";
 
 /// What `style.json` holds. Every part may be left out and takes the Light style's.
 /// The most a screen may be tilted in 3D, degrees (FX-6).
@@ -30,7 +37,13 @@ pub struct Style {
     /// Its folder's name (or the built-in's).
     #[serde(skip)]
     pub name: String,
-    pub brand: Brand,
+    /// The parts it joins: one palette, one type and surface, one motion pack.
+    pub parts: parts::PartNames,
+    /// A logo file in the style's folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+    /// How its graphics take the parts: sizes, corners, speed, energy and spacing as multiples,
+    /// and tokens set by hand.
     pub graphics: Look,
     pub captions: CaptionsLook,
     pub frame: Frame,
@@ -41,12 +54,13 @@ pub struct Style {
     /// tokens (`ease`, `duration`...) are the numbers; these are the words.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<String>,
-    /// The kinds of graphics it uses, and when.
+    /// Its scene types (KIT-13): each graphic's job and what in the words calls for it, then its
+    /// look, with examples from the reference and its saved graphics.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<GraphicKind>,
-    /// Graphics done well in it: items of the graphics library.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub examples: Vec<Example>,
+    /// How the reference uses its scene types over a whole video (KIT-13).
+    #[serde(skip_serializing_if = "Playbook::is_empty")]
+    pub playbook: Playbook,
     /// Rules about the look ("never an opaque card over the face"). Workflow rules are the
     /// preset's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -54,9 +68,10 @@ pub struct Style {
     /// The images and clips it was made from, files in its folder.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<Reference>,
-    /// What was taken from the references, what was left out and why.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub breakdown: String,
+    /// Its design in words (`design.md` in its folder): what it takes from its references,
+    /// what it leaves out and why, how its kinds look and move.
+    #[serde(skip)]
+    pub design: String,
     /// What its graphics sound like.
     #[serde(skip_serializing_if = "StyleSound::is_empty")]
     pub sound: StyleSound,
@@ -68,32 +83,171 @@ pub struct Style {
 
 impl StyleSound {
     pub fn is_empty(&self) -> bool {
-        self.policy.is_empty() && self.cues.is_empty()
+        *self == Self::default()
+    }
+
+    /// The least time between two sound hits.
+    pub fn gap_us(&self) -> u64 {
+        (self.gap_s.max(0.0) as f64 * 1e6).round() as u64
     }
 }
 
-/// A kind of graphic a style uses.
+impl Default for StyleSound {
+    fn default() -> Self {
+        Self {
+            policy: String::new(),
+            cues: Vec::new(),
+            per_minute: DEFAULT_PER_MINUTE,
+            gap_s: DEFAULT_GAP_S,
+        }
+    }
+}
+
+/// Sound hits (graphic cues, the hype pass) in any minute, at most, unless the style says.
+pub const DEFAULT_PER_MINUTE: u32 = 6;
+/// Seconds between two sound hits, at least, unless the style says.
+pub const DEFAULT_GAP_S: f32 = 1.5;
+
+fn is_default_per_minute(n: &u32) -> bool {
+    *n == DEFAULT_PER_MINUTE
+}
+
+fn is_default_gap(s: &f32) -> bool {
+    *s == DEFAULT_GAP_S
+}
+
+/// A scene type of a style (KIT-13): the reason a graphic is there first, then how it looks.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GraphicKind {
     /// Like "app mock-up", "quote card", "count-up".
     pub name: String,
-    /// When it is used ("a step in the app", "a number the speaker gives").
-    pub when: String,
+    /// Its job for the viewer ("pin a number", "show the thing named", "signpost a part").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub job: String,
+    /// What in the words calls for it ("a number the speaker gives", "a list starting").
+    pub trigger: String,
+    /// When it comes against the speech and for how long ("on the number, 3 s").
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub timing: String,
+    /// Its look and motion in a line.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub look: String,
+    /// 2 or 3 moments of the reference: "4:12 \"three ways\": three cards count in".
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<String>,
     /// Where it shows in a short.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shorts: Option<crate::shorts::GraphicSlot>,
+    /// Its graphics: library items (id or name) or bundled templates, the first the usual.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub graphics: Vec<String>,
 }
 
-/// A graphic of the library that shows the style done well.
+/// How a reference uses its scene types over the whole video (KIT-13): its graphics timeline
+/// (which gives the rhythm), its running devices and what it never does.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
-pub struct Example {
-    /// The library item's id or name.
-    pub graphic: String,
-    /// The kind it shows, one of the style's.
+pub struct Playbook {
+    /// The researched video it was read from (a `video_research` id): its shot types and shot
+    /// length join the rhythm.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The reference's running time, seconds.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub length_s: f64,
+    /// Every graphic stretch of the reference, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<Stretch>,
+    /// Where graphics cluster, in a line ("dense in the first minute, none in stories").
     #[serde(skip_serializing_if = "String::is_empty")]
+    pub rhythm: String,
+    /// Running devices: a diagram that grows, a recurring character, a colour that always
+    /// means one thing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub devices: Vec<String>,
+    /// What the video never does.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub never: Vec<String>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+/// One graphic of the reference: when, its scene type, and whether it filled the frame.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Stretch {
+    pub start_s: f64,
+    pub end_s: f64,
+    /// A scene type's `name`.
     pub kind: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub full: bool,
+}
+
+impl Playbook {
+    pub fn is_empty(&self) -> bool {
+        self == &Playbook::default()
+    }
+
+    /// Its timeline as [`rhythm`] reads it.
+    pub fn spans(&self) -> Vec<(f64, f64, String, bool)> {
+        self.timeline
+            .iter()
+            .map(|s| (s.start_s, s.end_s, s.kind.clone(), s.full))
+            .collect()
+    }
+}
+
+/// A graphics timeline's rhythm: graphics a minute, the share of the time a graphic fills the
+/// frame, and the longest stretch with none.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rhythm {
+    pub per_minute: f64,
+    pub full_share: f64,
+    pub longest_gap_s: f64,
+    /// Per scene type: its name and graphics a minute, most used first.
+    pub by_kind: Vec<(String, f64)>,
+}
+
+/// The rhythm of graphics at `spans` (start, end, kind, full) over `length_s` seconds.
+pub fn rhythm(spans: &[(f64, f64, String, bool)], length_s: f64) -> Rhythm {
+    let minutes = (length_s / 60.0).max(1.0 / 60.0);
+    let mut by_kind: Vec<(String, f64)> = Vec::new();
+    for (_, _, kind, _) in spans {
+        match by_kind
+            .iter_mut()
+            .find(|(k, _)| k.eq_ignore_ascii_case(kind))
+        {
+            Some((_, n)) => *n += 1.0,
+            None => by_kind.push((kind.clone(), 1.0)),
+        }
+    }
+    for (_, n) in &mut by_kind {
+        *n /= minutes;
+    }
+    by_kind.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let full: f64 = spans
+        .iter()
+        .filter(|s| s.3)
+        .map(|s| (s.1.min(length_s) - s.0).max(0.0))
+        .sum();
+    let mut sorted: Vec<(f64, f64)> = spans.iter().map(|s| (s.0, s.1)).collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut longest, mut covered) = (0f64, 0f64);
+    for (start, end) in sorted {
+        longest = longest.max(start - covered);
+        covered = covered.max(end);
+    }
+    longest = longest.max(length_s - covered);
+    Rhythm {
+        per_minute: spans.len() as f64 / minutes,
+        full_share: if length_s > 0.0 { full / length_s } else { 0.0 },
+        longest_gap_s: longest.max(0.0),
+        by_kind,
+    }
 }
 
 /// An image or clip the style was made from.
@@ -111,7 +265,7 @@ pub struct Reference {
 }
 
 /// The sounds a style's graphics make.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct StyleSound {
     /// In words: "minimal and subtle, no heavy risers".
@@ -120,6 +274,12 @@ pub struct StyleSound {
     /// The sound for each graphic moment.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cues: Vec<Cue>,
+    /// Sound hits a minute at most (1-30, default 6).
+    #[serde(skip_serializing_if = "is_default_per_minute")]
+    pub per_minute: u32,
+    /// Least seconds between hits (0.5-10, default 1.5).
+    #[serde(skip_serializing_if = "is_default_gap")]
+    pub gap_s: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -132,10 +292,14 @@ pub struct Cue {
 }
 
 const MAX_ITEMS: usize = 12;
+const MAX_KINDS: usize = 24;
+const MAX_KIND_GRAPHICS: usize = 8;
+const MAX_EXAMPLES: usize = 3;
+/// The most graphics a playbook's timeline holds (a long reference, every graphic).
+const MAX_STRETCHES: usize = 400;
 const MAX_LINE_CHARS: usize = 240;
 const MAX_NAME_CHARS: usize = 40;
-const MAX_BREAKDOWN_CHARS: usize = 2000;
-const MAX_EXAMPLES: usize = 6;
+pub const MAX_DESIGN_CHARS: usize = 12_000;
 
 /// `lines` (the style's `what`) within the limits.
 fn lines(what: &str, lines: &[String]) -> Result<(), String> {
@@ -163,14 +327,9 @@ fn short_text(what: &str, value: &str, max: usize) -> Result<(), String> {
     }
 }
 
-fn kinds_and_examples(
-    which: &str,
-    kinds: &[GraphicKind],
-    examples: &[Example],
-    known: &[&GraphicKind],
-) -> Result<(), String> {
-    if kinds.len() > MAX_ITEMS {
-        return Err(format!("Keep at most {MAX_ITEMS} {which}kinds"));
+fn kinds(which: &str, kinds: &[GraphicKind]) -> Result<(), String> {
+    if kinds.len() > MAX_KINDS {
+        return Err(format!("Keep at most {MAX_KINDS} {which}kinds"));
     }
     for kind in kinds {
         if kind.name.trim().is_empty() || kind.name.chars().count() > MAX_NAME_CHARS {
@@ -178,48 +337,72 @@ fn kinds_and_examples(
                 "Name each {which}kind of graphic in 1 to {MAX_NAME_CHARS} characters"
             ));
         }
-        short_text("kind's `when`", &kind.when, MAX_LINE_CHARS)?;
-    }
-    if examples.len() > MAX_EXAMPLES {
-        return Err(format!("Keep at most {MAX_EXAMPLES} {which}examples"));
-    }
-    for example in examples {
-        if example.graphic.trim().is_empty() || example.graphic.chars().count() > 80 {
-            return Err("Give each example's `graphic`: a library item's id or name".into());
+        for (what, text) in [
+            ("job", &kind.job),
+            ("trigger", &kind.trigger),
+            ("timing", &kind.timing),
+            ("look", &kind.look),
+        ] {
+            short_text(&format!("kind's `{what}`"), text, MAX_LINE_CHARS)?;
         }
-        let named = |k: &&GraphicKind| k.name.eq_ignore_ascii_case(example.kind.trim());
-        if !example.kind.trim().is_empty()
-            && !kinds.iter().any(|k| named(&k))
-            && !known.iter().any(named)
+        if kind.examples.len() > MAX_EXAMPLES {
+            return Err(format!(
+                "Keep at most {MAX_EXAMPLES} examples for the kind {}",
+                kind.name
+            ));
+        }
+        lines(&format!("kind {}'s examples", kind.name), &kind.examples)?;
+        if kind.graphics.len() > MAX_KIND_GRAPHICS {
+            return Err(format!(
+                "Keep at most {MAX_KIND_GRAPHICS} graphics for the kind {}",
+                kind.name
+            ));
+        }
+        if kind
+            .graphics
+            .iter()
+            .any(|g| g.trim().is_empty() || g.chars().count() > 80)
         {
             return Err(format!(
-                "The example {} shows the kind \"{}\", which the style doesn't have",
-                example.graphic, example.kind
+                "Each of the kind {}'s graphics is a library item's id or name, or a template",
+                kind.name
             ));
         }
     }
     Ok(())
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Brand {
-    pub colors: Colors,
-    pub fonts: Fonts,
-    /// A logo file in the style's folder.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub logo: Option<String>,
-}
-
-/// The colour roles, `#RRGGBB`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Colors {
-    pub background: String,
-    pub text: String,
-    pub accent: String,
-    /// Secondary text: subtitles, captions under a title, labels.
-    pub muted: String,
+fn playbook(p: &Playbook, kinds: &[GraphicKind]) -> Result<(), String> {
+    lines("running devices", &p.devices)?;
+    lines("things it never does", &p.never)?;
+    short_text("playbook's rhythm", &p.rhythm, MAX_LINE_CHARS)?;
+    if p.timeline.len() > MAX_STRETCHES {
+        return Err(format!(
+            "Keep at most {MAX_STRETCHES} graphics in the playbook's timeline"
+        ));
+    }
+    if !(p.timeline.is_empty() || p.length_s.is_finite() && p.length_s > 0.0) {
+        return Err("Give the playbook's `lengthS`, the reference's running time".into());
+    }
+    for (n, s) in p.timeline.iter().enumerate() {
+        let at = |e: &str| format!("The playbook's graphic {}: {e}", n + 1);
+        if !(s.start_s.is_finite() && s.end_s.is_finite() && 0.0 <= s.start_s)
+            || s.end_s <= s.start_s
+            || s.start_s >= p.length_s
+        {
+            return Err(at("give `startS` before `endS`, inside `lengthS`"));
+        }
+        if !kinds
+            .iter()
+            .any(|k| k.name.eq_ignore_ascii_case(s.kind.trim()))
+        {
+            return Err(at(&format!(
+                "\"{}\" is not one of the style's kinds",
+                s.kind
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -262,9 +445,20 @@ pub struct CaptionsLook {
     pub emphasis: bool,
     /// The emphasis colour; empty takes the brand's accent.
     pub emphasis_color: String,
+    /// The emphasis word's size, a multiple of the caption's: 1 to 1.6.
+    pub emphasis_size: f32,
+    /// A pill in the emphasis colour behind the emphasis word.
+    pub emphasis_pill: bool,
+    /// Stacked lines of different sizes: above 1, the emphasis words get a line of their own
+    /// at this multiple of the caption's size (1 to 2.2); 1 is off.
+    pub stack_size: f32,
     pub text_color: String,
     /// A dark outline around the letters.
     pub outline: bool,
+    /// The outline's width, a multiple of the usual: 0.5 to 3 (3 is a thick sticker edge).
+    pub outline_width: f32,
+    /// The colour of the word being said in a `highlight` caption.
+    pub active_color: String,
     /// A box behind the text.
     #[serde(rename = "box")]
     pub boxed: CaptionBox,
@@ -288,8 +482,9 @@ pub struct Frame {
     pub camera: CameraLook,
 }
 
-/// A background: `solid` (colorStart), `gradient` (colorStart to colorEnd) or `preset` (one
-/// of the app's). A project's wallpaper image, when it has one, is shown instead.
+/// A background: `solid` (colorStart), `gradient` (colorStart to colorEnd), `preset` (one
+/// of the app's) or `blur` (the screen itself, blurred and darkened, filling what it leaves).
+/// A project's wallpaper image, when it has one, is shown instead.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Background {
@@ -327,6 +522,40 @@ pub struct CameraLook {
     /// camera shows through) or `color` (`backgroundColor`).
     pub background: CameraBackdrop,
     pub background_color: String,
+    /// The camera picture's colour (FX-5).
+    pub grade: Grade,
+}
+
+/// A colour grade (FX-5): every control at 0 and no `lut` leaves the picture as filmed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Grade {
+    /// Brighter or darker, in stops: -2 to 2.
+    pub exposure: f32,
+    /// -1 (flat grey) to 1.
+    pub contrast: f32,
+    /// -1 (black and white) to 1.
+    pub saturation: f32,
+    /// -1 (cooler, bluer) to 1 (warmer, more orange).
+    pub warmth: f32,
+    /// A 3D `.cube` LUT imported into the project (`media_import`), by file name; empty for
+    /// none. Applied after the controls above.
+    pub lut: String,
+    /// How much of the LUT: 0 to 1.
+    pub lut_amount: f32,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self {
+            exposure: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            warmth: 0.0,
+            lut: String::new(),
+            lut_amount: 1.0,
+        }
+    }
 }
 
 /// What is drawn behind the person in the camera, from their matte.
@@ -360,9 +589,6 @@ pub struct Portrait {
     /// Kinds of graphics only shorts use.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<GraphicKind>,
-    /// Graphics done well in a short.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub examples: Vec<Example>,
 }
 
 impl Default for Portrait {
@@ -374,18 +600,6 @@ impl Default for Portrait {
             background: None,
             motion: Vec::new(),
             kinds: Vec::new(),
-            examples: Vec::new(),
-        }
-    }
-}
-
-impl Default for Colors {
-    fn default() -> Self {
-        Self {
-            background: crate::graphics::look::BACKGROUND.into(),
-            text: crate::graphics::look::TEXT.into(),
-            accent: crate::graphics::look::ACCENT.into(),
-            muted: "#6E6E73".into(),
         }
     }
 }
@@ -397,8 +611,13 @@ impl Default for CaptionsLook {
             weight: 0,
             emphasis: true,
             emphasis_color: String::new(),
+            emphasis_size: 1.0,
+            emphasis_pill: false,
+            stack_size: 1.0,
             text_color: "#FFFFFF".into(),
             outline: true,
+            outline_width: 1.0,
+            active_color: "#FACC15".into(),
             boxed: CaptionBox::default(),
         }
     }
@@ -445,6 +664,7 @@ impl Default for CameraLook {
             shadow: true,
             background: CameraBackdrop::None,
             background_color: "#1F2937".into(),
+            grade: Grade::default(),
         }
     }
 }
@@ -453,17 +673,18 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             name: DEFAULT.into(),
-            brand: Brand::default(),
+            parts: parts::PartNames::default(),
+            logo: None,
             graphics: Look::default(),
             captions: CaptionsLook::default(),
             frame: Frame::default(),
             portrait: Portrait::default(),
             motion: Vec::new(),
             kinds: Vec::new(),
-            examples: Vec::new(),
+            playbook: Playbook::default(),
             rules: Vec::new(),
             references: Vec::new(),
-            breakdown: String::new(),
+            design: String::new(),
             sound: StyleSound::default(),
             thumbnail: Vec::new(),
         }
@@ -472,39 +693,36 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    let light = Style::default();
-    let dark = Style {
-        name: "Dark".into(),
-        brand: Brand {
-            colors: Colors {
-                background: "#111114".into(),
-                text: "#F5F5F7".into(),
-                accent: "#0A84FF".into(),
-                muted: "#98989F".into(),
-            },
-            ..Brand::default()
+    vec![Style::default(), broadsheet(), high_energy()]
+}
+
+/// The name of the high-energy gameplay style (HYP-5).
+pub const HIGH_ENERGY: &str = "High energy";
+
+/// Loud and quick (HYP-5): words pop in heavy and outlined with a big emphasis word, and the
+/// hype pass may hit 12 times a minute, a second apart. The numbers are first guesses from
+/// editing guides; HYP-7 measures real videos to set them.
+fn high_energy() -> Style {
+    Style {
+        name: HIGH_ENERGY.into(),
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Pop,
+            weight: 800,
+            emphasis: true,
+            emphasis_size: 1.3,
+            outline_width: 2.0,
+            ..CaptionsLook::default()
         },
-        frame: Frame {
-            background: Background {
-                kind: "preset".into(),
-                preset: "graphite".into(),
-                ..Background::default()
-            },
-            screen: ScreenLook {
-                shadow_blur_px: 24,
-                shadow_opacity: 0.45,
-                ..ScreenLook::default()
-            },
-            camera: CameraLook {
-                border_color: "#F5F5F7".into(),
-                border_width: 4,
-                shadow: true,
-                ..CameraLook::default()
-            },
+        sound: StyleSound {
+            policy: "Loud and frequent: a hit on every joke, fail, win, shock and reaction, \
+                     a music bed under the voice."
+                .into(),
+            per_minute: 12,
+            gap_s: 1.0,
+            ..StyleSound::default()
         },
         ..Style::default()
-    };
-    vec![light, dark, broadsheet()]
+    }
 }
 
 /// The name of the faceless channel's style.
@@ -514,55 +732,20 @@ pub const BROADSHEET: &str = "Broadsheet";
 /// ink and one vermilion; Newsreader for what is said, IBM Plex Mono for data (both shipped);
 /// square corners, ink rules, no shadows; things land hard and never bounce.
 fn broadsheet() -> Style {
-    let kind = |name: &str, when: &str| GraphicKind {
+    let kind = |name: &str, trigger: &str| GraphicKind {
         name: name.into(),
-        when: when.into(),
-        shorts: None,
+        trigger: trigger.into(),
+        ..Default::default()
     };
     let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Style {
         name: BROADSHEET.into(),
-        brand: Brand {
-            colors: Colors {
-                background: "#F0E9DA".into(),
-                text: "#1C1A16".into(),
-                accent: "#C8321F".into(),
-                muted: "#5F584C".into(),
-            },
-            fonts: Fonts {
-                title: Font {
-                    family: "Newsreader".into(),
-                    file: None,
-                },
-                body: Font::default(),
-                data: Font {
-                    family: "IBM Plex Mono".into(),
-                    file: None,
-                },
-            },
-            logo: None,
+        parts: parts::PartNames {
+            colours: "broadsheet".into(),
+            type_: "broadsheet".into(),
+            motion: "firm".into(),
         },
-        graphics: Look {
-            preset: "bold".into(),
-            roundness: 0.0,
-            tokens: [
-                ("title-weight", "700"),
-                ("title-tracking", "-0.01em"),
-                ("leading", "1.08"),
-                ("ease", "cubic-bezier(0.2, 0.8, 0.2, 1)"),
-                ("gsap-ease", "power3.out"),
-                ("distance", "1.2vmin"),
-                ("entry", "rise"),
-                ("shadow-mix", "0%"),
-                ("wash-mix", "0%"),
-                ("line-mix", "85%"),
-                ("tint-mix", "12%"),
-            ]
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-            ..Look::default()
-        },
+        graphics: Look::default(),
         frame: Frame {
             background: Background {
                 kind: "solid".into(),
@@ -606,7 +789,7 @@ fn broadsheet() -> Style {
             policy: "Quiet and in the background: a subtle opening whoosh or pop and one slow \
                      tech beat well under the voice. No sounds on graphics."
                 .into(),
-            cues: Vec::new(),
+            ..StyleSound::default()
         },
         thumbnail: lines(&[
             "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
@@ -645,7 +828,7 @@ fn family(what: &str, value: &str) -> Result<(), String> {
 impl Background {
     pub fn validate(&self) -> Result<(), String> {
         match self.kind.as_str() {
-            "solid" | "gradient" => {}
+            "solid" | "gradient" | "blur" => {}
             "preset" if BACKGROUND_PRESETS.contains(&self.preset.as_str()) => {}
             "preset" => {
                 return Err(format!(
@@ -656,7 +839,7 @@ impl Background {
             }
             other => {
                 return Err(format!(
-                    "A background is solid, gradient or preset, not \"{other}\""
+                    "A background is solid, gradient, preset or blur, not \"{other}\""
                 ))
             }
         }
@@ -669,15 +852,10 @@ impl Style {
     /// Every part valid, and its files are files in its folder.
     pub fn validate(&self) -> Result<(), String> {
         self.validate_parts()?;
-        for file in [
-            &self.brand.fonts.title.file,
-            &self.brand.fonts.body.file,
-            &self.brand.fonts.data.file,
-            &self.brand.logo,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.references.iter().map(|r| &r.file))
+        for file in self
+            .logo
+            .iter()
+            .chain(self.references.iter().map(|r| &r.file))
         {
             if !store::plain_file(file) {
                 return Err(format!("\"{file}\" is not a file in the style's folder"));
@@ -688,18 +866,10 @@ impl Style {
 
     /// Every part valid, its files aside (a full path is taken in as it is saved).
     pub fn validate_parts(&self) -> Result<(), String> {
-        let c = &self.brand.colors;
-        for (what, value) in [
-            ("background", &c.background),
-            ("text", &c.text),
-            ("accent", &c.accent),
-            ("muted", &c.muted),
-        ] {
-            color(what, value)?;
+        for name in [&self.parts.colours, &self.parts.type_, &self.parts.motion] {
+            parts::check_name(name.trim())
+                .map_err(|_| format!("\"{name}\" is not the name of a part"))?;
         }
-        family("title", &self.brand.fonts.title.family)?;
-        family("body", &self.brand.fonts.body.family)?;
-        family("data", &self.brand.fonts.data.family)?;
         self.graphics.validate()?;
         let (lo, hi) = crate::graphics::look::SHORTS_RANGE;
         let p = &self.portrait.graphics;
@@ -716,10 +886,23 @@ impl Style {
             ));
         }
         color("caption text", &cap.text_color)?;
+        let (lo, hi) = crate::captions::EMPHASIS_SIZE_RANGE;
+        if !cap.emphasis_size.is_finite() || !(lo..=hi).contains(&cap.emphasis_size) {
+            return Err(format!("The emphasis word's size must be {lo} to {hi}"));
+        }
+        let (lo, hi) = crate::captions::STACK_SIZE_RANGE;
+        if !cap.stack_size.is_finite() || !(lo..=hi).contains(&cap.stack_size) {
+            return Err(format!("The stacked line's size must be {lo} to {hi}"));
+        }
         if !cap.emphasis_color.is_empty() {
             color("caption emphasis", &cap.emphasis_color)?;
         }
         color("caption box", &cap.boxed.color)?;
+        color("caption active word", &cap.active_color)?;
+        let (lo, hi) = crate::captions::OUTLINE_WIDTH_RANGE;
+        if !cap.outline_width.is_finite() || !(lo..=hi).contains(&cap.outline_width) {
+            return Err(format!("The caption outline's width must be {lo} to {hi}"));
+        }
         if !cap.boxed.opacity.is_finite() || !(0.0..=1.0).contains(&cap.boxed.opacity) {
             return Err("The caption box's opacity must be 0 to 1".into());
         }
@@ -754,14 +937,9 @@ impl Style {
         lines("motion rules", &self.motion)?;
         lines("look rules", &self.rules)?;
         lines("9:16 motion rules", &self.portrait.motion)?;
-        kinds_and_examples("", &self.kinds, &self.examples, &[])?;
-        let kinds: Vec<&GraphicKind> = self.kinds.iter().collect();
-        kinds_and_examples(
-            "9:16 ",
-            &self.portrait.kinds,
-            &self.portrait.examples,
-            &kinds,
-        )?;
+        kinds("", &self.kinds)?;
+        kinds("9:16 ", &self.portrait.kinds)?;
+        playbook(&self.playbook, &self.kinds)?;
         if self.references.len() > MAX_ITEMS {
             return Err(format!("Keep at most {MAX_ITEMS} references"));
         }
@@ -771,8 +949,14 @@ impl Style {
             }
             short_text("reference's note", &reference.note, MAX_LINE_CHARS)?;
         }
-        short_text("breakdown", &self.breakdown, MAX_BREAKDOWN_CHARS)?;
+        short_text("design", &self.design, MAX_DESIGN_CHARS)?;
         short_text("sound policy", &self.sound.policy, MAX_LINE_CHARS)?;
+        if !(1..=30).contains(&self.sound.per_minute) {
+            return Err("The style's sound `perMinute` is 1 to 30".into());
+        }
+        if !(0.5..=10.0).contains(&self.sound.gap_s) {
+            return Err("The style's sound `gapS` is 0.5 to 10 seconds".into());
+        }
         if self.sound.cues.len() > MAX_ITEMS {
             return Err(format!("Keep at most {MAX_ITEMS} sound cues"));
         }
@@ -793,13 +977,10 @@ impl Style {
     /// Colours as `#RRGGBB` in capitals.
     pub fn normalized(mut self) -> Self {
         let up = |s: &mut String| *s = s.trim().to_uppercase();
-        let c = &mut self.brand.colors;
-        for s in [&mut c.background, &mut c.text, &mut c.accent, &mut c.muted] {
-            up(s);
-        }
         up(&mut self.captions.text_color);
         up(&mut self.captions.emphasis_color);
         up(&mut self.captions.boxed.color);
+        up(&mut self.captions.active_color);
         up(&mut self.frame.background.color_start);
         up(&mut self.frame.background.color_end);
         up(&mut self.frame.camera.border_color);
@@ -808,10 +989,24 @@ impl Style {
             up(&mut b.color_start);
             up(&mut b.color_end);
         }
-        self.brand.fonts.title.family = self.brand.fonts.title.family.trim().into();
-        self.brand.fonts.body.family = self.brand.fonts.body.family.trim().into();
-        self.brand.fonts.data.family = self.brand.fonts.data.family.trim().into();
+        for name in [
+            &mut self.parts.colours,
+            &mut self.parts.type_,
+            &mut self.parts.motion,
+        ] {
+            *name = name.trim().into();
+        }
         self
+    }
+
+    /// Its parts, read (a missing one takes the default's).
+    pub fn kit(&self) -> parts::Kit {
+        parts::Kit::of(&self.parts)
+    }
+
+    /// Its colour roles in colour set `set`.
+    pub fn roles(&self, set: parts::ColorSet) -> parts::Roles {
+        self.kit().colours.set(set).clone()
     }
 
     /// The graphics look on a canvas of this shape.
@@ -835,6 +1030,11 @@ impl Style {
         let mut out: Style =
             serde_json::from_value(value).map_err(|e| format!("Not a style: {e}"))?;
         out.name = self.name.clone();
+        out.design = match patch.get("design") {
+            Some(serde_json::Value::String(design)) => design.trim().to_string(),
+            Some(serde_json::Value::Null) => String::new(),
+            _ => self.design.clone(),
+        };
         let out = out.normalized();
         // Its files may be full paths to take in: they are checked as it is saved.
         out.validate_parts()?;
@@ -843,22 +1043,15 @@ impl Style {
 
     /// Its files, each its own file name in its folder or a full path to take in.
     pub fn files_mut(&mut self) -> Vec<&mut String> {
-        let fonts = &mut self.brand.fonts;
-        [
-            &mut fonts.title.file,
-            &mut fonts.body.file,
-            &mut fonts.data.file,
-            &mut self.brand.logo,
-        ]
-        .into_iter()
-        .flatten()
-        .chain(self.references.iter_mut().map(|r| &mut r.file))
-        .collect()
+        self.logo
+            .iter_mut()
+            .chain(self.references.iter_mut().map(|r| &mut r.file))
+            .collect()
     }
 
     /// The weights each of its fonts is drawn at: the title's (and the captions'), the body's.
-    pub fn font_weights(&self) -> [(&'static str, &Font, Vec<u16>); 2] {
-        let title: u16 = self.graphics.values()["title-weight"]
+    pub fn font_weights(&self, kit: &parts::Kit) -> [(&'static str, Font, Vec<u16>); 2] {
+        let title: u16 = self.graphics.values(kit)["title-weight"]
             .parse()
             .unwrap_or(700);
         let mut titles = vec![title];
@@ -866,21 +1059,26 @@ impl Style {
             titles.push(self.captions.weight);
         }
         [
-            ("title", &self.brand.fonts.title, titles),
-            ("body", &self.brand.fonts.body, vec![400]),
+            ("title", kit.type_.fonts.title.clone(), titles),
+            (
+                "body",
+                kit.type_.fonts.body.clone(),
+                vec![kit.type_.text_weight],
+            ),
         ]
     }
 
     /// Whether each named font is there for a render: `Ok` says how, `Err` why not.
     pub fn fonts_status(&self) -> Vec<(&'static str, Result<String, String>)> {
-        let folder = store::folder_of(self);
-        self.font_weights()
+        let kit = self.kit();
+        let folder = kit.type_folder();
+        self.font_weights(&kit)
             .into_iter()
             .filter(|(_, font, _)| !font.family.trim().is_empty())
             .map(|(which, font, weights)| {
                 (
                     which,
-                    crate::captions::fonts::availability(font, folder.as_deref(), &weights),
+                    crate::captions::fonts::availability(&font, folder.as_deref(), &weights),
                 )
             })
             .collect()
@@ -957,6 +1155,7 @@ pub fn dress_with(document: &mut EditDocument, style: &Style) {
     layout.webcam_shadow = frame.camera.shadow;
     layout.webcam_backdrop = frame.camera.background;
     layout.webcam_backdrop_color = frame.camera.background_color.clone();
+    layout.webcam_grade = frame.camera.grade.clone();
     dress_captions(&mut document.captions, style, portrait);
 }
 
@@ -974,8 +1173,13 @@ pub fn dress_captions(
     captions.weight = look.weight;
     captions.emphasis = look.emphasis;
     captions.emphasis_color = look.emphasis_color.clone();
+    captions.emphasis_size = look.emphasis_size;
+    captions.emphasis_pill = look.emphasis_pill;
+    captions.stack_size = look.stack_size;
     captions.text_color = look.text_color.clone();
     captions.outline = look.outline;
+    captions.outline_width = look.outline_width;
+    captions.active_color = look.active_color.clone();
     captions.background = look.boxed.on;
     captions.background_color = look.boxed.color.clone();
     captions.background_opacity = look.boxed.opacity;
@@ -992,6 +1196,8 @@ pub struct StyleView {
     pub folder: Option<String>,
     /// Full paths of its files, for thumbnails and font previews.
     pub logo_path: Option<String>,
+    /// Its design in words (`design.md`).
+    pub design: String,
 }
 
 pub fn view(style: &Style) -> StyleView {
@@ -1000,9 +1206,10 @@ pub fn view(style: &Style) -> StyleView {
         name: style.name.clone(),
         builtin: is_builtin(&style.name),
         style: style.clone(),
+        design: style.design.clone(),
         logo_path: folder
             .as_ref()
-            .zip(style.brand.logo.as_ref())
+            .zip(style.logo.as_ref())
             .map(|(f, l)| f.join(l).display().to_string()),
         folder: folder.map(|f| f.display().to_string()),
     }
@@ -1013,13 +1220,52 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_builtins_are_valid_and_light_is_the_default() {
+    fn the_builtins_are_valid_and_app_is_the_default() {
         for style in builtin() {
             style.validate().unwrap();
             assert_eq!(style.clone().normalized(), style, "{}", style.name);
+            // Every part a built-in names is there.
+            parts::palette(&style.parts.colours).unwrap();
+            parts::type_part(&style.parts.type_).unwrap();
+            parts::motion(&style.parts.motion).unwrap();
         }
         assert_eq!(Style::default().name, DEFAULT);
-        assert!(is_builtin("light") && is_builtin("Dark") && !is_builtin("Mine"));
+        assert!(is_builtin("app") && is_builtin("Broadsheet") && !is_builtin("Mine"));
+        // An old style's fields are dropped, not migrated.
+        let old: Style = serde_json::from_value(serde_json::json!({
+            "brand": { "colors": { "accent": "#FF0000" } },
+            "breakdown": "old",
+            "graphics": { "preset": "bold", "size": 1.1 }
+        }))
+        .unwrap();
+        assert_eq!(old.parts, parts::PartNames::default());
+        assert_eq!(old.graphics.size, 1.1);
+    }
+
+    #[test]
+    fn a_style_swaps_any_one_part() {
+        let style = Style::default();
+        let swapped = style
+            .patched(&serde_json::json!({ "parts": { "motion": "snappy" } }))
+            .unwrap();
+        assert_eq!(swapped.parts.colours, "app");
+        assert_eq!(swapped.kit().motion.ease, "back.out(1.6)");
+        assert_eq!(swapped.kit().type_.name, style.kit().type_.name);
+        assert_eq!(
+            style.roles(parts::ColorSet::Dark).ground,
+            "#111114",
+            "one palette, two sets"
+        );
+        assert!(style
+            .patched(&serde_json::json!({ "parts": { "colours": "../x" } }))
+            .is_err());
+        let designed = style
+            .patched(&serde_json::json!({ "design": "  # Look\nCalm. " }))
+            .unwrap();
+        assert_eq!(designed.design, "# Look\nCalm.");
+        assert!(style
+            .patched(&serde_json::json!({ "design": "x".repeat(MAX_DESIGN_CHARS + 1) }))
+            .is_err());
     }
 
     #[test]
@@ -1027,22 +1273,23 @@ mod tests {
         let style = Style::default();
         let dark = style
             .patched(&serde_json::json!({
-                "brand": { "colors": { "accent": "#ff0000" } },
-                "captions": { "box": { "on": true } },
+                "parts": { "colours": "broadsheet" },
+                "captions": { "box": { "on": true, "color": "#ff0000" } },
                 "portrait": { "captionStyle": "pop" }
             }))
             .unwrap();
-        assert_eq!(dark.brand.colors.accent, "#FF0000");
-        assert_eq!(dark.brand.colors.text, style.brand.colors.text);
+        assert_eq!(dark.parts.colours, "broadsheet");
+        assert_eq!(dark.parts.motion, style.parts.motion);
+        assert_eq!(dark.captions.boxed.color, "#FF0000");
         assert!(dark.captions.boxed.on);
         assert_eq!(dark.portrait.caption_style, Some(CaptionStyle::Pop));
         let back = dark
             .patched(&serde_json::json!({
-                "brand": { "colors": { "accent": null } },
+                "parts": { "colours": null },
                 "portrait": { "captionStyle": null }
             }))
             .unwrap();
-        assert_eq!(back.brand.colors.accent, style.brand.colors.accent);
+        assert_eq!(back.parts.colours, style.parts.colours);
         assert_eq!(back.portrait.caption_style, style.portrait.caption_style);
         assert!(style
             .patched(&serde_json::json!({ "frame": { "background": { "preset": "mars" } } }))
@@ -1052,7 +1299,13 @@ mod tests {
     #[test]
     fn dressing_puts_the_frame_and_caption_look_on_and_a_wallpaper_wins() {
         let mut document = EditDocument::default();
-        let dark = builtin().remove(1);
+        let dark = Style::default()
+            .patched(&serde_json::json!({ "frame": {
+                "background": { "preset": "graphite" },
+                "screen": { "shadowBlurPx": 24 },
+                "camera": { "borderColor": "#F5F5F7" }
+            } }))
+            .unwrap();
         dress_with(&mut document, &dark);
         assert_eq!(document.layout.background_preset, "graphite");
         assert_eq!(document.layout.webcam_border_color, "#F5F5F7");
@@ -1079,24 +1332,70 @@ mod tests {
     }
 
     #[test]
-    fn motion_kinds_examples_and_rules_are_kept_within_limits() {
+    fn a_playbook_names_its_kinds_and_gives_its_rhythm() {
+        let style = Style::default()
+            .patched(&serde_json::json!({
+                "kinds": [
+                    { "name": "count-up", "job": "pin a number", "trigger": "a number said",
+                      "timing": "on the number, 3 s", "examples": ["0:12 \"40%\": the 40 counts up"] },
+                    { "name": "chapter card", "job": "signpost a part", "trigger": "a new part" }
+                ],
+                "playbook": {
+                    "from": "abc", "lengthS": 120.0, "never": ["no stock footage"],
+                    "timeline": [
+                        { "startS": 0.0, "endS": 4.0, "kind": "Chapter card", "full": true },
+                        { "startS": 10.0, "endS": 13.0, "kind": "count-up" },
+                        { "startS": 70.0, "endS": 73.0, "kind": "count-up" }
+                    ]
+                }
+            }))
+            .unwrap();
+        let p = &style.playbook;
+        let r = rhythm(&p.spans(), p.length_s);
+        assert_eq!(r.per_minute, 1.5);
+        assert!((r.full_share - 4.0 / 120.0).abs() < 1e-9);
+        assert_eq!(r.longest_gap_s, 57.0);
+        assert_eq!(
+            r.by_kind,
+            [("count-up".into(), 1.0), ("Chapter card".into(), 0.5)]
+        );
+        for bad in [
+            serde_json::json!({ "playbook": { "lengthS": 60.0, "timeline": [{ "startS": 1.0, "endS": 2.0, "kind": "map" }] } }),
+            serde_json::json!({ "playbook": { "lengthS": 0.0, "timeline": [{ "startS": 1.0, "endS": 2.0, "kind": "count-up" }] } }),
+            serde_json::json!({ "playbook": { "lengthS": 60.0, "timeline": [{ "startS": 3.0, "endS": 2.0, "kind": "count-up" }] } }),
+            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "examples": ["1", "2", "3", "4"] }] }),
+        ] {
+            assert!(style.patched(&bad).is_err(), "{bad}");
+        }
+        assert!(!serde_json::to_string(&Style::default())
+            .unwrap()
+            .contains("playbook"));
+    }
+
+    #[test]
+    fn motion_kinds_and_rules_are_kept_within_limits() {
         let style = Style::default()
             .patched(&serde_json::json!({
                 "motion": ["Enter with ease-out, never linear", "Hold the result two seconds"],
                 "kinds": [
-                    { "name": "app mock-up", "when": "a step in the app", "shorts": "screen" },
-                    { "name": "quote card", "when": "a line worth reading" }
+                    { "name": "app mock-up", "trigger": "a step in the app", "shorts": "screen" },
+                    { "name": "quote card", "trigger": "a line worth reading", "graphics": ["white-chat-reset", "quote"] }
                 ],
-                "examples": [{ "graphic": "white-chat-reset", "kind": "quote card" }],
                 "rules": ["Never an opaque card over the face"],
                 "sound": { "policy": "Minimal, no heavy risers", "cues": [{ "role": "pop", "sound": "pop" }] },
-                "portrait": { "examples": [{ "graphic": "x", "kind": "app mock-up" }] }
+                "portrait": { "kinds": [{ "name": "hook", "trigger": "the first second", "graphics": ["x"] }] }
             }))
             .unwrap();
         assert_eq!(
             style.kinds[0].shorts,
             Some(crate::shorts::GraphicSlot::Screen)
         );
+        assert_eq!(style.kinds[1].graphics, ["white-chat-reset", "quote"]);
+        // Up to 24 kinds.
+        let many: Vec<serde_json::Value> = (0..24)
+            .map(|i| serde_json::json!({ "name": format!("kind {i}"), "trigger": "x" }))
+            .collect();
+        assert!(style.patched(&serde_json::json!({ "kinds": many })).is_ok());
         // Saved as written, and an empty part is left out of the file.
         let text = serde_json::to_string(&style).unwrap();
         assert!(text.contains("\"motion\"") && !text.contains("\"references\""));
@@ -1106,8 +1405,9 @@ mod tests {
         for bad in [
             serde_json::json!({ "motion": [""] }),
             serde_json::json!({ "rules": ["x".repeat(300)] }),
-            serde_json::json!({ "kinds": [{ "name": "", "when": "x" }] }),
-            serde_json::json!({ "examples": [{ "graphic": "a", "kind": "no such kind" }] }),
+            serde_json::json!({ "kinds": [{ "name": "", "trigger": "x" }] }),
+            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "graphics": [""] }] }),
+            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "graphics": vec!["g"; 9] }] }),
             serde_json::json!({ "sound": { "cues": [{ "role": "pop", "sound": "" }] } }),
             serde_json::json!({ "references": [{ "file": "" }] }),
         ] {
@@ -1125,22 +1425,24 @@ mod tests {
 
     #[test]
     fn a_font_that_isnt_there_says_so() {
-        let mut style = Style::default();
+        let style = Style::default();
         assert!(style.fonts_status().is_empty(), "the system's font");
-        style.brand.fonts.title.family = "No Such Font Qzx".into();
-        let status = style.fonts_status();
-        let why = status[0].1.as_ref().unwrap_err();
+        let mut font = Font {
+            family: "No Such Font Qzx".into(),
+            file: None,
+        };
+        let why = crate::captions::fonts::availability(&font, None, &[700]).unwrap_err();
         assert!(why.contains("not installed"), "{why}");
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("title-font.ttf"), b"font").unwrap();
-        style.brand.fonts.title.file = Some("title-font.ttf".into());
-        assert!(crate::captions::fonts::availability(
-            &style.brand.fonts.title,
-            Some(dir.path()),
-            &[700]
-        )
-        .unwrap()
-        .contains("the style's file"));
+        font.file = Some("title-font.ttf".into());
+        assert!(
+            crate::captions::fonts::availability(&font, Some(dir.path()), &[700])
+                .unwrap()
+                .contains("the style's file")
+        );
+        // Broadsheet's fonts are shipped.
+        assert!(builtin()[1].fonts_status().iter().all(|(_, s)| s.is_ok()));
     }
 
     #[test]

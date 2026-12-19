@@ -1,41 +1,12 @@
-//! A style's brand as a graphic renders it: its colours fill the composition's `background`,
-//! `text` and `accent` variables where the graphic has not set them, and a style block sets the
-//! fonts and exposes `--brand-*` custom properties. The style's files are part of the render's
-//! hash, so changing the style renders the graphics that use it again.
+//! A style's files as a graphic renders them, beyond the contract's tokens: a style block loads
+//! the type part's fonts and names the logo (`--brand-logo`). The parts' files are part of the
+//! render's hash, so changing a part renders the graphics that use it again.
+use super::parts::Kit;
 use super::Style;
-use serde_json::{Map, Value};
 use std::path::Path;
 
 /// Where a render's copy of the style's files goes inside the staged composition.
 pub const STAGE_DIR: &str = "aeroedits-brand";
-const SYSTEM_FONTS: &str = "\"Segoe UI\", system-ui, -apple-system, sans-serif";
-
-/// The variables the brand fills, by the ids the bundled templates use.
-pub fn variables(style: &Style) -> [(&'static str, &str); 3] {
-    let c = &style.brand.colors;
-    [
-        ("background", c.background.as_str()),
-        ("text", c.text.as_str()),
-        ("accent", c.accent.as_str()),
-    ]
-}
-
-/// `variables` with the brand's colours where the composition declares them and the graphic
-/// has not set them.
-pub fn fill_variables(
-    variables: &Map<String, Value>,
-    declared: &[crate::graphics::VariableDecl],
-    style: &Style,
-) -> Map<String, Value> {
-    let mut out = variables.clone();
-    for (id, value) in self::variables(style) {
-        if !out.contains_key(id) && declared.iter().any(|d| d.id == id) {
-            out.insert(id.to_string(), Value::String(value.to_string()));
-        }
-    }
-    out
-}
-
 /// A font face the app ships, for a style that names its family without a file of its own.
 pub struct Face {
     pub file: &'static str,
@@ -75,9 +46,9 @@ pub fn shipped(family: &str) -> Vec<&'static Face> {
         .collect()
 }
 
-/// The shipped faces `style` uses: its fonts that name a shipped family and no file.
-fn shipped_faces(style: &Style) -> Vec<&'static Face> {
-    let f = &style.brand.fonts;
+/// The shipped faces a type part uses: its fonts that name a shipped family and no file.
+fn shipped_faces(kit: &Kit) -> Vec<&'static Face> {
+    let f = &kit.type_.fonts;
     let mut out: Vec<&'static Face> = Vec::new();
     for font in [&f.title, &f.body, &f.data] {
         if font.file.is_none() {
@@ -91,10 +62,9 @@ fn shipped_faces(style: &Style) -> Vec<&'static Face> {
     out
 }
 
-/// The `<style>` a render adds for `style`. `own_colors` is whether the graphic set its own
-/// text or background, when the brand's muted colour would not fit them (the look mixes one).
-pub fn css(style: &Style, own_colors: bool) -> String {
-    let fonts = &style.brand.fonts;
+/// The `<style>` a render adds for `style`'s fonts and logo.
+pub fn css(style: &Style, kit: &Kit) -> String {
+    let fonts = &kit.type_.fonts;
     let mut css = String::new();
     for (font, which) in [
         (&fonts.title, "title"),
@@ -108,7 +78,7 @@ pub fn css(style: &Style, own_colors: bool) -> String {
             ));
         }
     }
-    for face in shipped_faces(style) {
+    for face in shipped_faces(kit) {
         css.push_str(&format!(
             "@font-face {{ font-family: \"{}\"; src: url(\"{STAGE_DIR}/{}\"); font-weight: {}; font-style: {}; }}\n",
             face.family,
@@ -117,42 +87,9 @@ pub fn css(style: &Style, own_colors: bool) -> String {
             if face.italic { "italic" } else { "normal" }
         ));
     }
-    let c = &style.brand.colors;
-    css.push_str(&format!(
-        ":root {{ --brand-background: {}; --brand-text: {}; --brand-accent: {}; --brand-muted: {};",
-        c.background, c.text, c.accent, c.muted
-    ));
-    if !fonts.title.family.is_empty() {
-        css.push_str(&format!(" --brand-font: \"{}\";", fonts.title.family));
-    }
-    let body = (!fonts.body.family.is_empty()).then_some(&fonts.body.family);
-    if let Some(body) = body {
-        css.push_str(&format!(" --brand-body-font: \"{body}\";"));
-    }
-    if !fonts.data.family.is_empty() {
-        css.push_str(&format!(" --brand-data-font: \"{}\";", fonts.data.family));
-    }
-    if let Some(logo) = &style.brand.logo {
-        css.push_str(&format!(" --brand-logo: url(\"{STAGE_DIR}/{logo}\");"));
-    }
-    css.push_str(" }\n");
-    if !own_colors {
+    if let Some(logo) = &style.logo {
         css.push_str(&format!(
-            "[data-composition-id] {{ --look-muted: {}; }}\n",
-            c.muted
-        ));
-    }
-    if !fonts.title.family.is_empty() {
-        css.push_str(&format!(
-            "body {{ font-family: \"{}\", {SYSTEM_FONTS}; }}\n",
-            fonts.title.family
-        ));
-    }
-    // Body text in the body font, titles kept in the title font.
-    if let Some(body) = body.filter(|b| **b != fonts.title.family) {
-        css.push_str(&format!(
-            "#root, body {{ font-family: \"{body}\", {SYSTEM_FONTS}; }}\n\
-             #root .title, #root .count, #root h1, #root h2 {{ font-family: var(--look-font); }}\n"
+            ":root {{ --brand-logo: url(\"{STAGE_DIR}/{logo}\"); }}\n"
         ));
     }
     css
@@ -172,39 +109,64 @@ pub(crate) fn inject_style(html: &str, id: &str, css: &str) -> String {
     }
 }
 
-fn files(style: &Style) -> impl Iterator<Item = &String> {
-    let f = &style.brand.fonts;
-    [&f.title.file, &f.body.file, &f.data.file, &style.brand.logo]
+/// The type part's font files, by name in its folder.
+fn font_files(kit: &Kit) -> impl Iterator<Item = &String> {
+    let f = &kit.type_.fonts;
+    [&f.title.file, &f.body.file, &f.data.file]
         .into_iter()
         .flatten()
 }
 
-/// Copies the style's files into a render's staged composition and adds its style block.
-pub fn stage(style: &Style, stage: &Path, own_colors: bool) -> Result<(), String> {
+/// Copies the parts' and style's files into a render's staged composition and adds the style
+/// block and the motion pack's numbers.
+pub fn stage(style: &Style, motion: &str, stage: &Path) -> Result<(), String> {
+    let kit = style.kit();
     let to = stage.join(STAGE_DIR);
-    if let Some(from) = super::store::folder_of(style) {
-        for file in files(style) {
-            std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
-            std::fs::copy(from.join(file), to.join(file))
-                .map_err(|e| format!("Style \"{}\": {file}: {e}", style.name))?;
+    let copy = |from: &Path, file: &str, owner: &str| -> Result<(), String> {
+        std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+        std::fs::copy(from.join(file), to.join(file))
+            .map_err(|e| format!("{owner}: {file}: {e}"))?;
+        Ok(())
+    };
+    if let (Some(from), Some(logo)) = (super::store::folder_of(style), &style.logo) {
+        copy(&from, logo, &format!("Style \"{}\"", style.name))?;
+    }
+    if let Some(from) = kit.type_folder() {
+        for file in font_files(&kit) {
+            copy(&from, file, &format!("Type \"{}\"", kit.type_.name))?;
         }
     }
-    for face in shipped_faces(style) {
+    for face in shipped_faces(&kit) {
         std::fs::create_dir_all(&to).map_err(|e| e.to_string())?;
         std::fs::write(to.join(face.file), face.bytes).map_err(|e| e.to_string())?;
     }
     let entry = stage.join(crate::graphics::ENTRY);
     let html = std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
-    std::fs::write(&entry, inject_css(&html, &css(style, own_colors))).map_err(|e| e.to_string())
+    let html = inject_css(&html, &css(style, &kit));
+    let html = super::parts::inject_motion(&html, motion);
+    std::fs::write(&entry, html).map_err(|e| e.to_string())?;
+    super::parts::stage_motion(stage)
 }
 
-/// The bytes that name a style in a render's hash: its name, settings and files.
+/// The bytes that name a style in a render's hash: its name, settings, parts and files.
 pub fn fingerprint(style: &Style) -> Vec<u8> {
     let mut out = style.name.as_bytes().to_vec();
     out.push(0);
     out.extend(serde_json::to_vec(style).unwrap_or_default());
-    if let Some(folder) = super::store::folder_of(style) {
-        for file in files(style) {
+    let kit = style.kit();
+    out.extend(serde_json::to_vec(&kit.colours).unwrap_or_default());
+    out.extend(serde_json::to_vec(&kit.type_).unwrap_or_default());
+    out.extend(serde_json::to_vec(&kit.motion).unwrap_or_default());
+    out.extend(kit.motion.script.as_deref().unwrap_or("").as_bytes());
+    out.extend(kit.ground.css.as_bytes());
+    out.extend(super::parts::MOTION_JS.as_bytes());
+    if let (Some(folder), Some(logo)) = (super::store::folder_of(style), &style.logo) {
+        out.extend_from_slice(logo.as_bytes());
+        out.push(0);
+        out.extend(std::fs::read(folder.join(logo)).unwrap_or_default());
+    }
+    if let Some(folder) = kit.type_folder() {
+        for file in font_files(&kit) {
             out.extend_from_slice(file.as_bytes());
             out.push(0);
             out.extend(std::fs::read(folder.join(file)).unwrap_or_default());
@@ -218,36 +180,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_brand_fills_only_declared_variables_the_graphic_left_unset() {
-        let declared: Vec<crate::graphics::VariableDecl> =
-            serde_json::from_value(serde_json::json!([
-                {"id":"title","type":"string","default":""},
-                {"id":"text","type":"color","default":"#fff"},
-                {"id":"accent","type":"color","default":"#fc0"}
-            ]))
-            .unwrap();
-        let style = Style::default();
-        let own = serde_json::json!({"accent": "#ABCDEF"});
-        let filled = fill_variables(own.as_object().unwrap(), &declared, &style);
-        assert_eq!(filled["accent"], "#ABCDEF", "the graphic's own wins");
-        assert_eq!(filled["text"], style.brand.colors.text.as_str());
-        assert!(!filled.contains_key("background"), "not declared");
-    }
-
-    #[test]
-    fn the_block_sets_fonts_colours_and_goes_last_in_the_head() {
+    fn the_block_sets_fonts_and_the_logo_and_goes_last_in_the_head() {
         let mut style = Style::default();
-        style.brand.fonts.title.family = "Inter".into();
-        style.brand.fonts.title.file = Some("title-font.woff2".into());
-        style.brand.fonts.body.family = "Source Serif".into();
-        style.brand.logo = Some("logo.png".into());
-        let html = inject_css("<head><style>a{}</style></head><body>", &css(&style, false));
+        let mut kit = style.kit();
+        kit.type_.fonts.title.family = "Inter".into();
+        kit.type_.fonts.title.file = Some("title-font.woff2".into());
+        kit.type_.fonts.body.family = "Source Serif".into();
+        style.logo = Some("logo.png".into());
+        let block_css = css(&style, &kit);
+        let html = inject_css("<head><style>a{}</style></head><body>", &block_css);
         let block = html.find("aeroedits-brand").unwrap();
         assert!(block > html.find("a{}").unwrap() && block < html.find("</head>").unwrap());
         assert!(html.contains("url(\"aeroedits-brand/title-font.woff2\")"));
         assert!(html.contains("--brand-logo"));
-        assert!(html.contains("--look-muted: #6E6E73"));
-        assert!(html.contains("#root, body { font-family: \"Source Serif\""));
-        assert!(!css(&style, true).contains("--look-muted"));
+        assert!(!html.contains("--look-") && !html.contains("--brand-background"));
     }
 }

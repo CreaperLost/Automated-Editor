@@ -1,3 +1,4 @@
+pub mod beats;
 pub mod denoise;
 pub mod fft;
 pub mod loudness;
@@ -6,4 +7,7 @@ pub mod silence;
 pub mod speech;
 pub mod takes;
 
-pub use silence::{SilenceConfig, SilenceCutInterval, SilenceDetectionResult, SilenceDetector};
+pub use silence::{
+    KeptMoment, SecondaryGuardMode, SilenceConfig, SilenceCutInterval, SilenceDetectionResult,
+    SilenceDetector,
+};

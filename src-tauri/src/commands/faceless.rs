@@ -364,31 +364,42 @@ pub fn faceless_join_impl(ids: &[u64], to: u64) -> Result<(), String> {
     })
 }
 
-/// Makes a production for `topic` in the Faceless folder, opens it, and puts it on the format's
-/// preset (Faceless long or short: the method, 9:16 and captions for a short; one undo step).
+/// Makes a production for `topic` in the Faceless folder, opens it, and puts it on `preset`, a
+/// genre (GEN-1), or else the format's explainer preset (Faceless long or short: the method,
+/// 9:16 and captions for a short; one undo step). The production runs the genre's stages.
 pub fn faceless_create_impl(
     state: &AppState,
     topic: String,
     format: Format,
     links: Vec<String>,
+    preset: Option<String>,
 ) -> Result<FacelessCreated, String> {
+    let preset = match preset.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+        Some(name) => crate::preset::store::load(name)?,
+        None => crate::preset::store::resolve(match format {
+            Format::Long => crate::preset::FACELESS_LONG,
+            Format::Short => crate::preset::FACELESS_SHORT,
+        }),
+    };
+    let genre = preset.faceless.clone().ok_or_else(|| {
+        format!(
+            "Preset {} is not a faceless genre: it has no `faceless` part",
+            preset.name
+        )
+    })?;
     let made = faceless_made_impl();
     let already_made = links
         .iter()
         .find_map(|link| faceless::already_made(&made, &topic, Some(link)))
         .or_else(|| faceless::already_made(&made, &topic, None))
         .cloned();
-    let folder = faceless::create(&faceless::home(), &topic, format, &links)?;
+    let folder = faceless::create_in(&faceless::home(), &topic, format, &links, &genre)?;
     let opened = super::open_project_impl(state, folder.to_string_lossy().into_owned())?;
-    let preset = match format {
-        Format::Long => crate::preset::FACELESS_LONG,
-        Format::Short => crate::preset::FACELESS_SHORT,
-    };
     let opened = super::preset::project_preset_set_impl(
         state,
         opened.project_handle.clone(),
         opened.revision,
-        preset.into(),
+        preset.name.clone(),
         super::preset::PresetTarget::Video,
     )?;
     let production = faceless::summary(&folder).ok_or("The production was not saved")?;
@@ -506,18 +517,28 @@ pub struct VoiceResult {
     pub done: bool,
     /// What the transcription said besides the words (provider fallbacks, language).
     pub diagnostics: Vec<String>,
+    /// Graphics moved to stay on their words in the new take.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub graphics_moved: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<OpenedProject>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Voices the open production's reviewed script with the channel's voice (OpenRouter, the
 /// user's key), puts the narration on the timeline as speech in place of an earlier one (one
 /// undo step), transcribes it with the saved transcription settings and checks the names and
 /// numbers heard. `redo`: scenes (1-based) to voice again even though they didn't change.
+/// `draft`: the free local voice (Kokoro, FCL-12) instead, for checking timing and visuals
+/// before a paid take; Parakeet on this computer times its words, so a draft spends nothing.
 pub fn faceless_voice_impl(
     state: &AppState,
     transcripts: &super::transcript::TranscriptState,
     redo: &[usize],
+    draft: bool,
     progress: &mut dyn FnMut(f64, &str),
 ) -> Result<VoiceResult, String> {
     use faceless::voice;
@@ -532,38 +553,151 @@ pub fn faceless_voice_impl(
                 .into(),
         );
     }
+    // A cast genre voices after the cast: said before any download or payment.
+    if states
+        .iter()
+        .any(|s| s.id == "cast" && s.state != faceless::StageState::Done)
+    {
+        let cast = faceless::genre::cast_status(&root)?;
+        if !cast.done {
+            return Err(format!(
+                "Voice comes after the cast: give {} a voice (`faceless` `op: cast` with \
+                 `characters` or `voices`)",
+                cast.missing.join(", ")
+            ));
+        }
+    }
+    let profile = faceless::profile::load(&crate::transcript::settings::config_dir())?;
+    let mut settings = profile.profile.voice.clone();
+    let (speak, with): (Box<dyn voice::Speak>, _) = if draft {
+        if !faceless::kokoro::compiled_in() {
+            return Err(
+                "This build has no free draft voice (it comes with the `parakeet` feature): \
+                 nothing was voiced or paid for. Voice without `draft` for the channel's voice."
+                    .into(),
+            );
+        }
+        settings.model = faceless::kokoro::MODEL.into();
+        settings.voice = faceless::kokoro::VOICE.into();
+        let config =
+            crate::transcript::settings::load_settings(&crate::transcript::settings::config_dir());
+        let with = draft_transcription();
+        let dir = config.parakeet_dir();
+        if !config.parakeet_model.present(&dir) {
+            progress(0.0, "Downloading Parakeet to time the draft, once");
+            crate::transcript::parakeet::download_model(
+                config.parakeet_model,
+                &dir,
+                &transcripts.cancel,
+                &mut |done, total| {
+                    if let Some(total) = total.filter(|&t| t > 0) {
+                        progress(
+                            0.0,
+                            &format!(
+                                "Downloading Parakeet to time the draft, once: {:.0}%",
+                                done as f64 / total as f64 * 100.0
+                            ),
+                        );
+                    }
+                },
+            )
+            .map_err(|e| {
+                format!(
+                    "The draft is timed by Parakeet on this computer, which did not download: {e}"
+                )
+            })?;
+        }
+        progress(0.0, "Loading the draft voice");
+        let downloading = std::sync::Mutex::new(&mut *progress);
+        let kokoro = faceless::kokoro::Kokoro::load(&faceless::kokoro::model_dir(), &|f| {
+            if let Ok(mut p) = downloading.lock() {
+                p(
+                    0.0,
+                    &format!("Downloading the draft voice, once: {:.0}%", f * 100.0),
+                );
+            }
+        })?;
+        (Box::new(kokoro), with)
+    } else {
+        let speak = voice::OpenRouter::from_keychain().ok_or(
+            "Voice needs an OpenRouter key: add it in Settings → Transcription (it is the same \
+             key), or use the free draft voice",
+        )?;
+        (Box::new(speak), Default::default())
+    };
+    voice_take(
+        state,
+        transcripts,
+        &root,
+        &settings,
+        speak.as_ref(),
+        with,
+        redo,
+        progress,
+    )
+}
+
+/// How a draft take is transcribed: Parakeet on this computer, in English (the draft voice's
+/// language), whatever the saved settings say, so a free take stays free.
+fn draft_transcription() -> super::transcript::TranscribeWith {
+    super::transcript::TranscribeWith {
+        provider: Some(crate::transcript::ProviderKind::Parakeet),
+        language: Some(crate::transcript::SpokenLanguage::English),
+    }
+}
+
+/// Voices the reviewed script with `speak` in `settings` (the draft voice when its model is
+/// Kokoro's), places it, transcribes it `with` and checks what was heard.
+#[allow(clippy::too_many_arguments)]
+fn voice_take(
+    state: &AppState,
+    transcripts: &super::transcript::TranscriptState,
+    root: &std::path::Path,
+    settings: &faceless::voice::VoiceSettings,
+    speak: &dyn faceless::voice::Speak,
+    with: super::transcript::TranscribeWith,
+    redo: &[usize],
+    progress: &mut dyn FnMut(f64, &str),
+) -> Result<VoiceResult, String> {
+    use faceless::voice;
+    let root = root.to_path_buf();
+    let draft = settings.model == faceless::kokoro::MODEL;
+    let production = faceless::load(&root).ok_or("Not a faceless video")?;
     // What this narration is made from: it can only certify this reviewed script.
     let inputs = faceless::ready_inputs(&root, "voice").ok_or("Review the script first")?;
     let script = faceless::script::load_script(&root).ok_or("Write the script first")?;
     // The review itself, not only its stage record: of this script, with no blocker open,
     // before anything is paid for.
     let review = faceless::script::load_review(&root).ok_or("Review the script first")?;
-    if review.script != faceless::script::script_hash(&script) || !review.open_blockers().is_empty()
-    {
-        return Err("The review is not of this script, or a blocker is still open".into());
+    if review.script != faceless::script::script_hash(&root) {
+        return Err("The review is of another script: review this one".into());
     }
-    let profile = faceless::profile::load(&crate::transcript::settings::config_dir())?;
-    let speak = voice::OpenRouter::from_keychain().ok_or(
-        "Voice needs an OpenRouter key: add it in Settings → Transcription (it is the same key)",
-    )?;
+    if !review.open_blockers().is_empty() {
+        return Err("A blocker in the review is still open".into());
+    }
+    // A cast reads each line in its speaker's voice; the draft gives each speaker the free
+    // voice nearest their own, the same on every draft.
+    let mut cast = if production.genre.voices == faceless::genre::Voices::Cast {
+        faceless::genre::load_cast(&root)
+            .ok_or("Cast the speakers first (`faceless` `op: cast`)")?
+            .voices
+    } else {
+        Default::default()
+    };
+    if draft {
+        cast = faceless::kokoro::draft_cast(cast.iter().map(|(n, v)| (n.as_str(), v.as_str())));
+    }
     let redo: Vec<usize> = redo.iter().filter_map(|n| n.checked_sub(1)).collect();
     let previous = voice::load(&root);
     let mut made = {
         let progress = std::sync::Mutex::new(&mut *progress);
-        voice::make(
-            &root,
-            &script,
-            &profile.profile.voice,
-            &speak,
-            &redo,
-            &|f, m| {
-                if let Ok(mut p) = progress.lock() {
-                    p(f * 0.7, m)
-                }
-            },
-        )?
+        voice::make(&root, &script, settings, &cast, speak, &redo, &|f, m| {
+            if let Ok(mut p) = progress.lock() {
+                p(f * 0.7, m)
+            }
+        })?
     };
-    if made.generated > 0 {
+    if made.generated > 0 && !draft {
         crate::spend::record(
             &root,
             "Narration",
@@ -572,15 +706,84 @@ pub fn faceless_voice_impl(
             &format!("{} scene(s), {}", made.generated, made.model),
         );
     }
+    // Measured before anything else can fail, so a take over the format's length is always
+    // said.
+    let spoken_words: usize = script
+        .scenes
+        .iter()
+        .map(|s| s.spoken().split_whitespace().count())
+        .sum();
+    made.length_problem = voice::length_problem(made.duration_us, production.format, spoken_words);
+    let with_length = |e: String| match &made.length_problem {
+        Some(problem) => format!("{e}\nLength: {problem}"),
+        None => e,
+    };
+    let placed = place_and_transcribe(
+        state,
+        transcripts,
+        &root,
+        &made,
+        previous.as_ref(),
+        with,
+        progress,
+    )
+    .map_err(with_length)?;
+    let PlacedTake {
+        asset_id,
+        sound,
+        transcript,
+        diagnostics,
+        graphics_moved,
+        opened,
+        same_file,
+    } = placed;
+    made.asset_id = asset_id;
+    made.sound = Some(sound);
+    let words: Vec<(String, u64, u64)> = transcript
+        .words
+        .iter()
+        .filter(|w| w.kind == crate::transcript::WordKind::Word)
+        .map(|w| (w.text.clone(), w.source_start_us, w.source_end_us))
+        .collect();
+    made.heard_words = words.len();
+    made.issues = voice::heard_issues(&script, &made, &words);
+    // A listen already given stays with the same audio.
+    made.accepted = same_file && previous.as_ref().is_some_and(|p| p.accepted);
+    made.inputs = inputs;
+    let mut result = finish_voice(&root, made, diagnostics, opened)?;
+    result.graphics_moved = graphics_moved;
+    Ok(result)
+}
+
+/// A take on the timeline with its transcript.
+struct PlacedTake {
+    asset_id: Option<String>,
+    sound: String,
+    transcript: crate::transcript::Transcript,
+    diagnostics: Vec<String>,
+    graphics_moved: usize,
+    opened: Option<OpenedProject>,
+    /// The audio is the take already on the timeline.
+    same_file: bool,
+}
+
+/// Puts `made` on the timeline in place of `previous` (kept when it is the same audio),
+/// transcribes it `with`, and moves the graphics placed on the old take's words.
+fn place_and_transcribe(
+    state: &AppState,
+    transcripts: &super::transcript::TranscriptState,
+    root: &std::path::Path,
+    made: &faceless::voice::Voice,
+    previous: Option<&faceless::voice::Voice>,
+    with: super::transcript::TranscribeWith,
+    progress: &mut dyn FnMut(f64, &str),
+) -> Result<PlacedTake, String> {
     progress(0.72, "Putting the narration on the timeline");
-    let same_file = previous
-        .as_ref()
-        .is_some_and(|v| v.narration == made.narration && v.asset_id.is_some())
-        && narration_on_timeline(state, previous.as_ref().and_then(|v| v.asset_id.as_deref()));
-    let (handle, sound, opened) = if same_file {
+    let same_file = previous.is_some_and(|v| v.narration == made.narration && v.asset_id.is_some())
+        && narration_on_timeline(state, previous.and_then(|v| v.asset_id.as_deref()));
+    let (handle, asset_id, sound, opened) = if same_file {
         // Nothing changed in the audio: the narration on the timeline stays.
-        let p = previous.as_ref().expect("checked");
-        made.asset_id = p.asset_id.clone();
+        let p = previous.expect("checked");
         let handle = {
             let guard = state.opened_project.lock();
             guard
@@ -590,17 +793,25 @@ pub fn faceless_voice_impl(
                 .project_handle
                 .clone()
         };
-        (handle, p.sound.clone().unwrap_or_default(), None)
+        (
+            handle,
+            p.asset_id.clone(),
+            p.sound.clone().unwrap_or_default(),
+            None,
+        )
     } else {
-        let previous_asset = previous.as_ref().and_then(|v| v.asset_id.clone());
+        let previous_asset = previous.and_then(|v| v.asset_id.clone());
         let (opened, asset_id, sound) =
-            place_narration(state, &root, &made.narration, previous_asset.as_deref())?;
-        made.asset_id = Some(asset_id);
-        (opened.project_handle.clone(), sound, Some(opened))
+            place_narration(state, root, &made.narration, previous_asset.as_deref())?;
+        (
+            opened.project_handle.clone(),
+            Some(asset_id),
+            sound,
+            Some(opened),
+        )
     };
-    made.sound = Some(sound.clone());
     let mut diagnostics = Vec::new();
-    let transcript = match crate::transcript::store::load_transcript(&root, &sound)? {
+    let transcript = match crate::transcript::store::load_transcript(root, &sound)? {
         Some(t) if same_file => t,
         _ => {
             progress(0.75, "Transcribing the narration");
@@ -609,32 +820,140 @@ pub fn faceless_voice_impl(
                 transcripts,
                 handle,
                 sound.clone(),
-                Default::default(),
+                with,
                 &mut |p| progress(0.75 + p.fraction * 0.2, &p.message),
             )?;
             diagnostics = result.diagnostics;
-            crate::transcript::store::load_transcript(&root, &sound)?
+            crate::transcript::store::load_transcript(root, &sound)?
                 .ok_or("The transcript was not saved")?
         }
     };
-    let words: Vec<(String, u64, u64)> = transcript
+    // A new take moves its words: the graphics placed on the old one's go with them.
+    let mut opened = opened;
+    let mut graphics_moved = 0;
+    if !same_file {
+        let old = previous.and_then(|p| {
+            let sound = p.sound.as_deref()?;
+            let transcript = crate::transcript::store::load_transcript(root, sound).ok()??;
+            Some((narration_words(&transcript), p.duration_us))
+        });
+        if let Some((old, old_len)) = old {
+            let pairs = faceless::visuals::narration_map(
+                &old,
+                old_len,
+                &narration_words(&transcript),
+                made.duration_us,
+            );
+            let (project, moved) = graphics_follow_narration(state, root, &pairs)?;
+            graphics_moved = moved;
+            opened = project.or(opened);
+        }
+    }
+    Ok(PlacedTake {
+        asset_id,
+        sound,
+        transcript,
+        diagnostics,
+        graphics_moved,
+        opened,
+        same_file,
+    })
+}
+
+/// The narration's words (start, text), in its own time: it plays from 0:00.
+fn narration_words(transcript: &crate::transcript::Transcript) -> Vec<(u64, String)> {
+    transcript
         .words
         .iter()
         .filter(|w| w.kind == crate::transcript::WordKind::Word)
-        .map(|w| (w.text.clone(), w.source_start_us, w.source_end_us))
-        .collect();
-    made.heard_words = words.len();
-    made.issues = voice::heard_issues(&script, &made, &words);
-    let spoken_words: usize = script
-        .scenes
-        .iter()
-        .map(|s| s.narration.split_whitespace().count())
-        .sum();
-    made.length_problem = voice::length_problem(made.duration_us, production.format, spoken_words);
-    // A listen already given stays with the same audio.
-    made.accepted = same_file && previous.as_ref().is_some_and(|p| p.accepted);
-    made.inputs = inputs;
-    finish_voice(&root, made, diagnostics, opened)
+        .map(|w| (w.source_start_us, w.text.clone()))
+        .collect()
+}
+
+/// Moves every graphic so it stays on the words it was placed on in the old take: its start,
+/// end and action (`cue`) go where those moments fall in the new take (`pairs`, from
+/// `visuals::narration_map`), as one undo step. Returns the project when anything moved, and
+/// how many graphics did.
+fn graphics_follow_narration(
+    state: &AppState,
+    root: &std::path::Path,
+    pairs: &[(u64, u64)],
+) -> Result<(Option<OpenedProject>, usize), String> {
+    use faceless::visuals;
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    if reader.root() != root {
+        return Err("The project changed while the narration was made".into());
+    }
+    let document = reader.document();
+    let revision = document.revision;
+    let mut next = document.clone();
+    let mut moved = 0;
+    let mut cues = Vec::new();
+    for beat in visuals::gather(&next, root) {
+        let start = visuals::map_time(pairs, beat.start_us);
+        let end = visuals::map_time(pairs, beat.end_us).max(start + 1);
+        let placed = (start, end) != (beat.start_us, beat.end_us);
+        if placed {
+            let clip = next
+                .sequence
+                .tracks
+                .iter_mut()
+                .flat_map(|t| t.clips.iter_mut())
+                .find(|c| c.id == beat.clip_id)
+                .ok_or("A graphic's clip is gone")?;
+            clip.start_us = start;
+            clip.duration_us = end - start;
+        }
+        let dir = crate::graphics::folder(root, &beat.asset_id);
+        let cue = beat
+            .cue_us
+            .map(|at| {
+                (visuals::map_time(pairs, at).saturating_sub(start) as f64 / 1e4).round() / 100.0
+            })
+            .filter(|&cue| {
+                crate::graphics::read_source(&dir)
+                    .ok()
+                    .and_then(|s| s.variables.get("cue").and_then(|v| v.as_f64()))
+                    != Some(cue)
+            });
+        if let Some(cue) = cue {
+            cues.push((beat.asset_id.clone(), cue));
+        }
+        if placed || cue.is_some() {
+            moved += 1;
+        }
+    }
+    if moved == 0 {
+        return Ok((None, 0));
+    }
+    for track in &mut next.sequence.tracks {
+        track.clips.sort_by_key(|c| c.start_us);
+    }
+    crate::sequence::validate_sequence(&next.sequence, &next.assets)?;
+    let mut kept_files = Vec::new();
+    for (asset_id, cue) in cues {
+        let dir = crate::graphics::folder(root, &asset_id);
+        let mut source = crate::graphics::read_source(&dir)?;
+        kept_files.push((asset_id.clone(), reader.keep_graphic_files(&asset_id)?));
+        source
+            .variables
+            .insert("cue".into(), serde_json::json!(cue));
+        crate::graphics::write_source(&dir, &source)?;
+    }
+    let label = "Graphics follow the new narration".to_string();
+    let project = if kept_files.is_empty() {
+        reader.name_next_step(label);
+        Some(reader.commit_document(revision, next)?)
+    } else {
+        reader.commit_graphic_files(revision, kept_files, Some(next), label)?
+    };
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    Ok((project, moved))
 }
 
 /// Whether the open project's timeline still plays asset `id`.
@@ -657,7 +976,10 @@ fn finish_voice(
 ) -> Result<VoiceResult, String> {
     faceless::voice::save(root, &voice)?;
     let mut diagnostics = diagnostics;
-    let heard = voice.accepted || (voice.issues.is_empty() && voice.length_problem.is_none());
+    // A draft is for timing and visuals: what it was heard to say is checked on the real take,
+    // so only its length holds it.
+    let heard = voice.accepted
+        || (voice.length_problem.is_none() && (voice.issues.is_empty() || voice.is_draft()));
     let fresh = faceless::ready_inputs(root, "voice").as_deref() == Some(voice.inputs.as_str());
     let done = if fresh && heard {
         faceless::record_stage_for(root, "voice", &voice.inputs)?
@@ -672,6 +994,7 @@ fn finish_voice(
         voice,
         done,
         diagnostics,
+        graphics_moved: 0,
         opened,
     })
 }
@@ -685,6 +1008,9 @@ const SCRIPT_CHANGED: &str = "The script or its review changed after this narrat
      started, so it may not say what the script says now: voice it again (unchanged scenes are \
      not paid for again).";
 
+const DRAFT_NOT_ACCEPTED: &str = "This is the free draft voice, for timing and visuals only: \
+     voice the script without `draft` (the channel's voice) and accept that take.";
+
 /// The user listened: the names and numbers flagged are right, and the length will do.
 /// `narration`: the take they listened to (`Voice::narration`); a newer take is not accepted
 /// for them. Narration made from an older script is never accepted.
@@ -694,6 +1020,9 @@ pub fn faceless_voice_accept_impl(
 ) -> Result<VoiceResult, String> {
     let root = production_root(state)?;
     let mut voice = faceless::voice::load(&root).ok_or("Voice the script first")?;
+    if voice.is_draft() {
+        return Err(DRAFT_NOT_ACCEPTED.into());
+    }
     if narration.is_some_and(|n| n != voice.narration) {
         return Err("The narration was voiced again since: listen to the new take".into());
     }
@@ -796,13 +1125,16 @@ pub struct VisualsResult {
     pub visuals: faceless::visuals::Visuals,
     /// Graphics stretched to meet the next.
     pub filled: usize,
+    /// Where the first graphic started before `fill` moved it to 0:00.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub opening_from_us: Option<u64>,
     pub done: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opened: Option<OpenedProject>,
 }
 
 /// Checks the open production's graphics against its narration and, with `fill`, first
-/// stretches each to meet the next (one undo step). Records the stage when nothing blocks it.
+/// starts the first one at 0:00 and stretches each to meet the next (one undo step). Records the stage when nothing blocks it.
 pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResult, String> {
     use faceless::visuals;
     let root = production_root(state)?;
@@ -826,12 +1158,48 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     }
     let mut project = None;
     let mut filled = 0;
+    let mut opening_from_us = None;
     if fill {
         let document = reader.document();
-        let beats = visuals::gather(document, &root);
-        let fills = visuals::fills(&beats, document.duration_us());
-        if !fills.is_empty() {
-            let mut next = document.clone();
+        let revision = document.revision;
+        let mut next = document.clone();
+        // The first graphic starts at 0:00, its action still on its word.
+        let mut kept_files = Vec::new();
+        if let Some((asset_id, clip_id, start_us)) =
+            visuals::late_opening(&visuals::gather(&next, &root))
+        {
+            next.sequence = crate::sequence::edit::apply(
+                &next.sequence,
+                &next.assets,
+                &crate::sequence::edit::SequenceEdit::MoveClips {
+                    clip_ids: vec![clip_id],
+                    delta_us: -(start_us as i64),
+                    track_id: None,
+                    anchor_id: None,
+                },
+            )?
+            .0;
+            let dir = crate::graphics::folder(&root, &asset_id);
+            let mut source = crate::graphics::read_source(&dir)?;
+            let declared = crate::graphics::declarations(&dir)?;
+            let cue = source.variables.get("cue").cloned().or_else(|| {
+                declared
+                    .iter()
+                    .find(|d| d.id == "cue")
+                    .map(|d| d.default.clone())
+            });
+            if let Some(cue) = cue.and_then(|v| v.as_f64()) {
+                let shifted = ((cue + start_us as f64 / 1e6) * 100.0).round() / 100.0;
+                kept_files.push((asset_id.clone(), reader.keep_graphic_files(&asset_id)?));
+                source
+                    .variables
+                    .insert("cue".into(), serde_json::json!(shifted));
+                crate::graphics::write_source(&dir, &source)?;
+            }
+            opening_from_us = Some(start_us);
+        }
+        let fills = visuals::fills(&visuals::gather(&next, &root), next.duration_us());
+        if opening_from_us.is_some() || !fills.is_empty() {
             for (clip_id, to_us) in &fills {
                 next.sequence = crate::sequence::edit::apply(
                     &next.sequence,
@@ -845,9 +1213,13 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
                 )?
                 .0;
             }
-            let revision = document.revision;
-            reader.name_next_step("Graphics meet each other".into());
-            project = Some(reader.commit_document(revision, next)?);
+            let label = "Graphics meet each other".to_string();
+            project = if kept_files.is_empty() {
+                reader.name_next_step(label);
+                Some(reader.commit_document(revision, next)?)
+            } else {
+                reader.commit_graphic_files(revision, kept_files, Some(next), label)?
+            };
             state
                 .playback
                 .lock()
@@ -873,7 +1245,15 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     let duration_us = document.duration_us();
     let mut beats = visuals::gather(document, &root);
     visuals::caption(&mut beats, &words);
-    let (errors, notes) = visuals::judge(&beats, &words, duration_us, production.format);
+    let hold = visuals::hold_for(&crate::style::of(document), &production.genre);
+    let (errors, notes) = visuals::judge(
+        &beats,
+        &words,
+        duration_us,
+        production.format,
+        (hold.0, &hold.1),
+        &production.genre,
+    );
     let result = visuals::Visuals {
         beats,
         duration_us,
@@ -892,9 +1272,76 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     Ok(VisualsResult {
         visuals: result,
         filled,
+        opening_from_us,
         done,
         opened: project,
     })
+}
+
+/// GEN-3: places the planned shots of `scenes` (1-based; none: every scene with shots), each
+/// from its shot maker, back to back from the scene's first word, in one undo step. A
+/// character's block for the maker comes from the library through the cast.
+pub fn faceless_shots_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    scenes: &[usize],
+) -> Result<(OpenedProject, Vec<super::graphics::VideoGraphicPlaced>), String> {
+    let root = production_root(state)?;
+    let production = faceless::load(&root).ok_or("Not a faceless video")?;
+    let script = faceless::script::load_script(&root).ok_or("No script yet")?;
+    let voice = faceless::voice::load(&root)
+        .ok_or("Voice the script first: a scene's shots start where it is said")?;
+    let sound = voice.sound.clone().ok_or("Voice the script first")?;
+    // Each scene starts at its first word on the timeline; the first at 0:00.
+    let starts: Vec<u64> = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        let document = reader.document();
+        let words: Vec<(u64, u64)> = match crate::transcript::store::load_transcript(&root, &sound)?
+        {
+            Some(transcript) => crate::transcript::edit::view(
+                &transcript,
+                &document.transcript_clock(&sound)?,
+                document.revision,
+            )
+            .words
+            .into_iter()
+            .filter_map(|w| Some((w.word.source_start_us, w.edited_start_us?)))
+            .collect(),
+            None => Vec::new(),
+        };
+        voice
+            .scenes
+            .iter()
+            .enumerate()
+            .map(|(i, scene)| match i {
+                0 => 0,
+                _ => words
+                    .iter()
+                    .find(|(source, _)| *source >= scene.start_us)
+                    .map_or(scene.start_us, |(_, edited)| *edited),
+            })
+            .collect()
+    };
+    let cast = faceless::genre::load_cast(&root).unwrap_or_default();
+    let library = crate::character_library::list(&crate::character_library::dir());
+    let graphics = faceless::shots::plan(
+        &script,
+        &production.genre,
+        &starts,
+        scenes,
+        |name, maker| {
+            let id = cast.characters.get(name)?;
+            library
+                .iter()
+                .find(|c| &c.id == id)?
+                .makers
+                .get(maker)
+                .cloned()
+        },
+    )?;
+    super::graphics::project_graphics_add_impl(state, project_handle, expected_revision, graphics)
 }
 
 /// The open production's last visuals check, if any.
@@ -948,7 +1395,13 @@ pub fn faceless_script_get_impl(state: &AppState) -> Result<Option<ScriptView>, 
     };
     let dossier = faceless::evidence::load(&root)
         .unwrap_or_else(|| faceless::evidence::Dossier::new(&production.topic));
-    let check = script::check(&written, &dossier, production.format, script::DEFAULT_SPEED);
+    let check = script::check_in(
+        &written,
+        Some(&dossier),
+        &production.genre,
+        production.format,
+        script::DEFAULT_SPEED,
+    );
     let mut facts = Vec::new();
     let mut missing_facts = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -974,7 +1427,7 @@ pub fn faceless_script_get_impl(state: &AppState) -> Result<Option<ScriptView>, 
     let review = script::load_review(&root);
     let review_current = review
         .as_ref()
-        .is_some_and(|r| r.script == script::script_hash(&written));
+        .is_some_and(|r| r.script == script::script_hash(&root));
     let review_done = faceless::stage_states(&root, &production)
         .iter()
         .any(|s| s.id == "review" && s.state == faceless::StageState::Done);
@@ -1042,8 +1495,8 @@ mod tests {
         check(&second, 5);
     }
 
-    /// A voiced production with two parts: visuals block on the gap between them until `fill`
-    /// closes it, and then the stage is done.
+    /// A voiced production with two parts: visuals block on the empty opening (the narration's
+    /// lead-in) and the gap between them until `fill` closes both, and then the stage is done.
     #[test]
     fn visuals_close_their_gaps_and_record_the_stage() {
         if !crate::media::ffmpeg::available() {
@@ -1089,6 +1542,7 @@ mod tests {
                 variables: source
                     .map(|s| serde_json::Map::from_iter([("source".into(), s.into())]))
                     .unwrap_or_default(),
+                html: None,
             }
         };
         super::super::graphics::project_graphics_add_impl(
@@ -1096,7 +1550,7 @@ mod tests {
             handle.clone(),
             revision,
             vec![
-                graphic("headline", 0, Some("Source: test page")),
+                graphic("headline", 500_000, Some("Source: test page")),
                 graphic("bars", 6_000_000, Some("")),
             ],
         )
@@ -1105,14 +1559,26 @@ mod tests {
         assert!(!checked.done);
         assert_eq!(
             checked.visuals.errors.len(),
-            2,
+            3,
+            "{:?}",
+            checked.visuals.errors
+        );
+        assert!(
+            checked.visuals.errors[0].contains("opens on an empty frame"),
             "{:?}",
             checked.visuals.errors
         );
         let filled = faceless_visuals_impl(state, true).unwrap();
         assert_eq!(filled.filled, 2);
+        assert_eq!(filled.opening_from_us, Some(500_000));
         assert!(filled.done, "{:?}", filled.visuals.errors);
         let beats = &filled.visuals.beats;
+        assert_eq!(beats[0].start_us, 0);
+        assert_eq!(
+            beats[0].cue_us,
+            Some(1_700_000),
+            "the headline's action stays where it was (its own cue 1.2 s in)"
+        );
         assert_eq!(beats[0].end_us, beats[1].start_us);
         assert_eq!(beats[1].end_us, filled.visuals.duration_us);
         assert_eq!(beats[1].cue_us, Some(7_000_000), "bars' own cue, 1 s in");
@@ -1150,6 +1616,83 @@ mod tests {
 
     /// GAP-008: narration made from script A never certifies script B, whether accepted late
     /// or finished after B's review.
+    #[test]
+    fn graphics_follow_a_new_take_of_the_narration() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = faceless::create(dir.path(), "Retake", Format::Short, &[]).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let voice_dir = faceless::voice::folder(&root);
+        std::fs::create_dir_all(&voice_dir).unwrap();
+        tone(&voice_dir.join("n.wav"), 12);
+        place_narration(state, &root, "voice/n.wav", None).unwrap();
+        let (handle, revision) = {
+            let opened = state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            (
+                reader.summary.project_handle.clone(),
+                reader.summary.revision,
+            )
+        };
+        let graphic = |template: &str, at_us: u64| super::super::graphics::VideoGraphic {
+            from: super::super::graphics::ShortGraphicFrom::Template {
+                template: template.into(),
+            },
+            at_us,
+            length_us: Some(3_000_000),
+            name: None,
+            variables: serde_json::Map::from_iter([("source".into(), "".into())]),
+            html: None,
+        };
+        super::super::graphics::project_graphics_add_impl(
+            state,
+            handle,
+            revision,
+            vec![graphic("headline", 1_000_000), graphic("bars", 6_000_000)],
+        )
+        .unwrap();
+        // The new take says the words from 1 s on 40% slower until 6 s, then 2 s later.
+        let s = |x: f64| (x * 1e6) as u64;
+        let pairs = [
+            (0, 0),
+            (s(1.0), s(1.0)),
+            (s(6.0), s(8.0)),
+            (s(12.0), s(14.0)),
+        ];
+        let (opened, moved) = graphics_follow_narration(state, &root, &pairs).unwrap();
+        assert!(opened.is_some());
+        assert_eq!(moved, 2);
+        let document = state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .clone();
+        let beats = faceless::visuals::gather(&document, &root);
+        let at: Vec<_> = beats
+            .iter()
+            .map(|b| (b.start_us, b.end_us, b.cue_us))
+            .collect();
+        assert_eq!(
+            at,
+            vec![
+                // The headline's action, 1.2 s in, was at 2.2 s: now at 2.68 s.
+                (s(1.0), s(5.2), Some(s(2.68))),
+                (s(8.0), s(11.0), Some(s(9.0))),
+            ]
+        );
+        // The same take again moves nothing.
+        let (opened, moved) =
+            graphics_follow_narration(state, &root, &[(0, 0), (s(12.0), s(12.0))]).unwrap();
+        assert!(opened.is_none());
+        assert_eq!(moved, 0);
+    }
+
     #[test]
     fn old_narration_cannot_certify_a_newer_script() {
         let dir = tempfile::tempdir().unwrap();
@@ -1210,6 +1753,174 @@ mod tests {
         let accepted = faceless_voice_accept_impl(state, Some("voice/narration-a.wav")).unwrap();
         assert!(accepted.done && accepted.voice.accepted);
         assert_eq!(voice_state(), faceless::StageState::Done);
+    }
+
+    /// A reviewed fiction short (no research) of one scene saying `narration`, opened.
+    fn reviewed_short(dir: &std::path::Path, narration: &str) -> std::path::PathBuf {
+        let genre = faceless::genre::Genre {
+            story: faceless::genre::Story::Fiction,
+            ..Default::default()
+        };
+        let root = faceless::create_in(dir, "Draft", Format::Short, &[], &genre).unwrap();
+        let script = faceless::script::Script {
+            title: "A draft".into(),
+            scenes: vec![faceless::script::Scene {
+                narration: narration.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        crate::files::save_json(&faceless::script::script_path(&root), &script).unwrap();
+        faceless::record_stage(&root, "script").unwrap();
+        faceless::script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
+        root
+    }
+
+    /// Silence as long as its words take at 2.4 a second, as WAV, like the draft voice's.
+    struct Quiet;
+
+    impl faceless::voice::Speak for Quiet {
+        fn speak(&self, _: &str, _: &str, text: &str, _: &str) -> Result<Vec<u8>, String> {
+            let seconds = text.split_whitespace().count() as f64 / 2.4;
+            let samples = vec![0i16; (16_000.0 * seconds) as usize];
+            Ok(crate::fixtures::generate_pcm16_wav(16_000, 1, &samples))
+        }
+
+        fn extension(&self) -> &'static str {
+            "wav"
+        }
+    }
+
+    /// FCL-12: a draft take is transcribed by Parakeet on this computer, never online, and a
+    /// take over the short's 58 s says so even when what follows fails.
+    #[test]
+    fn a_draft_is_timed_locally_and_a_long_take_is_reported() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let with = draft_transcription();
+        assert_eq!(
+            with.provider,
+            Some(crate::transcript::ProviderKind::Parakeet)
+        );
+        assert_eq!(
+            with.language,
+            Some(crate::transcript::SpokenLanguage::English)
+        );
+        let dir = tempfile::tempdir().unwrap();
+        // 180 words: 75 s read, 62.5 s at the channel's 1.2x.
+        let narration = vec!["word"; 180].join(" ");
+        let root = reviewed_short(dir.path(), &narration);
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let settings = faceless::voice::VoiceSettings {
+            model: faceless::kokoro::MODEL.into(),
+            voice: faceless::kokoro::VOICE.into(),
+            ..Default::default()
+        };
+        // Parakeet isn't here (no model, or no feature in this build): the take is not sent
+        // anywhere else, and its length is still said.
+        let error = voice_take(
+            state,
+            &host.transcripts,
+            &root,
+            &settings,
+            &Quiet,
+            with,
+            &[],
+            &mut |_, _| {},
+        )
+        .err()
+        .unwrap();
+        assert!(error.to_lowercase().contains("parakeet"), "{error}");
+        assert!(
+            error.contains("Length: The narration runs 63 s, outside the short format's 30-58 s"),
+            "{error}"
+        );
+        assert!(
+            crate::spend::load(&root).is_empty(),
+            "a draft spends nothing"
+        );
+    }
+
+    /// FCL-12: a draft is never accepted, and holds the voice stage only by its length: what
+    /// it was heard to say is checked on the real take.
+    #[test]
+    fn a_draft_is_not_accepted_and_its_issues_hold_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = reviewed_short(dir.path(), "It walks at 4 km per hour.");
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let draft = faceless::voice::Voice {
+            model: faceless::kokoro::MODEL.into(),
+            narration: "voice/narration-d.wav".into(),
+            issues: vec![faceless::voice::Issue {
+                scene: 1,
+                kind: "number".into(),
+                expected: "4".into(),
+            }],
+            inputs: faceless::ready_inputs(&root, "voice").unwrap(),
+            ..Default::default()
+        };
+        let finished = finish_voice(&root, draft.clone(), Vec::new(), None).unwrap();
+        assert!(finished.done, "a draft's issues don't hold its visuals");
+        let refused = faceless_voice_accept_impl(state, Some("voice/narration-d.wav"));
+        assert!(refused.err().unwrap().contains("without `draft`"));
+        assert!(!faceless::voice::load(&root).unwrap().accepted);
+        let long = faceless::voice::Voice {
+            length_problem: Some("The narration runs 62 s".into()),
+            ..draft
+        };
+        assert!(!finish_voice(&root, long, Vec::new(), None).unwrap().done);
+    }
+
+    /// GEN-2 dogfood: a cast genre's voice, draft too, says the cast comes first and who
+    /// lacks a voice, before any download (it said "Review the script first" after Parakeet's).
+    #[test]
+    fn a_cast_is_asked_for_before_the_voice_downloads_anything() {
+        use faceless::genre::{Genre, ScriptKind, Story, Voices};
+        use faceless::script::{Line, Scene, Script};
+        let dir = tempfile::tempdir().unwrap();
+        let genre = Genre {
+            story: Story::Fiction,
+            script: ScriptKind::Lines,
+            voices: Voices::Cast,
+            ..Default::default()
+        };
+        let root = faceless::create_in(dir.path(), "Cast", Format::Short, &[], &genre).unwrap();
+        let line = |speaker: &str| Line {
+            speaker: speaker.into(),
+            text: "The storm is coming from the west tonight.".into(),
+            emotion: String::new(),
+        };
+        let script = Script {
+            title: "A storm".into(),
+            scenes: vec![Scene {
+                lines: vec![line("narrator"), line("Mara"), line("Robo")],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        crate::files::save_json(&faceless::script::script_path(&root), &script).unwrap();
+        faceless::record_stage(&root, "script").unwrap();
+        faceless::script::save_review(&root, vec![], serde_json::Value::Null).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let state = &host.state;
+        super::super::open_project_impl(state, root.to_string_lossy().into()).unwrap();
+        let mut said = Vec::new();
+        let error = faceless_voice_impl(state, &host.transcripts, &[], true, &mut |_, m| {
+            said.push(m.to_string())
+        })
+        .err()
+        .unwrap();
+        assert!(error.contains("after the cast"), "{error}");
+        assert!(
+            error.contains("Mara, Robo"),
+            "the narrator needs no cast: {error}"
+        );
+        assert!(said.is_empty(), "nothing downloaded: {said:?}");
     }
 
     /// The Script panel's view: cited facts in order, a missing one named, and the revision
@@ -1304,6 +2015,7 @@ mod tests {
                 &settings.model,
                 &settings.voice,
                 "This is a test of the voice.",
+                "",
             )
             .unwrap();
         let file = std::env::temp_dir().join("aeroedits-live-voice.mp3");

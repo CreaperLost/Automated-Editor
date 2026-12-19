@@ -96,7 +96,7 @@ export const TakeForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
   };
 
   const select = (value: string, onChange: (v: string) => void, options: Option[], label: string, none?: string) => (
-    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="ui-field w-full !h-control-sm !text-meta">
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="ui-field w-full h-control-sm! text-meta!">
       {none !== undefined && <option value="">{none}</option>}
       {options.map((o) => (
         <option key={o.key} value={o.key}>
@@ -163,7 +163,7 @@ export const TakeForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
         value={title}
         maxLength={100}
         onChange={(e) => setTitle(e.target.value)}
-        className="ui-field w-full !h-control-sm !text-meta"
+        className="ui-field w-full h-control-sm! text-meta!"
       />
       <div className="flex gap-1.5">
         <Button size="sm" variant="ghost" className="flex-1" onClick={onDone}>

@@ -11,8 +11,23 @@ fn replace(path: &Path, bytes: &[u8], durable: bool) -> Result<(), String> {
     if durable {
         temp.as_file().sync_all().map_err(|e| e.to_string())?;
     }
-    temp.persist(path).map_err(|e| e.to_string())?;
-    Ok(())
+    persist(temp, path)
+}
+
+/// Moves `temp` over `path`. Windows refuses to replace a file another reader has open
+/// (a scan, an indexer, a test beside this one): wait a moment and try again.
+pub fn persist(mut temp: tempfile::NamedTempFile, path: &Path) -> Result<(), String> {
+    for attempt in 1..=8u64 {
+        match temp.persist(path) {
+            Ok(_) => return Ok(()),
+            Err(e) if e.error.kind() == std::io::ErrorKind::PermissionDenied && attempt < 8 => {
+                temp = e.file;
+                std::thread::sleep(std::time::Duration::from_millis(25 * attempt));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    unreachable!("the last attempt returns")
 }
 
 /// Replaces `path`, in a folder that exists, with `bytes`.

@@ -210,7 +210,7 @@ export const CameraFramingControl: React.FC<{
                     offsetY: Number(clamp(byHand.offsetY + move[1]).toFixed(2)),
                   });
                 }}
-                className="relative w-full aspect-video rounded-control border border-studio-700 bg-studio-900 cursor-crosshair touch-none focus:outline-none focus-visible:border-accent-hover"
+                className="relative w-full aspect-video rounded-control border border-studio-700 bg-studio-900 cursor-crosshair touch-none focus:outline-hidden focus-visible:border-accent-hover"
               >
                 <div className="absolute inset-x-0 top-1/2 h-px bg-studio-800" />
                 <div className="absolute inset-y-0 left-1/2 w-px bg-studio-800" />

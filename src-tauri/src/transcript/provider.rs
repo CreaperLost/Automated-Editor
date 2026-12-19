@@ -45,6 +45,8 @@ pub struct TranscriptionProgress {
 pub struct ChunkResult {
     pub words: Vec<TranscriptWord>,
     pub language: Option<String>,
+    /// What the service charged for this chunk, when it says (OpenRouter does).
+    pub cost_usd: Option<f64>,
 }
 
 pub trait ChunkTranscriber {
@@ -61,6 +63,8 @@ pub trait ChunkTranscriber {
 pub struct TranscriptionOutput {
     pub transcript: Transcript,
     pub diagnostics: Vec<String>,
+    /// What the whole run cost, only when the service said for every chunk.
+    pub cost_usd: Option<f64>,
 }
 
 pub fn transcribe_segments(
@@ -78,6 +82,8 @@ pub fn transcribe_segments(
     let mut words = Vec::new();
     // What each chunk heard, by how many words it heard in it: the most words win.
     let mut heard: Vec<(String, usize)> = Vec::new();
+    // Stays known only while every chunk says what it cost.
+    let mut cost_usd = Some(0.0);
     progress(TranscriptionProgress {
         track_id: track_id.into(),
         fraction: 0.0,
@@ -100,6 +106,7 @@ pub fn transcribe_segments(
                 return Err("Transcription cancelled".into());
             }
             let result = transcriber.transcribe_chunk(&chunk)?;
+            cost_usd = cost_usd.zip(result.cost_usd).map(|(sum, cost)| sum + cost);
             if let Some(code) = &result.language {
                 let count = result.words.len();
                 match heard.iter_mut().find(|(c, _)| c == code) {
@@ -148,6 +155,7 @@ pub fn transcribe_segments(
     Ok(TranscriptionOutput {
         transcript,
         diagnostics,
+        cost_usd,
     })
 }
 
@@ -179,6 +187,7 @@ mod tests {
             Ok(ChunkResult {
                 words: vec![test_word("word", 100, 300), test_word(" ", 300, 310)],
                 language: Some("en".into()),
+                cost_usd: Some(0.25),
             })
         }
     }
@@ -222,6 +231,7 @@ mod tests {
             fake.calls[1] + 100_000
         );
         assert_eq!(out.transcript.language.as_deref(), Some("en"));
+        assert_eq!(out.cost_usd, Some(0.75), "the three chunks' charges add up");
         assert!(updates >= 3);
     }
 }

@@ -658,7 +658,11 @@ pub fn place_graphic(
     length_us: u64,
 ) -> Result<String, String> {
     let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
-    let sequence = own_mut(short)?;
+    // A take short's timeline, or a clip's own (GAM-1: rank and verdict cards).
+    let sequence = match &mut short.edit {
+        Some(edit) => &mut edit.sequence,
+        None => return Err("This short has no timeline of its own yet".into()),
+    };
     let end = length(sequence).max(sequence.duration_us());
     if at_us >= end {
         return Err(format!(
@@ -780,6 +784,41 @@ fn at_speed(clips: &[Clip], speed: f64, gap: u64) -> Vec<Clip> {
         })
         .filter(|c| c.duration_us >= crate::sequence::MIN_PIECE_US)
         .collect()
+}
+
+/// B-roll (footage from a file outside the video) that a cut in the take split into pieces
+/// plays on as one piece: the cut closes up the voice, while the B-roll that covers it runs
+/// on without a jump. `joins`: where the cuts closed up, on the short's timeline now. Footage
+/// of the video keeps its pieces (they are the video's own cuts).
+pub fn keep_broll_whole(sequence: &mut Sequence, video: &Sequence, joins: &[u64]) {
+    let in_video = |asset: &str| video.clips().any(|(_, c)| c.asset == asset);
+    for track in &mut sequence.tracks {
+        if !matches!(track.role, Some(Role::Screen) | Some(Role::Background)) {
+            continue;
+        }
+        track.clips.sort_by_key(|c| c.start_us);
+        let mut i = 0;
+        while i + 1 < track.clips.len() {
+            let (a, b) = (&track.clips[i], &track.clips[i + 1]);
+            // Links are no guide: a cut gives the piece after it a link of its own, and a
+            // picture alone keeps none.
+            let one_piece = a.asset == b.asset
+                && a.stream == b.stream
+                && a.speed == b.speed
+                && a.end_us() == b.start_us
+                && joins.contains(&b.start_us)
+                && b.in_us > a.in_us
+                && !in_video(&a.asset);
+            if one_piece {
+                let b = track.clips.remove(i + 1);
+                let a = &mut track.clips[i];
+                a.duration_us += b.duration_us;
+                a.mix.fade_out_us = b.mix.fade_out_us;
+            } else {
+                i += 1;
+            }
+        }
+    }
 }
 
 /// Takes the footage off `[from, to)` of the short's timeline (all of it without a range).
@@ -1384,6 +1423,36 @@ mod tests {
         );
         // The camera fills the frame around it.
         assert_eq!(scenes(&short), vec![(0, 2 * S), (5 * S, 40 * S)]);
+        // A pause cut out of the take at 3-3.5 s: the B-roll plays on from 5 s, now 2.5 s long.
+        let cut = crate::sequence::edit::SequenceEdit::DeleteRange {
+            ranges: vec![crate::zoom::EditedRange {
+                start_us: 3 * S,
+                end_us: 3 * S + S / 2,
+            }],
+            ripple: Some(true),
+        };
+        let own = &short.edit.as_ref().unwrap().sequence;
+        let (mut cut_short, _) = crate::sequence::edit::apply(own, &document.assets, &cut).unwrap();
+        let pieces = |sequence: &Sequence| {
+            sequence
+                .clips()
+                .filter(|(_, c)| c.asset == "broll")
+                .map(|(_, c)| (c.start_us, c.in_us, c.duration_us))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(pieces(&cut_short).len(), 4, "picture and sound, split");
+        keep_broll_whole(&mut cut_short, &document.sequence, &[3 * S]);
+        // Not at a cut: left alone.
+        let mut elsewhere = crate::sequence::edit::apply(own, &document.assets, &cut)
+            .unwrap()
+            .0;
+        keep_broll_whole(&mut elsewhere, &document.sequence, &[4 * S]);
+        assert_eq!(pieces(&elsewhere).len(), 4);
+        assert_eq!(
+            pieces(&cut_short),
+            vec![(2 * S, 5 * S, 5 * S / 2), (2 * S, 5 * S, 5 * S / 2)]
+        );
+        crate::sequence::validate_sequence(&cut_short, &document.assets).unwrap();
         // More than the file holds: refused.
         let too_long = Footage {
             video_us: 18 * S,

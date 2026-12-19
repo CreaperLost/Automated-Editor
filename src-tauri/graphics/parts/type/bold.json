@@ -1,0 +1,23 @@
+{
+  "label": "Bold",
+  "description": "Big, heavy titles set left, upper-case labels and tighter corners.",
+  "title": 9.2,
+  "heading": 5.8,
+  "text": 3.8,
+  "labelSize": 2.8,
+  "titleWeight": 760,
+  "textWeight": 400,
+  "titleTracking": -0.045,
+  "labelTracking": 0.12,
+  "labelCase": "uppercase",
+  "leading": 1.05,
+  "align": "left",
+  "radius": 1.6,
+  "radiusSmall": 0.8,
+  "border": 0.14,
+  "shadow": 7,
+  "pad": 2.4,
+  "gap": 2.0,
+  "margin": 7.0,
+  "ground": "wash"
+}

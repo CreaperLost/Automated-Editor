@@ -3,7 +3,7 @@
   color-scheme: dark;
   --dv-paneview-active-outline-color: #14b8a6;
   --dv-tabs-and-actions-container-font-size: 13px;
-  --dv-tabs-and-actions-container-height: 36px;
+  --dv-tabs-and-actions-container-height: 32px;
   --dv-drag-over-background-color: rgba(20, 184, 166, 0.18);
   --dv-drag-over-border-color: #14b8a6;
   --dv-edge-dock-indicator-color: rgba(20, 184, 166, 0.9);
@@ -66,7 +66,7 @@
    accent; other groups' open tabs in grey. */
 .dockview-theme-aero .dv-tab {
   cursor: grab;
-  padding: 0 14px;
+  padding: 0 11px;
   font-weight: 500;
   transition: color 0.12s, background-color 0.12s;
 }
@@ -81,6 +81,29 @@
 }
 .dockview-theme-aero .dv-tabs-and-actions-container {
   border-bottom: 1px solid rgb(var(--studio-800));
+}
+/* A group with one panel (Preview, Timeline...): its tab is a small header, not a tab strip. */
+.dockview-theme-aero .dv-tabs-and-actions-container.dv-single-tab {
+  height: 26px;
+}
+.dockview-theme-aero .dv-single-tab .dv-tab {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgb(var(--studio-500));
+}
+.dockview-theme-aero .dv-single-tab .dv-tab.dv-active-tab,
+.dockview-theme-aero .dv-groupview.dv-active-group .dv-single-tab .dv-tab.dv-active-tab {
+  box-shadow: none;
+}
+
+/* Tabs that run past the edge fade out instead of being cut mid-word. */
+.dockview-theme-aero .dv-tabs-container {
+  mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);
+}
+.dockview-theme-aero .dv-single-tab .dv-tabs-container {
+  mask-image: none;
 }
 /* Each group reads as one panel with rounded corners. */
 .dockview-theme-aero .dv-groupview {

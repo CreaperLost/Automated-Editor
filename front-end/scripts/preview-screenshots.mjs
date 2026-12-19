@@ -1,6 +1,8 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: the start screen, the editor with the canned project, the Images panel and the
-// Export dialog.
+// desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom,
+// Jump cuts, the other dock panels and Inspector pages (UI-13), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
+// changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
 //
@@ -61,17 +63,218 @@ try {
     const recent = page.getByRole("button", { name: /AeroEdits\/Smoke/ }).first();
     await recent.waitFor();
     await shot("1-start");
+    // The Faceless tab (GEN-1): short videos, the explainer genre, then a genre of the user's.
+    await page.getByRole("button", { name: /Faceless video/ }).click();
+    await page.getByRole("radiogroup", { name: "Format" }).getByRole("radio", { name: /Short/ }).click();
+    await page.getByText("Researchers hijacked Copilot").waitFor();
+    await shot("1-faceless");
+    await page.getByRole("combobox", { name: "Genre" }).selectOption("Bedtime stories");
+    await shot("1-faceless-genre");
+    await page.getByRole("button", { name: "Back" }).click();
+    await recent.waitFor();
     await recent.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
     await shot("2-editor");
-    // The image library, with a picture picked.
-    await page.locator(".dv-tab", { hasText: /^Images$/ }).first().click();
+    // The Preset menu (UI-14): every name whole, long hints on their own line.
+    const preset = page.getByTitle("What the app and the agent do for this kind of video").first();
+    if (await preset.isVisible()) {
+      await preset.click();
+      await shot("2-preset-menu");
+      await page.keyboard.press("Escape");
+    }
+    // Settings (UI-15): its Presets page, then the agent's tools with their names.
+    await page.getByRole("button", { name: "File", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Settings/ }).click();
+    await page.getByRole("tab", { name: "Presets" }).click();
+    await page.getByRole("list", { name: "Whole videos" }).waitFor();
+    await shot("2-settings-presets");
+    await page.getByText("What the agent can do").scrollIntoViewIfNeeded();
+    await page.locator("details summary").first().click();
+    await page.getByRole("switch", { name: "Show tool names" }).click();
+    await shot("2-settings-tools");
+    // A preset's edit page (UI-16): a built-in read with its chips, then a saved one being edited.
+    await page.getByRole("list", { name: "Whole videos" }).getByRole("button", { name: /^Tutorial/ }).click();
+    await page.getByRole("form", { name: "Tutorial preset" }).waitFor();
+    await page.getByText("1. Project (automatic)").scrollIntoViewIfNeeded();
+    await shot("2-preset-builtin");
+    await page.getByRole("button", { name: "All presets" }).click();
+    await page.getByRole("list", { name: "Your presets" }).getByRole("button", { name: /^Gaming/ }).click();
+    await page.getByRole("radio", { name: "Edit" }).click();
+    await page.getByRole("textbox", { name: "Rules" }).fill("- Never cut a round's end.\n- Keep the game's sound.");
+    await shot("2-preset-saved-edit");
+    await page.getByRole("button", { name: "Take back" }).click();
+    await page.getByRole("button", { name: "All presets" }).click();
+    // The other Settings pages (UI-15): General, Accounts, AI agents, Shortcuts.
+    for (const [tab, step] of [["General", "2-settings-general"], ["Accounts", "2-settings-accounts"],
+      ["AI agents", "2-settings-agents"], ["Shortcuts", "2-settings-shortcuts"]]) {
+      await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: tab }).click();
+      await page.getByRole("tabpanel", { name: tab }).waitFor();
+      await shot(step);
+    }
+    // Styles (UI-17): every style as a card (the built-ins drawn), then one style's page with its parts.
+    await page.getByRole("tab", { name: "Styles" }).click();
+    await page.getByRole("list", { name: "Built-in styles" }).waitFor();
+    await shot("2-settings-styles");
+    await page.getByRole("list", { name: "Your styles" }).getByRole("button", { name: "Gaming neon" }).click();
+    await page.getByRole("region", { name: "Gaming neon style" }).waitFor();
+    await shot("2-style-page");
+    // A built-in's page with its chapter title, card and caption as drawn.
+    await page.getByRole("button", { name: "All styles" }).click();
+    await page.getByRole("list", { name: "Built-in styles" }).getByRole("button", { name: "Broadsheet" }).click();
+    await page.getByRole("list", { name: "Broadsheet as drawn" }).waitFor();
+    await shot("2-style-page-drawn");
+    // A part's play button (UI-17): the caption plays in place of the stills.
+    await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
+    await page.getByRole("list", { name: "Broadsheet playing" }).waitFor();
+    await shot("2-style-page-playing");
+    // Characters (GEN-2): the cast with their first look pictures, then one character's page.
+    await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Characters" }).click();
+    await page.getByRole("list", { name: "Your characters" }).waitFor();
+    await shot("2-settings-characters");
+    await page.getByRole("list", { name: "Your characters" }).getByRole("button", { name: /^Mara/ }).click();
+    await page.getByRole("list", { name: "Look pictures" }).getByRole("img").first().waitFor();
+    await shot("2-character-page");
+    // The voice list (GEN-2): every voice to pick, by provider; typing filters it.
+    await page.getByRole("button", { name: "Voices to pick from" }).click();
+    await page.getByRole("listbox", { name: "Voices" }).waitFor();
+    await shot("2-character-voices");
+    await page.getByRole("textbox", { name: "Voice" }).fill("british");
+    await shot("2-character-voices-filtered");
+    await page.getByRole("button", { name: "All characters" }).click();
+    await page.keyboard.press("Escape");
+    // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
+    // Scrolled into view first: Playwright's own scroll would land after the menu opens and close it.
+    const rightClick = async (target) => {
+      await target.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(300);
+      await target.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+    };
+    const clip = page.locator('[data-track-row="track:t1"] [data-clip]').first();
+    if (await clip.isVisible()) {
+      await rightClick(clip);
+      await page.getByRole("menu").waitFor();
+      await shot("2-timeline-menu-clip");
+      await page.keyboard.press("Escape");
+      const box = await clip.boundingBox();
+      await page.keyboard.down("Shift");
+      await page.mouse.move(box.x + 4, box.y - 30);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up("Shift");
+      await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
+      await page.getByRole("menu", { name: "Range" }).waitFor();
+      await shot("2-timeline-menu-range");
+      await page.keyboard.press("Escape");
+    }
+    // On a graphic clip: its menu starts with "New version of the graphic".
+    const graphic = page.locator('[data-track-row="track:g1"] [data-clip]').first();
+    await rightClick(graphic);
+    await shot("2-timeline-menu-graphic");
+    await page.keyboard.press("Escape");
+    // The same menu on a caption and on a layout section (folded lanes open on hover).
+    for (const [selector, name] of [["[data-caption-index]", "caption"], ["[data-layout-section]", "layout"]]) {
+      const block = page.locator(selector).first();
+      await block.scrollIntoViewIfNeeded();
+      await block.hover({ force: true });
+      await rightClick(block);
+      await shot(`2-timeline-menu-${name}`);
+      await page.keyboard.press("Escape");
+    }
+    // A dock tab, also when it sits in the tab overflow.
+    const openTab = async (name) => {
+      const tab = page.locator(".dv-tab", { hasText: new RegExp(`^${name}$`) }).first();
+      if (await tab.isVisible()) return tab.click();
+      await page.evaluate((title) => {
+        const tab = [...document.querySelectorAll(".dv-tab")].find((t) => t.textContent.trim() === title);
+        tab?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        tab?.click();
+      }, name);
+    };
+    // The Zoom panel (UI-11): the mock has two zooms and two suggestions.
+    await openTab("Zoom");
+    await shot("2-zoom");
+    // Jump cuts (UI-10) before and after Find (the mock finds four pauses).
+    await openTab("Jump cuts");
+    await shot("2-jump-cuts");
+    // Its settings popover, kept inside the window though the panel sits at its edge.
+    await page.getByRole("button", { name: "More settings and help" }).first().click();
+    await shot("2-jump-cuts-settings");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Find", exact: true }).click();
+    await page.getByRole("listbox", { name: "Quiet parts found" }).waitFor();
+    await shot("2-jump-cuts-found");
+    // Every other panel in the shared kit (UI-13).
+    for (const [tab, step] of [
+      ["Inspector", "2-inspector"],
+      ["Mouth noises", "2-noises"],
+      ["Chapters", "2-chapters"],
+      ["Transcript", "2-transcript"],
+      ["Agent", "2-agent"],
+      ["Joins", "2-joins"],
+      ["Search", "2-search"],
+    ]) {
+      await openTab(tab);
+      await shot(step);
+    }
+    // The Inspector's other pages: Audio and Captions (Style is shot below).
+    await openTab("Inspector");
+    for (const [tab, step] of [["Audio", "2-inspector-audio"], ["Captions", "2-inspector-captions"]]) {
+      await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: tab }).click();
+      await shot(step);
+    }
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Video" }).click();
+    // The Shorts workspace with its list of shorts.
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Shorts" }).click();
+    await shot("4-shorts");
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Edit" }).click();
+    // The Clips tab (GAM-1): a clip's framing, slow replay and stacking, then back to Edit.
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Clips" }).click();
+    const clips = page.getByRole("listbox", { name: "Clips" });
+    await clips.waitFor();
+    await clips.getByRole("option", { name: /Stunt attempts/ }).click();
+    await openTab("Look");
+    const look = page.getByRole("complementary", { name: "Short settings" });
+    await look.getByRole("button", { name: "Apply framing" }).scrollIntoViewIfNeeded();
+    await look.getByRole("button", { name: /^Framing/ }).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await shot("4-clips-framing");
+    await look.getByRole("button", { name: "Make stacked clip" }).scrollIntoViewIfNeeded();
+    await shot("4-clips-replay-stack");
+    await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Edit" }).click();
+    // The Graphics page of Media (UI-12): template cards drawn in the project's look.
+    await openTab("Media");
+    await page.getByRole("tab", { name: "Graphics" }).click();
+    await page.getByRole("list", { name: "Graphics to add" }).waitFor();
+    await shot("3-graphics");
+    // The image library (a page of Media), with a picture picked.
+    await page.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();
-    await shot("3-images");
+    await shot("5-images");
+    // The style, with its sketch of the frame, a graphic card and a caption.
+    await page.locator(".dv-tab", { hasText: /^Inspector$/ }).first().click();
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Style" }).click();
+    await shot("6-style");
+    // Its graphics coming in (KIT-9), shot while they play.
+    await page.getByRole("button", { name: /^Play this style's graphics/ }).click();
+    await page.getByRole("list", { name: /graphics playing$/ }).waitFor();
+    await shot("6-style-graphics-playing");
+    // Its captions: a row of five choices wraps in the panel instead of cutting words.
+    await page.getByRole("radiogroup", { name: "Words appear" }).first().scrollIntoViewIfNeeded();
+    await shot("6-style-captions");
+    // Its sound hit numbers (HYP-3): how dense graphic cues and the hype pass's hits get.
+    await page.getByRole("slider", { name: "Hits a minute, at most" }).scrollIntoViewIfNeeded();
+    await shot("6-style-sound-hits");
+    // Its scene types and motion, editable by hand (STY-2).
+    await page.getByRole("list", { name: "Scene types" }).scrollIntoViewIfNeeded();
+    await shot("6-style-kinds");
     await page.getByRole("button", { name: /export/i }).first().click();
-    await shot("4-export");
+    await shot("7-export");
+    // What changed since the last video export (DLV-6).
+    await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
+    await shot("8-export-changes");
     } catch (error) {
-      problems.push(`${name}: ${error.message.split("\n")[0]}`);
+      problems.push(`${name}: ${error.message.split("\n").slice(0, 3).join(" / ")}`);
       await shot("failed");
     }
     await page.close();

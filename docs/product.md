@@ -32,7 +32,7 @@ cost per accepted video, including rendering, corrections and human review.
 | Direction | Presets hold method, choices and rules; one approved on a real edit is a saved workflow, with the user's exceptions and checks, a readable summary and restorable versions. Styles hold the look, motion rules, kinds, examples, references, sound policy and portrait variant. Reference intake and preview exist. `plan` keeps a word-referenced `plan.md` inside the editing project. |
 | Graphics | Editable HyperFrames compositions, shared style, library reuse, font/reading-time checks, sampled composite checks, in-context sample clips and reversible versions. Templates include timeline cuts, prompt/reply, counters, before/after, app clicks, linked steps and stacks, and two in 3D with three.js (a 3D title, a device showing a picture of the recording; GFX-9). GFX-8 was kept by George on 1 Nov. |
 | Shorts and clips | Shorts start from a separate take, cleaned normally, with chosen footage and graphics beneath it. Clips select ideas from the main video's kept words, including gathered pieces with their own timeline and resync. Captions support emphasis and corrections. |
-| Review and delivery | `check` for the video or a selected short, including graphics over a face or the captions and words under a platform's bars, storyboard and graphic sheets; H.264/AAC video, subtitle/transcript/audio files, optional export queue and delivery history. Default-path repeat exports choose an unused numbered filename (FIX-11); explicit destinations keep their chosen path. |
+| Review and delivery | `check` for the video or a selected short, including graphics over a face or the captions, words under a platform's bars and a template graphic still showing its example text, storyboard and graphic sheets; H.264/AAC video, subtitle/transcript/audio files, optional export queue and delivery history. Default-path repeat exports choose an unused numbered filename (FIX-11); explicit destinations keep their chosen path. |
 | Preset Run | The app runs initial scan/transcription/cleanup steps on request, guarded, with local steps by default and online steps only when allowed for the run. For a faceless production it runs the app-owned steps of its stage (reading the reports, the visuals check, opening sound and music) and never a paid one. It stops where the method asks or the agent takes over; it does not start an agent session. |
 
 Faceless production, research/watchlist/demand, script/review validation, narration, Broadsheet
@@ -53,9 +53,13 @@ phone readability. See [acceptance still required](verification.md#faceless-and-
 The shipped preset and skill are the executable workflow; do not duplicate their tool list here.
 
 - Read the preset, saved choices, user rules and any existing project plan. Text and telemetry
-  come first; use images at decision points. Do not ask again for choices already recorded.
-- Run cleanup in order: mouth noises, silence, gaps, fillers, then any extra cuts. Step mode
-  previews passes with real numbers; automatic mode uses guards. Chapters come last.
+  come first; use images at decision points. Do not ask again for choices already recorded,
+  except the preset, style and colour set, which every video asks with a look board
+  ([KIT-9](architecture.md#kit-9)).
+- Run cleanup in order: mouth noises, gaps between words (a tutorial's jump cut, on by
+  default), silence from the audio (optional, off by default), fillers, then any extra cuts.
+  Each cutting pass also removes the blips it leaves between two cuts. Step mode previews
+  passes with real numbers; automatic mode uses guards. Chapters come last.
 - Built-in passes apply directly, one undo step each. Extra judgement cuts and timeline proposals
   await acceptance unless autopilot is authorized. Graphics are added directly as an undoable
   batch; they do not require an extra proposal card.
@@ -100,7 +104,8 @@ These are product decisions, not invitations to reopen old proposals.
   are refused or flagged on user imports. Every sound carries its licence. New bundled models
   must meet the commercial-use licence policy (MIT, Apache-2.0, GPL-3.0 as a separate component,
   or acceptable OpenRAIL terms); never non-commercial, research-only or revenue-capped.
-- Feedback stays in chat and the project plan, not a new notes lane. Learning must be a proposed
+- Feedback goes in chat, the project plan and timed notes for the agent (NOTE-1), not a notes
+  lane. Learning must be a proposed
   rule or a data-backed change the user accepts, never silent free-text learning. No autonomous
   creative fix-and-retry loops or agent motion/audio review pipeline.
 - Aim for about 100k tokens read per edit, a preference rather than an enforced limit. Correct
@@ -122,7 +127,6 @@ measured evidence that AeroEdits lacks something.
 ## Out of scope
 
 No second renderer, public marketplace, screen recorder inside the editor, automatic folder
-watch, anchored notes, automatic secret detection or translated subtitles (DLV-4, dropped
-1 Nov). Colour/LUT work, avatars, live collaboration, cloud rendering and an expanded model
+watch, automatic secret detection or translated subtitles (DLV-4, dropped 1 Nov). Avatars, live collaboration, cloud rendering and an expanded model
 catalogue are deferred. Re-voicing/lip sync stay paused until a suitable local, commercially
 licensed stack exists. After Effects integration is not scheduled.

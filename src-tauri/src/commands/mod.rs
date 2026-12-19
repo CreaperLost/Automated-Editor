@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+pub mod characters;
 pub mod effects;
 pub mod faceless;
 pub mod graphics;
@@ -21,6 +22,7 @@ pub mod history;
 pub mod images;
 pub mod music;
 pub mod noises;
+pub mod pop_words;
 pub mod preset;
 pub mod proposals;
 pub mod publish;
@@ -348,11 +350,18 @@ fn detect_combined_silence(
     track_ids: Option<&[String]>,
     short: Option<&str>,
 ) -> Result<SilenceDetectionResult, String> {
-    let (sounds, revision) = {
+    let (sounds, revision, input_bursts) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         require_handle(reader, project_handle)?;
         let document = target_document(reader, short)?;
+        let bursts = if track_ids.is_some()
+            && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
+        {
+            recording_action_bursts(&document, config.action_sensitivity.unwrap_or(0.5))
+        } else {
+            Vec::new()
+        };
         let selected = if let Some(keys) = track_ids {
             keys.iter()
                 .map(|key| {
@@ -390,10 +399,116 @@ fn detect_combined_silence(
                 ))
             })
             .collect::<Result<Vec<_>, String>>()
-            .map(|sounds| (sounds, document.revision))?
+            .map(|sounds| (sounds, document.revision, bursts))?
     };
     if sounds.is_empty() {
         return Err("Nothing on the timeline is marked as speech: choose a sound to scan".into());
+    }
+    if track_ids.is_some()
+        && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
+    {
+        let (primary_ctx, primary_clips, primary_transcript) = &sounds[0];
+        let (secondary_ctx, secondary_clips, secondary_transcript) = &sounds[1];
+        let ((primary_result, primary_edges), secondary_scan) = std::thread::scope(|scope| {
+            let p = scope.spawn(|| {
+                crate::project::silence::detect_track_silence_with_words(
+                    primary_ctx,
+                    config,
+                    primary_transcript.as_ref(),
+                )
+            });
+            let sensitivity = config.action_sensitivity.unwrap_or(0.5);
+            let s = scope.spawn(move || {
+                crate::project::silence::scan_secondary_game_moments(
+                    secondary_ctx,
+                    sensitivity,
+                    secondary_transcript.as_ref(),
+                )
+            });
+            let primary = p
+                .join()
+                .unwrap_or_else(|_| Err("Silence detection failed".into()))?;
+            let secondary = s
+                .join()
+                .unwrap_or_else(|_| Err("Game audio scan failed".into()))?;
+            Ok::<_, String>((primary, secondary))
+        })?;
+        let mut primary_pauses: Vec<(u64, u64)> = primary_clips
+            .iter()
+            .flat_map(|clip| {
+                primary_result
+                    .suggestions
+                    .iter()
+                    .filter_map(|p| clip.timeline_range(p.start_us, p.end_us))
+                    .chain(
+                        primary_edges
+                            .iter()
+                            .filter_map(|&(a, b)| clip.timeline_range(a, b)),
+                    )
+            })
+            .collect();
+        primary_pauses = crate::ranges::merge(primary_pauses);
+        let burst_refs: Vec<(&[crate::sequence::Clip], Vec<(u64, u64)>)> = input_bursts
+            .iter()
+            .map(|(clips, bursts)| (clips.as_slice(), bursts.clone()))
+            .collect();
+        let (pauses, kept_moments) = crate::project::silence::apply_keep_game_moments(
+            primary_pauses,
+            secondary_clips,
+            &secondary_scan,
+            &burst_refs,
+            config.min_duration_ms,
+        );
+        let mut diagnostics = primary_result.diagnostics.clone();
+        for line in &secondary_scan.diagnostics {
+            if !diagnostics.contains(line) {
+                diagnostics.push(line.clone());
+            }
+        }
+        let dialogue_count = kept_moments
+            .iter()
+            .filter(|m| m.reason == "game dialogue")
+            .count();
+        let action_count = kept_moments.iter().filter(|m| m.reason == "action").count();
+        diagnostics.push(format!(
+            "Keep game moments checked {}: kept {dialogue_count} game dialogue and {action_count} action stretch(es); cut only dead time.",
+            secondary_ctx.track_id
+        ));
+        let dependencies = sounds
+            .iter()
+            .map(|(ctx, _, transcript)| {
+                transcript.as_ref().map(|t| t.dependency()).unwrap_or(
+                    crate::transcript::TranscriptDependency {
+                        track_id: ctx.track_id.clone(),
+                        word_stamp: None,
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        transcript_pauses::validate_analysis(state, project_handle, revision, &dependencies)?;
+        return Ok(SilenceDetectionResult {
+            track_id: ALL_SPEECH.into(),
+            sample_rate: primary_result.sample_rate,
+            channels: primary_result.channels,
+            channel_policy: primary_result.channel_policy,
+            suggestions: pauses
+                .into_iter()
+                .enumerate()
+                .map(|(i, (start_us, end_us))| crate::dsp::SilenceCutInterval {
+                    id: format!("silence-{}", i + 1),
+                    start_us,
+                    end_us,
+                    duration_ms: (end_us - start_us) / 1_000,
+                    selected: true,
+                    source_start_us: start_us,
+                    source_end_us: end_us,
+                })
+                .collect(),
+            diagnostics,
+            thresholds: primary_result.thresholds,
+            transcript_dependencies: dependencies,
+            kept_moments,
+        });
     }
     // Each sound is read on a thread of its own.
     let found = std::thread::scope(|scope| {
@@ -451,6 +566,10 @@ fn detect_combined_silence(
                 .filter_map(|&(a, b)| clip.timeline_range(a, b))
         }));
         pauses = crate::ranges::merge(pauses);
+        diagnostics.push(format!(
+            "Protected secondary source {} (kept any sound above its silence threshold).",
+            sounds[1].0.track_id
+        ));
     }
     let first = &found[0];
     let dependencies = sounds
@@ -489,7 +608,38 @@ fn detect_combined_silence(
             .flat_map(|result| result.thresholds.clone())
             .collect(),
         transcript_dependencies: dependencies,
+        kept_moments: Vec::new(),
     })
+}
+
+/// Source-time keyboard/mouse action bursts paired with the timeline clips for each recording.
+pub(crate) fn recording_action_bursts(
+    document: &crate::project::revision::EditDocument,
+    sensitivity: f32,
+) -> Vec<(Vec<crate::sequence::Clip>, Vec<(u64, u64)>)> {
+    document
+        .assets
+        .iter()
+        .filter(|asset| asset.kind == crate::sequence::AssetKind::Recording)
+        .filter_map(|asset| {
+            let activity =
+                crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
+            let bursts = activity.action_bursts(sensitivity);
+            if bursts.is_empty() {
+                return None;
+            }
+            let clips: Vec<crate::sequence::Clip> = document
+                .sequence
+                .tracks
+                .iter()
+                .filter(|t| !t.muted && !t.hidden)
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.asset == asset.id)
+                .cloned()
+                .collect();
+            (!clips.is_empty()).then_some((clips, bursts))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -928,6 +1078,28 @@ mod tests {
     }
 
     #[test]
+    fn a_project_that_does_not_open_leaves_no_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.aero");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("manifest.json"), "{}").unwrap();
+        let state = AppState::new();
+        let location = dir.path().to_string_lossy().into_owned();
+        let error = create_project_impl(
+            &state,
+            "Desk",
+            Some(&location),
+            Some(&broken.to_string_lossy()),
+        )
+        .unwrap_err();
+        assert!(error.contains("not made"), "{error}");
+        assert!(!dir.path().join("Desk").exists());
+        let made = create_project_impl(&state, "Desk", Some(&location), None).unwrap();
+        assert_eq!(made.name, "Desk");
+        assert!(dir.path().join("Desk").is_dir());
+    }
+
+    #[test]
     fn test_show_in_finder_impl_missing_path() {
         let non_existent = "/tmp/does-not-exist-aeroedits-test-finder-12345";
         let err = show_in_finder_impl(non_existent.into()).unwrap_err();
@@ -950,6 +1122,29 @@ pub fn open_project_impl(state: &AppState, path: String) -> Result<OpenedProject
     *state.playback.lock() = owner;
     state.waveform_epoch.fetch_add(1, Ordering::SeqCst);
     Ok(summary)
+}
+
+/// Makes a project folder (in `location`, or the default projects folder) and opens it. When
+/// it does not open, the folder is removed so nothing half-made takes the name (GAP-051).
+pub fn create_project_impl(
+    state: &AppState,
+    name: &str,
+    location: Option<&str>,
+    recording: Option<&str>,
+) -> Result<OpenedProject, String> {
+    let parent = location
+        .filter(|path| !path.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(default_projects_dir);
+    let folder = crate::project::folder::create_project_folder(
+        &parent,
+        name,
+        recording.map(std::path::Path::new),
+    )?;
+    open_project_impl(state, folder.to_string_lossy().into_owned()).map_err(|error| {
+        let _ = std::fs::remove_dir_all(&folder);
+        format!("The project did not open, so it was not made: {error}")
+    })
 }
 
 /// Where each camera stream's face track stands (shorts frame their camera on it); `start`
@@ -1280,10 +1475,7 @@ pub fn project_audio_update_impl(
     audio.validate()?;
     // Prepare outside the project/command locks, then let the revision check fence the
     // commit. A failed repair never saves an enabled effect that cannot be played.
-    let prepared = if audio.mouth_clicks
-        || audio.voice_chain
-        || audio.noise_model == crate::project::audio::NoiseModel::Neural
-    {
+    let prepared = if audio.mouth_clicks || audio.voice_chain || audio.noise_model.is_model() {
         let (root, document) = {
             let opened = state.opened_project.lock();
             let reader = opened.as_ref().ok_or("No opened project")?;
@@ -1464,7 +1656,10 @@ pub fn layouts_find_impl(
                 }),
             _ => None,
         };
-        let mic = match (settings.require_speech && words.is_none(), &key) {
+        let mic = match (
+            (settings.require_speech || settings.quiet) && words.is_none(),
+            &key,
+        ) {
             (true, None) => {
                 return Err("This recording has no microphone track to find speech on".into())
             }
@@ -1487,7 +1682,7 @@ pub fn layouts_find_impl(
         }
     };
     let mut diagnostics = Vec::new();
-    let speech: Vec<(u64, u64)> = if !plan.settings.require_speech {
+    let speech: Vec<(u64, u64)> = if !plan.settings.require_speech && !plan.settings.quiet {
         vec![plan.range]
     } else if let Some(words) = &plan.words {
         // Nothing transcribed in it: all of it counts as speech.
@@ -1518,23 +1713,14 @@ pub fn layouts_find_impl(
         });
     }
     // Sections are in the recording's time, so a gathered clip's pieces each get their own.
-    let sections = plan
-        .pieces
-        .iter()
-        .flat_map(|&(start_us, end_us)| {
-            pick::pick(
-                &PickInput {
-                    start_us,
-                    end_us,
-                    media: Some(plan.media.clone()),
-                    telemetry: &telemetry,
-                    speech: &speech,
-                    move_us: plan.move_us,
-                },
-                &plan.settings,
-            )
-        })
-        .collect();
+    let sections = pick::pick_pieces(&plan.pieces, &plan.settings, |start_us, end_us| PickInput {
+        start_us,
+        end_us,
+        media: Some(plan.media.clone()),
+        telemetry: &telemetry,
+        speech: &speech,
+        move_us: plan.move_us,
+    });
     Ok(LayoutsFound {
         sections,
         settings: plan.settings,
@@ -1807,6 +1993,11 @@ pub fn project_check_of(
     let short_document;
     let document = match short_id {
         None => reader.document(),
+        Some(id) if crate::shorts::is_vertical(id) => {
+            short_document =
+                crate::shorts::vertical_document(reader.document(), has_speech_transcript(reader));
+            &short_document
+        }
         Some(id) => {
             let base = reader.document();
             let short = base
@@ -2154,6 +2345,90 @@ pub fn project_clip_arrange_impl(
             .position(|s| s.id == clip)
             .ok_or("That clip no longer exists")?;
         crate::shorts::arrange_pieces(document, &mut shorts[i], &order)?;
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
+/// Frames clip `clip`'s screen pictures (or its `piece`'s, from 1) by hand, or back to the
+/// clip's own framing when `framing` is none (GAM-1).
+pub fn project_clip_frame_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    framing: Option<crate::shorts::ScreenFraming>,
+) -> Result<OpenedProject, String> {
+    mutate_opened(state, project_handle, |reader| {
+        let mut shorts = reader.document().shorts.clone();
+        crate::shorts::frame_clip(reader.document(), &mut shorts, &clip, piece, framing)?;
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
+/// Plays the last `seconds` of clip `clip` (or of its `piece`, from 1) again right after, at
+/// `speed`, with no sound (GAM-1).
+pub fn project_clip_replay_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    seconds: f64,
+    speed: f64,
+) -> Result<OpenedProject, String> {
+    mutate_opened(state, project_handle, |reader| {
+        let mut shorts = reader.document().shorts.clone();
+        crate::shorts::replay_clip(reader.document(), &mut shorts, &clip, piece, seconds, speed)?;
+        reader.set_shorts(expected_revision, shorts)
+    })
+}
+
+/// One half of a stacked clip: a clip, or one of its pieces (from 1), and the moment in it
+/// (microseconds from its start) to line up with the other half's.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StackPart {
+    pub clip: String,
+    #[serde(default)]
+    pub piece: Option<usize>,
+    #[serde(default)]
+    pub align_us: u64,
+}
+
+/// A new clip `title` of `top` and `bottom` stacked, lined up on their moments (GAM-1).
+pub fn project_clip_stack_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    title: String,
+    top: StackPart,
+    bottom: StackPart,
+) -> Result<OpenedProject, String> {
+    let title = title.trim().chars().take(60).collect::<String>();
+    if title.is_empty() {
+        return Err("Give the clip a title".into());
+    }
+    mutate_opened(state, project_handle, |reader| {
+        let document = reader.document();
+        let find = |part: &StackPart| {
+            document
+                .shorts
+                .iter()
+                .find(|s| s.id == part.clip)
+                .ok_or_else(|| "That clip no longer exists".to_string())
+        };
+        let (upper, lower) = (find(&top)?, find(&bottom)?);
+        let a = crate::shorts::part_edited_range(document, upper, top.piece)?;
+        let b = crate::shorts::part_edited_range(document, lower, bottom.piece)?;
+        let at = (a.0 + top.align_us, b.0 + bottom.align_us);
+        let asset = document
+            .clock_asset(upper.media.as_deref())
+            .ok_or("This clip plays no recording")?
+            .to_string();
+        let (clip, _, _) = crate::shorts::stacked_clip(document, &asset, a, b, at, title)?;
+        let mut shorts = document.shorts.clone();
+        shorts.push(clip);
         reader.set_shorts(expected_revision, shorts)
     })
 }
@@ -2653,6 +2928,121 @@ fn edit_sequence_locked(
     Ok(summary)
 }
 
+/// The blips a cutting pass would leave by cutting `ranges` from the timeline shown (`short`'s
+/// own, or the video's), shorter than the project's `cleanup.blipMaxMs`
+/// ([`crate::check::blips_after`]). Tagged sounds keep their piece with `keep_sound_events`,
+/// by default the gap pass's setting.
+pub(crate) fn pass_blips(
+    reader: &ProjectReader,
+    short: Option<&str>,
+    ranges: &[crate::zoom::EditedRange],
+    keep_sound_events: Option<bool>,
+) -> Result<Vec<crate::zoom::EditedRange>, String> {
+    let document = target_document(reader, short)?;
+    let cuts: Vec<(u64, u64)> = ranges.iter().map(|r| (r.start_us, r.end_us)).collect();
+    let cleanup = &reader.document().cleanup;
+    let max_us = u64::from(cleanup.blip_max_ms) * 1_000;
+    let keep_sound_events = keep_sound_events.unwrap_or(cleanup.gaps.keep_sound_events);
+    Ok(
+        crate::check::blips_after(reader.root(), &document, &cuts, max_us, keep_sound_events)
+            .into_iter()
+            .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
+            .collect(),
+    )
+}
+
+/// A cutting pass's cut: `ranges` and the blips they leave ([`pass_blips`]), as one undo step.
+/// Gives the blips it removed too. The caller holds the locks, as for [`edit_sequence_locked`].
+pub(crate) fn cut_pass_locked(
+    state: &AppState,
+    reader: &mut ProjectReader,
+    expected_revision: u64,
+    mut ranges: Vec<crate::zoom::EditedRange>,
+    short: Option<&str>,
+    keep_sound_events: Option<bool>,
+) -> Result<(OpenedProject, Vec<crate::zoom::EditedRange>), String> {
+    // "Mute me instead of cut" (GAM-3): on the video, only the microphones go quiet there;
+    // picture, game sound and timing stay. A short's take is still cut.
+    if short.is_none() && reader.document().cleanup.mute_only {
+        let changes = speech_mutes(reader.document(), &ranges);
+        if changes.is_empty() {
+            return Err("No microphone plays there to mute".into());
+        }
+        let project = reader.add_mutes(expected_revision, &changes)?;
+        state
+            .playback
+            .lock()
+            .apply_document(&reader.history().current)?;
+        return Ok((project, Vec::new()));
+    }
+    // A stale revision is refused by the edit itself.
+    let blips = pass_blips(reader, short, &ranges, keep_sound_events)?;
+    ranges.extend(blips.iter().cloned());
+    let edit = SequenceEdit::DeleteRange {
+        ranges,
+        ripple: Some(true),
+    };
+    let project = edit_sequence_locked(state, reader, expected_revision, &edit, short)?;
+    Ok((project, blips))
+}
+
+/// Timeline `ranges` as moments of each microphone's own time, for every unmuted mic clip that
+/// plays there: what "mute me instead of cut" mutes.
+pub(crate) fn speech_mutes(
+    document: &crate::project::revision::EditDocument,
+    ranges: &[crate::zoom::EditedRange],
+) -> Vec<(String, Vec<crate::sequence::SourceRange>)> {
+    let mut by_key: std::collections::BTreeMap<String, Vec<(u64, u64)>> = Default::default();
+    for track in document.sequence.tracks.iter().filter(|t| !t.muted) {
+        for clip in &track.clips {
+            let is_mic = document
+                .asset(&clip.asset)
+                .and_then(|a| a.stream(&clip.stream))
+                .is_some_and(|s| {
+                    s.kind == crate::sequence::StreamKind::Sound
+                        && track.role.unwrap_or(s.role) == crate::sequence::Role::Mic
+                });
+            if !is_mic {
+                continue;
+            }
+            for r in ranges {
+                let (a, b) = (r.start_us.max(clip.start_us), r.end_us.min(clip.end_us()));
+                if b <= a {
+                    continue;
+                }
+                let from = clip.in_us + clip.source_offset(a - clip.start_us);
+                let to = (clip.in_us + clip.source_offset(b - clip.start_us)).min(clip.out_us());
+                if to > from {
+                    by_key
+                        .entry(crate::sequence::StreamRef::new(&clip.asset, &clip.stream).key())
+                        .or_default()
+                        .push((from, to));
+                }
+            }
+        }
+    }
+    by_key
+        .into_iter()
+        .map(|(key, spans)| {
+            let spans = crate::ranges::merge(spans)
+                .into_iter()
+                .map(|(start_us, end_us)| crate::sequence::SourceRange { start_us, end_us })
+                .collect();
+            (key, spans)
+        })
+        .collect()
+}
+
+/// "4 blips (0.6 s)" for `blips`.
+pub(crate) fn blips_text(blips: &[crate::zoom::EditedRange]) -> String {
+    let total: u64 = blips.iter().map(|r| r.end_us - r.start_us).sum();
+    let count = match blips.len() {
+        1 => "1 blip".to_string(),
+        n => format!("{n} blips"),
+    };
+    format!("{count} ({:.1} s)", total as f64 / 1e6)
+}
+
 pub fn project_undo_impl(
     state: &AppState,
     project_handle: String,
@@ -2803,6 +3193,17 @@ pub fn playback_play_impl(
 ) -> Result<PlaybackStatus, String> {
     let mut playback = playback_of(state, &project_handle)?;
     playback.play()
+}
+
+/// Plays the timeline from `start_us` and pauses at `end_us` (a range, UI-18).
+pub fn playback_play_range_impl(
+    state: &AppState,
+    project_handle: String,
+    start_us: u64,
+    end_us: u64,
+) -> Result<PlaybackStatus, String> {
+    let mut playback = playback_of(state, &project_handle)?;
+    playback.play_range(start_us, end_us)
 }
 
 /// Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing.
@@ -3071,6 +3472,59 @@ pub fn export_deliveries_impl(
     ))
 }
 
+/// What changed in the edit since the last video export, each change at its time in the edit
+/// now (DLV-6), with the words each cut took out.
+pub fn export_changes_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<crate::export::changes::ChangesView, String> {
+    let opened = state.opened_project.lock();
+    let reader = opened.as_ref().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    let root = reader.root();
+    let Some(exported) = crate::export::changes::load(root) else {
+        return Ok(crate::export::changes::ChangesView::none_yet());
+    };
+    let now = &reader.history().current;
+    let mut keys = crate::export::caption_candidates(now);
+    keys.extend(crate::export::caption_candidates(&exported.document));
+    keys.extend(now.captions.track_id.clone());
+    keys.sort();
+    keys.dedup();
+    // By sound key.
+    let transcripts: Vec<(String, crate::transcript::Transcript)> = keys
+        .into_iter()
+        .filter_map(|key| {
+            let found = crate::transcript::store::load_transcript(root, &key).ok()??;
+            Some((key, found))
+        })
+        .collect();
+    let asset_of = |key: &str| crate::sequence::StreamRef::parse(key).map(|s| s.asset);
+    let words = |asset: &str, a: u64, b: u64| -> Vec<String> {
+        transcripts
+            .iter()
+            .find(|(key, _)| asset_of(key).as_deref() == Some(asset))
+            .map(|(_, t)| {
+                t.words
+                    .iter()
+                    .filter(|w| w.kind == crate::transcript::WordKind::Word)
+                    .filter(|w| {
+                        let mid = w.source_start_us + (w.source_end_us - w.source_start_us) / 2;
+                        (a..b).contains(&mid)
+                    })
+                    .map(|w| w.text.trim().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok(crate::export::changes::view(
+        exported,
+        now,
+        &words,
+        &transcripts,
+    ))
+}
+
 /// Makes export `job_id` again from the edit as it is now, with the same settings: a video
 /// beside the old file, queued when another export runs; a file (subtitles...) over the old one.
 pub fn export_again_impl(
@@ -3269,7 +3723,11 @@ pub fn export_file_impl(
         )
     };
     let requested = match destination {
-        Some(path) if !path.trim().is_empty() => path,
+        Some(path) if !path.trim().is_empty() => {
+            crate::export::destination_in(&path, &stem, kind.extension())
+                .to_string_lossy()
+                .into_owned()
+        }
         _ => crate::export::default_destination(&root, &stem, 0)
             .with_extension(kind.extension())
             .to_string_lossy()
@@ -3313,6 +3771,7 @@ pub fn export_file_impl(
             failure: None,
             finished_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()),
             fingerprint,
+            findings: Vec::new(),
         },
     );
     Ok(path)
@@ -3424,6 +3883,7 @@ pub fn export_editor_impl(
             failure: None,
             finished_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()),
             fingerprint: Some(fingerprint),
+            findings: Vec::new(),
         },
     );
     Ok(folder)

@@ -63,6 +63,11 @@ pub(crate) fn recording(dir: &Path) -> PathBuf {
 
 /// A 6 s `.aero` recording of screen.mp4 and `voice` (a 48 kHz mono WAV) as its mic.
 fn recording_with_voice(dir: &Path, voice: &[u8]) -> PathBuf {
+    recording_of(dir, &fixtures().join("screen.mp4"), voice)
+}
+
+/// A 6 s `.aero` recording of `screen` (320×180, 30 fps) and `voice` as its mic.
+fn recording_of(dir: &Path, screen: &Path, voice: &[u8]) -> PathBuf {
     let mut bundle = TestProject::create(dir, "smoke");
     let root = bundle.root_path().to_path_buf();
     let tracks = [
@@ -87,8 +92,11 @@ fn recording_with_voice(dir: &Path, voice: &[u8]) -> PathBuf {
         if fixture == "voice.wav" {
             std::fs::write(root.join(path), voice).unwrap();
         } else {
-            std::fs::copy(fixtures().join(fixture), root.join(path)).unwrap_or_else(|e| {
-                panic!("copy fixture {fixture}: {e} (run scripts/make-fixtures.sh)")
+            std::fs::copy(screen, root.join(path)).unwrap_or_else(|e| {
+                panic!(
+                    "copy {}: {e} (run scripts/make-fixtures.sh)",
+                    screen.display()
+                )
             });
         }
         let size = std::fs::metadata(root.join(path)).unwrap().len();
@@ -151,6 +159,17 @@ fn value<'a>(entries: &'a [(String, String)], key: &str) -> &'a str {
         .find(|(k, _)| k == key)
         .map(|(_, v)| v.as_str())
         .unwrap_or_else(|| panic!("ffprobe gave no {key}: {entries:?}"))
+}
+
+/// Writes the smoke test's 6 s `.aero` recording into `AEROEDITS_SMOKE_RECORDING` and prints
+/// its path, for scripts that drive the built app (`scripts/bridge-export-check.sh`).
+#[test]
+#[ignore]
+fn smoke_recording_for_scripts() {
+    let dir = std::env::var("AEROEDITS_SMOKE_RECORDING")
+        .expect("set AEROEDITS_SMOKE_RECORDING to a folder");
+    std::fs::create_dir_all(&dir).unwrap();
+    println!("RECORDING={}", recording(Path::new(&dir)).display());
 }
 
 #[test]
@@ -596,6 +615,8 @@ fn smoke_faceless_bed_sits_under_the_narration() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
@@ -658,6 +679,189 @@ fn smoke_faceless_bed_sits_under_the_narration() {
         "smoke: faceless bed {:.1} dB under the narration, {in_pause:.1} dB in the pause; {lufs:.1} LUFS",
         speech - music
     );
+}
+
+/// Research measures the sound under the voice (RES-7) on our own export: a music bed under
+/// the narration and a punch placed in the voice's pause. It finds the bed, how far under the
+/// voice it sits (within 3 dB of the tones' measured gap) and the punch in the pause.
+#[test]
+fn research_reads_the_bed_and_a_hit_under_our_own_export() {
+    use crate::music_library as library;
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let opened = crate::commands::preset::project_preset_set_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        crate::preset::FACELESS_LONG.into(),
+        crate::commands::preset::PresetTarget::Video,
+    )
+    .unwrap();
+    let bed = dir.path().join("bed.wav");
+    ffmpeg(&[
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=330:duration=12:sample_rate=48000",
+        &bed.to_string_lossy(),
+    ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let library_dir = library::dir();
+    let track = library::add(
+        &library_dir,
+        &bed,
+        Some("Smoke bed for research".into()),
+        vec!["calm".into()],
+        crate::sequence::Licence {
+            kind: crate::sequence::LicenceKind::NoCredit,
+            source: None,
+        },
+    )
+    .unwrap();
+    let placed = crate::commands::music::project_music_place_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        track.id.clone(),
+        0,
+        None,
+        None,
+    )
+    .unwrap();
+    crate::commands::sounds::project_sound_place_impl(
+        &state,
+        handle,
+        placed.project.revision,
+        "hit-punch".into(),
+        2_800_000,
+        None,
+    )
+    .unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "research-sound"), "320x180");
+    library::remove(&library_dir, &track.id).unwrap();
+
+    let speech = [(0, 2_000_000), (4_000_000, 6_000_000)];
+    let read = crate::media::sound_read::read(&written, 0, 6_000_000, &speech, &|| false).unwrap();
+    let measured = tone_db(&written, 1.2, 1.9, 440.0) - tone_db(&written, 1.2, 1.9, 330.0);
+    let under = read.bed_under_voice_db().expect("a bed under the voice") as f64;
+    assert!(
+        (under - measured).abs() <= 3.0,
+        "bed {under:.1} dB under the voice, the tones say {measured:.1}: {read:?}"
+    );
+    assert!(
+        read.bed
+            .iter()
+            .any(|&(a, b)| a <= 2_000_000 && b >= 4_000_000),
+        "the bed plays through the pause: {:?}",
+        read.bed
+    );
+    let hit = read
+        .hits
+        .iter()
+        .find(|h| h.at_us.abs_diff(2_800_000) <= 100_000)
+        .unwrap_or_else(|| panic!("the punch at 2.8 s is found: {:?}", read.hits));
+    assert!(!hit.in_speech);
+    assert!(
+        read.hits
+            .iter()
+            .all(|h| h.at_us.abs_diff(2_800_000) <= 1_000_000),
+        "nothing else hits: {:?}",
+        read.hits
+    );
+    eprintln!(
+        "smoke: research sound: bed {under:.1} dB under the voice (tones {measured:.1}), \
+         punch at {:.2} s for {:.2} s, {:+.0} dB against the voice",
+        hit.at_us as f64 / 1e6,
+        hit.length_us as f64 / 1e6,
+        hit.over_db
+    );
+}
+
+/// The look check (KIT-9) on a screen recording with a transcript: one board, a row a style
+/// (its frame with a caption, 9:16, its graphic light and dark), drawn in under a minute;
+/// the graphic's light and dark differ, and nothing about the project changes.
+#[test]
+fn smoke_look_check_board() {
+    use crate::transcript::{store, test_word, ProviderKind, Transcript};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, mic) = open(dir.path(), &recording);
+    store::save_transcript(
+        &folder,
+        &Transcript::new(
+            mic,
+            ProviderKind::ElevenLabs,
+            "scribe_v2".into(),
+            None,
+            vec![
+                test_word("Pick", 1_500, 1_900),
+                test_word("a", 1_950, 2_050),
+                test_word("look.", 2_100, 2_700),
+            ],
+        ),
+    )
+    .unwrap();
+    let started = std::time::Instant::now();
+    let (png, said) = crate::mcp::look_check::board(&state, &[]).unwrap();
+    let took = started.elapsed();
+    let board = image::load_from_memory(&png).unwrap().to_rgba8();
+    if let Ok(out) = std::env::var("AEROEDITS_SMOKE_DIR") {
+        if !out.is_empty() {
+            std::fs::create_dir_all(&out).unwrap();
+            std::fs::write(std::path::Path::new(&out).join("look-check.png"), &png).unwrap();
+        }
+    }
+    assert!(took.as_secs() < 60, "{took:?}");
+    assert!(board.width() < 1800, "{}", board.width());
+    assert!(said.contains("- Style: 1 App (saved), 2 "), "{said}");
+    assert!(said.contains("saying \"Pick a look.\""), "{said}");
+    if said.contains("Graphics not drawn") {
+        eprintln!("smoke: look check without graphics (no renderer): {said}");
+    } else {
+        // The first row's graphic, light then dark (the third and fourth tiles of four).
+        let cell = (board.width() / 4) as f64;
+        let mean = |col: f64| {
+            let (mut sum, mut n) = (0u64, 0u64);
+            let x0 = (cell * col + cell * 0.2) as u32;
+            for y in 40..200 {
+                for x in x0..x0 + (cell * 0.6) as u32 {
+                    let p = board.get_pixel(x, y);
+                    sum += p[0] as u64 + p[1] as u64 + p[2] as u64;
+                    n += 3;
+                }
+            }
+            sum as f64 / n as f64
+        };
+        let (light, dark) = (mean(2.0), mean(3.0));
+        assert!(
+            light - dark > 40.0,
+            "the graphic's light {light:.0} and dark {dark:.0} differ too little"
+        );
+        eprintln!("smoke: graphic light {light:.0} vs dark {dark:.0}");
+    }
+    let after = state
+        .opened_project
+        .lock()
+        .as_ref()
+        .unwrap()
+        .document()
+        .revision;
+    assert_eq!(after, opened.revision, "the look check changes nothing");
+    eprintln!("smoke: look check board in {took:?}");
 }
 
 /// A 9:16 project exports portrait (a landscape size asked for is turned) with its captions
@@ -726,6 +930,659 @@ fn smoke_portrait_export_draws_captions() {
     );
 }
 
+/// HYP-2: a snap zoom (1.5x on the top left of the screen, reached in 2 frames, eased back)
+/// at 0.8-1.8 s, a shake at 2.3-3.1 s and a white flash at 4.4-4.8 s, exported; six frames
+/// at 0.5, 1.5 ... 5.5 s land on each. The flash is checked by the frame's mean level; the
+/// zoom and shake are looked at in the frames.
+#[test]
+fn smoke_snap_zoom_shake_and_flash() {
+    use crate::commands::effects::project_effect_add_with_impl;
+    use crate::effects::{Area, EffectKind, Hype};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let mut revision = opened.revision;
+    let whole = Area {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    for (kind, at, length, area, hype) in [
+        (
+            EffectKind::SnapZoom,
+            800_000,
+            1_000_000,
+            Area {
+                x: 0.2,
+                y: 0.2,
+                w: 0.2,
+                h: 0.2,
+            },
+            Hype {
+                frames: Some(2),
+                ease_out: true,
+                ..Hype::default()
+            },
+        ),
+        (
+            EffectKind::Shake,
+            2_300_000,
+            800_000,
+            whole,
+            Hype::default(),
+        ),
+        (
+            EffectKind::Flash,
+            4_400_000,
+            400_000,
+            whole,
+            Hype::default(),
+        ),
+    ] {
+        let amount = (kind == EffectKind::SnapZoom).then_some(1.5);
+        revision = project_effect_add_with_impl(
+            &state,
+            handle.clone(),
+            revision,
+            kind,
+            at,
+            length,
+            area,
+            amount,
+            Some(hype),
+        )
+        .unwrap_or_else(|e| panic!("add {kind:?}: {e}"))
+        .project
+        .revision;
+    }
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-effects"), "1280x720");
+    let (flash, after) = (mean_level(&written, 4.45), mean_level(&written, 5.0));
+    assert!(
+        flash > after + 60.0,
+        "flash: mean level {flash:.0} at 4.45 s, {after:.0} at 5.0 s"
+    );
+    eprintln!(
+        "smoke: snap zoom 0.8-1.8 s, shake 2.3-3.1 s, flash 4.4-4.8 s (mean level {flash:.0} \
+         at 4.45 s, {after:.0} at 5.0 s) -> {}",
+        written.display()
+    );
+}
+
+/// HYP-6: a freeze frame with a spotlight and an arrow (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
+/// word (1.7-2.0 s, its repeats in the pause), a music drop (2.8-3.6 s, back in with a hit)
+/// and a bleep (4.2-4.6 s), over a 330 Hz bed under the 440 Hz voice. The sound is checked
+/// by the tones' levels, the freeze by two of its frames being the same and its arrow by
+/// its colour by the box.
+#[test]
+fn smoke_freeze_music_drop_voice_and_bleep() {
+    use crate::commands::effects::project_effect_add_with_impl;
+    use crate::effects::{Area, EffectKind, Hype};
+    use crate::music_library as library;
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let opened = crate::commands::preset::project_preset_set_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        crate::preset::FACELESS_LONG.into(),
+        crate::commands::preset::PresetTarget::Video,
+    )
+    .unwrap();
+    let bed = dir.path().join("bed.wav");
+    ffmpeg(&[
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=330:duration=12:sample_rate=48000",
+        &bed.to_string_lossy(),
+    ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let library_dir = library::dir();
+    let track = library::add(
+        &library_dir,
+        &bed,
+        Some("Smoke bed for extras".into()),
+        vec!["calm".into()],
+        crate::sequence::Licence {
+            kind: crate::sequence::LicenceKind::NoCredit,
+            source: None,
+        },
+    )
+    .unwrap();
+    let mut revision = crate::commands::music::project_music_place_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        track.id.clone(),
+        0,
+        None,
+        None,
+    )
+    .unwrap()
+    .project
+    .revision;
+    let whole = Area {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    };
+    let spot = Area {
+        x: 0.3,
+        y: 0.3,
+        w: 0.4,
+        h: 0.4,
+    };
+    for (kind, at, length, area) in [
+        (EffectKind::Freeze, 1_000_000, 1_600_000, spot),
+        (EffectKind::PitchUp, 500_000, 400_000, whole),
+        (EffectKind::Echo, 1_700_000, 300_000, whole),
+        (EffectKind::MusicDrop, 2_800_000, 800_000, whole),
+        (EffectKind::Bleep, 4_200_000, 400_000, whole),
+    ] {
+        revision = project_effect_add_with_impl(
+            &state,
+            handle.clone(),
+            revision,
+            kind,
+            at,
+            length,
+            area,
+            None,
+            (kind == EffectKind::Freeze).then(|| Hype {
+                arrow: true,
+                ..Hype::default()
+            }),
+        )
+        .unwrap_or_else(|e| panic!("add {kind:?}: {e}"))
+        .project
+        .revision;
+    }
+    // The music drop's hit, as the `effects` tool places it.
+    crate::commands::sounds::project_sound_place_impl(
+        &state,
+        handle,
+        revision,
+        "hit-boom".into(),
+        3_600_000,
+        None,
+    )
+    .unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-extras"), "1280x720");
+    library::remove(&library_dir, &track.id).unwrap();
+
+    let db = |from: f64, to: f64, hz: f64| tone_db(&written, from, to, hz);
+    // Pitched: the word plays at 660 Hz, not 440.
+    let (pitched, plain) = (db(0.55, 0.85, 660.0), db(0.55, 0.85, 440.0));
+    let voice = db(0.1, 0.45, 440.0);
+    assert!(
+        pitched > plain + 10.0 && pitched > voice - 12.0,
+        "pitch up: 660 Hz {pitched:.1} dB, 440 Hz {plain:.1} dB (voice {voice:.1} dB)"
+    );
+    // Echo: the voice sounds on in the pause, quieter each repeat.
+    let echo = db(2.08, 2.3, 440.0);
+    let silent = db(3.0, 3.5, 440.0);
+    assert!(
+        echo > silent + 20.0 && echo < voice,
+        "echo: 440 Hz {echo:.1} dB in the pause, {silent:.1} dB later, voice {voice:.1} dB"
+    );
+    // Music drop: the bed stops, then comes back (with the hit).
+    let (bed_before, bed_dropped, bed_back) = (
+        db(2.56, 2.79, 330.0),
+        db(2.9, 3.5, 330.0),
+        db(3.75, 3.98, 330.0),
+    );
+    assert!(
+        bed_dropped < bed_before - 30.0 && bed_back > bed_dropped + 20.0,
+        "music drop: bed {bed_before:.1} dB before, {bed_dropped:.1} dB in it, {bed_back:.1} dB after"
+    );
+    let (hit, quiet) = (peak(&written, 3.5, 3.9), peak(&written, 3.0, 3.4));
+    assert!(
+        hit > 4.0 * quiet.max(0.01),
+        "hit: peak {hit:.3}, {quiet:.3} in the drop"
+    );
+    // Bleep: a 1 kHz tone over the word, the voice gone.
+    let (tone, under) = (db(4.25, 4.55, 1_000.0), db(4.25, 4.55, 440.0));
+    let voice_after = db(4.7, 5.0, 440.0);
+    assert!(
+        tone > voice_after - 10.0 && under < voice_after - 30.0,
+        "bleep: 1 kHz {tone:.1} dB, 440 Hz {under:.1} dB under it, voice {voice_after:.1} dB"
+    );
+    // Freeze: two frames of it are the same picture; two frames after it are not.
+    let frame = |at: f64| {
+        ffmpeg(&[
+            "-v",
+            "error",
+            "-ss",
+            &format!("{at:.3}"),
+            "-i",
+            &written.to_string_lossy(),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .0
+    };
+    let change = |a: f64, b: f64| {
+        let (x, y) = (frame(a), frame(b));
+        x.iter()
+            .zip(&y)
+            .map(|(p, q)| f64::from(p.abs_diff(*q)))
+            .sum::<f64>()
+            / x.len().max(1) as f64
+    };
+    let (held, moving) = (change(1.4, 2.2), change(3.0, 3.8));
+    assert!(
+        held < 1.5 && moving > held + 2.0,
+        "freeze: frames change {held:.2} in it, {moving:.2} after"
+    );
+    // Its arrow: its amber (255, 214, 10) below and right of the box (the canvas's lower
+    // right quarter, clear of the fixture's yellow bar) while it holds, none after.
+    let yellow = |at: f64| {
+        frame(at)
+            .chunks_exact(3)
+            .enumerate()
+            .filter(|(i, p)| {
+                let (x, y) = (i % 1280, i / 1280);
+                x >= 640 && y >= 400 && p[0] > 200 && (170..236).contains(&p[1]) && p[2] < 90
+            })
+            .count()
+    };
+    let (arrow, after) = (yellow(1.8), yellow(3.0));
+    assert!(
+        arrow > 800 && after < arrow / 10,
+        "freeze arrow: {arrow} yellow pixels in it, {after} after"
+    );
+    let lufs = loudness(&written);
+    eprintln!(
+        "smoke: extras: freeze 1.0-2.6 s (frames change {held:.2} in it, {moving:.2} after, \
+         arrow {arrow} yellow px); \
+         pitch up 660 Hz {pitched:.1} dB vs 440 Hz {plain:.1} dB; echo {echo:.1} dB in the \
+         pause (voice {voice:.1}); music drop bed {bed_before:.1} -> {bed_dropped:.1} -> \
+         {bed_back:.1} dB, hit peak {hit:.2}; bleep 1 kHz {tone:.1} dB, voice under it \
+         {under:.1} dB; {lufs:.1} LUFS -> {}",
+        written.display()
+    );
+}
+
+/// HYP-4: three pop words at 16:9 ("NO WAY" at 0.3 s, "+1 STAR" at 2.0 s, "LET'S GO" at
+/// 4.3 s), exported; six frames at 0.5, 1.5 ... 5.5 s show two bouncing in, one settled and
+/// three without. The settled word is checked by its accent pixels against a frame without
+/// (the test screen's own bars count some too).
+#[test]
+fn smoke_pop_words() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let words = [
+        ("no way", 300_000),
+        ("+1 star", 2_000_000),
+        ("let's go", 4_300_000),
+    ];
+    crate::commands::pop_words::project_pop_words_edit_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        words.iter().map(|(t, at)| (t.to_string(), *at)).collect(),
+        Vec::new(),
+    )
+    .unwrap();
+    let accent = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        assert_eq!(document.pop_words.len(), 3);
+        crate::captions::CaptionLook::of(document).accent
+    };
+    let accent = crate::project::layout::parse_hex_rgb(&accent).unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "pop-words"), "1280x720");
+    let lit = |at: f64| {
+        let (raw, _) = ffmpeg(&[
+            "-v",
+            "error",
+            "-ss",
+            &format!("{at:.3}"),
+            "-i",
+            &written.to_string_lossy(),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ]);
+        raw.chunks_exact(3)
+            .filter(|p| (0..3).all(|i| p[i].abs_diff(accent[i]) < 40))
+            .count()
+    };
+    let (with_word, without) = (lit(2.6), lit(3.5));
+    assert!(
+        with_word > without * 3 + 2_000,
+        "pop word: {with_word} accent pixels at 2.6 s, {without} at 3.5 s"
+    );
+    eprintln!(
+        "smoke: pop words at 0.3, 2.0, 4.3 s; {with_word} accent pixels at 2.6 s, {without} \
+         at 3.5 s -> {}",
+        written.display()
+    );
+}
+
+/// HYP-3: the hype pass on three moments of a quiet take (a strong shock at 1.0 s, a win at
+/// 3.0 s, a joke at 4.6 s): each sound plays loudest on its beat, the take stays quiet between
+/// them, and the shock's shake and pop word and the win's snap zoom are in the frames.
+#[test]
+fn smoke_hype_pass() {
+    use crate::moments::{Kind, Moment};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let rate = 48_000usize;
+    let mut seed = 3u64;
+    let room: Vec<i16> = (0..rate * 6)
+        .map(|_| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (((seed >> 40) as f64 / (1u64 << 24) as f64 - 0.5) * 0.004 * i16::MAX as f64) as i16
+        })
+        .collect();
+    let voice = crate::fixtures::generate_pcm16_wav(48_000, 1, &room);
+    let recording = recording_with_voice(dir.path(), &voice);
+    let (state, _, folder, _) = open(dir.path(), &recording);
+    let beats = [
+        (1.0, Kind::Shock, 0.9),
+        (3.0, Kind::Win, 0.6),
+        (4.6, Kind::Joke, 0.8),
+    ];
+    let hits = {
+        let mut opened = state.opened_project.lock();
+        let reader = opened.as_mut().unwrap();
+        let document = reader.document().clone();
+        let moments: Vec<Moment> = beats
+            .iter()
+            .map(|&(at, kind, strength)| Moment {
+                at_us: (at * 1e6) as u64,
+                from_us: (at * 1e6) as u64,
+                to_us: (at * 1e6) as u64 + 300_000,
+                kind,
+                strength,
+                why: Vec::new(),
+                text: String::new(),
+            })
+            .collect();
+        let sounds = crate::sound_library::list(&crate::sound_library::dir()).unwrap();
+        let sound = crate::style::of(&document).sound;
+        let hits = crate::hype::plan(
+            &document,
+            &moments,
+            &sounds,
+            &[],
+            sound.per_minute as usize,
+            sound.gap_us(),
+        );
+        assert_eq!(hits.len(), 3, "{hits:#?}");
+        let root = reader.root().to_path_buf();
+        let next = crate::hype::apply(&document, &root, &hits, &mut Vec::new()).unwrap();
+        reader.commit_document(document.revision, next).unwrap();
+        hits
+    };
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "hype-pass"), "1280x720");
+    let quiet = peak(&written, 1.9, 2.6);
+    let mut said = Vec::new();
+    for hit in &hits {
+        let at = hit.at_us as f64 / 1e6;
+        let loud = peak(&written, at - 0.08, at + 0.15);
+        assert!(
+            loud > 0.1 && loud > quiet * 4.0,
+            "{}: peak {loud:.3} at its beat, {quiet:.3} between",
+            crate::hype::line(hit)
+        );
+        said.push(format!("{} (peak {loud:.2})", crate::hype::line(hit)));
+    }
+    eprintln!(
+        "smoke: hype pass {}; quiet between {quiet:.3} -> {}",
+        said.join("; "),
+        written.display()
+    );
+}
+
+/// The mean of every colour value (0 to 255) of the frame at `at` seconds.
+fn mean_level(file: &Path, at: f64) -> f64 {
+    let (raw, _) = ffmpeg(&[
+        "-v",
+        "error",
+        "-ss",
+        &format!("{at:.3}"),
+        "-i",
+        &file.to_string_lossy(),
+        "-frames:v",
+        "1",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-",
+    ]);
+    raw.iter().map(|&v| f64::from(v)).sum::<f64>() / raw.len().max(1) as f64
+}
+
+/// RES-4's acceptance: research's camera moves find the zoom in one of our own exports, where
+/// the zoom is known (1.8× centred at 30%, 35% from 1.5 s to 4.5 s, gliding 0.4 s).
+#[test]
+fn research_finds_the_zoom_in_our_own_export() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let screen = dir.path().join("textured.mp4");
+    // A screen with detail everywhere, as text is, in place of the test pattern's flat bars
+    // (nothing to track once zoomed) and moving stripe (a pan of its own).
+    ffmpeg(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "nullsrc=s=320x180:r=30:d=6,geq=lum='128+50*sin(X/5)*cos(Y/4)+40*sin((X+2*Y)/13)+30*cos(X*Y/700)':cb=128:cr=128",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "30",
+        "-bf",
+        "0",
+        "-video_track_timescale",
+        "30",
+        &screen.to_string_lossy(),
+    ]);
+    let voice = std::fs::read(fixtures().join("voice.wav")).unwrap();
+    let recording = recording_of(dir.path(), &screen, &voice);
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    // A manual zoom glides in and out over 0.4 s, smoothly.
+    crate::commands::project_zoom_add_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        crate::commands::ManualZoomInput {
+            edited_start_us: 1_500_000,
+            edited_end_us: 4_500_000,
+            center_x: 0.3,
+            center_y: 0.35,
+            scale: 1.8,
+        },
+    )
+    .unwrap();
+    drop(state);
+    let out = output(dir.path(), "research-zoom");
+    let request = crate::render_cli::parse(&[
+        folder.to_string_lossy().into(),
+        "--out".into(),
+        out.to_string_lossy().into(),
+        "--size".into(),
+        "640x360".into(),
+    ])
+    .unwrap();
+    let rendered = crate::render_cli::render(&request, |_, _| {}).unwrap();
+    crate::media::release_decoders();
+    let found = crate::media::transitions::measure(&rendered.video, &|| false).unwrap();
+    eprintln!("research zoom: {:?}", found.moves);
+    use crate::media::transitions::MoveKind;
+    assert!(found.transitions.is_empty(), "{:?}", found.transitions);
+    assert_eq!(found.moves.len(), 2, "{:?}", found.moves);
+    let (zoom_in, zoom_out) = (found.moves[0], found.moves[1]);
+    assert_eq!(zoom_in.kind, MoveKind::ZoomIn);
+    assert!(
+        (1_300_000..=1_600_000).contains(&zoom_in.start_us)
+            && (1_800_000..=2_000_000).contains(&zoom_in.end_us),
+        "{zoom_in:?}"
+    );
+    assert!(
+        (zoom_in.scale - 1.8).abs() < 0.08 && zoom_in.eased,
+        "{zoom_in:?}"
+    );
+    // Toward the screen's 30%, 35%: the style draws the screen inset in the frame, so in the
+    // frame that is a little nearer the middle.
+    let toward = zoom_in.toward.unwrap();
+    assert!(
+        (0.28..0.38).contains(&toward.0) && (0.33..0.45).contains(&toward.1),
+        "{zoom_in:?}"
+    );
+    assert_eq!(zoom_out.kind, MoveKind::ZoomOut);
+    assert!(
+        (3_900_000..=4_200_000).contains(&zoom_out.start_us)
+            && (4_400_000..=4_600_000).contains(&zoom_out.end_us),
+        "{zoom_out:?}"
+    );
+    assert!((zoom_out.scale * 1.8 - 1.0).abs() < 0.05, "{zoom_out:?}");
+}
+
+/// RES-6's acceptance: captions read from the frames of one of our own exports, where they are
+/// known (three words in one caption at the bottom, the middle one the emphasis word).
+#[test]
+fn research_reads_the_captions_of_our_own_export() {
+    use crate::transcript::{store, test_word, ProviderKind, Transcript};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let screen = dir.path().join("still.mp4");
+    // A still screen with detail, so only the captions change.
+    ffmpeg(&[
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "nullsrc=s=320x180:r=30:d=6,geq=lum='110+40*sin(X/7)*cos(Y/5)':cb=128:cr=128",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        &screen.to_string_lossy(),
+    ]);
+    let voice = std::fs::read(fixtures().join("voice.wav")).unwrap();
+    let recording = recording_of(dir.path(), &screen, &voice);
+    let (state, opened, folder, mic) = open(dir.path(), &recording);
+    let mut transcript = Transcript::new(
+        mic,
+        ProviderKind::ElevenLabs,
+        "scribe_v2".into(),
+        None,
+        vec![
+            test_word("Keep", 500, 1100),
+            test_word("WORLD", 1200, 1800),
+            test_word("simple.", 1900, 2600),
+        ],
+    );
+    let emphasis = transcript.words[1].id.clone();
+    transcript
+        .set_caption_mark(&emphasis, |m| m.emphasis = true)
+        .unwrap();
+    store::save_transcript(&folder, &transcript).unwrap();
+    let (captions, accent) = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        (
+            document.captions.clone(),
+            crate::captions::CaptionLook::of(document).accent,
+        )
+    };
+    let mut captions = captions;
+    captions.enabled = true;
+    captions.max_words = 3;
+    crate::commands::project_captions_update_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        captions,
+    )
+    .unwrap();
+    drop(state);
+    let written = render(&folder, &output(dir.path(), "research-captions"), "640x360");
+    crate::media::release_decoders();
+    let read = crate::media::caption_read::read(
+        &written,
+        [0.0, 0.6, 1.0, 0.4],
+        0,
+        6_000_000,
+        &[500_000, 1_200_000, 1_900_000],
+        &|| false,
+    )
+    .unwrap();
+    eprintln!("research captions: {read:?}");
+    assert_eq!((read.lines, read.words), (1, 3), "{read:?}");
+    // At the bottom, in the middle.
+    assert!((0.45..0.55).contains(&read.centre.0), "{read:?}");
+    assert!((0.8..0.95).contains(&read.centre.1), "{read:?}");
+    // On while the words are said (0.5 to 2.6 s, then a short linger), of 6 s.
+    assert!((0.3..0.5).contains(&read.shown), "{read:?}");
+    let near = |s: &Option<crate::style::measure::Swatch>, hex: &str| {
+        let want = crate::project::layout::parse_hex_rgb(hex).unwrap();
+        s.as_ref().is_some_and(|s| {
+            s.rgb
+                .iter()
+                .zip(want)
+                .all(|(a, b)| (*a as i32 - b as i32).abs() <= 40)
+        })
+    };
+    assert!(near(&read.fill, "#FFFFFF"), "{read:?}");
+    assert!(near(&read.emphasis, &accent), "{read:?} vs {accent}");
+}
+
 /// FX-6 by eye: a project in a style with the screen tilted in 3D and a zoom from 3.5 s to
 /// 5.5 s, rendered with six stills and a contact sheet into `AEROEDITS_SMOKE_DIR` (or a
 /// temporary folder). The screen should be tilted before the zoom and flat at its height.
@@ -749,6 +1606,7 @@ fn probe_tilted_screen_flattens_into_a_zoom() {
         name: "Tilted".into(),
         previous: None,
         style,
+        design: None,
     })
     .unwrap();
     let recording = recording(dir.path());

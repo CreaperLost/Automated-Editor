@@ -183,8 +183,19 @@ fn split_line(scene: &Scene) -> Option<f64> {
 /// The rows of `area` (canvas pixels) where `layer` draws what looks like words: many sharp
 /// changes along the row, counting see-through to opaque as one. Rows are two pixels apart.
 fn word_rows(layer: &Layer, area: Rect) -> usize {
-    let (ax, ay, aw, ah) = area;
     let (lx, ly, lw, lh) = rect_of(layer);
+    word_rows_in(area, (lx, ly, lw, lh), |px, py| {
+        pixel(layer, px, py)
+            .filter(|p| p[3] >= OPAQUE_ALPHA)
+            .map(|p| (p[2] as i32 * 299 + p[1] as i32 * 587 + p[0] as i32 * 114) / 1000)
+    })
+}
+
+/// `word_rows` over whatever `look` draws inside `bounds`: the brightness of an opaque pixel at
+/// a canvas point, `None` where it is see-through.
+fn word_rows_in(area: Rect, bounds: Rect, look: impl Fn(f64, f64) -> Option<i32>) -> usize {
+    let (ax, ay, aw, ah) = area;
+    let (lx, ly, lw, lh) = bounds;
     let (x0, x1) = (ax.max(lx), (ax + aw).min(lx + lw));
     let (y0, y1) = (ay.max(ly), (ay + ah).min(ly + lh));
     if x1 - x0 < 4.0 || y1 <= y0 {
@@ -194,11 +205,6 @@ fn word_rows(layer: &Layer, area: Rect) -> usize {
         WORD_EDGES
     } else {
         WORD_EDGES_NARROW
-    };
-    let look = |px: f64, py: f64| {
-        pixel(layer, px, py)
-            .filter(|p| p[3] >= OPAQUE_ALPHA)
-            .map(|p| (p[2] as i32 * 299 + p[1] as i32 * 587 + p[0] as i32 * 114) / 1000)
     };
     let mut rows = 0;
     let mut py = y0 + 0.5;
@@ -233,6 +239,34 @@ fn bands_with_words(layer: &Layer, scene: &Scene) -> Vec<&'static str> {
         .collect()
 }
 
+/// The platform bands where a graphic rendered on its own at 9:16 (RGBA, see-through where it
+/// draws nothing) puts words, measured at the check's width as the check before export does.
+pub(crate) fn platform_bands_in(frame: &image::RgbaImage) -> Vec<&'static str> {
+    if frame.width() == 0 || frame.height() == 0 {
+        return Vec::new();
+    }
+    let height = (frame.height() as f64 * CHECK_WIDTH as f64 / frame.width() as f64).round() as u32;
+    let small = image::imageops::resize(
+        frame,
+        CHECK_WIDTH,
+        height.max(1),
+        image::imageops::FilterType::Triangle,
+    );
+    let (w, h) = (small.width() as f64, small.height() as f64);
+    let look = |px: f64, py: f64| {
+        let p = small.get_pixel_checked(px as u32, py as u32)?;
+        (p[3] >= OPAQUE_ALPHA)
+            .then(|| (p[0] as i32 * 299 + p[1] as i32 * 587 + p[2] as i32 * 114) / 1000)
+    };
+    PLATFORM_BANDS
+        .iter()
+        .filter(|(_, (x, y, bw, bh))| {
+            word_rows_in((x * w, y * h, bw * w, bh * h), (0.0, 0.0, w, h), look) >= WORD_ROWS
+        })
+        .map(|(name, _)| *name)
+        .collect()
+}
+
 fn times(moments: &[u64]) -> String {
     moments
         .iter()
@@ -245,7 +279,10 @@ fn times(moments: &[u64]) -> String {
 #[derive(Default)]
 struct Seen {
     face_hidden: Vec<u64>,
+    /// A graphic behind the person (LAY-5) had words where the person stands.
+    words_behind_person: Vec<u64>,
     face_seen: bool,
+    /// A camera was in view under a graphic that leaves part of the frame showing.
     camera_seen: bool,
     captions_hidden: Vec<u64>,
     captions_split: Vec<u64>,
@@ -264,6 +301,48 @@ impl Seen {
         }
         bands
     }
+}
+
+/// Whether the person drawn over a graphic behind them (LAY-5) stands at canvas point
+/// `(px, py)`: the person layer's matte there.
+fn person_at(person: &Layer, px: f64, py: f64) -> bool {
+    let Some(matte) = person.matte.as_deref() else {
+        return false;
+    };
+    if person.width == 0 || person.height == 0 {
+        return false;
+    }
+    let u = person.uv_x as f64 + (px - person.x as f64) / person.width as f64 * person.uv_w as f64;
+    let v = person.uv_y as f64 + (py - person.y as f64) / person.height as f64 * person.uv_h as f64;
+    if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+        return false;
+    }
+    let side = crate::face::matte::SIZE;
+    let at = (v * side as f64) as usize * side + (u * side as f64) as usize;
+    matte.get(at).is_some_and(|&m| m >= 128)
+}
+
+/// Whether `graphic` has words where `person` (drawn over it) stands.
+fn words_behind(graphic: &Layer, person: &Layer) -> bool {
+    let area = rect_of(graphic);
+    word_rows_in(area, area, |px, py| {
+        if !person_at(person, px, py) {
+            return None;
+        }
+        pixel(graphic, px, py)
+            .filter(|p| p[3] >= OPAQUE_ALPHA)
+            .map(|p| (p[2] as i32 * 299 + p[1] as i32 * 587 + p[0] as i32 * 114) / 1000)
+    }) >= WORD_ROWS
+}
+
+/// Whether a camera shows under a graphic that leaves part of the frame showing: only then can
+/// a graphic cover part of a face. A card over the whole frame hides it on purpose.
+fn camera_under_part_of_a_graphic(scene: &Scene, overlays: &[(usize, &Layer)]) -> bool {
+    let whole = (0.0, 0.0, scene.width as f64, scene.height as f64);
+    scene.layers.iter().any(|l| l.role == LayerRole::Webcam)
+        && overlays
+            .iter()
+            .any(|(_, o)| opaque_share(o, whole) < CARD_SHARE)
 }
 
 /// Measures the scenes at `moments`.
@@ -307,11 +386,28 @@ fn look_at(
                 seen.unsafe_words.push((at, bands));
             }
         }
-        seen.camera_seen |= scene.layers.iter().any(|l| l.role == LayerRole::Webcam);
+        seen.camera_seen |= camera_under_part_of_a_graphic(&scene, &overlays);
+        // The person drawn again over a graphic behind them (LAY-5).
+        let person =
+            scene.layers.iter().enumerate().rfind(|(_, l)| {
+                l.role == LayerRole::Webcam && l.shares.is_some() && l.matte.is_some()
+            });
+        let behind = |oi: usize| person.is_some_and(|(pi, _)| oi < pi);
+        if let Some((_, person)) = person {
+            if overlays
+                .iter()
+                .any(|(oi, o)| behind(*oi) && words_behind(o, person))
+            {
+                seen.words_behind_person.push(at);
+            }
+        }
         if let Some(face) = face_rect(root, document, at, &scene) {
             seen.face_seen = true;
-            let covered = overlays.iter().any(|(_, o)| {
-                opaque_share(o, whole) < CARD_SHARE && opaque_share(o, face) >= FACE_HIDDEN
+            // A graphic behind the person never covers their face.
+            let covered = overlays.iter().any(|(oi, o)| {
+                !behind(*oi)
+                    && opaque_share(o, whole) < CARD_SHARE
+                    && opaque_share(o, face) >= FACE_HIDDEN
             });
             if covered {
                 seen.face_hidden.push(at);
@@ -376,6 +472,15 @@ fn graphic_findings(name: &str, seen: &Seen, out: &mut Vec<Finding>) {
             times(&seen.face_hidden)
         ),
         &seen.face_hidden,
+    );
+    add(
+        Kind::GraphicWordsBehindPerson,
+        format!("\"{name}\" has words behind the person"),
+        format!(
+            "At {}. The person stands in front of it there: move the words beside them.",
+            times(&seen.words_behind_person)
+        ),
+        &seen.words_behind_person,
     );
     add(
         Kind::GraphicHidesCaptions,
@@ -554,6 +659,12 @@ pub fn run(
                 times(&seen.face_hidden)
             ));
         }
+        if !seen.words_behind_person.is_empty() {
+            lines.push(format!(
+                "- The person stands in front of its words at {}: move them beside the person.",
+                times(&seen.words_behind_person)
+            ));
+        }
         if !seen.captions_hidden.is_empty() {
             lines.push(format!(
                 "- It hides the captions at {}: keep its opaque parts off the caption line, or \
@@ -677,6 +788,38 @@ mod tests {
         assert!(pixel(&mirrored, 10.0, 10.0).is_some());
     }
 
+    /// A full card hides the camera on purpose, so there is no face to ask about; a lower
+    /// third leaves it in view.
+    #[test]
+    fn only_a_graphic_that_leaves_the_camera_in_view_raises_the_face() {
+        let scene = |overlay: Layer| Scene {
+            width: 100,
+            height: 100,
+            background: [0.0; 4],
+            layers: vec![
+                layer(LayerRole::Screen, (0, 0, 100, 100), 255),
+                layer(LayerRole::Webcam, (0, 60, 30, 40), 255),
+                overlay,
+            ],
+        };
+        let card = scene(layer(LayerRole::Overlay, (0, 0, 100, 100), 255));
+        assert!(!camera_under_part_of_a_graphic(
+            &card,
+            &[(2, &card.layers[2])]
+        ));
+        let third = scene(layer(LayerRole::Overlay, (0, 70, 100, 30), 255));
+        assert!(camera_under_part_of_a_graphic(
+            &third,
+            &[(2, &third.layers[2])]
+        ));
+        let mut no_camera = scene(layer(LayerRole::Overlay, (0, 70, 100, 30), 255));
+        no_camera.layers.remove(1);
+        assert!(!camera_under_part_of_a_graphic(
+            &no_camera,
+            &[(1, &no_camera.layers[1])]
+        ));
+    }
+
     #[test]
     fn the_split_line_is_where_camera_and_screen_meet() {
         let scene = Scene {
@@ -697,6 +840,36 @@ mod tests {
             ..scene
         };
         assert_eq!(split_line(&side), None);
+    }
+
+    /// Words behind the person are found; words beside them, and a plain card behind them, are
+    /// not (LAY-5).
+    #[test]
+    fn words_where_the_person_stands_are_found() {
+        let side = crate::face::matte::SIZE;
+        // The person is the left half of the picture.
+        let matte: Vec<u8> = (0..side * side)
+            .map(|i| if i % side < side / 2 { 255 } else { 0 })
+            .collect();
+        let mut person = layer(LayerRole::Webcam, (0, 0, 90, 160), 255);
+        person.matte = Some(std::sync::Arc::new(matte));
+        person.shares = Some(0);
+        assert!(person_at(&person, 10.0, 80.0) && !person_at(&person, 80.0, 80.0));
+        assert!(words_behind(&card_with_words(60, 80), &person));
+        // Words only on the right, beside the person: fine.
+        let mut beside = card_with_words(60, 80);
+        let stride = beside.frame.stride as usize;
+        for y in 60..80usize {
+            for x in 0..45usize {
+                beside.frame.data[y * stride + x * 4..y * stride + x * 4 + 3]
+                    .copy_from_slice(&[255, 255, 255]);
+            }
+        }
+        assert!(!words_behind(&beside, &person));
+        assert!(!words_behind(
+            &layer(LayerRole::Overlay, (0, 0, 90, 160), 255),
+            &person
+        ));
     }
 
     /// A white 90x160 card, with dark stripes (like letters) across rows `from..to`.
@@ -738,6 +911,30 @@ mod tests {
             bands_with_words(&card_with_words(2, 10), &scene),
             vec!["the top bar"]
         );
+    }
+
+    #[test]
+    fn a_rendered_portrait_frame_with_a_low_line_is_under_the_bottom_bar() {
+        // 1080x1920, see-through, a white strip with letter-like stripes at `from..to`.
+        let frame = |from: u32, to: u32| {
+            image::RgbaImage::from_fn(1080, 1920, |x, y| {
+                if (from..to).contains(&y) && (100..900).contains(&x) {
+                    if (x / 12) % 2 == 0 {
+                        image::Rgba([20, 20, 20, 255])
+                    } else {
+                        image::Rgba([255, 255, 255, 255])
+                    }
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            })
+        };
+        assert!(platform_bands_in(&frame(800, 900)).is_empty());
+        assert_eq!(
+            platform_bands_in(&frame(1600, 1660)),
+            vec!["the title and caption at the bottom"]
+        );
+        assert!(platform_bands_in(&image::RgbaImage::new(0, 0)).is_empty());
     }
 
     #[test]

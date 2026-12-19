@@ -193,9 +193,15 @@ pub fn destructive(name: &str) -> bool {
 }
 
 /// Tools that may reach the internet: online transcription, the filler and retake review,
-/// downloading the graphics renderer. Sent to clients as `openWorldHint: true`, so a client can
-/// ask the user to allow these once.
-pub const ONLINE: &[&str] = &["transcribe", "fillers", "graphics_install"];
+/// downloading the graphics renderer or a video to study. Sent to clients as
+/// `openWorldHint: true`, so a client can ask the user to allow these once.
+pub const ONLINE: &[&str] = &[
+    "transcribe",
+    "fillers",
+    "graphics_install",
+    "video_research",
+    "moments",
+];
 
 pub fn online(name: &str) -> bool {
     ONLINE.contains(&name)
@@ -212,11 +218,13 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::effects::TOOLS.iter())
             .chain(super::actions::ACTIONS.iter())
             .chain(super::clips::TOOLS.iter())
+            .chain(super::moments::TOOLS.iter())
             .chain(super::review::TOOLS.iter())
             .chain(super::search::TOOLS.iter())
             .chain(super::plan::TOOLS.iter())
             .chain(super::faceless::TOOLS.iter())
             .chain(super::publish::TOOLS.iter())
+            .chain(super::video_research::TOOLS.iter())
             .copied()
             .collect()
     })
@@ -264,6 +272,10 @@ pub const MORE: &[&str] = &[
     "faceless_research",
     "faceless_script",
     "faceless_sources",
+    // RES-1 (7 Dec): studying someone else's video, not part of an edit.
+    "video_research",
+    // HYP-1 (13 Dec): moments for high-energy edits.
+    "moments",
     // PUB-1/2 (7 Nov) put `publish` here; on 8 Nov it went to the main list: every video
     // is packaged at export (George: "app wide").
 ];
@@ -353,6 +365,9 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
         }
         None => {}
     }
+    unknown_arguments(tool, &args)?;
+    // The decoder names only the first required argument left out: name them all.
+    let missing = missing_arguments(tool, &args);
     ctx.project = project;
     let agent = ctx.agent.clone();
     crate::project::history::as_agent(&agent, tool.name, || {
@@ -364,6 +379,88 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
         }
         (tool.run)(ctx, args)
     })
+    .map_err(|error| match missing {
+        Err(all) if error.starts_with("Invalid arguments: missing field") => all,
+        _ => error,
+    })
+}
+
+/// Refuses an argument `tool` does not take, naming the ones it does: a misspelt or guessed
+/// name (`fromWord` on `speed`, `aply`) would otherwise be dropped without a word and the tool
+/// run as if it were not given. Only the top level is checked, and only for an object schema.
+pub(crate) fn unknown_arguments(tool: &ToolDef, args: &Value) -> Result<(), String> {
+    let Some(given) = args.as_object() else {
+        return Ok(());
+    };
+    let published = (tool.schema)();
+    let none = serde_json::Map::new();
+    let known = match published.get("properties").and_then(Value::as_object) {
+        Some(known) => known,
+        // A plain object with no properties takes nothing (`NoParams`).
+        None if published.get("type") == Some(&json!("object"))
+            && ["anyOf", "oneOf", "allOf", "additionalProperties"]
+                .iter()
+                .all(|k| published.get(*k).is_none()) =>
+        {
+            &none
+        }
+        None => return Ok(()),
+    };
+    // `graphic_add` still reads one graphic's fields at the top level (unpublished).
+    let legacy = (tool.name == "graphic_add").then(schema::<super::actions::GraphicItem>);
+    let legacy = legacy
+        .as_ref()
+        .and_then(|s| s.get("properties"))
+        .and_then(Value::as_object);
+    let unknown: Vec<&str> = given
+        .keys()
+        .filter(|k| !known.contains_key(*k) && !legacy.is_some_and(|l| l.contains_key(*k)))
+        .map(String::as_str)
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    let mut takes: Vec<&str> = known.keys().map(String::as_str).collect();
+    takes.retain(|k| *k != "project");
+    Err(format!(
+        "{} takes no {}; it takes {}.",
+        tool.name,
+        unknown
+            .iter()
+            .map(|k| format!("`{k}`"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        if takes.is_empty() {
+            "no arguments".to_string()
+        } else {
+            takes
+                .iter()
+                .map(|k| format!("`{k}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        }
+    ))
+}
+
+/// Every required argument left out, named at once: the decoder stops at the first, so an
+/// agent found `expectedRevision` and then `reason` missing one call at a time. Used only
+/// once the decoder has refused the arguments.
+pub(crate) fn missing_arguments(tool: &ToolDef, args: &Value) -> Result<(), String> {
+    let given = args.as_object();
+    let published = (tool.schema)();
+    let missing: Vec<String> = published
+        .get("required")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|k| *k != "project" && !given.is_some_and(|g| g.contains_key(*k)))
+        .map(|k| format!("`{k}`"))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!("{} needs {}.", tool.name, missing.join(", ")))
 }
 
 static TOOLS: [ToolDef; 14] = [
@@ -371,11 +468,13 @@ static TOOLS: [ToolDef; 14] = [
         name: "more",
         description: "Tools an edit rarely needs, left out of this list to save tokens: `tool` \
             alone gives one's description and arguments; with `args` it runs, as if called \
-            directly. plan (the edit's plan, kept in the project: read it first when \n            `status` names one). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
+            directly. plan (the edit's plan, kept in the project: read it first when \
+            `status` names one). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
             files in), short_from_take (make one), short_footage (the video's footage, B-roll \
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \
             video, the Clips tab): clips (list, create, find, range, rename, remove). Both: \
-            faces (frame the camera on the face). layouts (camera and screen \
+            faces (frame the camera on the face). moments (jokes, fails, wins to \
+            hit in a hype edit). layouts (camera and screen \
             sections, only when the user raises them); timeline_get (every clip); undo_batch \
             (undo one of your batches); redo (the undo taken back); checkpoint (named moments to go back to); playhead (where the user's playhead is, or show them a moment); source_search (a phrase in every transcript, cut parts too); \
             layout_get (a layout's details); telemetry_get (mouse and keys at a time); speed \
@@ -390,6 +489,7 @@ static TOOLS: [ToolDef; 14] = [
             faceless_research (the open production's sources and checked facts); \
             faceless_script (its script and reviews, checked against the facts); \
             faceless_sources (the research watchlist: X accounts, YouTube, TikTok, Instagram). \
+            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it). \
             publish (a \
             video's YouTube title, description, tags and thumbnail; upload only on the user's go).",
         schema: schema::<MoreArgs>,
@@ -665,8 +765,8 @@ pub struct TranscriptParams {
     /// Only words before this (edited microseconds).
     #[serde(default)]
     pub to_us: Option<u64>,
-    /// Times on this short's own timeline instead of the video's. A take's voice is read on
-    /// its short's timeline without it.
+    /// A short or clip (id or title): times on its own timeline, and a take short's voice
+    /// unless `stream`. A take's voice is read on its short's timeline without it.
     #[serde(default)]
     pub short: Option<String>,
 }
@@ -711,19 +811,32 @@ pub(super) fn transcribed_stream(
 fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let state = ctx.state;
     let args: TranscriptParams = params(args)?;
-    let (key, view, on_short) = with_reader(state, |reader| {
+    let named = args.stream.is_some() || args.short.is_some();
+    // A short by id or title; a take short's words are its voice's unless a stream is named.
+    let asked = args
+        .short
+        .as_deref()
+        .map(|wanted| super::clips::named(ctx, wanted))
+        .transpose()?;
+    let stream = args.stream.or_else(|| {
+        asked
+            .as_ref()
+            .and_then(|s| s.take.as_ref())
+            .map(|t| t.voice.clone())
+    });
+    let (key, view, on_short, others) = with_reader(state, |reader| {
         let document = &reader.history().current;
-        let key = transcribed_stream(reader, args.stream)?;
+        let key = transcribed_stream(reader, stream)?;
         let transcript = store::load_transcript(reader.root(), &key)?
             .ok_or_else(|| format!("{key} has no transcript"))?;
         // A short's timeline: the one named, else the take short this is the voice of.
-        let short = match &args.short {
-            Some(id) => Some(
+        let short = match &asked {
+            Some(asked) => Some(
                 document
                     .shorts
                     .iter()
-                    .find(|s| &s.id == id)
-                    .ok_or_else(|| format!("No short {id}"))?,
+                    .find(|s| s.id == asked.id)
+                    .ok_or_else(|| format!("No short {}", asked.id))?,
             ),
             None => document
                 .shorts
@@ -737,7 +850,11 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             None => document.transcript_clock(&key)?,
         };
         let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-        Ok((key, view, short.map(|s| s.id.clone())))
+        let others = match named {
+            true => Vec::new(),
+            false => super::actions::also_spoken(reader, &key),
+        };
+        Ok((key, view, short.map(|s| s.id.clone()), others))
     })?;
     let from = args.from_us.unwrap_or(0);
     let to = args.to_us.unwrap_or(u64::MAX);
@@ -761,6 +878,12 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         words.len()
     );
     out.push_str(&pack_lines(&words));
+    if !others.is_empty() {
+        out.push_str(&format!(
+            "Also said on the timeline, each with its own transcript (give `stream`): {}.\n",
+            others.join(", ")
+        ));
+    }
     text(out)
 }
 
@@ -897,8 +1020,12 @@ pub struct FrameParams {
     #[serde(default)]
     pub width: Option<u32>,
     /// A short or clip (id or title): its 9:16 frame at `atUs` on the short's own timeline.
+    /// "vertical": the video's 9:16 version.
     #[serde(default)]
     pub short: Option<String>,
+    /// With `graphic`: it and its versions at one moment, numbered on one board.
+    #[serde(default)]
+    pub options: bool,
 }
 
 /// The longest sample clip of `moments` (a style trial of a few beats).
@@ -913,6 +1040,9 @@ pub struct AtParams {
 
 fn frame_render(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: FrameParams = params(args)?;
+    if args.options {
+        return options_of(ctx, &args);
+    }
     // A version that doesn't play yet is shown in place of the graphic of its family that does.
     if let Some(version) = args.graphic.clone() {
         let (document, root, _) = super::frames::document(ctx.state, args.short.as_deref())?;
@@ -945,6 +1075,80 @@ fn frame_render(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     }
     frames_of(ctx, args)
+}
+
+/// Where an options board looks into a graphic: after it has come in, before it goes.
+const OPTIONS_AT: f64 = 0.6;
+
+/// A graphic's options (KIT-3): every graphic of its family drawn at the same moment where
+/// the family plays, numbered on one board.
+fn options_of(ctx: &Ctx, args: &FrameParams) -> Result<Vec<Output>, String> {
+    let graphic = args
+        .graphic
+        .as_deref()
+        .ok_or("`options` goes with `graphic`")?;
+    if args.sample || args.moments.is_some() {
+        return Err("`options` takes only `graphic` (and `short`)".into());
+    }
+    let short = args.short.as_deref();
+    let (document, root, _) = super::frames::document(ctx.state, short)?;
+    let family = crate::graphics::versions::family(&document, &root, graphic);
+    if family.len() < 2 {
+        return Err(format!(
+            "Graphic {graphic} has no options: graphic_add `options`, or graphic_set `newVersion`"
+        ));
+    }
+    let clip = document
+        .sequence
+        .video_tracks()
+        .flat_map(|t| &t.clips)
+        .filter(|c| family.contains(&c.asset))
+        .min_by_key(|c| c.start_us)
+        .ok_or_else(|| format!("No graphic of {graphic}'s family is on the timeline"))?;
+    let at = clip.start_us + (clip.duration_us as f64 * OPTIONS_AT) as u64;
+    let canvas = document.layout.preview_dimensions()?;
+    // Read at phone width: two across for a wide video, three for a tall one.
+    let (width, cols) = if canvas.1 > canvas.0 {
+        (360, 3)
+    } else {
+        (640, 2)
+    };
+    let mut frames = Vec::with_capacity(family.len());
+    let mut lines = Vec::with_capacity(family.len());
+    for (n, id) in family.iter().enumerate() {
+        let source = crate::graphics::read_source(&crate::graphics::folder(&root, id))?;
+        let note = match (&source.colours, &source.motion) {
+            (None, None) if n == 0 => "as made".to_string(),
+            (None, None) => source.note.clone().unwrap_or_else(|| "a version".into()),
+            (c, m) => [
+                c.as_ref().map(|c| format!("palette {c}")),
+                m.as_ref().map(|m| format!("motion {m}")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(", "),
+        };
+        let (frame, _) = super::frames::trying(id, || {
+            super::frames::wait_for_graphics(ctx.state, short, at, at)?;
+            super::frames::render(ctx.state, short, at, width)
+        })?;
+        let plays = crate::graphics::versions::plays(&document, id);
+        lines.push(format!(
+            "{}: {id}, {note}{}",
+            n + 1,
+            if plays { " (plays now)" } else { "" }
+        ));
+        frames.push((frame, note));
+    }
+    let png = super::storyboard::options_board(&frames, cols)?;
+    lines.push(format!(
+        "All at {}. Motion differs too: a frame shows only its colours and layout, so a \
+         `sample` of the one picked shows it moving. The user picks by number: graphic_set \
+         `use: true` on it; the others stay as versions.",
+        clock(at)
+    ));
+    Ok(vec![Output::Png(png), Output::Text(lines.join("\n"))])
 }
 
 fn frames_of(ctx: &Ctx, args: FrameParams) -> Result<Vec<Output>, String> {
@@ -1083,6 +1287,49 @@ fn layout_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_argument_a_tool_does_not_take_is_refused_by_name() {
+        let host = crate::mcp::tests_support::BareHost::default();
+        let mut ctx = Ctx::new(&host, "agent", false);
+        let speed = find("speed").unwrap();
+        let error = call(
+            speed,
+            &mut ctx,
+            json!({ "fromWord": "w-1", "toWord": "w-3", "speed": 2 }),
+        )
+        .unwrap_err();
+        assert!(
+            error.starts_with("speed takes no `fromWord`, `toWord`; it takes `clips`, `fromUs`, "),
+            "{error}"
+        );
+        // Through `more` too, and `project` is not listed as missing.
+        let error = call(
+            find("more").unwrap(),
+            &mut ctx,
+            json!({ "tool": "speed", "args": { "aply": true } }),
+        )
+        .unwrap_err();
+        assert!(error.starts_with("speed takes no `aply`;") && !error.contains("`project`"));
+        // graphic_add still reads one graphic's fields at the top level.
+        let add = find("graphic_add").unwrap();
+        unknown_arguments(add, &json!({ "template": "title", "atUs": 0 })).unwrap();
+        assert!(unknown_arguments(add, &json!({ "templat": "title" })).is_err());
+        // A tool with no arguments.
+        assert_eq!(
+            unknown_arguments(find("project_info").unwrap(), &json!({ "x": 1 })).unwrap_err(),
+            "project_info takes no `x`; it takes no arguments."
+        );
+        unknown_arguments(find("status").unwrap(), &json!({})).unwrap();
+        // Dogfood 19 Dec: every required argument left out is named in one answer.
+        let propose = find("propose_edit").unwrap();
+        let error = missing_arguments(propose, &json!({ "edits": [] })).unwrap_err();
+        assert!(
+            error.contains("`expectedRevision`") && error.contains("`reason`"),
+            "{error}"
+        );
+        missing_arguments(find("status").unwrap(), &json!({})).unwrap();
+    }
     use crate::transcript::TranscriptWord;
 
     fn word(index: usize, text: &str, start_ms: u64, end_ms: u64) -> TranscriptViewWord {
@@ -1320,9 +1567,11 @@ mod tests {
                 "source_search" => json!({ "query": "x" }),
                 "open" | "create" | "status" | "export_status" | "preset" | "graphics"
                 | "graphics_install" | "library_remove" | "more" | "faceless"
-                | "faceless_sources" => continue,
+                | "faceless_sources" | "video_research" => continue,
                 _ => json!({}),
             };
+            // Every name used here is one the tool takes.
+            unknown_arguments(tool, &args).unwrap();
             let error = (tool.run)(&ctx, args).unwrap_err();
             assert_eq!(error, NO_PROJECT_MESSAGE, "{}", tool.name);
         }

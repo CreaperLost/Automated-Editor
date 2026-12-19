@@ -80,8 +80,12 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         short: Option<String>,
     },
-    /// Timeline edits applied in order, all or nothing.
-    Edits { edits: Vec<SequenceEdit> },
+    /// Timeline edits applied in order, all or nothing, then `zooms` (source time) added.
+    Edits {
+        edits: Vec<SequenceEdit>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        zooms: Vec<crate::zoom::ZoomKeyframe>,
+    },
     /// One of the app's own actions the agent ran (jump cuts, fillers, zooms, ...), applied
     /// at once like a click; kept so the user sees it and can undo it.
     Action { action: String },
@@ -96,6 +100,8 @@ pub enum Change {
     /// Stock footage or photos to download and import (FTG-6). Only the user accepts it
     /// (never autopilot): nothing is downloaded before.
     Stock { items: Vec<crate::stock::StockItem> },
+    /// The hype pass's sounds, zooms, shakes and pop words (HYP-3), replacing its last ones.
+    Hype { hits: Vec<crate::hype::Hit> },
 }
 
 const MAX_RULE_CHARS: usize = 400;
@@ -627,6 +633,21 @@ pub fn apply_edits(
     Ok(next)
 }
 
+/// `apply_edits`, then `zooms` added (on source time, so the edits leave them where they are).
+pub fn apply_change(
+    document: &EditDocument,
+    edits: &[SequenceEdit],
+    zooms: &[crate::zoom::ZoomKeyframe],
+) -> Result<EditDocument, String> {
+    let mut next = apply_edits(document, edits)?;
+    if !zooms.is_empty() {
+        next.zooms.extend(zooms.iter().cloned());
+        crate::project::revision::sort_zooms(&mut next.zooms);
+        next.validate()?;
+    }
+    Ok(next)
+}
+
 /// The clips added, removed and changed between two edits, one line each.
 pub fn sequence_diff(before: &EditDocument, after: &EditDocument) -> Vec<String> {
     use std::collections::HashMap;
@@ -733,6 +754,52 @@ pub fn sequence_diff(before: &EditDocument, after: &EditDocument) -> Vec<String>
             before.sequence.number(id).unwrap_or_else(|| id.clone())
         ));
     }
+    // A track's own settings: hiding or muting one changes what plays, with no clip moved.
+    for track in &after.sequence.tracks {
+        let Some(was) = before.sequence.tracks.iter().find(|t| t.id == track.id) else {
+            continue;
+        };
+        let mut what = Vec::new();
+        let flag = |what: &mut Vec<String>, was: bool, now: bool, on: &str, off: &str| {
+            if was != now {
+                what.push(if now { on } else { off }.to_string());
+            }
+        };
+        flag(&mut what, was.hidden, track.hidden, "hidden", "shown");
+        flag(&mut what, was.muted, track.muted, "muted", "heard");
+        flag(&mut what, was.locked, track.locked, "locked", "unlocked");
+        if was.name != track.name {
+            what.push(if track.name.is_empty() {
+                "name cleared".to_string()
+            } else {
+                format!("named \"{}\"", track.name)
+            });
+        }
+        if was.role != track.role {
+            what.push(match track.role {
+                Some(role) => format!(
+                    "role {}",
+                    serde_json::to_string(&role)
+                        .unwrap_or_default()
+                        .trim_matches('"')
+                ),
+                None => "role from its clips".to_string(),
+            });
+        }
+        if was.look != track.look {
+            what.push("framing changed".to_string());
+        }
+        if !what.is_empty() {
+            lines.push(format!(
+                "~ track {}: {}",
+                after
+                    .sequence
+                    .number(&track.id)
+                    .unwrap_or_else(|| track.id.clone()),
+                what.join(", ")
+            ));
+        }
+    }
     let total = lines.len();
     lines.truncate(MAX_SUMMARY_LINES);
     if total > MAX_SUMMARY_LINES {
@@ -755,18 +822,19 @@ pub fn propose_edits(
     agent: &str,
     expected_revision: u64,
     edits: Vec<SequenceEdit>,
+    zooms: Vec<crate::zoom::ZoomKeyframe>,
     reason: &str,
     notes: Vec<String>,
 ) -> Result<String, String> {
     let document = reader.document();
     check_revision(document, expected_revision)?;
-    if edits.is_empty() {
+    if edits.is_empty() && zooms.is_empty() {
         return Err("Propose at least one edit".into());
     }
     if edits.len() > MAX_EDITS {
         return Err(format!("At most {MAX_EDITS} edits in one batch"));
     }
-    let next = apply_edits(document, &edits)?;
+    let next = apply_change(document, &edits, &zooms)?;
     let mut summary = sequence_diff(document, &next);
     summary.extend(notes);
     proposals.add(Batch {
@@ -775,7 +843,34 @@ pub fn propose_edits(
         reason: check_reason(reason)?,
         created_at: now(),
         base_revision: expected_revision,
-        change: Change::Edits { edits },
+        change: Change::Edits { edits, zooms },
+        status: Status::Pending,
+        decided_at: None,
+        auto: false,
+        applied_revision: None,
+        summary,
+    })
+}
+
+/// The hype pass's `hits` as a pending batch, made for the edit as it is now.
+pub fn propose_hype(
+    reader: &ProjectReader,
+    proposals: &mut Proposals,
+    agent: &str,
+    hits: Vec<crate::hype::Hit>,
+    reason: &str,
+) -> Result<String, String> {
+    if hits.is_empty() {
+        return Err("No moment to hit".into());
+    }
+    let summary = hits.iter().map(crate::hype::line).collect();
+    proposals.add(Batch {
+        id: String::new(),
+        agent: agent.to_string(),
+        reason: check_reason(reason)?,
+        created_at: now(),
+        base_revision: reader.document().revision,
+        change: Change::Hype { hits },
         status: Status::Pending,
         decided_at: None,
         auto: false,
@@ -1002,7 +1097,7 @@ pub fn accept(
                 "{id} is stock: it is downloaded when the user accepts it in the Agent panel"
             ))
         }
-        Change::Edits { edits } => {
+        Change::Edits { edits, zooms } => {
             if batch.status != Status::Pending {
                 return Err(format!("{id} is already decided"));
             }
@@ -1012,11 +1107,37 @@ pub fn accept(
                      Ask the agent to propose it again."
                 ));
             }
-            let next = apply_edits(document, edits)?;
+            let next = apply_change(document, edits, zooms)?;
             (
                 Some(reader.commit_document(expected_revision, next)?),
                 Vec::new(),
             )
+        }
+        Change::Hype { hits } => {
+            if batch.status != Status::Pending {
+                return Err(format!("{id} is already decided"));
+            }
+            if document.revision != base_revision {
+                return Err(format!(
+                    "{id} was made for revision {base_revision} and the edit has changed since. \
+                     Run the hype pass again."
+                ));
+            }
+            let root = reader.root().to_path_buf();
+            let mut imported = Vec::new();
+            let done = crate::hype::apply(document, &root, hits, &mut imported).and_then(|next| {
+                reader.name_next_step("Hype pass".into());
+                reader.commit_document(expected_revision, next)
+            });
+            match done {
+                Ok(project) => (Some(project), Vec::new()),
+                Err(e) => {
+                    for asset in &imported {
+                        crate::media_bin::remove_files(&root, asset);
+                    }
+                    return Err(e);
+                }
+            }
         }
         Change::Cuts {
             stream,
@@ -1092,7 +1213,7 @@ pub fn accept(
     }
     match &mut batch.change {
         Change::Action { .. } | Change::Rule { .. } | Change::Stock { .. } => {}
-        Change::Edits { .. } => {
+        Change::Edits { .. } | Change::Hype { .. } => {
             batch.status = Status::Accepted;
             batch.decided_at = Some(now());
         }
@@ -1126,7 +1247,7 @@ pub fn reject(
     }
     match &mut batch.change {
         Change::Action { .. } => return Err(format!("{id} was already applied; undo it instead")),
-        Change::Edits { .. } | Change::Rule { .. } | Change::Stock { .. } => {
+        Change::Edits { .. } | Change::Hype { .. } | Change::Rule { .. } | Change::Stock { .. } => {
             match (batch.status, rejected) {
                 (Status::Pending, true) => {
                     batch.status = Status::Rejected;
@@ -1307,7 +1428,7 @@ fn set_undone(batch: &mut Batch, undone: impl Fn(u64) -> bool, by_agent: bool) {
         Change::Action { .. } | Change::Rule { .. } | Change::Stock { .. } => {
             batch.status = Status::Undone
         }
-        Change::Edits { .. } => batch.status = Status::Pending,
+        Change::Edits { .. } | Change::Hype { .. } => batch.status = Status::Pending,
         Change::Cuts { items, .. } => {
             for item in items.iter_mut() {
                 if item.state == ItemState::Accepted && item.revision.is_some_and(&undone) {
@@ -1445,7 +1566,12 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
                     out.preset = Some(preset.clone());
                 }
                 Change::Stock { .. } => out.kind = "stock",
-                Change::Edits { edits } => {
+                Change::Hype { .. } => {
+                    out.kind = "hype";
+                    out.stale =
+                        batch.status == Status::Pending && batch.base_revision != document.revision;
+                }
+                Change::Edits { edits, .. } => {
                     out.edits = Some(edits.clone());
                     out.stale =
                         batch.status == Status::Pending && batch.base_revision != document.revision;
@@ -1668,6 +1794,25 @@ mod tests {
                 summary: Vec::new(),
             })
             .unwrap()
+    }
+
+    #[test]
+    fn a_track_setting_is_named_in_the_summary() {
+        let before =
+            EditDocument::from_recording(crate::sequence::tests::recording("rec", 10_000_000, &[]))
+                .unwrap();
+        assert_eq!(
+            sequence_diff(&before, &before),
+            ["No change to the timeline"]
+        );
+        let mut after = before.clone();
+        let track = &mut after.sequence.tracks[0];
+        track.hidden = true;
+        track.name = "Screen".into();
+        assert_eq!(
+            sequence_diff(&before, &after),
+            ["~ track V1: hidden, named \"Screen\""]
+        );
     }
 
     #[test]
@@ -2082,6 +2227,7 @@ mod tests {
                 "codex",
                 revision,
                 edits.clone(),
+                Vec::new(),
                 "Split at the topic change",
                 Vec::new(),
             )
@@ -2097,8 +2243,17 @@ mod tests {
             // A bad edit is refused when proposed, naming which one.
             let bad: Vec<SequenceEdit> =
                 serde_json::from_value(json!([{ "kind": "delete", "clipIds": ["nope"] }])).unwrap();
-            let error = propose_edits(reader, proposals, "codex", revision, bad, "", Vec::new())
-                .unwrap_err();
+            let error = propose_edits(
+                reader,
+                proposals,
+                "codex",
+                revision,
+                bad,
+                vec![],
+                "",
+                vec![],
+            )
+            .unwrap_err();
             assert!(error.starts_with("Edit 1 (delete)"), "{error}");
 
             accept(reader, proposals, &id, revision, None, false, false).unwrap();
@@ -2110,8 +2265,17 @@ mod tests {
 
             // A batch made before another change goes stale rather than guessing.
             let revision = reader.document().revision;
-            let late =
-                propose_edits(reader, proposals, "codex", revision, edits, "", Vec::new()).unwrap();
+            let late = propose_edits(
+                reader,
+                proposals,
+                "codex",
+                revision,
+                edits,
+                vec![],
+                "",
+                vec![],
+            )
+            .unwrap();
             reader.ripple_cuts(revision, &[(0, 100_000)]).unwrap();
             assert!(view(reader, proposals).batches[0].stale);
             let revision = reader.document().revision;
@@ -2174,7 +2338,10 @@ mod tests {
             reason: String::new(),
             created_at: String::new(),
             base_revision: 0,
-            change: Change::Edits { edits: Vec::new() },
+            change: Change::Edits {
+                edits: Vec::new(),
+                zooms: Vec::new(),
+            },
             status,
             decided_at: None,
             auto: false,

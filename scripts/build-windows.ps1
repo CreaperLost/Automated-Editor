@@ -26,7 +26,6 @@ if (-not $NoLocalLlm) {
     # character path limit under src-tauri\target (MSVC error C1041), and the Visual Studio
     # generator installs that tool from the wrong configuration. Build in a short folder with
     # Ninja, in the Visual Studio developer environment.
-    if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:SystemDrive 'aeb' }
     $env:CMAKE_GENERATOR = 'Ninja'
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -36,7 +35,10 @@ if (-not $NoLocalLlm) {
         if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($Matches[1])" -Value $Matches[2] }
     }
 }
-$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot 'src-tauri\target' }
+# Every installer build uses the same short folder (the local model needs it), so there is one
+# release build on disk, not one per option. Dev builds stay in src-tauri\target.
+if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:SystemDrive 'aeb' }
+$targetDir = $env:CARGO_TARGET_DIR
 # The CUDA build ships ONNX Runtime's CUDA provider beside the app; CUDA and cuDNN themselves
 # are the GPU pack users download from transcription settings. The provider DLLs sit in the
 # target folder, which can be anywhere, so the bundle config naming them is made here.

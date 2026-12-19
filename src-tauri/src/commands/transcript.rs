@@ -251,33 +251,11 @@ pub fn transcript_run_impl(
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Transcription cancelled".into());
     }
-    // Scribe says what it heard. Set, a mismatch means the setting is probably wrong for this
-    // recording; on auto, what it heard is the language.
-    let heard = output
-        .transcript
-        .language
-        .as_deref()
-        .and_then(Language::from_code);
-    let language = match (spoken, heard) {
-        (Some(spoken), Some(heard)) if heard != spoken => {
-            output.diagnostics.push(format!(
-                "The language is set to {}, but Scribe heard {}: check the language in \
-                 transcription settings",
-                spoken.label(),
-                heard.label()
-            ));
-            Some(spoken.code().to_string())
-        }
-        (Some(spoken), _) => Some(spoken.code().to_string()),
-        (None, Some(heard)) => {
-            output
-                .diagnostics
-                .push(format!("Detected {}.", heard.label()));
-            Some(heard.code().to_string())
-        }
-        // A language the passes have no rules for: kept as Scribe gave it (they use English's).
-        (None, None) => output.transcript.language.clone(),
-    };
+    let language = settled_language(
+        spoken,
+        output.transcript.language.as_deref(),
+        &mut output.diagnostics,
+    );
     // Every later pass (fillers, retakes, AI review) reads the language from here.
     output.transcript.language = language;
     let respelled = crate::transcript::vocabulary::apply(
@@ -307,6 +285,45 @@ pub fn transcript_run_impl(
         view,
         diagnostics: output.diagnostics,
     })
+}
+
+/// The language a new transcript keeps. Scribe says what it heard: with a set language, a
+/// mismatch means the setting is probably wrong for this recording; on auto, what it heard is
+/// the language.
+fn settled_language(
+    spoken: Option<Language>,
+    heard_code: Option<&str>,
+    diagnostics: &mut Vec<String>,
+) -> Option<String> {
+    let heard = heard_code.and_then(Language::from_code);
+    match (spoken, heard) {
+        (Some(spoken), Some(heard)) if heard != spoken => {
+            diagnostics.push(format!(
+                "The language is set to {}, but Scribe heard {}: check the language in \
+                 transcription settings",
+                spoken.label(),
+                heard.label()
+            ));
+            Some(spoken.code().to_string())
+        }
+        (Some(spoken), _) => Some(spoken.code().to_string()),
+        (None, Some(heard)) => {
+            diagnostics.push(format!("Detected {}.", heard.label()));
+            Some(heard.code().to_string())
+        }
+        // A language the passes have no rules for: kept as Scribe gave it (they use English's).
+        // A muffled or robotic voice can be heard as the wrong one, spelled in its alphabet.
+        (None, None) => {
+            if let Some(code) = heard_code.filter(|c| !c.trim().is_empty()) {
+                diagnostics.push(format!(
+                    "Scribe heard a language AeroEdits has no rules for ({code}), so the \
+                     passes use English rules. If it is English or Greek, set the language and \
+                     transcribe again."
+                ));
+            }
+            heard_code.map(str::to_string)
+        }
+    }
 }
 
 /// Transcribes online: the saved route first (ElevenLabs by default), then the other one when
@@ -352,7 +369,7 @@ fn transcribe_online(
             progress,
         ) {
             Ok(mut output) => {
-                // The services don't say what a transcription cost: recorded as unknown.
+                // OpenRouter says what each chunk cost; ElevenLabs doesn't (unknown).
                 let seconds: u64 = ctx
                     .segments
                     .iter()
@@ -366,7 +383,7 @@ fn transcribe_online(
                         ProviderKind::ElevenLabs => "ElevenLabs",
                         _ => "OpenRouter",
                     },
-                    None,
+                    output.cost_usd,
                     &format!("{seconds} s of audio"),
                 );
                 if !failed.is_empty() {
@@ -531,34 +548,17 @@ pub fn transcript_cut_words_checked_impl(
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
-    let cuts = {
-        super::require_handle(reader, &project_handle)?;
-        let document = &reader.history().current;
-        if document.revision != expected_revision {
-            return Err("Stale edit revision".into());
-        }
-        let transcript = store::load_transcript(reader.root(), &track_id)?
-            .ok_or("Transcribe this track first")?;
-        if expected_word_stamp
-            .as_ref()
-            .is_some_and(|stamp| transcript.dependency().word_stamp.as_ref() != Some(stamp))
-        {
-            return Err("The transcript changed. Review the words again before cutting.".into());
-        }
-        edit::word_cuts(
-            &transcript,
-            &word_ids,
-            &transcript_clock(reader, &track_id, short.as_deref())?,
-        )?
-    };
-    // A short's words (a take's too) are cut from its own timeline.
-    let short = target_short(reader.document(), &track_id, short.as_deref()).map(|s| s.id.clone());
-    // Nothing is selected in the transcript sense: every track loses the same time, so
-    // pictures and sound elsewhere stay in step with the words.
-    let ranges = cuts
-        .into_iter()
-        .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
-        .collect();
+    super::require_handle(reader, &project_handle)?;
+    if reader.history().current.revision != expected_revision {
+        return Err("Stale edit revision".into());
+    }
+    let (ranges, short) = word_cut_ranges(
+        reader,
+        &track_id,
+        &word_ids,
+        expected_word_stamp.as_ref(),
+        short.as_deref(),
+    )?;
     super::edit_sequence_locked(
         state,
         reader,
@@ -569,6 +569,73 @@ pub fn transcript_cut_words_checked_impl(
         },
         short.as_deref(),
     )
+}
+
+/// The timeline ranges that cutting `word_ids` of `track_id` takes, and the short whose
+/// timeline they are on (a short's words, a take's too, are cut from its own). Every track
+/// loses the same time, so pictures and sound elsewhere stay in step with the words.
+fn word_cut_ranges(
+    reader: &crate::project::ProjectReader,
+    track_id: &str,
+    word_ids: &[String],
+    expected_word_stamp: Option<&String>,
+    short: Option<&str>,
+) -> Result<(Vec<crate::zoom::EditedRange>, Option<String>), String> {
+    let transcript =
+        store::load_transcript(reader.root(), track_id)?.ok_or("Transcribe this track first")?;
+    if expected_word_stamp
+        .is_some_and(|stamp| transcript.dependency().word_stamp.as_ref() != Some(stamp))
+    {
+        return Err("The transcript changed. Review the words again before cutting.".into());
+    }
+    let cuts = edit::word_cuts(
+        &transcript,
+        word_ids,
+        &transcript_clock(reader, track_id, short)?,
+    )?;
+    let short = target_short(reader.document(), track_id, short).map(|s| s.id.clone());
+    let ranges = cuts
+        .into_iter()
+        .map(|(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
+        .collect();
+    Ok((ranges, short))
+}
+
+/// The fillers pass's cut: `word_ids` with the blips they leave, one undo step. With `apply`
+/// false nothing changes. Gives the time the words take and the blips.
+pub fn transcript_cut_words_pass_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    track_id: String,
+    word_ids: Vec<String>,
+    short: Option<String>,
+    apply: bool,
+) -> Result<(u64, Vec<crate::zoom::EditedRange>), String> {
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    super::require_handle(reader, &project_handle)?;
+    if reader.history().current.revision != expected_revision {
+        return Err("Stale edit revision".into());
+    }
+    let (ranges, short) = word_cut_ranges(reader, &track_id, &word_ids, None, short.as_deref())?;
+    let cut: u64 = ranges.iter().map(|r| r.end_us - r.start_us).sum();
+    let blips = match apply {
+        true => {
+            super::cut_pass_locked(
+                state,
+                reader,
+                expected_revision,
+                ranges,
+                short.as_deref(),
+                None,
+            )?
+            .1
+        }
+        false => super::pass_blips(reader, short.as_deref(), &ranges, None)?,
+    };
+    Ok((cut, blips))
 }
 
 /// Downloads the Parakeet model; with `model` `gpu` the NVIDIA GPU pack (CUDA and cuDNN),
@@ -628,6 +695,77 @@ pub fn transcript_download_model_impl(
 mod tests {
     use super::*;
 
+    /// Dogfood 19 Dec: a video of three takes got chapters from the first take's words only.
+    #[test]
+    fn chapters_from_takes_keep_each_takes_clock() {
+        let word = |text: &str, source: u64, edited: u64| edit::TranscriptViewWord {
+            word: crate::transcript::TranscriptWord {
+                id: format!("w-{source}"),
+                text: text.into(),
+                kind: crate::transcript::WordKind::Word,
+                source_start_us: source,
+                source_end_us: source + 400_000,
+                confidence: None,
+                speaker: None,
+            },
+            edited_start_us: Some(edited),
+            edited_end_us: Some(edited + 400_000),
+            caption_hidden: false,
+            caption_break: false,
+            caption_join: false,
+        };
+        // Two takes, each starting at 0 s of its own file; the second plays from 20 s.
+        let words = vec![
+            word("Welcome.", 0, 0),
+            word("Flour.", 1_000_000, 1_000_000),
+            word("Bake.", 0, 20_000_000),
+            word("Done.", 1_000_000, 21_000_000),
+        ];
+        let owners = vec![
+            Some("a".to_string()),
+            Some("a".to_string()),
+            Some("b".to_string()),
+            Some("b".to_string()),
+        ];
+        let chapter = |source: u64| crate::chapters::Chapter {
+            id: format!("ch-{source}"),
+            source_us: source,
+            title: "t".into(),
+            media: None,
+            edited_us: None,
+        };
+        let mut chapters = vec![chapter(0), chapter(0)];
+        set_chapter_media(&mut chapters, &words, &owners, None);
+        assert_eq!(chapters[0].media.as_deref(), Some("a"));
+        assert_eq!(chapters[1].media.as_deref(), Some("b"));
+        assert_ne!(chapters[0].id, chapters[1].id);
+    }
+
+    #[test]
+    fn a_language_without_rules_is_kept_and_said() {
+        let mut said = Vec::new();
+        // A robotic Greek voice that Scribe heard as Esperanto.
+        assert_eq!(
+            settled_language(None, Some("epo"), &mut said).as_deref(),
+            Some("epo")
+        );
+        assert!(
+            said[0].contains("(epo)") && said[0].contains("set the language"),
+            "{said:?}"
+        );
+        said.clear();
+        assert_eq!(
+            settled_language(None, Some("ell"), &mut said).as_deref(),
+            Some("el")
+        );
+        assert_eq!(said, ["Detected Greek."]);
+        said.clear();
+        let set = settled_language(Some(Language::Greek), Some("epo"), &mut said);
+        assert_eq!((set.as_deref(), said.len()), (Some("el"), 0));
+        assert_eq!(settled_language(None, None, &mut said), None);
+        assert!(said.is_empty());
+    }
+
     #[test]
     fn only_one_job_runs_at_a_time() {
         let state = TranscriptState::default();
@@ -635,6 +773,56 @@ mod tests {
         assert!(RunGuard::start(&state, "b".into()).is_err());
         drop(guard);
         assert!(RunGuard::start(&state, "b".into()).is_ok());
+    }
+
+    fn lines(lines: &[&[&str]]) -> Vec<CaptionCueView> {
+        lines
+            .iter()
+            .map(|words| CaptionCueView {
+                track_id: "mic".into(),
+                start_us: 0,
+                end_us: 1,
+                text: words.join(" "),
+                word_ids: words.iter().map(|w| w.to_string()).collect(),
+                word_starts_us: vec![0; words.len()],
+                emphasis: None,
+                under_graphic: false,
+                counts: Default::default(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn caption_changes_count_what_changed_on_screen() {
+        let counts = |before: &[&[&str]], after: &[&[&str]]| {
+            let c = caption_changes(&lines(before), &lines(after));
+            (c.split, c.joined, c.hidden)
+        };
+        let before: &[&[&str]] = &[&["a", "b", "c"], &["d", "e"], &["f"]];
+        assert_eq!(counts(before, before), (0, 0, 0));
+        // A split, and a join.
+        assert_eq!(
+            counts(before, &[&["a"], &["b", "c"], &["d", "e"], &["f"]]),
+            (1, 0, 0)
+        );
+        assert_eq!(
+            counts(before, &[&["a", "b", "c"], &["d", "e", "f"]]),
+            (0, 1, 0)
+        );
+        // Max words moved a word over: one break gone, one made.
+        assert_eq!(
+            counts(before, &[&["a", "b"], &["c", "d", "e"], &["f"]]),
+            (1, 1, 0)
+        );
+        // Hiding a line's first word or a whole line splits and joins nothing.
+        assert_eq!(
+            counts(before, &[&["a", "b", "c"], &["e"], &["f"]]),
+            (0, 0, 1)
+        );
+        assert_eq!(counts(before, &[&["a", "b", "c"], &["f"]]), (0, 0, 2));
+        // A line that plays twice counts each time.
+        let twice: &[&[&str]] = &[&["a", "b"], &["a", "b"]];
+        assert_eq!(counts(twice, &[&["a"], &["b"], &["a"], &["b"]]), (2, 0, 0));
     }
 }
 
@@ -678,7 +866,8 @@ pub fn transcript_ai_suggest_impl(
     let engine = engine.unwrap_or_else(|| {
         let settings = crate::ai::load_settings(&dir);
         // The cloud review without a key: the local model stands in when it is downloaded.
-        let keyless = crate::secrets::get(&dir, settings.provider.key_spec()).is_none();
+        let provider = crate::ai::provider_in_use(&dir, &settings);
+        let keyless = crate::secrets::get(&dir, provider.key_spec()).is_none();
         match settings.filler_engine {
             FillerEngine::Cloud if keyless && local::ready() => FillerEngine::Local,
             chosen => chosen,
@@ -703,7 +892,7 @@ pub fn transcript_ai_suggest_impl(
         }
     };
     let _run = RunGuard::start(transcripts, format!("AI review of {track_id}"))?;
-    let (dependency, words, language, plan) = {
+    let (root, dependency, words, language, plan) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         super::require_handle(reader, &project_handle)?;
@@ -720,6 +909,7 @@ pub fn transcript_ai_suggest_impl(
             crate::ai::candidates::plan(&kept, &settled)
         });
         (
+            reader.root().to_path_buf(),
             transcript.dependency(),
             kept.into_iter().cloned().collect::<Vec<_>>(),
             crate::transcript::Language::of(&transcript),
@@ -741,10 +931,14 @@ pub fn transcript_ai_suggest_impl(
     };
     let keep_going = || !transcripts.cancel.load(Ordering::SeqCst);
     let (spans, model) = match (client, plan) {
-        (Some(mut client), _) => (
-            crate::ai::fillers::detect(&mut client, language, &refs, &mut report, &keep_going)?,
-            client.describe(),
-        ),
+        (Some(mut client), _) => {
+            let found =
+                crate::ai::fillers::detect(&mut client, language, &refs, &mut report, &keep_going);
+            // Paid for even when the pass then fails or is cancelled.
+            let provider = client.provider_label();
+            crate::spend::record_pass(&root, "AI review", provider, client.spent(), &track_id);
+            (found?, client.describe())
+        }
         (None, Some(plan)) => {
             report(0.0);
             let mut model = local::LocalModel::load(&local::default_dir())?
@@ -1056,26 +1250,49 @@ pub fn project_chapters_generate_impl(
     let mut client =
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
     let _run = RunGuard::start(transcripts, "Finding chapters".into())?;
-    let words = {
+    let (root, words, owners, end_us) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         super::require_handle(reader, &project_handle)?;
         let transcript = store::load_transcript(reader.root(), &track_id)?
             .ok_or("Transcribe this track first")?;
         let document = &reader.history().current;
-        edit::view(
-            &transcript,
-            &document.transcript_clock(&track_id)?,
-            document.revision,
+        // A video put together from takes has a transcript per take: every one on the
+        // timeline is read, in playback order, each word with the asset whose clock it is on.
+        let mut tagged: Vec<(edit::TranscriptViewWord, Option<String>)> = Vec::new();
+        let mut add =
+            |transcript: &crate::transcript::Transcript, key: &str| -> Result<(), String> {
+                let asset = crate::sequence::StreamRef::parse(key).map(|r| r.asset);
+                let view = edit::view(
+                    transcript,
+                    &document.transcript_clock(key)?,
+                    document.revision,
+                );
+                tagged.extend(view.words.into_iter().map(|w| (w, asset.clone())));
+                Ok(())
+            };
+        add(&transcript, &track_id)?;
+        for key in other_speech_on_timeline(document, &track_id) {
+            if let Some(other) = store::load_transcript(reader.root(), &key)? {
+                add(&other, &key)?;
+            }
+        }
+        tagged.retain(|(w, _)| w.edited_start_us.is_some());
+        tagged.sort_by_key(|(w, _)| w.edited_start_us);
+        let (words, owners): (Vec<_>, Vec<_>) = tagged.into_iter().unzip();
+        (
+            reader.root().to_path_buf(),
+            words,
+            owners,
+            document.duration_us(),
         )
-        .words
     };
-    let mut chapters = crate::ai::chapters::suggest(&mut client, &words)?;
-    // The words' times are their recording's or file's own.
-    let asset = crate::sequence::StreamRef::parse(&track_id).map(|r| r.asset);
-    for chapter in &mut chapters {
-        chapter.media = asset.clone();
-    }
+    let found = crate::ai::chapters::suggest(&mut client, &words, end_us);
+    let provider = client.provider_label();
+    crate::spend::record_pass(&root, "Chapters", provider, client.spent(), &track_id);
+    let mut chapters = found?;
+    let fallback = crate::sequence::StreamRef::parse(&track_id).map(|r| r.asset);
+    set_chapter_media(&mut chapters, &words, &owners, fallback);
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
@@ -1084,6 +1301,63 @@ pub fn project_chapters_generate_impl(
         let revision = reader.history().current.revision;
         reader.set_chapters(revision, chapters)
     })
+}
+
+/// The words' times are their recording's or file's own: each chapter takes the asset of the
+/// line it starts on (lines in order, as the chapters are), else `fallback`. Ids stay unique:
+/// two takes can each have a line at the same moment of their own clock.
+fn set_chapter_media(
+    chapters: &mut [crate::chapters::Chapter],
+    words: &[edit::TranscriptViewWord],
+    owners: &[Option<String>],
+    fallback: Option<String>,
+) {
+    let lines = crate::ai::chapters::lines(words);
+    let mut next_line = 0;
+    let mut ids = std::collections::HashSet::new();
+    for chapter in chapters {
+        let line = (next_line..lines.len()).find(|&i| lines[i].source_us == chapter.source_us);
+        let owner = line.and_then(|i| {
+            next_line = i + 1;
+            words.iter().position(|w| {
+                w.edited_start_us == Some(lines[i].edited_us)
+                    && w.word.source_start_us == lines[i].source_us
+            })
+        });
+        chapter.media = match owner {
+            Some(at) => owners[at].clone(),
+            None => fallback.clone(),
+        };
+        while !ids.insert(chapter.id.clone()) {
+            chapter.id.push('b');
+        }
+    }
+}
+
+/// The other transcribable speech streams playing on the timeline than `key`: microphones
+/// of the recording or of imported takes, each a sound with clips in the sequence.
+fn other_speech_on_timeline(
+    document: &crate::project::revision::EditDocument,
+    key: &str,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for asset in &document.assets {
+        for stream in asset.streams.iter().filter(|s| {
+            s.kind == crate::sequence::StreamKind::Sound && s.role == crate::sequence::Role::Mic
+        }) {
+            let this = format!("{}.{}", asset.id, stream.id);
+            let placed = document
+                .sequence
+                .tracks
+                .iter()
+                .flat_map(|t| &t.clips)
+                .any(|c| c.asset == asset.id && c.stream == stream.id);
+            if placed && this != key {
+                out.push(this);
+            }
+        }
+    }
+    out
 }
 
 /// Asks the AI provider for moments that work as clips and adds them to the project's clips
@@ -1099,21 +1373,25 @@ pub fn project_shorts_generate_impl(
     let mut client =
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
     let _run = RunGuard::start(transcripts, "Finding shorts".into())?;
-    let words = {
+    let (root, words) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         super::require_handle(reader, &project_handle)?;
         let transcript = store::load_transcript(reader.root(), &track_id)?
             .ok_or("Transcribe this track first")?;
         let document = &reader.history().current;
-        edit::view(
+        let words = edit::view(
             &transcript,
             &document.transcript_clock(&track_id)?,
             document.revision,
         )
-        .words
+        .words;
+        (reader.root().to_path_buf(), words)
     };
-    let found = crate::ai::shorts::suggest(&mut client, &words)?;
+    let found = crate::ai::shorts::suggest(&mut client, &words);
+    let provider = client.provider_label();
+    crate::spend::record_pass(&root, "Clips", provider, client.spent(), &track_id);
+    let found = found?;
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
@@ -1143,6 +1421,9 @@ pub struct CaptionCueView {
     /// A graphic fills the frame over some of it, and the caption gives way there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub under_graphic: bool,
+    /// What hand splits, joins, hidden words and `minOnScreenMs` made of it.
+    #[serde(default, skip_serializing_if = "crate::captions::CueCounts::is_zero")]
+    pub counts: crate::captions::CueCounts,
 }
 
 /// The caption track: the transcript captions read from and its cues in edited time.
@@ -1151,6 +1432,9 @@ pub struct CaptionCueView {
 pub struct CaptionTrackView {
     pub track_id: Option<String>,
     pub cues: Vec<CaptionCueView>,
+    /// The cues' counts summed: how many captions were split, joined or hidden.
+    #[serde(default)]
+    pub counts: crate::captions::CueCounts,
     /// The short after a change to its own caption marks, which is an edit of the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<Box<crate::project::reader::OpenedProject>>,
@@ -1259,13 +1543,65 @@ fn caption_track(
             word_starts_us: cue.words.iter().map(|w| w.start_us).collect(),
             emphasis: cue.words.iter().find(|w| w.emphasis).map(|w| w.id.clone()),
             word_ids: cue.words.into_iter().map(|w| w.id).collect(),
+            counts: cue.counts,
         })
-        .collect();
+        .collect::<Vec<_>>();
     Ok(CaptionTrackView {
         track_id: Some(track_id),
+        counts: cues.iter().map(|cue| cue.counts).sum(),
         cues,
         project: None,
     })
+}
+
+/// What changed on screen between two lists of the caption track: `split` and `joined` count
+/// word pairs that sat in one caption and now sit in two, or the other way (pairs next to each
+/// other both times); `hidden` counts the words no longer shown. `held` stays 0.
+pub fn caption_changes(
+    before: &[CaptionCueView],
+    after: &[CaptionCueView],
+) -> crate::captions::CueCounts {
+    // Each shown word (a line that plays twice has its words twice), with its caption and the
+    // word shown before it.
+    type Key<'a> = (&'a str, &'a str, usize);
+    fn shown(
+        cues: &[CaptionCueView],
+    ) -> std::collections::HashMap<Key<'_>, (usize, Option<Key<'_>>)> {
+        let mut seen = std::collections::HashMap::new();
+        let mut out = std::collections::HashMap::new();
+        let mut prev: Option<Key> = None;
+        for (index, cue) in cues.iter().enumerate() {
+            for id in &cue.word_ids {
+                let n: &mut usize = seen
+                    .entry((cue.track_id.as_str(), id.as_str()))
+                    .or_default();
+                let key = (cue.track_id.as_str(), id.as_str(), *n);
+                *n += 1;
+                out.insert(key, (index, prev));
+                prev = Some(key);
+            }
+        }
+        out
+    }
+    let (was, now) = (shown(before), shown(after));
+    let mut counts = crate::captions::CueCounts::default();
+    for (key, (cue, prev)) in &now {
+        let (Some(prev), Some((cue_was, prev_was))) = (prev, was.get(key)) else {
+            continue;
+        };
+        if *prev_was != Some(*prev) {
+            continue;
+        }
+        let together_was = was.get(prev).is_some_and(|(c, _)| c == cue_was);
+        let together = now.get(prev).is_some_and(|(c, _)| c == cue);
+        match (together_was, together) {
+            (true, false) => counts.split += 1,
+            (false, true) => counts.joined += 1,
+            _ => {}
+        }
+    }
+    counts.hidden = was.keys().filter(|key| !now.contains_key(*key)).count() as u32;
+    counts
 }
 
 /// The emphasis words to drop so each caption keeps one when `picked` (words of transcript

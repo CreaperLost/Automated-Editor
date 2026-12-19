@@ -114,9 +114,9 @@ pub fn prompt(lines: &[Line]) -> String {
         .join("\n")
 }
 
-/// Turns a reply into chapters: known lines only, in order, at least 10 s apart, the first
-/// at line 0, with clean one-line titles.
-pub fn parse_chapters(reply: &Value, lines: &[Line]) -> Vec<Chapter> {
+/// Turns a reply into chapters: known lines only, in order, at least 10 s apart and 10 s
+/// before `end_us` (where the edit ends), the first at line 0, with clean one-line titles.
+pub fn parse_chapters(reply: &Value, lines: &[Line], end_us: u64) -> Vec<Chapter> {
     let mut picked: Vec<(usize, String)> = reply
         .get("chapters")
         .and_then(Value::as_array)
@@ -151,7 +151,8 @@ pub fn parse_chapters(reply: &Value, lines: &[Line]) -> Vec<Chapter> {
     let mut last_at: Option<u64> = None;
     for (line, title) in picked {
         let at = lines[line].edited_us;
-        if last_at.is_some_and(|prev| at < prev + MIN_CHAPTER_US) {
+        // YouTube drops every chapter when one is under 10 s, the last one too.
+        if last_at.is_some_and(|prev| at < prev + MIN_CHAPTER_US || at + MIN_CHAPTER_US > end_us) {
             continue;
         }
         last_at = Some(if chapters.is_empty() { 0 } else { at });
@@ -173,13 +174,14 @@ pub fn parse_chapters(reply: &Value, lines: &[Line]) -> Vec<Chapter> {
 pub fn suggest(
     model: &mut dyn JsonModel,
     words: &[TranscriptViewWord],
+    end_us: u64,
 ) -> Result<Vec<Chapter>, String> {
     let lines = lines(words);
     if lines.len() < 2 {
         return Err("The transcript is too short for chapters".into());
     }
     let reply = model.complete_json(SYSTEM_PROMPT, &prompt(&lines))?;
-    let chapters = parse_chapters(&reply, &lines);
+    let chapters = parse_chapters(&reply, &lines, end_us);
     if chapters.is_empty() {
         return Err("The AI did not suggest any usable chapters".into());
     }
@@ -260,7 +262,7 @@ mod tests {
             { "line": 5, "title": "" },
             { "line": 4, "title": "Too close to Building" },
         ]});
-        let chapters = parse_chapters(&reply, &lines);
+        let chapters = parse_chapters(&reply, &lines, 47 * S);
         let summary: Vec<(u64, &str)> = chapters
             .iter()
             .map(|c| (c.source_us, c.title.as_str()))
@@ -275,5 +277,32 @@ mod tests {
             ]
         );
         crate::chapters::validate(&chapters).unwrap();
+    }
+
+    #[test]
+    fn the_last_chapter_lasts_ten_seconds() {
+        let lines: Vec<Line> = (0..4)
+            .map(|i| Line {
+                edited_us: i * 12 * S,
+                source_us: 1_000 + i,
+                edited_end_us: i * 12 * S + 11 * S,
+                source_end_us: 2_000 + i,
+                text: format!("line {i}"),
+            })
+            .collect();
+        let reply = json!({ "chapters": [
+            { "line": 0, "title": "Intro" },
+            { "line": 2, "title": "Middle" },
+            { "line": 3, "title": "Thanks" },
+        ]});
+        // Line 3 starts at 36 s; the edit ends at 44 s, so it would last 8 s.
+        let titles = |end_us| -> Vec<String> {
+            parse_chapters(&reply, &lines, end_us)
+                .into_iter()
+                .map(|c| c.title)
+                .collect()
+        };
+        assert_eq!(titles(44 * S), ["Intro", "Middle"]);
+        assert_eq!(titles(50 * S), ["Intro", "Middle", "Thanks"]);
     }
 }

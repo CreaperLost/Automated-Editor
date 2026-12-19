@@ -7,6 +7,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { CheckPanel } from "./CheckPanel";
 import { DeliveryList } from "./DeliveryList";
+import { ChangesSinceExport } from "./ChangesSinceExport";
 import { SpendSummary } from "./SpendSummary";
 import { PackageEditor, packageGaps } from "./PackageEditor";
 import { ExportLog } from "./ExportLog";
@@ -317,7 +318,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                 "Save to",
                 <div className="flex items-center gap-2">
                   <span
-                    className="ui-field flex-1 min-w-0 flex items-center truncate font-mono !text-meta select-text"
+                    className="ui-field flex-1 min-w-0 flex items-center truncate font-mono text-meta! select-text"
                     title={destination}
                   >
                     {destination || "Next to the project folder"}
@@ -380,7 +381,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                     value={Number.isFinite(preferences.mbps) ? preferences.mbps : ""}
                     onChange={(event) => update({ mbps: event.target.valueAsNumber })}
                     aria-label="Video bitrate in megabits per second"
-                    className={cn("ui-field w-24 font-mono", !mbpsValid && "!border-danger")}
+                    className={cn("ui-field w-24 font-mono", !mbpsValid && "border-danger!")}
                   />
                   <span className="text-label text-studio-400">Mbps</span>
                   {mbpsValid ? (
@@ -496,6 +497,17 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
               )}
               <ExportLog lines={exportJob.log ?? []} failed={exportJob.state === "failed"} />
             </div>
+          )}
+          {projectHandle && (
+            <ChangesSinceExport
+              projectHandle={projectHandle}
+              revision={revision}
+              refreshKey={`${exportJob?.jobId}:${exportJob?.state}`}
+              onShow={(timeUs) => {
+                seekPlayback(timeUs);
+                onClose();
+              }}
+            />
           )}
           {projectHandle && (
             <DeliveryList projectHandle={projectHandle} revision={revision} refreshKey={`${exportJob?.jobId}:${exportJob?.state}:${saved?.path}`} />

@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 use wgpu::util::DeviceExt;
 
+pub mod grade;
 pub mod present;
 use present::{Placement, WindowPresenter, WindowTarget};
 
@@ -48,7 +49,8 @@ struct LayerParams {
     /// 0: BGRA; 1: NV12 (limited-range BT.709), converted to RGB in the shader.
     format: u32,
     opacity: f32,
-    _pad: u32,
+    /// 1 when the picture goes through the bound colour table (FX-5).
+    graded: u32,
     /// A dim's hole (layer pixels: x, y, w, h).
     hole: [f32; 4],
     /// Blur: block size (uv, x and y); dim: feather (px), unused, amount, hole radius (px).
@@ -140,6 +142,12 @@ pub struct Layer {
     pub matte: Option<std::sync::Arc<Vec<u8>>>,
     /// Turned in 3D and drawn in perspective (FX-6); `None` is flat.
     pub tilt: Option<Tilt>,
+    /// A colour grade the picture goes through (FX-5): what it samples of its own picture,
+    /// not a backdrop's colour or its shadow.
+    pub grade: Option<std::sync::Arc<grade::Lut>>,
+    /// The whole frame's move from a snap zoom or shake (HYP-2), after any tilt; `None` is
+    /// still.
+    pub view: Option<crate::effects::FrameView>,
 }
 
 /// A turn in 3D about a point of the canvas, seen in perspective (FX-6). Every layer of a
@@ -238,6 +246,52 @@ fn invert3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     Some(inv.map(|row| row.map(|v| v / det)))
 }
 
+/// A thick arrow whose tip is at `tip`, pointing along unit vector `d`, `length` long:
+/// shaft then head, as a polygon in canvas pixels.
+fn arrow_polygon(tip: (f32, f32), d: (f32, f32), length: f32, unit: f32) -> [(f32, f32); 7] {
+    let n = (-d.1, d.0);
+    let (shaft, head_w) = (14.0 * unit, 38.0 * unit);
+    let head_l = (60.0 * unit).min(0.6 * length);
+    let at = |along: f32, across: f32| {
+        (
+            tip.0 - d.0 * along + n.0 * across,
+            tip.1 - d.1 * along + n.1 * across,
+        )
+    };
+    [
+        at(length, shaft),
+        at(head_l, shaft),
+        at(head_l, head_w),
+        at(0.0, 0.0),
+        at(head_l, -head_w),
+        at(head_l, -shaft),
+        at(length, -shaft),
+    ]
+}
+
+/// How far `p` is outside `polygon` (negative inside), in pixels.
+fn signed_distance(polygon: &[(f32, f32)], p: (f32, f32)) -> f32 {
+    let mut nearest = f32::MAX;
+    let mut inside = false;
+    for (i, &a) in polygon.iter().enumerate() {
+        let b = polygon[(i + 1) % polygon.len()];
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let t =
+            (((p.0 - a.0) * ex + (p.1 - a.1) * ey) / (ex * ex + ey * ey).max(1e-6)).clamp(0.0, 1.0);
+        let (dx, dy) = (p.0 - a.0 - ex * t, p.1 - a.1 - ey * t);
+        nearest = nearest.min(dx * dx + dy * dy);
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < a.0 + (p.1 - a.1) / (b.1 - a.1) * ex {
+            inside = !inside;
+        }
+    }
+    let distance = nearest.sqrt();
+    if inside {
+        -distance
+    } else {
+        distance
+    }
+}
+
 impl Layer {
     pub fn placed(frame: VideoFrame, x: u32, y: u32, width: u32, height: u32) -> Self {
         Self {
@@ -262,6 +316,8 @@ impl Layer {
             shares: None,
             matte: None,
             tilt: None,
+            grade: None,
+            view: None,
         }
     }
 
@@ -609,7 +665,47 @@ impl Scene {
             .iter()
             .position(|l| l.role != LayerRole::Background)
             .unwrap_or(self.layers.len());
+        // A `blur` background (GAM-4): the screen itself fills the canvas behind it, blurred
+        // and darkened, instead of bars. Drawn as background, so it never tilts or zooms.
+        let fill = if style.background_type == "blur" && self.layers.len() + 3 <= MAX_LAYERS {
+            self.blurred_fill(&layer.frame)
+        } else {
+            Vec::new()
+        };
+        let mut at = at;
+        for f in fill {
+            self.layers.insert(at, f);
+            at += 1;
+        }
         self.layers.insert(at, layer);
+    }
+
+    /// The screen's picture over the whole canvas (cover), blurred in coarse blocks, then a
+    /// third darker: the `blur` background, bottom first.
+    fn blurred_fill(&self, frame: &VideoFrame) -> Vec<Layer> {
+        let (w, h) = (self.width, self.height);
+        let mut blurred = Layer::placed(frame.clone(), 0, 0, w, h)
+            .with_role(LayerRole::Background)
+            .cover_uv(w, h);
+        // Blocks a 24th of the canvas across: only colour and light are left of the game.
+        let block_px = w.max(h) as f32 / 24.0;
+        blurred.effect = LayerEffect::Blur {
+            block: [
+                block_px * blurred.uv_w.abs() / w as f32,
+                block_px * blurred.uv_h.abs() / h as f32,
+            ],
+        };
+        let Ok(black) = VideoFrame::solid(8, 8, 0, 0, 0, 0) else {
+            return vec![blurred];
+        };
+        let mut dim = Layer::placed(black, 0, 0, w, h).with_role(LayerRole::Background);
+        dim.effect = LayerEffect::Dim {
+            hole: [0.0; 4],
+            radius: 0.0,
+            feather: 0.0,
+            amount: 0.35,
+        };
+        vec![blurred, dim]
     }
 
     /// Tilts the screen in 3D (FX-6) by `turn` and `lean` degrees about its middle, with
@@ -703,6 +799,51 @@ impl Scene {
         Ok(())
     }
 
+    /// Draws the last camera's person again over everything pushed since (LAY-5): a graphic
+    /// pushed before this stands behind the person and in front of their room. The person is
+    /// cut out by `matte` (or the camera's own, when its backdrop has one); the copy shares
+    /// the camera's texture, crop, shape, tilt and grade, with no ring or shadow.
+    pub fn person_over(&mut self, matte: Option<std::sync::Arc<Vec<u8>>>) {
+        let Some(index) = self
+            .layers
+            .iter()
+            .rposition(|l| l.role == LayerRole::Webcam)
+        else {
+            return;
+        };
+        let camera = &self.layers[index];
+        let Some(matte) = matte.or_else(|| camera.matte.clone()) else {
+            return;
+        };
+        if self.layers.len() >= MAX_LAYERS {
+            return;
+        }
+        let mut person = camera.clone();
+        person.shares = Some(index);
+        person.shadow_blur_px = 0.0;
+        person.shadow_opacity = 0.0;
+        person.cache_key = None;
+        person.effect = LayerEffect::Backdrop {
+            mode: 2,
+            block: [CAMERA_BLUR_BLOCK, CAMERA_BLUR_BLOCK],
+            color: [0.0; 3],
+            strength: 1.0,
+        };
+        person.matte = Some(matte);
+        self.layers.push(person);
+    }
+
+    /// Puts the last camera's picture through `lut` (FX-5).
+    pub fn grade_camera(&mut self, lut: std::sync::Arc<grade::Lut>) {
+        if let Some(picture) = self
+            .layers
+            .iter_mut()
+            .rfind(|l| l.role == LayerRole::Webcam)
+        {
+            picture.grade = Some(lut);
+        }
+    }
+
     /// Adds a caption on top of everything else, if the scene has room for one more layer.
     pub fn push_caption(&mut self, frame: VideoFrame, x: u32, y: u32) {
         if self.layers.len() >= MAX_LAYERS || x >= self.width || y >= self.height {
@@ -713,6 +854,20 @@ impl Scene {
         let mut layer = Layer::placed(frame, x, y, width, height).with_role(LayerRole::Caption);
         layer.uv_w = width as f32 / layer.frame.width as f32;
         layer.uv_h = height as f32 / layer.frame.height as f32;
+        self.layers.push(layer);
+    }
+
+    /// Adds a caption drawn into `rect` (x, y, w, h), scaled to fit it, on top of everything
+    /// else (HYP-4's pop words as they bounce).
+    pub fn push_caption_in(&mut self, frame: VideoFrame, rect: (u32, u32, u32, u32)) {
+        let (x, y, w, h) = rect;
+        if self.layers.len() >= MAX_LAYERS || w == 0 || h == 0 || frame.width == 0 {
+            return;
+        }
+        if x.saturating_add(w) > self.width || y.saturating_add(h) > self.height {
+            return;
+        }
+        let layer = Layer::placed(frame, x, y, w, h).with_role(LayerRole::Caption);
         self.layers.push(layer);
     }
 
@@ -827,6 +982,35 @@ impl Scene {
         }
         .with_role(LayerRole::Overlay);
         let mut layer = layer;
+        layer.cache_key = cache_key;
+        let at = self
+            .layers
+            .iter()
+            .position(|l| l.role == LayerRole::Caption)
+            .unwrap_or(self.layers.len());
+        self.layers.insert(at, layer);
+    }
+
+    /// An overlay in `rect` (x, y, w, h on the canvas) showing `uv` of its picture, under the
+    /// captions (GAM-1: a half of two stacked clips, or a clip framed by hand).
+    pub fn push_overlay_in(
+        &mut self,
+        frame: VideoFrame,
+        rect: (u32, u32, u32, u32),
+        uv: (f32, f32, f32, f32),
+        cache_key: Option<u64>,
+    ) {
+        let (x, y, w, h) = rect;
+        if self.layers.len() >= MAX_LAYERS
+            || frame.width == 0
+            || frame.height == 0
+            || w == 0
+            || h == 0
+        {
+            return;
+        }
+        let mut layer = Layer::placed(frame, x, y, w, h).with_role(LayerRole::Overlay);
+        (layer.uv_x, layer.uv_y, layer.uv_w, layer.uv_h) = uv;
         layer.cache_key = cache_key;
         let at = self
             .layers
@@ -1007,8 +1191,136 @@ impl Scene {
                 self.layers.push(border);
                 self.layers.push(lens);
             }
-            EffectKind::Dim | EffectKind::BlurBehind => {}
+            EffectKind::Dim
+            | EffectKind::BlurBehind
+            | EffectKind::BehindPerson
+            | EffectKind::SnapZoom
+            | EffectKind::Shake
+            | EffectKind::Flash
+            | EffectKind::Freeze
+            | EffectKind::MusicDrop
+            | EffectKind::Bleep
+            | EffectKind::PitchUp
+            | EffectKind::Echo => {}
         }
+        Ok(())
+    }
+
+    /// An arrow pointing at `area` of the screen's picture (a freeze frame's, HYP-6), from the
+    /// corner of the screen with the most room, sliding in and fading `weight` of the way in.
+    /// A picture of its own drawn here, so both compositors draw it as any other layer. Over
+    /// the screen and its effects, under the camera: call it right after them.
+    pub fn push_arrow(&mut self, area: [f32; 4], weight: f32, unit: f32) -> Result<(), String> {
+        let Some((index, [x, y, w, h], _)) = self.screen_area(area) else {
+            return Ok(());
+        };
+        if self.layers.len() >= MAX_LAYERS || weight <= 0.0 {
+            return Ok(());
+        }
+        let s = &self.layers[index];
+        let (sx, sy) = (s.x as f32, s.y as f32);
+        let (sx1, sy1) = (
+            (s.x + s.width).min(self.width) as f32,
+            (s.y + s.height).min(self.height) as f32,
+        );
+        let (x0, y0, x1, y1) = (x as f32, y as f32, (x + w) as f32, (y + h) as f32);
+        // The tail sits off the box's corner toward the most room (down and right unless
+        // clearly less); the tip clears the spotlight's edge.
+        let slack = 8.0 * unit;
+        let right = sx1 - x1 + slack >= x0 - sx;
+        let down = sy1 - y1 + slack >= y0 - sy;
+        let (hx, vy) = (
+            if right { 1.0 } else { -1.0 },
+            if down { 1.0 } else { -1.0 },
+        );
+        let gap = 14.0 * unit;
+        let corner = (if right { x1 } else { x0 }, if down { y1 } else { y0 });
+        let room = if right { sx1 - corner.0 } else { corner.0 - sx }.min(if down {
+            sy1 - corner.1
+        } else {
+            corner.1 - sy
+        }) - gap;
+        let length =
+            (room * std::f32::consts::SQRT_2 - 8.0 * unit).clamp(80.0 * unit, 200.0 * unit);
+        let d = (
+            -hx * std::f32::consts::FRAC_1_SQRT_2,
+            -vy * std::f32::consts::FRAC_1_SQRT_2,
+        );
+        let back = (1.0 - weight.clamp(0.0, 1.0)) * 0.3 * length;
+        let tip = (
+            corner.0 + hx * gap - d.0 * back,
+            corner.1 + vy * gap - d.1 * back,
+        );
+        let polygon = arrow_polygon(tip, d, length, unit);
+        let outline = (5.0 * unit).max(1.5);
+        let pad = outline + 2.0;
+        let fold = |f: fn(f32, f32) -> f32, pick: fn(&(f32, f32)) -> f32, start: f32| {
+            polygon.iter().map(pick).fold(start, f)
+        };
+        let bx0 = (fold(f32::min, |p| p.0, f32::MAX) - pad).max(sx).floor();
+        let by0 = (fold(f32::min, |p| p.1, f32::MAX) - pad).max(sy).floor();
+        let bx1 = (fold(f32::max, |p| p.0, f32::MIN) + pad).min(sx1).ceil();
+        let by1 = (fold(f32::max, |p| p.1, f32::MIN) + pad).min(sy1).ceil();
+        if bx1 - bx0 < 1.0 || by1 - by0 < 1.0 {
+            return Ok(());
+        }
+        let (bw, bh) = ((bx1 - bx0) as u32, (by1 - by0) as u32);
+        let mut frame = VideoFrame::solid(bw, bh, 0, 0, 0, 0)?;
+        let mut data = vec![0u8; (frame.stride * bh) as usize];
+        // Straight alpha BGRA: yellow inside, a dark outline around it.
+        const FILL: [f32; 3] = [10.0, 214.0, 255.0];
+        const EDGE: [f32; 3] = [17.0, 17.0, 17.0];
+        for py in 0..bh {
+            for px in 0..bw {
+                let p = (bx0 + px as f32 + 0.5, by0 + py as f32 + 0.5);
+                let sd = signed_distance(&polygon, p);
+                let alpha = (outline + 0.5 - sd).clamp(0.0, 1.0);
+                if alpha <= 0.0 {
+                    continue;
+                }
+                let fill = (0.5 - sd).clamp(0.0, 1.0);
+                let i = (py * frame.stride + px * 4) as usize;
+                for c in 0..3 {
+                    data[i + c] = (EDGE[c] + (FILL[c] - EDGE[c]) * fill).round() as u8;
+                }
+                data[i + 3] = (alpha * 255.0).round() as u8;
+            }
+        }
+        frame.data = crate::media::PixelBuffer::from(data);
+        let mut layer =
+            Layer::placed(frame, bx0 as u32, by0 as u32, bw, bh).with_role(LayerRole::Effect);
+        layer.opacity = weight.min(1.0) * s.opacity;
+        self.layers.push(layer);
+        Ok(())
+    }
+
+    /// Moves every layer so far by `view` (a snap zoom or shake, HYP-2): captions and
+    /// graphics pushed after stay still.
+    pub fn move_frame(&mut self, view: crate::effects::FrameView) {
+        if view.is_still() {
+            return;
+        }
+        for layer in &mut self.layers {
+            layer.view = Some(view);
+        }
+    }
+
+    /// A flash of `rgb` (0 to 1) over the whole canvas at `opacity` (HYP-2).
+    pub fn push_flash(&mut self, rgb: [f32; 3], opacity: f32) -> Result<(), String> {
+        if self.layers.len() >= MAX_LAYERS || opacity <= 0.0 {
+            return Ok(());
+        }
+        let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let mut layer = Layer::placed(
+            VideoFrame::solid(8, 8, b, g, r, 0)?,
+            0,
+            0,
+            self.width,
+            self.height,
+        )
+        .with_role(LayerRole::Effect);
+        layer.opacity = opacity.min(1.0);
+        self.layers.push(layer);
         Ok(())
     }
 
@@ -1212,6 +1524,10 @@ pub struct Compositor {
     no_chroma: wgpu::TextureView,
     /// Bound as the matte of layers that have none.
     no_matte: wgpu::TextureView,
+    /// Bound as the colour table of layers that have none.
+    no_grade: wgpu::TextureView,
+    /// The last colour table uploaded, by its key: one grade plays for a whole edit.
+    grade_cache: std::sync::Mutex<Option<(u64, wgpu::TextureView)>>,
     /// Converting the composited frame to NV12 (see `to_yuv.wgsl`).
     yuv_layout: wgpu::BindGroupLayout,
     luma_pipeline: wgpu::RenderPipeline,
@@ -1220,13 +1536,30 @@ pub struct Compositor {
 
 impl Compositor {
     pub fn new() -> Result<Self, String> {
-        let instance = wgpu::Instance::default();
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::LowPower,
-            compatible_surface: None,
-            force_fallback_adapter: false,
-        }))
-        .map_err(|e| format!("No GPU adapter for the F2 compositor: {e}"))?;
+        // One Vulkan instance and adapter for the whole process. Making an instance loads
+        // the NVIDIA driver's DLLs under its own lock, while its DllMain takes that lock for
+        // every thread that starts or ends: a second instance made while threads come and go
+        // (parallel tests, exports beside the preview) deadlocked the process. Devices open
+        // one at a time; validation only with `WGPU_VALIDATION=1`.
+        static GPU: std::sync::OnceLock<Result<(wgpu::Instance, wgpu::Adapter), String>> =
+            std::sync::OnceLock::new();
+        static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        let (instance, adapter) = GPU
+            .get_or_init(|| {
+                let mut instance_desc = wgpu::InstanceDescriptor::from_env_or_default();
+                instance_desc.flags = wgpu::InstanceFlags::empty().with_env();
+                let instance = wgpu::Instance::new(&instance_desc);
+                let adapter =
+                    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                        power_preference: wgpu::PowerPreference::LowPower,
+                        compatible_surface: None,
+                        force_fallback_adapter: false,
+                    }))
+                    .map_err(|e| format!("No GPU adapter for the F2 compositor: {e}"))?;
+                Ok((instance, adapter))
+            })
+            .clone()?;
         let adapter_name = adapter.get_info().name;
         let desc = wgpu::DeviceDescriptor {
             label: Some("aeroedits-compositor"),
@@ -1234,6 +1567,7 @@ impl Compositor {
         };
         let (device, queue) = pollster::block_on(adapter.request_device(&desc))
             .map_err(|e| format!("Failed to open the compositor device: {e}"))?;
+        drop(opening);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aeroedits-composite"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -1283,6 +1617,16 @@ impl Compositor {
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Float { filterable: true },
                         view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 5,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D3,
                         multisampled: false,
                     },
                     count: None,
@@ -1421,6 +1765,22 @@ impl Compositor {
                 view_formats: &[],
             })
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let no_grade = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("aeroedits-no-grade"),
+                size: wgpu::Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
         Ok(Self {
             instance,
             adapter,
@@ -1436,6 +1796,8 @@ impl Compositor {
             slots: std::sync::Mutex::new(Vec::new()),
             no_chroma,
             no_matte,
+            no_grade,
+            grade_cache: std::sync::Mutex::new(None),
             yuv_layout,
             luma_pipeline,
             chroma_pipeline,
@@ -1537,6 +1899,53 @@ impl Compositor {
             size,
         );
         Ok(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+    }
+
+    /// `lut` as a 3D texture, uploaded once while the same table plays.
+    fn grade_view(&self, lut: &grade::Lut) -> Result<wgpu::TextureView, String> {
+        let mut cache = self.grade_cache.lock().map_err(|e| e.to_string())?;
+        if let Some((key, view)) = cache.as_ref() {
+            if *key == lut.key {
+                return Ok(view.clone());
+            }
+        }
+        let side = lut.size as u32;
+        if lut.rgba.len() != (side * side * side * 4) as usize {
+            return Err("A colour table is the wrong size".into());
+        }
+        let size = wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: side,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("aeroedits-grade"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &lut.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(side * 4),
+                rows_per_image: Some(side),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        *cache = Some((lut.key, view.clone()));
+        Ok(view)
     }
 
     pub fn composite_cpu(scene: &Scene) -> Result<VideoFrame, String> {
@@ -1844,6 +2253,10 @@ impl Compositor {
                 Some(matte) => self.matte_view(matte)?,
                 None => self.no_matte.clone(),
             };
+            let grade_view = match &layer.grade {
+                Some(lut) => self.grade_view(lut)?,
+                None => self.no_grade.clone(),
+            };
             let content_params = layer_params(layer, 0);
             let content_uniform =
                 self.device
@@ -1875,6 +2288,10 @@ impl Compositor {
                     wgpu::BindGroupEntry {
                         binding: 4,
                         resource: wgpu::BindingResource::TextureView(&matte_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 5,
+                        resource: wgpu::BindingResource::TextureView(&grade_view),
                     },
                 ],
             });
@@ -1923,6 +2340,10 @@ impl Compositor {
                         wgpu::BindGroupEntry {
                             binding: 4,
                             resource: wgpu::BindingResource::TextureView(&self.no_matte),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: wgpu::BindingResource::TextureView(&self.no_grade),
                         },
                     ],
                 });
@@ -2507,7 +2928,7 @@ fn layer_params(layer: &Layer, pass_kind: u32) -> LayerParams {
             PixelFormat::Nv12 => 1,
         },
         opacity: layer.opacity.clamp(0.0, 1.0),
-        _pad: 0,
+        graded: u32::from(layer.grade.is_some() && matches!(pass_kind, 0 | 4)),
         hole,
         effect,
     }
@@ -2626,7 +3047,8 @@ fn blit_shadow(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
 
 /// Calls `each` with every canvas pixel a layer may cover (and `pad` pixels round it) and
 /// where that pixel's centre falls in the layer (0 to 1 across, outside in the pad), through
-/// the layer's tilt when it has one: the CPU twin of the GPU's quad (FX-6).
+/// the layer's tilt when it has one, then the frame's move (HYP-2): the CPU twin of the GPU's
+/// quad (FX-6).
 fn layer_pixels(
     dest_w: u32,
     dest_h: u32,
@@ -2637,11 +3059,24 @@ fn layer_pixels(
     let (lx, ly) = (layer.x as f32, layer.y as f32);
     let (w, h) = (layer.width as f32, layer.height as f32);
     let (left, top, right, bottom) = (lx - pad, ly - pad, lx + w + pad, ly + h + pad);
+    let view = layer.view.unwrap_or(crate::effects::FrameView::STILL);
     let (x0, y0, x1, y1) = match layer.tilt {
-        None => (left, top, right, bottom),
+        None => (
+            left * view.scale + view.shift[0],
+            top * view.scale + view.shift[1],
+            right * view.scale + view.shift[0],
+            bottom * view.scale + view.shift[1],
+        ),
         Some(tilt) => {
             let corners = [(left, top), (right, top), (left, bottom), (right, bottom)]
-                .map(|(x, y)| tilt.project(x, y));
+                .map(|(x, y)| tilt.project(x, y))
+                .map(|(x, y, w)| {
+                    (
+                        x * view.scale + view.shift[0],
+                        y * view.scale + view.shift[1],
+                        w,
+                    )
+                });
             let fold = |pick: fn(&(f32, f32, f32)) -> f32, min: bool| {
                 corners.iter().map(pick).fold(
                     if min {
@@ -2666,7 +3101,10 @@ fn layer_pixels(
     let columns = (x0.floor().max(0.0) as u32)..(x1.ceil().min(dest_w as f32).max(0.0) as u32);
     for y in rows {
         for x in columns.clone() {
-            let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let (cx, cy) = (
+                (x as f32 + 0.5 - view.shift[0]) / view.scale,
+                (y as f32 + 0.5 - view.shift[1]) / view.scale,
+            );
             let (px, py) = match layer.tilt {
                 None => (cx, cy),
                 Some(tilt) => match tilt.unproject(cx, cy) {
@@ -2739,7 +3177,10 @@ fn blit_bilinear(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
             }
             let u = layer.uv_x + layer.uv_w * local_x;
             let v = layer.uv_y + layer.uv_h * local_y;
-            let src = sample_bilinear(&layer.frame, u, v);
+            let mut src = sample_bilinear(&layer.frame, u, v);
+            if let Some(lut) = &layer.grade {
+                src = lut.apply_bgra(src);
+            }
             let di = (y * stride + x * 4) as usize;
             let opacity = layer.opacity.clamp(0.0, 1.0);
             if opacity < 1.0 {
@@ -2765,6 +3206,17 @@ fn blit_bilinear(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
         },
     );
     Ok(())
+}
+
+/// A BGR colour (0 to 255) through a layer's grade, as the shader's `graded` (no rounding).
+fn graded(grade: &Option<std::sync::Arc<grade::Lut>>, bgr: [f32; 3]) -> [f32; 3] {
+    match grade {
+        Some(lut) => {
+            let [r, g, b] = lut.sample([bgr[2], bgr[1], bgr[0]]);
+            [b, g, r]
+        }
+        None => bgr,
+    }
 }
 
 /// The CPU twin of the shader's blur and dim passes (see `composite.wgsl`).
@@ -2833,12 +3285,13 @@ fn blit_effect(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
                     let m = 1.0 - strength * (1.0 - m);
                     let own = sample_bilinear(&layer.frame, u, v);
                     let own = [own[0] as f32, own[1] as f32, own[2] as f32];
+                    let own = graded(&layer.grade, own);
                     if mode == 2 {
                         (own, m * opacity)
                     } else {
                         // The frame is BGRA; the colour is RGB.
                         let behind = if mode == 1 {
-                            blurred(block)
+                            graded(&layer.grade, blurred(block))
                         } else {
                             [color[2] * 255.0, color[1] * 255.0, color[0] * 255.0]
                         };
@@ -2894,6 +3347,11 @@ fn quad_vertices(canvas_w: u32, canvas_h: u32, layer: &Layer, pad: f32) -> [Vert
         let (x, y, w) = match layer.tilt {
             Some(tilt) => tilt.project(x, y),
             None => (x, y, 1.0),
+        };
+        // Then the whole frame's move (HYP-2).
+        let (x, y) = match layer.view {
+            Some(v) => (x * v.scale + v.shift[0], y * v.scale + v.shift[1]),
+            None => (x, y),
         };
         let nx = x / canvas_w as f32 * 2.0 - 1.0;
         let ny = 1.0 - y / canvas_h as f32 * 2.0;
@@ -4157,6 +4615,68 @@ mod tests {
         assert_eq!(off.layers.len(), 1);
     }
 
+    /// A grey 320x180 screen filling the canvas, spotlit on its middle with a freeze's arrow
+    /// `weight` of the way in (HYP-6).
+    fn arrow_scene(weight: f32) -> Scene {
+        use crate::effects::EffectKind;
+        let grey = VideoFrame::solid(64, 36, 128, 128, 128, 0).unwrap();
+        let mut scene = Scene {
+            width: 320,
+            height: 180,
+            background: [0.0, 0.0, 0.0, 1.0],
+            layers: vec![Layer::placed(grey, 0, 0, 320, 180)],
+        };
+        let area = [0.4, 0.4, 0.2, 0.2];
+        scene
+            .push_screen_effect(EffectKind::Spotlight, area, 0.6, weight, 1.0)
+            .unwrap();
+        scene.push_arrow(area, weight, 1.0).unwrap();
+        scene
+    }
+
+    #[test]
+    fn a_freeze_arrow_points_at_its_box_from_the_most_room() {
+        let sc = arrow_scene(1.0);
+        let frame = Compositor::composite_cpu(&sc).unwrap();
+        // BGRA at canvas (x, y).
+        let at = |f: &VideoFrame, x: u32, y: u32| {
+            let i = (y * f.stride + x * 4) as usize;
+            [f.data[i], f.data[i + 1], f.data[i + 2]]
+        };
+        let yellow = |p: [u8; 3]| p[2] > 200 && p[1] > 170 && p[0] < 90;
+        // The box (128..192 x 72..108) has most room right and below: the tip sits 14 px off
+        // its lower right corner, the shaft runs down and right from there.
+        let (tip_x, tip_y) = (206.0f32, 122.0f32);
+        let along = |t: f32| ((tip_x + t * 0.707) as u32, (tip_y + t * 0.707) as u32);
+        for t in [8.0, 30.0, 60.0] {
+            let (x, y) = along(t);
+            assert!(
+                yellow(at(&frame, x, y)),
+                "yellow {t} px back: {:?}",
+                at(&frame, x, y)
+            );
+        }
+        // Across the shaft, past its 14 px half-width, the outline is dark.
+        let (x, y) = along(60.0);
+        let edge = at(
+            &frame,
+            (x as f32 + 16.0 * 0.707) as u32,
+            (y as f32 - 16.0 * 0.707) as u32,
+        );
+        assert!(edge.iter().all(|&v| v < 40), "outline {edge:?}");
+        // The box itself stays as the spotlight left it; up and left of it nothing is drawn.
+        assert_eq!(at(&frame, 160, 90), [128, 128, 128]);
+        assert!(!yellow(at(&frame, 100, 50)));
+        // Half in, it is fainter and further back.
+        let half = Compositor::composite_cpu(&arrow_scene(0.5)).unwrap();
+        let (x, y) = along(8.0);
+        assert!(!yellow(at(&half, x, y)));
+        // Nothing when the box isn't on screen.
+        let mut off = effects_scene();
+        off.push_arrow([0.0, 0.0, 0.1, 0.1], 1.0, 1.0).unwrap();
+        assert_eq!(off.layers.len(), 1);
+    }
+
     /// A camera of vertical stripes over the whole canvas (red on the left, blue on the
     /// right) whose matte says the left half is the person, over a green backdrop.
     fn backdrop_scene(backdrop: crate::style::CameraBackdrop) -> Scene {
@@ -4191,6 +4711,137 @@ mod tests {
             .camera_backdrop(backdrop, "#FFFFFF", std::sync::Arc::new(matte), strength)
             .unwrap();
         scene
+    }
+
+    /// A grey-ramp camera over a green screen, graded warmer, brighter and through a LUT that
+    /// swaps red and blue.
+    fn graded_scene(backdrop: Option<crate::style::CameraBackdrop>) -> Scene {
+        let mut scene = match backdrop {
+            Some(backdrop) => backdrop_scene(backdrop),
+            None => {
+                let mut camera = VideoFrame::solid(32, 16, 0, 0, 0, 0).unwrap();
+                for y in 0..16u32 {
+                    for x in 0..32u32 {
+                        let i = (y * camera.stride + x * 4) as usize;
+                        let v = (x * 8) as u8;
+                        camera.data[i..i + 4].copy_from_slice(&[v / 2, v, v, 255]);
+                    }
+                }
+                Scene {
+                    width: 64,
+                    height: 32,
+                    background: [0.0, 1.0, 0.0, 1.0],
+                    layers: vec![
+                        Layer::placed(
+                            VideoFrame::solid(64, 32, 0, 200, 0, 255).unwrap(),
+                            0,
+                            0,
+                            64,
+                            32,
+                        ),
+                        Layer::placed(camera, 16, 8, 32, 16).with_role(LayerRole::Webcam),
+                    ],
+                }
+            }
+        };
+        let swap = grade::parse_cube(
+            "LUT_3D_SIZE 2\n0 0 0\n0 0 1\n0 1 0\n0 1 1\n1 0 0\n1 0 1\n1 1 0\n1 1 1\n",
+        )
+        .unwrap();
+        let look = crate::style::Grade {
+            exposure: 0.5,
+            warmth: 0.6,
+            contrast: 0.2,
+            saturation: 0.3,
+            lut: "swap.cube".into(),
+            lut_amount: 0.7,
+        };
+        scene.grade_camera(std::sync::Arc::new(
+            grade::bake(&look, Some(&swap)).unwrap(),
+        ));
+        scene
+    }
+
+    #[test]
+    fn a_graded_camera_changes_colour_and_the_screen_under_it_does_not() {
+        let plain = {
+            let mut scene = graded_scene(None);
+            scene.layers[1].grade = None;
+            Compositor::composite_cpu(&scene).unwrap()
+        };
+        let graded = Compositor::composite_cpu(&graded_scene(None)).unwrap();
+        // The screen around the camera is untouched; the camera's grey ramp changed.
+        assert_eq!(pixel(&plain, 2, 2), pixel(&graded, 2, 2));
+        let (a, b) = (pixel(&plain, 40, 16), pixel(&graded, 40, 16));
+        assert_ne!(a, b);
+        // Its red was mostly swapped into blue: blue rises over red where it was below it.
+        assert!(b[0] > b[2], "graded BGRA {b:?} from {a:?}");
+    }
+
+    /// A 16:9 screen, left blue and right red (BGRA), letterboxed on a square canvas with the
+    /// `blur` background (GAM-4).
+    fn blurred_fill_scene() -> Scene {
+        let mut layout = solid_layout();
+        layout.padding_px = 0;
+        layout.background_type = "blur".into();
+        let screen = split_frame(32, 18, [255, 0, 0], [0, 0, 255]);
+        Scene::from_layout(32, 32, &layout, &screen_only(), Some(screen), None).unwrap()
+    }
+
+    #[test]
+    fn a_blur_background_fills_the_bars_with_the_screen_darkened() {
+        let scene = blurred_fill_scene();
+        let roles: Vec<LayerRole> = scene.layers.iter().map(|l| l.role).collect();
+        assert_eq!(
+            roles,
+            [
+                LayerRole::Background,
+                LayerRole::Background,
+                LayerRole::Screen
+            ]
+        );
+        let out = Compositor::composite_cpu(&scene).unwrap();
+        let px = |x: u32, y: u32| {
+            let i = (y * out.stride + x * 4) as usize;
+            [out.data[i], out.data[i + 1], out.data[i + 2]]
+        };
+        // In the bar above the screen: no green background, the game's colour, darker.
+        let bar = px(2, 1);
+        assert!(bar[1] < 40, "{bar:?}");
+        assert!(bar[0] > 60 && bar[0] < 220, "{bar:?}");
+        // The screen itself as it is.
+        assert!(px(2, 16)[0] > 240, "{:?}", px(2, 16));
+        // Any other background leaves the bars alone.
+        let mut layout = solid_layout();
+        layout.padding_px = 0;
+        let plain = Scene::from_layout(
+            32,
+            32,
+            &layout,
+            &screen_only(),
+            Some(split_frame(32, 18, [255, 0, 0], [0, 0, 255])),
+            None,
+        )
+        .unwrap();
+        assert_eq!(plain.layers.len(), 1);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_blur_background_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let scene = blurred_fill_scene();
+        let cpu = Compositor::composite_cpu(&scene).unwrap();
+        let gpu = compositor.composite(&scene).unwrap();
+        let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+        assert!(
+            mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
+                && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
+            "GPU vs CPU mean {mean} max {max}"
+        );
     }
 
     #[test]
@@ -4245,6 +4896,63 @@ mod tests {
         assert_eq!(empty.layers, before);
     }
 
+    /// The striped camera (its person the left half) filling the canvas, a half-see-through
+    /// white graphic over it, and the person drawn again over the graphic (LAY-5).
+    fn person_over_scene() -> Scene {
+        let mut scene = backdrop_scene(crate::style::CameraBackdrop::None);
+        let side = crate::face::matte::SIZE;
+        let matte: Vec<u8> = (0..side * side)
+            .map(|i| if i % side < side / 2 { 255 } else { 0 })
+            .collect();
+        let graphic = VideoFrame::solid(8, 8, 255, 255, 255, 255).unwrap();
+        scene.push_graphic(graphic, (0, 0, 64, 32), None);
+        scene.person_over(Some(std::sync::Arc::new(matte)));
+        scene
+    }
+
+    #[test]
+    fn a_graphic_behind_the_person_shows_only_where_the_room_was() {
+        let px = |f: &VideoFrame, x: u32, y: u32| {
+            let i = (y * f.stride + x * 4) as usize;
+            [f.data[i], f.data[i + 1], f.data[i + 2]]
+        };
+        let scene = person_over_scene();
+        let person = scene.layers.last().unwrap();
+        assert_eq!(
+            (person.role, person.shares, person.shadow_opacity),
+            (LayerRole::Webcam, Some(0), 0.0)
+        );
+        let out = Compositor::composite_cpu(&scene).unwrap();
+        // The person (left) is the camera as it is: red stripes over the white graphic.
+        assert_eq!(px(&out, 1, 16), [0, 0, 255]);
+        assert_eq!(px(&out, 6, 16), [0, 0, 0]);
+        // The room (right) is under the graphic.
+        assert_eq!(px(&out, 56, 16), [255, 255, 255]);
+        assert_eq!(px(&out, 58, 16), [255, 255, 255]);
+        // No matte at all: nothing is drawn again.
+        let mut bare = backdrop_scene(crate::style::CameraBackdrop::None);
+        let before = bare.layers.len();
+        bare.person_over(None);
+        assert_eq!(bare.layers.len(), before);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_graphic_behind_the_person_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let scene = person_over_scene();
+        let cpu = Compositor::composite_cpu(&scene).unwrap();
+        let gpu = compositor.composite(&scene).unwrap();
+        let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+        assert!(
+            mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE + 1.0,
+            "GPU vs CPU mean {mean} max {max}"
+        );
+    }
+
     #[test]
     #[cfg_attr(
         not(target_os = "macos"),
@@ -4276,6 +4984,30 @@ mod tests {
         not(target_os = "macos"),
         ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
     )]
+    fn gpu_cpu_graded_camera_within_tolerance() {
+        use crate::style::CameraBackdrop;
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        for backdrop in [
+            None,
+            Some(CameraBackdrop::Blur),
+            Some(CameraBackdrop::Remove),
+        ] {
+            let scene = graded_scene(backdrop);
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE,
+                "{backdrop:?}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
     fn gpu_cpu_screen_effects_within_tolerance() {
         use crate::effects::EffectKind;
         let compositor = Compositor::new().expect("GPU compositor required for contract tests");
@@ -4296,6 +5028,25 @@ mod tests {
             assert!(
                 mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE + 1.0,
                 "{kind:?}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_freeze_arrow_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        for weight in [0.5, 1.0] {
+            let scene = arrow_scene(weight);
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE,
+                "arrow {weight}: GPU vs CPU mean {mean} max {max}"
             );
         }
     }
@@ -4409,6 +5160,103 @@ mod tests {
                 mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
                     && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
                 "turn {turn} lean {lean}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
+    }
+
+    /// A 96x64 canvas filled by a picture whose red rises across and green down, under a
+    /// caption-sized white square pushed after the frame moves.
+    fn moving_scene(view: crate::effects::FrameView, flash: Option<f32>) -> Scene {
+        let mut picture = VideoFrame::solid(96, 64, 0, 0, 0, 0).unwrap();
+        let mut data = picture.data.clone().into_vec();
+        for y in 0..64u32 {
+            for x in 0..96u32 {
+                let i = (y * picture.stride + x * 4) as usize;
+                data[i..i + 4].copy_from_slice(&[60, (y * 4) as u8, (x * 2) as u8, 255]);
+            }
+        }
+        picture.data = crate::media::PixelBuffer::from(data);
+        let mut scene = Scene {
+            width: 96,
+            height: 64,
+            background: [0.0, 0.0, 0.0, 1.0],
+            layers: vec![Layer::placed(picture, 0, 0, 96, 64)
+                .with_clip(ClipMode::RoundedRect, 6.0)
+                .with_shadow(4.0, 0.5)],
+        };
+        scene
+            .push_screen_effect(
+                crate::effects::EffectKind::Spotlight,
+                [0.2, 0.2, 0.6, 0.6],
+                0.6,
+                1.0,
+                1.0,
+            )
+            .unwrap();
+        scene.move_frame(view);
+        if let Some(opacity) = flash {
+            scene.push_flash([1.0, 1.0, 1.0], opacity).unwrap();
+        }
+        let white = VideoFrame::solid(8, 8, 255, 255, 255, 255).unwrap();
+        scene
+            .layers
+            .push(Layer::placed(white, 4, 4, 8, 8).with_role(LayerRole::Caption));
+        scene
+    }
+
+    #[test]
+    fn a_frame_move_zooms_what_is_drawn_but_not_what_comes_after() {
+        use crate::effects::{zoom_on, FrameView};
+        let still = Compositor::composite_cpu(&moving_scene(FrameView::STILL, None)).unwrap();
+        let zoomed =
+            Compositor::composite_cpu(&moving_scene(zoom_on([48.0, 32.0], 1.5, 96.0, 64.0), None))
+                .unwrap();
+        // The middle stays; a point 12 px right of it shows what was 8 px right.
+        let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(x, y)| x.abs_diff(y) <= 2);
+        assert!(near(pixel(&zoomed, 48, 32), pixel(&still, 48, 32)));
+        let (a, b) = (pixel(&zoomed, 60, 40)[2], pixel(&still, 56, 37)[2]);
+        assert!(a.abs_diff(b) <= 2, "{a} vs {b}");
+        // The caption pushed after stays where it was.
+        assert_eq!(pixel(&zoomed, 6, 6)[..3], [255, 255, 255]);
+        // A flash whitens the moved frame, not the caption.
+        let flashed =
+            Compositor::composite_cpu(&moving_scene(FrameView::STILL, Some(0.8))).unwrap();
+        assert!(pixel(&flashed, 48, 50)[0] > 200);
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_snap_zoom_shake_and_flash_within_tolerance() {
+        use crate::effects::{zoom_on, FrameView};
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let shaken = FrameView {
+            scale: 1.08,
+            shift: [-1.5, -4.0],
+        };
+        for (name, scene) in [
+            (
+                "zoom",
+                moving_scene(zoom_on([20.0, 50.0], 1.6, 96.0, 64.0), None),
+            ),
+            ("shake", moving_scene(shaken, None)),
+            ("flash", moving_scene(FrameView::STILL, Some(0.7))),
+            ("tilted zoom", {
+                let mut scene = tilted_scene(18.0, 0.0);
+                scene.move_frame(zoom_on([48.0, 32.0], 1.3, 96.0, 64.0));
+                scene.push_flash([1.0, 0.2, 0.2], 0.4).unwrap();
+                scene
+            }),
+        ] {
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
+                    && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
+                "{name}: GPU vs CPU mean {mean} max {max}"
             );
         }
     }

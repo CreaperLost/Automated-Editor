@@ -365,9 +365,6 @@ pub struct CloseMatch {
     pub why: String,
 }
 
-/// The variables every graphic shares for its style, left out of comparisons.
-const KIT_VARIABLES: [&str; 3] = ["background", "text", "accent"];
-
 fn words(label: &str) -> BTreeSet<String> {
     label
         .to_lowercase()
@@ -439,10 +436,7 @@ pub fn closest(
     variables: &[String],
     exclude: Option<&str>,
 ) -> Option<CloseMatch> {
-    let ids = |list: &mut dyn Iterator<Item = String>| -> BTreeSet<String> {
-        list.filter(|id| !KIT_VARIABLES.contains(&id.as_str()))
-            .collect()
-    };
+    let ids = |list: &mut dyn Iterator<Item = String>| -> BTreeSet<String> { list.collect() };
     let mine = ids(&mut variables.iter().cloned());
     let mut best: Option<(f64, CloseMatch)> = None;
     let mut consider = |score: f64, found: CloseMatch| {

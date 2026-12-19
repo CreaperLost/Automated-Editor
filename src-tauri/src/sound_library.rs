@@ -175,6 +175,45 @@ pub struct Sound {
     pub path: String,
     pub built_in: bool,
     pub licence: Licence,
+    /// Where its loudest point is, from its start (SND-10: it is placed so that point lands
+    /// on the moment). Measured once per file and kept in [`PEAKS`].
+    #[serde(default)]
+    pub peak_us: u64,
+}
+
+/// Each sound file's measured peak, by id, with the file's size it was measured on.
+const PEAKS: &str = "peaks.json";
+
+/// Fills each sound's `peak_us` from [`PEAKS`], measuring the files not in it (or changed
+/// since) once and keeping what was measured. A file that can't be read keeps 0.
+fn with_peaks(root: &Path, sounds: &mut [Sound]) {
+    use std::collections::BTreeMap;
+    let path = root.join(PEAKS);
+    let mut known: BTreeMap<String, (u64, u64)> =
+        crate::files::load_json(&path).unwrap_or_default();
+    let mut changed = false;
+    for sound in sounds.iter_mut() {
+        let Ok(size) = fs::metadata(&sound.path).map(|m| m.len()) else {
+            continue;
+        };
+        match known.get(&sound.id) {
+            Some(&(measured, peak)) if measured == size => sound.peak_us = peak,
+            _ => {
+                // Any format the library holds (the built-in set is FLAC).
+                let Ok(mono) =
+                    crate::media::ffmpeg::decode_mono(Path::new(&sound.path), 48_000, 31)
+                else {
+                    continue;
+                };
+                sound.peak_us = crate::graphic_cues::peak_offset_us(&mono, 1, 48_000);
+                known.insert(sound.id.clone(), (size, sound.peak_us));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        let _ = crate::files::save_json(&path, &known);
+    }
 }
 
 /// The library's folder: the app's, or a test run's own.
@@ -216,6 +255,7 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
                 kind: LicenceKind::Cc0,
                 source: Some(b.source.into()),
             },
+            peak_us: 0,
         })
         .collect();
     let mine_dir = root.join("mine");
@@ -227,7 +267,9 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
         duration_us: m.duration_us,
         built_in: false,
         licence: m.licence,
+        peak_us: 0,
     }));
+    with_peaks(root, &mut sounds);
     Ok(sounds)
 }
 
@@ -446,6 +488,125 @@ pub fn place(
         .ok_or("The sound was not placed")?;
     next.sequence = placed;
     Ok((next, clip_id))
+}
+
+/// Library sounds `hits` (beat, sound id) on `document`'s own unlocked audio track named
+/// `track_name` (cleared first, or added), each placed so its loudest moment lands on its beat
+/// and cut short (with a quick fade) where the next one starts; the track ducks `duck_db`
+/// under speech. Sounds imported into the project are added to `imported`.
+pub fn place_hits(
+    document: &mut EditDocument,
+    root: &Path,
+    track_name: &str,
+    hits: &[(u64, String)],
+    duck_db: f32,
+    imported: &mut Vec<Asset>,
+) -> Result<(), String> {
+    use crate::sequence::edit::{apply_reserving, SequenceEdit};
+    use crate::sequence::SourceRange;
+    let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
+    let existing = document
+        .sequence
+        .audio_tracks()
+        .find(|t| t.name == track_name && !t.locked)
+        .map(|t| t.id.clone());
+    let track_id = match existing {
+        Some(id) => {
+            if let Some(track) = document.sequence.tracks.iter_mut().find(|t| t.id == id) {
+                track.clips.clear();
+            }
+            id
+        }
+        None => {
+            let (sequence, id) = add_track(
+                document,
+                Role::Effects,
+                track_name,
+                taken.iter().map(String::as_str),
+            )?;
+            document.sequence = sequence;
+            id
+        }
+    };
+    // Each sound once: its media in the project and where its loudest moment is.
+    let lib = dir();
+    let mut sounds: std::collections::BTreeMap<String, (String, u64, u64)> = Default::default();
+    for (_, id) in hits {
+        if sounds.contains_key(id) {
+            continue;
+        }
+        let sound = find(&lib, id)?;
+        let (asset, new) = asset_for(document, root, &sound)?;
+        sounds.insert(
+            id.clone(),
+            (asset.id.clone(), asset.duration_us.max(1), sound.peak_us),
+        );
+        if new {
+            imported.push(asset.clone());
+        }
+        if document.asset(&asset.id).is_none() {
+            document.assets.push(asset);
+        }
+    }
+    let mut starts: Vec<(u64, &str)> = hits
+        .iter()
+        .map(|(at, id)| (at.saturating_sub(sounds[id].2), id.as_str()))
+        .collect();
+    starts.sort_unstable();
+    let length_before = document.sequence.duration_us();
+    for (i, &(at, id)) in starts.iter().enumerate() {
+        let (asset_id, length, _) = sounds[id].clone();
+        let room = starts
+            .get(i + 1)
+            .map_or(u64::MAX, |n| n.0.saturating_sub(at));
+        let length = length.min(room).min(length_before.saturating_sub(at));
+        if length == 0 {
+            continue;
+        }
+        let before: Vec<String> = document
+            .sequence
+            .clips()
+            .map(|(_, c)| c.id.clone())
+            .collect();
+        let (placed, _) = apply_reserving(
+            &document.sequence,
+            &document.assets,
+            &SequenceEdit::PlaceAsset {
+                asset_id: asset_id.clone(),
+                at_us: at,
+                track_id: Some(track_id.clone()),
+                streams: Vec::new(),
+                range: Some(SourceRange {
+                    start_us: 0,
+                    end_us: length,
+                }),
+            },
+            taken.iter().map(String::as_str),
+        )?;
+        if placed.duration_us() > length_before.max(at + length) {
+            return Err("Placing the sounds would have moved the video".into());
+        }
+        document.sequence = placed;
+        if length < sounds[id].1 {
+            let fresh = document
+                .sequence
+                .tracks
+                .iter_mut()
+                .flat_map(|t| t.clips.iter_mut())
+                .find(|c| c.asset == asset_id && !before.contains(&c.id));
+            if let Some(clip) = fresh {
+                clip.mix.fade_out_us = crate::graphic_cues::TAIL_FADE_US.min(length / 2);
+            }
+        }
+    }
+    document
+        .audio
+        .tracks
+        .entry(track_id)
+        .or_default()
+        .duck_db
+        .get_or_insert(duck_db);
+    Ok(())
 }
 
 #[cfg(test)]

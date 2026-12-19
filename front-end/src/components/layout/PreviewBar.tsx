@@ -7,7 +7,7 @@ import { PLAYBACK_SPEEDS, seekPlayback, setPlaybackSpeed, togglePlayback } from 
 import { formatTimeUs } from "../../hooks/useTimeline";
 import { Badge, IconButton, cn } from "../ui";
 
-const selectClass = "ui-field !h-7 !text-meta !pl-2 !pr-1 w-auto";
+const selectClass = "ui-field h-7! text-meta! pl-2! pr-1! w-auto";
 
 /// Preview resolution and frame rate, changed on the fly, with the rate actually drawn.
 export const PreviewQualityControls: React.FC = () => {
@@ -86,7 +86,9 @@ export const PreviewBar: React.FC<{
   aspectTitle?: string;
   /** Recorder notes worth a look, shown as a warning icon. */
   notes?: string[];
-}> = ({ aspect, aspectTitle, notes = [] }) => {
+  /** Tools for the picture (the screen effects), after the time. */
+  tools?: React.ReactNode;
+}> = ({ aspect, aspectTitle, notes = [], tools }) => {
   const project = useProjectStore((s) => s.openedProject);
   const durationUs = useProjectStore((s) => s.durationUs);
   const isPlaying = useProjectStore((s) => s.isPlaying);
@@ -112,6 +114,7 @@ export const PreviewBar: React.FC<{
         <span className="mx-1 text-studio-600">/</span>
         <span className="text-studio-400">{formatTimeUs(durationUs)}</span>
       </div>
+      {tools}
       <span className="flex-1" />
       <PreviewQualityControls />
       <span className="mx-1 h-5 w-px bg-studio-800" aria-hidden />

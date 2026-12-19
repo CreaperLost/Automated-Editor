@@ -33,8 +33,10 @@ pub static TOOLS: [ToolDef; 4] = [
             default): the script, the app's check and the review. `check` with `script` only \
             checks a draft; `write` with `script` checks and keeps it when nothing blocks it. \
             The script: {title, titleOptions, titleFactIds, hooks, spine, firstFrame, scenes: \
-            [{narration, factIds, analysis, onScreen, source}], leftOut}. Blocking: a scene \
-            citing no fact unless `analysis`, unknown fact ids, a number in a scene or the \
+            [{narration, factIds, analysis, onScreen, source, chapter, chapterSeconds}], leftOut}; \
+            a genre with a cast gives a scene `lines` ([{speaker, text, emotion}]) instead of \
+            `narration`, and any scene may plan `shots` ([{what, characters, camera, seconds}]). \
+            Blocking (fact checks only when the genre researches): a scene citing no fact unless `analysis`, unknown fact ids, a number in a scene or the \
             title that none of its cited quotes has (write measured numbers in digits), a \
             sentence said twice, a length outside the format (long 875-1400 words, short \
             87-169 at the 1.2x voice). `review` with `findings` ([{review: attention | \
@@ -75,7 +77,8 @@ pub static TOOLS: [ToolDef; 4] = [
         description: "Faceless videos: a long (5-8 min, 16:9) or short (30-58 s, 9:16) video made \
         from a story, with generated narration and graphics, no camera. `op`: `status` (the \
         default) says where the open production stands, stage by stage (research, script, \
-        review, voice, visuals, package, publish: todo, done or stale); `discover` searches the \
+        review, voice, visuals, package, publish: todo, done or stale; its genre may skip \
+        research or add cast); `discover` searches the \
         web for stories with the channel profile (about a minute; X and Reddit through Treg \
         cost about a cent); `ideas` ranks what was found for `format` (long or short: a table \
         of the top 10 with each score's parts and how it moved since the last search, then \
@@ -88,19 +91,25 @@ pub static TOOLS: [ToolDef; 4] = [
         drops stories that aren't for the channel (`aside: false` brings them back); `pin` \
         with `id` puts one first; `separate` with `id` takes a report out of a group it doesn't \
         belong in; `join` with `ids` and `id` puts reports of one event worded differently into \
-        that story's group; `create` with `idea` (an idea's id) or `topic`, and `format` (long \
-        or short), \
-        makes a production and opens it; `list` the productions; `made` the videos already \
+        that story's group; `create` with `idea` (an idea's id) or `topic`, `format` (long \
+        or short) and `preset` (a genre; default the explainer) makes a production and opens \
+        it; `cast` with `voices` ({speaker: voice}) or `characters` (library names) is done \
+        once every speaker has one; `list` the productions; `made` the videos already \
         made. You pick the story with the user: never one marked made. `voice` (after the \
-        review) reads the script with the channel's voice through OpenRouter on the user's \
-        key, puts the narration on the timeline as speech, transcribes it and lists names and \
-        numbers the transcription heard differently; only changed scenes are paid for again, \
-        `scenes` redoes others. Ask the user to listen to those; `acceptVoice` only when they \
-        say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
+        review) reads the script with the channel's voice (a cast: each speaker's) through \
+        OpenRouter on the user's \
+        key, puts the narration on the timeline as speech (graphics already placed move with \
+        their words), transcribes it and lists names and numbers the transcription heard \
+        differently; only changed scenes are paid for again, `scenes` redoes others; `draft` \
+        uses a free local voice, timed by Parakeet on this computer ($0), to check timing and \
+        visuals first, never to go out. Ask the \
+        user to listen to those; `acceptVoice` (not a draft) only when they say it is right. `visuals` checks the graphics you placed (`graphic_add` at the \
         narration's words, `actionWord` for each action) and records the stage when nothing \
-        blocks it: nothing on screen anywhere blocks; more than 12 s without a change, too \
+        blocks it: nothing on screen anywhere blocks; too long without a change, too \
         many words to read, the same kind twice, a start between words and too few kinds are \
-        noted; `fill: true` first stretches each graphic to meet the next.",
+        noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next. \
+        `shots` places the script's planned shots of `scenes` (default all) back to back from \
+        each scene's first word, each by its `maker` (graphics: its `template`; still: a picture).",
         schema: schema::<FacelessArgs>,
         read_only: false,
         run: faceless,
@@ -238,6 +247,9 @@ fn dossier_text(d: &Dossier) -> String {
 fn research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ResearchArgs = params(args)?;
     let root = fc::production_root(ctx.state)?;
+    if crate::faceless::load(&root).is_some_and(|p| !p.genre.story.needs_research()) {
+        return Err("This production's story is fiction: it has no research".into());
+    }
     match args.op {
         ResearchOp::Read => match evidence::load(&root) {
             Some(d) => text(dossier_text(&d)),
@@ -434,12 +446,14 @@ pub enum FacelessOp {
     Voice,
     AcceptVoice,
     Visuals,
+    Cast,
+    Shots,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FacelessArgs {
-    /// status (default), discover, ideas, setAside, create, list or made.
+    /// What to do (default status); the description says each op.
     #[serde(default)]
     pub op: FacelessOp,
     /// create: an idea's id from `ideas`; its title becomes the topic and its reports the links.
@@ -454,6 +468,15 @@ pub struct FacelessArgs {
     /// create: long (default) or short.
     #[serde(default)]
     pub format: Format,
+    /// create: a genre preset (one with a `faceless` part); default the format's explainer.
+    #[serde(default)]
+    pub preset: Option<String>,
+    /// cast: {speaker: voice}; an empty voice takes one away.
+    #[serde(default)]
+    pub voices: std::collections::BTreeMap<String, String>,
+    /// cast: library characters by name, each its own speaker and voice.
+    #[serde(default)]
+    pub characters: Vec<String>,
     /// ideas: how many days back (default 3, at most 7).
     #[serde(default)]
     pub days: Option<i64>,
@@ -479,10 +502,14 @@ pub struct FacelessArgs {
     /// pin, separate: false undoes it.
     #[serde(default)]
     pub on: Option<bool>,
-    /// voice: scenes (1-based) to voice again although their words didn't change.
+    /// voice: scenes (1-based) to voice again although their words didn't change; shots: the
+    /// scenes whose shots to place (default all).
     #[serde(default)]
     pub scenes: Vec<usize>,
-    /// visuals: first stretch each graphic to meet the next (one undo step).
+    /// voice: a free local take to check timing, never to go out.
+    #[serde(default)]
+    pub draft: bool,
+    /// visuals: first start the first graphic at 0:00 and stretch each to meet the next (one undo step).
     #[serde(default)]
     pub fill: bool,
 }
@@ -490,6 +517,12 @@ pub struct FacelessArgs {
 fn visuals_text(result: &fc::VisualsResult) -> String {
     let v = &result.visuals;
     let mut out = String::new();
+    if let Some(from) = result.opening_from_us {
+        out.push_str(&format!(
+            "Started the first graphic at 0:00 (it started at {:.2} s), its action still on its word.\n",
+            from as f64 / 1e6
+        ));
+    }
     if result.filled > 0 {
         out.push_str(&format!(
             "Stretched {} graphic(s) to meet the next.\n",
@@ -524,7 +557,12 @@ fn visuals_text(result: &fc::VisualsResult) -> String {
 fn voice_text(result: &fc::VoiceResult) -> String {
     let v = &result.voice;
     let mut out = format!(
-        "Narration: {} scenes, {:.1} s ({} voiced now{}), {} words heard, on the timeline as {}.",
+        "{}: {} scenes, {:.1} s ({} voiced now{}), {} words heard, on the timeline as {}.",
+        if v.is_draft() {
+            "Draft narration (local voice; `voice` without `draft` for the real take)"
+        } else {
+            "Narration"
+        },
         v.scenes.len(),
         v.duration_us as f64 / 1e6,
         v.generated,
@@ -537,8 +575,32 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     for d in &result.diagnostics {
         out.push_str(&format!(" {d}"));
     }
+    // You can't hear the take: say who reads in which voice.
+    if !v.cast.is_empty() {
+        out.push_str(&format!(
+            "\nVoices: narrator {}, {}.",
+            v.voice,
+            v.cast
+                .iter()
+                .map(|(speaker, voice)| format!("{speaker} {voice}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if result.graphics_moved > 0 {
+        out.push_str(&format!(
+            "\n{} graphic(s) moved to stay on their words, actions too; `op: visuals` checks them again.",
+            result.graphics_moved
+        ));
+    }
     if let Some(problem) = &v.length_problem {
         out.push_str(&format!("\nLength: {problem}"));
+    }
+    if v.emotions_unsent > 0 {
+        out.push_str(&format!(
+            "\n{} line(s) have an emotion {} doesn't take: read plainly.",
+            v.emotions_unsent, v.model
+        ));
     }
     if !v.issues.is_empty() {
         out.push_str(
@@ -549,8 +611,14 @@ fn voice_text(result: &fc::VoiceResult) -> String {
             out.push_str(&format!("\n- scene {} {}: {}", i.scene, i.kind, i.expected));
         }
     }
-    out.push_str(if result.done {
+    out.push_str(if result.done && v.is_draft() {
+        "\nDraft voice done, for timing only. Next: the visuals on its words; voice it again \
+         without `draft` before it goes out (the graphics follow their words)."
+    } else if result.done {
         "\nVoice done. Next: the visuals, timed on the narration's words."
+    } else if v.is_draft() {
+        "\nDraft not done until its length fits: shorten the script, review it and voice the \
+         draft again."
     } else {
         "\nVoice not done until the user listens and accepts (`acceptVoice`) or the script is \
          fixed."
@@ -633,6 +701,7 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     ctx.state,
                     ctx.host.transcripts(),
                     &args.scenes,
+                    args.draft,
                     &mut |f, m| ctx.progress(f, m),
                 )
             })?;
@@ -648,6 +717,67 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 ctx.changed_project();
             }
             text(visuals_text(&result))
+        }
+        FacelessOp::Shots => {
+            let before = super::actions::opened(ctx)?;
+            let (_, placed) = fc::faceless_shots_impl(
+                ctx.state,
+                before.handle.clone(),
+                before.revision,
+                &args.scenes,
+            )?;
+            ctx.changed_project();
+            let lines = placed
+                .iter()
+                .map(|g| {
+                    format!(
+                        "{} \"{}\" ({}) for {:.1} s, clip {}.",
+                        g.asset_id,
+                        g.name,
+                        g.said,
+                        g.length_us as f64 / 1e6,
+                        g.clip_id
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            text(format!(
+                "Placed {} shot(s):\n{lines}\nA graphics shot shows its `what`, its other text \
+                 empty: give it its words with `graphic_set`; a still's picture with `library` \
+                 `kind: image` (`use` or `draw`). Then `op: visuals`.",
+                placed.len()
+            ))
+        }
+        FacelessOp::Cast => {
+            let root = fc::production_root(ctx.state)?;
+            let dir = crate::character_library::dir();
+            let characters = args
+                .characters
+                .iter()
+                .map(|name| crate::character_library::find(&dir, name))
+                .collect::<Result<Vec<_>, _>>()?;
+            let cast = crate::faceless::genre::set_cast(&root, args.voices, &characters)?;
+            let voices = cast
+                .voices
+                .iter()
+                .map(|(s, v)| format!("{s}: {v}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            text(if cast.done {
+                format!("Cast done: {voices}.")
+            } else if cast.speakers.is_empty() {
+                "Kept. The cast is done once the reviewed script's speakers each have a voice."
+                    .into()
+            } else {
+                format!(
+                    "Kept ({voices}). Not done: {}.",
+                    if cast.missing.is_empty() {
+                        "review the script first".to_string()
+                    } else {
+                        format!("no voice yet for {}", cast.missing.join(", "))
+                    }
+                )
+            })
         }
         FacelessOp::AcceptVoice => text(voice_text(&fc::faceless_voice_accept_impl(
             ctx.state, None,
@@ -841,7 +971,8 @@ fn faceless(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     args.links,
                 ),
             };
-            let created = fc::faceless_create_impl(ctx.state, topic, args.format, links)?;
+            let created =
+                fc::faceless_create_impl(ctx.state, topic, args.format, links, args.preset)?;
             ctx.host.project_opened(&created.production.path);
             ctx.changed_proposals();
             let warning = created.already_made.map_or(String::new(), |m| {
@@ -967,6 +1098,16 @@ fn review_text(review: &crate::faceless::script::Review) -> String {
     out
 }
 
+/// What to do with no script: a fiction genre has no research to read.
+fn no_script_text(genre: &crate::faceless::genre::Genre) -> String {
+    if genre.story.needs_research() {
+        "No script yet. Read the research (`faceless_research`), then write one with `op: write`."
+            .into()
+    } else {
+        "No script yet. Write one from the topic with `op: write`.".into()
+    }
+}
+
 fn script_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     use crate::faceless::script as fs;
     let args: ScriptArgs = params(args)?;
@@ -975,18 +1116,36 @@ fn script_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     match args.op {
         ScriptOp::Read => {
             let Some(script) = fs::load_script(&root) else {
-                return text("No script yet. Read the research (`faceless_research`), then write one with `op: write`.");
+                return text(no_script_text(&production.genre));
             };
-            let check = evidence::load(&root)
-                .map(|d| fs::check(&script, &d, production.format, fs::DEFAULT_SPEED))
-                .unwrap_or_default();
+            let dossier = evidence::load(&root);
+            let check = if production.genre.story.needs_research() && dossier.is_none() {
+                fs::Check::default()
+            } else {
+                fs::check_in(
+                    &script,
+                    dossier.as_ref(),
+                    &production.genre,
+                    production.format,
+                    fs::DEFAULT_SPEED,
+                )
+            };
             let mut out = format!("Title: {}\n{}\n", script.title, check_text(&check));
             for (i, s) in script.scenes.iter().enumerate() {
+                let said = if s.lines.is_empty() {
+                    s.narration.clone()
+                } else {
+                    s.lines
+                        .iter()
+                        .map(|l| format!("{}: {}", l.speaker, l.text))
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                };
                 out.push_str(&format!(
                     "\n{}. {}{} [{}]",
                     i + 1,
                     if s.analysis { "(analysis) " } else { "" },
-                    s.narration,
+                    said,
                     s.fact_ids.join(", ")
                 ));
             }
@@ -999,8 +1158,17 @@ fn script_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ScriptOp::Check | ScriptOp::Write => {
             let script = args.script.ok_or("Give `script`")?;
             if args.op == ScriptOp::Check {
-                let dossier = evidence::load(&root).ok_or("Research the story first")?;
-                let check = fs::check(&script, &dossier, production.format, fs::DEFAULT_SPEED);
+                let dossier = evidence::load(&root);
+                if production.genre.story.needs_research() && dossier.is_none() {
+                    return Err("Research the story first".into());
+                }
+                let check = fs::check_in(
+                    &script,
+                    dossier.as_ref(),
+                    &production.genre,
+                    production.format,
+                    fs::DEFAULT_SPEED,
+                );
                 return text(check_text(&check));
             }
             let check = fs::write(&root, script, fs::DEFAULT_SPEED)?;
@@ -1166,5 +1334,44 @@ fn sources(_ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 crate::faceless::treg::dollars(cost)
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// GEN-1 dogfood: a fiction production with no script isn't sent to research it hasn't got.
+    #[test]
+    fn a_fiction_script_is_written_from_the_topic() {
+        use crate::faceless::genre::{Genre, Story};
+        assert!(no_script_text(&Genre::default()).contains("faceless_research"));
+        let fiction = Genre {
+            story: Story::Fiction,
+            ..Genre::default()
+        };
+        assert!(!no_script_text(&fiction).contains("research"));
+    }
+
+    /// GEN-2 dogfood: a cast's take says which voice each speaker got (the draft picks its own).
+    #[test]
+    fn a_cast_take_names_each_speakers_voice() {
+        let result = fc::VoiceResult {
+            voice: crate::faceless::voice::Voice {
+                model: crate::faceless::kokoro::MODEL.into(),
+                voice: "am_michael".into(),
+                cast: [("Mara", "af_bella"), ("Robo", "af_heart")]
+                    .into_iter()
+                    .map(|(s, v)| (s.to_string(), v.to_string()))
+                    .collect(),
+                ..Default::default()
+            },
+            done: true,
+            diagnostics: vec![],
+            graphics_moved: 0,
+            opened: None,
+        };
+        assert!(voice_text(&result)
+            .contains("Voices: narrator am_michael, Mara af_bella, Robo af_heart."));
     }
 }

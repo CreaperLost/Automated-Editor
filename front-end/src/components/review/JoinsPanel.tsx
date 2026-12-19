@@ -4,7 +4,21 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { pausePlayback, seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import { JoinMark, JoinsView, JoinView } from "../../lib/types";
-import { Badge, Button, IconButton, cn } from "../ui";
+import {
+  Badge,
+  BottomBar,
+  Button,
+  EmptyState,
+  Help,
+  IconButton,
+  List,
+  Panel,
+  Row,
+  RowTime,
+  Summary,
+  TopBar,
+  useListKeysFor,
+} from "../ui";
 import { formatTime } from "../../lib/format";
 import { listenTo } from "../../lib/windowSync";
 
@@ -58,7 +72,6 @@ export const JoinsPanel: React.FC = () => {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
 
   const load = useCallback(
     (request?: Promise<JoinsView>) => {
@@ -86,10 +99,23 @@ export const JoinsPanel: React.FC = () => {
 
   useEffect(() => {
     setNote(join?.note ?? "");
-    listRef.current?.querySelector(`[data-join="${join?.id}"]`)?.scrollIntoView({ block: "nearest" });
+    keysRef.current?.querySelectorAll("[role=option]")[index]?.scrollIntoView({ block: "nearest" });
   }, [join?.id, join?.note]);
 
-  if (!handle) return <p className="p-3 text-label text-studio-500">Open a project to listen to its cuts.</p>;
+  const keys = useListKeysFor(items, {
+    onMove: (_, i) => setCurrent(i),
+    onPlay: (item) => item.atUs !== undefined && playAround(item.atUs),
+    extra: (event, item, i) => {
+      if (event.key !== "k" && event.key !== "f") return false;
+      if (i !== index) setCurrent(i);
+      markRef.current?.(item, event.key === "k" ? "keep" : "fix");
+      return true;
+    },
+  });
+  const keysRef = keys.listRef;
+  const markRef = useRef<((item: JoinView, value: JoinMark) => void) | null>(null);
+
+  if (!handle) return <EmptyState>Open a project to listen to its cuts.</EmptyState>;
 
   const go = (i: number, play = true) => {
     setCurrent(i);
@@ -105,6 +131,12 @@ export const JoinsPanel: React.FC = () => {
     if (value && after >= 0 && after !== index) go(after);
   };
 
+  markRef.current = (item, value) => {
+    const after = nextUnheard(items, items.indexOf(item));
+    load(api.joinsMark(handle, item.id, item.mark === value ? null : value, item.id === join?.id ? note : (item.note ?? "")));
+    if (after >= 0 && after !== items.indexOf(item)) go(after);
+  };
+
   const run = (request: Promise<JoinsView>) => {
     setBusy(true);
     load(request);
@@ -116,16 +148,31 @@ export const JoinsPanel: React.FC = () => {
     : null;
 
   return (
-    <div className="h-full flex flex-col min-h-0">
-      <div className="shrink-0 px-3 py-2 border-b border-studio-800 flex items-center gap-2">
-        <Ear className="w-4 h-4 text-studio-400 shrink-0" aria-hidden />
-        <span className="flex-1 min-w-0 text-label text-studio-300 truncate">{counts ?? "No joins to listen to yet"}</span>
-        <Button size="sm" variant="ghost" icon={Search} disabled={busy} onClick={() => run(api.joinsFind(handle))}>
-          Find risky cuts
-        </Button>
-        <IconButton icon={Trash2} size="sm" label="Clear the list" disabled={busy || items.length === 0} onClick={() => run(api.joinsClear(handle))} />
-      </div>
-
+    <Panel
+      scroll={false}
+      top={
+        <TopBar
+          title="Joins"
+          icon={Ear}
+          actions={
+            <>
+              <Button size="sm" variant="secondary" icon={Search} disabled={busy} onClick={() => run(api.joinsFind(handle))}>
+                Find risky cuts
+              </Button>
+              <IconButton icon={Trash2} size="sm" label="Clear the list" disabled={busy || items.length === 0} onClick={() => run(api.joinsClear(handle))} />
+            </>
+          }
+        />
+      }
+      bottom={
+        counts && (
+          <BottomBar>
+            <Summary className="flex-1">{counts}</Summary>
+          </BottomBar>
+        )
+      }
+      bodyClassName="flex flex-col"
+    >
       {error && <p role="alert" className="px-3 py-2 text-label text-danger-fg">{error}</p>}
 
       {join && (
@@ -162,34 +209,39 @@ export const JoinsPanel: React.FC = () => {
         </div>
       )}
 
-      <ul ref={listRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
-        {items.map((item, i) => (
-          <li
-            key={item.id}
-            data-join={item.id}
-            onClick={() => go(i)}
-            className={cn(
-              "flex items-start gap-2 rounded-control border px-2 py-1.5 cursor-pointer transition-colors",
-              i === index ? "border-accent/60 bg-accent/10" : "border-studio-800 hover:bg-studio-850",
-              item.atUs === undefined && "opacity-50",
-            )}
-          >
-            <span className="w-12 shrink-0 font-mono text-label tabular-nums text-studio-200">
-              {item.atUs === undefined ? "—" : formatTime(item.atUs)}
-            </span>
-            <span className="flex-1 min-w-0 text-meta text-studio-400 line-clamp-2">{item.reason}</span>
-            {item.mark === "keep" && <Badge tone="success">keep</Badge>}
-            {item.mark === "fix" && <Badge tone="danger">fix</Badge>}
-            {item.atUs === undefined && <Badge>changed</Badge>}
-          </li>
-        ))}
-        {items.length === 0 && (
-          <li className="p-2 text-label text-studio-500">
-            Agents add the cuts they can't judge by ear here. Find risky cuts adds the ones most likely to sound wrong: retakes,
-            words cut into, blips.
-          </li>
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {items.length === 0 ? (
+          <EmptyState>
+            No joins to listen to yet.
+            <Help>
+              Agents add the cuts they can't judge by ear here. Find risky cuts adds the ones most likely to sound wrong: retakes, words cut into, blips.
+            </Help>
+          </EmptyState>
+        ) : (
+          <List label="Joins" keys={keys} hint="Up and down move, Enter plays, K keeps, F marks to fix">
+            {items.map((item, i) => (
+              <Row
+                key={item.id}
+                {...keys.rowProps(i)}
+                current={i === index}
+                selected={i === index}
+                dim={item.atUs === undefined}
+                onClick={() => go(i)}
+                lead={<RowTime>{item.atUs === undefined ? "—" : formatTime(item.atUs)}</RowTime>}
+                actions={
+                  <>
+                    {item.mark === "keep" && <Badge tone="success">keep</Badge>}
+                    {item.mark === "fix" && <Badge tone="danger">fix</Badge>}
+                    {item.atUs === undefined && <Badge>changed</Badge>}
+                  </>
+                }
+              >
+                <span className="text-meta text-studio-400">{item.reason}</span>
+              </Row>
+            ))}
+          </List>
         )}
-      </ul>
-    </div>
+      </div>
+    </Panel>
   );
 };

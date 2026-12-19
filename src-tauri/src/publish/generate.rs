@@ -1,7 +1,9 @@
 //! Generated thumbnails (PUB-1): an image model draws one from a brief in the project's style
 //! (its colours, its thumbnail rules and the references it marks as thumbnails), on the user's
 //! OpenRouter key. The picture is cut to 16:9 at 1280×720 and kept as the package's thumbnail
-//! like any other; a picture that would be hard to read at feed size is said so.
+//! like any other; a picture that would be hard to read at feed size is said so. Pictures from
+//! the photo library (a face, a product) go in as things to put in it (9 Dec), and every
+//! prompt sent for a picture is first improved by a text model ([`Improved`]).
 use crate::style::Style;
 use base64::Engine;
 use image::GenericImageView;
@@ -40,6 +42,113 @@ pub trait Draw: Sync {
         references: &[(String, Vec<u8>)],
         aspect: &str,
     ) -> Result<Drawn, String>;
+}
+
+/// What the text model is told when it improves a picture prompt.
+const IMPROVE_SYSTEM: &str = "You improve prompts for an image model. Rewrite the prompt you \
+get so the model draws one clear picture: say the subject, the composition (what is largest, \
+where each thing sits, the camera's distance and angle), the light and the mood. Keep every \
+fact, colour, rule and size, and every word to be shown exactly as spelled (quote them); keep \
+what each attached picture is for, by its number. Add no text, logo, person or claim that is \
+not asked for. At most 200 words, plain sentences. Answer JSON: {\"prompt\": \"...\"}.";
+
+/// A [`Draw`] that has a text model improve each prompt before the image model gets it (PUB-1,
+/// George 9 Dec: every prompt the app sends for a picture). When the text model fails, the
+/// prompt goes as it was, and [`Improved::last`] says why.
+pub struct Improved<'a> {
+    pub inner: &'a dyn Draw,
+    pub model: parking_lot::Mutex<Box<dyn crate::ai::client::JsonModel + Send + 'a>>,
+    last: parking_lot::Mutex<Option<Result<String, String>>>,
+}
+
+impl<'a> Improved<'a> {
+    pub fn new(
+        inner: &'a dyn Draw,
+        model: Box<dyn crate::ai::client::JsonModel + Send + 'a>,
+    ) -> Self {
+        Self {
+            inner,
+            model: parking_lot::Mutex::new(model),
+            last: parking_lot::Mutex::new(None),
+        }
+    }
+
+    /// The prompt last sent after improving, or why it went as it was.
+    pub fn last(&self) -> Option<Result<String, String>> {
+        self.last.lock().clone()
+    }
+}
+
+/// Runs `run` with `draw` behind the prompt improver (the AI model in the AI review settings);
+/// with none set up, straight. Also says what was sent: the improved prompt, or why not.
+pub fn improving<T>(
+    draw: &dyn Draw,
+    run: impl FnOnce(&dyn Draw) -> Result<T, String>,
+) -> Result<(T, String), String> {
+    use crate::ai::client::JsonModel;
+    let config = crate::transcript::settings::config_dir();
+    match crate::ai::client_from_settings(&config) {
+        Ok(client) => {
+            let label = client.describe();
+            let improved = Improved::new(draw, Box::new(client));
+            let out = run(&improved)?;
+            let note = match improved.last() {
+                Some(Ok(prompt)) => format!("Prompt improved by {label}: {prompt}"),
+                Some(Err(why)) => format!("Prompt sent as written ({label} failed: {why})"),
+                None => String::new(),
+            };
+            Ok((out, note))
+        }
+        Err(why) => Ok((run(draw)?, format!("Prompt sent as written: {why}"))),
+    }
+}
+
+/// `prompt` improved by `model`, for an image model that also gets `pictures` pictures.
+pub fn improve(
+    model: &mut dyn crate::ai::client::JsonModel,
+    prompt: &str,
+    pictures: usize,
+) -> Result<String, String> {
+    let user = format!(
+        "{prompt}\n\n({} attached, numbered in this order.)",
+        match pictures {
+            0 => "No pictures are".to_string(),
+            1 => "1 picture is".to_string(),
+            n => format!("{n} pictures are"),
+        }
+    );
+    let reply = model.complete_json(IMPROVE_SYSTEM, &user)?;
+    let better = reply["prompt"]
+        .as_str()
+        .map(str::trim)
+        .filter(|p| p.split_whitespace().count() >= 8)
+        .ok_or("The text model sent no prompt")?;
+    Ok(better.chars().take(3000).collect())
+}
+
+impl Draw for Improved<'_> {
+    fn draw(
+        &self,
+        model: &str,
+        prompt: &str,
+        references: &[(String, Vec<u8>)],
+        aspect: &str,
+    ) -> Result<Drawn, String> {
+        let (better, extra) = {
+            let mut text = self.model.lock();
+            let before = text.spent_usd();
+            let result = improve(text.as_mut(), prompt, references.len());
+            let extra = text.spent_usd().map(|after| after - before.unwrap_or(0.0));
+            (result, extra)
+        };
+        *self.last.lock() = Some(better.clone());
+        let sent = better.as_deref().unwrap_or(prompt);
+        let mut drawn = self.inner.draw(model, sent, references, aspect)?;
+        if let (Some(cost), Some(extra)) = (drawn.cost_usd, extra) {
+            drawn.cost_usd = Some(cost + extra);
+        }
+        Ok(drawn)
+    }
 }
 
 /// OpenRouter's chat endpoint with image output, on the key kept for transcription and review.
@@ -157,18 +266,18 @@ impl Draw for OpenRouter {
     }
 }
 
-/// What the image model is told: the brief, the style's colours and thumbnail rules, and what
-/// every thumbnail needs.
-pub fn prompt(brief: &str, style: &Style, with_references: bool) -> String {
-    let c = &style.brand.colors;
+/// What the image model is told: the brief, the photos to put in it (by their labels, sent
+/// first), the style's colours and thumbnail rules, and what every thumbnail needs.
+pub fn prompt(brief: &str, style: &Style, photos: &[String], with_references: bool) -> String {
+    let c = style.roles(Default::default());
     let mut out = format!(
         "A YouTube thumbnail, 16:9, composed for {}×{}.\n\nWhat it shows: {}\n\nColours: \
          background {}, text {}, accent {} (the one thing that matters).",
         ASKED.0,
         ASKED.1,
         brief.trim(),
-        c.background,
-        c.text,
+        c.ground,
+        c.ink,
         c.accent
     );
     if !style.thumbnail.is_empty() {
@@ -177,11 +286,25 @@ pub fn prompt(brief: &str, style: &Style, with_references: bool) -> String {
             out.push_str(&format!("\n- {rule}"));
         }
     }
+    if !photos.is_empty() {
+        out.push_str("\n\nPut these in it, as they look (the first attached pictures):");
+        for (n, label) in photos.iter().enumerate() {
+            out.push_str(&format!("\n{}. {label}", n + 1));
+        }
+        out.push_str("\nKeep a person's face exactly theirs; a product, logo or screen as it is.");
+    }
     if with_references {
-        out.push_str(
+        out.push_str(&if photos.is_empty() {
             "\n\nThe pictures attached are earlier thumbnails of the channel: match their \
-             look (layout, type, colour), not their subject or words.",
-        );
+             look (layout, type, colour), not their subject or words."
+                .to_string()
+        } else {
+            format!(
+                "\n\nThe pictures after picture {} are earlier thumbnails of the channel: \
+                 match their look (layout, type, colour), not their subject or words.",
+                photos.len()
+            )
+        });
     }
     out.push_str(
         "\n\nIt must read at 160 pixels wide in a phone feed: few words, very large, strong \
@@ -261,11 +384,13 @@ pub struct Generated {
     pub notes: Vec<String>,
 }
 
-/// Draws a thumbnail for `brief` in `style` and fits it.
+/// Draws a thumbnail for `brief` in `style`, with `photos` (label, MIME type, bytes) in it,
+/// and fits it.
 pub fn generate(
     brief: &str,
     style: &Style,
     style_folder: Option<&Path>,
+    photos: &[(String, String, Vec<u8>)],
     model: &str,
     draw: &dyn Draw,
 ) -> Result<Generated, String> {
@@ -273,10 +398,14 @@ pub fn generate(
         return Err("Describe the thumbnail: what it shows and its few words".into());
     }
     let refs = references(style, style_folder);
+    let labels: Vec<String> = photos.iter().map(|p| p.0.clone()).collect();
+    let mut sent: Vec<(String, Vec<u8>)> =
+        photos.iter().map(|p| (p.1.clone(), p.2.clone())).collect();
+    sent.extend(refs.iter().cloned());
     let drawn = draw.draw(
         model,
-        &prompt(brief, style, !refs.is_empty()),
-        &refs,
+        &prompt(brief, style, &labels, !refs.is_empty()),
+        &sent,
         "16:9",
     )?;
     let bytes = fit(&drawn.bytes)?;
@@ -363,6 +492,7 @@ mod tests {
             "A small humanoid robot mid-stride; the words WALKS FROM VIDEO",
             &style,
             None,
+            &[],
             DEFAULT_MODEL,
             &fake,
         )
@@ -404,6 +534,7 @@ mod tests {
             "A robot and two words",
             &style,
             Some(dir.path()),
+            &[],
             "m",
             &fake,
         )
@@ -435,6 +566,7 @@ mod tests {
             "A flat dark nothing",
             &Style::default(),
             None,
+            &[],
             "m",
             &Fake::with(&picture(1376, 768, true)),
         )
@@ -449,9 +581,134 @@ mod tests {
             "short",
             &Style::default(),
             None,
+            &[],
             "m",
             &Fake::with(&picture(1376, 768, false))
         )
         .is_err());
+    }
+
+    /// PUB-1 (9 Dec): photos from the library go first, each named in the prompt; the style's
+    /// thumbnail references after them, said to be for the look.
+    #[test]
+    fn photos_go_in_first_with_their_labels_and_references_after() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("thumb-1.png"), picture(64, 36, false)).unwrap();
+        let mut style = crate::style::Style::default();
+        style.references = vec![crate::style::Reference {
+            file: "thumb-1.png".into(),
+            thumbnail: true,
+            ..Default::default()
+        }];
+        let fake = Fake::with(&picture(1920, 1080, false));
+        let face = (
+            "George's face, smiling".to_string(),
+            "image/jpeg".to_string(),
+            vec![0xFF, 0xD8, 0xFF, 1],
+        );
+        generate(
+            "George pointing at the words CUT IT ALL",
+            &style,
+            Some(dir.path()),
+            &[face],
+            "m",
+            &fake,
+        )
+        .unwrap();
+        let asked = fake.asked.lock()[0].clone();
+        let parts = asked["messages"][0]["content"].as_array().unwrap().clone();
+        assert_eq!(parts.len(), 3, "the brief, the photo, the reference");
+        assert!(parts[1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/jpeg"));
+        assert!(parts[2]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png"));
+        let text = parts[0]["text"].as_str().unwrap();
+        assert!(text.contains("Put these in it"), "{text}");
+        assert!(text.contains("1. George's face, smiling"), "{text}");
+        assert!(
+            text.contains("after picture 1 are earlier thumbnails"),
+            "{text}"
+        );
+    }
+
+    /// A text model that answers with a fixed prompt, or fails.
+    struct Rewriter(Result<String, String>, Mutex<Vec<String>>);
+
+    impl crate::ai::client::JsonModel for Rewriter {
+        fn complete_json(
+            &mut self,
+            _system: &str,
+            user: &str,
+        ) -> Result<serde_json::Value, String> {
+            self.1.lock().push(user.to_string());
+            self.0.clone().map(|p| serde_json::json!({ "prompt": p }))
+        }
+        fn describe(&self) -> String {
+            "test/rewriter".into()
+        }
+        fn spent_usd(&self) -> Option<f64> {
+            Some(0.001 * self.1.lock().len() as f64)
+        }
+    }
+
+    /// PUB-1 (9 Dec): every prompt is improved before the image model gets it; its cost joins
+    /// the picture's; when the text model fails the prompt goes as it was.
+    #[test]
+    fn a_prompt_is_improved_before_it_is_drawn() {
+        let fake = Fake::with(&picture(1920, 1080, false));
+        let better = "A close portrait of a smiling man on the left third, the words CUT IT ALL huge on the right.";
+        let improved = Improved::new(
+            &fake,
+            Box::new(Rewriter(Ok(better.into()), Mutex::new(Vec::new()))),
+        );
+        let made = generate(
+            "George and the words CUT IT ALL",
+            &Style::default(),
+            None,
+            &[],
+            "m",
+            &improved,
+        )
+        .unwrap();
+        let asked = fake.asked.lock()[0].clone();
+        assert_eq!(asked["messages"][0]["content"][0]["text"], better);
+        assert_eq!(improved.last(), Some(Ok(better.to_string())));
+        assert!(
+            (made.cost_usd.unwrap() - 0.0675).abs() < 1e-9,
+            "{:?}",
+            made.cost_usd
+        );
+        // A failing text model: the plain prompt goes, and why is kept.
+        let fake = Fake::with(&picture(1920, 1080, false));
+        let improved = Improved::new(
+            &fake,
+            Box::new(Rewriter(Err("No key".into()), Mutex::new(Vec::new()))),
+        );
+        generate(
+            "George and the words CUT IT ALL",
+            &Style::default(),
+            None,
+            &[],
+            "m",
+            &improved,
+        )
+        .unwrap();
+        let text = fake.asked.lock()[0]["messages"][0]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            text.contains("CUT IT ALL") && text.contains("composed for"),
+            "{text}"
+        );
+        assert_eq!(improved.last(), Some(Err("No key".into())));
+        // Too short an answer is not a prompt.
+        let mut short = Rewriter(Ok("A man.".into()), Mutex::new(Vec::new()));
+        assert!(improve(&mut short, "x", 2).is_err());
+        assert!(short.1.lock()[0].contains("2 pictures are attached"));
     }
 }

@@ -16,7 +16,8 @@ struct LayerParams {
     format: u32,
     // How opaque the layer and its shadow are drawn, 0 to 1.
     opacity: f32,
-    _pad: u32,
+    // 1: the picture goes through `grade_lut` (FX-5).
+    graded: u32,
     // A dim's hole in layer pixels: x, y, w, h. A camera backdrop: its colour (rgb).
     hole: vec4<f32>,
     // Blur: block size (uv). Dim: feather (px), unused, amount, hole radius (px).
@@ -29,6 +30,18 @@ struct LayerParams {
 @group(0) @binding(3) var layer_chroma: texture_2d<f32>;
 // The person in a camera picture (pass 4), over the whole picture.
 @group(0) @binding(4) var layer_matte: texture_2d<f32>;
+// A colour grade baked into one table, red along x (FX-5).
+@group(0) @binding(5) var grade_lut: texture_3d<f32>;
+
+// `rgb` through the grade, when the layer has one; the table's corners are its texel centres.
+fn graded(rgb: vec3<f32>) -> vec3<f32> {
+    if params.graded == 0u {
+        return rgb;
+    }
+    let n = f32(textureDimensions(grade_lut).x);
+    let at = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * ((n - 1.0) / n) + vec3<f32>(0.5 / n);
+    return textureSampleLevel(grade_lut, layer_samp, at, 0.0).rgb;
+}
 
 // The layer's colour at `uv`. NV12 is converted from limited-range BT.709 YCbCr; it has no
 // alpha. (Sampled at level 0, which needs no derivatives, so it may run per pixel.)
@@ -159,7 +172,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     if params.pass_kind == 4u {
         // Camera backdrop: effect.z is the mode (1 blur, 2 left out, 3 colour in hole.rgb).
-        let color = layer_color_level(in.uv);
+        let color = vec4<f32>(graded(layer_color_level(in.uv).rgb), 1.0);
         // effect.w: how far the rest has gone (a move into or out of a presenter).
         let m = 1.0 - params.effect.w * (1.0 - textureSampleLevel(layer_matte, layer_samp, in.uv, 0.0).r);
         let mode = u32(params.effect.z + 0.5);
@@ -168,10 +181,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         }
         var behind = params.hole.rgb;
         if mode == 1u {
-            behind = blurred(in.uv).rgb;
+            behind = graded(blurred(in.uv).rgb);
         }
         return vec4<f32>(mix(behind, color.rgb, m), params.opacity);
     }
     let color = layer_color(in.uv);
-    return vec4<f32>(color.rgb, color.a * params.opacity);
+    return vec4<f32>(graded(color.rgb), color.a * params.opacity);
 }

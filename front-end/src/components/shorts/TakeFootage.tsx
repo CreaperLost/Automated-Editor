@@ -34,7 +34,7 @@ const FootageSound: React.FC<{ project: OpenedProject }> = ({ project }) => {
   };
   const row = (label: string, title: string, key: "volumeDb" | "duckDb", min: number, max: number) => (
     <label className="flex items-center gap-2 text-label text-studio-300" title={title}>
-      <span className="w-[6.5rem] shrink-0">{label}</span>
+      <span className="w-26 shrink-0">{label}</span>
       <input
         type="range"
         aria-label={label}
@@ -100,7 +100,7 @@ export const TakeFootage: React.FC<{ project: OpenedProject; short: Short; viewi
                 <button
                   type="button"
                   onClick={() => seekPlayback(clip.startUs)}
-                  className="font-mono tabular-nums text-studio-300 hover:text-white w-[7.5rem] text-left shrink-0"
+                  className="font-mono tabular-nums text-studio-300 hover:text-white w-30 text-left shrink-0"
                   title="Go there"
                 >
                   {formatTime(clip.startUs)}–{formatTime(clip.startUs + clip.durationUs)}

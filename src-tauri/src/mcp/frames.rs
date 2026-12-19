@@ -4,6 +4,7 @@ use crate::export::SceneEvaluator;
 use crate::media::{ffmpeg::DecodeLimit, PixelFormat, VideoFrame};
 use crate::project::revision::EditDocument;
 use crate::render::Scene;
+use crate::style::parts::ColorSet;
 use parking_lot::Mutex;
 
 /// The renderer for the last project revision, transcripts and size asked for: an agent
@@ -14,6 +15,10 @@ thread_local! {
     /// A graphic version drawn in place of the one of its family that plays (GFX-4), while a
     /// frame tool looks at it before it is used.
     static TRYING: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// A style and colour set drawn in place of the project's, captions on, while the look
+    /// check (KIT-9) shows them before one is picked.
+    static LOOK: std::cell::RefCell<Option<(String, ColorSet)>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// Runs `look` with frames drawn as if graphic `version` played where its family plays.
@@ -24,8 +29,17 @@ pub fn trying<T>(version: &str, look: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Runs `look` with frames drawn in `style` and `set`, with captions on.
+pub fn trying_look<T>(style: &str, set: ColorSet, look: impl FnOnce() -> T) -> T {
+    let before = LOOK.with(|t| t.replace(Some((style.to_string(), set))));
+    let out = look();
+    LOOK.with(|t| *t.borrow_mut() = before);
+    out
+}
+
 /// The document frames are drawn from: the open project's current edit, or with `short` (an
-/// id or title) that short's 9:16 one, on its own timeline. With the project root and a key
+/// id or title) that short's 9:16 one, on its own timeline, or with `"vertical"` the whole
+/// video's 9:16 version (on the video's timeline). With the project root and a key
 /// that changes whenever the picture may.
 pub fn document(
     state: &AppState,
@@ -50,8 +64,12 @@ pub fn document(
         }
         None => base,
     };
-    let document = match short {
+    let mut document = match short {
         None => base.clone(),
+        Some(wanted) if crate::shorts::is_vertical(wanted) => {
+            key.push_str(":vertical");
+            crate::shorts::vertical_document(base, crate::commands::has_speech_transcript(reader))
+        }
         Some(wanted) => {
             let short = base
                 .shorts
@@ -78,6 +96,12 @@ pub fn document(
             )?
         }
     };
+    if let Some((style, set)) = LOOK.with(|t| t.borrow().clone()) {
+        key.push_str(&format!(":look {style} {set:?}"));
+        document.style = style;
+        document.color_set = set;
+        document.captions.enabled = true;
+    }
     Ok((document, reader.root().to_path_buf(), key))
 }
 
@@ -158,7 +182,7 @@ pub fn with_document_evaluator<T>(
 /// Runs `use_it` on an evaluator of the open project's current edit (or `short`'s) at `width`
 /// (the height follows the canvas shape), with `at_us` clamped into the edit. Returns its
 /// result, the moment used, and the full canvas size.
-fn with_evaluator<T>(
+pub(super) fn with_evaluator<T>(
     state: &AppState,
     short: Option<&str>,
     at_us: u64,
@@ -198,6 +222,80 @@ pub fn sample_clip(
     to_us: u64,
     label: &str,
 ) -> Result<std::path::PathBuf, String> {
+    let (document, root) = range_document(state, short, from_us, to_us)?;
+    let dest = samples_path(label, "mp4")?;
+    let settings = crate::export::ExportSettings {
+        width: 1280,
+        height: 720,
+        destination: Some(dest.display().to_string()),
+        ..Default::default()
+    };
+    render_mp4(state, &root, label, document, settings)
+}
+
+/// The longest slice an agent may render (GAM-6): a tie-breaker, never a whole recording.
+pub const SLICE_MAX_US: u64 = 20_000_000;
+
+// What a slice holds.
+#[derive(serde::Deserialize, schemars::JsonSchema, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum SliceKind {
+    // A 640x360 MP4 at 15 fps with the mixed sound.
+    Video,
+    // The mixed sound alone, as a WAV.
+    Sound,
+}
+
+/// A small slice of the edit, `from_us` to `to_us` (at most [`SLICE_MAX_US`]), as it will
+/// export, for an agent that reads video or sound itself (GAM-6). It goes in the "AeroEdits
+/// samples" temporary folder, like [`sample_clip`]. Returns its path.
+pub fn slice(
+    state: &AppState,
+    short: Option<&str>,
+    from_us: u64,
+    to_us: u64,
+    kind: SliceKind,
+) -> Result<std::path::PathBuf, String> {
+    if to_us.saturating_sub(from_us) > SLICE_MAX_US {
+        return Err("A slice is at most 20 s: give a shorter range".into());
+    }
+    let (document, root) = range_document(state, short, from_us, to_us)?;
+    let label = format!(
+        "slice {}",
+        crate::mcp::tools::clock(from_us).replace([':', '.'], "-")
+    );
+    match kind {
+        SliceKind::Video => {
+            let dest = samples_path(&label, "mp4")?;
+            let settings = crate::export::ExportSettings {
+                width: 640,
+                height: 360,
+                fps: 15,
+                quality: crate::media::VideoQuality::Standard,
+                destination: Some(dest.display().to_string()),
+                ..Default::default()
+            };
+            render_mp4(state, &root, &label, document, settings)
+        }
+        SliceKind::Sound => {
+            let dest = samples_path(&label, "wav")?;
+            let mixer = crate::media::audio::AudioMixer::new(&root, &document)?;
+            if !mixer.has_audio() {
+                return Err("Nothing is heard there".into());
+            }
+            crate::export::files::write_wav(&mixer, &dest, &mut |_| {})?;
+            Ok(dest)
+        }
+    }
+}
+
+/// The edit (or `short`) cut down to `from_us..to_us`, and the project's folder.
+fn range_document(
+    state: &AppState,
+    short: Option<&str>,
+    from_us: u64,
+    to_us: u64,
+) -> Result<(crate::project::revision::EditDocument, std::path::PathBuf), String> {
     let (mut document, root, _) = document(state, short)?;
     let length = document.duration_us();
     let (from, to) = (from_us.min(length), to_us.min(length));
@@ -220,6 +318,12 @@ pub fn sample_clip(
         )?;
         document.sequence = sequence;
     }
+    Ok((document, root))
+}
+
+/// A new file named after `label` in the "AeroEdits samples" temporary folder: an export
+/// can't write inside the project.
+fn samples_path(label: &str, extension: &str) -> Result<std::path::PathBuf, String> {
     let folder = std::env::temp_dir().join("AeroEdits samples");
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let stem: String = label
@@ -233,19 +337,22 @@ pub fn sample_clip(
         })
         .take(60)
         .collect();
-    let dest = folder.join(format!(
-        "{} {}.mp4",
+    Ok(folder.join(format!(
+        "{} {}.{extension}",
         stem.trim(),
         &uuid::Uuid::new_v4().simple().to_string()[..6]
-    ));
-    let settings = crate::export::ExportSettings {
-        width: 1280,
-        height: 720,
-        destination: Some(dest.display().to_string()),
-        ..Default::default()
-    };
+    )))
+}
+
+fn render_mp4(
+    state: &AppState,
+    root: &std::path::Path,
+    label: &str,
+    document: crate::project::revision::EditDocument,
+    settings: crate::export::ExportSettings,
+) -> Result<std::path::PathBuf, String> {
     let mut owner = crate::export::ExportOwner::new();
-    let captured = crate::export::prepare_job(&root, label, document, settings, &mut owner)
+    let captured = crate::export::prepare_job(root, label, document, settings, &mut owner)
         .map_err(|status| {
             status
                 .failure
@@ -329,6 +436,76 @@ mod tests {
             .is_empty());
         let _ = std::fs::remove_file(path);
         assert!(sample_clip(&host.state, None, 9_000_000, 9_500_000, "x").is_err());
+    }
+
+    /// GAM-6: a slice is the stretch asked for, small, or its sound alone; never over 20 s.
+    #[test]
+    fn a_slice_is_a_small_video_or_its_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let video = slice(&host.state, None, 1_000_000, 3_000_000, SliceKind::Video).unwrap();
+        let length = crate::media::ffmpeg::duration_us(&video).unwrap();
+        assert!((1_900_000..=2_150_000).contains(&length), "{length}");
+        assert!(!crate::media::ffmpeg::audio_stream_names(&video)
+            .unwrap()
+            .is_empty());
+        let sound = slice(&host.state, None, 1_000_000, 3_000_000, SliceKind::Sound).unwrap();
+        assert_eq!(sound.extension().unwrap(), "wav");
+        let length = crate::media::ffmpeg::duration_us(&sound).unwrap();
+        assert!((1_900_000..=2_100_000).contains(&length), "{length}");
+        let _ = std::fs::remove_file(video);
+        let _ = std::fs::remove_file(sound);
+        assert!(slice(&host.state, None, 0, 21_000_000, SliceKind::Sound).is_err());
+    }
+
+    /// `short: "vertical"` shows and checks the whole video's 9:16 version before it is
+    /// exported: tall frames on the video's own timeline.
+    #[test]
+    fn the_vertical_version_is_seen_and_checked_before_export() {
+        use crate::mcp::tools::{find, Ctx, Output};
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let ctx = Ctx::new(&host, "agent", false);
+        let run = |tool: &str, args| (find(tool).unwrap().run)(&ctx, args);
+        let (video, _, _) = document(&host.state, None).unwrap();
+        let (vertical, _, key) = document(&host.state, Some("Vertical")).unwrap();
+        assert_eq!(vertical.layout.aspect_ratio, "9:16");
+        assert_eq!(vertical.duration_us(), video.duration_us());
+        assert!(key.ends_with(":vertical"), "{key}");
+        let out = run(
+            "frame_render",
+            serde_json::json!({ "atUs": 500_000, "short": "vertical" }),
+        )
+        .unwrap();
+        let Some(Output::Text(text)) = out.get(1) else {
+            panic!("no text");
+        };
+        assert!(text.contains("(540x960)"), "{text}");
+        let out = run("check", serde_json::json!({ "short": "vertical" })).unwrap();
+        let Some(Output::Text(text)) = out.first() else {
+            panic!("no text");
+        };
+        assert!(text.starts_with("The 9:16 version: "), "{text}");
+        let fix = run(
+            "check",
+            serde_json::json!({ "short": "vertical", "fix": ["all"] }),
+        );
+        assert!(fix.unwrap_err().contains("fix it on the video"));
+        let out = run("storyboard", serde_json::json!({ "short": "vertical" })).unwrap();
+        let text = out
+            .iter()
+            .find_map(|o| match o {
+                Output::Text(t) if t.starts_with("Storyboard") => Some(t.clone()),
+                _ => None,
+            })
+            .expect("a storyboard line");
+        assert!(text.contains("the video's 9:16 version"), "{text}");
     }
 
     #[test]

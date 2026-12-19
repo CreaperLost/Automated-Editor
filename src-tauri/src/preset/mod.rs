@@ -4,7 +4,7 @@
 //! depth and passes, graphics, export), the style a new project wears, and the method itself:
 //! the agent's steps (`method.md`) and the user's own rules (`rules.md`).
 //!
-//! Presets are kept by the app: built-in ones in code (Tutorial, Shorts, Clips) and the user's in
+//! Presets are kept by the app: built-in ones in code (Tutorial, Gaming, High energy, Shorts, Clips) and the user's in
 //! `<config>/AeroEdits/presets/<name>/` (`preset.json`, `method.md`, `rules.md`). A project names
 //! one preset (and one for its shorts) and stores only what it changed from it ([`stored`]): a
 //! value the project never changed follows the preset, also when the preset changes later.
@@ -22,6 +22,10 @@ use serde_json::{Map, Value};
 
 /// The preset a new project follows, and the one a missing preset falls back to.
 pub const DEFAULT: &str = "Tutorial";
+/// The preset for story gameplay walkthroughs (GAM-3).
+pub const GAMING: &str = "Gaming";
+/// The preset for high-energy gameplay (HYP-5): Gaming cut tighter, with hits on its moments.
+pub const HIGH_ENERGY: &str = "High energy";
 /// The preset a project's shorts (made from a take) follow unless it picks another.
 pub const SHORTS: &str = "Shorts";
 /// The preset a project's clips (cut from the video) follow unless it picks another.
@@ -77,6 +81,10 @@ pub struct Preset {
     /// shape the method gives: the agent reads and saves them here.
     #[schemars(with = "Map<String, Value>")]
     pub choices: Map<String, Value>,
+    /// A faceless genre's part (GEN-1): story, script kind, voices, shot makers, pace. A
+    /// production made with the preset runs the stages it picks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub faceless: Option<crate::faceless::genre::Genre>,
     /// The agent's steps for this kind of video (Markdown, `method.md`).
     #[serde(skip)]
     pub method: String,
@@ -104,16 +112,17 @@ fn is_zero(n: &u32) -> bool {
     *n == 0
 }
 
-/// The choices the tutorial method starts from.
+/// The choices the tutorial method starts from: the gap pass is the jump cut, the audio
+/// silence pass an option.
 fn tutorial_choices() -> Map<String, Value> {
     serde_json::json!({
         "review": "fast",
         "mouthNoises": { "apply": true, "preset": "balanced" },
-        "silence": { "apply": true, "preset": "balanced", "microphones": "all" },
-        "gaps": { "apply": false, "preset": "balanced" },
+        "gaps": { "apply": true, "preset": "balanced" },
+        "silence": { "apply": false, "preset": "balanced", "microphones": "all" },
         "fillers": { "apply": true },
         "zooms": { "apply": true, "settings": { "minHoldMs": 5000, "mergeGapMs": 5000, "clickScale": 1.6 } },
-        "graphics": { "apply": false },
+        "graphics": { "apply": false, "perMinute": 1, "fullScreenShare": 0.25 },
         "export": { "resolution": "1080p", "quality": "high" }
     })
     .as_object()
@@ -153,12 +162,100 @@ pub fn builtin() -> Vec<Preset> {
                 .into(),
             style: crate::style::DEFAULT.into(),
             // A new project's sound is loudness-normalized (`AudioSettings::for_new_project`).
-            values: object(
-                serde_json::json!({ "audio": { "normalize": true, "matchTakes": true } }),
-            ),
+            // The screen fills 95% of the frame (George, 8 Dec). Scenes change with a hard cut,
+            // never an animated move (George, 9 Dec).
+            values: object(serde_json::json!({
+                "audio": { "normalize": true, "matchTakes": true },
+                "layout": { "screenScalePct": 95.0 },
+                "layouts": { "transitionMs": 0 }
+            })),
             short: Map::new(),
             choices: tutorial_choices(),
             method: include_str!("methods/tutorial.md").replace("\r\n", "\n"),
+            rules: String::new(),
+            ..Preset::default()
+        },
+        Preset {
+            name: GAMING.into(),
+            description: "A story gameplay walkthrough, long form (16:9): the player's talk \
+                cleaned up, game dialogue and action kept (GAM-2), no zooms, no captions, \
+                chapters."
+                .into(),
+            style: crate::style::DEFAULT.into(),
+            // The game is the picture: the whole frame, never zoomed. Captions stay off and
+            // chapters on, said outright so the summary shows them.
+            values: object(serde_json::json!({
+                "audio": { "normalize": true, "matchTakes": true },
+                "layout": { "screenScalePct": 100.0 },
+                "layouts": {
+                    "transitionMs": 0,
+                    "pick": { "rest": false, "quiet": true, "quietMinMs": 4000 }
+                },
+                "captions": { "enabled": false, "minOnScreenMs": 800 },
+                "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+            })),
+            short: Map::new(),
+            choices: object(serde_json::json!({
+                "review": "fast",
+                "mouthNoises": { "apply": true, "preset": "balanced" },
+                "gaps": { "apply": true, "preset": "balanced" },
+                "silence": { "apply": false },
+                "fillers": { "apply": true },
+                "layouts": { "apply": true },
+                "zooms": { "apply": false },
+                "chapters": { "apply": true },
+                "graphics": { "apply": false },
+                "export": { "resolution": "1080p", "quality": "high" }
+            })),
+            method: include_str!("methods/gaming.md").replace("\r\n", "\n"),
+            rules: String::new(),
+            ..Preset::default()
+        },
+        Preset {
+            name: HIGH_ENERGY.into(),
+            description: "A high-energy gameplay video, long form (16:9): Gaming cut tight, \
+                Pop captions with emphasis, camera punch-ins while the player talks, a music \
+                bed, and a hit on each joke, fail, win, shock and reaction (HYP-1, HYP-3)."
+                .into(),
+            style: crate::style::HIGH_ENERGY.into(),
+            // Gaming's, then quicker: the camera takes the frame once the hands rest 2 s while
+            // the player talks (game keys count, the mouse moving doesn't) and punches in, up
+            // to 6 shots a minute; captions on. Numbers are guesses until HYP-7.
+            values: object(serde_json::json!({
+                "audio": { "normalize": true, "matchTakes": true },
+                "layout": { "screenScalePct": 100.0 },
+                "layouts": {
+                    "transitionMs": 0,
+                    "pick": {
+                        "rest": true,
+                        "idleMs": 2000,
+                        "minRestMs": 2000,
+                        "cursorMovesAreActivity": false,
+                        "paced": true,
+                        "shotsPerMinute": 6,
+                        "quiet": true,
+                        "quietMinMs": 3000
+                    }
+                },
+                "captions": { "enabled": true, "maxWords": 3, "minOnScreenMs": 600 },
+                "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+            })),
+            short: Map::new(),
+            choices: object(serde_json::json!({
+                "review": "fast",
+                "mouthNoises": { "apply": true, "preset": "tight" },
+                "gaps": { "apply": true, "preset": "tight" },
+                "silence": { "apply": false },
+                "fillers": { "apply": true },
+                "layouts": { "apply": true },
+                "zooms": { "apply": false },
+                "moments": { "apply": true, "ai": true },
+                "music": { "apply": true, "query": "energetic" },
+                "chapters": { "apply": true },
+                "graphics": { "apply": false },
+                "export": { "resolution": "1080p", "quality": "high" }
+            })),
+            method: include_str!("methods/high-energy.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
         },
@@ -210,6 +307,7 @@ pub fn builtin() -> Vec<Preset> {
             values: object(serde_json::json!({ "audio": faceless_audio() })),
             short: Map::new(),
             choices: faceless_choices(),
+            faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-long.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
@@ -227,6 +325,7 @@ pub fn builtin() -> Vec<Preset> {
             })),
             short: Map::new(),
             choices: faceless_choices(),
+            faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-short.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
@@ -364,7 +463,58 @@ impl Preset {
         if self.method.len() > 200_000 || self.rules.len() > 100_000 {
             return Err("A preset's method or rules are too long".into());
         }
+        if let Some(genre) = &self.faceless {
+            genre
+                .validate()
+                .map_err(|e| format!("The preset's faceless part: {e}"))?;
+        }
         workflow::validate(self)?;
+        self.check_placements()?;
+        Ok(())
+    }
+
+    /// The placements its graphics may take (`choices.graphics.placements`, KIT-6): `None` when
+    /// it names none, so every placement is allowed.
+    pub fn placements(&self) -> Option<Vec<String>> {
+        let listed = self
+            .choices
+            .get("graphics")?
+            .get("placements")?
+            .as_array()?;
+        Some(
+            listed
+                .iter()
+                .filter_map(|p| p.as_str().map(str::to_string))
+                .collect(),
+        )
+    }
+
+    fn check_placements(&self) -> Result<(), String> {
+        let Some(given) = self
+            .choices
+            .get("graphics")
+            .and_then(|g| g.get("placements"))
+        else {
+            return Ok(());
+        };
+        let known = crate::graphics::PLACEMENTS;
+        let bad = || {
+            format!(
+                "The choices' `graphics.placements` list one or more of {} (leave it out for all)",
+                known.join(", ")
+            )
+        };
+        let listed = given.as_array().ok_or_else(bad)?;
+        let mut seen = Vec::new();
+        for name in listed {
+            match name.as_str() {
+                Some(n) if known.contains(&n) && !seen.contains(&n) => seen.push(n),
+                _ => return Err(bad()),
+            }
+        }
+        if seen.is_empty() {
+            return Err(bad());
+        }
         Ok(())
     }
 
@@ -575,17 +725,178 @@ mod tests {
             preset.validate().unwrap();
             assert!(!preset.method.is_empty(), "{}", preset.name);
         }
-        assert!(is_builtin("tutorial") && is_builtin("Clips") && !is_builtin("Gaming"));
+        assert!(is_builtin("tutorial") && is_builtin("Clips") && is_builtin("gaming"));
+        assert!(!is_builtin("Racing"));
+    }
+
+    /// GEN-1: the explainer is the first genre; a genre's part is checked like the rest.
+    #[test]
+    fn the_faceless_presets_are_the_explainer_genre() {
+        use crate::faceless::genre::Genre;
+        for preset in builtin() {
+            let faceless = [FACELESS_LONG, FACELESS_SHORT].contains(&preset.name.as_str());
+            assert_eq!(
+                preset.faceless,
+                faceless.then(Genre::default),
+                "{}",
+                preset.name
+            );
+        }
+        let short = builtin()
+            .into_iter()
+            .find(|p| p.name == FACELESS_SHORT)
+            .unwrap();
+        assert!(workflow::summary(&short).contains("Faceless genre: facts story, narrated"));
+        let mut value = serde_json::to_value(&short).unwrap();
+        value["faceless"] = serde_json::json!({ "story": "fiction", "voices": "cast" });
+        let fiction: Preset = serde_json::from_value(value.clone()).unwrap();
+        fiction.validate().unwrap();
+        assert_eq!(fiction.faceless.unwrap().pace, [5.0, 8.0]);
+        value["faceless"]["pace"] = serde_json::json!([0, 3]);
+        let bad: Preset = serde_json::from_value(value).unwrap();
+        assert!(bad.validate().unwrap_err().contains("faceless part"));
+    }
+
+    #[test]
+    fn graphics_placements_are_checked_and_read() {
+        let mut preset = builtin().into_iter().next().unwrap();
+        assert_eq!(preset.placements(), None);
+        preset.choices["graphics"]["apply"] = Value::Bool(true);
+        preset.choices["graphics"]["placements"] = serde_json::json!(["overlay"]);
+        preset.validate().unwrap();
+        assert_eq!(preset.placements(), Some(vec!["overlay".to_string()]));
+        assert!(workflow::summary(&preset).contains("placements overlay"));
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!(["lower"]),
+            serde_json::json!(["full", "full"]),
+            serde_json::json!("full"),
+        ] {
+            preset.choices["graphics"]["placements"] = bad;
+            let error = preset.validate().unwrap_err();
+            assert!(error.contains("full, overlay"), "{error}");
+        }
+    }
+
+    #[test]
+    fn gaming_keeps_game_moments_and_states_its_defaults() {
+        let gaming = builtin().into_iter().find(|p| p.name == GAMING).unwrap();
+        let document = reset(&switch(&EditDocument::default(), GAMING).unwrap(), None).unwrap();
+        assert_eq!(
+            document.cleanup.secondary_guard,
+            crate::dsp::SecondaryGuardMode::KeepGameMoments
+        );
+        assert!(!document.cleanup.mute_only);
+        assert!(!document.captions.enabled);
+        assert_eq!(document.layout.screen_scale_pct, 100.0);
+        // The facecam shows only while the player talks.
+        assert!(document.layouts.pick.quiet && !document.layouts.pick.rest);
+        // Tutorial is unchanged by it.
+        let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
+        assert_eq!(
+            tutorial.cleanup.secondary_guard,
+            crate::dsp::SecondaryGuardMode::AnySound
+        );
+        let summary = workflow::summary(&gaming);
+        assert!(summary.starts_with("Gaming (built in)"), "{summary}");
+        assert!(
+            summary.contains("zooms") && summary.contains("chapters"),
+            "{summary}"
+        );
+    }
+
+    #[test]
+    fn high_energy_is_gaming_quicker_with_its_style_and_the_hype_passes() {
+        let preset = builtin()
+            .into_iter()
+            .find(|p| p.name == HIGH_ENERGY)
+            .unwrap();
+        preset.validate().unwrap();
+        assert!(is_builtin("high energy"));
+        let document = reset(
+            &switch(&EditDocument::default(), HIGH_ENERGY).unwrap(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            document.cleanup.secondary_guard,
+            crate::dsp::SecondaryGuardMode::KeepGameMoments
+        );
+        assert!(document.captions.enabled);
+        let pick = &document.layouts.pick;
+        assert!(pick.paced && pick.rest && pick.quiet && !pick.cursor_moves_are_activity);
+        assert_eq!((pick.idle_ms, pick.shots_per_minute), (2_000, 6));
+        // Its style is a built-in one with the density numbers and Pop captions.
+        let style = crate::style::builtin()
+            .into_iter()
+            .find(|s| s.name == preset.style)
+            .unwrap();
+        style.validate().unwrap();
+        assert_eq!((style.sound.per_minute, style.sound.gap_s), (12, 1.0));
+        assert_eq!(style.captions.style, crate::captions::CaptionStyle::Pop);
+        assert!(style.captions.emphasis);
+        // Tight cuts, a music bed, and the moment passes in the method.
+        assert_eq!(preset.choices["gaps"]["preset"], "tight");
+        assert_eq!(preset.choices["music"]["apply"], true);
+        assert_eq!(preset.choices["moments"]["apply"], true);
+        for pass in [
+            "`moments` `op: find`",
+            "`moments` `op: hype`",
+            "`ai: false`",
+            "`library` `kind: music`",
+        ] {
+            assert!(preset.method.contains(pass), "{pass}");
+        }
+        let find = preset.method.find("op: find").unwrap();
+        assert!(preset.method.find("**Fillers").unwrap() < find);
+        assert!(find < preset.method.find("op: hype").unwrap());
+        let summary = workflow::summary(&preset);
+        assert!(summary.contains("Look: style High energy"), "{summary}");
+    }
+
+    #[test]
+    fn a_new_tutorial_cuts_gaps_between_words_and_not_audio_silence() {
+        let presets = tempfile::tempdir().unwrap();
+        let name = EditDocument::default().preset;
+        assert_eq!(name, DEFAULT);
+        let tutorial = store::load_in(presets.path(), &name).unwrap();
+        let apply = |p: &Preset, part: &str| p.choices[part]["apply"].as_bool();
+        assert_eq!(apply(&tutorial, "gaps"), Some(true));
+        assert_eq!(tutorial.choices["gaps"]["preset"], "balanced");
+        assert_eq!(apply(&tutorial, "silence"), Some(false));
+        // A copy saved with the old choices keeps them.
+        let mut old = tutorial.clone();
+        old.choices["gaps"]["apply"] = Value::Bool(false);
+        old.choices["silence"]["apply"] = Value::Bool(true);
+        let input = store::PresetInput {
+            name: "My tutorials".into(),
+            previous: None,
+            method: old.method.clone(),
+            rules: String::new(),
+            preset: old,
+        };
+        store::save_in(presets.path(), &input).unwrap();
+        let mine = store::load_in(presets.path(), "My tutorials").unwrap();
+        assert_eq!(apply(&mine, "gaps"), Some(false));
+        assert_eq!(apply(&mine, "silence"), Some(true));
     }
 
     #[test]
     fn a_document_stores_only_what_it_changed_and_follows_its_preset() {
-        // A new project is as its preset: nothing changed here.
-        let fresh = EditDocument {
-            audio: crate::project::AudioSettings::for_new_project(),
-            ..EditDocument::default()
-        };
+        // A new project is as its preset: nothing changed here, the screen at 95%.
+        let fresh = reset(
+            &EditDocument {
+                audio: crate::project::AudioSettings::for_new_project(),
+                ..EditDocument::default()
+            },
+            None,
+        )
+        .unwrap();
         assert_eq!(changed_count(&fresh), 0);
+        assert_eq!(fresh.layout.screen_scale_pct, 95.0);
+        assert_eq!(EditDocument::default().layout.screen_scale_pct, 84.0);
+        // Scenes change with a hard cut: a move takes no time unless a section sets its own.
+        assert_eq!(fresh.layouts.transition_ms, 0);
         let mut document = fresh.clone();
         let stored_plain = stored(&document).unwrap();
         assert!(

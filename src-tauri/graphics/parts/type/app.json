@@ -1,0 +1,23 @@
+{
+  "label": "App",
+  "description": "The system's sans, rounded cards, hairlines and soft shadows.",
+  "title": 8.0,
+  "heading": 5.2,
+  "text": 3.8,
+  "labelSize": 3.0,
+  "titleWeight": 650,
+  "textWeight": 400,
+  "titleTracking": -0.035,
+  "labelTracking": 0.0,
+  "labelCase": "none",
+  "leading": 1.15,
+  "align": "center",
+  "radius": 2.6,
+  "radiusSmall": 1.4,
+  "border": 0.12,
+  "shadow": 5,
+  "pad": 2.6,
+  "gap": 2.2,
+  "margin": 8.0,
+  "ground": "wash"
+}

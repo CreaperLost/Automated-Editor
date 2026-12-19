@@ -32,6 +32,15 @@ pub const YOUTUBE_LUFS: f32 = -14.0;
 const QUIET_TARGET_MARGIN: f32 = 2.0;
 /// Room left between raised captions and the webcam bubble, as a share of the canvas height.
 const CAPTION_CLEARANCE_PCT: f32 = 1.5;
+/// A caption on screen for less than this, or showing words faster than
+/// [`CAPTION_MAX_WORDS_PER_S`], is gone before it can be read.
+const CAPTION_MIN_US: u64 = 300_000;
+const CAPTION_MAX_WORDS_PER_S: f64 = 6.0;
+/// Caption letters against what is right behind them, at least WCAG's ratio for large text
+/// (1.4.3: 3:1). Captions are large text at any size the app draws them.
+const CAPTION_MIN_CONTRAST: f64 = 3.0;
+/// The outline's colour and strength as captions draw it (`captions::colorize`).
+const CAPTION_OUTLINE_ALPHA: f64 = 0.9;
 /// Findings of one kind listed at most; the rest are summed up in the last one.
 const MAX_PER_KIND: usize = 40;
 
@@ -57,6 +66,8 @@ pub enum Kind {
     SaidTwice,
     ZoomTooShort,
     CaptionsCoverWebcam,
+    CaptionsTooFast,
+    CaptionsLowContrast,
     CaptionsWithoutTranscript,
     ChapterCut,
     ChapterTooShort,
@@ -70,10 +81,13 @@ pub enum Kind {
     ImageDisclosure,
     OutOfSync,
     PastMediaEnd,
+    RepeatedFootage,
     GraphicFont,
     GraphicReadingTime,
     GraphicTextSmall,
+    GraphicSampleText,
     GraphicCoversFace,
+    GraphicWordsBehindPerson,
     GraphicHidesCaptions,
     CaptionsCrossSplit,
     GraphicUnderPlatformUi,
@@ -212,6 +226,8 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     clipped_words(&mut out, &speech);
     zooms(&mut out, document);
     captions(&mut out, root, document);
+    caption_speed(&mut out, root, document);
+    caption_contrast(&mut out, document);
     chapters(&mut out, document);
     if has_sound {
         loudness(&mut out, document);
@@ -222,8 +238,10 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     brought_pictures(&mut out, root, document);
     linked_sync(&mut out, document);
     past_media_end(&mut out, document);
+    repeated_footage(&mut out, document);
     graphic_fonts(&mut out, root, document);
     graphic_reading_time(&mut out, root, document);
+    graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
     CheckReport {
         revision: document.revision,
@@ -587,6 +605,76 @@ fn said_twice(out: &mut Builder, pieces: &[Piece], words: &[(u64, u64, &str)]) {
     }
 }
 
+/// The blips a cutting pass leaves once `cuts` (ranges of `document`'s edited time) are cut:
+/// what plays between two cuts, shorter than `max_us`, with no part of a transcribed word in
+/// it (any microphone's), and with `keep_sound_events` no tagged sound either. Ranges of the
+/// edit before the cuts, to cut with them; none when `max_us` is 0. Without a transcript only
+/// a piece too short to hold a word is a blip, as in the check.
+pub(crate) fn blips_after(
+    root: &Path,
+    document: &EditDocument,
+    cuts: &[(u64, u64)],
+    max_us: u64,
+    keep_sound_events: bool,
+) -> Vec<(u64, u64)> {
+    if max_us == 0 {
+        return Vec::new();
+    }
+    let Some((_, mapper)) = edit_clock(document) else {
+        return Vec::new();
+    };
+    let speech = speech_transcripts(root, document);
+    let max_us = match speech.is_empty() {
+        true => max_us.min(FRAGMENT_NO_WORDS_MAX_US),
+        false => max_us,
+    };
+    let kept: Vec<(u64, u64)> = speech
+        .iter()
+        .flat_map(|(transcript, mapper)| {
+            transcript
+                .words
+                .iter()
+                .filter(|w| {
+                    w.kind == WordKind::Word
+                        || (keep_sound_events && w.kind == WordKind::AudioEvent)
+                })
+                .flat_map(|w| mapper.source_range_to_edited(w.source_start_us, w.source_end_us))
+        })
+        .collect();
+    let cuts = crate::ranges::merge(cuts.iter().copied().filter(|(a, b)| a < b).collect());
+    // What plays once the cuts are made, with whether a cut comes right before and after it.
+    let mut left: Vec<(u64, u64, bool, bool)> = Vec::new();
+    for piece in pieces(&mapper) {
+        let (from, to) = (piece.edited_start, piece.edited_end);
+        let mut start = from;
+        let mut cut_before = piece.cut_before || cuts.iter().any(|&(_, b)| b == from);
+        for &(a, b) in cuts.iter().filter(|&&(a, b)| a < to && b > from) {
+            if a > start {
+                left.push((start, a, cut_before, true));
+            }
+            start = start.max(b);
+            cut_before = true;
+        }
+        if start < to {
+            let cut_after = piece.cut_after || cuts.iter().any(|&(a, _)| a == to);
+            left.push((start, to, cut_before, cut_after));
+        }
+    }
+    // The video's first and last moments have nothing on their other side.
+    if let Some(first) = left.first_mut() {
+        first.2 = false;
+    }
+    if let Some(last) = left.last_mut() {
+        last.3 = false;
+    }
+    left.into_iter()
+        .filter(|&(a, b, before, after)| {
+            before && after && b - a < max_us && !kept.iter().any(|&(s, e)| s < b && a < e)
+        })
+        .map(|(a, b, _, _)| (a, b))
+        .collect()
+}
+
 /// Kept words that lost more than word-edge refinement trims: cut partway through.
 fn clipped_words(out: &mut Builder, speech: &[(Transcript, TimelineMapper)]) {
     for (transcript, mapper) in speech {
@@ -772,6 +860,139 @@ fn captions(out: &mut Builder, root: &Path, document: &EditDocument) {
     }
 }
 
+/// Captions shown too briefly to read: one finding for all of them, at the first.
+fn caption_speed(out: &mut Builder, root: &Path, document: &EditDocument) {
+    let settings = &document.captions;
+    if !settings.enabled {
+        return;
+    }
+    let Some(cues) = crate::export::caption_track_cues(document, settings, |key| {
+        store::load_transcript(root, key).ok().flatten()
+    }) else {
+        return;
+    };
+    let fast: Vec<_> = cues
+        .iter()
+        .map(|(_, cue)| cue)
+        .filter(|cue| {
+            let shown = cue.end_us.saturating_sub(cue.start_us);
+            shown < CAPTION_MIN_US
+                || cue.words.len() as f64 / (shown.max(1) as f64 / 1e6) > CAPTION_MAX_WORDS_PER_S
+        })
+        .collect();
+    let Some(first) = fast.first() else {
+        return;
+    };
+    out.push(
+        Kind::CaptionsTooFast,
+        Severity::Info,
+        "Some captions go by too fast to read".into(),
+        format!(
+            "{} of {} captions are on screen under {} s or show more than {} words a second, \
+             the first at {}. Fewer words per caption gives each one longer.",
+            fast.len(),
+            cues.len(),
+            CAPTION_MIN_US as f64 / 1e6,
+            CAPTION_MAX_WORDS_PER_S,
+            clock(first.start_us)
+        ),
+    )
+    .at(first.start_us, first.end_us);
+}
+
+/// A `#RRGGBB` colour as 0 to 1 per channel, as the frame holds it (sRGB, not linear).
+fn srgb(hex: &str) -> [f64; 3] {
+    crate::project::layout::parse_hex_rgb(hex)
+        .unwrap_or([255, 255, 255])
+        .map(|c| c as f64 / 255.0)
+}
+
+/// WCAG's relative luminance of an sRGB colour, 0 to 1.
+fn luminance(rgb: [f64; 3]) -> f64 {
+    let [r, g, b] = rgb.map(|c| {
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// `top` at `alpha` over `under`, mixed as captions are drawn onto the frame (in sRGB).
+fn over(top: [f64; 3], alpha: f64, under: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| top[i] * alpha + under[i] * (1.0 - alpha))
+}
+
+fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// The weakest contrast caption text has with what is right behind its letters, over a black
+/// and a white picture: the box (mixed over the picture) or the picture, and the outline round
+/// the letters when there is one, whichever stands out more.
+fn caption_text_contrast(captions: &crate::captions::CaptionSettings) -> (f64, &'static str) {
+    let text = srgb(&captions.text_color);
+    let box_color = srgb(&captions.background_color);
+    let opacity = captions.background_opacity.clamp(0.0, 1.0) as f64;
+    [([0.0; 3], "dark"), ([1.0; 3], "light")]
+        .into_iter()
+        .map(|(picture, name)| {
+            let behind = if captions.background {
+                over(box_color, opacity, picture)
+            } else {
+                picture
+            };
+            let mut best = contrast(text, behind);
+            if captions.outline {
+                let ring = over([0.0; 3], CAPTION_OUTLINE_ALPHA, behind);
+                best = best.max(contrast(text, ring));
+            }
+            (best, name)
+        })
+        .fold((f64::INFINITY, "dark"), |worst, this| {
+            if this.0 < worst.0 {
+                this
+            } else {
+                worst
+            }
+        })
+}
+
+/// Caption text that its box or outline does not set apart from a dark or a light picture.
+/// The style's look decides it, so one finding for the video; the emphasis word is left alone
+/// (an accent, one word in a caption).
+fn caption_contrast(out: &mut Builder, document: &EditDocument) {
+    if !document.captions.enabled {
+        return;
+    }
+    let mut captions = document.captions.clone();
+    let style = crate::style::of(document);
+    crate::style::dress_captions(&mut captions, &style, crate::style::is_portrait(document));
+    let (ratio, picture) = caption_text_contrast(&captions);
+    if ratio >= CAPTION_MIN_CONTRAST {
+        return;
+    }
+    let backing = match (captions.background, captions.outline) {
+        (true, true) => "its box and outline",
+        (true, false) => "its box",
+        (false, true) => "its outline",
+        (false, false) => "nothing (no box or outline)",
+    };
+    out.push(
+        Kind::CaptionsLowContrast,
+        Severity::Warning,
+        "Captions are hard to read on some pictures".into(),
+        format!(
+            "Caption text {} has {backing} behind it, so over a {picture} picture it stands \
+             out only {ratio:.1}:1 (at least {CAPTION_MIN_CONTRAST}:1 reads). Change the \
+             style's caption text colour, or turn on its outline or a stronger box.",
+            captions.text_color
+        ),
+    );
+}
+
 fn chapters(out: &mut Builder, document: &EditDocument) {
     if document.chapters.is_empty() {
         return;
@@ -941,9 +1162,8 @@ fn brought_pictures(out: &mut Builder, root: &Path, document: &EditDocument) {
             crate::graphics::pictures::recorded(&crate::graphics::folder(root, &asset.id));
         let uncredited: Vec<&str> = pictures
             .iter()
-            .filter(|p| p.origin == crate::graphics::pictures::Origin::File)
-            .map(|p| p.source.as_str())
-            .filter(|s| !s.is_empty() && !description.contains(&s.to_lowercase()))
+            .filter_map(|p| p.credit())
+            .filter(|s| !description.contains(&s.to_lowercase()))
             .collect();
         if !uncredited.is_empty() {
             out.push(
@@ -994,7 +1214,7 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
             .and_then(|s| s.style)
             .unwrap_or_else(|| document.style.clone());
         let style = crate::style::store::resolve(&style_name);
-        let look = crate::image_library::look_for(&style);
+        let look = crate::image_library::look_for(&style, document.color_set);
         let strangers = crate::image_library::other_looks_in(&dir, &look.id);
         if !strangers.is_empty() {
             let names: Vec<String> = strangers.iter().map(|i| i.file_name()).collect();
@@ -1140,8 +1360,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
                 file: None,
             };
             // A family the style carries as a file is loaded by the render.
-            let style = crate::style::store::resolve(&style_name);
-            let fonts = &style.brand.fonts;
+            let kit = crate::style::store::resolve(&style_name).kit();
+            let fonts = &kit.type_.fonts;
             if [&fonts.title, &fonts.body]
                 .iter()
                 .any(|f| f.family.eq_ignore_ascii_case(&family) && f.file.is_some())
@@ -1155,8 +1375,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
                     format!("\"{}\" asks for a font that isn't there", asset.name),
                     format!(
                         "{family} is not installed on this computer, so it renders in a \
-                         fallback. Use the style's fonts (var(--brand-font), \
-                         var(--brand-body-font)) or one that is installed."
+                         fallback. Use the style's fonts (var(--type-font-title), \
+                         var(--type-font-body)) or one that is installed."
                     ),
                 )
                 .at(clip.start_us, clip.end_us());
@@ -1187,6 +1407,64 @@ fn graphic_words(dir: &Path) -> usize {
         .map(|t| words(t))
         .sum();
     variables + fixed
+}
+
+/// The texts a graphic made from a template shows, when every one is still that template's
+/// example; `None` when it has no template, no example text, or any of it was changed.
+fn template_example_left(dir: &Path) -> Option<Vec<String>> {
+    let source = crate::graphics::read_source(dir).ok()?;
+    let template = crate::graphics::templates::find(source.template.as_deref()?).ok()?;
+    let examples: Vec<_> = crate::graphics::parse_declarations(template.html())
+        .ok()?
+        .into_iter()
+        .filter(|d| d.kind == "string" && d.default.as_str().is_some_and(|t| !t.is_empty()))
+        .collect();
+    let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).ok()?;
+    let own = crate::graphics::parse_declarations(&html).ok()?;
+    let shown = |id: &str| {
+        source
+            .variables
+            .get(id)
+            .or_else(|| own.iter().find(|d| d.id == id).map(|d| &d.default))
+            .cloned()
+    };
+    let untouched = examples
+        .iter()
+        .all(|d| shown(&d.id).as_ref() == Some(&d.default));
+    (untouched && !examples.is_empty()).then(|| {
+        examples
+            .iter()
+            .filter_map(|d| d.default.as_str().map(String::from))
+            .collect()
+    })
+}
+
+/// Graphics made from a template whose every text is still the template's example ("Save
+/// before you switch branches"): its variables were left out when it was added.
+fn graphic_sample_text(out: &mut Builder, root: &Path, document: &EditDocument) {
+    let mut seen: Vec<&str> = Vec::new();
+    for clip in document.sequence.video_tracks().flat_map(|t| &t.clips) {
+        let Some(asset) = document.asset(&clip.asset).filter(|a| a.is_graphic()) else {
+            continue;
+        };
+        if seen.contains(&asset.id.as_str()) {
+            continue;
+        }
+        seen.push(&asset.id);
+        let Some(left) = template_example_left(&crate::graphics::folder(root, &asset.id)) else {
+            continue;
+        };
+        out.push(
+            Kind::GraphicSampleText,
+            Severity::Warning,
+            format!("\"{}\" still shows its template's example text", asset.name),
+            format!(
+                "It reads \"{}\". Give it its own (`graphic_set` `variables`).",
+                left.join(" / ")
+            ),
+        )
+        .at(clip.start_us, clip.end_us());
+    }
 }
 
 /// Graphics on screen for less time than their words take to read (about three a second):
@@ -1223,8 +1501,8 @@ fn graphic_reading_time(out: &mut Builder, root: &Path, document: &EditDocument)
 const MIN_TEXT_SHARE: f64 = 0.028;
 
 /// A CSS `font-size` value in vmin of a composition whose short side is `short_px`, with the
-/// look's `--look-*` tokens: `8vmin`, `40px`, `var(--look-body)`, `calc(var(--look-label) *
-/// 0.8)`. `None` for what can't be told from the file alone (em, %, clamp...).
+/// look's tokens (`--type-*`...): `8vmin`, `40px`, `var(--type-text)`, `calc(var(--type-label)
+/// * 0.8)`. `None` for what can't be told from the file alone (em, %, clamp...).
 fn font_size_vmin(
     value: &str,
     tokens: &std::collections::BTreeMap<String, String>,
@@ -1242,7 +1520,7 @@ fn font_size_vmin(
         return n.trim().parse::<f64>().ok().map(|px| px / short_px * 100.0);
     }
     if let Some(name) = value
-        .strip_prefix("var(--look-")
+        .strip_prefix("var(--")
         .and_then(|v| v.strip_suffix(')'))
     {
         let name = name.split(',').next()?.trim();
@@ -1290,7 +1568,7 @@ fn graphic_text_size(out: &mut Builder, root: &Path, document: &EditDocument) {
             .look
             .lines()
             .filter_map(|line| {
-                let (name, value) = line.trim().strip_prefix("--look-")?.split_once(':')?;
+                let (name, value) = line.trim().strip_prefix("--")?.split_once(':')?;
                 Some((
                     name.trim().to_string(),
                     value.trim().trim_end_matches(';').to_string(),
@@ -1415,6 +1693,67 @@ fn past_media_end(out: &mut Builder, document: &EditDocument) {
     }
 }
 
+/// Footage that plays this long twice is a repeat a viewer notices.
+const REPEAT_MIN_US: u64 = 1_000_000;
+
+/// The same part of one recording or video shown twice, at different moments: a viewer sees the
+/// scene again. Stills and graphics repeat freely; two copies on screen at once (a background
+/// copy under the picture) are a look, not a repeat; nor is a copy played slower, a replay
+/// (GAM-1).
+fn repeated_footage(out: &mut Builder, document: &EditDocument) {
+    let mut shown: std::collections::BTreeMap<(&str, &str), Vec<&crate::sequence::Clip>> =
+        Default::default();
+    for track in document.sequence.video_tracks().filter(|t| !t.hidden) {
+        for clip in &track.clips {
+            if document.asset(&clip.asset).is_some_and(|a| !a.is_still()) {
+                shown
+                    .entry((clip.asset.as_str(), clip.stream.as_str()))
+                    .or_default()
+                    .push(clip);
+            }
+        }
+    }
+    for clips in shown.values_mut().filter(|c| c.len() > 1) {
+        clips.sort_by_key(|c| c.start_us);
+        for (i, later) in clips.iter().enumerate().skip(1) {
+            let Some((earlier, from, to)) = clips[..i]
+                .iter()
+                .filter(|e| e.end_us() <= later.start_us && later.speed >= e.speed)
+                .map(|e| (e, e.in_us.max(later.in_us), e.out_us().min(later.out_us())))
+                .filter(|(_, from, to)| to.saturating_sub(*from) >= REPEAT_MIN_US)
+                .max_by_key(|(_, from, to)| to - from)
+            else {
+                continue;
+            };
+            let name = document
+                .asset(&later.asset)
+                .map(|a| a.name.clone())
+                .unwrap_or_default();
+            // Where the repeated part plays the second time.
+            let start =
+                later.start_us + crate::sequence::timeline_len(from - later.in_us, later.speed);
+            let end =
+                (start + crate::sequence::timeline_len(to - from, later.speed)).min(later.end_us());
+            out.push(
+                Kind::RepeatedFootage,
+                Severity::Warning,
+                "The same footage plays twice".into(),
+                format!(
+                    "{} of \"{name}\" at {} already played at {}. Cut one, or use other \
+                     footage there.",
+                    seconds(to - from),
+                    clock(start),
+                    clock(
+                        earlier.start_us
+                            + crate::sequence::timeline_len(from - earlier.in_us, earlier.speed)
+                    )
+                ),
+            )
+            .at(start, end);
+        }
+    }
+}
+
 /// The report as text, for agents and the CLI: one line per finding with its id.
 pub fn report_text(report: &CheckReport) -> String {
     if report.findings.is_empty() {
@@ -1479,7 +1818,16 @@ fn finding_line(f: &Finding) -> String {
         .as_ref()
         .map(|label| format!(" Fix: {label}."))
         .unwrap_or_default();
-    format!("- [{severity}]{at} {}: {} {}{fix}", f.id, f.title, f.detail)
+    // Titles are headings in the dialog, so most have no full stop of their own.
+    let stop = if f.title.ends_with(['.', '!', '?', ':']) || f.detail.is_empty() {
+        ""
+    } else {
+        "."
+    };
+    format!(
+        "- [{severity}]{at} {}: {}{stop} {}{fix}",
+        f.id, f.title, f.detail
+    )
 }
 
 #[cfg(test)]
@@ -1565,6 +1913,62 @@ mod tests {
     }
 
     #[test]
+    fn footage_shown_twice_is_found_and_split_or_stacked_footage_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = document(30);
+        // A split plays each part once: no repeat.
+        let split = SequenceEdit::Split {
+            at_us: 10 * S,
+            clip_ids: Vec::new(),
+        };
+        doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &split)
+            .unwrap()
+            .0;
+        assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::RepeatedFootage));
+        // The screen's 2-6 s shown again after the end of the video.
+        let video = doc
+            .sequence
+            .tracks
+            .iter()
+            .position(|t| t.kind == crate::sequence::TrackKind::Video)
+            .unwrap();
+        let mut again = doc.sequence.tracks[video].clips[0].clone();
+        again.id = "again".into();
+        again.link = None;
+        again.start_us = 30 * S;
+        again.in_us = 2 * S;
+        again.duration_us = 4 * S;
+        doc.sequence.tracks[video].clips.push(again.clone());
+        let report = run(dir.path(), &doc, &[]);
+        let repeats: Vec<&Finding> = report
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::RepeatedFootage)
+            .collect();
+        assert_eq!(repeats.len(), 1, "{:?}", report.findings);
+        assert_eq!(repeats[0].start_us, Some(30 * S));
+        assert_eq!(repeats[0].end_us, Some(34 * S));
+        assert!(
+            repeats[0].detail.contains("0:02.0"),
+            "{}",
+            repeats[0].detail
+        );
+        // Played again slower, it is a replay.
+        let last = doc.sequence.tracks[video].clips.len() - 1;
+        doc.sequence.tracks[video].clips[last].speed = 0.5;
+        doc.sequence.tracks[video].clips[last].duration_us = 8 * S;
+        assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::RepeatedFootage));
+        doc.sequence.tracks[video].clips[last].speed = 1.0;
+        doc.sequence.tracks[video].clips[last].duration_us = 4 * S;
+        // Under a second of overlap is fine.
+        let clips = &mut doc.sequence.tracks[video].clips;
+        let last = clips.len() - 1;
+        clips[last].in_us = 29_500 * MS;
+        clips[last].duration_us = 500 * MS;
+        assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::RepeatedFootage));
+    }
+
+    #[test]
     fn a_blip_between_cuts_is_found_and_a_short_word_is_not() {
         let dir = tempfile::tempdir().unwrap();
         // Words at 1-2 s and "so" at 5.0-5.2 s; everything else around them is cut.
@@ -1590,6 +1994,107 @@ mod tests {
                 end_us: 2200 * MS
             })
         );
+    }
+
+    /// Cuts `cuts` with the blips they leave, as a pass does.
+    fn cut_as_a_pass(root: &Path, doc: &mut EditDocument, cuts: &[(u64, u64)], max_us: u64) {
+        let mut all = cuts.to_vec();
+        all.extend(blips_after(root, doc, cuts, max_us, false));
+        cut(doc, &all);
+    }
+
+    fn fragments(root: &Path, doc: &EditDocument) -> usize {
+        run(root, doc, &[])
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::Fragment)
+            .count()
+    }
+
+    #[test]
+    fn a_pass_cuts_the_blip_its_two_cuts_leave() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("hello", 1000, 2000), ("there", 5000, 5500)]);
+        let mut doc = document(20);
+        // Two cuts 0.15 s apart: 2.0-3.0 s and 3.15-4.9 s.
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &cuts, 300 * MS, false),
+            vec![(3 * S, 3150 * MS)]
+        );
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 300 * MS);
+        assert_eq!(fragments(dir.path(), &doc), 0);
+        // 2 s, the blip and 1.75 s are gone.
+        assert_eq!(doc.duration_us(), 20 * S - 2900 * MS);
+        // A blip an earlier edit left goes with the next pass, wherever it cuts.
+        let mut doc = document(20);
+        cut(&mut doc, &cuts);
+        assert_eq!(fragments(dir.path(), &doc), 1);
+        let later = [(10 * S, 11 * S)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &later, 300 * MS, false),
+            vec![(2 * S, 2150 * MS)]
+        );
+    }
+
+    #[test]
+    fn a_short_piece_with_a_word_in_it_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        // "so" at 3.0-3.1 s sits in the 0.15 s left between the cuts.
+        save_words(
+            dir.path(),
+            &[
+                ("hello", 1000, 2000),
+                ("so", 3000, 3100),
+                ("there", 5000, 5500),
+            ],
+        );
+        let mut doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert!(blips_after(dir.path(), &doc, &cuts, 300 * MS, false).is_empty());
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 300 * MS);
+        assert_eq!(doc.duration_us(), 20 * S - 2750 * MS);
+    }
+
+    #[test]
+    fn a_tagged_sound_keeps_its_piece_only_when_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut words: Vec<_> = [("hello", 1000, 2000), ("[typing]", 3000, 3100)]
+            .iter()
+            .map(|(t, s, e)| test_word(t, *s, *e))
+            .collect();
+        words[1].kind = WordKind::AudioEvent;
+        for (i, w) in words.iter_mut().enumerate() {
+            w.id = format!("w-{i}");
+        }
+        let transcript = Transcript::new(
+            "rec.mic".into(),
+            ProviderKind::Parakeet,
+            "test".into(),
+            None,
+            words,
+        );
+        store::save_transcript(dir.path(), &transcript).unwrap();
+        let doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert_eq!(
+            blips_after(dir.path(), &doc, &cuts, 300 * MS, false).len(),
+            1
+        );
+        assert!(blips_after(dir.path(), &doc, &cuts, 300 * MS, true).is_empty());
+    }
+
+    #[test]
+    fn a_blip_length_of_zero_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("hello", 1000, 2000), ("there", 5000, 5500)]);
+        let mut doc = document(20);
+        let cuts = [(2 * S, 3 * S), (3150 * MS, 4900 * MS)];
+        assert!(blips_after(dir.path(), &doc, &cuts, 0, false).is_empty());
+        cut_as_a_pass(dir.path(), &mut doc, &cuts, 0);
+        assert_eq!(doc.duration_us(), 20 * S - 2750 * MS);
+        // The check still flags what is left.
+        assert_eq!(fragments(dir.path(), &doc), 1);
     }
 
     #[test]
@@ -1782,6 +2287,84 @@ mod tests {
     }
 
     #[test]
+    fn caption_text_that_does_not_stand_out_is_flagged() {
+        let plain = crate::captions::CaptionSettings::default();
+        // White with the dark outline: fine on any picture.
+        assert!(caption_text_contrast(&plain).0 > 6.0);
+        // White with nothing behind it disappears on a light picture.
+        let bare = crate::captions::CaptionSettings {
+            outline: false,
+            ..plain.clone()
+        };
+        let (ratio, picture) = caption_text_contrast(&bare);
+        assert!((ratio - 1.0).abs() < 1e-9 && picture == "light");
+        // A strong dark box carries it again; a faint one does not.
+        let boxed = |opacity| crate::captions::CaptionSettings {
+            background: true,
+            background_opacity: opacity,
+            ..bare.clone()
+        };
+        assert!(caption_text_contrast(&boxed(0.55)).0 >= CAPTION_MIN_CONTRAST);
+        assert!(caption_text_contrast(&boxed(0.1)).0 < CAPTION_MIN_CONTRAST);
+        // Dark text with the dark outline vanishes on a dark picture.
+        let dark = crate::captions::CaptionSettings {
+            text_color: "#1D1D1F".into(),
+            ..plain.clone()
+        };
+        let (ratio, picture) = caption_text_contrast(&dark);
+        assert!(ratio < CAPTION_MIN_CONTRAST && picture == "dark", "{ratio}");
+    }
+
+    #[test]
+    fn every_built_in_style_has_readable_captions() {
+        for style in crate::style::builtin() {
+            let id = &style.name;
+            for portrait in [false, true] {
+                let mut captions = crate::captions::CaptionSettings::default();
+                crate::style::dress_captions(&mut captions, &style, portrait);
+                let (ratio, picture) = caption_text_contrast(&captions);
+                assert!(
+                    ratio >= CAPTION_MIN_CONTRAST,
+                    "{id} (portrait {portrait}): {ratio:.2} on {picture}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn captions_gone_before_they_can_be_read_get_a_hint() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(
+            dir.path(),
+            &[
+                ("one", 1000, 1040),
+                ("two", 1040, 1080),
+                ("three", 1080, 1120),
+                ("four", 1120, 1160),
+                ("five.", 1160, 1200),
+                ("Then", 4000, 4400),
+                ("slowly", 4400, 5000),
+            ],
+        );
+        let mut doc = document(10);
+        doc.captions.enabled = true;
+        let report = run(dir.path(), &doc, &[]);
+        let hint = report
+            .findings
+            .iter()
+            .find(|f| f.kind == Kind::CaptionsTooFast)
+            .expect("five words in 200 ms, held 400 ms more");
+        assert!(
+            hint.detail.starts_with("1 of 2 captions"),
+            "{}",
+            hint.detail
+        );
+        assert_eq!(hint.start_us, Some(1_000_000));
+        doc.captions.enabled = false;
+        assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::CaptionsTooFast));
+    }
+
+    #[test]
     fn a_graphic_with_more_words_than_its_time_gets_a_hint() {
         let dir = tempfile::tempdir().unwrap();
         let mut variables = serde_json::Map::new();
@@ -1825,19 +2408,75 @@ mod tests {
         assert!(!kinds(&place(10 * S)).contains(&Kind::GraphicReadingTime));
     }
 
+    #[test]
+    fn a_template_graphic_left_with_its_example_text_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        let check = |variables: serde_json::Map<String, serde_json::Value>| {
+            let asset = crate::graphics::create(dir.path(), "key-point", None, &variables).unwrap();
+            let mut doc = document(60);
+            doc.assets.push(asset.clone());
+            let edit = SequenceEdit::OnNewTrack {
+                track_kind: crate::sequence::TrackKind::Video,
+                edit: Box::new(SequenceEdit::PlaceAsset {
+                    asset_id: asset.id.clone(),
+                    at_us: 5 * S,
+                    track_id: None,
+                    streams: Vec::new(),
+                    range: None,
+                }),
+            };
+            doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &edit)
+                .unwrap()
+                .0;
+            run(dir.path(), &doc, &[])
+                .findings
+                .into_iter()
+                .find(|f| f.kind == Kind::GraphicSampleText)
+        };
+        let left = check(Default::default()).expect("no variables given");
+        assert_eq!(left.severity, Severity::Warning);
+        assert!(left.title.contains("Key point"), "{}", left.title);
+        assert!(
+            left.detail.contains("Save before you switch"),
+            "{}",
+            left.detail
+        );
+        assert_eq!(left.start_us, Some(5 * S));
+        // One text of its own is enough: the rest may be the template's on purpose.
+        let mut variables = serde_json::Map::new();
+        variables.insert("statement".into(), "Three clicks clean a tutorial".into());
+        assert!(check(variables).is_none());
+        // A shot the graphics shot maker made has none of it (GEN-3).
+        use crate::faceless::shots::ShotMaker;
+        let shot = crate::faceless::shots::Graphics
+            .make(
+                &crate::faceless::shots::ShotSpec {
+                    shot: crate::faceless::script::Shot {
+                        what: "Ana finds the letter".into(),
+                        template: Some("key-point".into()),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                5 * S,
+            )
+            .unwrap();
+        assert!(check(shot.variables).is_none());
+    }
+
     /// Text under 2.8% of the screen's short side is flagged as too small for a phone; the
     /// sizes are read from the composition and the look's tokens (GAP-030).
     #[test]
     fn graphic_text_too_small_for_a_phone_is_flagged() {
         let tokens: std::collections::BTreeMap<String, String> = [
-            ("label".to_string(), "3vmin".to_string()),
-            ("body".to_string(), "var(--look-label)".to_string()),
+            ("type-label".to_string(), "3vmin".to_string()),
+            ("type-text".to_string(), "var(--type-label)".to_string()),
         ]
         .into();
         let size = |v: &str| font_size_vmin(v, &tokens, 1080.0, 0);
-        assert_eq!(size("var(--look-body)"), Some(3.0));
-        assert!((size("calc(var(--look-label) * 0.8)").unwrap() - 2.4).abs() < 1e-9);
-        assert!((size("calc(0.5 * var(--look-label))").unwrap() - 1.5).abs() < 1e-9);
+        assert_eq!(size("var(--type-text)"), Some(3.0));
+        assert!((size("calc(var(--type-label) * 0.8)").unwrap() - 2.4).abs() < 1e-9);
+        assert!((size("calc(0.5 * var(--type-label))").unwrap() - 1.5).abs() < 1e-9);
         assert_eq!(size("54px"), Some(5.0));
         assert_eq!(size("1.2em"), None);
 
@@ -1931,7 +2570,7 @@ mod tests {
     fn a_composition_asks_for_the_first_family_of_each_list() {
         let html = r#"<style>body{font-family:-apple-system,"Segoe UI",sans-serif}
             .title { font-family: 'Fancy Display', Inter, serif; }
-            .note{font-family:var(--brand-font),sans-serif}
+            .note{font-family:var(--type-font-body),sans-serif}
             .tag{font-family: "Fancy Display"}</style>
             <div style="font-family: Mono Pro; color: red">x</div>"#;
         assert_eq!(wanted_families(html), ["Fancy Display", "Mono Pro"]);
@@ -1951,5 +2590,25 @@ mod tests {
         assert_eq!(report.findings[0].kind, Kind::MissingMedia);
         assert_eq!(report.findings[0].severity, Severity::Error);
         assert!(report_text(&report).contains("[error]"));
+    }
+
+    #[test]
+    fn a_finding_line_reads_as_two_sentences() {
+        let finding = |title: &str| Finding {
+            id: "chapter_too_short-0".into(),
+            kind: Kind::MissingMedia,
+            severity: Severity::Warning,
+            title: title.into(),
+            detail: "It lasts 5.71 s.".into(),
+            start_us: Some(0),
+            end_us: Some(5_710_000),
+            fix_label: None,
+            fix: None,
+        };
+        assert_eq!(
+            finding_line(&finding("Chapter \"Intro\" is short")),
+            "- [warning] 0:00.0-0:05.7 chapter_too_short-0: Chapter \"Intro\" is short. It lasts 5.71 s."
+        );
+        assert!(finding_line(&finding("Is it short?")).contains("short? It"));
     }
 }

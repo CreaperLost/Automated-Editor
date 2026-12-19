@@ -14,6 +14,7 @@ import {
   Loader2,
   Redo2,
   RotateCcw,
+  Settings,
   SlidersHorizontal,
   Undo2,
   Upload,
@@ -36,15 +37,13 @@ import {
   resetWorkspaceLayout,
   type LayoutPreset,
 } from "../layout/dockLayout";
-import { useAgentStore } from "../../stores/agentStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { PresetMenu } from "../presets/PresetMenu";
 import { HistoryPopover } from "./HistoryPopover";
 import { Button, IconButton, Menu, MenuButton, Tabs, cn, type MenuEntry } from "../ui";
 
 // Loaded when first opened.
-const AgentsDialog = React.lazy(() => import("../settings/AgentsDialog").then((m) => ({ default: m.AgentsDialog })));
-const AccountsDialog = React.lazy(() => import("../settings/AccountsDialog").then((m) => ({ default: m.AccountsDialog })));
-const HotkeysDialog = React.lazy(() => import("../settings/HotkeysDialog").then((m) => ({ default: m.HotkeysDialog })));
+const SettingsWindow = React.lazy(() => import("../settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 
 interface EditorTopBarProps {
   onOpenExport: () => void;
@@ -88,13 +87,11 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   // Faceless is a tab only for a faceless production.
   const faceless = useFacelessStore((s) => s.production);
   const bindings = useHotkeyStore((s) => s.bindings);
-  const [hotkeysOpen, setHotkeysOpen] = useState(false);
   const advancedSettings = useUiMode((s) => s.advanced);
   const setAdvancedSettings = useUiMode((s) => s.setAdvanced);
-  // The Agent panel opens it too.
-  const agentsOpen = useAgentStore((s) => s.dialogOpen);
-  const [accountsOpen, setAccountsOpen] = useState(false);
-  const setAgentsOpen = useAgentStore((s) => s.setDialogOpen);
+  // The Agent panel and the Preset menu open it too.
+  const settingsOpen = useSettingsWindow((s) => s.page !== null);
+  const openSettings = useSettingsWindow((s) => s.openSettings);
 
   const shortcut = (action: "undo" | "redo") => (bindings[action][0] ? formatBinding(bindings[action][0]) : undefined);
   const run = (work: () => Promise<unknown>) => void work().catch((err) => onError(String(err)));
@@ -147,9 +144,10 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
       checked: advancedSettings,
       onSelect: () => setAdvancedSettings(!advancedSettings),
     },
-    { label: "Keyboard shortcuts…", icon: Keyboard, onSelect: () => setHotkeysOpen(true) },
-    { label: "AI agents…", icon: Bot, onSelect: () => setAgentsOpen(true) },
-    { label: "Accounts…", icon: Upload, onSelect: () => setAccountsOpen(true) },
+    { label: "Settings…", icon: Settings, onSelect: () => openSettings("general") },
+    { label: "Keyboard shortcuts…", icon: Keyboard, onSelect: () => openSettings("shortcuts") },
+    { label: "AI agents…", icon: Bot, onSelect: () => openSettings("agents") },
+    { label: "Accounts…", icon: Upload, onSelect: () => openSettings("accounts") },
   ];
 
   return (
@@ -179,7 +177,10 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
         <>
           <div className="h-6 w-px bg-studio-800 mx-1 shrink-0" aria-hidden />
           <ProjectName />
-          <SaveIndicator />
+          {/* Fixed width, so Saving… and Saved don't move undo and redo. */}
+          <div className="shrink-0 w-8 lg:w-[6.5rem] flex items-center">
+            <SaveIndicator />
+          </div>
           <div className="h-6 w-px bg-studio-800 mx-1 shrink-0" aria-hidden />
           <div className="flex items-center gap-0.5 shrink-0">
             <IconButton
@@ -209,7 +210,6 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
             onChange={setWorkspace}
             items={[
               { value: "edit", label: "Edit", title: "Edit the video on the timeline" },
-              { value: "cleanup", label: "Cleanup", title: "Clean up: jump cuts, mouth noises and the transcript beside the preview and the timeline" },
               { value: "shorts", label: "Shorts", title: "Shorts from a take: your camera and voice, with footage and graphics from this video under it" },
               { value: "clips", label: "Clips", title: "Clips: the best moments cut out of this video, each with its own timeline and look" },
               ...(faceless
@@ -253,9 +253,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
         )}
       </div>
       <Suspense fallback={null}>
-        {hotkeysOpen && <HotkeysDialog onClose={() => setHotkeysOpen(false)} />}
-        {agentsOpen && <AgentsDialog onClose={() => setAgentsOpen(false)} />}
-        {accountsOpen && <AccountsDialog onClose={() => setAccountsOpen(false)} />}
+        {settingsOpen && <SettingsWindow onError={onError} />}
       </Suspense>
     </header>
   );
@@ -309,7 +307,7 @@ const ProjectName: React.FC = () => {
           e.currentTarget.blur();
         }
       }}
-      className="h-control min-w-0 max-w-[18rem] rounded-control border border-transparent bg-transparent px-2 text-body font-semibold text-studio-100 truncate select-text transition-colors hover:border-studio-700 hover:bg-studio-850 focus:border-accent-hover focus:bg-studio-950 focus:outline-none"
+      className="h-control min-w-0 max-w-[18rem] rounded-control border border-transparent bg-transparent px-2 text-body font-semibold text-studio-100 truncate select-text transition-colors hover:border-studio-700 hover:bg-studio-850 focus:border-accent-hover focus:bg-studio-950 focus:outline-hidden"
     />
   );
 };
@@ -334,9 +332,9 @@ const SaveIndicator: React.FC = () => {
         type="button"
         onClick={clearFailure}
         title={`The last change was not saved: ${failed}\nClick to dismiss.`}
-        className="inline-flex items-center gap-1.5 h-control px-2 rounded-control text-label text-danger-fg hover:bg-danger/10 shrink-0"
+        className="inline-flex items-center gap-1.5 h-control px-1.5 rounded-control text-label text-danger-fg hover:bg-danger/10 shrink-0 whitespace-nowrap"
       >
-        <AlertCircle className="w-4 h-4" /> Not saved
+        <AlertCircle className="w-4 h-4" /> <span className="hidden lg:inline">Not saved</span>
       </button>
     );
   }

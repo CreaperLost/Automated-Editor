@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Captions } from "lucide-react";
-import { Button } from "../ui";
+import { Captions, Combine, EyeOff, Pencil, Scissors, Sparkles } from "lucide-react";
+import { Button, type MenuEntry } from "../ui";
 import { api } from "../../lib/ipc";
+import { captionCountsText, captionTrackMeta } from "../../lib/captionCounts";
 import type { CaptionCueView, CaptionEdit, CaptionTrackView } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { HeaderRow, ResizeGrip, type TimelineView } from "./timelineShared";
@@ -75,38 +76,94 @@ export function useCaptionLane({
     }
   };
   const cue = selected !== null ? track.cues[selected] : undefined;
+  /** The word of `of` at the playhead, or -1. */
+  const wordAtPlayhead = (of: CaptionCueView) => {
+    const now = view.nowUs();
+    return now >= of.endUs ? -1 : of.wordStartsUs.filter((start) => start <= now).length - 1;
+  };
+  /** Where `of` splits at the playhead: the first word at or after it, not the first word. */
+  const splitIndex = (of: CaptionCueView) => of.wordStartsUs.findIndex((start, i) => i > 0 && start >= view.nowUs());
   /** A new caption starts at the first word at or after the playhead. */
-  const splitCue = () => {
+  const splitCue = (index = selected) => {
+    const cue = index !== null ? track.cues[index] : undefined;
     if (!cue) return;
-    const index = cue.wordStartsUs.findIndex((start, i) => i > 0 && start >= view.nowUs());
-    if (index <= 0) {
+    const at = splitIndex(cue);
+    if (at <= 0) {
       onError("Put the playhead between two words of the caption to split it.");
       return;
     }
-    void edit(cue, { kind: "split", wordId: cue.wordIds[index] });
+    void edit(cue, { kind: "split", wordId: cue.wordIds[at] });
   };
   // Only into the caption before it from the same recording.
-  const mergeable = !!cue && selected !== null && track.cues[selected - 1]?.trackId === cue.trackId;
-  const mergeCue = () => {
-    if (!cue || !mergeable) return;
+  const canMerge = (index: number | null) => index !== null && !!track.cues[index] && track.cues[index - 1]?.trackId === track.cues[index].trackId;
+  const mergeable = canMerge(selected);
+  const mergeCue = (index = selected) => {
+    const cue = index !== null ? track.cues[index] : undefined;
+    if (!cue || !canMerge(index)) return;
     void edit(cue, { kind: "merge", wordId: cue.wordIds[0] });
   };
   /** The word at the playhead becomes the caption's emphasis word, or stops being it. */
-  const emphasizeWord = () => {
+  const emphasizeWord = (index = selected) => {
+    const cue = index !== null ? track.cues[index] : undefined;
     if (!cue) return;
-    const now = view.nowUs();
-    const index = cue.wordStartsUs.filter((start) => start <= now).length - 1;
-    if (index < 0 || now >= cue.endUs) {
+    const word = wordAtPlayhead(cue);
+    if (word < 0) {
       onError("Put the playhead on the word of the caption to draw in the accent.");
       return;
     }
-    const wordId = cue.wordIds[index];
+    const wordId = cue.wordIds[word];
     void edit(cue, { kind: "emphasis", wordIds: [wordId], on: cue.emphasis !== wordId });
   };
-  const hideCue = () => {
+  const hideCue = (index = selected) => {
+    const cue = index !== null ? track.cues[index] : undefined;
     if (!cue) return;
     void edit(cue, { kind: "hide", wordIds: cue.wordIds, hidden: true });
     setSelected(null);
+  };
+  /** The right-click menu on caption `index` (UI-18): it is selected, and each entry is a button's or key's. */
+  const menuFor = (index: number): { label: string; entries: MenuEntry[] } | null => {
+    const item = track.cues[index];
+    if (!item) return null;
+    setSelected(index);
+    onPicked();
+    const word = wordAtPlayhead(item);
+    const onWord = word >= 0 && view.nowUs() >= item.startUs;
+    return {
+      label: "Caption",
+      entries: [
+        { label: "Edit the text", icon: Pencil, onSelect: () => setTyping({ index, text: item.text }) },
+        {
+          label: "Split at playhead",
+          icon: Scissors,
+          hint: hint("split").replace(/^ \(|\)$/g, "") || undefined,
+          disabled: !onWord || splitIndex(item) <= 0,
+          disabledReason: "The playhead is not between two of its words",
+          onSelect: () => splitCue(index),
+        },
+        {
+          label: "Join to the one before",
+          icon: Combine,
+          disabled: !canMerge(index),
+          disabledReason: "No caption before it from the same recording",
+          onSelect: () => mergeCue(index),
+        },
+        {
+          label: onWord && item.emphasis === item.wordIds[word] ? "Stop the emphasis" : "Emphasis on the word at playhead",
+          icon: Sparkles,
+          disabled: !onWord,
+          disabledReason: "The playhead is not on one of its words",
+          onSelect: () => emphasizeWord(index),
+        },
+        { kind: "separator" },
+        {
+          label: "Hide",
+          icon: EyeOff,
+          hint: hint("deleteSelection").replace(/^ \(|\)$/g, "") || undefined,
+          danger: true,
+          onSelect: () => hideCue(index),
+        },
+      ],
+    };
   };
   const endDrag = () => {
     const current = drag;
@@ -142,6 +199,7 @@ export function useCaptionLane({
   });
 
   const shown = !!track.trackId;
+  const minOnScreenMs = openedProject?.captions?.minOnScreenMs ?? 0;
   const header = shown ? (
     <HeaderRow
       key="captions"
@@ -149,21 +207,22 @@ export function useCaptionLane({
       tone="caption"
       icon={Captions}
       name="Captions"
-      meta={openedProject?.captions?.enabled ? `${track.cues.length} shown` : "Off in export"}
+      meta={openedProject?.captions?.enabled ? captionTrackMeta(track.cues.length, track.counts) : "Off in export"}
+      title={captionCountsText(track.counts, minOnScreenMs) || undefined}
       grip={<ResizeGrip label="the captions track" height={height} onResize={onResize} />}
       actions={
         cue && (
           <>
-            <Button size="sm" variant="ghost" onClick={splitCue} title={`Split the caption at the playhead${hint("split")}`}>
+            <Button size="sm" variant="ghost" onClick={() => splitCue()} title={`Split the caption at the playhead${hint("split")}`}>
               Split
             </Button>
-            <Button size="sm" variant="ghost" onClick={mergeCue} disabled={!mergeable} title="Join this caption to the one before it">
+            <Button size="sm" variant="ghost" onClick={() => mergeCue()} disabled={!mergeable} title="Join this caption to the one before it">
               Merge
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              onClick={emphasizeWord}
+              onClick={() => emphasizeWord()}
               title="Draw the word at the playhead in the accent (the caption's emphasis word); again to stop"
             >
               Emphasis
@@ -171,8 +230,8 @@ export function useCaptionLane({
             <Button
               size="sm"
               variant="ghost"
-              onClick={hideCue}
-              className="text-danger-fg hover:!bg-danger/15"
+              onClick={() => hideCue()}
+              className="text-danger-fg hover:bg-danger/15!"
               title={`Hide this caption (the sound stays)${hint("deleteSelection")}`}
             >
               Hide
@@ -196,6 +255,7 @@ export function useCaptionLane({
             <div
               key={`${item.trackId}-${item.wordIds[0]}-${index}`}
               role="button"
+              data-caption-index={index}
               aria-label={`Caption: ${item.text}`}
               aria-pressed={isSelected}
               className={`absolute top-1 bottom-1 rounded-control border overflow-hidden flex items-center px-2 cursor-grab ${
@@ -208,7 +268,7 @@ export function useCaptionLane({
                 width: view.pct(Math.max(1, endUs - startUs)),
                 minWidth: editing ? 160 : undefined,
               }}
-              title={`${item.text}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
+              title={`${item.text}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
               onClick={(event) => {
                 event.stopPropagation();
                 setSelected(index);
@@ -237,7 +297,7 @@ export function useCaptionLane({
                     }
                   }}
                   onBlur={() => setTyping(null)}
-                  className="w-full bg-studio-950 text-meta text-white px-1.5 h-6 rounded outline-none border border-caption"
+                  className="w-full bg-studio-950 text-meta text-white px-1.5 h-6 rounded-sm outline-hidden border border-caption"
                 />
               ) : (
                 <span className="text-meta text-studio-100 truncate pointer-events-none">
@@ -273,8 +333,9 @@ export function useCaptionLane({
     lane,
     /** A caption is selected: S and Delete act on it. */
     active: !!cue,
-    splitCue,
-    hideCue,
+    splitCue: () => splitCue(),
+    hideCue: () => hideCue(),
+    menuFor,
     clear: () => setSelected(null),
   };
 }

@@ -45,6 +45,23 @@ export function seekPlayback(timeUs: number) {
     .catch((err) => console.warn("[Playback] seek failed:", err));
 }
 
+/**
+ * Plays the shown timeline from `startUs` and pauses at `endUs` (a range, UI-18). The engine
+ * first takes what this window shows: the short being edited, or the video.
+ */
+export async function playRange(startUs: number, endUs: number) {
+  const { openedProject, viewShort, playbackShortId, applyPlaybackStatus } = useProjectStore.getState();
+  if (!openedProject || endUs <= startUs) return;
+  const handle = openedProject.projectHandle;
+  try {
+    const want = viewShort ?? null;
+    if ((playbackShortId ?? null) !== want) applyPlaybackStatus(await api.playbackFocusShort(handle, want, startUs, false));
+    applyPlaybackStatus(await api.playbackPlayRange(handle, startUs, endUs));
+  } catch (err) {
+    console.warn("[Playback] play range failed:", err);
+  }
+}
+
 /** The playback speeds offered: normal, a quarter faster, half as fast again, double. */
 export const PLAYBACK_SPEEDS = [1, 1.25, 1.5, 2] as const;
 

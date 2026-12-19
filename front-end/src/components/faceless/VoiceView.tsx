@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Mic } from "lucide-react";
-import { Button } from "../ui";
+import { AlertTriangle, CheckCircle2, Loader2, Mic } from "lucide-react";
+import { Button, Help } from "../ui";
 import { api } from "../../lib/ipc";
 import { listenTo } from "../../lib/windowSync";
 import type { FacelessVoice } from "../../lib/types";
@@ -45,13 +45,19 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
     void api.playbackSeek(openedProject.projectHandle, us).then(applyPlaybackStatus).catch(() => undefined);
   };
 
-  const run = async (work: () => Promise<{ voice: FacelessVoice; diagnostics: string[]; opened?: unknown }>) => {
+  const run = async (
+    work: () => Promise<{ voice: FacelessVoice; diagnostics: string[]; graphicsMoved?: number; opened?: unknown }>,
+  ) => {
     setError(null);
     setBusy("Starting");
     try {
       const result = await work();
       setVoice(result.voice);
-      setNotes(result.diagnostics);
+      const moved = result.graphicsMoved ?? 0;
+      setNotes([
+        ...result.diagnostics,
+        ...(moved > 0 ? [`${moved} graphic${moved === 1 ? "" : "s"} moved to stay on their words.`] : []),
+      ]);
       const store = useProjectStore.getState();
       if (result.opened) await store.applyOpenedProject(result.opened as never);
       store.bumpCaptions();
@@ -69,24 +75,34 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
         <Button
           size="sm"
           variant={voice ? "secondary" : "primary"}
-          icon={Mic}
+          icon={busy ? Loader2 : Mic}
           disabled={!ready || busy !== null}
           title={ready ? undefined : "Voice comes after the review"}
           onClick={() => void run(() => api.facelessVoice())}
         >
           {voice ? "Voice again" : "Voice the script"}
         </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={!ready || busy !== null}
+          title="A free voice on this computer (Kokoro), to check timing and visuals before the paid take. Downloads about 100 MB once, and the Parakeet model to time it if it isn't here."
+          onClick={() => void run(() => api.facelessVoice(undefined, true))}
+        >
+          Free draft
+        </Button>
+        {!busy && (
+          <Help>
+            Will (Eleven v4 Turbo) through OpenRouter, sped up 1.2×. Only scenes whose words changed are paid for again. Free draft reads it on this computer instead.
+          </Help>
+        )}
         {busy && <span className="text-meta text-studio-400 truncate">{busy}</span>}
       </div>
-      {!voice && !busy && (
-        <p className="text-meta text-studio-500">
-          Will (Eleven v4 Turbo) through OpenRouter, sped up 1.2×. Only scenes whose words changed are paid for again.
-        </p>
-      )}
       {error && <p className="text-meta text-danger-fg">{error}</p>}
       {voice && (
         <div className="space-y-1.5 text-meta text-studio-400">
           <p>
+            {voice.model === "kokoro-82m" && "Draft voice · "}
             {voice.scenes.length} scenes, {seconds(voice.durationUs)} on the timeline · {voice.heardWords} words heard
             {voice.generated > 0 && ` · ${voice.generated} voiced last time`}
             {voice.costUsd != null && voice.generated > 0 && ` · about $${voice.costUsd.toFixed(2)}`}
@@ -124,7 +140,12 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
               </ul>
             </div>
           )}
-          {(voice.issues.length > 0 || voice.lengthProblem) &&
+          {voice.model === "kokoro-82m" ? (
+            <p className="text-studio-500">
+              A draft is for timing and pictures: voice the script for the real take before it goes out.
+            </p>
+          ) : (
+            (voice.issues.length > 0 || voice.lengthProblem) &&
             (voice.accepted ? (
               <p className="flex items-center gap-1 text-success-fg">
                 <CheckCircle2 className="w-3 h-3" aria-hidden /> You listened and accepted it
@@ -142,7 +163,8 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
                 </Button>
                 <span className="text-studio-500">or fix the script and voice again</span>
               </div>
-            ))}
+            ))
+          )}
         </div>
       )}
     </div>

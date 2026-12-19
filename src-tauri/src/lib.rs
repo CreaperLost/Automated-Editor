@@ -13,6 +13,7 @@ pub mod assemble;
 pub mod bubble_hide;
 pub mod captions;
 pub mod chapters;
+pub mod character_library;
 pub mod check;
 pub mod commands;
 pub mod corrections;
@@ -27,6 +28,7 @@ pub mod files;
 pub mod fixtures;
 pub mod graphic_cues;
 pub mod graphics;
+pub mod hype;
 pub mod ids;
 pub mod image_library;
 pub mod joins;
@@ -35,9 +37,12 @@ pub mod lively;
 pub mod mcp;
 pub mod media;
 pub mod media_bin;
+pub mod models;
+pub mod moments;
 pub mod music_library;
 pub mod own_library;
 mod perf;
+pub mod photo_library;
 pub mod playback;
 pub mod preset;
 #[cfg(test)]
@@ -50,6 +55,7 @@ pub mod reframe;
 pub mod render;
 pub mod render_cli;
 pub mod secrets;
+pub mod self_test;
 pub mod sequence;
 pub mod shorts;
 #[cfg(test)]
@@ -66,6 +72,7 @@ pub mod telemetry;
 pub mod timeline;
 pub mod transcript;
 pub mod under_take;
+pub mod video_research;
 pub mod web_video;
 pub mod window_crop;
 pub mod zoom;
@@ -158,20 +165,22 @@ async fn project_create(
     location: Option<String>,
     recording: Option<String>,
 ) -> Result<project::OpenedProject, String> {
-    let folder = tauri::async_runtime::spawn_blocking(move || {
-        let parent = location
-            .filter(|path| !path.trim().is_empty())
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(commands::default_projects_dir);
-        project::folder::create_project_folder(
-            &parent,
+    let app_handle = app.clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || {
+        commands::create_project_impl(
+            &app_handle.state::<AppState>(),
             &name,
-            recording.as_deref().map(std::path::Path::new),
+            location.as_deref(),
+            recording.as_deref(),
         )
     })
     .await
     .map_err(|e| e.to_string())??;
-    open_project(app, folder.to_string_lossy().into_owned()).await
+    if let Some(window) = app.get_webview_window("main") {
+        let title = commands::window_title_for_project(Some(&opened.name));
+        let _ = window.set_title(&title);
+    }
+    Ok(opened)
 }
 
 /// The faceless productions in the Faceless folder, newest first.
@@ -190,7 +199,7 @@ fn faceless_made() -> Vec<faceless::Made> {
     commands::faceless::faceless_made_impl()
 }
 
-/// Makes a faceless production for `topic` and opens it.
+/// Makes a faceless production for `topic` in genre `preset` (default the explainer); opens it.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn faceless_create(
@@ -198,6 +207,7 @@ async fn faceless_create(
     topic: String,
     format: faceless::Format,
     links: Option<Vec<String>>,
+    preset: Option<String>,
 ) -> Result<commands::faceless::FacelessCreated, String> {
     let app_handle = app.clone();
     let created = tauri::async_runtime::spawn_blocking(move || {
@@ -206,6 +216,7 @@ async fn faceless_create(
             topic,
             format,
             links.unwrap_or_default(),
+            preset,
         )
     })
     .await
@@ -281,7 +292,7 @@ async fn faceless_demand(
     .map_err(|e| e.to_string())?
 }
 
-/// Keywords around a seed with their Google volume and trend (Treg, under a cent).
+/// Keywords around a seed with their Google volume and trend (Treg, about 2 cents).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn keyword_suggestions(seed: String) -> Result<Vec<faceless::treg::Keyword>, String> {
@@ -378,6 +389,7 @@ fn faceless_dossier(
 async fn faceless_voice(
     app: tauri::AppHandle,
     redo: Option<Vec<usize>>,
+    draft: Option<bool>,
 ) -> Result<commands::faceless::VoiceResult, String> {
     use tauri::Emitter;
     blocking(move || {
@@ -386,6 +398,7 @@ async fn faceless_voice(
             &app.state::<AppState>(),
             &app.state::<commands::transcript::TranscriptState>(),
             &redo.unwrap_or_default(),
+            draft.unwrap_or(false),
             &mut |fraction, message| {
                 let _ = emitter.emit(
                     "faceless-voice-progress",
@@ -576,6 +589,119 @@ async fn publish_thumbnail_edit(
     .await
 }
 
+/// The photo library: the user's pictures for thumbnails (PUB-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn photos_list() -> Vec<photo_library::Photo> {
+    photo_library::list(&photo_library::dir())
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_add(path: String, label: String) -> Result<photo_library::Photo, String> {
+    blocking(move || photo_library::add(&photo_library::dir(), std::path::Path::new(&path), &label))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn photo_remove(id: String) -> Result<photo_library::Photo, String> {
+    photo_library::remove(&photo_library::dir(), &id)
+}
+
+/// Settings › Characters (GEN-2): the series' cast.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn characters_list() -> Result<Vec<commands::characters::CharacterView>, String> {
+    blocking(|| {
+        Ok(commands::characters::characters_list_impl(
+            &character_library::dir(),
+        ))
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_pictures(id: String) -> Result<Vec<commands::characters::LookPicture>, String> {
+    blocking(move || commands::characters::character_pictures_impl(&character_library::dir(), &id))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_save(
+    id: Option<String>,
+    name: String,
+    voice: String,
+    note: String,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_save_impl(
+            &character_library::dir(),
+            id.as_deref(),
+            &name,
+            &voice,
+            &note,
+        )
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_looks_add(
+    id: String,
+    paths: Vec<String>,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_looks_add_impl(&character_library::dir(), &id, &paths)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_look_remove(
+    id: String,
+    look: String,
+) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_look_remove_impl(&character_library::dir(), &id, &look)
+    })
+    .await
+}
+
+/// The voices a character can pick (GEN-2).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn character_voices() -> Vec<faceless::voices::VoiceChoice> {
+    commands::characters::character_voices_impl()
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn character_remove(id: String) -> Result<(), String> {
+    commands::characters::character_remove_impl(&character_library::dir(), &id)
+}
+
+/// Look references for a character: PNG, JPEG, WebP or SVG pictures.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn pick_look_pictures(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose look pictures")
+            .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "svg"])
+            .pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    })
+    .await
+}
+
 /// A thumbnail drawn from a brief in the project's style by an image model (paid, OpenRouter).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -584,6 +710,7 @@ async fn publish_thumbnail_generate(
     project_handle: String,
     target: String,
     brief: String,
+    photos: Option<Vec<String>>,
     model: Option<String>,
 ) -> Result<commands::publish::ThumbnailGenerated, String> {
     blocking(move || {
@@ -592,6 +719,7 @@ async fn publish_thumbnail_generate(
             &project_handle,
             target,
             brief,
+            photos.unwrap_or_default(),
             model,
         )
     })
@@ -1485,6 +1613,17 @@ fn playback_play(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn playback_play_range(
+    state: State<'_, AppState>,
+    project_handle: String,
+    start_us: u64,
+    end_us: u64,
+) -> Result<playback::PlaybackStatus, String> {
+    commands::playback_play_range_impl(&state, project_handle, start_us, end_us)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn playback_pause(
     state: State<'_, AppState>,
     project_handle: String,
@@ -2013,6 +2152,68 @@ fn project_clip_arrange(
     commands::project_clip_arrange_impl(&state, project_handle, expected_revision, clip, order)
 }
 
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_frame(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    framing: Option<shorts::ScreenFraming>,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_frame_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        clip,
+        piece,
+        framing,
+    )
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_replay(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    clip: String,
+    piece: Option<usize>,
+    seconds: f64,
+    speed: f64,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_replay_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        clip,
+        piece,
+        seconds,
+        speed,
+    )
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_clip_stack(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    title: String,
+    top: commands::StackPart,
+    bottom: commands::StackPart,
+) -> Result<project::OpenedProject, String> {
+    commands::project_clip_stack_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        title,
+        top,
+        bottom,
+    )
+}
+
 /// Async: lining up the take's sounds reads them, which must not hold the main thread.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -2294,6 +2495,13 @@ fn preset_run_stop(app: tauri::AppHandle) {
 #[tauri::command]
 fn mcp_status() -> mcp::McpStatus {
     mcp::status(&transcript::settings::config_dir())
+}
+
+/// The agent's tools in plain-word groups (UI-15's Presets page).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn agent_tools() -> Vec<mcp::tool_groups::ToolGroup> {
+    mcp::tool_groups::tool_groups()
 }
 
 #[cfg(feature = "tauri-app")]
@@ -3129,6 +3337,33 @@ fn preset_remove(state: State<'_, AppState>, name: String) -> Result<(), String>
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn lut_import(
+    app: tauri::AppHandle,
+    project_handle: String,
+    path: String,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::style::lut_import_impl(&app.state::<AppState>(), project_handle, path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn pick_lut_source(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose a LUT")
+            .add_filter("3D LUT", &["cube"])
+            .pick_file()
+            .map(|path| path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn styles(
     state: State<'_, AppState>,
     project_handle: Option<String>,
@@ -3143,6 +3378,49 @@ fn style_save(
     input: style::store::StyleInput,
 ) -> Result<style::StyleView, String> {
     commands::style::style_save_impl(&state, input)
+}
+
+/// Asks where to write style `name` as a style file, then writes it (UI-17); None when cancelled.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_export(
+    app: tauri::AppHandle,
+    name: String,
+) -> Result<Option<style::transfer::Exported>, String> {
+    let file_name = format!("{name}.{}", style::transfer::EXTENSION);
+    let picked = on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Export a style")
+            .set_file_name(&file_name)
+            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .save_file()
+    })
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    blocking(move || commands::style::style_export_impl(name, path.to_string_lossy().into_owned()))
+        .await
+        .map(Some)
+}
+
+/// Asks for a style file, then adds its style (UI-17); None when cancelled.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_import(app: tauri::AppHandle) -> Result<Option<style::transfer::Imported>, String> {
+    let picked = on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Import a style")
+            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .pick_file()
+    })
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    blocking(move || commands::style::style_import_impl(path.to_string_lossy().into_owned()))
+        .await
+        .map(Some)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -3160,6 +3438,23 @@ fn project_style_set(
     name: String,
 ) -> Result<project::OpenedProject, String> {
     commands::style::project_style_set_impl(&state, project_handle, expected_revision, name)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_color_set(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    set: style::parts::ColorSet,
+) -> Result<project::OpenedProject, String> {
+    commands::style::project_color_set_impl(&state, project_handle, expected_revision, set)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn style_part_save(input: style::parts::PartInput) -> Result<String, String> {
+    style::parts::save(&input)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -3197,6 +3492,60 @@ async fn style_preview(
 ) -> Result<Vec<commands::graphics::LookStill>, String> {
     blocking(move || {
         commands::graphics::style_preview_impl(&app.state::<AppState>(), project_handle, style)
+    })
+    .await
+}
+
+/// A style's look as stills for the Styles page (UI-17): its caption, a chapter title and a card.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_stills(
+    name: String,
+    color_set: style::parts::ColorSet,
+) -> Result<commands::graphics::StyleStills, String> {
+    blocking(move || commands::graphics::style_stills_impl(name, color_set)).await
+}
+
+/// A part of a style as it moves, for its play button on the Styles page (UI-17).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_play(
+    name: String,
+    color_set: style::parts::ColorSet,
+    part: commands::graphics::StylePlayPart,
+) -> Result<Vec<commands::graphics::StyleMoving>, String> {
+    blocking(move || commands::graphics::style_play_impl(name, color_set, part)).await
+}
+
+/// A template's or library graphic's card on the Graphics page (UI-12), in the project's look.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphic_card(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+    library_item: bool,
+) -> Result<commands::graphics::GraphicCard, String> {
+    blocking(move || {
+        commands::graphics::graphic_card_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            id,
+            library_item,
+        )
+    })
+    .await
+}
+
+/// The look check (KIT-9): this video in its style and up to two more, light and dark.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn style_look_check(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<commands::style::LookBoard, String> {
+    blocking(move || {
+        commands::style::style_look_check_impl(&app.state::<AppState>(), project_handle)
     })
     .await
 }
@@ -3380,6 +3729,20 @@ fn export_deliveries(
     project_handle: String,
 ) -> Result<Vec<export::deliveries::DeliveryView>, String> {
     commands::export_deliveries_impl(&state, project_handle)
+}
+
+/// What changed in the edit since the last video export, at times in the edit now (DLV-6).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn export_changes(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<export::changes::ChangesView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::export_changes_impl(&app.state::<AppState>(), project_handle)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Makes an export in the list again from the edit as it is now.
@@ -3670,10 +4033,20 @@ pub fn run() {
             project_cleanup_set,
             project_export_set,
             styles,
+            lut_import,
+            pick_lut_source,
             style_save,
             style_remove,
+            style_export,
+            style_import,
             project_style_set,
+            project_color_set,
+            style_part_save,
             style_preview,
+            style_stills,
+            style_play,
+            graphic_card,
+            style_look_check,
             graphics_in_line_plan,
             project_graphics_in_line,
             pick_brand_file,
@@ -3749,6 +4122,7 @@ pub fn run() {
             project_redo,
             playback_status,
             playback_play,
+            playback_play_range,
             playback_set_speed,
             playback_pause,
             playback_seek,
@@ -3768,6 +4142,7 @@ pub fn run() {
             export_file,
             export_status,
             export_deliveries,
+            export_changes,
             export_again,
             export_forget,
             export_cancel,
@@ -3789,6 +4164,7 @@ pub fn run() {
             preset_run,
             preset_run_stop,
             mcp_status,
+            agent_tools,
             mcp_set_enabled,
             mcp_set_autopilot,
             mcp_stop_call,
@@ -3817,6 +4193,9 @@ pub fn run() {
             project_shorts_set,
             project_clip_add_words,
             project_clip_arrange,
+            project_clip_frame,
+            project_clip_replay,
+            project_clip_stack,
             project_short_from_take,
             project_short_footage,
             project_shorts_generate,
@@ -3877,6 +4256,17 @@ pub fn run() {
             publish_thumbnail_frame,
             publish_thumbnail_edit,
             publish_thumbnail_generate,
+            characters_list,
+            character_pictures,
+            character_save,
+            character_looks_add,
+            character_look_remove,
+            character_remove,
+            character_voices,
+            pick_look_pictures,
+            photos_list,
+            photo_add,
+            photo_remove,
             publish_upload,
             publish_refresh,
             open_url,

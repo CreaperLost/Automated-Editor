@@ -94,7 +94,7 @@ pub enum CameraShape {
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ScreenFit {
-    /// Fit on a landscape canvas, fill on a portrait one.
+    /// Fit on a landscape canvas, fill on a portrait one; side by side always fills.
     #[default]
     Auto,
     /// The whole screen, letterboxed in its part with the background around it.

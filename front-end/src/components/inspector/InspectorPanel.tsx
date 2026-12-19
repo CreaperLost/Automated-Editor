@@ -13,7 +13,7 @@ import { AudioSection } from "../audio/AudioSection";
 import { CaptionsSection } from "../captions/CaptionsSection";
 import { StylePanel } from "../style/StylePanel";
 import { PresetMarks } from "../presets/PresetMarks";
-import { Button, Field, Notice, Segmented, Switch, Tabs, cn } from "../ui";
+import { Button, Field, Help, Notice, Segmented, Switch, Tabs, cn } from "../ui";
 import { ScreenCrop, layoutFromSettings } from "../../lib/types";
 
 type InspectorTab = "clip" | "video" | "audio" | "captions" | "style";
@@ -123,10 +123,12 @@ export const InspectorPanel: React.FC = () => {
 
   return (
     <div className="studio-inspector min-w-0 h-full flex flex-col bg-studio-900 select-none">
-      <div className="shrink-0 h-10 px-1 flex items-stretch border-b border-studio-800">
+      <div className="shrink-0 p-2 flex border-b border-studio-800">
         <Tabs<InspectorTab>
           label="Inspector page"
           size="sm"
+          variant="segment"
+          className="flex-1 h-8"
           value={tab}
           onChange={chooseTab}
           items={[
@@ -159,6 +161,7 @@ export const InspectorPanel: React.FC = () => {
               id="screen"
               title="Screen"
               icon={Monitor}
+              help="Size and crop frame the recordings. Imported files show whole; give a track its own framing from the Clip page."
               extra={
                 <Button
                   variant="ghost"
@@ -171,9 +174,6 @@ export const InspectorPanel: React.FC = () => {
               }
             >
               <PresetMarks part="layout" />
-              <p className="text-meta text-studio-500">
-                Size and crop frame the recordings. Imported files show whole; give a track its own framing from the Clip page.
-              </p>
               <Field label="Canvas">
                 <Segmented
                   label="Canvas aspect ratio"
@@ -225,7 +225,13 @@ export const InspectorPanel: React.FC = () => {
                 />
               </Field>
 
-              <Field label="Window crop">
+              <Field
+                label={
+                  <>
+                    Window crop<Help>Turn it off for one clip from the Clip page.</Help>
+                  </>
+                }
+              >
                 <Switch
                   checked={canvas.windowCrop}
                   onChange={(windowCrop) => setCanvas({ windowCrop })}
@@ -256,7 +262,6 @@ export const InspectorPanel: React.FC = () => {
                       </Button>
                     </div>
                   )}
-                  <p className="text-meta text-studio-500">Turn it off for one clip from the Clip page.</p>
                 </>
               )}
 
@@ -280,10 +285,12 @@ export const InspectorPanel: React.FC = () => {
               </MoreSettings>
             </InspectorSection>
 
-            <InspectorSection id="wallpaper" title="Background image" icon={ImageIcon}>
-              <p className="text-meta text-studio-500">
-                The background is the style&apos;s (Style page). An image of your own shows instead, in this project only.
-              </p>
+            <InspectorSection
+              id="wallpaper"
+              title="Background image"
+              icon={ImageIcon}
+              help="The background is the style's (Style page). An image of your own shows instead, in this project only."
+            >
               <div className="flex gap-2">
                 <Button variant="secondary" className="flex-1" onClick={pickWallpaper}>
                   {openedProject?.layout?.wallpaperAsset ? "Another image…" : "Choose image…"}
@@ -298,8 +305,7 @@ export const InspectorPanel: React.FC = () => {
 
             <LayoutsSection />
 
-            <InspectorSection id="webcam" title="Camera" icon={Camera}>
-              <p className="text-meta text-studio-500">Its border and shadow are the style&apos;s (Style page).</p>
+            <InspectorSection id="webcam" title="Camera" icon={Camera} help="Its border and shadow are the style's (Style page).">
               <Field label="Framing">
                 <Switch
                   checked={cameraBubble.faceFraming}

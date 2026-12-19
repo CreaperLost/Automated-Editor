@@ -46,8 +46,9 @@ pub struct AudioSettings {
     /// How far steady background noise is pushed down, in dB.
     #[serde(default = "default_noise_reduction_db")]
     pub noise_reduction_db: f32,
-    /// How noise reduction works: `spectral` against the recording's steady noise, or
-    /// `neural` (RNNoise), which also takes out noise that changes (keys, fans).
+    /// How noise reduction works: `deepFilter` (DeepFilterNet3, the best), `neural` (RNNoise,
+    /// lighter) or `spectral` against the recording's steady noise. The two models also take
+    /// out noise that changes (keys, fans).
     #[serde(default)]
     pub noise_model: NoiseModel,
     /// High-pass, compressor and de-esser on speech (SND-7).
@@ -80,9 +81,17 @@ pub struct AudioSettings {
 )]
 #[serde(rename_all = "camelCase")]
 pub enum NoiseModel {
-    #[default]
     Spectral,
     Neural,
+    #[default]
+    DeepFilter,
+}
+
+impl NoiseModel {
+    /// Cleaned once per speech file by a model, before the mix.
+    pub fn is_model(self) -> bool {
+        self != Self::Spectral
+    }
 }
 
 /// One audio track's mix, kept under the track's id. Muting is the track's own switch.
@@ -117,7 +126,7 @@ impl Default for AudioSettings {
             target_lufs: DEFAULT_TARGET_LUFS,
             noise_reduction: false,
             noise_reduction_db: DEFAULT_NOISE_REDUCTION_DB,
-            noise_model: NoiseModel::Spectral,
+            noise_model: NoiseModel::DeepFilter,
             voice_chain: false,
             duck_system_audio: false,
             duck_db: DEFAULT_DUCK_DB,

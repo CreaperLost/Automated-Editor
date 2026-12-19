@@ -6,12 +6,28 @@ they want, and report back. A pass costs you a line of text; reading a transcrip
 frames costs far more, so do that only when a step fails, the user asks, or the user chose a
 thorough review. The actions are the `aeroedits` MCP tools, or `aeroedits do <action>` in a shell.
 A tool named here that isn't in your list (`speed`, `transcript_fix`, `clips`, ...) runs
-through `more`.
+through `more`. For a high-energy edit, `moments` `op: find` lists the jokes, fails, wins,
+shocks and reactions to hit, then `op: hype` proposes the hits.
 
 Two kinds of vertical video, as the app's two tabs: **shorts** are made from a new take the user
 recorded (`short_from_take`, then `short_footage`; listed, renamed and removed with `shorts`),
 **clips** are cut from the edited video (`clips`). Never treat one as the other. Tools that work
 on either take its id as `short` (`captions`, `layouts`, `storyboard`, `graphic_set`, `export`).
+
+## The goal
+
+Edit like a professional editor whose goal is that viewers watch to the end. The first 15 s
+show what the viewer gets. No dead air, repeats or tangents. Something changes on screen every
+few seconds. Each part ends on its payoff. Never cut what the viewer needs to follow: a step, a
+result, the game moment. The user's rules and the preset win over this.
+After the cleanup passes and before chapters, `check` with `retention: true` lists where viewers
+may leave and proposes the fixes as one batch; tell the user what it found.
+
+## The look check
+
+Before the first pass of every video, in automatic mode too: `library` `kind: style` `op: look`,
+and show its board with its three picks (preset, style, colour set) in one message. "Go" keeps
+the saved ones; a change goes on the project at once (`op: use`). Ask it once a run, never again.
 
 ## The preset's choices
 
@@ -113,7 +129,10 @@ Before export, call `storyboard` once (with `short` for a short or clip): one im
 a tile per scene. Look for a wrong layout, a zoom on nothing, a graphic at the wrong moment, a
 stretch that should have been cut; name tiles by number. For a stretch it leaves in doubt,
 `board: fine` with `fromUs`/`toUs` (a frame a second, one image a minute); `frame_render` only for
-a single moment.
+a single moment. Tile lines also give inputs, the game sound's level and what the game says.
+If you can watch or hear files yourself, `timeline_view` `slice: video` or `sound` (at most 20 s)
+settles a stretch the words and frames leave in doubt (car radio or mission dialogue?) or checks
+how a cut sounds; never slice a whole recording.
 
 ## Beyond the passes, and corrections
 

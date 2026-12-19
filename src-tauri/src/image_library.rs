@@ -202,11 +202,12 @@ pub fn look(id: &str) -> Option<&'static Look> {
         .find(|l| l.id.eq_ignore_ascii_case(id.trim()))
 }
 
-/// The look a style's graphics take: the one naming the style, else the one whose ground and
-/// accent are nearest its background and accent (a copy of a style keeps its look).
-pub fn look_for(style: &crate::style::Style) -> &'static Look {
+/// The look a style's graphics take in colour set `set`: the one naming the style (in its
+/// light set), else the one whose ground and accent are nearest the palette's (a copy of a
+/// style keeps its look).
+pub fn look_for(style: &crate::style::Style, set: crate::style::parts::ColorSet) -> &'static Look {
     let looks = || catalog().looks.iter().filter(|l| l.id != SOURCED);
-    if let Some(named) = looks().find(|l| {
+    if let Some(named) = looks().filter(|_| set == Default::default()).find(|l| {
         l.styles
             .iter()
             .any(|s| s.eq_ignore_ascii_case(style.name.trim()))
@@ -228,10 +229,10 @@ pub fn look_for(style: &crate::style::Style) -> &'static Look {
             .map(|(x, y)| (x - y) * (x - y))
             .sum()
     };
-    let colors = &style.brand.colors;
+    let colors = style.roles(set);
     looks()
         .min_by_key(|l| {
-            2 * distance(&l.ground, &colors.background) + distance(&l.accent, &colors.accent)
+            2 * distance(&l.ground, &colors.ground) + distance(&l.accent, &colors.accent)
         })
         .expect("the catalog has looks")
 }
@@ -528,22 +529,17 @@ mod tests {
             name: name.into(),
             ..crate::style::Style::default()
         };
-        assert_eq!(look_for(&named("Light")).id, "light");
-        assert_eq!(look_for(&named("Word Sync")).id, "light");
-        assert_eq!(look_for(&named("Fancy-Short")).id, "neon");
-        let dark = crate::style::builtin()
-            .into_iter()
-            .find(|s| s.name == "Dark")
-            .unwrap();
-        assert_eq!(look_for(&dark).id, "dark");
+        use crate::style::parts::ColorSet;
+        let light = ColorSet::Light;
+        assert_eq!(look_for(&named("App"), light).id, "light");
+        assert_eq!(look_for(&named("Word Sync"), light).id, "light");
+        assert_eq!(look_for(&named("Fancy-Short"), light).id, "neon");
+        // The dark set takes the dark look, by colour.
+        assert_eq!(look_for(&named("App"), ColorSet::Dark).id, "dark");
         // A style no look names takes the nearest by colour.
-        let mut copy = dark.clone();
-        copy.name = "My dark copy".into();
-        assert_eq!(look_for(&copy).id, "dark");
-        let mut violet = named("Party");
-        violet.brand.colors.background = "#1A0838".into();
-        violet.brand.colors.accent = "#FF3399".into();
-        assert_eq!(look_for(&violet).id, "neon");
+        assert_eq!(look_for(&named("My copy"), light).id, "light");
+        let paper = crate::style::builtin().remove(1);
+        assert_eq!(look_for(&paper, light).id, "broadsheet");
     }
 
     #[test]

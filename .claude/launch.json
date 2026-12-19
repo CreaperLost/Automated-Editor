@@ -8,6 +8,12 @@
       "port": 1421
     },
     {
+      "name": "ui-preview",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "front-end", "exec", "--", "vite", "preview", "--outDir", "front-end/dist-preview", "--port", "4174", "--strictPort"],
+      "port": 4174
+    },
+    {
       "name": "website",
       "runtimeExecutable": ".venv/Scripts/python.exe",
       "runtimeArgs": ["-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", "website"],

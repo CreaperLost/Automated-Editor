@@ -84,27 +84,15 @@ pub fn guide(name: &str) -> Result<String, String> {
 /// choices say so; the export steps only with `export` (asked for at the end). Agents pay for
 /// every word of it, on every edit.
 fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
-    let preset = find(name)?;
+    Ok(compose_preset(&find(name)?, auto, export))
+}
+
+/// The guide for `preset` as saved: the app's rules, the user's rules, its method and choices.
+fn compose_preset(preset: &Preset, auto: bool, export: bool) -> String {
     let mut choices = preset.choices.clone();
     forget_review(&mut choices);
     let thorough = choices.get("review").and_then(Value::as_str) == Some("thorough");
-    let chosen = if choices.is_empty() {
-        format!(
-            "## Choices\n\nNone in {} yet: ask the method's questions, then save the answers \
-             as its choices with `library` (`kind: preset`, `op: set`, `set: {{\"choices\": \
-             {{...}}}}`).",
-            preset.name
-        )
-    } else {
-        format!(
-            "## Choices ({})\n\nThe preset's choices: run them as set without asking, one line \
-             each on what ran. When the user answers otherwise, save them in this shape with \
-             `library` (`kind: preset`, `op: set`, `set: {{\"choices\": {{...}}}}`; a built-in \
-             preset goes into a copy the project then follows).\n\n```json\n{}\n```",
-            preset.name,
-            serde_json::to_string_pretty(&choices).unwrap_or_default()
-        )
-    };
+    let chosen = chosen(preset, &choices);
     let own_rules = if preset.rules.trim().is_empty() {
         String::new()
     } else {
@@ -114,7 +102,11 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
             preset.rules.trim()
         )
     };
-    let own_rules = format!("{own_rules}{}", preset::workflow::for_the_guide(&preset));
+    let own_rules = format!("{own_rules}{}", preset::workflow::for_the_guide(preset));
+    let own_rules = match preset.faceless.as_ref().and_then(|g| g.guide_note()) {
+        Some(note) => format!("{own_rules}{note}\n\n---\n\n"),
+        None => own_rules,
+    };
     let export = if export {
         format!("{}\n\n---\n\n", EXPORT.trim())
     } else {
@@ -127,7 +119,38 @@ fn compose(name: &str, auto: bool, export: bool) -> Result<String, String> {
         preset.method.trim(),
     )
     .replace("\r\n", "\n");
-    Ok(for_mode(&whole, auto, thorough, !choices.is_empty()))
+    for_mode(&whole, auto, thorough, !choices.is_empty())
+}
+
+/// The guide's last section: the preset's choices, and the settings a preset of the user's own
+/// gives each project (a copy of Tutorial with captions on keeps Tutorial's method, which says
+/// tutorials have none: the settings win, so the agent never turns them back off).
+fn chosen(preset: &Preset, choices: &serde_json::Map<String, Value>) -> String {
+    let section = if choices.is_empty() {
+        format!(
+            "## Choices\n\nNone in {} yet: ask the method's questions, then save the answers \
+         as its choices with `library` (`kind: preset`, `op: set`, `set: {{\"choices\": \
+         {{...}}}}`).",
+            preset.name
+        )
+    } else {
+        format!(
+            "## Choices ({})\n\nThe preset's choices: run them as set without asking, one line \
+         each on what ran. When the user answers otherwise, save them in this shape with \
+         `library` (`kind: preset`, `op: set`, `set: {{\"choices\": {{...}}}}`; a built-in \
+         preset goes into a copy the project then follows).\n\n```json\n{}\n```",
+            preset.name,
+            serde_json::to_string_pretty(&choices).unwrap_or_default()
+        )
+    };
+    match preset::workflow::settings(preset) {
+        Some(settings) if !preset::is_builtin(&preset.name) => format!(
+            "{section}\n\nThe settings {} gives each project, already applied: {settings}. \
+             Where the method says otherwise of one of them, keep the setting.",
+            preset.name
+        ),
+        _ => section,
+    }
 }
 
 /// Where the rules say whether agents may transcribe online.
@@ -396,6 +419,8 @@ pub enum SkillHome {
     ClaudeCode,
     /// `~/.codex/skills` (the Codex app and CLI).
     Codex,
+    /// `~/.agents/skills` (or `~/.gemini/antigravity/skills`, `~/.gemini/config/skills`).
+    Antigravity,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -425,6 +450,24 @@ fn home_dir(home: SkillHome) -> Option<PathBuf> {
         SkillHome::Codex => {
             env_dir("CODEX_HOME").or_else(|| Some(dirs::home_dir()?.join(".codex")))
         }
+        SkillHome::Antigravity => env_dir("ANTIGRAVITY_HOME").or_else(|| {
+            let user = dirs::home_dir()?;
+            let primary = user.join(".agents");
+            let candidates = [
+                primary.clone(),
+                user.join(".gemini").join("antigravity"),
+                user.join(".gemini").join("config"),
+            ];
+            Some(
+                candidates
+                    .iter()
+                    .find(|base| skill_dir(base).join("SKILL.md").is_file())
+                    .or_else(|| candidates.iter().find(|base| base.join("skills").is_dir()))
+                    .or_else(|| candidates.iter().find(|base| base.is_dir()))
+                    .cloned()
+                    .unwrap_or(primary),
+            )
+        }),
     }
 }
 
@@ -464,10 +507,14 @@ fn state_at(home: SkillHome, base: &Path) -> SkillState {
 }
 
 pub fn states() -> Vec<SkillState> {
-    [SkillHome::ClaudeCode, SkillHome::Codex]
-        .into_iter()
-        .filter_map(|home| Some(state_at(home, &home_dir(home)?)))
-        .collect()
+    [
+        SkillHome::ClaudeCode,
+        SkillHome::Codex,
+        SkillHome::Antigravity,
+    ]
+    .into_iter()
+    .filter_map(|home| Some(state_at(home, &home_dir(home)?)))
+    .collect()
 }
 
 fn install_at(base: &Path) -> Result<(), String> {
@@ -509,6 +556,7 @@ pub fn set_installed(home: SkillHome, installed: bool) -> Result<SkillState, Str
         return Err(match home {
             SkillHome::ClaudeCode => "Claude Code does not seem to be installed".into(),
             SkillHome::Codex => "Codex does not seem to be installed".into(),
+            SkillHome::Antigravity => "Antigravity does not seem to be installed".into(),
         });
     }
     if installed {
@@ -522,7 +570,11 @@ pub fn set_installed(home: SkillHome, installed: bool) -> Result<SkillState, Str
 /// Brings installed skills up to this app's text, at launch, unless the user took the marker out
 /// to keep changes of their own.
 pub fn refresh_installed() {
-    for home in [SkillHome::ClaudeCode, SkillHome::Codex] {
+    for home in [
+        SkillHome::ClaudeCode,
+        SkillHome::Codex,
+        SkillHome::Antigravity,
+    ] {
         let Some(base) = home_dir(home) else { continue };
         refresh_at(&base);
     }
@@ -541,6 +593,55 @@ fn refresh_at(base: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UI-16: what the Preset edit page saves is what `preset` gives the agent next, and a
+    /// built-in is never written over.
+    #[test]
+    fn a_saved_method_is_the_agents_next_guide() {
+        use preset::store::{load_in, save_in, PresetInput};
+        let dir = tempfile::tempdir().unwrap();
+        let tutorial = preset::builtin().remove(0);
+        let copy = |name: &str, previous: Option<&str>, method: &str, rules: &str| PresetInput {
+            name: name.into(),
+            previous: previous.map(Into::into),
+            preset: Preset {
+                name: String::new(),
+                ..tutorial.clone()
+            },
+            method: method.into(),
+            rules: rules.into(),
+        };
+        let built_in = save_in(dir.path(), &copy("Tutorial", None, "# Mine", ""));
+        assert!(built_in.is_err(), "{built_in:?}");
+        save_in(
+            dir.path(),
+            &copy("Speedrun", None, "# Preset: Speedrun\n\n- Old step.", ""),
+        )
+        .unwrap();
+        save_in(
+            dir.path(),
+            &copy(
+                "Speedrun",
+                Some("Speedrun"),
+                "# Preset: Speedrun\n\n- Keep every kill.",
+                "- Never cut a round's end.",
+            ),
+        )
+        .unwrap();
+        let guide = compose_preset(&load_in(dir.path(), "speedrun").unwrap(), false, false);
+        assert!(guide.contains("- Keep every kill."), "{guide}");
+        assert!(!guide.contains("Old step"), "{guide}");
+        assert!(
+            guide.contains("## The user's rules for Speedrun"),
+            "{guide}"
+        );
+        assert!(guide.contains("- Never cut a round's end."), "{guide}");
+        assert_eq!(
+            load_in(dir.path(), "Tutorial").unwrap().method,
+            tutorial.method,
+            "the built-in is as shipped"
+        );
+    }
 
     #[test]
     fn the_guide_has_the_rules_the_method_the_export_and_the_choices() {
@@ -568,6 +669,58 @@ mod tests {
             guide::is_err(super::guide("vlog")),
             "a preset that isn't there"
         );
+    }
+
+    #[test]
+    fn a_copy_s_own_settings_win_over_the_method_it_kept() {
+        let mut gaming = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == "Tutorial")
+            .unwrap();
+        gaming.name = "Racing".into();
+        gaming
+            .values
+            .insert("captions".into(), serde_json::json!({ "enabled": true }));
+        let section = chosen(&gaming, &gaming.choices);
+        assert!(section.starts_with("## Choices (Racing)"), "{section}");
+        assert!(
+            section.contains("The settings Racing gives each project")
+                && section.contains("captions enabled on")
+                && section.contains("keep the setting"),
+            "{section}"
+        );
+        // The method says why it gives way.
+        assert!(gaming.method.contains("unless the preset's settings"));
+        // A built-in's settings are its method's own: not said twice.
+        let tutorial = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == "Tutorial")
+            .unwrap();
+        assert!(!chosen(&tutorial, &tutorial.choices).contains("The settings"));
+    }
+
+    /// GEN-1 dogfood: a fiction genre copied from "Faceless short" kept the explainer's
+    /// research and fact steps; a note on the genre now comes before the method and wins.
+    #[test]
+    fn a_fiction_copy_of_the_faceless_short_is_told_its_genre_first() {
+        use crate::faceless::genre::{Genre, ScriptKind, Story, Voices};
+        let mut tale = preset::builtin()
+            .into_iter()
+            .find(|p| p.name == preset::FACELESS_SHORT)
+            .unwrap();
+        assert!(!compose_preset(&tale, false, false).contains("## This genre"));
+        tale.name = "Tales".into();
+        tale.faceless = Some(Genre {
+            story: Story::Fiction,
+            script: ScriptKind::Lines,
+            voices: Voices::Cast,
+            ..Genre::default()
+        });
+        let guide = compose_preset(&tale, false, false);
+        let note = guide.find("## This genre").expect("a genre note");
+        assert!(note < guide.find("# Preset: Faceless short").unwrap());
+        assert!(guide[note..].contains("fiction story") && guide.contains("skip finding stories"));
+        assert!(guide.contains("`op: cast`") && guide.contains("each scene's `lines`"));
     }
 
     mod guide {
@@ -643,12 +796,11 @@ mod tests {
             "{auto}"
         );
         // Under 80 % before AI-1's trims (24 Oct), which took most from the step-by-step parts.
-        assert!(
-            auto.len() * 100 < guide.len() * 85,
-            "{} vs {}",
-            auto.len(),
-            guide.len()
-        );
+        // The method only (from its heading): the rules before it are the same in both modes,
+        // so text added there never moves the ratio.
+        let method = |text: &str| text.len() - text.find("# Preset: Tutorial").unwrap();
+        let (auto_len, guide_len) = (method(&auto), method(&guide));
+        assert!(auto_len * 100 < guide_len * 85, "{auto_len} vs {guide_len}");
         let export = call(
             "preset",
             serde_json::json!({ "name": "tutorial", "part": "export" }),
@@ -727,5 +879,12 @@ mod tests {
 
         fs::write(dir.join("SKILL.md"), "---\nname: other\n---\n").unwrap();
         assert!(uninstall_at(base.path()).is_err());
+
+        // Antigravity accepts the same skill folder install/uninstall lifecycle.
+        let agy = tempfile::tempdir().unwrap();
+        install_at(agy.path()).unwrap();
+        let state = state_at(SkillHome::Antigravity, agy.path());
+        assert_eq!(state.home, SkillHome::Antigravity);
+        assert!(state.installed && state.current);
     }
 }

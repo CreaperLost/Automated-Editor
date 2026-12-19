@@ -1,14 +1,12 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Clock, FolderOpen, Loader2, RotateCw, Trash2, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FolderOpen, Loader2, RotateCw, Trash2, Upload, XCircle } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import type { DeliveryView } from "../../lib/types";
 import { IconButton } from "../ui";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 
 const PublishDialog = React.lazy(() => import("./PublishDialog").then((m) => ({ default: m.PublishDialog })));
-const AccountsDialog = React.lazy(() =>
-  import("../settings/AccountsDialog").then((m) => ({ default: m.AccountsDialog })),
-);
 
 /// The project's exports (DLV-2): what waits its turn, what runs, and what went out, each with
 /// the revision it was made from. An output older than the edit, or one that failed, can be made
@@ -21,11 +19,12 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
   const [rows, setRows] = useState<DeliveryView[]>([]);
   const [error, setError] = useState<string>();
   const [publishing, setPublishing] = useState<{ target: string; label: string; file: string } | null>(null);
-  const [accountsOpen, setAccountsOpen] = useState(false);
+  // Accounts is a page of Settings; Publish waits under it.
+  const accountsOpen = useSettingsWindow((s) => s.page === "accounts");
+  const openSettings = useSettingsWindow((s) => s.openSettings);
   // Publish belongs to the project whose export it is: another project closes it (GAP-011).
   useEffect(() => {
     setPublishing(null);
-    setAccountsOpen(false);
   }, [projectHandle]);
 
   // One request at a time, and only the latest one's answer is shown (GAP-007): a slow list
@@ -114,6 +113,22 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
                 <div className={`truncate text-meta ${row.older && row.state === "completed" ? "text-zoom-fg" : "text-studio-500"}`} title={note}>
                   {note}
                 </div>
+                {row.state === "completed" && (row.findings?.length ?? 0) > 0 && (
+                  <div className="mt-2 rounded-control border border-suggest/30 bg-suggest/5 px-2.5 py-2">
+                    <div className="text-meta font-medium text-studio-300">The exported file&apos;s check found</div>
+                    <ul className="mt-1.5 space-y-1.5" aria-label="What the file check found">
+                      {row.findings!.map((f, i) => (
+                        <li key={i} className="flex gap-1.5 text-meta" title={f.detail}>
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px text-suggest-fg" />
+                          <span className="min-w-0">
+                            <span className="block font-medium text-suggest-fg">{f.title}</span>
+                            <span className="block text-studio-400 leading-snug">{f.detail}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
               {(waiting || running) && (
                 <IconButton
@@ -176,10 +191,9 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
             projectHandle={projectHandle}
             {...publishing}
             onClose={() => setPublishing(null)}
-            onOpenAccounts={() => setAccountsOpen(true)}
+            onOpenAccounts={() => openSettings("accounts")}
           />
         )}
-        {accountsOpen && <AccountsDialog onClose={() => setAccountsOpen(false)} />}
       </Suspense>
     </div>
   );

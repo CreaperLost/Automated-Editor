@@ -419,8 +419,9 @@ pub fn text(view: &JoinsView) -> String {
             .into();
     }
     let mut out = format!(
-        "{} joins: {} not heard yet, {} keep, {} fix, {} changed by an edit since.\n",
+        "{} join{}: {} not heard yet, {} keep, {} fix, {} changed by an edit since.\n",
         view.items.len(),
+        if view.items.len() == 1 { "" } else { "s" },
         view.unheard,
         view.keep,
         view.fix,

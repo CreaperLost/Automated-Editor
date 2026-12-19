@@ -1,0 +1,21 @@
+{
+  "label": "Kinetic",
+  "description": "Fast and lively: things arrive from further out, sharpen out of a blur and keep a gentle float.",
+  "duration": 460,
+  "out": 240,
+  "stagger": 55,
+  "ease": "power4.out",
+  "easeIn": "power3.in",
+  "cssEase": "cubic-bezier(0.16, 1, 0.3, 1)",
+  "entry": "blur",
+  "distance": 4.0,
+  "blur": 1.4,
+  "overshoot": 1,
+  "emphasis": 1.14,
+  "draw": 520,
+  "count": 800,
+  "turn": 800,
+  "turnDeg": 40,
+  "idle": 0.8,
+  "idlePeriod": 1800
+}

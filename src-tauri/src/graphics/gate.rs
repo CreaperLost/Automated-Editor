@@ -3,7 +3,8 @@
 //! A general template takes any text, fits a 16:9 video and a 9:16 short, follows the length of
 //! its clip, takes the style's colours and needs no network. The gate looks at the graphic's
 //! files, then at staged copies of it rendered through the pinned HyperFrames:
-//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast) at 16:9 and 9:16,
+//! - `hyperframes check` (lint, runtime errors, layout overflow, contrast, text under a
+//!   phone's reading size) at 16:9 and 9:16,
 //!   with the graphic's own values and again with long test values for every string variable,
 //!   and in a short's split part (1080x864, its portrait rules on, as the app renders it there);
 //! - stills of a 3 s copy and an 8 s copy, eased in and out as over the full-screen camera: the
@@ -12,12 +13,19 @@
 //!   the card shown whole on the first and last frames, and whether it fills the frame matches
 //!   its `data-overlay` mark;
 //! - one copy per string variable with another value, whose stills must differ from the plain
-//!   ones.
+//!   ones;
+//! - for a graphic written on the parts (KIT-1), the matrix (KIT-2): its 16:9 and 9:16 copies
+//!   again under the palette's dark set and a second motion pack (light and dark × calm and
+//!   snappy, the last with Broadsheet's type, and its split part when it declares one), each
+//!   checked for contrast, overflow and
+//!   timing; its 8 s copies still between 4 s and 6 s (every move done before the hold); and
+//!   no colour, font or ease of its own outside the signature marks in `graphic.json`.
 //!
 //! The answer is a pass, warning or fail per check with the reason, and a contact sheet of both
 //! shapes. Results are kept by the source's hash in the graphic's render cache, so an unchanged
 //! graphic is not checked twice.
-use super::{render, runtime, VariableDecl};
+use super::{render, runtime, Signature, VariableDecl};
+use crate::style::parts::ColorSet;
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -31,7 +39,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Bumped when the checks change, so older results are not reused.
-const GATE_VERSION: u32 = 2;
+const GATE_VERSION: u32 = 6;
 /// The two lengths the gate plays a graphic at.
 pub const SHORT_US: u64 = 3_000_000;
 pub const LONG_US: u64 = 8_000_000;
@@ -54,8 +62,16 @@ const OVERLAY_MAX: f64 = 0.6;
 const CUT_SHOWN_SHARE: f64 = 0.5;
 /// A variable changes the picture when this many pixels differ.
 const CHANGED_PIXELS: usize = 100;
+/// The accent shows in a shape when at least this share of the frame wears it...
+const ACCENT_MIN: f64 = 0.001;
+/// ...and is lost at another shape when less than this share of the 16:9 amount is left.
+const ACCENT_KEPT: f64 = 0.2;
 /// What a string variable is set to, to see that it changes the picture.
 const OTHER_VALUE: &str = "Wxyz 0123";
+/// In an 8 s copy, the share of the frame that may change between 4 s and 6 s (the hold).
+const HOLD_STILL_MAX: f64 = 0.002;
+/// Words a viewer reads in a second.
+const READ_WORDS_PER_S: f64 = 3.0;
 /// Words long test values are made of when a variable's default is empty.
 const FILLER: &str = "Configure the continuous integration pipeline before deploying the workspace";
 
@@ -126,6 +142,72 @@ fn check(id: &str, label: &str, status: Status, reason: impl Into<String>) -> Ch
     }
 }
 
+/// One cell of the matrix: which of the palette's sets, which motion pack and which type a
+/// copy wears.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cell {
+    set: ColorSet,
+    motion: &'static str,
+    type_: &'static str,
+}
+
+impl Cell {
+    const BASE: Cell = Cell {
+        set: ColorSet::Light,
+        motion: "calm",
+        type_: "app",
+    };
+    /// The other three cells, with the key suffix their runs take.
+    const OTHERS: [(&'static str, Cell); 3] = [
+        (
+            "dc",
+            Cell {
+                set: ColorSet::Dark,
+                motion: "calm",
+                type_: "app",
+            },
+        ),
+        (
+            "ls",
+            Cell {
+                set: ColorSet::Light,
+                motion: "snappy",
+                type_: "app",
+            },
+        ),
+        (
+            "ds",
+            // Another type too: a serif with square corners and no shadow.
+            Cell {
+                set: ColorSet::Dark,
+                motion: "snappy",
+                type_: "broadsheet",
+            },
+        ),
+    ];
+
+    fn label(&self) -> String {
+        match self.type_ {
+            "app" => format!("{}, {}", self.set.as_str(), self.motion),
+            type_ => format!("{}, {}, {type_} type", self.set.as_str(), self.motion),
+        }
+    }
+
+    /// The style a copy in this cell wears: the App palette with this motion pack and type.
+    fn style(&self) -> crate::style::Style {
+        let mut style = crate::style::Style::default();
+        style.parts.motion = self.motion.into();
+        style.parts.type_ = self.type_.into();
+        style
+    }
+}
+
+/// Whether a graphic is written on the parts (KIT-1): it loads `motion.js` or takes its colours
+/// as the palette's roles.
+pub fn on_contract(html: &str) -> bool {
+    crate::style::parts::loads_motion(html) || html.contains("var(--color-")
+}
+
 /// What names a gate result: every source file, the gate and HyperFrames versions.
 pub fn source_hash(dir: &Path) -> Result<String, String> {
     let mut files = Vec::new();
@@ -171,12 +253,13 @@ fn load(cache: &Path, hash: &str) -> Option<Report> {
 // ---------------------------------------------------------------------------------------
 // What the files say.
 
-/// The checks made on the files alone: no network, the style's colour variables, a
-/// portrait block, no fixed text.
+/// The checks made on the files alone: no network, colours as the palette's roles, a
+/// portrait block, the parts' contract (no raw colour, font or ease outside `signature`), no
+/// fixed text.
 pub fn static_checks(
     html: &str,
-    declared: &[VariableDecl],
     files: &[(String, String)],
+    signature: &[Signature],
 ) -> Vec<Check> {
     let mut out = Vec::new();
     let network = network_refs(files);
@@ -203,26 +286,20 @@ pub fn static_checks(
             ),
         )
     });
-    let missing: Vec<&str> = ["background", "text", "accent"]
-        .into_iter()
-        .filter(|id| !declared.iter().any(|d| d.id == *id && d.kind == "color"))
-        .collect();
-    out.push(if missing.is_empty() {
+    // Written on the parts' contract, its colours are the palette's roles (KIT-1).
+    out.push(if html.contains("var(--color-") {
         check(
             "brandColours",
             "Brand kit colours",
             Status::Pass,
-            "background, text and accent are color variables",
+            "its colours are the palette's roles",
         )
     } else {
         check(
             "brandColours",
             "Brand kit colours",
             Status::Fail,
-            format!(
-                "declare {} as color variables and use them for every colour, so a style applies",
-                missing.join(", ")
-            ),
+            "use the palette's roles (var(--color-ink)...) for every colour, so a style applies",
         )
     });
     let lower = html.to_ascii_lowercase();
@@ -243,7 +320,7 @@ pub fn static_checks(
             )
         },
     );
-    out.push(look_check(html));
+    out.push(contract_check(html, files, signature));
     if let Some(three) = three_check(files) {
         out.push(three);
     }
@@ -387,50 +464,405 @@ fn network_refs(files: &[(String, String)]) -> Vec<String> {
     found
 }
 
-/// Whether the graphic takes the video's look: a colour of its own fails (the style must
-/// reach every colour); a font, corner radius or animation timing of its own is a warning (the
-/// look sets them for every graphic at once; `graphic_templatize` turns them into tokens).
-fn look_check(html: &str) -> Check {
-    let (colours, others) = hard_coded(html);
-    let list = |found: &[String]| {
-        found
-            .iter()
-            .take(4)
-            .map(|f| format!("\"{f}\""))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    if !colours.is_empty() {
-        check(
-            "look",
-            "The video's look",
+/// Whether the graphic is written on the parts, so any palette and motion pack fits it: a
+/// raw colour, font or ease outside its signature marks fails with its file and line, as does
+/// a graphic not on the parts.
+fn contract_check(html: &str, files: &[(String, String)], signature: &[Signature]) -> Check {
+    const LABEL: &str = "Written on the parts";
+    if !on_contract(html) {
+        return check(
+            "contract",
+            LABEL,
             Status::Fail,
-            format!(
-                "colours of its own ({}): use var(--background), var(--text), var(--accent) \
-                 or the roles var(--look-muted), var(--look-line), var(--look-tint), \
-                 var(--look-wash), var(--look-shadow)",
-                list(&colours)
-            ),
-        )
-    } else if !others.is_empty() {
+            "not on the parts: take colours as roles (var(--color-ink)...) and motion from \
+             motion.js, as blank does, so palettes and motion packs swap it",
+        );
+    }
+    let raw = raw_values(files, signature);
+    if raw.is_empty() {
         check(
-            "look",
-            "The video's look",
-            Status::Warn,
-            format!(
-                "fixed where the look should decide ({}): use var(--look-font), \
-                 var(--look-radius), var(--look-duration) and the other --look-* tokens",
-                list(&others)
-            ),
+            "contract",
+            LABEL,
+            Status::Pass,
+            "colours, fonts and eases come from the parts",
         )
     } else {
         check(
-            "look",
-            "The video's look",
-            Status::Pass,
-            "colours from the style, type, corners and motion from the look",
+            "contract",
+            LABEL,
+            Status::Fail,
+            format!(
+                "{}: use the roles, --type-* and motion.js (or the motion pack's --motion-ease); \
+                 a mark that must stay goes in graphic.json signature with why",
+                raw.iter().take(5).cloned().collect::<Vec<_>>().join("; ")
+            ),
         )
     }
+}
+
+/// Colours, fonts and eases written into a graphic's own files rather than taken from the parts,
+/// as `file:line: what value`, leaving out what a signature mark names and the shipped
+/// libraries. Anything inside `var(...)` counts as taken.
+pub fn raw_values(files: &[(String, String)], signature: &[Signature]) -> Vec<String> {
+    let marks: Vec<String> = signature.iter().map(|s| s.mark.to_lowercase()).collect();
+    let kept = |value: &str| {
+        let value = value.trim().trim_matches(['"', '\'']).to_lowercase();
+        !value.is_empty() && marks.iter().any(|m| m.contains(&value))
+    };
+    let mut found = Vec::new();
+    for (path, text) in files {
+        let lower_path = path.to_ascii_lowercase();
+        let library = lower_path.ends_with(".min.js")
+            || lower_path.ends_with(crate::style::parts::MOTION_FILE)
+            || lower_path.ends_with(super::three::MODULE)
+            || lower_path.starts_with(super::three::ADDONS);
+        let html = lower_path.ends_with(".html") || lower_path.ends_with(".htm");
+        if library || !(html || lower_path.ends_with(".css") || lower_path.ends_with(".js")) {
+            continue;
+        }
+        let code = code_of(text, html);
+        let lower = code.to_ascii_lowercase();
+        let line = |at: usize| text[..at].matches('\n').count() + 1;
+        let mut push = |at: usize, what: &str, value: &str| {
+            let value = value.trim();
+            if !kept(value) {
+                let entry = format!("{path}:{}: {what} {value}", line(at));
+                if !found.contains(&entry) {
+                    found.push(entry);
+                }
+            }
+        };
+        // Colours: hex in a value, rgb()/hsl().
+        for (at, _) in code.match_indices('#') {
+            let hex: String = code[at + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_hexdigit())
+                .collect();
+            let next = code[at + 1 + hex.len()..].chars().next();
+            if matches!(hex.len(), 3 | 4 | 6 | 8)
+                && !next.is_some_and(|c| c.is_alphanumeric() || c == '-' || c == '_')
+                && (after_colon(&code, at) || after_attribute(&lower, at))
+            {
+                push(at, "colour", &format!("#{hex}"));
+            }
+        }
+        for function in ["rgb(", "rgba(", "hsl(", "hsla("] {
+            for (at, _) in lower.match_indices(function) {
+                // Not part of a longer name (`--my-rgb(`).
+                if at > 0 && lower.as_bytes()[at - 1].is_ascii_alphanumeric() {
+                    continue;
+                }
+                let end = lower[at..].find(')').map_or(lower.len(), |e| at + e + 1);
+                push(at, "colour", &code[at..end]);
+            }
+        }
+        // Named colours in a colour property's value or a script's colour assignment.
+        for (at, value) in colour_words(&lower) {
+            push(at, "colour", value);
+        }
+        // Colours a script assigns (`el.style.color = "#fff"`): the hex and rgb() above only
+        // count after a `:`.
+        for property in COLOUR_ASSIGNED {
+            for (at, _) in lower.match_indices(property) {
+                let rest = lower[at + property.len()..].trim_start();
+                let Some(rest) = rest.strip_prefix('=').filter(|r| !r.starts_with('=')) else {
+                    continue;
+                };
+                let rest = rest.trim_start();
+                let Some(quote) = rest
+                    .chars()
+                    .next()
+                    .filter(|c| matches!(c, '"' | '\'' | '`'))
+                else {
+                    continue;
+                };
+                let value: String = rest[1..].chars().take_while(|c| *c != quote).collect();
+                if value.starts_with('#') || value.starts_with("rgb") || value.starts_with("hsl") {
+                    push(at, "colour", &value);
+                }
+            }
+        }
+        // The `font:` shorthand: its family is what follows the size.
+        for (at, _) in lower.match_indices("font:") {
+            // Not the end of `-font:` or `myfont:`.
+            let before = at.checked_sub(1).map(|b| lower.as_bytes()[b]);
+            if before.is_some_and(|b| b.is_ascii_alphanumeric() || b == b'-') {
+                continue;
+            }
+            let start = at + 5;
+            // A family may be quoted; `>` ends a style attribute's value.
+            let end = lower[start..]
+                .find([';', '}', '>', '\n'])
+                .map_or(lower.len(), |e| start + e);
+            let value = code[start..end].trim();
+            if let Some(family) = shorthand_family(value) {
+                push(at, "font", &family);
+            }
+        }
+        // Fonts.
+        for property in ["font-family:", "fontfamily:"] {
+            for (at, _) in lower.match_indices(property) {
+                let start = at + property.len();
+                let end = lower[start..]
+                    .find([';', '}', ',', '\n'])
+                    .map_or(lower.len(), |e| start + e);
+                let value = code[start..end].trim().trim_matches(['"', '\'', ' ']);
+                if !value.is_empty() && value != "inherit" && !value.starts_with("var(") {
+                    push(at, "font", value);
+                }
+            }
+        }
+        // Eases: GSAP's `ease:` strings, CSS curves and timing functions.
+        for (at, _) in lower.match_indices("ease:") {
+            if at > 0 && lower.as_bytes()[at - 1].is_ascii_alphanumeric() {
+                continue;
+            }
+            let rest = code[at + 5..].trim_start();
+            let Some(quote) = rest
+                .chars()
+                .next()
+                .filter(|c| matches!(c, '"' | '\'' | '`'))
+            else {
+                continue;
+            };
+            let value: String = rest[1..].chars().take_while(|c| *c != quote).collect();
+            if !matches!(value.as_str(), "none" | "linear") {
+                push(at, "ease", &value);
+            }
+        }
+        for (at, _) in lower.match_indices("cubic-bezier(") {
+            let end = lower[at..].find(')').map_or(lower.len(), |e| at + e + 1);
+            push(at, "ease", &code[at..end]);
+        }
+        for property in ["transition-timing-function:", "animation-timing-function:"] {
+            for (at, _) in lower.match_indices(property) {
+                let start = at + property.len();
+                let end = lower[start..]
+                    .find([';', '}', '"', '\n'])
+                    .map_or(lower.len(), |e| start + e);
+                let value = code[start..end].trim();
+                if !value.is_empty() && value != "linear" && !value.starts_with("var(") {
+                    push(at, "ease", value);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The code of a file at the same byte offsets (lines kept): comments and `var(...)` blanked
+/// and, in HTML, only its `<style>` and inline `<script>` blocks, `style="..."` values and
+/// colour attributes kept.
+fn code_of(text: &str, html: bool) -> String {
+    let mut code: Vec<u8> = text.as_bytes().to_vec();
+    let blank = |code: &mut Vec<u8>, from: usize, to: usize| {
+        for b in &mut code[from..to.min(text.len())] {
+            if *b != b'\n' {
+                *b = b' ';
+            }
+        }
+    };
+    if html {
+        let lower = text.to_ascii_lowercase();
+        let mut keep = vec![false; text.len()];
+        for tag in ["style", "script"] {
+            let open = format!("<{tag}");
+            let close = format!("</{tag}>");
+            let mut from = 0;
+            while let Some(at) = lower[from..].find(&open) {
+                let at = from + at;
+                let Some(head) = lower[at..].find('>').map(|e| at + e + 1) else {
+                    break;
+                };
+                let end = lower[head..].find(&close).map_or(text.len(), |e| head + e);
+                // A script with a src is a library: its own tag holds no code.
+                if !(tag == "script" && lower[at..head].contains("src=")) {
+                    keep[head..end].iter_mut().for_each(|k| *k = true);
+                }
+                from = end;
+            }
+        }
+        for attribute in [
+            "style=\"",
+            "fill=\"",
+            "stroke=\"",
+            "stop-color=\"",
+            "color=\"",
+        ] {
+            for (at, _) in lower.match_indices(attribute) {
+                let start = at + attribute.len();
+                let end = lower[start..].find('"').map_or(text.len(), |e| start + e);
+                // The attribute's name too, so a colour knows it is in one.
+                keep[at..end].iter_mut().for_each(|k| *k = true);
+            }
+        }
+        for (n, k) in keep.iter().enumerate() {
+            if !k && code[n] != b'\n' {
+                code[n] = b' ';
+            }
+        }
+    }
+    // Comments.
+    let snapshot = String::from_utf8_lossy(&code).into_owned();
+    for (open, close) in [("/*", "*/"), ("<!--", "-->")] {
+        let mut from = 0;
+        while let Some(at) = snapshot[from..].find(open) {
+            let at = from + at;
+            let end = snapshot[at..]
+                .find(close)
+                .map_or(snapshot.len(), |e| at + e + close.len());
+            blank(&mut code, at, end);
+            from = end;
+        }
+    }
+    for (at, _) in snapshot.match_indices("//") {
+        let before = snapshot[..at].chars().last();
+        if before.is_none_or(|c| c.is_whitespace() || c == ';' || c == '{' || c == '}') {
+            let end = snapshot[at..].find('\n').map_or(snapshot.len(), |e| at + e);
+            blank(&mut code, at, end);
+        }
+    }
+    // `var(...)`, nested ones too, as `var()` and spaces.
+    let snapshot = String::from_utf8_lossy(&code).into_owned();
+    let mut from = 0;
+    while let Some(at) = snapshot[from..].find("var(") {
+        let at = from + at;
+        let mut depth = 0;
+        let mut end = snapshot.len();
+        for (i, c) in snapshot[at..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = at + i + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        blank(&mut code, at + 4, end - 1);
+        from = end;
+    }
+    String::from_utf8_lossy(&code).into_owned()
+}
+
+/// Properties a script assigns a colour to.
+const COLOUR_ASSIGNED: [&str; 8] = [
+    ".color",
+    ".background",
+    ".backgroundcolor",
+    ".bordercolor",
+    ".fill",
+    ".stroke",
+    ".fillstyle",
+    ".strokestyle",
+];
+
+/// CSS colour names a graphic writes instead of a role, the common ones.
+const COLOUR_NAMES: [&str; 22] = [
+    "white", "black", "red", "green", "blue", "yellow", "orange", "purple", "pink", "gray", "grey",
+    "silver", "gold", "navy", "teal", "crimson", "tomato", "coral", "salmon", "orchid", "indigo",
+    "violet",
+];
+
+/// Colour names used as a value: after a colour property (`color: white`, `fill: red`) or as a
+/// quoted colour in a script object (`color: "white"`).
+fn colour_words(lower: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    for property in [
+        "color:",
+        "background:",
+        "background-color:",
+        "border-color:",
+        "fill:",
+        "stroke:",
+        "backgroundcolor:",
+        "bordercolor:",
+    ] {
+        for (at, _) in lower.match_indices(property) {
+            // `background-color:` holds `color:`; count each value once.
+            if property == "color:" && at > 0 && lower.as_bytes()[at - 1] == b'-' {
+                continue;
+            }
+            let start = at + property.len();
+            let end = lower[start..]
+                .find([';', '}', ',', '\n'])
+                .map_or(lower.len(), |e| start + e);
+            for word in lower[start..end].split(|c: char| !c.is_ascii_alphanumeric()) {
+                if let Some(name) = COLOUR_NAMES.iter().find(|n| **n == word) {
+                    found.push((at, *name));
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The family in a `font:` shorthand's value (`700 2rem/1.2 "Inter", sans-serif` → Inter);
+/// none when it is a variable or names no family past its size.
+fn shorthand_family(value: &str) -> Option<String> {
+    if value.is_empty() || value.starts_with("var(") || value == "inherit" {
+        return None;
+    }
+    // A blanked `var(   )` reads as one part.
+    let mut joined = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(at) = rest.find("var(") {
+        joined.push_str(&rest[..at]);
+        joined.push_str("var()");
+        let after = rest[at + 4..].trim_start();
+        rest = after.strip_prefix(')').unwrap_or(after);
+    }
+    joined.push_str(rest);
+    let value = joined.as_str();
+    // The size is the first part that starts with a digit and ends in a unit or %; the family
+    // follows it (after an optional /line-height).
+    let mut parts = value.split_whitespace();
+    for part in parts.by_ref() {
+        let sized = part
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit() || c == '.')
+            && part.chars().any(|c| c.is_ascii_alphabetic() || c == '%')
+            && !part.chars().all(|c| c.is_ascii_digit());
+        if sized || part.starts_with("var(") {
+            break;
+        }
+    }
+    let rest: Vec<&str> = parts.collect();
+    let family = rest
+        .join(" ")
+        .split(',')
+        .next()?
+        .trim()
+        .trim_matches(['"', '\''])
+        .to_string();
+    (!family.is_empty() && !family.starts_with("var(")).then_some(family)
+}
+
+/// Whether `at` is in a colour attribute's value (`fill="#..."`).
+fn after_attribute(lower: &str, at: usize) -> bool {
+    let before = &lower[..at];
+    ["fill=\"", "stroke=\"", "stop-color=\"", "color=\""]
+        .iter()
+        .any(|a| before.ends_with(a))
+}
+
+/// The words of its text values, and the seconds a viewer needs for them at the calm pack's
+/// pace: each word comes in on the stagger, then they read, then it goes.
+fn reading_seconds(values: &Map<String, Value>, declared: &[VariableDecl]) -> (usize, f64) {
+    let words: usize = declared
+        .iter()
+        .filter(|d| d.kind == "string")
+        .filter_map(|d| values.get(&d.id).and_then(Value::as_str))
+        .map(|text| text.split_whitespace().count())
+        .sum();
+    let pack = crate::style::parts::motion(Cell::BASE.motion).unwrap_or_default();
+    let motion =
+        (pack.duration + pack.out + pack.stagger * words.saturating_sub(1) as f32) / 1000.0;
+    (words, words as f64 / READ_WORDS_PER_S + motion as f64)
 }
 
 /// Colours, and fonts, corner radii and CSS timings, written into `html`'s styles and scripts
@@ -778,6 +1210,59 @@ fn overflows(report: &Value) -> Vec<String> {
         .collect()
 }
 
+/// HyperFrames' craft finding that text stays under what a phone can read (2.6% of the frame's
+/// short side, held 0.5 s or more). Its other craft findings judge a whole film, not a graphic
+/// the app places: the app brings it on (`first_frame_empty`), sets its length
+/// (`line_unread`) and holds it over the video (`dead_stretch`).
+fn small_text(report: &Value) -> Vec<String> {
+    report["craft"]["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|f| f["code"].as_str() == Some("text_below_floor"))
+        .map(|f| {
+            let message = f["message"].as_str().unwrap_or("text under the type floor");
+            // The advice after the colon names HyperFrames' files; the measure is enough.
+            message
+                .split_once(": set ")
+                .map_or(message, |(measure, _)| measure)
+                .to_string()
+        })
+        .collect()
+}
+
+/// Text a phone can read in every checked run: a fail when the graphic's own text is too
+/// small, a warning when only very long text shrinks under the floor.
+fn text_size(runs: &[(&str, &RunResult, bool)]) -> Check {
+    let mut own = Vec::new();
+    let mut long = Vec::new();
+    for (which, run, long_text) in runs {
+        if let Some(report) = &run.check {
+            for line in small_text(report) {
+                let line = format!("{which}: {line}");
+                if *long_text {
+                    long.push(line);
+                } else {
+                    own.push(line);
+                }
+            }
+        }
+    }
+    let label = "Text a phone can read";
+    if !own.is_empty() {
+        check("textSize", label, Status::Fail, own.join("; "))
+    } else if !long.is_empty() {
+        check("textSize", label, Status::Warn, long.join("; "))
+    } else {
+        check(
+            "textSize",
+            label,
+            Status::Pass,
+            "no reading text under 2.6% of the frame's short side",
+        )
+    }
+}
+
 /// One staged copy of the graphic, rendered for the gate.
 struct Run {
     /// Short: it names the folder.
@@ -791,6 +1276,8 @@ struct Run {
     entrance: super::Entrance,
     /// As a part of a short's split (`data-mode="split"`, laid out as a phone frame).
     split: bool,
+    /// The palette set and motion pack it wears, for a graphic on the parts.
+    cell: Option<Cell>,
     /// Stills to take, in seconds.
     at: Vec<f64>,
 }
@@ -849,7 +1336,10 @@ pub fn run(
             Some((relative.clone(), std::fs::read_to_string(path).ok()?))
         })
         .collect();
-    let mut checks = static_checks(&html, &declared, &texts);
+    let mut checks = static_checks(&html, &texts, &source.manifest.signature);
+    // On the parts, every copy wears a palette set and a motion pack (KIT-2's matrix).
+    let contract = on_contract(&html);
+    let base = contract.then_some(Cell::BASE);
 
     // The values it shows: its own over the declared defaults.
     let mut values = Map::new();
@@ -861,7 +1351,11 @@ pub fn run(
             .unwrap_or_else(|| decl.default.clone());
         values.insert(decl.id.clone(), value);
     }
-    let strings: Vec<&VariableDecl> = declared.iter().filter(|d| d.kind == "string").collect();
+    // The text an agent sets; not the depth map AeroEdits makes beside a picture (FCL-11).
+    let strings: Vec<&VariableDecl> = declared
+        .iter()
+        .filter(|d| d.kind == "string" && d.id != super::depth::VARIABLE)
+        .collect();
     let mut long = values.clone();
     for decl in &strings {
         let now = values[&decl.id].as_str().unwrap_or_default().to_string();
@@ -877,6 +1371,7 @@ pub fn run(
             contrast: true,
             entrance: super::Entrance::Ease,
             split: false,
+            cell: base,
             at: times(SHORT_US, &[0.0, 0.5, 0.75], true),
         },
         Run {
@@ -888,6 +1383,7 @@ pub fn run(
             contrast: true,
             entrance: super::Entrance::Ease,
             split: false,
+            cell: base,
             at: times(LONG_US, &[0.0, 0.5, 0.75], true),
         },
         Run {
@@ -899,18 +1395,21 @@ pub fn run(
             contrast: false,
             entrance: super::Entrance::Ease,
             split: false,
+            cell: base,
             at: times(SHORT_US, &[0.5], false),
         },
         Run {
             key: "tl".into(),
             size: TALL,
-            length_us: LONG_US,
+            // As long as the 16:9 one, so their stills show the same moment.
+            length_us: SHORT_US,
             values: long,
             check: true,
             contrast: false,
             entrance: super::Entrance::Ease,
             split: false,
-            at: times(LONG_US, &[0.5], false),
+            cell: base,
+            at: times(SHORT_US, &[0.5], false),
         },
     ];
     for (n, decl) in strings.iter().enumerate() {
@@ -926,6 +1425,7 @@ pub fn run(
             contrast: false,
             entrance: super::Entrance::Ease,
             split: false,
+            cell: base,
             at: times(SHORT_US, &[0.5, 0.75], false),
         });
     }
@@ -939,6 +1439,7 @@ pub fn run(
         contrast: false,
         entrance: super::Entrance::Cut,
         split: false,
+        cell: base,
         at: times(SHORT_US, &[0.0, 0.5], true),
     });
     // In the screen's part of a short's split, as the app lays it out there (the camera at
@@ -952,8 +1453,53 @@ pub fn run(
         contrast: false,
         entrance: super::Entrance::Cut,
         split: true,
+        cell: base,
         at: times(SHORT_US, &[0.5], false),
     });
+
+    // The matrix: 16:9 and 9:16 again in each other cell, and the split part in the last.
+    if contract {
+        for (suffix, cell) in Cell::OTHERS {
+            runs.push(Run {
+                key: format!("w{suffix}"),
+                size: WIDE,
+                length_us: SHORT_US,
+                values: values.clone(),
+                check: true,
+                contrast: true,
+                entrance: super::Entrance::Ease,
+                split: false,
+                cell: Some(cell),
+                at: times(SHORT_US, &[0.5], false),
+            });
+            runs.push(Run {
+                key: format!("t{suffix}"),
+                size: TALL,
+                length_us: LONG_US,
+                values: values.clone(),
+                check: true,
+                contrast: true,
+                entrance: super::Entrance::Ease,
+                split: false,
+                cell: Some(cell),
+                at: times(LONG_US, &[0.0, 0.5, 0.75], true),
+            });
+        }
+        if source.manifest.layouts.iter().any(|l| l == "split") {
+            runs.push(Run {
+                key: "sds".into(),
+                size: SPLIT,
+                length_us: SHORT_US,
+                values: values.clone(),
+                check: true,
+                contrast: false,
+                entrance: super::Entrance::Cut,
+                split: true,
+                cell: Some(Cell::OTHERS[2].1),
+                at: times(SHORT_US, &[0.5], false),
+            });
+        }
+    }
 
     let work = runtime::runtime_dir()
         .join("work")
@@ -1097,6 +1643,35 @@ pub fn run(
         )
     });
 
+    checks.push(text_size(&[
+        ("16:9", wide, false),
+        ("9:16", tall, false),
+        ("a short's split part", split, false),
+        ("16:9 with long text", wide_long, true),
+        ("9:16 with long text", tall_long, true),
+    ]));
+    checks.push(platform_bars(tall));
+    let roles = Cell::BASE.style().roles(Cell::BASE.set);
+    let colour = |id: &str| {
+        let hex = match (contract, id) {
+            // On the parts its colours are the roles it wore.
+            (true, "accent") => Some(roles.accent.as_str()),
+            (true, "background") => Some(roles.ground.as_str()),
+            (true, "text") => Some(roles.ink.as_str()),
+            _ => values.get(id).and_then(Value::as_str),
+        };
+        hex.and_then(|hex| crate::project::layout::parse_hex_rgb(hex).ok())
+    };
+    if let Some(kept) = accent_kept(
+        colour("accent"),
+        [colour("background"), colour("text")],
+        (wide, wide_long),
+        tall_long,
+        split,
+    ) {
+        checks.push(kept);
+    }
+
     // Follows the clip's length. A graphic that holds to the end (an end card) may stay shown.
     let holds = holds_end(&html);
     for (id, label, run, length_us) in [
@@ -1160,16 +1735,46 @@ pub fn run(
         }
     });
 
+    if contract {
+        checks.push(matrix(&runs, &results, holds));
+        checks.push(hold(&runs, &results, &source.manifest.verbs));
+    }
+    let (words, needs) = reading_seconds(&values, &declared);
+    checks.push(if needs > SHORT_US as f64 / 1e6 {
+        check(
+            "readingTime",
+            "Time to read",
+            Status::Warn,
+            format!(
+                "its {words} words need about {needs:.1} s on screen: give its clip at least that"
+            ),
+        )
+    } else {
+        check(
+            "readingTime",
+            "Time to read",
+            Status::Pass,
+            format!("its {words} words read in about {needs:.1} s"),
+        )
+    });
+
     let order = [
         "hyperframes",
+        "matrix",
+        "hold",
         "fitsWide",
         "fitsTall",
         "fitsSplit",
+        "textSize",
+        "platformBars",
+        "accentKept",
         "lengthShort",
         "lengthLong",
         "cut",
         "overlay",
         "variables",
+        "readingTime",
+        "contract",
         "network",
         "brandColours",
         "portrait",
@@ -1187,13 +1792,18 @@ pub fn run(
 
     let results_dir = results_dir(cache);
     std::fs::create_dir_all(&results_dir).map_err(|e| format!("{}: {e}", results_dir.display()))?;
-    let tiles: Vec<(&str, Option<&RgbaImage>)> = vec![
+    let mut tiles: Vec<(&str, Option<&RgbaImage>)> = vec![
         ("16:9", wide.frames.get(1)),
         ("16:9 long text", wide_long.frames.first()),
         ("9:16", tall.frames.get(1)),
         ("9:16 long", tall_long.frames.first()),
         ("Split part", split.frames.first()),
     ];
+    if contract {
+        tiles.push(("16:9 dark", result("wdc").frames.first()));
+        tiles.push(("16:9 snappy", result("wls").frames.first()));
+        tiles.push(("9:16 dark snappy", result("tds").frames.get(1)));
+    }
     let sheet_path = results_dir.join(format!("{hash}.png"));
     contact_sheet(&tiles)
         .save(&sheet_path)
@@ -1203,6 +1813,254 @@ pub fn run(
     std::fs::write(&json, text).map_err(|e| format!("{}: {e}", json.display()))?;
     report.sheet = Some(sheet_path.to_string_lossy().into_owned());
     Ok(report)
+}
+
+/// The matrix's other cells (KIT-2): each copy's contrast, overflow and runtime errors, and its
+/// 8 s copy's timing, named by cell and shape.
+/// `holds` is whether the graphic holds to the end of its clip (`data-holds-end`).
+fn matrix(runs: &[Run], results: &[RunResult], holds: bool) -> Check {
+    const LABEL: &str = "Every palette set and motion pack";
+    let mut problems = Vec::new();
+    let mut warnings = Vec::new();
+    let mut cells = 0;
+    for (run, result) in runs.iter().zip(results) {
+        let Some(cell) = run.cell.filter(|c| *c != Cell::BASE) else {
+            continue;
+        };
+        cells += 1;
+        let at = format!(
+            "{} at {}",
+            cell.label(),
+            if run.split {
+                "a split part"
+            } else if run.size == TALL {
+                "9:16"
+            } else {
+                "16:9"
+            }
+        );
+        match (&result.check, &result.error) {
+            (Some(report), _) => {
+                // Lint too: in a cell, its errors are what stop the render.
+                for section in ["lint", "runtime", "contrast"] {
+                    problems.extend(
+                        findings(report, section, "error")
+                            .into_iter()
+                            .map(|f| format!("{at}: {f}")),
+                    );
+                    warnings.extend(
+                        findings(report, section, "warning")
+                            .into_iter()
+                            .map(|f| format!("{at}: {f}")),
+                    );
+                }
+                problems.extend(overflows(report).into_iter().map(|f| format!("{at}: {f}")));
+            }
+            (None, error) => problems.push(format!(
+                "{at}: {}",
+                error.clone().unwrap_or_else(|| "not checked".into())
+            )),
+        }
+        if run.length_us == LONG_US {
+            let timed = timing("", "", result, LONG_US, holds);
+            if timed.status == Status::Fail {
+                problems.push(format!("{at}: {}", timed.reason));
+            }
+        }
+    }
+    problems.dedup();
+    warnings.dedup();
+    let list = |lines: &[String]| lines.iter().take(4).cloned().collect::<Vec<_>>().join("; ");
+    if !problems.is_empty() {
+        check("matrix", LABEL, Status::Fail, list(&problems))
+    } else if !warnings.is_empty() {
+        check("matrix", LABEL, Status::Warn, list(&warnings))
+    } else {
+        check(
+            "matrix",
+            LABEL,
+            Status::Pass,
+            format!(
+                "light and dark, calm and snappy, App and Broadsheet type, 16:9 and 9:16: {} more copies fit, read and time right",
+                cells
+            ),
+        )
+    }
+}
+
+/// Every move done before the hold: each 8 s copy changes at most `HOLD_STILL_MAX` of the
+/// frame between 4 s and 6 s, unless it idles on purpose (the `idle` verb).
+fn hold(runs: &[Run], results: &[RunResult], verbs: &[String]) -> Check {
+    const LABEL: &str = "Motion done before the hold";
+    if verbs.iter().any(|v| v == "idle") {
+        return check(
+            "hold",
+            LABEL,
+            Status::Pass,
+            "it idles on purpose (the idle verb)",
+        );
+    }
+    let mut problems = Vec::new();
+    for (run, result) in runs.iter().zip(results) {
+        let Some(cell) = run.cell.filter(|_| run.length_us == LONG_US && !run.split) else {
+            continue;
+        };
+        let (Some(a), Some(b)) = (result.frames.get(1), result.frames.get(2)) else {
+            continue;
+        };
+        let moved = differing_pixels(a, b) as f64 / (a.width() * a.height()).max(1) as f64;
+        if moved > HOLD_STILL_MAX {
+            problems.push(format!(
+                "{}: {:.1}% of the frame still changes between 4 s and 6 s of 8 s",
+                cell.label(),
+                moved * 100.0
+            ));
+        }
+    }
+    if problems.is_empty() {
+        check(
+            "hold",
+            LABEL,
+            Status::Pass,
+            "every move ends before the hold, in each motion pack",
+        )
+    } else {
+        check(
+            "hold",
+            LABEL,
+            Status::Fail,
+            format!(
+                "{}: let each move finish, then hold until the exit; use m.idle for motion that should go on",
+                problems.join("; ")
+            ),
+        )
+    }
+}
+
+/// At 9:16, the shown frames keep words off where Shorts and TikTok draw their own bars and
+/// buttons (the check before export measures the same on the short).
+fn platform_bars(tall: &RunResult) -> Check {
+    const LABEL: &str = "Words clear of a short's platform bars";
+    if tall.frames.len() < 3 {
+        return check(
+            "platformBars",
+            LABEL,
+            Status::Warn,
+            "not checked: the 9:16 frames were not rendered",
+        );
+    }
+    let mut bands: Vec<&str> = Vec::new();
+    for frame in &tall.frames[1..3] {
+        for band in crate::mcp::graphic_checks::platform_bands_in(frame) {
+            if !bands.contains(&band) {
+                bands.push(band);
+            }
+        }
+    }
+    if bands.is_empty() {
+        check(
+            "platformBars",
+            LABEL,
+            Status::Pass,
+            "at 9:16 its words sit between 8% and 80% of the height, off the edges and buttons",
+        )
+    } else {
+        check(
+            "platformBars",
+            LABEL,
+            Status::Warn,
+            format!(
+                "at 9:16 words sit under {}: keep them between 8% and 80% of the height, 5% in \
+                 from the sides and, below the middle, off the right 12%",
+                bands.join(", ")
+            ),
+        )
+    }
+}
+
+/// The share of `frame` that wears `colour`: opaque pixels within a little of it.
+fn wearing(frame: &RgbaImage, colour: [u8; 3]) -> f64 {
+    let total = (frame.width() as u64 * frame.height() as u64).max(1);
+    let near = frame
+        .pixels()
+        .filter(|p| p.0[3] >= 200 && (0..3).all(|i| p.0[i].abs_diff(colour[i]) <= 24))
+        .count() as u64;
+    near as f64 / total as f64
+}
+
+/// Whether what the graphic draws in its accent at 16:9 (a bar, a line, a mark) is still there
+/// at 9:16 and in a short's split part: a portrait rule that collapses a part to nothing passes
+/// every fit check, as nothing overflows. `None` when the accent can't be told apart (no
+/// accent, or one close to the background or text) or the graphic hardly uses it.
+fn accent_kept(
+    accent: Option<[u8; 3]>,
+    others: [Option<[u8; 3]>; 2],
+    (wide, wide_long): (&RunResult, &RunResult),
+    tall_long: &RunResult,
+    split: &RunResult,
+) -> Option<Check> {
+    const LABEL: &str = "Its accent parts show at 9:16";
+    let accent = accent?;
+    let close = |other: [u8; 3]| (0..3).all(|i| accent[i].abs_diff(other[i]) <= 48);
+    if others.into_iter().flatten().any(close) {
+        return None;
+    }
+    // Each shape against 16:9 at the same moment of a clip as long, with the same text: the
+    // middle of a 3 s one (the split part with its own text, 9:16 with long text).
+    let pairs = [
+        (
+            wide.frames.get(1),
+            split.frames.first(),
+            "in a short's split part",
+        ),
+        (
+            wide_long.frames.first(),
+            tall_long.frames.first(),
+            "at 9:16",
+        ),
+    ];
+    let mut judged = false;
+    let mut lost = Vec::new();
+    for (at_wide, other, which) in pairs {
+        let (Some(at_wide), Some(other)) = (at_wide, other) else {
+            continue;
+        };
+        let wide_share = wearing(at_wide, accent);
+        if wide_share < ACCENT_MIN {
+            continue;
+        }
+        judged = true;
+        let share = wearing(other, accent);
+        if share < wide_share * ACCENT_KEPT {
+            lost.push(format!(
+                "{which} ({:.1}% of the frame against {:.1}% at 16:9)",
+                share * 100.0,
+                wide_share * 100.0
+            ));
+        }
+    }
+    if !judged {
+        return None;
+    }
+    Some(if lost.is_empty() {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Pass,
+            "what it draws in the accent at 16:9 shows at 9:16 and in a split part too",
+        )
+    } else {
+        check(
+            "accentKept",
+            LABEL,
+            Status::Warn,
+            format!(
+                "what it draws in the accent at 16:9 is gone {}: a portrait rule may squeeze a \
+                 part to nothing (a flex: 1 item in a column has no height); give it a size",
+                lost.join(" and ")
+            ),
+        )
+    })
 }
 
 /// Whether the root composition element says the graphic holds to the end of its clip
@@ -1452,6 +2310,16 @@ fn one_run(
             run.entrance,
         );
         let mut html = super::with_defaults(&sized, &run.values)?;
+        // Its cell's look: the contract's variables and tokens, after its own defaults.
+        let portrait = run.split || run.size.1 > run.size.0;
+        if let Some(cell) = run.cell {
+            let style = cell.style();
+            let tune = style.graphics_for(portrait);
+            html = super::look::inject_css(
+                &html,
+                &tune.css(&style.kit(), cell.set, &Default::default()),
+            );
+        }
         if run.split {
             let marked = super::with_root_attribute(&html, "data-mode", "split");
             html = super::as_split_part(&marked, run.size.0, run.size.1);
@@ -1459,7 +2327,15 @@ fn one_run(
         std::fs::write(stage.join(super::ENTRY), html).map_err(|e| e.to_string())?;
         // GSAP and three.js, when the composition loads them, beside it (fetched once).
         super::gsap::stage(&stage, cancel)?;
-        super::three::stage(&stage, cancel)
+        super::three::stage(&stage, cancel)?;
+        // Its cell's palette set, type and motion pack (the numbers motion.js reads).
+        if let Some(cell) = run.cell {
+            let style = cell.style();
+            let tune = style.graphics_for(portrait);
+            let motion = style.kit().motion.script_block(tune.speed, tune.energy);
+            crate::style::brand::stage(&style, &motion, &stage)?;
+        }
+        Ok(())
     })();
     if let Err(error) = staged {
         return RunResult {
@@ -1762,9 +2638,8 @@ mod tests {
     #[test]
     fn the_bundled_templates_pass_the_file_checks() {
         for template in super::super::templates::all() {
-            let declared = super::super::parse_declarations(template.html()).unwrap();
             let files = vec![("index.html".to_string(), template.html().to_string())];
-            for c in static_checks(template.html(), &declared, &files) {
+            for c in static_checks(template.html(), &files, &[]) {
                 assert_eq!(
                     c.status,
                     Status::Pass,
@@ -1777,33 +2652,296 @@ mod tests {
         }
     }
 
+    /// A graphic on the parts with `extra` in its style and `script` in its script.
+    fn on_parts(extra: &str, script: &str) -> String {
+        format!(
+            r#"<html><head><style>
+  .card {{ background: var(--color-surface, #fff); color: var(--color-ink); }}
+  {extra}
+</style>
+<script src="gsap.min.js"></script><script src="motion.js"></script></head>
+<body><div data-composition-id="graphic"><div class="card">Hi</div></div>
+<script>
+  const m = AeroMotion.timeline();
+  m.enter(".card");
+  {script}
+  m.done();
+</script></body></html>"#
+        )
+    }
+
     #[test]
-    fn a_graphic_of_its_own_colours_fails_the_look_and_fixed_style_warns() {
-        let check = |style: &str| {
-            look_check(&format!(
-                "<html><head><style>{style}</style></head><body><div id=\"card-back\"></div></body></html>"
-            ))
+    fn a_raw_colour_font_or_ease_on_the_parts_fails_with_its_line() {
+        let check = |html: &str, signature: &[Signature]| {
+            let files = vec![
+                ("index.html".to_string(), html.to_string()),
+                // Shipped libraries are not the graphic's own.
+                (
+                    "gsap.min.js".to_string(),
+                    "x={ease:\"power1.out\",c:\"#123456\"}".into(),
+                ),
+                ("motion.js".to_string(), "e={ease:\"expo.out\"}".into()),
+            ];
+            contract_check(html, &files, signature)
         };
-        // Kit colours and the look's tokens (with fallbacks) pass; selectors are no colours.
-        let fine = check(
-            "#card-back { background: var(--background, #fff); color: var(--look-muted); \
-             border-radius: var(--look-radius); font-family: var(--look-font); } \
-             #fade { border-radius: 99vmin; } .dot { border-radius: 50%; }",
-        );
-        assert_eq!(fine.status, Status::Pass, "{}", fine.reason);
-        let accent = check(".title { color: #FACC15; }");
-        assert_eq!(accent.status, Status::Fail);
-        assert!(accent.reason.contains("#FACC15"), "{}", accent.reason);
+        // The fallback inside var() is fine, and so is a clean graphic.
+        let clean = on_parts("", "");
         assert_eq!(
-            check(".a { background: rgba(0, 0, 0, 0.4); }").status,
-            Status::Fail
+            check(&clean, &[]).status,
+            Status::Pass,
+            "{}",
+            check(&clean, &[]).reason
         );
-        let fixed = check(".card { border-radius: 24px; font-family: Inter; }");
-        assert_eq!(fixed.status, Status::Warn);
-        assert!(fixed.reason.contains("24px") && fixed.reason.contains("Inter"));
-        // In a script too.
-        let html = "<html><body><script>gsap.to('#t', { color: '#ff0000' })</script></body></html>";
-        assert_eq!(look_check(html).status, Status::Fail);
+
+        let hex = on_parts(".rule { border-top: 2px solid #E11D48; }", "");
+        let failed = check(&hex, &[]);
+        assert_eq!(failed.status, Status::Fail);
+        assert!(
+            failed.reason.contains("index.html:3: colour #E11D48"),
+            "{}",
+            failed.reason
+        );
+
+        let ease = on_parts(
+            "",
+            "gsap.to(\".card\", { y: 10, ease: \"elastic.out(1, 0.3)\" });",
+        );
+        let failed = check(&ease, &[]);
+        assert_eq!(failed.status, Status::Fail);
+        assert!(
+            failed
+                .reason
+                .contains("index.html:10: ease elastic.out(1, 0.3)"),
+            "{}",
+            failed.reason
+        );
+
+        let font = on_parts("h1 { font-family: \"Bebas Neue\", sans-serif; }", "");
+        assert!(
+            check(&font, &[]).reason.contains("font Bebas Neue"),
+            "{}",
+            check(&font, &[]).reason
+        );
+        let curve = on_parts(
+            ".a { transition: opacity 1s cubic-bezier(0.1, 0.2, 0.3, 1); }",
+            "",
+        );
+        assert!(check(&curve, &[])
+            .reason
+            .contains("ease cubic-bezier(0.1, 0.2, 0.3, 1)"));
+        let svg = on_parts("", "").replace(
+            "<div class=\"card\">",
+            "<svg><rect fill=\"#00ff00\"/></svg><div class=\"card\">",
+        );
+        assert!(
+            check(&svg, &[]).reason.contains("colour #00ff00"),
+            "{}",
+            check(&svg, &[]).reason
+        );
+        // A comment and a linear ease are not raw values.
+        let fine = on_parts(
+            "/* was #ff0000 */",
+            "// ease: \"bounce.out\"\n  gsap.to(\".card\", { x: 1, ease: \"none\" });",
+        );
+        assert_eq!(
+            check(&fine, &[]).status,
+            Status::Pass,
+            "{}",
+            check(&fine, &[]).reason
+        );
+
+        // A signature mark keeps it, with why.
+        let mark = |m: &str| Signature {
+            mark: m.into(),
+            why: "the brand's red".into(),
+        };
+        assert_eq!(check(&hex, &[mark("#e11d48")]).status, Status::Pass);
+        assert_eq!(
+            check(&ease, &[mark("ease: elastic.out(1, 0.3)")]).status,
+            Status::Pass
+        );
+        assert_eq!(check(&hex, &[mark("#000000")]).status, Status::Fail);
+
+        // Off the parts it fails too.
+        let old =
+            "<html><body><div data-composition-id=\"g\" style=\"color:#fff\"></div></body></html>";
+        assert_eq!(contract_check(old, &[], &[]).status, Status::Fail);
+    }
+
+    #[test]
+    fn assigned_colours_font_shorthands_and_colour_names_are_raw() {
+        let raw = |extra: &str, script: &str| {
+            let html = on_parts(extra, script);
+            raw_values(&[("index.html".to_string(), html)], &[])
+        };
+        let found = raw(
+            "",
+            "document.querySelector(\".card\").style.color = \"#ff0000\";",
+        );
+        assert!(
+            found.iter().any(|f| f.ends_with("colour #ff0000")),
+            "{found:?}"
+        );
+        let found = raw("", "ctx.fillStyle = 'rgb(1, 2, 3)';");
+        assert!(
+            found.iter().any(|f| f.ends_with("colour rgb(1, 2, 3)")),
+            "{found:?}"
+        );
+        // A comparison is not an assignment.
+        assert!(raw("", "if (el.style.color == \"#ff0000\") {}").is_empty());
+
+        let found = raw("h1 { font: 700 4vmin/1.1 \"Bebas Neue\", sans-serif; }", "");
+        assert!(
+            found.iter().any(|f| f.ends_with("font Bebas Neue")),
+            "{found:?}"
+        );
+        assert!(raw(
+            "h1 { font: 700 var(--type-title) var(--type-font-title); }",
+            ""
+        )
+        .is_empty());
+        assert!(raw("h1 { font: inherit; }", "").is_empty());
+
+        let found = raw(".a { color: white; background-color: navy; }", "");
+        assert!(
+            found.iter().any(|f| f.ends_with("colour white"))
+                && found.iter().any(|f| f.ends_with("colour navy")),
+            "{found:?}"
+        );
+        let found = raw("", "gsap.set(\".card\", { backgroundColor: \"crimson\" });");
+        assert!(
+            found.iter().any(|f| f.ends_with("colour crimson")),
+            "{found:?}"
+        );
+        // Names that are not colours, and colours a mark keeps.
+        assert!(raw(".a { color: currentColor; background: transparent; }", "").is_empty());
+        let html = on_parts(".a { color: white; }", "");
+        let kept = raw_values(
+            &[("index.html".to_string(), html)],
+            &[Signature {
+                mark: "white text on the photo".into(),
+                why: "it sits on a picture".into(),
+            }],
+        );
+        assert!(kept.is_empty(), "{kept:?}");
+    }
+
+    #[test]
+    fn blank_is_written_on_the_parts() {
+        let blank = super::super::templates::find("blank").unwrap();
+        assert!(on_contract(blank.html()));
+        // Its usage note names every verb; it calls only these.
+        assert_eq!(
+            crate::style::parts::verbs_in(blank.html()),
+            ["enter", "exit", "reveal"]
+        );
+        let files = vec![("index.html".to_string(), blank.html().to_string())];
+        let c = contract_check(blank.html(), &files, &[]);
+        assert_eq!(c.status, Status::Pass, "{}", c.reason);
+    }
+
+    fn frame(fill: u8, dots: u32) -> RgbaImage {
+        let mut image = RgbaImage::from_pixel(100, 100, Rgba([fill, fill, fill, 255]));
+        for n in 0..dots {
+            image.put_pixel(n % 100, n / 100, Rgba([255, 0, 0, 255]));
+        }
+        image
+    }
+
+    fn tall_run(cell: Cell) -> Run {
+        Run {
+            key: "t".into(),
+            size: TALL,
+            length_us: LONG_US,
+            values: Map::new(),
+            check: true,
+            contrast: true,
+            entrance: super::super::Entrance::Ease,
+            split: false,
+            cell: Some(cell),
+            at: times(LONG_US, &[0.0, 0.5, 0.75], true),
+        }
+    }
+
+    #[test]
+    fn motion_still_going_in_the_hold_fails_by_cell() {
+        let snappy = Cell::OTHERS[1].1;
+        let runs = vec![tall_run(Cell::BASE), tall_run(snappy)];
+        let see_through = RgbaImage::new(100, 100);
+        let results = vec![
+            RunResult {
+                frames: vec![
+                    see_through.clone(),
+                    frame(40, 0),
+                    frame(40, 0),
+                    see_through.clone(),
+                ],
+                ..Default::default()
+            },
+            RunResult {
+                frames: vec![
+                    see_through.clone(),
+                    frame(40, 0),
+                    frame(40, 300),
+                    see_through,
+                ],
+                ..Default::default()
+            },
+        ];
+        let c = hold(&runs, &results, &[]);
+        assert_eq!(c.status, Status::Fail);
+        assert!(
+            c.reason.contains("light, snappy: 3.0%") && !c.reason.contains("calm"),
+            "{}",
+            c.reason
+        );
+        assert_eq!(hold(&runs, &results, &["idle".into()]).status, Status::Pass);
+        assert_eq!(hold(&runs[..1], &results[..1], &[]).status, Status::Pass);
+    }
+
+    #[test]
+    fn the_matrix_names_the_cell_and_shape_that_failed() {
+        let dark = Cell::OTHERS[0].1;
+        let mut wide = tall_run(dark);
+        wide.size = WIDE;
+        wide.length_us = SHORT_US;
+        let runs = vec![tall_run(Cell::BASE), wide];
+        let report = serde_json::json!({
+            "contrast": { "findings": [ { "severity": "error", "message": "ink on ground 1.4:1" } ] }
+        });
+        let results = vec![
+            RunResult::default(),
+            RunResult {
+                check: Some(report),
+                ..Default::default()
+            },
+        ];
+        let c = matrix(&runs, &results, false);
+        assert_eq!(c.status, Status::Fail, "{}", c.reason);
+        assert!(c.reason.starts_with("dark, calm at 16:9: "), "{}", c.reason);
+        let clean = vec![
+            RunResult::default(),
+            RunResult {
+                check: Some(serde_json::json!({ "layout": { "samples": [{}] } })),
+                ..Default::default()
+            },
+        ];
+        let c = matrix(&runs, &clean, false);
+        assert_eq!(c.status, Status::Pass, "{}", c.reason);
+    }
+
+    #[test]
+    fn reading_time_counts_words_and_the_motion() {
+        let declared = decls(serde_json::json!([
+            {"id":"title","type":"string","default":""},
+            {"id":"accent","type":"color","default":"#fff"}
+        ]));
+        let mut values = Map::new();
+        values.insert("title".into(), Value::String("one two three".into()));
+        let (words, seconds) = reading_seconds(&values, &declared);
+        assert_eq!(words, 3);
+        // 1 s to read, 0.7 + 0.35 + 2 × 0.09 s of motion.
+        assert!((seconds - 2.23).abs() < 0.01, "{seconds}");
     }
 
     #[test]
@@ -1842,11 +2980,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let html = r#"<html><body><script src="https://cdn.example.com/gsap.js"></script>
             <svg xmlns="http://www.w3.org/2000/svg"></svg>
             <div style="background:url(//fonts.example.com/a.png)"></div></body></html>"#;
-        let declared = decls(serde_json::json!([
-            {"id":"title","type":"string","default":"Hi"},
-            {"id":"accent","type":"color","default":"#fff"}
-        ]));
-        let checks = static_checks(html, &declared, &[("index.html".into(), html.into())]);
+        let checks = static_checks(html, &[("index.html".into(), html.into())], &[]);
         let by = |id: &str| checks.iter().find(|c| c.id == id).unwrap();
         assert_eq!(by("network").status, Status::Fail);
         assert!(
@@ -1857,7 +2991,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(by("network").reason.contains("//fonts.example.com"));
         assert!(!by("network").reason.contains("w3.org"));
         assert_eq!(by("brandColours").status, Status::Fail);
-        assert!(by("brandColours").reason.contains("background, text"));
+        assert!(by("brandColours").reason.contains("roles"));
         assert_eq!(by("portrait").status, Status::Warn);
     }
 
@@ -1936,6 +3070,36 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
     }
 
     #[test]
+    fn small_text_fails_and_only_long_text_warns() {
+        let run = |code: &str| RunResult {
+            check: Some(serde_json::json!({"craft": {"findings": [
+                {"code": code, "severity": "warning", "message": "Type floor is 22 px (2.6% of the 864 px short side, what a phone can read) and \"Record\" renders at 3 px for 1.00 s: set reading text to at least 22 px, or put data-layout-ignore on it; see references/look.md."},
+                {"code": "first_frame_empty", "severity": "warning", "message": "Frame 0 shows only the background"}
+            ]}})),
+            ..Default::default()
+        };
+        let (small, unread, clean) = (
+            run("text_below_floor"),
+            run("line_unread"),
+            RunResult::default(),
+        );
+        // The app owns the entrance, length and hold: only the type floor counts.
+        let pass = text_size(&[("16:9", &unread, false), ("9:16", &clean, false)]);
+        assert_eq!(pass.status, Status::Pass);
+        let warn = text_size(&[
+            ("16:9", &clean, false),
+            ("16:9 with long text", &small, true),
+        ]);
+        assert_eq!(warn.status, Status::Warn);
+        let fail = text_size(&[("a short's split part", &small, false)]);
+        assert_eq!(fail.status, Status::Fail);
+        assert!(fail
+            .reason
+            .starts_with("a short's split part: Type floor is 22 px"));
+        assert!(fail.reason.ends_with("for 1.00 s"), "{}", fail.reason);
+    }
+
+    #[test]
     fn the_sheet_holds_every_tile() {
         let wide = RgbaImage::from_pixel(192, 108, Rgba([255, 0, 0, 255]));
         let tall = RgbaImage::from_pixel(108, 192, Rgba([0, 0, 255, 128]));
@@ -1984,7 +3148,70 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
     /// The gate through the installed runtime: every bundled template passes, a one-off graphic
     /// fails for its reasons, and an unchanged graphic answers from the cache.
     /// `AEROEDITS_GRAPHICS_RUNTIME=<installed runtime> cargo test --lib graphics_gate_real --
-    /// --ignored --nocapture` (without it, the app's own runtime is used).
+    /// --ignored --nocapture` (`%APPDATA%/AeroEdits/graphics-runtime` on this PC; tests never
+    /// use it without the variable).
+    #[test]
+    #[ignore]
+    fn the_matrix_passes_blank_and_names_a_raw_colour_real() {
+        // KIT-2's acceptance: blank, on the parts, passes every cell; the same with one
+        // hard-coded colour fails with the line named.
+        let root = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let asset = super::super::create(root.path(), "blank", None, &Map::new()).unwrap();
+        let dir = super::super::folder(root.path(), &asset.id);
+        let cache = super::super::cache_folder(root.path(), &asset.id);
+        let report = run(&dir, &cache, &cancel, &mut |_: f64, _: &str| {}).unwrap();
+        eprintln!(
+            "blank ({} s, sheet {:?}):
+  {}",
+            report.seconds,
+            report.sheet,
+            report.lines().join(
+                "
+  "
+            )
+        );
+        let by = |r: &Report, id: &str| r.checks.iter().find(|c| c.id == id).cloned().unwrap();
+        for id in ["matrix", "hold", "contract"] {
+            assert_eq!(
+                by(&report, id).status,
+                Status::Pass,
+                "{id}: {}",
+                by(&report, id).reason
+            );
+        }
+        assert!(report.passed, "blank fails the gate");
+
+        let html = std::fs::read_to_string(dir.join(super::super::ENTRY)).unwrap();
+        let line = html
+            .lines()
+            .position(|l| l.contains("var(--color-ink)"))
+            .unwrap()
+            + 1;
+        let raw = html.replacen("var(--color-ink)", "#E11D48", 1);
+        super::super::write_file(&dir, super::super::ENTRY, raw.as_bytes()).unwrap();
+        let report = run(&dir, &cache, &cancel, &mut |_: f64, _: &str| {}).unwrap();
+        eprintln!(
+            "raw ({} s):
+  {}",
+            report.seconds,
+            report.lines().join(
+                "
+  "
+            )
+        );
+        let contract = by(&report, "contract");
+        assert_eq!(contract.status, Status::Fail);
+        assert!(
+            contract
+                .reason
+                .contains(&format!("index.html:{line}: colour #E11D48")),
+            "{}",
+            contract.reason
+        );
+        assert!(!report.passed);
+    }
+
     #[test]
     #[ignore]
     fn a_gsap_graphic_passes_the_gate_real() {
@@ -2016,6 +3243,37 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(!dir.join("gsap.min.js").exists());
     }
 
+    /// `GATE_DIR=<graphic folder> [GATE_SHEETS=<dir>]`: the gate on a copy of one graphic (a
+    /// library entry, a project's graphic), its report printed and its sheet kept.
+    #[test]
+    #[ignore]
+    fn a_folder_passes_the_gate_real() {
+        let from = PathBuf::from(std::env::var("GATE_DIR").expect("GATE_DIR"));
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("graphic");
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&from).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() {
+                std::fs::copy(&path, dir.join(path.file_name().unwrap())).unwrap();
+            }
+        }
+        let cache = root.path().join("cache");
+        let cancel = AtomicBool::new(false);
+        let report = run(&dir, &cache, &cancel, &mut |_: f64, _: &str| {}).unwrap();
+        let name = from.file_name().unwrap().to_string_lossy().to_string();
+        eprintln!(
+            "{name} ({} s):\n  {}",
+            report.seconds,
+            report.lines().join("\n  ")
+        );
+        if let (Some(keep), Some(sheet)) = (std::env::var_os("GATE_SHEETS"), &report.sheet) {
+            std::fs::create_dir_all(&keep).unwrap();
+            std::fs::copy(sheet, Path::new(&keep).join(format!("{name}.png"))).unwrap();
+        }
+        assert!(report.passed, "{name} fails the gate");
+    }
+
     #[test]
     #[ignore]
     fn graphics_gate_real() {
@@ -2024,6 +3282,8 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let mut quiet = |_: f64, _: &str| {};
         // `GATE_ONLY=headline,quote` checks only those.
         let only = std::env::var("GATE_ONLY").unwrap_or_default();
+        // Built-in templates keep their words off a short's platform bars at 9:16.
+        let mut under_bars = Vec::new();
         for template in super::super::templates::all() {
             if template.name == "blank"
                 || (!only.is_empty() && !only.split(',').any(|n| n.trim() == template.name))
@@ -2048,6 +3308,20 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 std::fs::copy(report.sheet.as_deref().unwrap(), to).unwrap();
             }
             assert!(report.passed, "{} fails the gate", template.name);
+            let bars = report
+                .checks
+                .iter()
+                .find(|c| c.id == "platformBars")
+                .unwrap();
+            if bars.status != Status::Pass {
+                under_bars.push(format!("{}: {}", template.name, bars.reason));
+            }
+            // And keep what they draw in the accent at 9:16.
+            if let Some(kept) = report.checks.iter().find(|c| c.id == "accentKept") {
+                if kept.status != Status::Pass {
+                    under_bars.push(format!("{}: {}", template.name, kept.reason));
+                }
+            }
             assert!(Path::new(report.sheet.as_deref().unwrap()).is_file());
             // A picture part, and the device, with pictures in it: a library illustration and
             // a wide screenshot.
@@ -2118,6 +3392,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 );
             }
         }
+        assert!(under_bars.is_empty(), "{}", under_bars.join("\n"));
 
         let asset =
             super::super::create(root.path(), "blank", Some("Launch"), &Map::new()).unwrap();
@@ -2190,6 +3465,56 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(!holds_end(
             "<div data-composition-id=\"g\"><p data-holds-end></p>"
         ));
+    }
+
+    #[test]
+    fn accent_parts_lost_at_9_16_warn() {
+        let card = [250, 250, 250];
+        let accent = [0, 113, 227];
+        // A 10x10 card with `bar` pixels of its first row in the accent.
+        let frame = |bar: u32| {
+            let mut f = RgbaImage::from_pixel(10, 10, Rgba([250, 250, 250, 255]));
+            for x in 0..bar {
+                f.put_pixel(x, 0, Rgba([0, 113, 227, 255]));
+            }
+            f
+        };
+        let run = |frames: Vec<RgbaImage>| RunResult {
+            frames,
+            ..Default::default()
+        };
+        let wide = run(vec![frame(0), frame(8), frame(4), frame(0)]);
+        let wide_long = run(vec![frame(6)]);
+        let kept = run(vec![frame(3)]);
+        let gone = run(vec![frame(0)]);
+        let others = [Some(card), Some([29, 29, 31])];
+        let pass = accent_kept(Some(accent), others, (&wide, &wide_long), &kept, &kept).unwrap();
+        assert_eq!(pass.status, Status::Pass);
+        let warn = accent_kept(
+            Some(accent),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &run(vec![frame(1)]),
+        )
+        .unwrap();
+        assert_eq!(warn.status, Status::Warn);
+        assert!(
+            warn.reason.contains("at 9:16") && warn.reason.contains("split part"),
+            "{}",
+            warn.reason
+        );
+        // Not judged: a graphic with no accent drawn, or an accent like its background.
+        let plain = run(vec![frame(0), frame(0), frame(0), frame(0)]);
+        assert!(accent_kept(Some(accent), others, (&plain, &gone), &gone, &gone).is_none());
+        assert!(accent_kept(
+            Some([240, 245, 250]),
+            others,
+            (&wide, &wide_long),
+            &gone,
+            &gone
+        )
+        .is_none());
     }
 
     /// A 10x10 frame with its bottom two rows covered: a lower third.

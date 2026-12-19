@@ -31,11 +31,11 @@ pub fn image_library_list_impl(state: &AppState) -> ImageLibraryView {
         .opened_project
         .lock()
         .as_ref()
-        .map(|reader| reader.document().style.clone());
+        .map(|reader| (reader.document().style.clone(), reader.document().color_set));
     ImageLibraryView {
         catalog: library::catalog(),
-        project_look: style.map(|name| {
-            library::look_for(&crate::style::store::resolve(&name))
+        project_look: style.map(|(name, set)| {
+            library::look_for(&crate::style::store::resolve(&name), set)
                 .id
                 .clone()
         }),

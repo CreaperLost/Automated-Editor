@@ -1,0 +1,28 @@
+{
+  "label": "App",
+  "description": "White and near-black with one blue, like a well-made app.",
+  "light": {
+    "ground": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "ink": "#1D1D1F",
+    "muted": "#6E6E73",
+    "line": "#EDEDED",
+    "accent": "#0071E3",
+    "accent-2": "#5E5CE6",
+    "on-accent": "#FFFFFF",
+    "good": "#248A3D",
+    "bad": "#D70015"
+  },
+  "dark": {
+    "ground": "#111114",
+    "surface": "#1C1C1F",
+    "ink": "#F5F5F7",
+    "muted": "#98989F",
+    "line": "#2C2C2E",
+    "accent": "#0A84FF",
+    "accent-2": "#7D7AFF",
+    "on-accent": "#FFFFFF",
+    "good": "#30D158",
+    "bad": "#FF453A"
+  }
+}

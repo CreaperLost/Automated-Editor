@@ -13,10 +13,7 @@
   data-composition-variables='[
     {"id": "label", "type": "string", "label": "Small line above", "default": "Part 2"},
     {"id": "title", "type": "string", "label": "Title", "default": "Your title"},
-    {"id": "subtitle", "type": "string", "label": "Subtitle", "default": ""},
-    {"id": "background", "type": "color", "label": "Background", "default": "#FFFFFF"},
-    {"id": "text", "type": "color", "label": "Text", "default": "#1D1D1F"},
-    {"id": "accent", "type": "color", "label": "Accent", "default": "#0071E3"}
+    {"id": "subtitle", "type": "string", "label": "Subtitle", "default": ""}
   ]'
 >
   <head>
@@ -29,66 +26,20 @@
         margin: 0;
         background: transparent;
       }
-      /* The look: AeroEdits sets these for the whole video after this block (the defaults here
-         are its "App" look). Sizes, corners, gaps and motion come from them, colours from the
-         background, text and accent variables (the brand kit's). */
-      [data-composition-id] {
-        --look-font: var(--brand-font, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif);
-        --look-align: center;
-        --look-body: 3.8vmin;
-        --look-border: 0.12vmin;
-        --look-distance: 1.8vmin;
-        --look-duration: 700;
-        --look-ease: cubic-bezier(0.22, 1, 0.36, 1);
-        --look-entry: rise;
-        --look-gap: 2.2vmin;
-        --look-gsap-ease: expo.out;
-        --look-heading: 5.2vmin;
-        --look-label: 3vmin;
-        --look-label-case: none;
-        --look-label-tracking: 0em;
-        --look-leading: 1.15;
-        --look-line-mix: 8%;
-        --look-margin: 8vw;
-        --look-muted-mix: 62%;
-        --look-out: 350;
-        --look-pad: 2.6vmin;
-        --look-radius: 2.6vmin;
-        --look-radius-small: 1.4vmin;
-        --look-shadow-mix: 5%;
-        --look-stagger: 90;
-        --look-tint-mix: 10%;
-        --look-title: 8vmin;
-        --look-title-tracking: -0.035em;
-        --look-title-weight: 650;
-        --look-wash-mix: 5%;
-        --look-muted: color-mix(in srgb, var(--text, #1D1D1F) var(--look-muted-mix), var(--background, #FFFFFF));
-        --look-line: color-mix(in srgb, var(--text, #1D1D1F) var(--look-line-mix), var(--background, #FFFFFF));
-        --look-tint: color-mix(in srgb, var(--accent, #0071E3) var(--look-tint-mix), var(--background, #FFFFFF));
-        --look-wash: color-mix(in srgb, var(--accent, #0071E3) var(--look-wash-mix), transparent);
-        --look-shadow: 0 1vmin 3vmin color-mix(in srgb, var(--text, #1D1D1F) var(--look-shadow-mix), transparent);
-      }
       #root {
         position: relative;
         width: 100%;
         height: 100%;
         overflow: hidden;
-        color: var(--text, #1d1d1f);
-        font-family: var(--look-font);
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
         -webkit-font-smoothing: antialiased;
       }
       #card-back {
         position: absolute;
         inset: 0;
-        background: var(--background, #ffffff);
-      }
-      #card-back::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          radial-gradient(ellipse at 15% 90%, var(--look-wash), transparent 60%),
-          radial-gradient(ellipse at 90% 5%, var(--look-wash), transparent 55%);
+        background: var(--ground);
+        background-color: var(--color-ground);
       }
       .layout {
         position: absolute;
@@ -98,8 +49,8 @@
         flex-direction: column;
         justify-content: center;
         align-items: center;
-        gap: var(--look-gap);
-        padding: 0 var(--look-margin);
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
         text-align: center;
       }
       [data-align="left"] .layout {
@@ -112,33 +63,34 @@
         gap: 1vmin;
         padding: 0.7vmin 1.8vmin;
         border-radius: 99vmin;
-        background: var(--look-tint);
-        color: var(--accent, #0071e3);
-        font-size: var(--look-label);
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
         font-weight: 600;
-        letter-spacing: var(--look-label-tracking);
-        text-transform: var(--look-label-case);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
       }
       .pill:empty {
         display: none;
       }
       .title {
         margin: 0;
-        font-size: var(--look-title);
-        font-weight: var(--look-title-weight);
-        letter-spacing: var(--look-title-tracking);
-        line-height: var(--look-leading);
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
         max-width: 80vw;
-        max-height: calc(var(--look-title) * var(--look-leading) * 3);
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
         overflow-wrap: anywhere;
       }
       .muted {
         margin: 0;
-        font-size: var(--look-body);
+        font-size: var(--type-text);
         line-height: 1.35;
-        color: var(--look-muted);
+        color: var(--color-muted);
         max-width: 70vw;
-        max-height: calc(var(--look-body) * 1.35 * 2);
+        max-height: calc(var(--type-text) * 1.35 * 2);
         overflow-wrap: anywhere;
       }
       .muted:empty {
@@ -146,10 +98,10 @@
       }
       .card {
         box-sizing: border-box;
-        background: var(--background, #ffffff);
-        border: var(--look-border) solid var(--look-line);
-        border-radius: var(--look-radius);
-        box-shadow: var(--look-shadow);
+        background: var(--color-surface);
+        border: var(--surface-border) solid var(--color-line);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
       }
       /* Over a picture that shows through (over the face in a short, data-mode="over"): no
          background of its own; the content sits on a panel in the lower part of the frame. */
@@ -158,10 +110,10 @@
       }
       [data-mode="over"] .layout {
         inset: auto 6% 8% 6%;
-        padding: calc(var(--look-pad) * 1.6) calc(var(--look-pad) * 1.8);
-        border-radius: calc(var(--look-radius) * 1.3);
-        background: var(--background, #ffffff);
-        box-shadow: var(--look-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--text, #1d1d1f) 22%, transparent);
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
       }
       [data-mode="over"] .layout > * {
         zoom: 0.8;
@@ -172,22 +124,23 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
-          gap: calc(var(--look-gap) * 1.2);
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
         }
         .pill {
-          font-size: calc(var(--look-label) * 1.35);
+          font-size: calc(var(--type-label) * 1.35);
           padding: 1vmin 2.4vmin;
         }
         .title {
-          font-size: calc(var(--look-title) * 1.35);
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
           max-width: none;
-          max-height: calc(var(--look-title) * 1.35 * var(--look-leading) * 4);
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
         }
         .muted {
-          font-size: calc(var(--look-body) * 1.4);
+          font-size: calc(var(--type-text) * 1.4);
           max-width: none;
-          max-height: calc(var(--look-body) * 1.4 * 1.35 * 3);
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
         }
       }
 
@@ -195,19 +148,19 @@
         display: none;
       }
       #c-accent {
-        color: var(--accent, #0071e3);
+        color: var(--color-accent);
       }
       #c-tint {
-        color: var(--look-tint);
+        color: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
       }
       #c-line {
-        color: var(--look-line);
+        color: var(--color-line);
       }
       #c-back {
-        color: var(--background, #ffffff);
+        color: var(--color-surface);
       }
       #c-text {
-        color: var(--text, #1d1d1f);
+        color: var(--color-ink);
       }
       #scene {
         position: absolute;
@@ -224,6 +177,7 @@
       }
     </style>
     <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
     <script type="importmap">
       { "imports": { "three": "./three.module.js", "three/addons/": "./three-addons/" } }
     </script>
@@ -257,22 +211,21 @@
         return Number.isFinite(value) ? value : fallback;
       };
       const style = getComputedStyle(root);
-      const token = (name, fallback) => style.getPropertyValue(`--look-${name}`).trim() || fallback;
-      const seconds = parseFloat(token("duration", "700")) / 1000;
-      const out = parseFloat(token("out", "350")) / 1000;
-      gsap.defaults({ duration: seconds, ease: token("gsap-ease", "expo.out") });
-      root.dataset.align = token("align", "center");
-      const tl = gsap.timeline({ paused: true });
-      const rise = token("distance", "1.8vmin");
-      const stagger = parseFloat(token("stagger", "90")) / 1000;
-      tl.from(["#label", "#title", "#subtitle"], { y: rise, opacity: 0, stagger }, 0.2);
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const seconds = m.n.duration / 1000;
+      const out = m.n.out / 1000;
+      root.dataset.align = style.getPropertyValue("--type-align").trim() || "center";
+      const tl = m.tl;
+      const stagger = m.n.stagger / 1000;
+      m.stagger(["#label", "#title", "#subtitle"], 0.2);
+      // The blocks behind turn and the camera drifts for the whole clip: an idle on purpose.
+      m.idle("#scene", 0.6);
       if (root.dataset.entrance === "ease") {
-        tl.from(["#card-back", "#scene", "#layout"], { opacity: 0, duration: 0.3, ease: "power1.out" }, 0);
-        tl.to(["#card-back", "#scene", "#layout"], { opacity: 0, duration: out, ease: "power1.in" }, Math.max(1.2, length - out));
+        m.enter(["#card-back", "#scene", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#scene", "#layout"], Math.max(1.2, length - out), { entry: "fade" });
       }
-      tl.set({}, {}, length);
-      window.__timelines = window.__timelines || {};
-      window.__timelines["graphic"] = tl;
+      m.done();
     </script>
     <script type="module">
       import * as THREE from "three";

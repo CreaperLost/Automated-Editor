@@ -8,8 +8,9 @@ import { useProjectStore } from "../../stores/projectStore";
 import { selectShort } from "../../stores/shortsStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { formatTimeUs } from "../../hooks/useTimeline";
-import { Badge, Button, IconButton, Notice, PanelHeader, Segmented, Switch, cn, type Tone } from "../ui";
+import { Badge, Button, EmptyState, Help, IconButton, Notice, Segmented, Switch, TopBar, cn, type Tone } from "../ui";
 import { errorMessage } from "../../lib/format";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 
 const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", retake: "Retake", drink: "Drink", cut: "Cut" };
 /** Lines of an edit batch's diff shown before "Show all". */
@@ -49,6 +50,7 @@ function kindLabel(batch: ProposalBatch) {
   if (batch.kind === "edits") return "Edits";
   if (batch.kind === "rule") return "Rule";
   if (batch.kind === "stock") return "Stock";
+  if (batch.kind === "hype") return "Hype";
   return ACTION_LABEL[batch.action ?? ""] ?? batch.action ?? "Action";
 }
 
@@ -78,7 +80,7 @@ const ItemRow: React.FC<{
           onChange={onToggle}
           disabled={item.stale}
           aria-label={`Include "${item.text}"`}
-          className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-accent,#14b8a6)]"
+          className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-(--color-accent,#14b8a6)"
         />
       ) : (
         <span className="mt-0.5 w-3.5 shrink-0 text-center text-meta">
@@ -93,7 +95,7 @@ const ItemRow: React.FC<{
           {item.kind !== "cut" && <Badge tone={item.kind === "filler" ? "suggest" : "neutral"}>{KIND_LABEL[item.kind]}</Badge>}
           {note && <span className="text-meta text-studio-500">{note}</span>}
         </div>
-        <p className={cn("text-body text-studio-100 break-words", item.state === "accepted" && "line-through")}>
+        <p className={cn("text-body text-studio-100 wrap-break-word", item.state === "accepted" && "line-through")}>
           &ldquo;{item.text}&rdquo;
         </p>
         {item.reason && <p className="text-meta text-studio-500 italic">{item.reason}</p>}
@@ -153,7 +155,7 @@ const BatchCard: React.FC<{
           <div
             className={cn(
               "text-meta text-studio-400 whitespace-pre-line",
-              batch.kind === "edits" && "font-mono whitespace-pre-wrap rounded border border-studio-800 bg-studio-950 px-2 py-1.5",
+              batch.kind === "edits" && "font-mono whitespace-pre-wrap rounded-sm border border-studio-800 bg-studio-950 px-2 py-1.5",
             )}
           >
             {lines.join("\n")}
@@ -257,7 +259,7 @@ export const AgentPanel: React.FC = () => {
   const status = useAgentStore((s) => s.status);
   const setProposals = useAgentStore((s) => s.setProposals);
   const setStatus = useAgentStore((s) => s.setStatus);
-  const setDialogOpen = useAgentStore((s) => s.setDialogOpen);
+  const openSettings = useSettingsWindow((s) => s.openSettings);
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
   const [filter, setFilter] = useState<"waiting" | "history">("waiting");
@@ -339,10 +341,13 @@ export const AgentPanel: React.FC = () => {
 
   return (
     <div className="h-full flex flex-col min-h-0 bg-studio-900">
-      <PanelHeader
-        title="Agent"
+      <TopBar
+        title={
+          <>
+            Agent <span className="ml-1 font-normal text-meta text-studio-500">{detail}</span>
+          </>
+        }
         icon={Bot}
-        detail={detail}
         actions={
           <>
             <Switch
@@ -357,10 +362,22 @@ export const AgentPanel: React.FC = () => {
               label={<span className="text-meta">Autopilot</span>}
               title="Apply agents' proposals as they arrive, without waiting for you. Each stays here to undo."
             />
-            <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => setDialogOpen(true)} />
+            <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => openSettings("agents")} />
           </>
         }
-      />
+      >
+        <Segmented<"waiting" | "history">
+          label="Show"
+          size="sm"
+          className="w-full [&>button]:flex-1"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "waiting", label: `Waiting ${waiting.length}` },
+            { value: "history", label: "History" },
+          ]}
+        />
+      </TopBar>
       {error && (
         <Notice tone="danger" onDismiss={() => setError(null)}>
           {error}
@@ -444,39 +461,27 @@ export const AgentPanel: React.FC = () => {
         </div>
       )}
 
-      <div className="shrink-0 px-3 pt-2.5">
-        <Segmented<"waiting" | "history">
-          label="Show"
-          size="sm"
-          className="w-full"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "waiting", label: `Waiting ${waiting.length}` },
-            { value: "history", label: "History" },
-          ]}
-        />
-      </div>
-
       <ul className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
         {!openedProject ? (
-          <li className="text-studio-500 text-body">Open a project to see what agents propose.</li>
+          <li>
+            <EmptyState className="m-0">Open a project to see what agents propose.</EmptyState>
+          </li>
         ) : shown.length === 0 ? (
-          <li className="text-studio-500 text-body space-y-2">
+          <li>
             {filter === "history" ? (
-              <p>Nothing decided yet.</p>
+              <EmptyState className="m-0">Nothing decided yet.</EmptyState>
             ) : !status?.enabled ? (
-              <>
-                <p>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</p>
-                <Button size="sm" variant="secondary" icon={Bot} onClick={() => setDialogOpen(true)}>
-                  Set up agents
-                </Button>
-              </>
+              <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => openSettings("agents") }}>
+                Your own AI agent proposes edits here.
+                <Help>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</Help>
+              </EmptyState>
             ) : (
-              <p>
-                Nothing waiting. Ask your agent, for example: &ldquo;Clean up the open AeroEdits project: mouth noises, silences,
-                fillers and zooms.&rdquo; What it runs shows under History, each with Undo.
-              </p>
+              <EmptyState className="m-0">
+                Nothing waiting.
+                <Help>
+                  Ask your agent, for example: "Clean up the open AeroEdits project: mouth noises, silences, fillers and zooms." What it runs shows under History, each with Undo.
+                </Help>
+              </EmptyState>
             )}
           </li>
         ) : (

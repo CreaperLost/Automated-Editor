@@ -84,20 +84,20 @@ pub fn stale_wording(
     release_at: DateTime<Utc>,
 ) -> Vec<String> {
     let hours = (release_at - written_at).num_hours();
-    let mut places: Vec<(String, &str)> = vec![
-        ("The title".into(), title),
-        ("The description".into(), description),
+    let mut places: Vec<(String, String)> = vec![
+        ("The title".into(), title.to_string()),
+        ("The description".into(), description.to_string()),
     ];
     for (i, scene) in script.scenes.iter().enumerate() {
-        places.push((format!("Scene {}", i + 1), scene.narration.as_str()));
+        places.push((format!("Scene {}", i + 1), scene.spoken()));
         places.push((
             format!("Scene {}'s on-screen words", i + 1),
-            scene.on_screen.as_str(),
+            scene.on_screen.clone(),
         ));
     }
     let mut out = Vec::new();
     for (place, text) in places {
-        let stale: Vec<String> = time_words(text)
+        let stale: Vec<String> = time_words(&text)
             .into_iter()
             .filter(|(_, true_for)| hours > *true_for)
             .map(|(word, _)| format!("\"{word}\""))
@@ -209,6 +209,13 @@ pub fn check(
         None => vec!["The script was never finished, so its wording can't be dated".into()],
     };
     out.extend(sources_changed(root, &script, web));
+    if super::voice::load(root).is_some_and(|v| v.is_draft()) {
+        out.push(
+            "The narration is the free draft voice: voice the script without `draft`, then \
+             export again"
+                .into(),
+        );
+    }
     out
 }
 
@@ -364,6 +371,27 @@ mod tests {
         };
         crate::files::save_json(&crate::faceless::script::script_path(&root), &script).unwrap();
         root
+    }
+
+    /// FCL-12: a video narrated by the free draft voice never goes out.
+    #[test]
+    fn a_draft_narration_does_not_go_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = production(dir.path());
+        let web = Pages(vec![(A, text(PAGE_A)), (B, text(PAGE_B))]);
+        let draft = |model: &str| crate::faceless::voice::Voice {
+            model: model.into(),
+            ..Default::default()
+        };
+        let said = |root: &Path| {
+            check(root, "Robot", "", Utc::now(), &web)
+                .iter()
+                .any(|p| p.contains("draft voice"))
+        };
+        crate::faceless::voice::save(&root, &draft(crate::faceless::kokoro::MODEL)).unwrap();
+        assert!(said(&root));
+        crate::faceless::voice::save(&root, &draft(crate::faceless::voice::MODEL)).unwrap();
+        assert!(!said(&root));
     }
 
     #[test]

@@ -238,6 +238,9 @@ export interface PickSettings {
   restSizePct: number;
   paced: boolean;
   shotsPerMinute: number;
+  /** Screen only while the speaker is quiet: the camera shows only while they talk. */
+  quiet: boolean;
+  quietMinMs: number;
 }
 
 export interface LayoutTrack {
@@ -312,6 +315,8 @@ export const DEFAULT_PICK_SETTINGS: PickSettings = {
   restSizePct: 100,
   paced: false,
   shotsPerMinute: 3,
+  quiet: false,
+  quietMinMs: 4000,
 };
 
 export const DEFAULT_LAYOUT_TRACK: LayoutTrack = {
@@ -407,8 +412,8 @@ export interface AudioSettings {
   noiseReduction: boolean;
   /** How far background noise is lowered, 3 to 30 dB. */
   noiseReductionDb: number;
-  /** spectral: a steady noise profile; neural: RNNoise, also noise that changes. */
-  noiseModel?: "spectral" | "neural";
+  /** deepFilter: DeepFilterNet3 (default); neural: RNNoise, lighter; spectral: a steady noise profile. */
+  noiseModel?: "deepFilter" | "neural" | "spectral";
   /** High-pass, compressor and de-esser on speech. */
   voiceChain?: boolean;
   duckSystemAudio: boolean;
@@ -449,14 +454,15 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
 };
 
 /** How caption words come on screen: popping in as said, lighting up as said, or still. */
-export type CaptionStyle = "pop" | "karaoke" | "static";
+export type CaptionStyle = "pop" | "karaoke" | "static" | "rise" | "highlight";
 
 /** Captions burned into playback and export from a track's transcript. */
 export interface CaptionSettings {
   enabled: boolean;
   /** The sound to caption (`<asset>.<stream>`); unset picks the first speech on the timeline. */
   trackId?: string;
-  position: "bottom" | "middle" | "top";
+  /** `layout`: over the mouth where the layout is the camera alone, else at the bottom. */
+  position: "bottom" | "middle" | "top" | "layout";
   /** Distance from the top or bottom edge, 0 to 45 % of the canvas height. */
   offsetPct: number;
   /** Text size, 2 to 15 % of the canvas height. */
@@ -466,6 +472,10 @@ export interface CaptionSettings {
   maxWords: number;
   /** Most lines a caption takes (1 to 3). */
   maxLines?: number;
+  /** A caption stays at least this long, 0 to 3000 ms (0 off): held, or joined to the next. */
+  minOnScreenMs?: number;
+  /** Moved off the camera wherever the layout puts it. */
+  clearCamera?: boolean;
 }
 
 export const DEFAULT_CAPTION_SETTINGS: CaptionSettings = {
@@ -603,6 +613,10 @@ export interface SilenceConfig {
   windowMs?: number;
   stepMs?: number;
   channelPolicy?: string;
+  /** How the second source guards pauses when two are scanned (default any sound). */
+  secondaryGuard?: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity?: number;
 }
 
 export interface SilenceBlock {
@@ -627,6 +641,10 @@ export interface TranscriptGapConfig {
   edgeThresholdDb?: number;
   /** Keep sounds the transcriber tagged between words ("[keyboard clacking]"); default cut. */
   keepSoundEvents?: boolean;
+  /** How the protected source guards gaps (default any sound). */
+  secondaryGuard?: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity?: number;
 }
 
 /** A range of an asset's own time. */
@@ -751,6 +769,8 @@ export interface LibrarySound {
   path: string;
   builtIn: boolean;
   licence: Licence;
+  /** Where its loudest point is, from its start: placing puts that point on the moment. */
+  peakUs?: number;
 }
 
 export interface SoundPlaced {
@@ -760,7 +780,32 @@ export interface SoundPlaced {
 }
 
 /** A screen effect's kind (FX-2). */
-export type EffectKind = "blur" | "hide" | "spotlight" | "magnify" | "dim" | "blurBehind";
+export type EffectKind =
+  | "blur"
+  | "hide"
+  | "spotlight"
+  | "magnify"
+  | "dim"
+  | "blurBehind"
+  | "behindPerson"
+  | "snapZoom"
+  | "shake"
+  | "flash"
+  | "freeze"
+  | "musicDrop"
+  | "bleep"
+  | "pitchUp"
+  | "echo";
+
+/** A snap zoom's, shake's or flash's own settings (HYP-2), or a freeze's arrow (HYP-6). */
+export interface EffectHype {
+  face?: boolean;
+  frames?: number;
+  easeOut?: boolean;
+  decay?: number;
+  color?: string;
+  arrow?: boolean;
+}
 
 /** A rectangle, each value 0 to 1 of a picture's width or height. */
 export interface EffectArea {
@@ -780,6 +825,7 @@ export interface ScreenEffect {
   area: EffectArea;
   amount?: number;
   graphic?: string;
+  hype?: EffectHype;
 }
 
 /** An effect showing at a moment: where it is on the canvas (0 to 1) and its stretch on the timeline. */
@@ -812,6 +858,8 @@ export interface MusicPlaced {
   endUs: number;
   /** Set when placing switched the music under speech on, at this level. */
   underSpeechDb?: number;
+  /** The song's tempo when its bars were found: it starts, repeats and ends on a bar. */
+  bpm?: number;
 }
 
 export interface Stream {
@@ -900,8 +948,13 @@ export interface GraphicView {
   render: GraphicRenderState;
   /** Its own style: null follows the project's. */
   style: string | null;
-  /** Graphics look tokens of its own over its style's. */
+  /** Graphics look tokens of its own over its style's; a colour role as `color-accent`. */
   look?: Record<string, string>;
+  /** Its own palette and motion pack over its style's (KIT-3's options). */
+  colours?: string;
+  motion?: string;
+  /** Written on the parts (KIT-1): its colours are the palette's roles, set below as its own. */
+  onParts?: boolean;
   /** The graphic this is a version of (GFX-4), and what the version changes. */
   versionOf?: string;
   note?: string;
@@ -909,15 +962,13 @@ export interface GraphicView {
 
 /** A style's graphics look: design tokens every graphic takes (src-tauri graphics/look.rs). */
 export interface GraphicsLook {
-  /** app, calm or bold. */
-  preset: string;
-  /** Multiples of the preset's: type size, corner radius, speed, travel, spacing. */
+  /** Multiples of the parts': type size, corner radius, speed, travel, spacing. */
   size: number;
   roundness: number;
   speed: number;
   energy: number;
   density: number;
-  /** Tokens set by hand, by name without `--look-`. */
+  /** Tokens set by hand, by name (`radius`, a role as `color-accent`). */
   tokens?: Record<string, string>;
 }
 
@@ -953,15 +1004,67 @@ export const LOOK_CONTROLS = [
   { id: "density", label: "Density", min: 0.7, max: 1.4, hint: "Padding, gaps and margins" },
 ] as const;
 
-export interface LookPreset {
-  name: string;
+/** Which of a palette's two sets a video wears (KIT-1). */
+export type ColorSet = "light" | "dark";
+
+/** One set of colour roles, #RRGGBB (src-tauri style/parts.rs). */
+export interface ColorRoles {
+  ground: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  line: string;
+  accent: string;
+  "accent-2": string;
+  "on-accent": string;
+  good: string;
+  bad: string;
+}
+
+export interface Palette {
   label: string;
   description: string;
+  light: ColorRoles;
+  dark: ColorRoles;
+}
+
+/** Type and surface: fonts, the type scale, corners, shadows, spacing and the ground. */
+export interface TypePart {
+  label: string;
+  description: string;
+  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont };
+  ground: string;
+  [token: string]: unknown;
+}
+
+export interface MotionPack {
+  label: string;
+  description: string;
+  duration: number;
+  ease: string;
+  entry: string;
+  [number: string]: unknown;
+}
+
+export interface PartView<T> {
+  name: string;
+  builtin: boolean;
+  part: T;
+}
+
+export interface PartsView {
+  colours: PartView<Palette>[];
+  type: PartView<TypePart>[];
+  motion: PartView<MotionPack>[];
+  grounds: string[];
+  roles: (keyof ColorRoles)[];
+  verbs: string[];
 }
 
 /** A background a style's frame draws (a project's wallpaper image wins over it). */
 export interface StyleBackground {
-  type: "solid" | "gradient" | "preset";
+  /** `blur`: the screen itself, blurred and darkened, fills what it leaves (games). */
+  type: "solid" | "gradient" | "preset" | "blur";
   preset: BackgroundPreset;
   colorStart: string;
   colorEnd: string;
@@ -974,24 +1077,32 @@ export interface StyleFont {
   file?: string | null;
 }
 
-/** How a video looks: brand, graphics, captions, frame and the 9:16 variant (src-tauri style/mod.rs). */
+/** How a video looks: its parts, graphics tuning, captions, frame and the 9:16 variant (src-tauri style/mod.rs). */
 export interface Style {
-  brand: {
-    colors: { background: string; text: string; accent: string; muted: string };
-    fonts: { title: StyleFont; body: StyleFont };
-    /** The style's own logo file, or a full path to copy in when saving. */
-    logo?: string | null;
-  };
+  /** The parts it joins, by name. */
+  parts: { colours: string; type: string; motion: string };
+  /** The style's own logo file, or a full path to copy in when saving. */
+  logo?: string | null;
   graphics: GraphicsLook;
   captions: {
     style: CaptionStyle;
     /** 100 to 900; 0 takes the graphics' title weight. */
     weight: number;
     emphasis: boolean;
-    /** Empty takes the brand's accent. */
+    /** Empty takes the palette's accent. */
     emphasisColor: string;
+    /** The emphasis word's size, 1 to 1.6 times the caption's. */
+    emphasisSize: number;
+    /** A pill in the emphasis colour behind the emphasis word. */
+    emphasisPill: boolean;
+    /** Above 1, the emphasis words take a line of their own this many times the caption's size (1 to 2.2). */
+    stackSize: number;
     textColor: string;
     outline: boolean;
+    /** The outline's width, 0.5 to 3 times the usual. */
+    outlineWidth: number;
+    /** The colour of the word being said in a `highlight` caption. */
+    activeColor: string;
     box: { on: boolean; color: string; opacity: number };
   };
   frame: {
@@ -1011,6 +1122,8 @@ export interface Style {
       /** Behind the person in the camera, from their matte (FX-1). */
       background?: CameraBackdrop;
       backgroundColor?: string;
+      /** The camera picture's colour (FX-5). */
+      grade?: Grade;
     };
   };
   portrait: {
@@ -1021,37 +1134,33 @@ export interface Style {
     background?: StyleBackground | null;
     motion?: string[];
     kinds?: StyleGraphicKind[];
-    examples?: StyleExample[];
   };
   /** How its graphics move, in words; the look's tokens are the numbers. */
   motion?: string[];
-  /** The kinds of graphics it uses, and when. */
+  /** The kinds of graphics it uses, when, and its graphics for each. */
   kinds?: StyleGraphicKind[];
-  /** Graphics library items that show it done well. */
-  examples?: StyleExample[];
   /** Rules about the look ("never an opaque card over the face"). */
   rules?: string[];
   /** Images and clips it was made from: files in its folder, or full paths to copy in. */
   /** `thumbnail`: an example thumbnail, shown to the image model when one is generated. */
   references?: { file: string; note?: string; thumbnail?: boolean }[];
-  /** What was taken from the references and what was left out. */
-  breakdown?: string;
-  sound?: { policy?: string; cues?: { role: string; sound: string }[] };
+  sound?: { policy?: string; cues?: { role: string; sound: string }[]; perMinute?: number; gapS?: number };
   /** How a generated thumbnail looks, in a few rules (PUB-1). */
   thumbnail?: string[];
 }
 
+/** A scene type (KIT-13): the graphic's job and what in the words calls for it, then its look. */
 export interface StyleGraphicKind {
   name: string;
-  when: string;
+  job?: string;
+  trigger: string;
+  timing?: string;
+  look?: string;
+  examples?: string[];
   /** Where it shows in a short. */
   shorts?: "full" | "camera" | "screen" | "overScreen" | "overFace" | null;
-}
-
-export interface StyleExample {
-  /** A graphics library item's id or name. */
-  graphic: string;
-  kind?: string;
+  /** Library items (id or name) or templates, the first the usual. */
+  graphics?: string[];
 }
 
 export interface StyleView {
@@ -1060,19 +1169,64 @@ export interface StyleView {
   style: Style;
   folder: string | null;
   logoPath: string | null;
+  /** Its design.md. */
+  design: string;
+}
+
+/** A style written as a style file (UI-17). */
+export interface StyleExported {
+  path: string;
+  /** Parts of the user's own it carries ("palette Neon"). */
+  parts: string[];
+  /** What it could not carry, and why. */
+  leftOut: string[];
+}
+
+/** A style added from a style file (UI-17). */
+export interface StyleImported {
+  /** Its name here (another when the file's was taken). */
+  name: string;
+  /** The name in the file. */
+  was: string;
+  /** Parts added; a part already here and the same is used as it is. */
+  parts: string[];
+  /** Graphics and sounds it names that this computer lacks. */
+  missing: string[];
 }
 
 export interface StylesView {
   styles: StyleView[];
   /** The open project's style. */
   projectStyle: string | null;
-  lookPresets: LookPreset[];
+  /** The open project's colour set. */
+  colorSet: ColorSet | null;
+  parts: PartsView;
   tokenNames: string[];
   backgrounds: BackgroundPreset[];
   /** The project's graphics with a style or tokens of their own: [name, style, tokens]. */
   own: [string, string | null, string[]][];
   folder: string;
+  /** The open project's imported .cube LUTs (FX-5). */
+  luts?: string[];
 }
+
+/** A colour grade (FX-5): all 0 and no LUT is the picture as filmed. */
+export interface Grade {
+  /** Stops, -2 to 2. */
+  exposure: number;
+  /** -1 (flat grey) to 1. */
+  contrast: number;
+  /** -1 (black and white) to 1. */
+  saturation: number;
+  /** -1 (cooler) to 1 (warmer). */
+  warmth: number;
+  /** A .cube file in the project's LUTs, by name; "" for none. */
+  lut: string;
+  /** 0 to 1. */
+  lutAmount: number;
+}
+
+export const NEUTRAL_GRADE: Grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, lut: "", lutAmount: 1 };
 
 /** What the app and the agent do for one kind of video (src-tauri preset/mod.rs). */
 export interface Preset {
@@ -1094,6 +1248,8 @@ export interface Preset {
   checks?: string[];
   /** The edit the user approved it on. */
   approved?: { from: string; on: string; note?: string };
+  /** A faceless genre's part; only faceless presets have one. */
+  faceless?: FacelessGenre;
 }
 
 /** What the user adds when saving an edit as a workflow; what is left out stays as it was. */
@@ -1144,6 +1300,14 @@ export interface PresetsView {
   folder: string;
 }
 
+/** Something the check of a finished export's file found. */
+export interface OutputFinding {
+  title: string;
+  detail: string;
+  /** Where it starts in the file; none when it is about the whole file. */
+  atUs?: number;
+}
+
 /** One export in the project's list (DLV-2): waiting, running or done. */
 export interface DeliveryView {
   jobId: string;
@@ -1160,10 +1324,33 @@ export interface DeliveryView {
   outputPath?: string;
   failure?: string;
   finishedAt?: string;
+  /** What the check of the finished file found (src-tauri export/output_check.rs). */
+  findings?: OutputFinding[];
   /** Made from an earlier revision than the edit's now. */
   older: boolean;
   /** Its file is gone. */
   missing: boolean;
+}
+
+/** One change since the last video export (DLV-6, src-tauri export/changes.rs). */
+export interface ExportChange {
+  /** Where to look in the edit now; none for a setting that changes the whole video. */
+  atUs?: number;
+  endUs?: number;
+  kind: "cut" | "restored" | "graphic" | "clip" | "layout" | "zoom" | "effect" | "chapter" | "mute" | "caption" | "setting";
+  text: string;
+}
+
+/** What changed in the edit since the last video export, in time order. */
+export interface ExportChangesView {
+  /** No video export has kept its edit yet. */
+  noneYet: boolean;
+  jobId?: string;
+  finishedAt?: string;
+  outputPath?: string;
+  changes: ExportChange[];
+  /** Changes left off the list. */
+  more: number;
 }
 
 /** A style asked for from references in the Style panel, waiting for the agent (STY-3). */
@@ -1208,6 +1395,34 @@ export interface StyleInput {
   name: string;
   previous?: string | null;
   style: Style;
+  /** Its design.md; absent keeps the one it has. */
+  design?: string | null;
+}
+
+/** A graphic's card on the Graphics page (UI-12): `frames[0]` its fullest moment, the rest its entrance (played on hover); JPEG data URLs. */
+export interface GraphicCard {
+  key: string;
+  frames: string[];
+}
+
+/** A style's look on the Styles page (UI-17): its caption (always), a chapter title and a card (with the renderer). */
+export interface StyleStills {
+  key: string;
+  /** A PNG data URL, 640 px wide, the caption over grey standing in for footage. */
+  caption: string;
+  /** JPEG data URLs, 640 px wide; empty without the renderer. */
+  graphics: { label: string; image: string }[];
+  /** Why there are no graphics. */
+  note: string | null;
+}
+
+/** A part of a style that plays on its page (UI-17). */
+export type StylePlayPart = "caption" | "graphics";
+
+/** A sample of a style as it moves: JPEG data URLs, 640 px wide, shown 0.1 s apart. */
+export interface StyleMoving {
+  label: string;
+  frames: string[];
 }
 
 export interface LookStill {
@@ -1215,6 +1430,13 @@ export interface LookStill {
   name: string;
   /** A PNG data URL. */
   image: string;
+}
+
+/** The look check (KIT-9): the video in its style and up to two more, and what it asks. */
+export interface LookBoard {
+  /** A PNG data URL. */
+  image: string;
+  text: string;
 }
 
 /** A graphic saved to the app's library to use in other projects. */
@@ -1322,7 +1544,7 @@ export interface GraphicUpdated {
 
 export type TrackKind = "video" | "audio";
 /** "contain" fits the whole picture in the canvas; "cover" fills the canvas, cropping it. */
-export type Fit = "contain" | "cover";
+export type Fit = "contain" | "cover" | "top" | "bottom";
 
 /** One clip: stream `stream` of asset `asset` from `inUs`, `durationUs` long, at `startUs`. */
 export interface Clip {
@@ -1346,6 +1568,8 @@ export interface ClipMix {
   gainDb?: number;
   fadeInUs?: number;
   fadeOutUs?: number;
+  /** Silent; the gain stays for when it is unmuted. */
+  muted?: boolean;
 }
 
 export interface SeqTrack {
@@ -1400,7 +1624,7 @@ export type SequenceEdit =
   | { kind: "moveClips"; clipIds: string[]; deltaUs: number; trackId?: string | null; anchorId?: string | null }
   | { kind: "trimClip"; clipId: string; edge: "start" | "end"; toUs: number; ripple?: boolean | null }
   | { kind: "split"; atUs: number; clipIds: string[] }
-  | { kind: "duplicate"; clipIds: string[] }
+  | { kind: "duplicate"; clipIds: string[]; atUs?: number }
   | { kind: "delete"; clipIds: string[]; ripple?: boolean | null }
   | { kind: "deleteRange"; ranges: EditedSpan[]; ripple?: boolean | null }
   | { kind: "rippleTrim"; atUs: number; side: TrimSide }
@@ -1408,8 +1632,8 @@ export type SequenceEdit =
   | { kind: "unlink"; clipIds: string[] }
   | { kind: "setMagnetic"; magnetic: boolean }
   | { kind: "setClip"; clipId: string; fit: Fit }
-  /** Sets clips' own gain and fades; fields left out stay as they are. */
-  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number }
+  /** Sets clips' own gain, fades and mute; fields left out stay as they are. */
+  | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number; muted?: boolean }
   /** Plays clips (and their partners), or what plays in `range`, at `speed`, keeping their media: they get shorter or longer. */
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */
@@ -1421,9 +1645,17 @@ export type SequenceEdit =
 /** What the cleanup passes start from (src-tauri preset/settings.rs). */
 export interface CleanupSettings {
   silence: { thresholdDb: number; minDurationMs: number; paddingMs: number };
-  gaps: { minDurationMs: number; paddingMs: number; refineWordEdges: boolean; edgeThresholdDb: number };
+  gaps: { minDurationMs: number; paddingMs: number; refineWordEdges: boolean; edgeThresholdDb: number; keepSoundEvents: boolean };
   /** 0 to 1. */
   mouthNoiseSensitivity: number;
+  /** A cutting pass also cuts wordless pieces it leaves between two cuts shorter than this; 0 is off. */
+  blipMaxMs: number;
+  /** How a protected second sound (game audio) guards silent-mic pauses. */
+  secondaryGuard: "anySound" | "keepGameMoments";
+  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
+  actionSensitivity: number;
+  /** Cutting passes on the video mute only the microphones instead of cutting (GAM-3). */
+  muteOnly: boolean;
 }
 
 /** What the Export dialog starts with. */
@@ -1472,6 +1704,48 @@ export interface PublishUpload {
 }
 
 /** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
+/** One of the user's own pictures for drawn thumbnails (the photo library, PUB-1). */
+export interface Photo {
+  id: string;
+  file: string;
+  /** What it is, as the image model reads it. */
+  label: string;
+  added: string;
+}
+
+/** A character of the series' cast (GEN-2), as Settings › Characters lists it. */
+export interface CharacterView {
+  id: string;
+  name: string;
+  /** The voice its lines are read in (the speech model's voice id). */
+  voice: string;
+  note: string;
+  /** Its look pictures' file names. */
+  looks: string[];
+  /** Shot makers with settings for it (the agent's). */
+  makers: string[];
+  /** The first look picture, small, as a data URL. */
+  picture: string | null;
+}
+
+/** A voice a character can pick (GEN-2): a voice of the channel's speech model, or a draft one. */
+export interface VoiceChoice {
+  /** What the character's voice holds. */
+  id: string;
+  name: string;
+  /** "ElevenLabs", "OpenAI" or "Free draft". */
+  provider: string;
+  /** The speech model that reads it. */
+  model: string;
+  /** Gender and accent, where known. */
+  about: string;
+}
+
+export interface LookPicture {
+  file: string;
+  src: string;
+}
+
 export interface ThumbnailGenerated {
   view: PublishPackageView;
   model: string;
@@ -1494,7 +1768,7 @@ export interface PublishPackageView {
 /** A faceless video's shape: long is 5 to 8 minutes at 16:9, short 30 to 58 seconds at 9:16. */
 export type FacelessFormat = "long" | "short";
 
-export type FacelessStageId = "research" | "script" | "review" | "voice" | "visuals" | "package" | "publish";
+export type FacelessStageId = "research" | "script" | "review" | "cast" | "voice" | "visuals" | "package" | "publish";
 
 /** Todo: not done yet. Stale: done, but something before it changed since. */
 export type FacelessStageState = "todo" | "done" | "stale";
@@ -1513,9 +1787,24 @@ export interface FacelessProduction {
   format: FacelessFormat;
   topic: string;
   createdAt: string;
+  /** The genre it was made in, copied from its preset: the stages it runs. */
+  genre: FacelessGenre;
   stages: FacelessStage[];
   /** The first stage not done; absent when all are. */
   next?: FacelessStageId;
+}
+
+/** A preset's `faceless` part (GEN-1): what kind of faceless video it makes. */
+export interface FacelessGenre {
+  /** Facts and research are checked against their pages; fiction skips research. */
+  story: "facts" | "research" | "fiction";
+  script: "narrated" | "lines";
+  /** One narrator, or a voice per speaker (adds the cast stage). */
+  voices: "narrator" | "cast";
+  /** What makes the shots: graphics, still, stickman, scene3d, aivideo. */
+  shotMakers: string[];
+  /** Seconds a shot, shortest and longest. */
+  pace: [number, number];
 }
 
 /** A video already made, so no story is made twice. */
@@ -1736,6 +2025,10 @@ export interface FacelessScene {
   analysis: boolean;
   onScreen: string;
   source: string;
+  /** Long: this scene starts a chapter, called this (FCL-15). */
+  chapter?: string;
+  /** Its planned length in seconds. */
+  chapterSeconds?: number | null;
 }
 
 export interface FacelessFinding {
@@ -1823,6 +2116,8 @@ export interface FacelessVoiceResult {
   voice: FacelessVoice;
   done: boolean;
   diagnostics: string[];
+  /** Graphics moved to stay on their words in the new take. */
+  graphicsMoved?: number;
   opened?: OpenedProject;
 }
 
@@ -1887,12 +2182,28 @@ export interface CaptionCueView {
   emphasis?: string;
   /** A graphic fills the frame over some of it; the caption gives way there. */
   underGraphic?: boolean;
+  /** What hand splits, joins, hidden words and the shortest time on screen made of it. */
+  counts?: CaptionCounts;
+}
+
+/** How captions were split, joined or hidden: for one caption, or summed over the track. */
+export interface CaptionCounts {
+  /** Captions that start at a break made by hand. */
+  split: number;
+  /** Words kept by hand in the caption before them where it would have broken. */
+  joined: number;
+  /** Short captions joined to the one before them so it stays `minOnScreenMs` on screen. */
+  held: number;
+  /** Heard words hidden from the captions. */
+  hidden: number;
 }
 
 export interface CaptionTrackView {
   /** The transcript captions read from; absent until something is transcribed. */
   trackId?: string | null;
   cues: CaptionCueView[];
+  /** The cues' counts summed. */
+  counts?: CaptionCounts;
   /** The short after a change to its own caption marks (an edit of the project). */
   project?: OpenedProject | null;
 }
@@ -2332,7 +2643,7 @@ export interface ProposalBatch {
   baseRevision: number;
   /** `action`: one of the app's own actions the agent ran, applied at once. */
   /** `stock`: Pexels files to download and import, only once the user accepts. */
-  kind: "cuts" | "edits" | "action" | "rule" | "stock";
+  kind: "cuts" | "edits" | "action" | "rule" | "stock" | "hype";
   /** For an action: which (`silence`, `fillers`, ...). */
   action?: string;
   /** For cuts on a take short's own timeline: that short. */
@@ -2517,6 +2828,23 @@ export interface ShortLayout {
   graphicSlots?: Record<string, GraphicSlot>;
   /** Camera push-ins at jump cuts (FX-3); off unless turned on. */
   pushIns?: boolean;
+  /** Screen and overlay clips framed by hand (GAM-1), by clip id. */
+  screenClips?: Record<string, ScreenFraming>;
+}
+
+/** A screen picture framed by hand (GAM-1): the point to centre on, 0-1 across and down, and how close, 1 to 3. */
+export interface ScreenFraming {
+  focusX: number;
+  focusY: number;
+  zoom: number;
+}
+
+/** One half of a stacked clip: a clip, or one of its pieces (from 1), and the moment in it to line up. */
+export interface StackPart {
+  clip: string;
+  piece?: number;
+  /** Microseconds from its start. */
+  alignUs: number;
 }
 
 /** Where a camera stream's face track stands; shorts frame their camera on it. */
@@ -2653,7 +2981,7 @@ export interface McpWorking {
 }
 
 /** An agent app AeroEdits can add itself to. */
-export type McpApp = "claudeApp" | "codex";
+export type McpApp = "claudeApp" | "codex" | "antigravity";
 
 export interface McpAppState {
   app: McpApp;
@@ -2667,6 +2995,12 @@ export interface McpAppState {
 }
 
 /** The local MCP server AI agents connect to, through `aeroedits --mcp-stdio`. */
+/** The agent's tools in plain-word groups (`mcp::tool_groups`, UI-15). */
+export interface ToolGroup {
+  group: string;
+  tools: { name: string; summary: string; online: boolean }[];
+}
+
 export interface McpStatus {
   enabled: boolean;
   /** Agents' proposals are accepted as they arrive. */
@@ -2688,8 +3022,8 @@ export interface McpStatus {
   skills: McpSkillState[];
 }
 
-/** An agent that reads skills from a folder: `~/.claude/skills` or `~/.codex/skills`. */
-export type McpSkillHome = "claudeCode" | "codex";
+/** An agent that reads skills from a folder: `~/.claude/skills`, `~/.codex/skills`, or `~/.agents/skills`. */
+export type McpSkillHome = "claudeCode" | "codex" | "antigravity";
 
 export interface McpSkillState {
   home: McpSkillHome;
@@ -2703,6 +3037,8 @@ export interface McpSkillState {
 
 export interface AiSettingsView {
   settings: AiSettings;
+  /** The provider the AI passes use: the chosen one, or the other when only it has a key. */
+  inUse: AiSettings["provider"];
   openaiKeySource: "keychain" | "file" | "environment" | null;
   openrouterKeySource: "keychain" | "file" | "environment" | null;
   openaiDefaultModel: string;

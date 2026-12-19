@@ -119,7 +119,6 @@ pub enum ManifestError {
 impl ProjectManifest {
     pub const CURRENT_VERSION: u32 = 1;
 
-    #[cfg(test)]
     pub fn new(session_id: String, project_name: String) -> Self {
         Self {
             version: Self::CURRENT_VERSION,

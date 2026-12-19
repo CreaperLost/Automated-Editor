@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Captions, Copy, Eye, FolderOpen, Frame, ImagePlus, Loader2, Palette, Pencil, Smartphone, Sparkles, Trash2, Wand2 } from "lucide-react";
+import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Play, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
+import { MovingPicture } from "./MovingPicture";
 import { StyleFromReferences } from "./StyleFromReferences";
+import { StyleKindsEditor } from "./StyleKindsEditor";
+import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
 import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/CaptionsSection";
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { api } from "../../lib/ipc";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
 import {
@@ -13,17 +17,26 @@ import {
   SHORTS_LOOK_CONTROLS,
   presetBackgroundCss,
   type BackgroundPreset,
+  NEUTRAL_GRADE,
   type CameraBackdrop,
   type CaptionStyle,
+  type ColorRoles,
+  type ColorSet,
+  type Grade,
   type InLinePlan,
+  type LookBoard,
   type LookStill,
   type Style,
+  type StyleMoving,
   type StyleBackground,
-  type StyleView,
 } from "../../lib/types";
 
+/** The style's sound hit numbers when it gives none (`style::DEFAULT_PER_MINUTE`, `DEFAULT_GAP_S`). */
+const SOUND_PER_MINUTE = 6;
+const SOUND_GAP_S = 1.5;
+
 const fieldClass =
-  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover";
+  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
 const fileName = (path: string | null | undefined) => (path ? (path.split(/[\\/]/).pop() ?? path) : null);
 
@@ -37,7 +50,7 @@ const GRADIENTS = [
 ];
 
 /** A name for a new style that no style has yet: "My style", "My style 2"... */
-function freeName(styles: StyleView[], base: string): string {
+function freeName(styles: { name: string }[], base: string): string {
   const taken = new Set(styles.map((s) => s.name.toLowerCase()));
   if (!taken.has(base.toLowerCase())) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
@@ -59,11 +72,11 @@ const Swatch: React.FC<{ label: string; background: string; selected: boolean; o
     )}
     style={{ background }}
   >
-    <span className="text-meta font-medium text-white/90 drop-shadow truncate">{label}</span>
+    <span className="text-meta font-medium text-white/90 drop-shadow-sm truncate">{label}</span>
   </button>
 );
 
-/** A background's controls: built-in, gradient or a solid colour. */
+/** A background's controls: built-in, gradient, a solid colour or the blurred screen. */
 const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: StyleBackground) => void }> = ({
   value,
   onChange,
@@ -79,8 +92,12 @@ const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: Styl
         { value: "preset", label: "Built-in" },
         { value: "gradient", label: "Gradient" },
         { value: "solid", label: "Solid" },
+        { value: "blur", label: "Blurred screen" },
       ]}
     />
+    {value.type === "blur" && (
+      <p className="text-meta text-studio-400">Where the screen leaves room, it fills the rest itself, blurred and darker: no bars around gameplay.</p>
+    )}
     {value.type === "preset" && (
       <div className="grid grid-cols-3 gap-1.5">
         {BACKGROUND_PRESETS.map((preset) => (
@@ -117,6 +134,27 @@ const BackgroundEditor: React.FC<{ value: StyleBackground; onChange: (next: Styl
   </div>
 );
 
+/// A caption on the frame's background, as the style draws it (a still of how its words appear).
+const CaptionPreview: React.FC<{
+  style: Style;
+  captionStyle?: CaptionStyle;
+  background: StyleBackground;
+  portrait?: boolean;
+  parts?: SampleLook;
+}> = ({ style, captionStyle, background, portrait, parts }) => (
+  <div
+    className={cn(
+      "flex items-end justify-center overflow-hidden rounded-control border border-studio-800 px-2 pb-3",
+      portrait ? "mx-auto aspect-[9/16] w-28" : "h-20 w-full",
+    )}
+    style={{ background: backgroundCss(background) }}
+    role="img"
+    aria-label="A caption in this style"
+  >
+    <CaptionSample style={style} captionStyle={captionStyle} scale={portrait ? 0.85 : 1.1} parts={parts} />
+  </div>
+);
+
 /// Styles: how the video's graphics, captions and frame look. The project wears one (picking
 /// another is one undo step); changing a style changes it for every project that wears it, so
 /// changes save by themselves a moment after you make them. Built-in styles never change: the
@@ -133,6 +171,34 @@ export const StylePanel: React.FC = () => {
   const [fromReferences, setFromReferences] = useState(false);
   const [stills, setStills] = useState<LookStill[]>();
   const [previewing, setPreviewing] = useState(false);
+  const [board, setBoard] = useState<LookBoard>();
+  const [checking, setChecking] = useState(false);
+  const lookCheck = async () => {
+    if (!handle) return;
+    setChecking(true);
+    try {
+      setBoard(await api.styleLookCheck(handle));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+  // The style's graphics coming in (KIT-9): null while they are drawn.
+  const [moving, setMoving] = useState<StyleMoving[] | null>();
+  const playGraphics = async (name: string, colorSet: ColorSet) => {
+    if (moving !== undefined) {
+      setMoving(undefined);
+      return;
+    }
+    setMoving(null);
+    try {
+      setMoving(await api.stylePlay(name, colorSet, "graphics"));
+    } catch (err) {
+      setMoving(undefined);
+      setError(String(err));
+    }
+  };
   const [plans, setPlans] = useState<InLinePlan[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // What is being saved, so a save in flight is not overtaken by an older one.
@@ -207,9 +273,7 @@ export const StylePanel: React.FC = () => {
       // Its files go with it, from the style's folder.
       if (own?.folder) {
         const at = (file?: string | null) => (file ? `${own.folder}/${file}` : file);
-        style.brand.logo = at(style.brand.logo);
-        style.brand.fonts.title.file = at(style.brand.fonts.title.file);
-        style.brand.fonts.body.file = at(style.brand.fonts.body.file);
+        style.logo = at(style.logo);
         style.references = style.references?.map((r) => ({ ...r, file: at(r.file) ?? r.file }));
       }
       await api.styleSave({ name, style });
@@ -235,24 +299,28 @@ export const StylePanel: React.FC = () => {
     }
   };
   const remove = async () => {
-    if (!window.confirm(`Remove the style "${draft.name}" for every project? Projects that wear it take Light.`)) return;
+    if (!window.confirm(`Remove the style "${draft.name}" for every project? Projects that wear it take App.`)) return;
     try {
       await api.styleRemove(draft.name);
-      await useStyle("Light");
+      await useStyle("App");
       stylesChanged();
     } catch (err) {
       setError(String(err));
     }
   };
-  const pickFile = async (kind: "logo" | "title" | "body") => {
-    const path = await api.pickBrandFile(kind === "logo" ? "logo" : "font").catch(() => null);
-    if (!path) return;
-    change((s) => {
-      const next = structuredClone(s);
-      if (kind === "logo") next.brand.logo = path;
-      else next.brand.fonts[kind].file = path;
-      return next;
-    });
+  const pickLogo = async () => {
+    const path = await api.pickBrandFile("logo").catch(() => null);
+    if (path) change((s) => ({ ...s, logo: path }));
+  };
+  const useColorSet = async (set: ColorSet) => {
+    const project = useProjectStore.getState().openedProject;
+    if (!project) return;
+    try {
+      applyOpenedProject(await api.projectColorSet(project.projectHandle, project.revision, set));
+      setStills(undefined);
+    } catch (err) {
+      setError(String(err));
+    }
   };
   const preview = async () => {
     setPreviewing(true);
@@ -276,43 +344,102 @@ export const StylePanel: React.FC = () => {
 
   const s = draft.style;
   const editing = view.styles.find((v) => v.name === draft.name);
-  const set = <K extends "brand" | "graphics" | "captions" | "frame" | "portrait">(
+  const set = <K extends "parts" | "graphics" | "captions" | "frame" | "portrait">(
     key: K,
     value: Partial<Style[K]>,
   ) =>
     change((was) => ({ ...was, [key]: { ...was[key], ...value } }));
-  const colors = s.brand.colors;
-  const setColor = (role: keyof typeof colors, value: string) =>
-    set("brand", { colors: { ...colors, [role]: value } });
-  const fontRow = (which: "title" | "body", label: string) => {
-    const font = s.brand.fonts[which];
-    return (
-      <div className="space-y-1">
-        <span className="text-label text-studio-400">{label}</span>
-        <div className="flex items-center gap-1">
-          <input
-            aria-label={`${label} family`}
-            placeholder={which === "body" ? "Same as titles" : "System font"}
-            value={font.family}
-            onChange={(e) =>
-              set("brand", { fonts: { ...s.brand.fonts, [which]: { ...font, family: e.target.value } } })
-            }
-            className={fieldClass}
-          />
-          <IconButton icon={FolderOpen} size="sm" label={`Choose a ${which} font file`} onClick={() => void pickFile(which)} />
-          {font.file && (
-            <IconButton
-              icon={Trash2}
-              size="sm"
-              label={`Forget the font file ${fileName(font.file)}`}
-              onClick={() => set("brand", { fonts: { ...s.brand.fonts, [which]: { ...font, file: null } } })}
-            />
-          )}
-        </div>
-        {font.file && <p className="text-meta text-studio-500 truncate">File: {fileName(font.file)}</p>}
-      </div>
-    );
+  const grade: Grade = { ...NEUTRAL_GRADE, ...s.frame.camera.grade };
+  const setGrade = (value: Partial<Grade>) =>
+    set("frame", { camera: { ...s.frame.camera, grade: { ...grade, ...value } } });
+  const luts = view.luts ?? [];
+  const importLut = async () => {
+    if (!handle) return;
+    try {
+      const path = await api.pickLutSource();
+      if (!path) return;
+      const lut = await api.lutImport(handle, path);
+      stylesChanged();
+      setGrade({ lut, lutAmount: grade.lut ? grade.lutAmount : 1 });
+    } catch (err) {
+      setError(String(err));
+    }
   };
+  // The camera's colour (FX-5): the controls, then a .cube LUT on top.
+  const gradeRows = () => (
+    <>
+      <p className="text-label text-studio-300 pt-1">Camera colour</p>
+      <RangeRow label="Exposure (stops)" value={grade.exposure} min={-2} max={2} step={0.1} unit="" onChange={(exposure) => setGrade({ exposure })} />
+      <RangeRow label="Contrast" value={grade.contrast} min={-1} max={1} step={0.05} unit="" onChange={(contrast) => setGrade({ contrast })} />
+      <RangeRow label="Saturation" value={grade.saturation} min={-1} max={1} step={0.05} unit="" onChange={(saturation) => setGrade({ saturation })} />
+      <RangeRow label="Warmth" value={grade.warmth} min={-1} max={1} step={0.05} unit="" onChange={(warmth) => setGrade({ warmth })} />
+      <label className="flex items-center justify-between gap-2 text-label text-studio-400">
+        <span>LUT</span>
+        <select
+          aria-label="Camera LUT"
+          value={grade.lut}
+          onChange={(e) => setGrade({ lut: e.target.value })}
+          className="min-w-0 flex-1 bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700"
+        >
+          <option value="">None</option>
+          {grade.lut && !luts.includes(grade.lut) && <option value={grade.lut}>{grade.lut} (not in this project)</option>}
+          {luts.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <Button size="sm" variant="secondary" onClick={() => void importLut()} disabled={!handle} title="Import a 3D .cube LUT into this project">
+          Import…
+        </Button>
+      </label>
+      {grade.lut && (
+        <RangeRow label="LUT amount" value={Math.round(grade.lutAmount * 100)} min={0} max={100} unit="%" onChange={(v) => setGrade({ lutAmount: v / 100 })} />
+      )}
+      {(grade.exposure || grade.contrast || grade.saturation || grade.warmth || grade.lut) ? (
+        <Button size="sm" variant="ghost" onClick={() => setGrade(NEUTRAL_GRADE)}>
+          As filmed
+        </Button>
+      ) : null}
+    </>
+  );
+  // The parts it joins (KIT-1): a palette, a type and surface, a motion pack.
+  const colorSet: ColorSet = view.colorSet ?? "light";
+  const palette = view.parts.colours.find((p) => p.name === s.parts.colours);
+  const roles = palette?.part[colorSet];
+  const typePart = view.parts.type.find((p) => p.name === s.parts.type);
+  const motionPack = view.parts.motion.find((p) => p.name === s.parts.motion);
+  /** A change to one role goes into a palette of the user's own, made from this one when it is built in. */
+  const setRole = async (role: keyof ColorRoles, value: string) => {
+    if (!palette) return;
+    const name = palette.builtin ? freeName(view.parts.colours, `${palette.name} own`) : palette.name;
+    const part = { ...palette.part, [colorSet]: { ...palette.part[colorSet], [role]: value } };
+    try {
+      await api.stylePartSave({ kind: "colours", name, part });
+      if (name !== s.parts.colours) set("parts", { colours: name });
+      stylesChanged();
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+  const partRow = (kind: "colours" | "type" | "motion", label: string) => (
+    <label className="flex items-center justify-between gap-2 text-label text-studio-400">
+      <span className="w-16 shrink-0">{label}</span>
+      <select
+        aria-label={`${label} part`}
+        value={s.parts[kind]}
+        onChange={(e) => set("parts", { [kind]: e.target.value })}
+        className={fieldClass}
+      >
+        {view.parts[kind].map((p) => (
+          <option key={p.name} value={p.name} title={p.part.description}>
+            {p.part.label || p.name}
+            {p.builtin ? "" : " (yours)"}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 
   return (
     <div className="pb-6">
@@ -323,13 +450,13 @@ export const StylePanel: React.FC = () => {
       )}
       {notice && <Notice onDismiss={() => setNotice(undefined)}>{notice}</Notice>}
       <div className="p-2 space-y-1.5 border-b border-studio-800">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {renaming === undefined ? (
             <select
               aria-label="The project's style"
               value={view.projectStyle ?? ""}
               onChange={(e) => void useStyle(e.target.value)}
-              className={fieldClass}
+              className={cn(fieldClass, "flex-[1_1_7rem]")}
               title="The style this project wears (one undo step to change)"
             >
               {view.styles.map((v) => (
@@ -367,50 +494,98 @@ export const StylePanel: React.FC = () => {
             label="New style from references: pictures or clips whose look you want, made by your agent"
             onClick={() => setFromReferences(true)}
           />
+          <IconButton
+            icon={GalleryHorizontalEnd}
+            size="sm"
+            label="All styles: each as a card, with its parts"
+            onClick={() => useSettingsWindow.getState().openStyle(null)}
+          />
           <IconButton icon={FolderOpen} size="sm" label="Open the styles folder" onClick={() => void api.showInFinder(view.folder)} />
+          <IconButton
+            icon={checking ? Loader2 : LayoutGrid}
+            size="sm"
+            label="Look check: this video in its style and two more, with a graphic light and dark"
+            disabled={checking || !handle}
+            onClick={() => void lookCheck()}
+          />
+          <IconButton
+            icon={moving === null ? Loader2 : Play}
+            size="sm"
+            label="Play this style's graphics: its chapter title and a card coming in"
+            disabled={moving === null}
+            onClick={() => void playGraphics(current.name, view.colorSet ?? "light")}
+          />
         </div>
         {fromReferences && <StyleFromReferences onClose={() => setFromReferences(false)} />}
+        {board && (
+          <button
+            type="button"
+            title={`${board.text}\n\nClick to close.`}
+            onClick={() => setBoard(undefined)}
+            className="block w-full"
+          >
+            <img src={board.image} alt="The look check: this video in each style" className="w-full rounded-sm border border-studio-800" />
+          </button>
+        )}
+        {moving && moving.length > 0 && (
+          <ul aria-label={`${current.name}'s graphics playing`} className="grid grid-cols-2 gap-1.5">
+            {moving.map((m, i) => (
+              <li key={m.label}>
+                <figure className="space-y-0.5">
+                  {/* The first sample ends the play: they all run as long. */}
+                  <MovingPicture moving={m} alt={`${m.label}, playing`} onDone={i === 0 ? () => setMoving(undefined) : () => {}} />
+                  <figcaption className="text-meta text-studio-500">{m.label}</figcaption>
+                </figure>
+              </li>
+            ))}
+          </ul>
+        )}
         <p className="text-meta text-studio-500 leading-relaxed">
           {editing?.builtin
             ? "Built in: a change makes your own copy."
             : "Changes save as you make them, for every project that wears this style."}
         </p>
+        <StyleSample style={s} parts={{ roles, fonts: typePart?.part.fonts }} />
       </div>
 
-      <InspectorSection id="style-brand" title="Brand" icon={Palette}>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-          <ColorRow label="Background" value={colors.background} onChange={(v) => setColor("background", v)} />
-          <ColorRow label="Text" value={colors.text} onChange={(v) => setColor("text", v)} />
-          <ColorRow label="Accent" value={colors.accent} onChange={(v) => setColor("accent", v)} />
-          <ColorRow label="Muted" value={colors.muted} onChange={(v) => setColor("muted", v)} />
-        </div>
-        {fontRow("title", "Titles and captions font")}
-        {fontRow("body", "Body font")}
+      <InspectorSection id="style-parts" title="Parts" icon={Palette}>
+        {partRow("colours", "Colours")}
+        <Segmented
+          label="Colour set"
+          size="sm"
+          className="w-full"
+          value={colorSet}
+          onChange={(v) => void useColorSet(v as ColorSet)}
+          options={[
+            { value: "light", label: "Light", title: "This project, its shorts and clips wear the palette's light set" },
+            { value: "dark", label: "Dark", title: "This project, its shorts and clips wear the palette's dark set" },
+          ]}
+        />
+        {roles && (
+          <MoreSettings>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+              {view.parts.roles.map((role) => (
+                <ColorRow key={role} label={role} value={roles[role]} onChange={(v) => void setRole(role, v)} />
+              ))}
+            </div>
+          </MoreSettings>
+        )}
+        {partRow("type", "Type")}
+        {typePart && <p className="text-meta text-studio-500 leading-relaxed">{typePart.part.description}</p>}
+        {partRow("motion", "Motion")}
+        {motionPack && <p className="text-meta text-studio-500 leading-relaxed">{motionPack.part.description}</p>}
         <div className="flex items-center gap-2">
           <span className="flex-1 text-label text-studio-400 truncate">
-            Logo{s.brand.logo ? `: ${fileName(s.brand.logo)}` : ""}
+            Logo{s.logo ? `: ${fileName(s.logo)}` : ""}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => void pickFile("logo")}>
-            {s.brand.logo ? "Change" : "Choose…"}
+          <Button size="sm" variant="ghost" onClick={() => void pickLogo()}>
+            {s.logo ? "Change" : "Choose…"}
           </Button>
-          {s.brand.logo && (
-            <IconButton icon={Trash2} size="sm" label="Forget the logo" onClick={() => set("brand", { logo: null })} />
-          )}
+          {s.logo && <IconButton icon={Trash2} size="sm" label="Forget the logo" onClick={() => change((was) => ({ ...was, logo: null }))} />}
         </div>
       </InspectorSection>
 
       <InspectorSection id="style-graphics" title="Graphics" icon={Sparkles}>
-        <Segmented
-          label="Graphics preset"
-          size="sm"
-          className="w-full"
-          value={s.graphics.preset}
-          onChange={(preset) => set("graphics", { preset })}
-          options={view.lookPresets.map((p) => ({ value: p.name, label: p.label, title: p.description }))}
-        />
-        <p className="text-meta text-studio-500 leading-relaxed">
-          {view.lookPresets.find((p) => p.name === s.graphics.preset)?.description}
-        </p>
         <MoreSettings>
           {LOOK_CONTROLS.map((control) => (
             <RangeRow
@@ -428,7 +603,7 @@ export const StylePanel: React.FC = () => {
         {stills && stills.length > 0 && (
           <div className="grid grid-cols-3 gap-1">
             {stills.map((still) => (
-              <img key={still.assetId} src={still.image} alt={still.name} title={still.name} className="w-full rounded border border-studio-800" />
+              <img key={still.assetId} src={still.image} alt={still.name} title={still.name} className="w-full rounded-sm border border-studio-800" />
             ))}
           </div>
         )}
@@ -454,7 +629,42 @@ export const StylePanel: React.FC = () => {
         )}
       </InspectorSection>
 
+      <InspectorSection
+        id="style-sound-hits"
+        title="Sound hits"
+        icon={Volume2}
+        help="How dense the sounds on graphic moments and the hype pass's hits can get: at most this many in any minute, and at least this far apart."
+      >
+        <RangeRow
+          label="Hits a minute, at most"
+          value={s.sound?.perMinute ?? SOUND_PER_MINUTE}
+          min={1}
+          max={30}
+          unit=""
+          onChange={(perMinute) => change((style) => ({ ...style, sound: { ...style.sound, perMinute } }))}
+        />
+        <RangeRow
+          label="Seconds apart, at least"
+          value={s.sound?.gapS ?? SOUND_GAP_S}
+          min={0.5}
+          max={10}
+          step={0.1}
+          unit="s"
+          onChange={(gapS) => change((style) => ({ ...style, sound: { ...style.sound, gapS } }))}
+        />
+      </InspectorSection>
+
+      <InspectorSection
+        id="style-kinds"
+        title="Scene types and motion"
+        icon={Shapes}
+        help="The kinds of graphics this style uses: why each is there (its job and what in the words calls for it), when, how it looks and its graphics. The agent picks graphics by these. Motion is how they move, in words."
+      >
+        <StyleKindsEditor style={s} onChange={change} />
+      </InspectorSection>
+
       <InspectorSection id="style-captions" title="Captions" icon={Captions}>
+        <CaptionPreview style={s} background={s.frame.background} parts={{ roles, fonts: typePart?.part.fonts }} />
         <Field label="Words appear">
           <Segmented<CaptionStyle>
             label="Words appear"
@@ -471,7 +681,7 @@ export const StylePanel: React.FC = () => {
             <select
               value={s.captions.weight}
               onChange={(e) => set("captions", { weight: Number(e.target.value) })}
-              className="bg-studio-800 text-studio-100 text-label rounded px-1.5 py-0.5 border border-studio-700"
+              className="bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700"
             >
               {CAPTION_WEIGHTS.map(([weight, label]) => (
                 <option key={weight} value={weight}>
@@ -505,15 +715,58 @@ export const StylePanel: React.FC = () => {
                     type="color"
                     value={s.captions.emphasisColor.toLowerCase()}
                     onChange={(e) => set("captions", { emphasisColor: e.target.value.toUpperCase() })}
-                    className="w-12 h-6 bg-studio-850 border border-studio-800 rounded cursor-pointer"
+                    className="w-12 h-6 bg-studio-850 border border-studio-800 rounded-sm cursor-pointer"
                   />
                 )}
               </span>
             </label>
           )}
+          {s.captions.emphasis && (
+            <>
+              <RangeRow
+                label="Emphasis word size"
+                value={Math.round((s.captions.emphasisSize ?? 1) * 100)}
+                min={100}
+                max={160}
+                unit="%"
+                onChange={(pct) => set("captions", { emphasisSize: pct / 100 })}
+              />
+              <Toggle
+                label="Pill behind it"
+                hint="A pill in the emphasis colour behind the emphasis word"
+                checked={s.captions.emphasisPill ?? false}
+                onChange={(emphasisPill) => set("captions", { emphasisPill })}
+              />
+              <RangeRow
+                label="Own line, bigger (100% off)"
+                value={Math.round((s.captions.stackSize ?? 1) * 100)}
+                min={100}
+                max={220}
+                unit="%"
+                onChange={(pct) => set("captions", { stackSize: pct / 100 })}
+              />
+            </>
+          )}
         </MoreSettings>
         <MoreSettings>
           <Toggle label="Outline" checked={s.captions.outline} onChange={(outline) => set("captions", { outline })} />
+          {s.captions.outline && (
+            <RangeRow
+              label="Outline width"
+              value={Math.round((s.captions.outlineWidth ?? 1) * 100)}
+              min={50}
+              max={300}
+              unit="%"
+              onChange={(pct) => set("captions", { outlineWidth: pct / 100 })}
+            />
+          )}
+          {s.captions.style === "highlight" && (
+            <ColorRow
+              label="Word being said"
+              value={s.captions.activeColor ?? "#FACC15"}
+              onChange={(activeColor) => set("captions", { activeColor })}
+            />
+          )}
           <Toggle
             label="Box behind the text"
             checked={s.captions.box.on}
@@ -621,6 +874,7 @@ export const StylePanel: React.FC = () => {
             The app finds you in the camera once, in the background; until then the camera shows as filmed.
           </p>
         )}
+        {gradeRows()}
       </InspectorSection>
 
       <InspectorSection id="style-portrait" title="At 9:16 (shorts)" icon={Smartphone}>
@@ -639,6 +893,13 @@ export const StylePanel: React.FC = () => {
             />
           ))}
         </MoreSettings>
+        <CaptionPreview
+          style={s}
+          captionStyle={s.portrait.captionStyle ?? undefined}
+          background={s.portrait.background ?? s.frame.background}
+          portrait
+          parts={{ roles, fonts: typePart?.part.fonts }}
+        />
         <Field label="Words appear">
           <Segmented<"same" | CaptionStyle>
             label="Caption words at 9:16"

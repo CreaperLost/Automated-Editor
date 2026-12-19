@@ -46,6 +46,7 @@ pub fn library(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 "values": preset.values,
                 "short": preset.short,
                 "choices": preset.choices,
+                "faceless": preset.faceless,
                 "rules": preset.rules,
                 "exceptions": preset.exceptions,
                 "checks": preset.checks,

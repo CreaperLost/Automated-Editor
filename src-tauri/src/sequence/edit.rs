@@ -115,11 +115,13 @@ pub enum SequenceEdit {
         #[serde(default)]
         clip_ids: Vec<String>,
     },
-    /// Copies clips with their partners (sound, look and speed too) to right after them, on
-    /// the same tracks; what is there moves along when the timeline is magnetic, else is
-    /// covered.
+    /// Copies clips with their partners (sound, look and speed too) to right after them, or
+    /// from `at_us` (paste), on the same tracks; what is there moves along when the timeline is
+    /// magnetic (a clip under `at_us` is split), else is covered.
     Duplicate {
         clip_ids: Vec<String>,
+        #[serde(default)]
+        at_us: Option<u64>,
     },
     /// Removes clips with their partners.
     Delete {
@@ -154,8 +156,9 @@ pub enum SequenceEdit {
         clip_id: String,
         fit: Fit,
     },
-    /// Sets the sound of clips: their gain in dB (-60 to +12) and fades at their ends, each
-    /// left as it is when not given. Linked partners are not changed with them.
+    /// Sets the sound of clips: their gain in dB (-60 to +12), fades at their ends and mute
+    /// (keeps the gain), each left as it is when not given. Linked partners are not changed
+    /// with them.
     SetSound {
         clip_ids: Vec<String>,
         #[serde(default)]
@@ -164,6 +167,8 @@ pub enum SequenceEdit {
         fade_in_us: Option<u64>,
         #[serde(default)]
         fade_out_us: Option<u64>,
+        #[serde(default)]
+        muted: Option<bool>,
     },
     /// Plays clips (with their linked partners) at `speed`: each keeps the media it plays and
     /// gets shorter or longer. With `range` instead of clips, every unlocked track is split at
@@ -713,7 +718,7 @@ impl<'a> Editor<'a> {
                 ripple,
             } => self.trim(clip_id, *edge, *to_us, ripple.unwrap_or(magnetic)),
             SequenceEdit::Split { at_us, clip_ids } => self.split(*at_us, clip_ids),
-            SequenceEdit::Duplicate { clip_ids } => self.duplicate(clip_ids),
+            SequenceEdit::Duplicate { clip_ids, at_us } => self.duplicate(clip_ids, *at_us),
             SequenceEdit::Delete { clip_ids, ripple } => {
                 let ids = self.with_partners(clip_ids)?;
                 let mut gone = Vec::new();
@@ -847,6 +852,7 @@ impl<'a> Editor<'a> {
                 gain_db,
                 fade_in_us,
                 fade_out_us,
+                muted,
             } => {
                 if clip_ids.is_empty() {
                     return Err("Name the clips".into());
@@ -866,6 +872,7 @@ impl<'a> Editor<'a> {
                     }
                     mix.fade_in_us = fade_in_us.unwrap_or(mix.fade_in_us);
                     mix.fade_out_us = fade_out_us.unwrap_or(mix.fade_out_us);
+                    mix.muted = muted.unwrap_or(mix.muted);
                     clip.mix = mix.clamped(clip.duration_us);
                 }
                 Ok(())
@@ -1335,7 +1342,7 @@ impl<'a> Editor<'a> {
         Ok(())
     }
 
-    fn duplicate(&mut self, clip_ids: &[String]) -> Result<(), String> {
+    fn duplicate(&mut self, clip_ids: &[String], at_us: Option<u64>) -> Result<(), String> {
         let ids = self.with_partners(clip_ids)?;
         if ids.is_empty() {
             return Err("Choose clips to duplicate".into());
@@ -1352,6 +1359,8 @@ impl<'a> Editor<'a> {
         let start = copies.iter().map(|(_, c)| c.start_us).min().unwrap_or(0);
         let end = copies.iter().map(|(_, c)| c.end_us()).max().unwrap_or(0);
         let len = end - start;
+        // Where the copies start: right after the clips, or where they are pasted.
+        let to = at_us.unwrap_or(end);
         let mut new_links: HashMap<String, String> = HashMap::new();
         let mut placed = Vec::new();
         for (track, mut clip) in copies {
@@ -1367,7 +1376,7 @@ impl<'a> Editor<'a> {
                 };
                 clip.link = Some(link);
             }
-            clip.start_us += len;
+            clip.start_us = clip.start_us - start + to;
             placed.push((self.track_index(&track)?, clip));
         }
         let mut links = HashMap::new();
@@ -1376,7 +1385,7 @@ impl<'a> Editor<'a> {
             .any(|(t, c)| !self.seq.tracks[*t].is_free(c.start_us, c.end_us()));
         if occupied {
             if self.seq.magnetic {
-                self.insert_time(end, len, &mut links);
+                self.insert_time(to, len, &mut links);
             } else {
                 for (t, c) in &placed {
                     self.clear(*t, c.start_us, c.end_us(), &mut links);
@@ -1987,6 +1996,7 @@ mod tests {
                 gain_db: Some(-6.0),
                 fade_in_us: None,
                 fade_out_us: None,
+                muted: None,
             },
         );
         let twice = run(
@@ -1994,6 +2004,7 @@ mod tests {
             &assets,
             SequenceEdit::Duplicate {
                 clip_ids: vec![picture.clone()],
+                at_us: None,
             },
         );
         assert_eq!(twice.duration_us(), 4 * S);
@@ -2008,12 +2019,99 @@ mod tests {
             .all(|c| c.in_us == 2 * S && c.duration_us == 2 * S));
         assert!(copies.iter().all(|c| c.id != picture && c.link.is_some()));
         let first_link = seq.clip(&picture).unwrap().1.link.clone();
+        assert!(
+            copies.iter().all(|c| c.link != first_link),
+            "the copies are linked to each other, not to the originals"
+        );
         for (old, new) in seq
             .clips()
             .zip(twice.clips().filter(|(_, c)| c.start_us == 2 * S))
         {
             assert_eq!(old.1.mix, new.1.mix, "the sound is copied too");
         }
+    }
+
+    #[test]
+    fn a_paste_puts_a_copy_at_the_playhead_splitting_what_is_there() {
+        let (assets, seq) = rec_project();
+        // Keep 2 s to 4 s and 4 s to 10 s as two clips; copy the first, paste it at 6 s.
+        let seq = run(
+            &seq,
+            &assets,
+            SequenceEdit::Split {
+                at_us: 2 * S,
+                clip_ids: vec![],
+            },
+        );
+        let first = clip_on(&seq, "V1", 0);
+        let pasted = run(
+            &seq,
+            &assets,
+            SequenceEdit::Duplicate {
+                clip_ids: vec![first.clone()],
+                at_us: Some(6 * S),
+            },
+        );
+        assert_eq!(
+            pasted.duration_us(),
+            12 * S,
+            "magnetic: the rest moves along"
+        );
+        let v1 = pasted
+            .tracks
+            .iter()
+            .find(|t| pasted.number(&t.id).unwrap() == "V1")
+            .unwrap();
+        let spans: Vec<(u64, u64, u64)> = v1
+            .clips
+            .iter()
+            .map(|c| (c.start_us, c.duration_us, c.in_us))
+            .collect();
+        assert_eq!(
+            spans,
+            vec![
+                (0, 2 * S, 0),
+                (2 * S, 4 * S, 2 * S),
+                (6 * S, 2 * S, 0),
+                (8 * S, 4 * S, 6 * S)
+            ],
+            "the clip under 6 s is split and the copy goes between"
+        );
+        // Not magnetic: the copy covers what is there and the length stays.
+        let mut loose = seq.clone();
+        loose.magnetic = false;
+        let covered = run(
+            &loose,
+            &assets,
+            SequenceEdit::Duplicate {
+                clip_ids: vec![first],
+                at_us: Some(6 * S),
+            },
+        );
+        assert_eq!(covered.duration_us(), 10 * S);
+    }
+
+    #[test]
+    fn a_muted_clip_keeps_its_gain_for_unmuting() {
+        let (assets, seq) = rec_project();
+        let picture = clip_on(&seq, "V1", 0);
+        let sound = |muted, gain_db| SequenceEdit::SetSound {
+            clip_ids: vec![picture.clone()],
+            gain_db,
+            fade_in_us: None,
+            fade_out_us: None,
+            muted,
+        };
+        let seq = run(&seq, &assets, sound(None, Some(-6.0)));
+        let muted = run(&seq, &assets, sound(Some(true), None));
+        let mix = muted.clip(&picture).unwrap().1.mix;
+        assert!(mix.muted && mix.gain_db == -6.0);
+        assert_eq!(mix.gain(), 0.0, "nothing is heard");
+        let back = run(&muted, &assets, sound(Some(false), None));
+        assert_eq!(
+            back.clip(&picture).unwrap().1.mix,
+            seq.clip(&picture).unwrap().1.mix
+        );
     }
 
     #[test]

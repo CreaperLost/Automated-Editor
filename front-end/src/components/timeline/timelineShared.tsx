@@ -137,6 +137,70 @@ export const HeaderRow: React.FC<{
   </div>
 );
 
+/** How tall a folded helper lane is: a strip that still shows where its items are. */
+export const FOLDED_LANE_PX = 14;
+const FOLD_OPEN_MS = 120;
+const FOLD_CLOSE_MS = 350;
+
+/**
+ * Which helper lane (captions, zooms, layouts, sound effects) is open. The others fold to a thin
+ * strip; hovering a strip's header or lane opens it, leaving folds it again after a moment.
+ */
+export function useLaneFold() {
+  const [open, setOpen] = useState<string | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const later = (next: string | null, ms: number) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setOpen(next), ms);
+  };
+  return {
+    open,
+    enter: (id: string) => (open === id ? window.clearTimeout(timer.current) : later(id, FOLD_OPEN_MS)),
+    leave: () => later(null, FOLD_CLOSE_MS),
+  };
+}
+export type LaneFold = ReturnType<typeof useLaneFold>;
+
+/**
+ * A helper lane's header or lane, folded to a strip unless open. Folded, its content is squeezed
+ * to the strip with words hidden, so the strip still shows where its items sit; the header
+ * strip shows the name small.
+ */
+export const FoldRow: React.FC<{
+  id: string;
+  fold: LaneFold;
+  height: number;
+  label?: string;
+  tone?: keyof typeof TRACK_TONE;
+  children: React.ReactNode;
+}> = ({ id, fold, height, label, tone, children }) => {
+  if (!children) return null;
+  const folded = fold.open !== id;
+  return (
+    <div
+      className={cn("relative transition-[height] duration-150 ease-out", folded && "overflow-hidden")}
+      style={{ height: folded ? FOLDED_LANE_PX : height }}
+      onPointerEnter={() => fold.enter(id)}
+      onPointerLeave={fold.leave}
+      onFocus={() => fold.enter(id)}
+    >
+      <div
+        className={cn("origin-top transition-transform duration-150 ease-out", folded && "lane-folded pointer-events-none")}
+        style={{ transform: folded ? `scaleY(${FOLDED_LANE_PX / height})` : undefined }}
+        aria-hidden={folded || undefined}
+      >
+        {children}
+      </div>
+      {folded && label && (
+        <div className="absolute inset-0 flex items-center gap-2 pl-3 text-[10px] font-medium uppercase tracking-wide text-studio-400 bg-studio-900">
+          <span className={cn("absolute left-0 top-0.5 bottom-0.5 w-[3px] rounded-r", tone && TRACK_TONE[tone])} aria-hidden />
+          {label}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /** What the timeline's lanes need to place things: the scale, and the pointer in time. */
 export interface TimelineView {
   durationUs: number;

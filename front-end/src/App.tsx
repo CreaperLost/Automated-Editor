@@ -474,7 +474,7 @@ const StartCard: React.FC<{
     className={
       "group flex items-start gap-3 rounded-panel border p-4 text-left transition-colors disabled:opacity-50 " +
       (primary
-        ? "border-accent/50 bg-accent/10 hover:bg-accent/15 hover:border-accent-hover"
+        ? "sm:col-span-2 sm:items-center sm:p-5 border-accent/50 bg-accent/10 hover:bg-accent/15 hover:border-accent-hover"
         : "border-studio-700 bg-studio-900 hover:bg-studio-850 hover:border-studio-600")
     }
   >

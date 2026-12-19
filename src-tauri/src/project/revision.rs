@@ -74,6 +74,9 @@ pub struct EditDocument {
     /// anchored in a screen recording's own picture and time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::effects::ScreenEffect>,
+    /// Pop words (HYP-4), anchored in an asset's time like markers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pop_words: Vec<crate::captions::pop::PopWord>,
     /// Set only on the document a short renders from: draw a split-screen vertical frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_layout: Option<crate::shorts::ShortLayout>,
@@ -83,6 +86,10 @@ pub struct EditDocument {
     /// The style it is dressed in: graphics, captions and the frame (see `crate::style`).
     #[serde(default = "default_style")]
     pub style: String,
+    /// Which of its palette's sets the video wears throughout: light or dark. Its shorts and
+    /// clips take the same.
+    #[serde(default, skip_serializing_if = "crate::style::parts::is_light")]
+    pub color_set: crate::style::parts::ColorSet,
     /// The preset it follows: what its settings are unless changed here (see `crate::preset`;
     /// stored, only the changes are written).
     #[serde(default = "default_preset")]
@@ -145,6 +152,7 @@ impl Default for EditDocument {
         Self {
             schema_version: EDIT_SCHEMA_VERSION,
             revision: 0,
+            color_set: Default::default(),
             assets: Vec::new(),
             sequence: Sequence::default(),
             layout: EditLayout::default(),
@@ -158,6 +166,7 @@ impl Default for EditDocument {
             markers: Vec::new(),
             shorts: Vec::new(),
             effects: Vec::new(),
+            pop_words: Vec::new(),
             short_layout: None,
             zoom_settings: Default::default(),
             style: default_style(),
@@ -280,6 +289,77 @@ impl EditDocument {
         self.zoom_clock(zoom.media.as_deref())
             .map(|m| m.source_range_to_edited(zoom.source_start_us, zoom.source_end_us))
             .unwrap_or_default()
+    }
+
+    /// A manual zoom over edited `[start, end)` of the screen, on the clock of the screen clip
+    /// there, fitted into the time no other zoom takes (zooms never overlap).
+    pub fn manual_zoom(
+        &self,
+        edited_start_us: u64,
+        edited_end_us: u64,
+        center_x: f64,
+        center_y: f64,
+        scale: f64,
+    ) -> Result<ZoomKeyframe, String> {
+        if edited_end_us <= edited_start_us {
+            return Err("Zoom must be a range on the timeline".into());
+        }
+        let (mut edited_start_us, mut edited_end_us) = (edited_start_us, edited_end_us);
+        let mut taken: Vec<(u64, u64)> = self
+            .zooms
+            .iter()
+            .flat_map(|z| self.zoom_edited(z))
+            .collect();
+        taken.sort_unstable();
+        for (a, b) in taken {
+            if a < edited_end_us && edited_start_us < b {
+                if a <= edited_start_us {
+                    edited_start_us = b;
+                } else {
+                    edited_end_us = edited_end_us.min(a);
+                }
+            }
+        }
+        if edited_end_us <= edited_start_us || edited_end_us - edited_start_us < 300_000 {
+            return Err("There's a zoom here already: zooms can't overlap".into());
+        }
+        let media = self
+            .top_clip_at(edited_start_us, Role::Screen)
+            .map(|(_, clip)| clip.asset.clone())
+            .ok_or("Zooms go on the screen, and there is no screen here")?;
+        let mapper = self.picture_clock(&media);
+        let source_start = mapper
+            .edited_to_source_us(edited_start_us)
+            .ok_or("Zoom start is not on the screen")?;
+        let source_end_sample = mapper
+            .edited_to_source_us(edited_end_us.saturating_sub(1))
+            .ok_or("Zoom end must be on the same clip as its start")?;
+        let source_end = source_end_sample.saturating_add(1);
+        if source_end <= source_start {
+            return Err("Zoom range does not map onto source time".into());
+        }
+        let duration = source_end - source_start;
+        if duration < 3 {
+            return Err("Zoom range is too short".into());
+        }
+        let transition_us = (duration / 5)
+            .clamp(1, 400_000)
+            .min(duration.saturating_sub(1));
+        Ok(ZoomKeyframe {
+            id: format!("m-{}-{}", source_start, self.zooms.len()),
+            source_start_us: source_start,
+            source_end_us: source_end,
+            center_x,
+            center_y,
+            scale,
+            transition_us,
+            origin: crate::zoom::ZoomOrigin::Click,
+            contributing_event_seqs: Vec::new(),
+            source: ZoomSource::Manual,
+            edited_ranges: Vec::new(),
+            media: Some(media),
+            fixed: false,
+        })
     }
 
     /// Whether `zoom` shares timeline time with any other zoom: zooms never overlap.
@@ -939,6 +1019,53 @@ impl EditHistory {
         self.commit_next(expected_revision, persist_root, next)
     }
 
+    /// Mutes moments of several sounds of the video at once, each in its own time: one step
+    /// (GAM-3's "mute me instead of cut"). Moments already muted are left as they are.
+    pub fn add_mutes(
+        &mut self,
+        expected_revision: u64,
+        changes: &[(String, Vec<SourceRange>)],
+        persist_root: &Path,
+    ) -> Result<&EditDocument, String> {
+        self.check(expected_revision)?;
+        let mut mutes = self.current.noise_mutes.clone();
+        for (key, ranges) in changes {
+            let source = self.current.stream_ref(key)?;
+            let duration = self
+                .current
+                .asset(&source.asset)
+                .ok_or("That sound is not in the project")?
+                .duration_us;
+            let current: Vec<(u64, u64)> = mutes
+                .get(key)
+                .map(|r| r.iter().map(|r| (r.start_us, r.end_us)).collect())
+                .unwrap_or_default();
+            let added = ranges
+                .iter()
+                .map(|r| (r.start_us, r.end_us.min(duration)))
+                .filter(|(a, b)| b > a);
+            let next: Vec<(u64, u64)> =
+                crate::ranges::merge(current.into_iter().chain(added).collect());
+            if next.len() > MAX_NOISE_MUTES {
+                return Err(format!("Mute at most {MAX_NOISE_MUTES} moments of a sound"));
+            }
+            if !next.is_empty() {
+                mutes.insert(
+                    key.clone(),
+                    next.into_iter()
+                        .map(|(start_us, end_us)| SourceRange { start_us, end_us })
+                        .collect(),
+                );
+            }
+        }
+        if mutes == self.current.noise_mutes {
+            return Err("Those moments are already muted".into());
+        }
+        let mut next = self.current.clone();
+        next.noise_mutes = mutes;
+        self.commit_next(expected_revision, persist_root, next)
+    }
+
     pub fn update_captions(
         &mut self,
         expected_revision: u64,
@@ -1120,70 +1247,11 @@ impl EditHistory {
         scale: f64,
         persist_root: &Path,
     ) -> Result<&EditDocument, String> {
-        if edited_end_us <= edited_start_us {
-            return Err("Zoom must be a range on the timeline".into());
-        }
-        // Zooms never overlap: the new one fits into the free time around its start.
-        let (mut edited_start_us, mut edited_end_us) = (edited_start_us, edited_end_us);
-        let mut taken: Vec<(u64, u64)> = self
-            .current
-            .zooms
-            .iter()
-            .flat_map(|z| self.current.zoom_edited(z))
-            .collect();
-        taken.sort_unstable();
-        for (a, b) in taken {
-            if a < edited_end_us && edited_start_us < b {
-                if a <= edited_start_us {
-                    edited_start_us = b;
-                } else {
-                    edited_end_us = edited_end_us.min(a);
-                }
-            }
-        }
-        if edited_end_us <= edited_start_us || edited_end_us - edited_start_us < 300_000 {
-            return Err("There's a zoom here already: zooms can't overlap".into());
-        }
-        let media = self
-            .current
-            .top_clip_at(edited_start_us, Role::Screen)
-            .map(|(_, clip)| clip.asset.clone())
-            .ok_or("Zooms go on the screen, and there is no screen here")?;
-        let mapper = self.current.picture_clock(&media);
-        let source_start = mapper
-            .edited_to_source_us(edited_start_us)
-            .ok_or("Zoom start is not on the screen")?;
-        let source_end_sample = mapper
-            .edited_to_source_us(edited_end_us.saturating_sub(1))
-            .ok_or("Zoom end must be on the same clip as its start")?;
-        let source_end = source_end_sample.saturating_add(1);
-        if source_end <= source_start {
-            return Err("Zoom range does not map onto source time".into());
-        }
-        let duration = source_end - source_start;
-        if duration < 3 {
-            return Err("Zoom range is too short".into());
-        }
-        let transition_us = (duration / 5)
-            .clamp(1, 400_000)
-            .min(duration.saturating_sub(1));
+        let zoom =
+            self.current
+                .manual_zoom(edited_start_us, edited_end_us, center_x, center_y, scale)?;
         let mut next = self.current.clone();
-        let id = format!("m-{}-{}", source_start, next.zooms.len());
-        next.zooms.push(ZoomKeyframe {
-            id,
-            source_start_us: source_start,
-            source_end_us: source_end,
-            center_x,
-            center_y,
-            scale,
-            transition_us,
-            origin: crate::zoom::ZoomOrigin::Click,
-            contributing_event_seqs: Vec::new(),
-            source: ZoomSource::Manual,
-            edited_ranges: Vec::new(),
-            media: Some(media),
-            fixed: false,
-        });
+        next.zooms.push(zoom);
         sort_zooms(&mut next.zooms);
         self.commit_next(expected_revision, persist_root, next)
     }
@@ -1348,12 +1416,31 @@ impl EditHistory {
             .find(|s| s.id == short_id)
             .ok_or("That short no longer exists")?;
         let timeline = crate::shorts::short_timeline(&self.current, short)?;
-        let (sequence, outcome) = crate::sequence::edit::apply_reserving(
+        let (mut sequence, outcome) = crate::sequence::edit::apply_reserving(
             &timeline.sequence,
             &self.current.assets,
             edit,
             self.current.track_ids_in_use(),
         )?;
+        // Time cut out of a take short: the B-roll over the cut plays on.
+        if let (Some(_), SequenceEdit::DeleteRange { ranges, ripple }) = (&short.take, edit) {
+            if *ripple != Some(false) {
+                let mut cuts: Vec<(u64, u64)> =
+                    ranges.iter().map(|r| (r.start_us, r.end_us)).collect();
+                cuts.sort_unstable();
+                // Where each cut closes up once the ones before it are gone.
+                let (mut joins, mut gone, mut reached) = (Vec::new(), 0, 0);
+                for (start, end) in cuts {
+                    let start = start.max(reached);
+                    if end > start {
+                        joins.push(start - gone);
+                        gone += end - start;
+                        reached = end;
+                    }
+                }
+                crate::take_short::keep_broll_whole(&mut sequence, &self.current.sequence, &joins);
+            }
+        }
         let mut next = self.current.clone();
         let own = next
             .shorts
@@ -1601,7 +1688,7 @@ fn with_zoom_settings(document: &mut EditDocument, settings: crate::zoom::ZoomSe
     document.zoom_settings = settings;
 }
 
-fn sort_zooms(zooms: &mut [ZoomKeyframe]) {
+pub(crate) fn sort_zooms(zooms: &mut [ZoomKeyframe]) {
     zooms.sort_by(|a, b| {
         a.source_start_us
             .cmp(&b.source_start_us)
@@ -2660,6 +2747,30 @@ mod tests {
         assert_eq!(describe(&after, &before), "Removed a graphic");
         after.captions.enabled = !after.captions.enabled;
         assert_eq!(describe(&before, &after), "Added a graphic, Captions");
+    }
+
+    #[test]
+    fn clip_and_short_steps_are_named_apart() {
+        use crate::project::history::describe;
+        let before = doc(10 * S);
+        let mut clip = crate::shorts::new_clip(&before, "a-1".into(), 0, S, "One".into());
+        clip.id = "s-1".into();
+        let mut after = before.clone();
+        after.shorts.push(clip.clone());
+        assert_eq!(describe(&before, &after), "Clips");
+        let mut short = clip;
+        short.id = "s-2".into();
+        short.take = Some(crate::shorts::ShortTake {
+            camera: None,
+            voice: "a-1".into(),
+        });
+        let mut both = after.clone();
+        both.shorts.push(short);
+        assert_eq!(describe(&after, &both), "Shorts");
+        assert_eq!(describe(&before, &both), "Clips, Shorts");
+        let mut swapped = both.clone();
+        swapped.shorts.reverse();
+        assert_eq!(describe(&both, &swapped), "Clips, Shorts");
     }
 
     /// The EVAL-1 rerun's zoom centre: read back with serde_json's fast float parser it came

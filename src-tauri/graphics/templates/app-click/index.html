@@ -16,10 +16,7 @@
     {"id":"detail","type":"string","label":"Page line","default":"Trade any asset; every market order counts."},
     {"id":"button","type":"string","label":"Button","default":"Join now"},
     {"id":"result","type":"string","label":"What happens","default":"You’re in. Your volume counts from now."},
-    {"id":"cue","type":"number","label":"Clicks at (s)","default":2.0,"min":0,"max":60},
-    {"id":"background","type":"color","label":"Background","default":"#FFFFFF"},
-    {"id":"text","type":"color","label":"Text","default":"#1D1D1F"},
-    {"id":"accent","type":"color","label":"Accent","default":"#0071E3"}
+    {"id":"cue","type":"number","label":"Clicks at (s)","default":2.0,"min":0,"max":60}
   ]'
 >
   <head>
@@ -32,66 +29,20 @@
         margin: 0;
         background: transparent;
       }
-      /* The look: AeroEdits sets these for the whole video after this block (the defaults here
-         are its "App" look). Sizes, corners, gaps and motion come from them, colours from the
-         background, text and accent variables (the brand kit's). */
-      [data-composition-id] {
-        --look-font: var(--brand-font, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif);
-        --look-align: center;
-        --look-body: 3.8vmin;
-        --look-border: 0.12vmin;
-        --look-distance: 1.8vmin;
-        --look-duration: 700;
-        --look-ease: cubic-bezier(0.22, 1, 0.36, 1);
-        --look-entry: rise;
-        --look-gap: 2.2vmin;
-        --look-gsap-ease: expo.out;
-        --look-heading: 5.2vmin;
-        --look-label: 3vmin;
-        --look-label-case: none;
-        --look-label-tracking: 0em;
-        --look-leading: 1.15;
-        --look-line-mix: 8%;
-        --look-margin: 8vw;
-        --look-muted-mix: 62%;
-        --look-out: 350;
-        --look-pad: 2.6vmin;
-        --look-radius: 2.6vmin;
-        --look-radius-small: 1.4vmin;
-        --look-shadow-mix: 5%;
-        --look-stagger: 90;
-        --look-tint-mix: 10%;
-        --look-title: 8vmin;
-        --look-title-tracking: -0.035em;
-        --look-title-weight: 650;
-        --look-wash-mix: 5%;
-        --look-muted: color-mix(in srgb, var(--text, #1D1D1F) var(--look-muted-mix), var(--background, #FFFFFF));
-        --look-line: color-mix(in srgb, var(--text, #1D1D1F) var(--look-line-mix), var(--background, #FFFFFF));
-        --look-tint: color-mix(in srgb, var(--accent, #0071E3) var(--look-tint-mix), var(--background, #FFFFFF));
-        --look-wash: color-mix(in srgb, var(--accent, #0071E3) var(--look-wash-mix), transparent);
-        --look-shadow: 0 1vmin 3vmin color-mix(in srgb, var(--text, #1D1D1F) var(--look-shadow-mix), transparent);
-      }
       #root {
         position: relative;
         width: 100%;
         height: 100%;
         overflow: hidden;
-        color: var(--text, #1d1d1f);
-        font-family: var(--look-font);
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
         -webkit-font-smoothing: antialiased;
       }
       #card-back {
         position: absolute;
         inset: 0;
-        background: var(--background, #ffffff);
-      }
-      #card-back::after {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          radial-gradient(ellipse at 15% 90%, var(--look-wash), transparent 60%),
-          radial-gradient(ellipse at 90% 5%, var(--look-wash), transparent 55%);
+        background: var(--ground);
+        background-color: var(--color-ground);
       }
       .layout {
         position: absolute;
@@ -101,8 +52,8 @@
         flex-direction: column;
         justify-content: center;
         align-items: center;
-        gap: var(--look-gap);
-        padding: 0 var(--look-margin);
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
         text-align: center;
       }
       [data-align="left"] .layout {
@@ -115,33 +66,34 @@
         gap: 1vmin;
         padding: 0.7vmin 1.8vmin;
         border-radius: 99vmin;
-        background: var(--look-tint);
-        color: var(--accent, #0071e3);
-        font-size: var(--look-label);
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
         font-weight: 600;
-        letter-spacing: var(--look-label-tracking);
-        text-transform: var(--look-label-case);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
       }
       .pill:empty {
         display: none;
       }
       .title {
         margin: 0;
-        font-size: var(--look-title);
-        font-weight: var(--look-title-weight);
-        letter-spacing: var(--look-title-tracking);
-        line-height: var(--look-leading);
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
         max-width: 80vw;
-        max-height: calc(var(--look-title) * var(--look-leading) * 3);
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
         overflow-wrap: anywhere;
       }
       .muted {
         margin: 0;
-        font-size: var(--look-body);
+        font-size: var(--type-text);
         line-height: 1.35;
-        color: var(--look-muted);
+        color: var(--color-muted);
         max-width: 70vw;
-        max-height: calc(var(--look-body) * 1.35 * 2);
+        max-height: calc(var(--type-text) * 1.35 * 2);
         overflow-wrap: anywhere;
       }
       .muted:empty {
@@ -149,10 +101,10 @@
       }
       .card {
         box-sizing: border-box;
-        background: var(--background, #ffffff);
-        border: var(--look-border) solid var(--look-line);
-        border-radius: var(--look-radius);
-        box-shadow: var(--look-shadow);
+        background: var(--color-surface);
+        border: var(--surface-border) solid var(--color-line);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
       }
       /* Over a picture that shows through (over the face in a short, data-mode="over"): no
          background of its own; the content sits on a panel in the lower part of the frame. */
@@ -161,10 +113,10 @@
       }
       [data-mode="over"] .layout {
         inset: auto 6% 8% 6%;
-        padding: calc(var(--look-pad) * 1.6) calc(var(--look-pad) * 1.8);
-        border-radius: calc(var(--look-radius) * 1.3);
-        background: var(--background, #ffffff);
-        box-shadow: var(--look-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--text, #1d1d1f) 22%, transparent);
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
       }
       [data-mode="over"] .layout > * {
         zoom: 0.8;
@@ -175,22 +127,23 @@
       }
       @media (orientation: portrait) {
         .layout {
-          padding: 0 calc(var(--look-margin) * 0.8);
-          gap: calc(var(--look-gap) * 1.2);
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
         }
         .pill {
-          font-size: calc(var(--look-label) * 1.35);
+          font-size: calc(var(--type-label) * 1.35);
           padding: 1vmin 2.4vmin;
         }
         .title {
-          font-size: calc(var(--look-title) * 1.35);
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
           max-width: none;
-          max-height: calc(var(--look-title) * 1.35 * var(--look-leading) * 4);
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
         }
         .muted {
-          font-size: calc(var(--look-body) * 1.4);
+          font-size: calc(var(--type-text) * 1.4);
           max-width: none;
-          max-height: calc(var(--look-body) * 1.4 * 1.35 * 3);
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
         }
       }
       .window {
@@ -209,17 +162,17 @@
         display: flex;
         align-items: center;
         gap: 1vmin;
-        padding: calc(var(--look-pad) * 0.7) var(--look-pad);
-        border-bottom: var(--look-border) solid var(--look-line);
-        font-size: var(--look-label);
+        padding: calc(var(--surface-pad) * 0.7) var(--surface-pad);
+        border-bottom: var(--surface-border) solid var(--color-line);
+        font-size: var(--type-label);
         font-weight: 600;
-        color: var(--look-muted);
+        color: var(--color-muted);
       }
       .bar b {
         width: 1.3vmin;
         height: 1.3vmin;
         border-radius: 50%;
-        background: var(--look-line);
+        background: var(--color-line);
       }
       .bar span {
         margin-left: 1vmin;
@@ -239,28 +192,29 @@
         display: flex;
         flex-direction: column;
         gap: 1.6vmin;
-        padding: var(--look-pad);
-        border-right: var(--look-border) solid var(--look-line);
+        padding: var(--surface-pad);
+        border-right: var(--surface-border) solid var(--color-line);
       }
       .side i {
         height: 1.6vmin;
         border-radius: 99vmin;
-        background: var(--look-line);
+        background: var(--color-line);
       }
       .main {
         position: relative;
         flex: 1;
-        padding: calc(var(--look-pad) * 1.4);
+        padding: calc(var(--surface-pad) * 1.4);
       }
       .page-title {
         max-width: 90%;
-        max-height: calc(var(--look-heading) * 1.2 * 2);
+        max-height: calc(var(--type-heading) * 1.2 * 2);
         overflow: hidden;
         overflow-wrap: anywhere;
         margin: 0 0 1vmin;
-        font-size: var(--look-heading);
-        font-weight: var(--look-title-weight);
-        letter-spacing: var(--look-title-tracking);
+        font-size: var(--type-heading);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
         line-height: 1.2;
       }
       .main .muted {
@@ -278,9 +232,9 @@
         overflow-wrap: anywhere;
         padding: 1.5vmin 3.4vmin;
         border-radius: 99vmin;
-        background: var(--accent, #0071E3);
-        color: var(--background, #FFFFFF);
-        font-size: var(--look-body);
+        background: var(--color-accent);
+        color: var(--color-on-accent);
+        font-size: var(--type-text);
         font-weight: 600;
         line-height: 1.3;
         text-align: center;
@@ -297,16 +251,16 @@
         align-items: center;
         gap: 1.6vmin;
         padding: 1.4vmin 2vmin;
-        border-radius: var(--look-radius);
-        background: var(--look-tint);
-        font-size: var(--look-body);
+        border-radius: var(--surface-radius);
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        font-size: var(--type-text);
         line-height: 1.3;
       }
       .toast svg {
         flex: none;
         width: 3.6vmin;
         height: 3.6vmin;
-        color: var(--accent, #0071E3);
+        color: var(--color-accent);
       }
       .toast span {
         max-height: 2.6em;
@@ -326,8 +280,8 @@
         top: 64%;
         width: 4.4vmin;
         height: 4.4vmin;
-        color: var(--text, #1D1D1F);
-        filter: drop-shadow(0 0.3vmin 0.6vmin var(--look-line));
+        color: var(--color-ink);
+        filter: drop-shadow(0 0.3vmin 0.6vmin var(--color-line));
       }
       .ring {
         position: absolute;
@@ -337,7 +291,7 @@
         height: 7vmin;
         margin: -3.5vmin 0 0 -3.5vmin;
         border-radius: 50%;
-        border: 0.4vmin solid var(--accent, #0071E3);
+        border: 0.4vmin solid var(--color-accent);
       }
       @media (orientation: portrait) {
         .window {
@@ -348,16 +302,18 @@
           display: none;
         }
         .page-title {
-          font-size: calc(var(--look-heading) * 1.2);
-          max-height: calc(var(--look-heading) * 1.2 * 1.2 * 3);
+          font-size: calc(var(--type-heading) * 1.2);
+          font-family: var(--type-font-title);
+          max-height: calc(var(--type-heading) * 1.2 * 1.2 * 3);
         }
         .button,
         .toast {
-          font-size: calc(var(--look-body) * 1.25);
+          font-size: calc(var(--type-text) * 1.25);
         }
       }
     </style>
     <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
   </head>
   <body>
     <div
@@ -405,13 +361,12 @@
       };
       // The video's look: durations, easing and travel for every tween.
       const style = getComputedStyle(root);
-      const token = (name, fallback) => style.getPropertyValue(`--look-${name}`).trim() || fallback;
-      const seconds = parseFloat(token("duration", "700")) / 1000;
-      const out = parseFloat(token("out", "350")) / 1000;
-      const stagger = parseFloat(token("stagger", "90")) / 1000;
-      const rise = token("distance", "1.8vmin");
-      gsap.defaults({ duration: seconds, ease: token("gsap-ease", "expo.out") });
-      root.dataset.align = token("align", "center");
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const seconds = m.n.duration / 1000;
+      const out = m.n.out / 1000;
+      const stagger = m.n.stagger / 1000;
+      root.dataset.align = style.getPropertyValue("--type-align").trim() || "center";
       // Text a long value would push out of its box gets smaller until it fits: while more
       // than half a line spills (a line too many), and by width too (`wide`) where the box's
       // width doesn't follow its text. What spills after that is the letters themselves (a
@@ -437,28 +392,26 @@
       const cue = Math.min(Math.max(num("cue", 2.0), 0.6), Math.max(0.6, length * 0.5));
       const travel = Math.min(Math.max(seconds * 1.6, 0.6), cue - 0.3);
 
-      const tl = gsap.timeline({ paused: true });
-      tl.from("#window", { y: rise, opacity: 0 }, 0.1);
+      const tl = m.tl;
+      m.enter("#window", 0.1);
       tl.set(["#toast", "#ring"], { opacity: 0 }, 0);
       // The cursor comes in from the lower right and lands on the button's middle (its tip there).
-      tl.fromTo("#cursor-path", { xPercent: 42, yPercent: 32 }, { xPercent: 0, yPercent: 0, duration: travel, ease: "power3.inOut" }, Math.max(0.2, cue - travel));
+      tl.fromTo("#cursor-path", { xPercent: 42, yPercent: 32 }, { xPercent: 0, yPercent: 0, duration: travel }, Math.max(0.2, cue - travel));
       // The click: the button presses, a ring spreads from it.
-      tl.to("#button", { scale: 0.93, duration: 0.1, ease: "power1.in", yoyo: true, repeat: 1 }, cue);
-      tl.to("#cursor", { scale: 0.88, duration: 0.1, ease: "power1.in", yoyo: true, repeat: 1 }, cue);
-      tl.fromTo("#ring", { scale: 0.4, opacity: 0.9 }, { scale: 1.6, opacity: 0, duration: 0.6, ease: "power2.out" }, cue);
+      tl.to("#button", { scale: 0.93, duration: 0.1, yoyo: true, repeat: 1 }, cue);
+      tl.to("#cursor", { scale: 0.88, duration: 0.1, yoyo: true, repeat: 1 }, cue);
+      tl.fromTo("#ring", { scale: 0.4, opacity: 0.9 }, { scale: 1.6, opacity: 0, duration: 0.6 }, cue);
       // What happens: the result rises in.
-      tl.to("#button", { opacity: 0, scale: 0.9, duration: 0.25, ease: "power1.in" }, cue + 0.25);
+      tl.to("#button", { opacity: 0, scale: 0.9, duration: 0.25 }, cue + 0.25);
       tl.set("#toast", { opacity: 1 }, cue + 0.45);
-      tl.from("#toast", { y: rise, opacity: 0 }, cue + 0.45);
+      m.enter("#toast", cue + 0.45);
       // Full screen: cut in and out unless AeroEdits asks for an ease.
       if (root.dataset.entrance === "ease") {
-        tl.from(["#card-back", "#layout"], { opacity: 0, duration: 0.3, ease: "power1.out" }, 0);
-        tl.to(["#card-back", "#layout"], { opacity: 0, duration: out, ease: "power1.in" }, Math.max(1.2, length - out));
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - out), { entry: "fade" });
       }
       // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
-      tl.set({}, {}, length);
-      window.__timelines = window.__timelines || {};
-      window.__timelines["graphic"] = tl;
+      m.done();
     </script>
   </body>
 </html>

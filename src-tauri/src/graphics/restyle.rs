@@ -1,20 +1,22 @@
 //! Bringing a video's graphics in line with its look: what `graphic_check` finds a graphic
 //! deciding for itself (its own colours, fonts, corners and CSS timings, and look tokens of its
-//! own) rewritten to the look's tokens and the style's colours, by rule (no model).
+//! own) rewritten to the parts' contract (the palette's roles, `--type-*`, `--surface-*`,
+//! `--motion-*`), by rule (no model).
 //!
 //! Only styles are rewritten (`<style>` blocks, `style="..."` attributes and `.css` files);
 //! colours in scripts, and colours no role of the style is close to (a red "false" stamp is
 //! meant), stay and are listed. Applying makes each changed graphic a copy with the new files
 //! and points its clips at the copy, so undo brings the old one back as it was.
-use super::{gate, look};
+use super::gate;
 use crate::project::revision::EditDocument;
+use crate::style::parts::{ColorSet, Roles};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// A colour is taken for a role of the style only this close (distance in RGB, 0-255 each).
 const NEAR: f64 = 72.0;
-/// The look's duration as a CSS time (the token is milliseconds without a unit, for scripts).
-const DURATION: &str = "calc(var(--look-duration) * 1ms)";
+/// The motion pack's duration as a CSS time (the token is milliseconds without a unit).
+const DURATION: &str = "calc(var(--motion-duration) * 1ms)";
 
 /// What bringing one graphic in line changes, worked out from its files as they are.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -48,31 +50,22 @@ type Rgb = [f64; 3];
 /// The style's colour roles, as a graphic would write them, and their colours.
 struct Palette {
     /// (what to write, its colour, a role a see-through colour can take)
-    roles: Vec<(&'static str, Rgb, bool)>,
-}
-
-fn mix(a: Rgb, b: Rgb, amount: f64) -> Rgb {
-    [0, 1, 2].map(|i| a[i] * amount + b[i] * (1.0 - amount))
+    roles: Vec<(String, Rgb, bool)>,
 }
 
 impl Palette {
-    /// The roles of the kit's colours and of the app look's (graphics are often written for
-    /// those), with the app preset's mixes.
-    fn new(kit: Option<(&str, &str, &str)>) -> Self {
+    /// The roles of the style's palette and of the app palette's (graphics are often written
+    /// for those), in the light set where graphics are written.
+    fn new(kit: Option<Roles>) -> Self {
+        let app = crate::style::Style::default().roles(ColorSet::Light);
         let mut roles = Vec::new();
-        let defaults = (look::BACKGROUND, look::TEXT, look::ACCENT);
-        for (background, text, accent) in kit.into_iter().chain([defaults]) {
-            let (Some(bg), Some(fg), Some(ac)) = (hex(background), hex(text), hex(accent)) else {
-                continue;
-            };
-            roles.extend([
-                ("var(--background)", bg, true),
-                ("var(--text)", fg, true),
-                ("var(--accent)", ac, true),
-                ("var(--look-muted)", mix(fg, bg, 0.62), false),
-                ("var(--look-line)", mix(fg, bg, 0.08), false),
-                ("var(--look-tint)", mix(ac, bg, 0.10), false),
-            ]);
+        for set in kit.iter().chain([&app]) {
+            for (role, value) in set.named() {
+                if let Some(rgb) = hex(value) {
+                    let takes_alpha = !matches!(role, "muted" | "line" | "on-accent");
+                    roles.push((format!("var(--color-{role})"), rgb, takes_alpha));
+                }
+            }
         }
         Self { roles }
     }
@@ -294,7 +287,7 @@ fn value_in_line(
     match property {
         "font-family" if !from_vars && lower != "inherit" => {
             note(changes, format!("font {} → the look's", short(value)));
-            "var(--look-font)".into()
+            "var(--type-font-body)".into()
         }
         "border-radius" if !from_vars => {
             let fine =
@@ -309,9 +302,9 @@ fn value_in_line(
                 .and_then(|v| v.strip_suffix("px"))
                 .and_then(|v| v.parse::<f64>().ok());
             if px.is_some_and(|px| px <= 8.0) {
-                "var(--look-radius-small)".into()
+                "var(--surface-radius-small)".into()
             } else {
-                "var(--look-radius)".into()
+                "var(--surface-radius)".into()
             }
         }
         "transition" | "animation" if !from_vars && lower != "none" => {
@@ -330,7 +323,7 @@ fn value_in_line(
                 return value.to_string();
             }
             note(changes, format!("{property} → the look's shadow"));
-            "var(--look-shadow)".into()
+            "var(--surface-shadow)".into()
         }
         _ => replace_colours(value, palette, changes).0,
     }
@@ -355,7 +348,7 @@ fn timing(value: &str) -> String {
                     timed = true;
                     DURATION.to_string()
                 } else if eases.contains(&lower.as_str()) || lower.starts_with("cubic-bezier(") {
-                    "var(--look-ease)".to_string()
+                    "var(--motion-ease)".to_string()
                 } else {
                     word
                 }
@@ -453,23 +446,17 @@ fn replace_colours(value: &str, palette: &Palette, changes: &mut Vec<String>) ->
     (out, found)
 }
 
-/// How a role reads in a change line.
+/// How a role reads in a change line ("the style's ink").
 fn role_name(role: &str) -> String {
-    let name = [
-        ("--background", "the style's background"),
-        ("--text", "the style's text"),
-        ("--accent", "the style's accent"),
-        ("--look-muted", "the look's muted text"),
-        ("--look-line", "the look's line"),
-        ("--look-tint", "the look's tint"),
-    ]
-    .iter()
-    .find(|(token, _)| role.contains(&format!("var({token})")))
-    .map_or("a style colour", |(_, name)| name);
+    let name = role
+        .split("var(--color-")
+        .nth(1)
+        .and_then(|r| r.split(')').next())
+        .map_or("a style colour".to_string(), |r| format!("the style's {r}"));
     if role.starts_with("color-mix") {
         format!("{name}, see-through")
     } else {
-        name.to_string()
+        name
     }
 }
 
@@ -541,15 +528,15 @@ fn rewrite_html(html: &str, palette: &Palette, changes: &mut Vec<String>) -> Str
     out
 }
 
-/// The style graphic `dir` takes (its own, else the project's), as its three colours.
-fn kit_colours(dir: &Path, project_style: &str) -> Option<(String, String, String)> {
+/// The style graphic `dir` takes (its own, else the project's), as its palette's roles in the
+/// light set, where graphics are written.
+fn kit_colours(dir: &Path, project_style: &str) -> Option<Roles> {
     let own = super::read_source(dir).ok()?.style;
     let style = own
         .as_deref()
         .and_then(crate::style::store::cached)
         .unwrap_or_else(|| crate::style::store::resolve(project_style));
-    let c = style.brand.colors;
-    Some((c.background, c.text, c.accent))
+    Some(style.roles(ColorSet::Light))
 }
 
 /// The files of graphic folder `dir` brought in line, as (relative path, new text), and what
@@ -558,11 +545,7 @@ fn rewritten(
     dir: &Path,
     project_style: &str,
 ) -> Result<(Vec<(String, String)>, Vec<String>, Vec<String>), String> {
-    let kit = kit_colours(dir, project_style);
-    let palette = Palette::new(
-        kit.as_ref()
-            .map(|(b, t, a)| (b.as_str(), t.as_str(), a.as_str())),
-    );
+    let palette = Palette::new(kit_colours(dir, project_style));
     let mut files = Vec::new();
     super::render::list_files(dir, dir, &mut files)?;
     let mut changes = Vec::new();
@@ -727,21 +710,19 @@ mod tests {
                    .tag { color: rgb(0, 113, 227); background: rgba(29, 29, 31, 0.4); } \
                    .false { color: #E5484D; } .ok { color: var(--accent, #123456); }";
         let out = rewrite_css(css, &palette(), &mut changes);
-        assert!(out.contains("background: var(--background);"), "{out}");
-        assert!(out.contains("color: var(--text);"), "{out}");
-        assert!(out.contains("1px solid var(--look-line)"), "{out}");
-        assert!(out.contains("color: var(--accent);"), "{out}");
+        assert!(out.contains("background: var(--color-ground);"), "{out}");
+        assert!(out.contains("color: var(--color-ink);"), "{out}");
+        assert!(out.contains("1px solid var(--color-line)"), "{out}");
+        assert!(out.contains("color: var(--color-accent);"), "{out}");
         assert!(
-            out.contains("color-mix(in srgb, var(--text) 40%, transparent)"),
+            out.contains("color-mix(in srgb, var(--color-ink) 40%, transparent)"),
             "{out}"
         );
         // A red stamp is meant; a fallback inside var() is the style's already.
         assert!(out.contains("color: #E5484D;"), "{out}");
         assert!(out.contains("var(--accent, #123456)"), "{out}");
         assert!(
-            changes
-                .iter()
-                .any(|c| c == "#fdfdfd → the style's background"),
+            changes.iter().any(|c| c == "#fdfdfd → the style's ground"),
             "{changes:?}"
         );
     }
@@ -755,23 +736,26 @@ mod tests {
                    .b { border-radius: 6px; } .c { border-radius: 50%; animation: none; } \
                    a:hover { color: inherit } }";
         let out = rewrite_css(css, &palette(), &mut changes);
-        assert!(out.contains("font-family: var(--look-font);"), "{out}");
+        assert!(out.contains("font-family: var(--type-font-body);"), "{out}");
         assert!(out.contains(".a { font-family"), "selectors stay: {out}");
-        assert!(out.contains("border-radius: var(--look-radius);"), "{out}");
         assert!(
-            out.contains("border-radius: var(--look-radius-small);"),
+            out.contains("border-radius: var(--surface-radius);"),
+            "{out}"
+        );
+        assert!(
+            out.contains("border-radius: var(--surface-radius-small);"),
             "{out}"
         );
         assert!(out.contains("border-radius: 50%;"), "{out}");
         assert!(
             out.contains(
-                "transition: opacity calc(var(--look-duration) * 1ms) var(--look-ease) 0.1s, \
-                 transform calc(var(--look-duration) * 1ms) var(--look-ease);"
+                "transition: opacity calc(var(--motion-duration) * 1ms) var(--motion-ease) 0.1s, \
+                 transform calc(var(--motion-duration) * 1ms) var(--motion-ease);"
             ),
             "{out}"
         );
         assert!(
-            out.contains("box-shadow: var(--look-shadow) !important;"),
+            out.contains("box-shadow: var(--surface-shadow) !important;"),
             "{out}"
         );
         assert!(out.contains("animation: none;"), "{out}");
@@ -792,10 +776,10 @@ mod tests {
                     data-style=\"color: #fff\"></div>\
                     <script>el.style.color = '#ff0000';</script></body></html>";
         let out = rewrite_html(html, &palette(), &mut changes);
-        assert!(out.contains(".t { color: var(--text); }"), "{out}");
+        assert!(out.contains(".t { color: var(--color-ink); }"), "{out}");
         assert!(
             out.contains(
-                "style=\"background: var(--background); border-radius: var(--look-radius)\""
+                "style=\"background: var(--color-ground); border-radius: var(--surface-radius)\""
             ),
             "{out}"
         );
@@ -860,9 +844,8 @@ mod tests {
         assert_eq!(applied.document.sequence.tracks[0].clips[0].asset, *new_id);
         let new_folder = super::super::folder(root, new_id);
         let new_html = std::fs::read_to_string(new_folder.join(super::super::ENTRY)).unwrap();
-        assert!(
-            new_html.contains(".mine { color: var(--text); border-radius: var(--look-radius); }")
-        );
+        assert!(new_html
+            .contains(".mine { color: var(--color-ink); border-radius: var(--surface-radius); }"));
         assert!(super::super::read_source(&new_folder)
             .unwrap()
             .look

@@ -7,7 +7,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { Button, IconButton, cn } from "../ui";
 
 const fieldClass =
-  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover";
+  "w-full min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover";
 
 function when(iso: string) {
   const date = new Date(iso);
@@ -117,7 +117,7 @@ export const HistoryPopover: React.FC<{ onError: (message: string) => void }> = 
         <div
           role="dialog"
           aria-label="History"
-          className="absolute top-full right-0 mt-1.5 z-[1000] w-80 max-h-[70vh] flex flex-col rounded-panel border border-studio-700 bg-studio-850 shadow-popover"
+          className="absolute top-full right-0 mt-1.5 z-1000 w-80 max-h-[70vh] flex flex-col rounded-panel border border-studio-700 bg-studio-850 shadow-popover"
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
         >
           <form

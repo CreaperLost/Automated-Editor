@@ -3,6 +3,20 @@
 // (`cd src-tauri && cargo test --lib preview_mock -- --ignored` writes them).
 import data from "./backend.json";
 import frameUrl from "./frame.jpg";
+import keyPoint0 from "./cards/key-point-0.jpg";
+import keyPoint1 from "./cards/key-point-1.jpg";
+import keyPoint2 from "./cards/key-point-2.jpg";
+import keyPoint3 from "./cards/key-point-3.jpg";
+import quote0 from "./cards/quote-0.jpg";
+import quote1 from "./cards/quote-1.jpg";
+import quote2 from "./cards/quote-2.jpg";
+import quote3 from "./cards/quote-3.jpg";
+import appTitle from "./cards/style-app-title.jpg";
+import appCard from "./cards/style-app-card.jpg";
+import appCaption from "./cards/style-app-caption.png";
+import broadsheetTitle from "./cards/style-broadsheet-title.jpg";
+import broadsheetCard from "./cards/style-broadsheet-card.jpg";
+import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
@@ -17,7 +31,334 @@ const SAME_AS: Record<string, string> = {
 };
 
 /** Commands that answer nothing (or nothing the UI reads). */
-const QUIET = new Set(["set_window_title"]);
+// Cancelled dialogs answer null too.
+const QUIET = new Set(["set_window_title", "style_export", "style_import"]);
+
+/** A finished export whose file check found two things, so the list shows them. */
+const CHECKED_EXPORT = {
+  jobId: "preview-done",
+  label: "Video",
+  request: { settings: {} },
+  state: "completed",
+  revision: 1,
+  width: 1920,
+  height: 1080,
+  progress: 1,
+  outputPath: `${PROJECT_PATH}/Smoke.mp4`,
+  finishedAt: "2026-11-23 18:10",
+  findings: [
+    { title: "The sound peaks too high", detail: "Its true peak is -0.4 dBTP, over -1: it can distort when a player or site re-encodes it. Lower the loudest part or the target." },
+    { title: "No sound", detail: "From 0:03.5 to 0:07.2 (4 s).", atUs: 3500000 },
+  ],
+  older: false,
+  missing: false,
+};
+
+const CHANGES = {
+  noneYet: false,
+  jobId: "preview-done",
+  finishedAt: "2026-11-23 18:10",
+  changes: [
+    { atUs: 12400000, kind: "cut", text: "Cut 2.3 s: \u201cso um what we are going to do\u201d" },
+    { atUs: 31000000, endUs: 36000000, kind: "graphic", text: "Added graphic \u201cLower third\u201d" },
+    { atUs: 48200000, endUs: 55000000, kind: "layout", text: "Layout section \u201cCamera big\u201d added" },
+    { atUs: 61500000, endUs: 63000000, kind: "zoom", text: "Zoom changed (1.8\u00d7)" },
+    { kind: "setting", text: "Captions" },
+  ],
+  more: 0,
+};
+
+/** A preset of the user's own next to the built-ins, so Settings shows one (UI-15, UI-16). */
+function presets(): unknown {
+  const view = structuredClone(answers.presets) as { presets: Array<Record<string, unknown> & { preset: Record<string, unknown> }> };
+  const tutorial = view.presets[0];
+  view.presets.push({
+    ...tutorial,
+    name: "Gaming",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/presets/Gaming",
+    preset: {
+      ...tutorial.preset,
+      description: "My gaming videos: keep every round's end, captions on, Shorts from the best kills.",
+      version: 3,
+      savedAt: "2026-12-10T19:42:00Z",
+    },
+    method:
+      "# Preset: Gaming\n\nA gameplay video with my voice. Start as Tutorial does, then:\n\n" +
+      "1. `transcribe`, then `status`.\n2. Cut silences, never in the last 5 s of a round.\n" +
+      "3. Make three Shorts from the best kills.\n\n<!-- auto -->\nRunning automatically: skip the questions.\n<!-- /auto -->",
+    rules: "- Never cut a round's end.\n- **Keep** the game's sound under my voice.",
+  });
+  // A genre of the user's own (GEN-1), so the Faceless tab's genre picker has a choice.
+  const short = view.presets.find((p) => p.name === "Faceless short") ?? tutorial;
+  view.presets.push({
+    ...short,
+    name: "Bedtime stories",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/presets/Bedtime stories",
+    preset: {
+      ...short.preset,
+      description: "Short made-up stories told by a cast of characters.",
+      faceless: FICTION,
+    },
+    method: "# Preset: Bedtime stories\n\nA made-up story, lines by a cast.",
+    rules: "",
+  });
+  return view;
+}
+
+/** Settings › Characters (GEN-2). */
+const CHARACTERS = [
+  {
+    id: "mara",
+    name: "Mara",
+    voice: "alloy",
+    note: "A tired inventor who talks to her machines",
+    looks: ["mara-front.png", "mara-side.png", "mara-workshop.png"],
+    makers: ["stickman", "still"],
+    picture: keyPoint0,
+  },
+  { id: "bolt", name: "Bolt", voice: "echo", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
+  { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
+];
+
+/** The voices a character can pick (`faceless::voices::choices`), as id:about. */
+const voices = (provider: string, model: string, list: string) =>
+  list.split(" ").map((entry) => {
+    const [id, about] = entry.split(":");
+    const name = id.replace(/^[ab][fm]_/, "");
+    return { id, name: name.charAt(0).toUpperCase() + name.slice(1), provider, model, about: about.replace(/-/g, ", ") };
+  });
+const VOICE_CHOICES = [
+  ...voices(
+    "ElevenLabs",
+    "elevenlabs/eleven-v4-turbo",
+    "adam:male-American alice:female-British bella:female-American bill:male-American brian:male-American callum:male-Transatlantic charlie:male-Australian chris:male-American daniel:male-British eric:male-American george:male-British harry:male-American jessica:female-American laura:female-American liam:male-American lily:female-British matilda:female-American river:American roger:male-American sarah:female-American will:male-American",
+  ),
+  ...voices(
+    "OpenAI",
+    "openai/gpt-4o-mini-tts",
+    "alloy:American ash:male-American ballad:male-American coral:female-American echo:male-American fable:male-British nova:female-American onyx:male-American sage:female-American shimmer:female-American verse:male-American",
+  ),
+  ...voices(
+    "Free draft",
+    "kokoro-82m",
+    "am_adam:male-American af_bella:female-American bf_emma:female-British am_fenrir:male-American bm_george:male-British af_heart:female-American bm_lewis:male-British am_michael:male-American af_nicole:female-American",
+  ),
+];
+
+/** The Faceless tab (GEN-1): a fiction genre with a cast, and one production of each genre. */
+const FICTION = { story: "fiction", script: "lines", voices: "cast", shotMakers: ["still"], pace: [6, 10] };
+const EXPLAINER = { story: "facts", script: "narrated", voices: "narrator", shotMakers: ["graphics", "still"], pace: [5, 8] };
+const stages = (ids: string[], done: number) =>
+  ids.map((id, i) => ({ id, label: id.charAt(0).toUpperCase() + id.slice(1), state: i < done ? "done" : "todo" }));
+const FACELESS_LIST = [
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/Copilot hijacked",
+    name: "Copilot hijacked",
+    format: "short",
+    topic: "Researchers hijacked Copilot with one hidden line of text",
+    links: [],
+    createdAt: "2026-12-12T09:00:00Z",
+    genre: EXPLAINER,
+    stages: stages(["research", "script", "review", "voice", "visuals", "package", "publish"], 3),
+    next: "voice",
+  },
+  {
+    path: "/home/george/Documents/AeroEdits/Faceless/The robot who could not sleep",
+    name: "The robot who could not sleep",
+    format: "short",
+    topic: "The robot who could not sleep",
+    links: [],
+    createdAt: "2026-12-13T20:00:00Z",
+    genre: FICTION,
+    stages: stages(["script", "review", "cast", "voice", "visuals", "package", "publish"], 1),
+    next: "review",
+  },
+];
+
+/** A style of the user's own next to the built-ins, so Settings › Styles shows one (UI-17). */
+function styles(): unknown {
+  const view = structuredClone(answers.styles) as { styles: Array<Record<string, unknown> & { style: Record<string, unknown> }> };
+  const app = view.styles[0];
+  const look = structuredClone(app.style) as Record<string, Record<string, unknown>>;
+  look.captions = { ...look.captions, style: "pop", weight: 800, emphasisColor: "#39FF14", box: { on: true, color: "#000000", opacity: 0.6 } };
+  look.frame = { ...look.frame, background: { type: "gradient", preset: "aurora", colorStart: "#0B0F1A", colorEnd: "#1B2B4A" } };
+  view.styles.push({
+    ...app,
+    name: "Gaming neon",
+    builtin: false,
+    folder: "/home/george/.config/AeroEdits/styles/Gaming neon",
+    design: "# Gaming neon\n\nDark with one neon green word in big captions. Cards stay off the game's own score.",
+    style: {
+      ...look,
+      kinds: [
+        { name: "kill count", job: "pin a number", trigger: "a number of kills or a score" },
+        { name: "round title", job: "signpost a part", trigger: "a new round or map" },
+      ],
+      sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
+    },
+  });
+  return view;
+}
+
+/** Four pauses in the 6 s smoke project, so Jump cuts shows a list after Find. */
+function silences(trackId: string): unknown {
+  const pause = (n: number, startUs: number, endUs: number) => ({
+    id: `preview-pause-${n}`,
+    startUs,
+    endUs,
+    durationMs: (endUs - startUs) / 1000,
+    selected: n !== 3,
+  });
+  return {
+    trackId,
+    sampleRate: 48000,
+    channels: 1,
+    channelPolicy: "mono",
+    suggestions: [pause(1, 0, 280_000), pause(2, 1_900_000, 2_600_000), pause(3, 3_400_000, 3_700_000), pause(4, 5_100_000, 6_000_000)],
+    diagnostics: [],
+    thresholds: [{ trackId, thresholdDb: -46.2 }],
+    transcriptDependencies: [],
+  };
+}
+
+/** A zoom or suggestion in the smoke project, so the Zoom panel shows both kinds of row. */
+function zoom(id: string, startUs: number, endUs: number, scale: number, origin: string, source?: string) {
+  return {
+    id,
+    sourceStartUs: startUs,
+    sourceEndUs: endUs,
+    centerX: 0.4,
+    centerY: 0.45,
+    scale,
+    transitionUs: 400_000,
+    origin,
+    contributingEventSeqs: [],
+    editedRanges: [{ startUs, endUs }],
+    ...(source ? { source } : {}),
+  };
+}
+const ZOOMS = [zoom("preview-zoom-1", 300_000, 1_800_000, 1.5, "click", "generated"), zoom("preview-zoom-2", 4_000_000, 5_600_000, 2, "click", "manual")];
+const ZOOM_SUGGESTIONS = [zoom("preview-suggest-1", 2_000_000, 3_200_000, 1.8, "cluster"), zoom("preview-suggest-2", 3_300_000, 3_900_000, 1.4, "dwell")];
+
+/** The Graphics page (UI-12): a few templates, the renderer installed, and two real cards
+ * (key-point and quote in the App style, from `graphic_card`); the rest show the video's frame. */
+const TEMPLATES = [
+  ["key-point", "Key point", "One sentence to remember"],
+  ["quote", "Quote", "A sourced quote with its point marked"],
+  ["step", "Step", "A numbered step"],
+  ["headline", "Headline", "A big line over the video"],
+  ["count-up", "Count up", "A number that counts up"],
+].map(([name, label, description]) => ({ name, label, description, lengthUs: 4_000_000, variables: [] }));
+const CARDS: Record<string, string[]> = {
+  "key-point": [keyPoint0, keyPoint1, keyPoint2, keyPoint3],
+  quote: [quote0, quote1, quote2, quote3],
+};
+/** The Styles page (UI-17): the built-ins drawn (from `style_stills`, light); "Gaming neon" not
+ * yet, so its card keeps the sketch. */
+const STYLE_STILLS: Record<string, [string, string, string]> = {
+  App: [appTitle, appCard, appCaption],
+  Broadsheet: [broadsheetTitle, broadsheetCard, broadsheetCaption],
+};
+function styleStills(name: string): unknown {
+  const drawn = STYLE_STILLS[name];
+  if (!drawn) throw new Error(`style_stills: ${name} is not drawn in the preview`);
+  const [title, card, caption] = drawn;
+  return { key: name, caption, graphics: [{ label: "Chapter title", image: title }, { label: "Card", image: card }], note: null };
+}
+function stylePlay(name: string, part: string): unknown {
+  const drawn = STYLE_STILLS[name];
+  if (!drawn) throw new Error(`style_play: ${name} is not drawn in the preview`);
+  const [title, card, caption] = drawn;
+  return part === "caption"
+    ? [{ label: "Caption", frames: [caption] }]
+    : [
+        { label: "Chapter title", frames: [title] },
+        { label: "Card", frames: [card] },
+      ];
+}
+const RUNTIME = { installed: true, outdated: false, dir: "/preview", downloadMb: 180, hyperframes: "0.4", node: "22", chrome: "1" };
+
+/** The Clips tab (GAM-1): a gathered clip of two pieces, framed by hand, and a clip of one stretch. */
+const CLIP_LAYOUT = {
+  cameraClips: {},
+  screenZoom: 1,
+  followZooms: true,
+  followAction: true,
+  screenPanX: 0,
+  screenPanY: 0,
+  captions: true,
+  captionSpot: "seam",
+  captionMaxWords: 0,
+  captionLines: 1,
+  captionSizePct: 0,
+};
+const CLIPS = [
+  {
+    id: "clip-0",
+    title: "Stunt attempts",
+    sourceStartUs: 0,
+    sourceEndUs: 5_500_000,
+    layout: { ...CLIP_LAYOUT, screenClips: { "clip-0-screen": { focusX: 0.35, focusY: 0.6, zoom: 1.5 } } },
+    pieces: [
+      { sourceStartUs: 0, sourceEndUs: 2_500_000, editedStartUs: 0 },
+      { sourceStartUs: 3_000_000, sourceEndUs: 5_500_000, editedStartUs: 3_000_000 },
+    ],
+    edit: {},
+    lengthUs: 5_000_000,
+  },
+  { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
+];
+
+/** A graphic on its own Graphics track and a layout section, so the timeline's right-click menus
+ * for both are shot (UI-13). The graphic is the key-point template, drawn by `graphic_card`. */
+const GRAPHIC_ID = "graphic-key-point";
+const GRAPHIC = {
+  assetId: GRAPHIC_ID,
+  name: "Key point",
+  template: "key-point",
+  folder: "/home/george/AeroEdits/Smoke/graphics/key-point",
+  variables: { text: "Cut the pauses first" },
+  declarations: [{ id: "text", type: "string", label: "Text", default: "One sentence to remember" }],
+  render: { state: "idle", progress: 1 },
+  style: null,
+};
+type MockProject = {
+  assets: unknown[];
+  sequence: { tracks: unknown[] };
+  layouts: { sections: unknown[] };
+};
+/** The canned project with the graphic, the layout section, the zooms and the clips. */
+function project(): unknown {
+  const opened = structuredClone(answers.open_project) as MockProject;
+  opened.assets.push({
+    id: GRAPHIC_ID,
+    name: GRAPHIC.name,
+    kind: "graphic",
+    path: GRAPHIC.folder,
+    streams: [{ id: "picture", kind: "picture", role: "overlay", name: "Picture" }],
+    durationUs: 3_600_000_000,
+    width: 1920,
+    height: 1080,
+  });
+  opened.sequence.tracks.splice(1, 0, {
+    id: "g1",
+    kind: "video",
+    name: "Graphics",
+    clips: [{ id: "gc1", asset: GRAPHIC_ID, stream: "picture", startUs: 1_000_000, inUs: 0, durationUs: 2_000_000 }],
+  });
+  opened.layouts.sections.push({
+    id: "section-1",
+    sourceStartUs: 3_500_000,
+    sourceEndUs: 5_500_000,
+    layout: { kind: "cameraOnly", sizePct: 100, punchIn: 1.2 },
+    name: "Camera big",
+    transition: "auto",
+    editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
+  });
+  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+}
 
 let frame: Promise<ArrayBuffer> | undefined;
 
@@ -48,13 +389,96 @@ function thumbnails(timesUs: number[]): unknown[] {
   });
 }
 
+/** Five mouth noises in the canned microphone: one near words, one breath. */
+function mouthNoises(key: string, config: unknown): unknown {
+  const noise = (at: number, kind: string, ms: number, nearSpeech = false) => ({
+    sourceStartUs: at,
+    sourceEndUs: at + ms * 1000,
+    startUs: at,
+    endUs: at + ms * 1000,
+    kind,
+    contrastDb: 14,
+    nearSpeech,
+    count: 1,
+    parts: [{ startUs: at, endUs: at + ms * 1000 }],
+    muted: false,
+  });
+  return {
+    key,
+    revision: 1,
+    config,
+    guarded: true,
+    diagnostics: [],
+    noises: [
+      noise(420_000, "click", 80),
+      noise(1_190_000, "mouth", 120),
+      noise(2_350_000, "breath", 410, true),
+      noise(3_100_000, "knock", 60),
+      noise(4_760_000, "mouth", 100),
+    ],
+  };
+}
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
   if (cmd === "project_clip_thumbnails") return thumbnails((args.timesUs as number[]) ?? []);
   if (cmd === "pick_project_folder") return PROJECT_PATH;
   // The engine marks the preview available once it has drawn a frame; here one is always ready.
   if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
+  if (cmd === "export_deliveries") return [CHECKED_EXPORT];
+  if (cmd === "export_changes") return CHANGES;
+  if (cmd === "presets") return presets();
+  if (cmd === "faceless_list") return structuredClone(FACELESS_LIST);
+  if (cmd === "faceless_made" || cmd === "faceless_watchlist") return [];
+  if (cmd === "faceless_ideas") return { profile: "Aero", about: "AI news", stories: 0, ideas: [] };
+  if (cmd === "styles") return styles();
+  if (cmd === "graphics_templates") return TEMPLATES;
+  if (cmd === "graphics_runtime_status") return RUNTIME;
+  if (cmd === "graphics_library") return [];
+  if (cmd === "project_graphics_list") return [{ ...structuredClone(GRAPHIC), clips: [["gc1", 1_000_000, 2_000_000]] }];
+  if (cmd === "project_graphic_get") return structuredClone(GRAPHIC);
+  // The frame under the graphic: its drawn card.
+  if (cmd === "project_frame_thumbnail") return keyPoint1;
+  if (cmd === "style_stills") return styleStills(String(args.name));
+  // A part playing: its drawn stills as one-frame samples.
+  if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
+  if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl] };
+  if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
+  // The Style panel: no graphics plan their look in line in the canned project.
+  if (cmd === "graphics_in_line_plan") return [];
+  // The Export page: two photos in the photo library (PUB-1).
+  if (cmd === "photos_list")
+    return [
+      { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z" },
+      { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z" },
+    ];
+  // Settings › Characters (GEN-2): a cast of three, two with look pictures.
+  if (cmd === "characters_list") return structuredClone(CHARACTERS);
+  if (cmd === "character_pictures") {
+    const c = CHARACTERS.find((x) => x.id === args.id);
+    return (c?.looks ?? []).map((file, i) => ({ file, src: [keyPoint0, quote1, keyPoint2][i % 3] }));
+  }
+  if (cmd === "character_save") return { ...(CHARACTERS.find((x) => x.id === args.id) ?? CHARACTERS[0]), ...args };
+  if (cmd === "pick_look_pictures") return [];
+  if (cmd === "character_voices") return structuredClone(VOICE_CHOICES);
+  if (cmd === "project_zoom_suggestions")
+    return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
+  if (name === "open_project") return project();
+  // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
+  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (cmd === "project_short_view") {
+    const project = structuredClone(answers.open_project as { layout: object });
+    return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
+  }
+  if (cmd === "playback_play_range")
+    return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
+  if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
+  if (cmd === "project_face_tracks") return [];
+  // Settings › Accounts: no upload account connected, no Treg or Pexels key.
+  if (cmd === "publish_accounts") return { connected: false, channels: [], dashboard: "https://zernio.com/dashboard" };
+  if (cmd === "treg_key_source" || cmd === "pexels_key_source") return null;
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;

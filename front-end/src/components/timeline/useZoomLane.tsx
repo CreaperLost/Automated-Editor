@@ -249,6 +249,8 @@ export function useZoomLane({
             <div
               key={k.id}
               role="button"
+              data-zoom-id={k.zoomId}
+              data-zoom-pending={k.pending ? "" : undefined}
               aria-label={`${k.pending ? "Suggested" : kind} ${k.scale.toFixed(1)}×`}
               aria-pressed={selected}
               className={`group absolute top-1 bottom-1 rounded-control border text-meta font-medium px-1.5 flex items-center overflow-hidden ${
@@ -306,5 +308,5 @@ export function useZoomLane({
     </div>
   );
 
-  return { header, lane, deleteZoom, selectedZoomId };
+  return { header, lane, deleteZoom, acceptZoom, selectedZoomId };
 }

@@ -4,8 +4,9 @@
 //!
 //! A composition marks its moments on its root element: `data-cues="0.4:pop 1.2:hit"`
 //! (seconds into the composition, then the role). Each sound is placed so its loudest moment
-//! lands on the graphic's, not its start. Never many: at least [`MIN_GAP_US`] apart and at
-//! most [`PER_MINUTE`] in any minute, a graphic's entrance before its marks before its exit.
+//! lands on the graphic's, not its start. Never many: at least the style's gap apart and at
+//! most its number a minute (`Style.sound`, 1.5 s and 6 unless it says), a graphic's entrance
+//! before its marks before its exit.
 //! The sounds go on their own track, ducked under the speech; placing them again replaces it.
 use crate::project::revision::EditDocument;
 use crate::style::Cue;
@@ -17,10 +18,6 @@ pub const TRACK_NAME: &str = "Graphic cues";
 pub const MARKS_ATTR: &str = "data-cues";
 /// How far the cues go down under speech.
 pub const DUCK_DB: f32 = 8.0;
-/// Cues closer together than this become the first.
-pub const MIN_GAP_US: u64 = 1_500_000;
-/// At most this many cues start in any minute.
-pub const PER_MINUTE: usize = 6;
 /// Only a graphic held this long gets a cue as it goes off.
 const OUT_AFTER_US: u64 = 2_000_000;
 /// A cue cut short by the next one fades out over this.
@@ -120,8 +117,8 @@ fn sound_for<'c>(cues: &'c [Cue], role: &str) -> Option<&'c str> {
 }
 
 /// The moments that get a sound under `cues`, by time: those with a sound for their role,
-/// kept [`MIN_GAP_US`] apart and at most [`PER_MINUTE`] a minute, entrances first.
-pub fn plan(moments: &[Moment], cues: &[Cue]) -> Vec<Planned> {
+/// kept `gap_us` apart and at most `per_minute` a minute (the style's), entrances first.
+pub fn plan(moments: &[Moment], cues: &[Cue], per_minute: usize, gap_us: u64) -> Vec<Planned> {
     let mut wanted: Vec<Planned> = moments
         .iter()
         .filter_map(|m| {
@@ -132,26 +129,37 @@ pub fn plan(moments: &[Moment], cues: &[Cue]) -> Vec<Planned> {
         })
         .collect();
     wanted.sort_by_key(|p| (p.moment.rank, p.moment.at_us));
-    let mut kept: Vec<Planned> = Vec::new();
+    keep_spaced(wanted, |p| p.moment.at_us, per_minute, gap_us)
+}
+
+/// Of `wanted` (most wanted first), those that keep `gap_us` apart and at most `per_minute`
+/// in any minute, taken in turn; by time.
+pub fn keep_spaced<T>(
+    wanted: Vec<T>,
+    at: impl Fn(&T) -> u64,
+    per_minute: usize,
+    gap_us: u64,
+) -> Vec<T> {
+    let mut kept: Vec<T> = Vec::new();
     for p in wanted {
-        let t = p.moment.at_us;
-        if kept.iter().any(|k| k.moment.at_us.abs_diff(t) < MIN_GAP_US) {
+        let t = at(&p);
+        if kept.iter().any(|k| at(k).abs_diff(t) < gap_us) {
             continue;
         }
-        let mut starts: Vec<u64> = kept.iter().map(|k| k.moment.at_us).chain([t]).collect();
+        let mut starts: Vec<u64> = kept.iter().map(&at).chain([t]).collect();
         starts.sort_unstable();
         let fits = starts.iter().all(|&w| {
             starts
                 .iter()
                 .filter(|&&x| x >= w && x < w + MINUTE_US)
                 .count()
-                <= PER_MINUTE
+                <= per_minute
         });
         if fits {
             kept.push(p);
         }
     }
-    kept.sort_by_key(|p| p.moment.at_us);
+    kept.sort_by_key(|p| at(p));
     kept
 }
 
@@ -171,6 +179,8 @@ mod tests {
     use super::*;
 
     const S: u64 = 1_000_000;
+    const PER_MINUTE: usize = crate::style::DEFAULT_PER_MINUTE as usize;
+    const MIN_GAP_US: u64 = 1_500_000;
 
     fn m(at_s: f64, role: &str, rank: u8) -> Moment {
         Moment {
@@ -211,22 +221,25 @@ mod tests {
             m(3.0, "pop", 1),
             m(4.0, "out", 2),
         ];
-        let planned = plan(&moments, &cues);
+        let planned = plan(&moments, &cues, PER_MINUTE, MIN_GAP_US);
         let got: Vec<(u64, &str)> = planned
             .iter()
             .map(|p| (p.moment.at_us, p.sound.as_str()))
             .collect();
         // The mark at 0.5 s is too close to the entrance; the exit has no sound.
         assert_eq!(got, vec![(0, "whoosh-soft"), (3 * S, "pop")]);
-        assert!(plan(&moments, &[]).is_empty());
+        assert!(plan(&moments, &[], PER_MINUTE, MIN_GAP_US).is_empty());
 
         // Twenty entrances 2 s apart: six in the first minute.
         let many: Vec<Moment> = (0..20).map(|i| m(i as f64 * 2.0, "in", 0)).collect();
-        let kept = plan(&many, &cues);
+        let kept = plan(&many, &cues, PER_MINUTE, MIN_GAP_US);
         assert_eq!(kept.len(), PER_MINUTE);
         // An entrance wins over a mark near it, whichever comes first.
         let both = [m(1.0, "pop", 1), m(1.5, "in", 0)];
-        assert_eq!(plan(&both, &cues)[0].moment.role, "in");
+        assert_eq!(
+            plan(&both, &cues, PER_MINUTE, MIN_GAP_US)[0].moment.role,
+            "in"
+        );
     }
 
     #[test]

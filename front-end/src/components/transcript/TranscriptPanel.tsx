@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Captions, Check, Eye, EyeOff, Loader2, Pencil, Play, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
+import { AudioLines, Captions, Check, Eye, EyeOff, Loader2, Pencil, Play, RefreshCw, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { api } from "../../lib/ipc";
@@ -147,13 +147,13 @@ const TranscriptLineRow = React.memo(function TranscriptLineRow({
                     else if (e.key === "Escape") actions.current.setEditing(null);
                   }}
                   onBlur={() => actions.current.commitEdit()}
-                  className="bg-studio-950 text-white rounded px-1 border border-accent-hover"
+                  className="bg-studio-950 text-white rounded-sm px-1 border border-accent-hover"
                 />{" "}
               </React.Fragment>
             );
           }
           const classes = [
-            "rounded px-0.5 cursor-pointer",
+            "rounded-sm px-0.5 cursor-pointer",
             cut ? "line-through decoration-danger/70 text-studio-500" : "hover:bg-studio-800",
             selected && !cut ? "bg-accent/30 text-white shadow-[0_0_0_1px_rgb(var(--accent-hover)/0.6)]" : "",
             i === active && !selected ? "bg-studio-700 text-white" : "",
@@ -169,7 +169,7 @@ const TranscriptLineRow = React.memo(function TranscriptLineRow({
             <React.Fragment key={w.id}>
               {w.captionBreak && !cut && (
                 <span
-                  className="inline-block w-0.5 h-3 mx-0.5 align-middle bg-suggest/80 rounded"
+                  className="inline-block w-0.5 h-3 mx-0.5 align-middle bg-suggest/80 rounded-sm"
                   title="A new caption starts here"
                   aria-label="Caption break"
                 />
@@ -494,13 +494,13 @@ export const TranscriptPanel: React.FC = () => {
           return;
         }
       } else {
-        const source = ai.settings.provider === "openAi" ? ai.openaiKeySource : ai.openrouterKeySource;
+        const source = ai.inUse === "openAi" ? ai.openaiKeySource : ai.openrouterKeySource;
         online = !!source;
         // Without a key the app runs the local model instead, when it is downloaded.
         if (!source && !(ai.localAvailable && ai.localPresent)) {
           setError(null);
           setNotice(
-            `Add your ${ai.settings.provider === "openAi" ? "OpenAI" : "OpenRouter"} API key under OpenRouter review, then press Review again. Or choose the local model, or ask your connected agent to review them in-house.`,
+            `Add your ${ai.inUse === "openAi" ? "OpenAI" : "OpenRouter"} API key under OpenRouter review, then press Review again. Or choose the local model, or ask your connected agent to review them in-house.`,
           );
           setSettingsOpen(true);
           return;
@@ -662,7 +662,7 @@ export const TranscriptPanel: React.FC = () => {
               setTrackId(e.target.value);
               setSelection(null);
             }}
-            className="ui-field !h-control-sm !text-meta !px-2 min-w-0 max-w-[14rem] truncate"
+            className="ui-field h-control-sm! text-meta! px-2! min-w-0 max-w-56 truncate"
           >
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
@@ -690,7 +690,7 @@ export const TranscriptPanel: React.FC = () => {
               aria-pressed={reviewOpen}
               onClick={() => setReviewOpen(!reviewOpen)}
               title="Review filler sounds and restarted sentences one by one, or find more with AI"
-              className={cn("text-suggest-fg", reviewOpen && "!bg-suggest/15 !border-suggest/50")}
+              className={cn(pending.length > 0 && "text-suggest-fg", reviewOpen && "bg-suggest/15! border-suggest/50!")}
             >
               Review {pending.length}
             </Button>
@@ -721,9 +721,14 @@ export const TranscriptPanel: React.FC = () => {
               Cancel
             </Button>
           ) : (
-            <Button size="sm" variant={view ? "secondary" : "primary"} disabled={!trackId} onClick={() => void runTranscription()}>
-              {view ? "Re-transcribe" : "Transcribe"}
-            </Button>
+            // Re-transcribing is rare once there is a transcript: an icon, so a narrow panel keeps its row.
+            view ? (
+              <IconButton size="sm" icon={RefreshCw} label="Re-transcribe" disabled={!trackId} onClick={() => void runTranscription()} />
+            ) : (
+              <Button size="sm" variant="primary" disabled={!trackId} onClick={() => void runTranscription()}>
+                Transcribe
+              </Button>
+            )
           )}
           <IconButton size="sm" icon={Settings2} label="Transcription settings" onClick={() => setSettingsOpen(true)} />
         </div>
@@ -779,7 +784,7 @@ export const TranscriptPanel: React.FC = () => {
                 e.currentTarget.blur();
                 if (value) void addToClip(value === "new" ? null : value);
               }}
-              className="ui-field !h-7 !w-auto max-w-44 text-meta"
+              className="ui-field h-7! w-auto! max-w-44 text-meta"
             >
               <option value="">Add to clip…</option>
               <option value="new">New clip</option>
@@ -828,7 +833,7 @@ export const TranscriptPanel: React.FC = () => {
         tabIndex={0}
         onKeyDown={onKeyDown}
         lang={view?.language === "el" ? "el" : "en"}
-        className="flex-1 min-w-0 overflow-y-auto px-3 py-3 text-reading text-studio-200 outline-none select-none"
+        className="flex-1 min-w-0 overflow-y-auto px-3 py-3 text-reading text-studio-200 outline-hidden select-none"
       >
         {!view && !running && (
           <p className="text-body text-studio-500 max-w-prose">
@@ -978,6 +983,7 @@ export const TranscriptPanel: React.FC = () => {
                 variant="danger"
                 icon={Scissors}
                 className="w-full"
+                title="Every track loses the same time. Undo brings it back."
                 onClick={() =>
                   void cutWords(
                     reviewed.flatMap((s) => s.wordIds),
@@ -987,7 +993,6 @@ export const TranscriptPanel: React.FC = () => {
               >
                 Cleanup {reviewed.length}
               </Button>
-              <p className="text-meta text-studio-500 text-center">Every track loses the same time. Undo brings it back.</p>
             </div>
           )}
         </aside>

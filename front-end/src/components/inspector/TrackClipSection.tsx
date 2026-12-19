@@ -19,11 +19,13 @@ import {
 import { layoutFromSettings } from "../../lib/types";
 import type { Fit, LicenceKind, OpenedProject, Role, ScreenLook, SeqTrack, SequenceEdit } from "../../lib/types";
 import { cropOffFor, setCropFor } from "../../lib/windowCrop";
-import { Switch } from "../ui";
+import { Help, Switch } from "../ui";
 
 const FITS: { value: Fit; label: string }[] = [
   { value: "contain", label: "Fit inside the frame" },
   { value: "cover", label: "Fill the frame (crop edges)" },
+  { value: "top", label: "Fill the top half" },
+  { value: "bottom", label: "Fill the bottom half" },
 ];
 
 /** Speeds one click away; any other is typed in. */
@@ -76,7 +78,7 @@ const NumberField: React.FC<{
       onKeyDown={(event) => {
         if (event.key === "Enter") onCommit(Number((event.target as HTMLInputElement).value));
       }}
-      className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+      className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
     />
   </label>
 );
@@ -241,7 +243,7 @@ export const TrackClipSection: React.FC = () => {
             value={stream.role}
             disabled={busy}
             onChange={(event) => setRole(event.target.value as Role)}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {roles.map((option) => (
               <option key={option.value} value={option.value}>
@@ -258,6 +260,15 @@ export const TrackClipSection: React.FC = () => {
       )}
       {track.kind === "audio" && (
         <div className="space-y-1">
+          <p className="text-label text-studio-400">
+            Sound<Help>On top of the track's volume (Audio page); fades start from silence at the clip's ends.</Help>
+          </p>
+          <Switch
+            label="Mute this clip"
+            checked={!!clip.mix?.muted}
+            disabled={busy || track.locked}
+            onChange={(muted) => void edit({ kind: "setSound", clipIds: selectedIds.length ? selectedIds : [clip.id], muted })}
+          />
           <NumberField
             label="Clip gain (dB)"
             value={clip.mix?.gainDb ?? 0}
@@ -287,7 +298,6 @@ export const TrackClipSection: React.FC = () => {
             disabled={busy || track.locked}
             onCommit={(s) => Number.isFinite(s) && s >= 0 && void edit({ kind: "setSound", clipIds: [clip.id], fadeOutUs: Math.round(s * 1e6) })}
           />
-          <p className="text-meta text-studio-500">On top of the track's volume (Audio page); fades start from silence at the clip's ends.</p>
         </div>
       )}
       {asset && stream?.kind === "sound" && (role === "music" || role === "effects" || asset.licence) && (
@@ -308,7 +318,7 @@ export const TrackClipSection: React.FC = () => {
                 ),
               );
             }}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {LICENCES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -357,7 +367,7 @@ export const TrackClipSection: React.FC = () => {
             value={clip.fit ?? "contain"}
             disabled={busy || track.locked}
             onChange={(event) => void edit({ kind: "setClip", clipId: clip.id, fit: event.target.value as Fit })}
-            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded px-2 py-1 border border-studio-700 focus:outline-none focus:border-accent-hover"
+            className="w-full min-w-0 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
           >
             {FITS.map((fit) => (
               <option key={fit.value} value={fit.value}>
@@ -370,7 +380,16 @@ export const TrackClipSection: React.FC = () => {
       {asset?.kind !== "image" && asset?.kind !== "graphic" && (
         <div className="space-y-1">
           <label className="flex items-center justify-between text-label text-studio-300">
-            <span>Speed (%)</span>
+            <span>
+              Speed (%)
+              <Help>
+                {`Plays the same media faster or slower${partners > 0 ? ", with what it is linked to" : ""}; sound keeps its pitch. ${
+                  openedProject.sequence.magnetic
+                    ? "What follows moves up or along."
+                    : "Magnetic is off: faster leaves a gap, slower stops at the next clip."
+                }`}
+              </Help>
+            </span>
             <input
               key={`${clip.id}-${speed}`}
               aria-label="Clip speed in percent"
@@ -384,7 +403,7 @@ export const TrackClipSection: React.FC = () => {
               onKeyDown={(event) => {
                 if (event.key === "Enter") setSpeed(Number((event.target as HTMLInputElement).value) / 100);
               }}
-              className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+              className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
             />
           </label>
           <div className="flex gap-1" role="group" aria-label="Clip speed">
@@ -394,22 +413,19 @@ export const TrackClipSection: React.FC = () => {
                 aria-pressed={Math.abs(speed - preset) < 0.0005}
                 disabled={busy || track.locked}
                 onClick={() => setSpeed(preset)}
-                className="flex-1 px-1 py-0.5 rounded border border-studio-700 text-label font-mono text-studio-200 hover:bg-studio-800 aria-pressed:bg-accent/25 aria-pressed:border-accent-hover aria-pressed:text-white disabled:opacity-40"
+                className="flex-1 px-1 py-0.5 rounded-sm border border-studio-700 text-label font-mono text-studio-200 hover:bg-studio-800 aria-pressed:bg-accent/25 aria-pressed:border-accent-hover aria-pressed:text-white disabled:opacity-40"
               >
                 {formatSpeed(preset)}
               </button>
             ))}
           </div>
-          <p className="text-meta text-studio-500">
-            Plays the same media faster or slower{partners > 0 ? ", with what it is linked to" : ""}; sound keeps its pitch.{" "}
-            {openedProject.sequence.magnetic
-              ? "What follows moves up or along."
-              : "Magnetic is off: faster leaves a gap, slower stops at the next clip."}
-          </p>
         </div>
       )}
       <label className="flex items-center justify-between text-label text-studio-300">
-        <span>Starts at (s)</span>
+        <span>
+          Starts at (s)
+          <Help>{`Drag the clip to move it along or between ${track.kind} tracks, its edges to trim it. Alt+click picks it without what it is linked to.`}</Help>
+        </span>
         <input
           key={`${clip.id}-${clip.startUs}`}
           aria-label="Clip start in seconds"
@@ -422,19 +438,16 @@ export const TrackClipSection: React.FC = () => {
           onKeyDown={(event) => {
             if (event.key === "Enter") setStart(Number((event.target as HTMLInputElement).value));
           }}
-          className="w-24 bg-studio-950 px-2 py-1 rounded border border-studio-700 text-right"
+          className="w-24 bg-studio-950 px-2 py-1 rounded-sm border border-studio-700 text-right"
         />
       </label>
-      <p className="text-meta text-studio-500">
-        Drag the clip to move it along or between {track.kind} tracks, its edges to trim it. Alt+click picks it without what it is linked to.
-      </p>
       <button
         disabled={busy || track.locked}
         onClick={() => {
           setSelectedIds([]);
           void edit({ kind: "delete", clipIds: selectedIds.length ? selectedIds : [clip.id] });
         }}
-        className="flex items-center gap-1.5 px-2 py-1 rounded border border-danger/40 text-label text-danger-fg hover:bg-danger/10 disabled:opacity-40"
+        className="flex items-center gap-1.5 px-2 py-1 rounded-sm border border-danger/40 text-label text-danger-fg hover:bg-danger/10 disabled:opacity-40"
       >
         <Trash2 className="w-3.5 h-3.5" />
         Remove {selectedIds.length > 1 ? `${selectedIds.length} clips` : "clip"}

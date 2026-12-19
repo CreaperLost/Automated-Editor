@@ -102,6 +102,12 @@ struct Span {
     stretch: usize,
     stretch_edited: u64,
     stretch_source: u64,
+    /// Moments of its sound made silent by a bleep or a pitched word (HYP-6), with no room.
+    hush: Mutes,
+    /// How much higher it plays (a pitched word, HYP-6), keeping its length; 1 as recorded.
+    pitch: f64,
+    /// Its lane is a music bed: a music drop silences it.
+    music: bool,
 }
 
 /// How long a muted moment fades out before it and back in after it (so the mute itself
@@ -152,6 +158,9 @@ impl Span {
             stretch: 0,
             stretch_edited: 0,
             stretch_source: 0,
+            hush: Arc::default(),
+            pitch: 1.0,
+            music: false,
         }
     }
 }
@@ -172,7 +181,56 @@ pub struct AudioMixer {
     shifts: std::sync::Mutex<GrainShifts>,
     /// Clicks and whooshes on their own lane, when it makes any sound.
     effects: Option<crate::sound_effects::SoundEffectsLane>,
+    /// Music drops and bleeps on the timeline (HYP-6).
+    drops: Vec<(u64, u64)>,
+    bleeps: Vec<(u64, u64)>,
     pub total_frames: u64,
+}
+
+/// A word's echo: repeats this far apart (HYP-6).
+const ECHO_DELAY_US: u64 = 180_000;
+const ECHO_REPEATS: i32 = 3;
+/// Output frames either side of a pitched grain's centre, and between centres (30 ms).
+const PITCH_HOP: i64 = 1_440;
+/// A bleep's tone and level (about -10 dBFS).
+const BLEEP_HZ: f64 = 1_000.0;
+const BLEEP_LEVEL: f64 = 0.32;
+const BLEEP_EDGE_US: f64 = 5_000.0;
+/// A music drop fades the music out over this long before it, and back in this fast after.
+const DROP_OUT_US: f64 = 30_000.0;
+const DROP_IN_US: f64 = 5_000.0;
+
+/// The gain at timeline time `t` (µs) of music under `drops`: silent inside each.
+fn drop_gain(drops: &[(u64, u64)], t: f64) -> f64 {
+    drops
+        .iter()
+        .map(|&(a, b)| {
+            let (a, b) = (a as f64, b as f64);
+            if t < a {
+                ((a - t) / DROP_OUT_US).min(1.0)
+            } else if t < b {
+                0.0
+            } else {
+                ((t - b) / DROP_IN_US).min(1.0)
+            }
+        })
+        .fold(1.0, f64::min)
+}
+
+/// The bleep tone at timeline time `t` (µs) under `bleeps`, ramped at each end.
+fn bleep_at(bleeps: &[(u64, u64)], t: f64) -> f64 {
+    let level = bleeps
+        .iter()
+        .map(|&(a, b)| {
+            let (a, b) = (a as f64, b as f64);
+            if t < a || t >= b {
+                0.0
+            } else {
+                ((t - a).min(b - t) / BLEEP_EDGE_US).min(1.0)
+            }
+        })
+        .fold(0.0, f64::max);
+    level * BLEEP_LEVEL * (std::f64::consts::TAU * BLEEP_HZ * t / 1e6).sin()
 }
 
 /// Grain moves of stretched sound, by stretch and block of grains.
@@ -195,6 +253,8 @@ pub struct Lane {
 
 /// One clip of a lane: where it plays and the segments of its stream.
 pub struct LaneClip {
+    /// The media it plays.
+    pub asset: String,
     pub edited_start: u64,
     pub in_us: u64,
     /// How much of its sound it plays.
@@ -272,6 +332,7 @@ pub fn lanes(root: &Path, document: &EditDocument) -> Vec<Lane> {
                 .and_then(|s| crate::project::reader::safe_path(root, &s.relative_path).ok())
                 .and_then(|path| super::room_tone::of_file(&path));
             clips.push(LaneClip {
+                asset: clip.asset.clone(),
                 edited_start: clip.start_us,
                 in_us: clip.in_us,
                 len: clip.source_len_us(),
@@ -323,6 +384,25 @@ impl AudioMixer {
             });
         }
         let polish = PolishPlan::build_with(root, &audio, &lanes, duration, &clean_files);
+        // Bleeps, music drops and voice effects (HYP-6), on their recording's clock.
+        use crate::effects::EffectKind;
+        let sound_effects: Vec<&crate::effects::ScreenEffect> = document
+            .effects
+            .iter()
+            .filter(|e| e.kind.sound() && e.asset.is_some())
+            .collect();
+        let on_timeline = |kind: EffectKind| -> Vec<(u64, u64)> {
+            sound_effects
+                .iter()
+                .filter(|e| e.kind == kind)
+                .filter_map(|e| crate::effects::edited_span(document, e))
+                .collect()
+        };
+        let (drops, bleeps) = (
+            on_timeline(EffectKind::MusicDrop),
+            on_timeline(EffectKind::Bleep),
+        );
+        let mut extras: Vec<Vec<Span>> = Vec::new();
         let mut by_lane = Vec::new();
         let mut stretches = 0;
         for lane in &lanes {
@@ -374,6 +454,67 @@ impl AudioMixer {
                 };
                 let before = if cross_in { FADE_US } else { 0 };
                 let after = if cross_out { FADE_US } else { 0 };
+                // The effects on this clip's stretch of its sound: bleeped and pitched words
+                // go silent here; a pitched word and a word's echoes play on spans of their own,
+                // at the clip's speed.
+                let mut hush = Vec::new();
+                for e in sound_effects
+                    .iter()
+                    .filter(|e| e.asset.as_deref() == Some(clip.asset.as_str()))
+                {
+                    let voice = lane.speech;
+                    let (a, b) = (
+                        e.start_us.max(clip.in_us),
+                        e.end_us.min(clip.in_us + clip.len),
+                    );
+                    if a >= b {
+                        continue;
+                    }
+                    if e.kind == EffectKind::Bleep || (voice && e.kind == EffectKind::PitchUp) {
+                        hush.push((a, b));
+                    }
+                    let copies: Vec<(u64, f64, f64)> = match e.kind {
+                        EffectKind::PitchUp if voice => vec![(0, 1.0, f64::from(e.amount()))],
+                        EffectKind::Echo if voice => (1..=ECHO_REPEATS)
+                            .map(|k| {
+                                let level = f64::from(e.amount()).powi(k);
+                                (k as u64 * ECHO_DELAY_US, level, 1.0)
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    for (delay, level, pitch) in copies {
+                        stretches += 1;
+                        let at = clip.edited_at(a) + delay;
+                        let len = timeline_len(b - a, clip.speed);
+                        extras.push(vec![Span {
+                            edited_start: at,
+                            edited_end: at + len,
+                            source_start: a,
+                            source_end: b,
+                            fade_in: Edge::Fade,
+                            fade_out: Edge::Fade,
+                            lane: lane.id.clone(),
+                            gain: level
+                                * lane.gain
+                                * polish.as_ref().map_or(1.0, |p| p.lane_gain(&lane.id)),
+                            segments: clip.segments.clone(),
+                            mutes: clip.mutes.clone(),
+                            room: None,
+                            mix: Default::default(),
+                            clip_start: at,
+                            clip_len: len,
+                            speed: clip.speed,
+                            stretch: stretches,
+                            stretch_edited: at,
+                            stretch_source: a,
+                            hush: Arc::default(),
+                            pitch,
+                            music: false,
+                        }]);
+                    }
+                }
+                hush.sort_unstable();
                 spans.push(Span {
                     edited_start: clip.edited_start - before,
                     edited_end: clip.edited_start + clip.edited_len + after,
@@ -393,11 +534,15 @@ impl AudioMixer {
                     stretch,
                     stretch_edited,
                     stretch_source,
+                    hush: Arc::new(hush),
+                    pitch: 1.0,
+                    music: lane.music,
                 });
             }
             spans.sort_by_key(|s| s.edited_start);
             by_lane.push(spans);
         }
+        by_lane.extend(extras);
         Ok(Self {
             root: root.into(),
             lanes: by_lane,
@@ -406,11 +551,14 @@ impl AudioMixer {
             readers: std::sync::Mutex::new(Vec::new()),
             shifts: std::sync::Mutex::new(HashMap::new()),
             effects,
+            drops,
+            bleeps,
             total_frames: (duration as u128 * SAMPLE_RATE as u128 / 1_000_000) as u64,
         })
     }
     pub fn has_audio(&self) -> bool {
         self.effects.is_some()
+            || !self.bleeps.is_empty()
             || self
                 .lanes
                 .iter()
@@ -459,6 +607,16 @@ impl AudioMixer {
                 None => 1.0,
             });
         }
+        if !self.bleeps.is_empty() {
+            for (i, pair) in out.chunks_exact_mut(2).enumerate() {
+                let tone = bleep_at(
+                    &self.bleeps,
+                    (start + i as u64) as f64 * 1e6 / SAMPLE_RATE as f64,
+                );
+                pair[0] += tone;
+                pair[1] += tone;
+            }
+        }
         Ok(out
             .into_iter()
             .enumerate()
@@ -475,7 +633,9 @@ impl AudioMixer {
 
     /// Adds one span's audio, faded at its cut edges, to `out` (frames `start..end`).
     fn mix_span(&self, span: &Span, start: u64, end: u64, out: &mut [f64]) -> Result<(), String> {
-        let mut mixed = if span.speed == 1.0 {
+        let mut mixed = if span.pitch != 1.0 {
+            self.pitched(span, start, end)?
+        } else if span.speed == 1.0 {
             self.render(span, start, end, true)?
         } else {
             self.stretch(span, start, end)?
@@ -493,6 +653,13 @@ impl AudioMixer {
                     * span
                         .mix
                         .fade_gain(t - span.clip_start as f64, span.clip_len as f64);
+            }
+            if span.music && !self.drops.is_empty() {
+                gain *= drop_gain(&self.drops, t);
+            }
+            if !span.hush.is_empty() {
+                let source = span.source_start as f64 + (t - span.edited_start as f64) * span.speed;
+                gain = gain.min(mute_gain(&span.hush, source));
             }
             // A stretched span's mutes are in the sound it stretches (see `sound`).
             let mut room = 0.0;
@@ -705,6 +872,72 @@ impl AudioMixer {
                         }
                     }
                 }
+            }
+        }
+        Ok(mixed)
+    }
+
+    /// A pitched word (HYP-6) for frames `start..end`: grains of its sound every
+    /// [`PITCH_HOP`] frames (`speed` times that far apart in its sound, so a sped clip's word
+    /// keeps its timeline length), each read `pitch` times faster from about where it would play
+    /// (moved by up to [`GRAIN_SEEK`] to line up with the grain before), so it sounds higher
+    /// and keeps its length; with its track's gain and ducking. The moves are worked out from
+    /// the word's start on every read, so any chunk is the same however the output is read.
+    fn pitched(&self, span: &Span, start: u64, end: u64) -> Result<Vec<f64>, String> {
+        let mut mixed = vec![0f64; (end - start) as usize * 2];
+        let a = (start.max(ceil_frame(span.edited_start))) as i64;
+        let b = (end.min(ceil_frame(span.edited_end))) as i64;
+        if b <= a {
+            return Ok(mixed);
+        }
+        let (hop, rate) = (PITCH_HOP, span.pitch);
+        let origin = ceil_frame(span.edited_start) as i64;
+        let source = (span.source_start as f64 * SAMPLE_RATE as f64 / 1e6).round() as i64;
+        let last = (ceil_frame(span.edited_end) as i64 - origin + hop).div_euclid(hop);
+        let reach = (hop as f64 * rate).ceil() as i64 + GRAIN_SEEK + 2;
+        let centre = |k: i64| source + (k as f64 * hop as f64 * span.speed).round() as i64;
+        let base = centre(0) - reach;
+        let sound = self.sound(span, vec![(base, centre(last) + reach)])?;
+        let all = sound.frames(base, (centre(last) + reach - base) as usize);
+        let at = |p: f64, ch: usize| {
+            let p = (p - base as f64).clamp(0.0, (all.len() / 2 - 2) as f64);
+            let (i, f) = (p.floor() as usize, p.fract());
+            all[i * 2 + ch] * (1.0 - f) + all[(i + 1) * 2 + ch] * f
+        };
+        let mono = |p: f64| (at(p, 0) + at(p, 1)) as f32;
+        // Each grain's move, lining its start up with the end of the grain before.
+        let k1 = (b - 1 - origin + hop).div_euclid(hop).min(last);
+        let mut moves = vec![0i64];
+        for k in 1..=k1 {
+            let before = (centre(k - 1) + moves[k as usize - 1]) as f64;
+            let target: Vec<f32> = (0..hop).map(|j| mono(before + j as f64 * rate)).collect();
+            let candidates: Vec<f32> = (-GRAIN_SEEK..hop + GRAIN_SEEK)
+                .map(|j| mono(centre(k) as f64 + (j - hop) as f64 * rate))
+                .collect();
+            // A move of the grain's output by `s` frames reads `s * rate` of its sound.
+            moves.push((best_shift(&candidates, &target) as f64 * rate).round() as i64);
+        }
+        let k0 = (a - origin - hop).div_euclid(hop) + 1;
+        for k in k0.max(0)..=k1 {
+            let middle = origin + k * hop;
+            let from = (centre(k) + moves[k as usize]) as f64;
+            for n in (middle - hop).max(a)..(middle + hop).min(b) {
+                let j = n - middle;
+                let weight = 0.5 * (1.0 + (std::f64::consts::PI * j as f64 / hop as f64).cos());
+                let p = from + j as f64 * rate;
+                for ch in 0..2 {
+                    mixed[(n as u64 - start) as usize * 2 + ch] += weight * at(p, ch);
+                }
+            }
+        }
+        let ducked = self.polish.as_ref().filter(|plan| plan.ducks(&span.lane));
+        for n in a as u64..b as u64 {
+            let gain = span.gain
+                * ducked.map_or(1.0, |plan| {
+                    plan.lane_duck_gain(&span.lane, n as f64 * 1e6 / SAMPLE_RATE as f64)
+                });
+            for ch in 0..2 {
+                mixed[(n - start) as usize * 2 + ch] *= gain;
             }
         }
         Ok(mixed)
@@ -1162,6 +1395,8 @@ mod tests {
         .unwrap()
         .0;
         let (a1, a2) = (lane(&doc, 0), lane(&doc, 1));
+        // The spectral denoiser in the mix (a model cleans a copy before it instead).
+        doc.audio.noise_model = crate::project::audio::NoiseModel::Spectral;
         doc.audio.tracks.insert(
             a1.clone(),
             TrackMix {
@@ -1261,6 +1496,176 @@ mod tests {
         assert!((cycles as i64 - 660).abs() <= 2, "{cycles} cycles");
     }
 
+    /// A pitched word (HYP-6) plays an octave up for its stretch, keeps its length and reads
+    /// the same however it is chunked; the voice around it is untouched.
+    #[test]
+    fn a_pitched_word_goes_up_and_reads_the_same_in_any_chunks() {
+        use crate::effects::{EffectKind, ScreenEffect};
+        let rate = 48_000usize;
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        let asset = doc.assets[0].id.clone();
+        doc.effects.push(ScreenEffect {
+            id: "fx1".into(),
+            kind: EffectKind::PitchUp,
+            asset: Some(asset),
+            start_us: 500_000,
+            end_us: 1_000_000,
+            area: crate::effects::Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: Some(2.0),
+            graphic: None,
+            hype: None,
+        });
+        let mixer = AudioMixer::new(dir.path(), &doc).unwrap();
+        let whole = mix_all(&mixer);
+        // 0.3 s at 440 Hz: 132 cycles; before it, 0.3 s at 220 Hz: 66.
+        let up = rising_crossings(seconds(&whole, 0.6, 0.9));
+        assert!((up as i64 - 132).abs() <= 3, "{up} cycles pitched");
+        let plain = rising_crossings(seconds(&whole, 0.1, 0.4));
+        assert!((plain as i64 - 66).abs() <= 1, "{plain} cycles plain");
+        let level = rms(seconds(&whole, 0.6, 0.9)) / rms(seconds(&whole, 0.1, 0.4));
+        assert!((level - 1.0).abs() < 0.15, "level {level}");
+        let a = mixer.read_frames(30_000, 3_000).unwrap();
+        let mut b = mixer.read_frames(30_000, 1_111).unwrap();
+        b.extend(mixer.read_frames(31_111, 1_889).unwrap());
+        assert_eq!(a, b);
+    }
+
+    /// A sound effect of `kind` over `start_us..end_us` of the fixture's sound.
+    fn voice_effect(
+        doc: &mut EditDocument,
+        kind: crate::effects::EffectKind,
+        start_us: u64,
+        end_us: u64,
+        amount: f32,
+    ) {
+        let asset = doc.assets[0].id.clone();
+        doc.effects.push(crate::effects::ScreenEffect {
+            id: format!("fx{}", doc.effects.len() + 1),
+            kind,
+            asset: Some(asset),
+            start_us,
+            end_us,
+            area: crate::effects::Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: Some(amount),
+            graphic: None,
+            hype: None,
+        });
+    }
+
+    /// On a clip played twice as fast, a pitched word goes up and keeps the clip's pace, and
+    /// a word's echoes are as short as the word plays, each its delay after the one before.
+    #[test]
+    fn voice_effects_follow_a_sped_clip() {
+        use crate::effects::EffectKind;
+        let rate = 48_000usize;
+        let tone = |i: usize| {
+            (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+        };
+        let values: Vec<i16> = (0..rate * 2).map(tone).collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        clips_at_speed(&mut doc, &[(0, 0, 1_000_000, 2.0)]);
+        voice_effect(&mut doc, EffectKind::PitchUp, 1_000_000, 1_600_000, 2.0);
+        let mixer = AudioMixer::new(dir.path(), &doc).unwrap();
+        let whole = mix_all(&mixer);
+        assert_eq!(whole.len(), 96_000);
+        // The word plays from 0.5 s to 0.8 s of the timeline: 0.24 s at 440 Hz is 105.6
+        // cycles; before it, 0.3 s at 220 Hz is 66.
+        let up = rising_crossings(seconds(&whole, 0.53, 0.77));
+        assert!((up as i64 - 106).abs() <= 3, "{up} cycles pitched");
+        let plain = rising_crossings(seconds(&whole, 0.1, 0.4));
+        assert!((plain as i64 - 66).abs() <= 1, "{plain} cycles plain");
+        let after = rising_crossings(seconds(&whole, 0.85, 0.95));
+        assert!((after as i64 - 22).abs() <= 1, "{after} cycles after");
+        let a = mixer.read_frames(30_000, 3_000).unwrap();
+        let mut b = mixer.read_frames(30_000, 1_111).unwrap();
+        b.extend(mixer.read_frames(31_111, 1_889).unwrap());
+        assert_eq!(a, b);
+
+        // A word of tone from 0.4 s to 0.6 s of the sound, silence round it.
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                if (19_200..28_800).contains(&i) {
+                    tone(i)
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        clips_at_speed(&mut doc, &[(0, 0, 1_000_000, 2.0)]);
+        voice_effect(&mut doc, EffectKind::Echo, 400_000, 600_000, 0.5);
+        let whole = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        // The word at 0.2-0.3 s, its echoes at 0.38-0.48, 0.56-0.66 and 0.74-0.84 s.
+        let word = rms(seconds(&whole, 0.22, 0.28));
+        let first = rms(seconds(&whole, 0.40, 0.46)) / word;
+        assert!((first - 0.5).abs() < 0.08, "first echo {first}");
+        let second = rms(seconds(&whole, 0.58, 0.64)) / word;
+        assert!((second - 0.25).abs() < 0.05, "second echo {second}");
+        for (from, to) in [(0.31, 0.37), (0.495, 0.545), (0.675, 0.725)] {
+            let gap = rms(seconds(&whole, from, to));
+            assert!(gap < word * 0.01, "sound at {from}-{to} s: {gap}");
+        }
+    }
+
+    /// A bleep on speech with no screen recording (a faceless narration, HYP-6) anchors on the
+    /// speech and plays over its word, the voice gone under it.
+    #[test]
+    fn a_bleep_on_a_narration_with_no_picture_plays() {
+        use crate::effects::EffectKind;
+        let rate = 48_000usize;
+        let values: Vec<i16> = (0..rate * 2)
+            .map(|i| {
+                (8000.0 * (std::f64::consts::TAU * 220.0 * i as f64 / rate as f64).sin()) as i16
+            })
+            .collect();
+        let (dir, mut doc) = fixture(rate as u32, 1, values);
+        assert!(doc.sequence.video_tracks().all(|t| t.clips.is_empty()));
+        assert!(crate::effects::anchor(&doc, 500_000, 900_000).is_err());
+        let (asset, start, end) =
+            crate::effects::anchor_sound(&doc, 500_000, 900_000).expect("anchors on the speech");
+        assert_eq!(
+            (asset.as_str(), start, end),
+            (doc.assets[0].id.as_str(), 500_000, 900_000)
+        );
+        voice_effect(&mut doc, EffectKind::Bleep, start, end, 1.0);
+        let whole = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        let (voice, bleeped) = (rms(seconds(&whole, 0.1, 0.4)), seconds(&whole, 0.55, 0.85));
+        assert!(rms(bleeped) > voice * 0.5, "the bleep's tone plays");
+        // 0.3 s of 1 kHz: 300 cycles, not 66 of the voice.
+        let cycles = rising_crossings(bleeped);
+        assert!((cycles as i64 - 300).abs() <= 3, "{cycles} cycles");
+    }
+
+    #[test]
+    fn music_drops_and_bleeps_follow_the_timeline() {
+        let drops = [(1_000_000, 2_000_000)];
+        assert_eq!(drop_gain(&drops, 1_500_000.0), 0.0);
+        assert_eq!(drop_gain(&drops, 900_000.0), 1.0);
+        assert!(drop_gain(&drops, 985_000.0) > 0.4 && drop_gain(&drops, 985_000.0) < 0.6);
+        assert_eq!(drop_gain(&drops, 2_010_000.0), 1.0);
+        let bleeps = [(1_000_000, 1_400_000)];
+        assert_eq!(bleep_at(&bleeps, 999_999.0), 0.0);
+        let peak = (0..96)
+            .map(|i| bleep_at(&bleeps, 1_200_000.0 + i as f64 * 1e6 / 48_000.0).abs())
+            .fold(0.0, f64::max);
+        assert!((peak - BLEEP_LEVEL).abs() < 0.01, "peak {peak}");
+    }
+
     /// Mic: hiss, then a 220 Hz "voice" from 1 s to 2 s, then hiss. System: a steady
     /// 1 kHz stereo tone. Both 3 s at 48 kHz.
     fn polish_fixture(with_system: bool) -> (tempfile::TempDir, EditDocument) {
@@ -1352,6 +1757,7 @@ mod tests {
             gain_db: -6.0,
             fade_in_us: 1_000_000,
             fade_out_us: 0,
+            muted: false,
         };
         let changed = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         let diff: Vec<f64> = plain.iter().zip(&changed).map(|(a, b)| a - b).collect();
@@ -1362,6 +1768,17 @@ mod tests {
         assert!((removed - expected).abs() < 0.03, "removed {removed}");
         // At the start of the fade, nearly all of it is gone.
         assert!(rms(seconds(&diff, 0.0, 0.05)) / system_rms > 0.95);
+        // Muted, the clip is gone throughout.
+        let track = doc
+            .sequence
+            .tracks
+            .iter_mut()
+            .find(|t| t.id == system)
+            .unwrap();
+        track.clips[0].mix.muted = true;
+        let muted = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
+        let diff: Vec<f64> = plain.iter().zip(&muted).map(|(a, b)| a - b).collect();
+        assert!((rms(seconds(&diff, 2.2, 2.8)) / system_rms - 1.0).abs() < 0.03);
     }
 
     /// Ducking set on one lane lowers it; marking the speech track as background takes the
@@ -1449,6 +1866,8 @@ mod tests {
         let plain = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         doc.audio.noise_reduction = true;
         doc.audio.noise_reduction_db = 18.0;
+        // Spectral: the tone standing in for a voice would be noise to a speech model.
+        doc.audio.noise_model = crate::project::audio::NoiseModel::Spectral;
         let clean = mix_all(&AudioMixer::new(dir.path(), &doc).unwrap());
         let hiss_drop =
             20.0 * (rms(seconds(&clean, 0.2, 0.8)) / rms(seconds(&plain, 0.2, 0.8))).log10();
@@ -1861,5 +2280,62 @@ mod tests {
             "PROBE pitch sped {fast:.1} Hz, normal {normal:.1} Hz, ratio {:.3}",
             fast / normal
         );
+    }
+
+    /// A music bed repeated from bar to bar (SND-8) under a voice mixes from start to end.
+    #[test]
+    fn a_bar_repeated_music_bed_under_a_voice_mixes_through() {
+        const S: u64 = 1_000_000;
+        let voice: Vec<i16> = (0..48_000 * 45)
+            .map(|i| ((i % 97) as i16 - 48) * 100)
+            .collect();
+        let (dir, doc) = fixture(48_000, 1, voice);
+        let song: Vec<i16> = (0..44_100 * 20 * 2)
+            .map(|i| ((i % 89) as i16 - 44) * 200)
+            .collect();
+        std::fs::write(
+            dir.path().join("assets/media/song.wav"),
+            generate_pcm16_wav(44_100, 2, &song),
+        )
+        .unwrap();
+        let mut asset = doc.assets[0].clone();
+        asset.id = "song".into();
+        asset.name = "song".into();
+        asset.duration_us = 20 * S;
+        asset.streams[0].role = Role::Music;
+        asset.streams[0].audio_path = Some("assets/media/song.wav".into());
+        let track = crate::music_library::Track {
+            id: "song".into(),
+            name: "Song".into(),
+            tags: vec![],
+            duration_us: 20 * S,
+            start_us: 0,
+            path: asset.path.clone(),
+            built_in: false,
+            downloaded: true,
+            licence: crate::sequence::Licence {
+                kind: crate::sequence::LicenceKind::Cc0,
+                source: None,
+            },
+            lufs: Some(-20.0),
+        };
+        let beats = crate::dsp::beats::Beats {
+            bpm: 120.0,
+            beats_us: (0..40).map(|i| S / 2 + S / 2 * i).collect(),
+            bars_us: (0..10).map(|i| S / 2 + 2 * S * i).collect(),
+            until_us: 20 * S,
+        };
+        for beats in [Some(&beats), None] {
+            let (placed, _) =
+                crate::music_library::place(&doc, &track, asset.clone(), beats, 0, None, &[])
+                    .unwrap();
+            let mixer = AudioMixer::new(dir.path(), &placed).unwrap();
+            let mut at = 0;
+            while at < mixer.total_frames {
+                let chunk = mixer.read_frames(at, CHUNK_FRAMES).unwrap();
+                assert!(!chunk.is_empty());
+                at += (chunk.len() / 2) as u64;
+            }
+        }
     }
 }

@@ -254,10 +254,16 @@ fn retire_thumbnails(root: &Path, target: &str, keep: &str) {
     }
 }
 
-/// An image too large for YouTube, as a 1280×720-or-smaller JPEG under 2 MB.
+/// An image too large for YouTube, as a JPEG under 2 MB within 1920×1080 (1080×1920 for a
+/// standing picture, a short's).
 fn shrink(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let img = image::load_from_memory(bytes).map_err(|e| e.to_string())?;
-    let img = img.resize(1920, 1080, image::imageops::FilterType::Lanczos3);
+    let (w, h) = if img.height() > img.width() {
+        (1080, 1920)
+    } else {
+        (1920, 1080)
+    };
+    let img = img.resize(w, h, image::imageops::FilterType::Lanczos3);
     for quality in [90u8, 80, 70, 60] {
         let mut out = Vec::new();
         let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
@@ -536,7 +542,12 @@ pub fn upload(
     progress: &dyn Fn(&str),
 ) -> Result<Upload, String> {
     check_target(target)?;
-    let package = read_packages(root)?.remove(target).unwrap_or_default();
+    let mut package = read_packages(root)?.remove(target).unwrap_or_default();
+    // The pictures' credits the description doesn't give yet go at its end (FCL-16).
+    package.description = crate::graphics::pictures::with_credits(
+        &package.description,
+        &crate::graphics::pictures::credits(root),
+    );
     if let Some(problem) = package_problem(&package) {
         return Err(problem);
     }
@@ -686,6 +697,8 @@ mod tests {
         calls: Mutex<Vec<String>>,
         posts: Mutex<usize>,
         lose_reply: Mutex<bool>,
+        /// The description each post carried.
+        contents: Mutex<Vec<String>>,
     }
 
     impl Http for Fake {
@@ -706,6 +719,11 @@ mod tests {
             }
             if url.ends_with("/posts") && method == "POST" {
                 assert!(key.is_some());
+                self.contents.lock().push(
+                    body.and_then(|b| b["content"].as_str())
+                        .unwrap_or_default()
+                        .to_string(),
+                );
                 *self.posts.lock() += 1;
                 if *self.lose_reply.lock() {
                     return Err("Zernio did not answer in time".into());
@@ -828,6 +846,53 @@ mod tests {
             later.studio_link().as_deref(),
             Some("https://studio.youtube.com/video/abcdefghijk/edit")
         );
+    }
+
+    /// FCL-16: a CC BY picture's credit goes into the description sent at release.
+    #[test]
+    fn a_release_carries_its_pictures_credits() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "My video".into(),
+                description: "What it shows".into(),
+                ai_disclosure: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let graphic = root.join("graphics").join("g1");
+        std::fs::create_dir_all(graphic.join("images")).unwrap();
+        std::fs::write(graphic.join("images/web-a.jpg"), b"x").unwrap();
+        let credit = "Picture: Ann Smith, CC BY 4.0, https://commons.wikimedia.org/wiki/File:A.jpg";
+        std::fs::write(
+            graphic.join(crate::graphics::pictures::RECORD),
+            serde_json::to_vec(&json!([{
+                "file": "images/web-a.jpg", "origin": "web", "source": credit,
+                "licence": "CC BY 4.0", "page": "https://commons.wikimedia.org/wiki/File:A.jpg"
+            }]))
+            .unwrap(),
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        upload(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Private,
+            "ch1",
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        let sent = fake.contents.lock()[0].clone();
+        assert_eq!(sent, format!("What it shows\n\n{credit}"));
     }
 
     /// The check before sending stops a new post with nothing sent, and is never asked again
@@ -971,6 +1036,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved.thumbnail.as_deref(), Some(name.as_str()));
+    }
+
+    #[test]
+    fn a_large_standing_thumbnail_shrinks_to_a_shorts_size() {
+        // Noise, so the PNG is over 2 MB.
+        let mut seed = 1u32;
+        let picture = image::RgbImage::from_fn(1440, 2560, |_, _| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
+        });
+        let mut big = Vec::new();
+        picture
+            .write_to(&mut std::io::Cursor::new(&mut big), image::ImageFormat::Png)
+            .unwrap();
+        assert!(big.len() as u64 > MAX_THUMBNAIL_BYTES);
+        let small = shrink(&big).unwrap();
+        assert_eq!(image_size(&small), Some((1080, 1920)));
     }
 
     fn png(width: u32) -> Vec<u8> {

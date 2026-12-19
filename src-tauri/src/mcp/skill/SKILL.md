@@ -21,3 +21,7 @@ user may have presets of their own):
 
 If none fits, say so and ask which is closest. The user's own instructions win over the
 preset. Never export before the user says go.
+
+On a computer AeroEdits has not edited on before, call `status` with `selfTest: true` first
+(about a minute): it exports 4 s with a caption and a graphic and shows the frames, or says
+what is missing.

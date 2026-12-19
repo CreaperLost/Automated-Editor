@@ -1,7 +1,7 @@
 //! Screen effects' commands (FX-2): add one over a box drawn on the preview, see the ones at the
 //! playhead, move or end one there, or set them all. Each change is one undo step.
 use super::{mutate_opened, require_handle, AppState};
-use crate::effects::{self, Area, EffectKind, ScreenEffect};
+use crate::effects::{self, Area, EffectKind, Hype, ScreenEffect};
 use crate::project::revision::EditDocument;
 use crate::project::OpenedProject;
 use serde::Serialize;
@@ -149,14 +149,66 @@ pub fn project_effect_add_impl(
     canvas: Area,
     amount: Option<f32>,
 ) -> Result<EffectAdded, String> {
+    project_effect_add_with_impl(
+        state,
+        project_handle,
+        expected_revision,
+        kind,
+        at_us,
+        duration_us,
+        canvas,
+        amount,
+        None,
+    )
+}
+
+/// [`project_effect_add_impl`] with a snap zoom's, shake's or flash's own settings (HYP-2).
+/// Freeze frames and the sound effects (HYP-6) last as long as asked too.
+/// Those last as long as asked (a tenth of a second at least); a box lasts half a second at
+/// least. A shake or flash covers the whole frame, so its box is not needed.
+#[allow(clippy::too_many_arguments)]
+pub fn project_effect_add_with_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    kind: EffectKind,
+    at_us: u64,
+    duration_us: u64,
+    canvas: Area,
+    amount: Option<f32>,
+    hype: Option<Hype>,
+) -> Result<EffectAdded, String> {
     if !kind.on_screen() {
         return Err(format!("A {} is set on its graphic", kind.label()));
     }
     let (document, root) = document_and_root(state, &project_handle)?;
+    if kind.sound() {
+        return add_sound(
+            state,
+            project_handle,
+            expected_revision,
+            &document,
+            kind,
+            at_us,
+            duration_us,
+            amount,
+        );
+    }
     let at = screen_at(root, &document, at_us)?
         .ok_or("No screen recording plays at the playhead to put an effect on")?;
-    let area = picture_area(&at, canvas)?;
-    let end_us = (at_us + duration_us.max(500_000)).min(document.duration_us());
+    let boxed = kind == EffectKind::SnapZoom && !hype.as_ref().is_some_and(|h| h.face);
+    // A sound effect has no box; a freeze frame's is its spotlight, if any (HYP-6).
+    let unboxed = (kind.whole_frame() && !boxed)
+        || kind.sound()
+        || (kind == EffectKind::Freeze && canvas == whole());
+    let area = if unboxed {
+        whole()
+    } else {
+        picture_area(&at, canvas)?
+    };
+    let short = kind.whole_frame() || kind.sound() || kind == EffectKind::Freeze;
+    let least = if short { 100_000 } else { 500_000 };
+    let end_us = (at_us + duration_us.max(least)).min(document.duration_us());
     let (asset, start, end) = effects::anchor(&document, at_us, end_us.max(at_us + 1))?;
     if asset != at.asset {
         return Err("The screen at the playhead isn't the one under the box".into());
@@ -175,6 +227,7 @@ pub fn project_effect_add_impl(
                 area,
                 amount,
                 graphic: None,
+                hype,
             },
         )?;
         next.effects.push(effect.clone());
@@ -186,6 +239,58 @@ pub fn project_effect_add_impl(
         project,
         effect: added.expect("set when committed"),
     })
+}
+
+/// A sound effect (HYP-6): no box, on the screen recording's clock, else the speech's (a
+/// faceless narration, a camera-only take).
+#[allow(clippy::too_many_arguments)]
+fn add_sound(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    document: &EditDocument,
+    kind: EffectKind,
+    at_us: u64,
+    duration_us: u64,
+    amount: Option<f32>,
+) -> Result<EffectAdded, String> {
+    let end_us = (at_us + duration_us.max(100_000)).min(document.duration_us());
+    let (asset, start, end) = effects::anchor_sound(document, at_us, end_us.max(at_us + 1))?;
+    let mut added = None;
+    let project = mutate_opened(state, project_handle, |reader| {
+        let mut next = reader.document().clone();
+        let effect = effects::checked(
+            &next,
+            ScreenEffect {
+                id: effects::new_id(&next),
+                kind,
+                asset: Some(asset),
+                start_us: start,
+                end_us: end,
+                area: whole(),
+                amount,
+                graphic: None,
+                hype: None,
+            },
+        )?;
+        next.effects.push(effect.clone());
+        added = Some(effect.clone());
+        reader.name_next_step(format!("Add {}", kind.label()));
+        reader.commit_document(expected_revision, next)
+    })?;
+    Ok(EffectAdded {
+        project,
+        effect: added.expect("set when committed"),
+    })
+}
+
+fn whole() -> Area {
+    Area {
+        x: 0.0,
+        y: 0.0,
+        w: 1.0,
+        h: 1.0,
+    }
 }
 
 /// Ends effect `effect_id` at edited time `at_us` (where its recording plays).
@@ -239,6 +344,12 @@ pub fn project_effect_move_impl(
         .ok_or_else(|| format!("No effect {effect_id}"))?;
     if !effect.kind.on_screen() {
         return Err(format!("A {} covers its graphic", effect.kind.label()));
+    }
+    if matches!(effect.kind, EffectKind::Shake | EffectKind::Flash) {
+        return Err(format!("A {} covers the whole frame", effect.kind.label()));
+    }
+    if effect.kind.sound() {
+        return Err(format!("A {} has no box", effect.kind.label()));
     }
     let at = screen_at(root, &document, at_us)?
         .filter(|at| effect.asset.as_deref() == Some(at.asset.as_str()))

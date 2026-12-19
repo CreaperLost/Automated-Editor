@@ -30,8 +30,6 @@ const DOUBLE_CLICK_DISTANCE: f64 = 0.02;
 pub const MIN_WHOOSH_SCALE: f64 = 1.3;
 /// At most one whoosh this often: back-to-back transitions get one.
 const MIN_WHOOSH_GAP_US: u64 = 1_500_000;
-/// The whoosh starts this much before its transition, so it swells with the move.
-const WHOOSH_LEAD_US: u64 = 60_000;
 /// Peak levels of the built-in sounds before the lane's volume: quiet beside speech.
 const CLICK_PEAK: f64 = 0.12;
 const WHOOSH_PEAK: f64 = 0.07;
@@ -186,6 +184,21 @@ fn synth_whoosh() -> Vec<[f32; 2]> {
     normalized(out, WHOOSH_PEAK)
 }
 
+/// How far into the whoosh its loudest point is: it starts this much before its transition,
+/// so the peak lands on the move (SND-10).
+fn whoosh_lead_us() -> u64 {
+    let samples = sound(EffectKind::Whoosh);
+    let loudest = samples
+        .iter()
+        .enumerate()
+        .max_by(|a, b| {
+            let level = |s: &[f32; 2]| s[0].abs().max(s[1].abs());
+            level(a.1).total_cmp(&level(b.1))
+        })
+        .map_or(0, |(i, _)| i);
+    (loudest as u128 * 1_000_000 / SAMPLE_RATE as u128) as u64
+}
+
 fn sound(kind: EffectKind) -> &'static [[f32; 2]] {
     static CLICK: OnceLock<Vec<[f32; 2]>> = OnceLock::new();
     static WHOOSH: OnceLock<Vec<[f32; 2]>> = OnceLock::new();
@@ -317,12 +330,13 @@ pub fn plan(document: &EditDocument) -> Vec<Effect> {
         }
         let duration = document.duration_us();
         transitions.retain(|&(at, _)| at > 0 && at < duration && !inside(&graphics, at));
+        let lead = whoosh_lead_us();
         effects.extend(
             thin_whooshes(&transitions)
                 .into_iter()
-                .filter(|&(at, _)| !inside(&graphics, at.saturating_sub(WHOOSH_LEAD_US)))
+                .filter(|&(at, _)| !inside(&graphics, at.saturating_sub(lead)))
                 .map(|(at, gain)| Effect {
-                    at_us: at.saturating_sub(WHOOSH_LEAD_US),
+                    at_us: at.saturating_sub(lead),
                     kind: EffectKind::Whoosh,
                     gain,
                 }),

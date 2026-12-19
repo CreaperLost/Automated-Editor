@@ -84,7 +84,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
             <FilePlus2 className="w-4 h-4 text-accent-hover" />
             New Project
           </div>
-          <button aria-label="Close" onClick={onClose} className="p-1 rounded hover:bg-studio-700 text-studio-400">
+          <button aria-label="Close" onClick={onClose} className="p-1 rounded-sm hover:bg-studio-700 text-studio-400">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -105,7 +105,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
               maxLength={80}
               placeholder="Untitled (today's date)"
               onChange={(event) => setName(event.target.value)}
-              className="w-full bg-studio-950 border border-studio-700 rounded-control px-3 py-2 text-sm text-white focus:outline-none focus:border-accent-hover"
+              className="w-full bg-studio-950 border border-studio-700 rounded-control px-3 py-2 text-sm text-white focus:outline-hidden focus:border-accent-hover"
             />
           </label>
 

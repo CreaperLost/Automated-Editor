@@ -5,12 +5,17 @@ import {
   PresetVersion,
   PresetWorkflow,
   OpenedProject,
+  ColorSet,
   PublishAccounts,
   PublishPackage,
   PublishPackageView,
   PublishRelease,
   PublishUpload,
   ThumbnailGenerated,
+  Photo,
+  CharacterView,
+  VoiceChoice,
+  LookPicture,
   FacelessCreated,
   FacelessDiscovered,
   FacelessDossier,
@@ -71,6 +76,8 @@ import {
   Marker,
   SpendView,
   Short,
+  ScreenFraming,
+  StackPart,
   ShortLayout,
   AiSettings,
   FillerEngine,
@@ -99,17 +106,26 @@ import {
   GraphicView,
   CleanupSettings,
   ExportPreferences,
+  LookBoard,
   LookStill,
+  StyleStills,
+  StyleMoving,
+  StylePlayPart,
+  GraphicCard,
   PresetInput,
   PresetPart,
   PresetsView,
+  ToolGroup,
   PresetRunPlan,
   DeliveryView,
+  ExportChangesView,
   StyleRequest,
   GraphicVersioned,
   PresetView,
   Style,
   StyleInput,
+  StyleExported,
+  StyleImported,
   StylesView,
   StyleView,
   InLinePlan,
@@ -320,6 +336,13 @@ export const api = {
     invokeTauri<PlaybackStatus>("playback_status", { projectHandle }),
   playbackPlay: (projectHandle: string) =>
     invokeTauri<PlaybackStatus>("playback_play", { projectHandle }),
+  /** Plays from `startUs` and pauses at `endUs` (a range). */
+  playbackPlayRange: (projectHandle: string, startUs: number, endUs: number) =>
+    invokeTauri<PlaybackStatus>("playback_play_range", {
+      projectHandle,
+      startUs: Math.max(0, Math.round(startUs)),
+      endUs: Math.max(0, Math.round(endUs)),
+    }),
   playbackPause: (projectHandle: string) =>
     invokeTauri<PlaybackStatus>("playback_pause", { projectHandle }),
   /** Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing. */
@@ -359,6 +382,8 @@ export const api = {
     invokeTauri<ExportStatus>("export_status", { jobId: jobId ?? null }),
   /** The project's exports: waiting, running, then what went out, newest first (DLV-2). */
   exportDeliveries: (projectHandle: string) => invokeTauri<DeliveryView[]>("export_deliveries", { projectHandle }),
+  /** What changed in the edit since the last video export, each at its time in the edit now (DLV-6). */
+  exportChanges: (projectHandle: string) => invokeTauri<ExportChangesView>("export_changes", { projectHandle }),
   /** Makes an export in the list again from the edit as it is now, beside the old file (queued if one runs). */
   exportAgain: (projectHandle: string, jobId: string) => invokeTauri<void>("export_again", { projectHandle, jobId }),
   /** Takes an export out of the list; its file stays. */
@@ -415,6 +440,8 @@ export const api = {
   transcriptAiSuggest: (projectHandle: string, trackId: string, engine?: FillerEngine) =>
     invokeTauri<TranscriptCutSuggestion[]>("transcript_ai_suggest", { projectHandle, trackId, engine }),
   mcpStatus: () => invokeTauri<McpStatus>("mcp_status"),
+  /** The agent's tools, in plain-word groups. */
+  agentTools: () => invokeTauri<ToolGroup[]>("agent_tools"),
   mcpSetEnabled: (enabled: boolean) => invokeTauri<McpStatus>("mcp_set_enabled", { enabled }),
   /** Adds AeroEdits to (or removes it from) the Claude app's or Codex's MCP settings. */
   mcpAppConnect: (app: McpApp, connected: boolean) =>
@@ -514,8 +541,9 @@ export const api = {
     }),
   facelessList: () => invokeTauri<FacelessProduction[]>("faceless_list"),
   facelessMade: () => invokeTauri<FacelessMade[]>("faceless_made"),
-  facelessCreate: (topic: string, format: FacelessFormat, links?: string[]) =>
-    invokeTauri<FacelessCreated>("faceless_create", { topic, format, links: links ?? null }),
+  /** `preset`: the genre (a preset with a faceless part); default the format's explainer. */
+  facelessCreate: (topic: string, format: FacelessFormat, links?: string[], preset?: string) =>
+    invokeTauri<FacelessCreated>("faceless_create", { topic, format, links: links ?? null, preset: preset ?? null }),
   /** Searches the web for stories (about half a minute). */
   facelessDiscover: () => invokeTauri<FacelessDiscovered>("faceless_discover"),
   facelessIdeas: (format: FacelessFormat, days?: number, limit?: number) =>
@@ -560,8 +588,24 @@ export const api = {
   publishThumbnailEdit: (projectHandle: string, target: string, atUs: number) =>
     invokeTauri<PublishPackageView>("publish_thumbnail_edit", { projectHandle, target, atUs }),
   /** A thumbnail drawn from `brief` in the project's style by an image model (paid, OpenRouter). */
-  publishThumbnailGenerate: (projectHandle: string, target: string, brief: string, model?: string) =>
-    invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, model: model ?? null }),
+  publishThumbnailGenerate: (projectHandle: string, target: string, brief: string, photos: string[] = [], model?: string) =>
+    invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, photos, model: model ?? null }),
+  /** The photo library: the user's own pictures (a face, a product) for drawn thumbnails. */
+  photosList: () => invokeTauri<Photo[]>("photos_list"),
+  photoAdd: (path: string, label: string) => invokeTauri<Photo>("photo_add", { path, label }),
+  photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
+  /** The series' cast (GEN-2): the characters the agent casts from. */
+  charactersList: () => invokeTauri<CharacterView[]>("characters_list"),
+  characterPictures: (id: string) => invokeTauri<LookPicture[]>("character_pictures", { id }),
+  /** Makes a character (`id` null) or changes one's name, voice and note. */
+  characterSave: (id: string | null, name: string, voice: string, note: string) =>
+    invokeTauri<CharacterView>("character_save", { id, name, voice, note }),
+  characterLooksAdd: (id: string, paths: string[]) => invokeTauri<CharacterView>("character_looks_add", { id, paths }),
+  characterLookRemove: (id: string, look: string) => invokeTauri<CharacterView>("character_look_remove", { id, look }),
+  characterRemove: (id: string) => invokeTauri<void>("character_remove", { id }),
+  /** The voices a character can pick, listed from the code. */
+  characterVoices: () => invokeTauri<VoiceChoice[]>("character_voices"),
+  pickLookPictures: () => invokeTauri<string[]>("pick_look_pictures"),
   /** Uploads a finished export to YouTube through Zernio. Never public without the user's click. */
   publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
     invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),
@@ -574,7 +618,9 @@ export const api = {
   /** The open production's script with its check, cited facts and review, or null before one. */
   facelessScriptGet: () => invokeTauri<FacelessScriptView | null>("faceless_script_get"),
   /** Voices the reviewed script (OpenRouter), puts it on the timeline and transcribes it. */
-  facelessVoice: (redo?: number[]) => invokeTauri<FacelessVoiceResult>("faceless_voice", { redo: redo ?? null }),
+  /** `draft`: the free local voice (Kokoro), for timing and visuals before a paid take. */
+  facelessVoice: (redo?: number[], draft = false) =>
+    invokeTauri<FacelessVoiceResult>("faceless_voice", { redo: redo ?? null, draft }),
   facelessVoiceGet: () => invokeTauri<FacelessVoice | null>("faceless_voice_get"),
   /** Checks the production's graphics; `fill` first stretches each to meet the next. */
   facelessVisuals: (fill = false) => invokeTauri<FacelessVisualsResult>("faceless_visuals", { fill }),
@@ -587,6 +633,9 @@ export const api = {
   pickExportDestination: (projectHandle?: string) =>
     invokeTauri<string | null>("pick_export_destination", { projectHandle: projectHandle ?? null }),
   pickWallpaperSource: () => invokeTauri<string | null>("pick_wallpaper_source"),
+  pickLutSource: () => invokeTauri<string | null>("pick_lut_source"),
+  /** Copies a .cube LUT into the open project; answers its name there. */
+  lutImport: (projectHandle: string, path: string) => invokeTauri<string>("lut_import", { projectHandle, path }),
   pickMediaFiles: () => invokeTauri<string[]>("pick_media_files"),
   pickMediaFolder: () => invokeTauri<string | null>("pick_media_folder"),
   /** Sets (or with null clears) an imported file's licence. */
@@ -611,6 +660,7 @@ export const api = {
   graphicsRuntimeCancel: () => invokeTauri<void>("graphics_runtime_cancel"),
   graphicsRuntimeRemove: () => invokeTauri<GraphicsRuntimeStatus>("graphics_runtime_remove"),
   graphicsTemplates: () => invokeTauri<GraphicTemplate[]>("graphics_templates"),
+  /** A template's still in the project's style and shape, as a PNG data URL (kept; the first takes seconds). */
   /** Looks at the graphics' files again and retries failed renders. */
   graphicsRenderAgain: () => invokeTauri<void>("graphics_render_again"),
   /** Makes a graphic from a template and places it at `atUs`, one undo step. */
@@ -712,6 +762,16 @@ export const api = {
   /** Saves a style app-wide (new, changed, renamed, or a copy of a built-in). */
   styleSave: (input: StyleInput) => invokeTauri<StyleView>("style_save", { input }),
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
+  /** Asks where, then writes one of the user's styles as a style file; null when cancelled. */
+  styleExport: (name: string) => invokeTauri<StyleExported | null>("style_export", { name }),
+  /** Asks for a style file, then adds its style and the parts it carries; null when cancelled. */
+  styleImport: () => invokeTauri<StyleImported | null>("style_import"),
+  /** Saves a user part (KIT-1): colours, type, motion or ground. Answers where it went. */
+  stylePartSave: (input: { kind: "colours" | "type" | "motion" | "ground"; name: string; part: unknown; script?: string }) =>
+    invokeTauri<string>("style_part_save", { input }),
+  /** The project's colour set, light or dark; one undo step. */
+  projectColorSet: (projectHandle: string, expectedRevision: number, set: ColorSet) =>
+    invokeTauri<OpenedProject>("project_color_set", { projectHandle, expectedRevision, set }),
   /** Picks a logo or font file for a style; null when cancelled. */
   pickBrandFile: (kind: "logo" | "font") => invokeTauri<string | null>("pick_brand_file", { kind }),
   /** Keeps a style asked for from references for the agent (STY-3); answers it as a prompt to paste. */
@@ -722,9 +782,20 @@ export const api = {
   /** Dresses the project in style `name`, one undo step. */
   projectStyleSet: (projectHandle: string, expectedRevision: number, name: string) =>
     invokeTauri<OpenedProject>("project_style_set", { projectHandle, expectedRevision, name }),
+  /** A template's (or, with `libraryItem`, a library graphic's) card stills in the project's look (UI-12). */
+  graphicCard: (projectHandle: string, id: string, libraryItem: boolean) =>
+    invokeTauri<GraphicCard>("graphic_card", { projectHandle, id, libraryItem }),
+  /** Style `name`'s look as stills in colour set `colorSet`: a caption, a chapter title and a card (kept; the first takes seconds). */
+  styleStills: (name: string, colorSet: ColorSet) => invokeTauri<StyleStills>("style_stills", { name, colorSet }),
+  /** Style `name`'s caption said word by word, or its chapter title and card coming in (their first second; needs the renderer). */
+  stylePlay: (name: string, colorSet: ColorSet, part: StylePlayPart) =>
+    invokeTauri<StyleMoving[]>("style_play", { name, colorSet, part }),
   /** Stills of up to three of the video's graphics in `style`, changing nothing (a few seconds). */
   stylePreview: (projectHandle: string, style: Style) =>
     invokeTauri<LookStill[]>("style_preview", { projectHandle, style }),
+  /** The look check: the video in its style and up to two more, a graphic light and dark. */
+  styleLookCheck: (projectHandle: string) =>
+    invokeTauri<LookBoard>("style_look_check", { projectHandle }),
   /** Look tokens of a graphic's own over its style's (null takes one back). */
   /** Look tokens of a graphic's own; one undo step (the project comes back with it). */
   projectGraphicLookSet: (projectHandle: string, assetId: string, tokens: Record<string, string | null>) =>
@@ -905,6 +976,15 @@ export const api = {
   /** Plays a gathered clip's pieces in `order` (indices; one left out is removed). */
   projectClipArrange: (projectHandle: string, expectedRevision: number, clip: string, order: number[]) =>
     invokeTauri<OpenedProject>("project_clip_arrange", { projectHandle, expectedRevision, clip, order }),
+  /** Frames a clip's screen (or a piece's, from 1) by hand; `framing` null goes back to the clip's own (GAM-1). */
+  projectClipFrame: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, framing: ScreenFraming | null) =>
+    invokeTauri<OpenedProject>("project_clip_frame", { projectHandle, expectedRevision, clip, piece, framing }),
+  /** Plays the last `seconds` of a clip (or a piece) again right after, at `speed`, with no sound (GAM-1). */
+  projectClipReplay: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, seconds: number, speed: number) =>
+    invokeTauri<OpenedProject>("project_clip_replay", { projectHandle, expectedRevision, clip, piece, seconds, speed }),
+  /** A new clip of two clips or pieces stacked, top and bottom, lined up on a moment in each (GAM-1). */
+  projectClipStack: (projectHandle: string, expectedRevision: number, title: string, top: StackPart, bottom: StackPart) =>
+    invokeTauri<OpenedProject>("project_clip_stack", { projectHandle, expectedRevision, title, top, bottom }),
   projectShortsSet: (projectHandle: string, expectedRevision: number, shorts: Short[]) =>
     invokeTauri<OpenedProject>("project_shorts_set", {
       projectHandle,

@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Film, ImagePlus, Loader2, Search, Sparkles } from "lucide-react";
+import { Film, ImagePlus, Loader2, Search, Sparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
-import type { PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
+import type { Photo, PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { Button, Switch, cn } from "../ui";
 
@@ -47,6 +47,12 @@ export const PackageEditor: React.FC<{
   const [frameAt, setFrameAt] = useState(1);
   const [brief, setBrief] = useState("");
   const [drawn, setDrawn] = useState<string[] | null>(null);
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [photoLabel, setPhotoLabel] = useState("");
+  useEffect(() => {
+    void api.photosList().then((all) => setPhotos(all ?? [])).catch(() => setPhotos([]));
+  }, []);
   const editing = useRef(false);
 
   const show = (v: PublishPackageView, fields = true) => {
@@ -128,7 +134,7 @@ export const PackageEditor: React.FC<{
   }
 
   const field =
-    "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-none focus:border-accent";
+    "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent";
   const titleLength = draft.title.length;
 
   return (
@@ -191,7 +197,7 @@ export const PackageEditor: React.FC<{
               icon={busy === "keywords" ? Loader2 : Search}
               disabled={!!busy || !seed.trim()}
               onClick={() => void run("keywords", async () => setKeywords(await api.keywordSuggestions(seed.trim())))}
-              title="What people search around it, with monthly Google searches and trend (Treg, under a cent)"
+              title="What people search around it, with monthly Google searches and trend (Treg, about 2 cents)"
             >
               Suggest keywords
             </Button>
@@ -203,7 +209,7 @@ export const PackageEditor: React.FC<{
                 <button
                   key={k.keyword}
                   type="button"
-                  className="rounded border border-studio-700 px-1.5 py-0.5 text-meta text-studio-300 hover:border-accent hover:text-studio-100"
+                  className="rounded-sm border border-studio-700 px-1.5 py-0.5 text-meta text-studio-300 hover:border-accent hover:text-studio-100"
                   title={`${Math.round(k.volume)} searches a month${k.trend ? `, ${k.trend >= 1 ? "+" : ""}${Math.round((k.trend - 1) * 100)}% over 3 months` : ""}${k.difficulty !== undefined ? `, difficulty ${Math.round(k.difficulty)}` : ""}. Click to add as a tag.`}
                   onClick={() =>
                     tagList(tags)
@@ -244,7 +250,7 @@ export const PackageEditor: React.FC<{
         </div>
         {view.thumbnailData && (
           <div className="flex items-end gap-2">
-            <img src={view.thumbnailData} alt="" className="w-[160px] rounded border border-studio-800" />
+            <img src={view.thumbnailData} alt="" className="w-[160px] rounded-sm border border-studio-800" />
             <span className="text-meta text-studio-500">at 160 px, as in a feed</span>
           </div>
         )}
@@ -280,7 +286,7 @@ export const PackageEditor: React.FC<{
             title="Drawn in the project's style by an image model on your OpenRouter key"
             onClick={() =>
               void run("draw", async () => {
-                const made = await api.publishThumbnailGenerate(projectHandle, target, brief.trim());
+                const made = await api.publishThumbnailGenerate(projectHandle, target, brief.trim(), chosen);
                 show(made.view, false);
                 const cost = made.costUsd != null ? `$${made.costUsd.toFixed(2)}` : "cost not reported";
                 setDrawn([`Drawn by ${made.model} (${cost}).`, ...made.notes]);
@@ -289,6 +295,75 @@ export const PackageEditor: React.FC<{
           >
             Draw it (about 7 cents)
           </Button>
+          <div className="space-y-1" aria-label="Photos to put in it">
+            <p className="text-meta text-studio-500">Photos to put in it (yours: a face, a product, a screen):</p>
+            <div className="flex flex-wrap gap-1">
+              {photos.map((photo) => {
+                const on = chosen.includes(photo.id);
+                return (
+                  <span
+                    key={photo.id}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-meta",
+                      on ? "border-accent-500 text-studio-100" : "border-studio-700 text-studio-400",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      disabled={locked || (!on && chosen.length >= 4)}
+                      aria-pressed={on}
+                      title={on ? "Leave it out" : "Put it in the thumbnail"}
+                      onClick={() => setChosen(on ? chosen.filter((id) => id !== photo.id) : [...chosen, photo.id])}
+                    >
+                      {photo.label}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${photo.label} from the photo library`}
+                      disabled={!!busy || locked}
+                      onClick={() =>
+                        void run("photo", async () => {
+                          await api.photoRemove(photo.id);
+                          setChosen(chosen.filter((id) => id !== photo.id));
+                          setPhotos((await api.photosList()) ?? []);
+                        })
+                      }
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                value={photoLabel}
+                onChange={(e) => setPhotoLabel(e.target.value)}
+                disabled={locked}
+                placeholder="What it is, e.g. my face, smiling"
+                className={cn(field, "h-7 flex-1")}
+                aria-label="What the photo is"
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={busy === "photo" ? Loader2 : ImagePlus}
+                disabled={!!busy || locked || photoLabel.trim().length < 3}
+                onClick={() =>
+                  void run("photo", async () => {
+                    const path = await api.pickWallpaperSource();
+                    if (!path) return;
+                    const added = await api.photoAdd(path, photoLabel.trim());
+                    setPhotoLabel("");
+                    setPhotos((await api.photosList()) ?? []);
+                    if (chosen.length < 4) setChosen([...chosen, added.id]);
+                  })
+                }
+              >
+                Add photo…
+              </Button>
+            </div>
+          </div>
           {drawn?.map((line) => (
             <p key={line} className="text-meta text-studio-500">
               {line}

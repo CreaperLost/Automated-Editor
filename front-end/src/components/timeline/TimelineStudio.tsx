@@ -18,10 +18,14 @@ import {
   Magnet,
   Mic,
   Monitor,
+  Play,
+  Smartphone,
   Music,
   Plus,
   RotateCcw,
   Scissors,
+  ClipboardCopy,
+  ClipboardPaste,
   CopyPlus,
   Bookmark,
   Trash2,
@@ -32,16 +36,18 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { Badge, Button, IconButton, cn, modalOpen } from "../ui";
+import { Badge, Button, ContextMenu, IconButton, cn, modalOpen, type ContextMenuAt, type MenuEntry } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
+import { pasteEdit } from "../../lib/clipPaste";
 import { useAgentStore } from "../../stores/agentStore";
 import { useTimeline } from "../../hooks/useTimeline";
 import { ClipWaveform, RunWaveform } from "../waveform/ClipWaveform";
 import { MEDIA_DRAG_TYPE, currentMediaDrag } from "../media/MediaPanel";
 import { placedChapters } from "../chapters/ChaptersPanel";
 import { api } from "../../lib/ipc";
-import { pausePlayback, shuttleForward } from "../../lib/playbackControl";
-import { hotkeyHint, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
+import { pausePlayback, playRange, shuttleForward } from "../../lib/playbackControl";
+import { newShortFromRange } from "../../stores/shortsStore";
+import { formatBinding, hotkeyHint, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
 import { loadFavourites, pressLayoutKey } from "../../stores/layoutsStore";
 import { ClipThumbs, MIN_THUMB_LANE_PX } from "./ClipThumbs";
 import {
@@ -53,6 +59,7 @@ import {
   clipRole,
   clipSourceAt,
   clipSpeed,
+  soundOf,
   cutJoins,
   defaultClipUs,
   formatRulerLabel,
@@ -91,7 +98,10 @@ import {
   RANGE_DRAG_PX,
   ResizeGrip,
   SNAP_PX,
+  FoldRow,
+  MIN_LANE_PX,
   ToolbarDivider,
+  useLaneFold,
   useLaneHeights,
   type TimelineView,
 } from "./timelineShared";
@@ -105,6 +115,8 @@ const MARKER_NEAR_US = 100_000;
 
 /** The playhead now, read when needed: the timeline itself does not re-render as it moves. */
 const nowUs = () => useProjectStore.getState().currentTimeUs;
+/** The speeds the right-click menu offers (the Inspector's). */
+const MENU_SPEEDS = [0.5, 1, 1.5, 2, 4];
 
 /** Waveforms being read now (`<project handle>\n<sound>`), so each is asked for once. */
 const waveformReads = new Set<string>();
@@ -300,7 +312,7 @@ const GainLine: React.FC<{ clip: Clip; locked: boolean; actions: React.MutableRe
         />
       )}
       {draft !== null && (
-        <span className="absolute right-1 px-1 rounded-sm bg-studio-950/80 text-[10px] leading-4 font-mono text-white" style={{ top: `max(0px, calc(${top}% - 18px))` }}>
+        <span className="absolute right-1 px-1 rounded-xs bg-studio-950/80 text-[10px] leading-4 font-mono text-white" style={{ top: `max(0px, calc(${top}% - 18px))` }}>
           {label}
         </span>
       )}
@@ -379,7 +391,7 @@ const ClipBlock = React.memo(function ClipBlock({
   const speed = clipSpeed(clip);
   // Played faster or slower: the speed, by its name.
   const speedTag = speed !== 1 && (
-    <span className="shrink-0 px-1 rounded-sm bg-studio-950/70 text-[10px] leading-4 font-semibold text-zoom-fg" aria-label={`Plays at ${formatSpeed(speed)}`}>
+    <span className="shrink-0 px-1 rounded-xs bg-studio-950/70 text-[10px] leading-4 font-semibold text-zoom-fg" aria-label={`Plays at ${formatSpeed(speed)}`}>
       {formatSpeed(speed)}
     </span>
   );
@@ -427,7 +439,7 @@ const ClipBlock = React.memo(function ClipBlock({
         // Padding/borders must not widen a short clip over its neighbours. Subpixel
         // clips show their fill alone; zooming in reveals their border and trim handles.
         style={{ left: pct(clip.startUs), width: pct(clip.durationUs), borderWidth: widthPx < 2 ? 0 : undefined }}
-        title={`${name}${missing ? " (missing)" : ""}: ${(clip.durationUs / 1e6).toFixed(2)}s${speed !== 1 ? ` at ${formatSpeed(speed)}` : ""}${
+        title={`${name}${missing ? " (missing)" : ""}: ${(clip.durationUs / 1e6).toFixed(2)}s${speed !== 1 ? ` at ${formatSpeed(speed)}` : ""}${clip.mix?.muted ? " (muted)" : ""}${
           info.roleLabel ? ` · ${info.roleLabel}` : ""
         }. Click to select (with what it is linked to; Alt+click alone, Shift/Ctrl+click to add or remove), drag to move, drag an edge to trim. Drag over empty space to select several.`}
         onClick={click}
@@ -438,7 +450,7 @@ const ClipBlock = React.memo(function ClipBlock({
             {/* Sound shows as its waveform; its name is a small tag in the corner. */}
             {waveform && waveToUs > waveFromUs && (
               <div
-                className="absolute inset-y-0.5 pointer-events-none"
+                className={cn("absolute inset-y-0.5 pointer-events-none", clip.mix?.muted && "opacity-30")}
                 style={{
                   left: `${((waveFromUs - clip.startUs) / clip.durationUs) * 100}%`,
                   width: `${((waveToUs - waveFromUs) / clip.durationUs) * 100}%`,
@@ -471,10 +483,11 @@ const ClipBlock = React.memo(function ClipBlock({
                 );
               })}
             {showContents && showName && (
-              <span className="absolute top-0.5 left-1 max-w-[calc(100%-0.5rem)] flex items-center gap-1 px-1 rounded-sm bg-studio-950/55 text-[10px] leading-4 font-medium text-white/85 truncate pointer-events-none">
+              <span className="absolute top-0.5 left-1 max-w-[calc(100%-0.5rem)] flex items-center gap-1 px-1 rounded-xs bg-studio-950/55 text-[10px] leading-4 font-medium text-white/85 truncate pointer-events-none">
                 {info.unlinked && <Unlink className="w-2.5 h-2.5 shrink-0" aria-label="Unlinked" />}
                 <span className="truncate">{name}</span>
                 {speedTag}
+                {clip.mix?.muted && <VolumeX className="w-2.5 h-2.5 shrink-0 text-danger-fg" aria-label="Muted" />}
               </span>
             )}
           </>
@@ -495,7 +508,7 @@ const ClipBlock = React.memo(function ClipBlock({
             )}
             <Icon className="relative w-3.5 h-3.5 shrink-0 text-white/75 pointer-events-none" aria-hidden />
             {info.unlinked && <Unlink className="relative w-3 h-3 shrink-0 text-white/60 pointer-events-none" aria-label="Unlinked" />}
-            <span className={cn("relative text-meta font-medium text-white/90 truncate pointer-events-none", thumbs && showName && "px-1 rounded-sm bg-studio-950/55")}>
+            <span className={cn("relative text-meta font-medium text-white/90 truncate pointer-events-none", thumbs && showName && "px-1 rounded-xs bg-studio-950/55")}>
               {showName ? name : ""}
             </span>
             {speedTag && <span className="relative pointer-events-none">{speedTag}</span>}
@@ -525,7 +538,7 @@ const ClipBlock = React.memo(function ClipBlock({
           )}
           style={{ left: pct(shade.from), width: `max(2px, ${pct(shade.to - shade.from)})` }}
         >
-          <span className="px-1 bg-studio-950/80 rounded whitespace-nowrap">
+          <span className="px-1 bg-studio-950/80 rounded-sm whitespace-nowrap">
             {shade.shrinking ? "−" : "+"}
             {((shade.to - shade.from) / 1e6).toFixed(2)}s
           </span>
@@ -1143,6 +1156,16 @@ export const TimelineStudio: React.FC = () => {
     if (selectedClipIds.length === 0) return;
     void edit({ kind: "duplicate", clipIds: selectedClipIds });
   };
+  /** Clips copied for Paste: their ids, read again when pasted. */
+  const [copiedClipIds, setCopiedClipIds] = useState<string[]>([]);
+  const copySelection = (ids = selectedClipIds) => {
+    if (ids.length > 0) setCopiedClipIds(withPartners(sequence, ids));
+  };
+  const pasteEditAt = (atUs: number) => pasteEdit(copiedClipIds, (id) => clipIndex.has(id), atUs);
+  const pasteAt = (atUs: number) => {
+    const pasted = pasteEditAt(atUs);
+    if (pasted) void edit(pasted);
+  };
   /** Keep only the range: everything else goes. */
   const keepOnlyRange = () => {
     if (!range) return;
@@ -1181,10 +1204,9 @@ export const TimelineStudio: React.FC = () => {
   const placedMarkers = markers
     .filter((m): m is Marker & { editedUs: number } => typeof m.editedUs === "number")
     .sort((a, b) => a.editedUs - b.editedUs);
-  /** Drops a marker at the playhead, or removes the one within a tenth of a second of it. */
-  const toggleMarker = () => {
+  /** Drops a marker at the playhead (or `at`), or removes the one within a tenth of a second of it. */
+  const toggleMarker = (at = nowUs()) => {
     if (!openedProject || openedProject.shortView) return;
-    const at = nowUs();
     const near = placedMarkers.find((m) => Math.abs(m.editedUs - at) <= MARKER_NEAR_US);
     if (near) {
       void runEdit((p) => api.projectMarkersSet(p.projectHandle, p.revision, markers.filter((m) => m.id !== near.id)));
@@ -1259,6 +1281,14 @@ export const TimelineStudio: React.FC = () => {
   });
   const soundEffects = useSoundEffectsLane({ view, drawn: drawnUs, onError: setEditError });
   const layoutLane = useLayoutLane({ view });
+  // Captions, zooms, layouts and sound effects fold to strips; hovering one opens it.
+  const fold = useLaneFold();
+  const helperHeights = {
+    captions: lanes.height("lane:captions"),
+    zooms: lanes.height("lane:zooms"),
+    layouts: Math.max(MIN_LANE_PX, 40),
+    sfx: MIN_LANE_PX,
+  };
 
   // ---- Keyboard -----------------------------------------------------------------------------
   const actions = useRef<Partial<Record<HotkeyAction, () => void>>>({});
@@ -1283,7 +1313,9 @@ export const TimelineStudio: React.FC = () => {
     deselectAll: () => setSelectedClipIds([]),
     toggleLink,
     duplicate: duplicateSelection,
-    marker: toggleMarker,
+    copy: () => copySelection(),
+    paste: () => pasteAt(nowUs()),
+    marker: () => toggleMarker(),
     previousMarker: () => jumpToMarker(-1),
     nextMarker: () => jumpToMarker(1),
     markIn,
@@ -1301,8 +1333,191 @@ export const TimelineStudio: React.FC = () => {
     goToStart: () => seekToUs(0),
     goToEnd: () => seekToUs(Number.MAX_SAFE_INTEGER),
   };
+  // ---- Right-click menu (UI-18): each entry is an existing command, shown with its shortcut ----
+  const [contextMenu, setContextMenu] = useState<ContextMenuAt | null>(null);
+  const shortcut = (action: HotkeyAction) => {
+    const first = bindings[action][0];
+    return first ? formatBinding(first) : undefined;
+  };
+  const rangeEntries = (span: EditedSpan): MenuEntry[] => [
+    { label: "Play range", icon: Play, onSelect: () => void playRange(span.startUs, span.endUs) },
+    ...(openedProject?.shortView
+      ? []
+      : [{ label: "Make a short from it", icon: Smartphone, onSelect: () => void newShortFromRange(span.startUs, span.endUs) }]),
+    { kind: "separator" },
+    { label: "Clear range", icon: X, hint: shortcut("deselect"), onSelect: () => setRange(null) },
+    {
+      label: magnetic ? "Cut out and close the gap" : "Cut out",
+      icon: Scissors,
+      hint: shortcut("deleteSelection"),
+      danger: true,
+      onSelect: () => void edit({ kind: "deleteRange", ranges: [span], ripple: null }).then((applied) => applied && setRange(null)),
+    },
+    {
+      label: "Keep only this",
+      onSelect: keepOnlyRange,
+      disabled: span.startUs <= 0 && span.endUs >= durationUs,
+    },
+  ];
+  const clipEntries = (clip: Clip, ids: string[]): MenuEntry[] => {
+    const at = nowUs();
+    const speed = clipSpeed(clip);
+    const sound = soundOf(sequence, ids);
+    const graphic = openedProject?.assets.find((a) => a.id === clip.asset)?.kind === "graphic";
+    return [
+      ...(graphic
+        ? ([
+            {
+              label: "New version of the graphic",
+              icon: Sparkles,
+              onSelect: () =>
+                void runEdit(async (project) => (await api.projectGraphicVersionNew(project.projectHandle, project.revision, clip.asset, true)).project),
+            },
+            { kind: "separator" },
+          ] satisfies MenuEntry[])
+        : []),
+      {
+        label: "Split at playhead",
+        icon: Scissors,
+        hint: shortcut("split"),
+        disabled: !(clip.startUs < at && at < clipEnd(clip)),
+        disabledReason: "The playhead is not over this clip",
+        onSelect: () => void edit({ kind: "split", atUs: at, clipIds: ids }),
+      },
+      { label: "Duplicate after it", icon: CopyPlus, hint: shortcut("duplicate"), onSelect: () => void edit({ kind: "duplicate", clipIds: ids }) },
+      { label: "Copy", icon: ClipboardCopy, hint: shortcut("copy"), onSelect: () => copySelection(ids) },
+      {
+        label: sound.muted ? "Unmute" : "Mute",
+        icon: sound.muted ? Volume2 : VolumeX,
+        disabled: sound.ids.length === 0,
+        disabledReason: "No sound here",
+        onSelect: () => void edit({ kind: "setSound", clipIds: sound.ids, muted: !sound.muted }),
+      },
+      { kind: "separator" },
+      {
+        label: "Delete",
+        icon: Trash2,
+        hint: shortcut("deleteSelection"),
+        danger: true,
+        onSelect: () => void edit({ kind: "delete", clipIds: ids, ripple: null }).then((applied) => applied && setSelectedClipIds([])),
+      },
+      {
+        label: "Ripple delete",
+        hint: shortcut("rippleDelete"),
+        danger: true,
+        onSelect: () => void edit({ kind: "delete", clipIds: ids, ripple: true }).then((applied) => applied && setSelectedClipIds([])),
+      },
+      { kind: "separator" },
+      { kind: "heading", label: "Speed" },
+      ...MENU_SPEEDS.map(
+        (value): MenuEntry => ({
+          label: formatSpeed(value),
+          checked: Math.abs(speed - value) < 0.0005,
+          onSelect: () => void edit({ kind: "setSpeed", clipIds: ids, speed: value }),
+        }),
+      ),
+    ];
+  };
+  const zoomEntries = (zoomId: string, pending: boolean): MenuEntry[] =>
+    pending
+      ? [
+          { label: "Accept the zoom", icon: ZoomIn, onSelect: () => zooms.acceptZoom(zoomId) },
+          { label: "Dismiss it", icon: X, hint: shortcut("deleteSelection"), onSelect: () => zooms.deleteZoom(zoomId) },
+        ]
+      : [{ label: "Delete the zoom", icon: Trash2, hint: shortcut("deleteSelection"), danger: true, onSelect: () => zooms.deleteZoom(zoomId) }];
+  const trackEntries = (atUs: number): MenuEntry[] =>
+    openedProject?.shortView
+      ? []
+      : [
+          {
+            label: "Paste here",
+            icon: ClipboardPaste,
+            hint: shortcut("paste"),
+            disabled: !pasteEditAt(atUs),
+            disabledReason: "Copy clips first",
+            onSelect: () => pasteAt(atUs),
+          },
+          {
+            label: placedMarkers.some((m) => Math.abs(m.editedUs - atUs) <= MARKER_NEAR_US) ? "Remove the marker here" : "Add a marker here",
+            icon: Bookmark,
+            hint: shortcut("marker"),
+            onSelect: () => toggleMarker(atUs),
+          },
+        ];
+  /** The menu for what is at `target` and time `atUs`: a zoom, a clip, the range, or an empty track. */
+  const menuFor = (target: HTMLElement, atUs: number): Omit<ContextMenuAt, "x" | "y"> | null => {
+    if (!openedProject || editing) return null;
+    const caption = target.closest<HTMLElement>("[data-caption-index]")?.dataset.captionIndex;
+    if (caption !== undefined) return captions.menuFor(Number(caption));
+    const section = target.closest<HTMLElement>("[data-layout-section]")?.dataset.layoutSection;
+    if (section) return layoutLane.menuFor(section);
+    const zoomBar = target.closest<HTMLElement>("[data-zoom-id]");
+    if (zoomBar?.dataset.zoomId) {
+      const pending = zoomBar.hasAttribute("data-zoom-pending");
+      setSelectedZoomId(zoomBar.dataset.zoomId);
+      return { label: pending ? "Suggested zoom" : "Zoom", entries: zoomEntries(zoomBar.dataset.zoomId, pending) };
+    }
+    const row = target.closest<HTMLElement>("[data-track-row]")?.dataset.trackRow;
+    const track = row?.startsWith("track:") ? sequence.tracks.find((t) => `track:${t.id}` === row) : undefined;
+    const clip = track && target.closest("[data-clip]") ? clipAt(track, atUs) : undefined;
+    if (track && clip && !track.locked) {
+      const ids = selected.has(clip.id) ? selectedClipIds : withPartners(sequence, [clip.id]);
+      if (!selected.has(clip.id)) {
+        setRange(null);
+        setSelectedClipIds(ids);
+      }
+      return { label: `${clipName(openedProject, clip)} clip`, entries: clipEntries(clip, ids) };
+    }
+    if (range && range.startUs <= atUs && atUs < range.endUs) return { label: "Range", entries: rangeEntries(range) };
+    if (track || row === undefined || row === "zooms") {
+      const entries = trackEntries(atUs);
+      return entries.length ? { label: "Timeline", entries } : null;
+    }
+    return null;
+  };
+  const onLanesContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const menu = menuFor(event.target as HTMLElement, clientXToUs(event.clientX));
+    setContextMenu(menu ? { ...menu, x: event.clientX, y: event.clientY } : null);
+  };
+  /** Shift+F10 or the menu key: the menu for the focused zoom or clip, else the range or selection. */
+  const openMenuFromKeyboard = () => {
+    const lanesBox = lanesRef.current?.getBoundingClientRect();
+    if (!lanesBox) return;
+    const focused = document.activeElement instanceof HTMLElement && lanesRef.current?.contains(document.activeElement) ? document.activeElement : null;
+    const at = (element: HTMLElement, us: number) => {
+      const box = element.getBoundingClientRect();
+      return { x: Math.min(Math.max(lanesBox.left + (us / spanUs) * lanesBox.width, box.left), box.right), y: box.top + box.height / 2 };
+    };
+    const firstSelected = selectedClips[0];
+    const anchor =
+      focused && (focused.closest("[data-zoom-id]") || focused.closest("[data-clip]") || focused.closest("[data-caption-index]") || focused.closest("[data-layout-section]"))
+        ? focused
+        : firstSelected
+          ? (lanesRef.current?.querySelector<HTMLElement>(`[data-track-row="track:${clipIndex.get(firstSelected.id)?.track.id}"] [data-clip]`) ?? null)
+          : null;
+    if (anchor && firstSelected && !focused) {
+      const atUs = Math.min(Math.max(nowUs(), firstSelected.startUs), clipEnd(firstSelected) - 1);
+      const menu = menuFor(anchor, atUs);
+      if (menu) setContextMenu({ ...menu, ...at(anchor, atUs) });
+      return;
+    }
+    if (anchor) {
+      const box = anchor.getBoundingClientRect();
+      const atUs = clientXToUs(box.left + box.width / 2);
+      const menu = menuFor(anchor, atUs);
+      if (menu) setContextMenu({ ...menu, x: box.left + box.width / 2, y: box.top + box.height / 2 });
+      return;
+    }
+    const atUs = range ? range.startUs : nowUs();
+    const menu = range ? { label: "Range", entries: rangeEntries(range) } : { label: "Timeline", entries: trackEntries(atUs) };
+    if (menu.entries.length) setContextMenu({ ...menu, x: lanesBox.left + (atUs / spanUs) * lanesBox.width, y: lanesBox.top + 24 });
+  };
+  const openMenuRef = useRef(openMenuFromKeyboard);
+  openMenuRef.current = openMenuFromKeyboard;
+
   // Actions that act once per press; the rest (stepping, zoom) repeat while the key is held.
-  const ONCE: HotkeyAction[] = ["playPause", "shuttleForward", "pause", "split", "rippleTrimPrevious", "rippleTrimNext", "toggleLink", "duplicate", "marker", "previousMarker", "nextMarker", "deleteSelection", "rippleDelete", "selectAll", "deselectAll"];
+  const ONCE: HotkeyAction[] = ["playPause", "shuttleForward", "pause", "split", "rippleTrimPrevious", "rippleTrimNext", "toggleLink", "duplicate", "copy", "paste", "marker", "previousMarker", "nextMarker", "deleteSelection", "rippleDelete", "selectAll", "deselectAll"];
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // A key another part handled (a transcript cut, a tab's arrows), or pressed while a dialog
@@ -1310,6 +1525,11 @@ export const TimelineStudio: React.FC = () => {
       if (event.defaultPrevented || modalOpen()) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+        event.preventDefault();
+        openMenuRef.current();
+        return;
+      }
       const action = useHotkeyStore.getState().actionFor(event);
       if (!action) {
         const layout = useHotkeyStore.getState().layoutFor(event);
@@ -1318,6 +1538,8 @@ export const TimelineStudio: React.FC = () => {
         if (!event.repeat) pressLayoutKey(layout);
         return;
       }
+      // Copy with text selected (a transcript line) or no clip selected copies as the page does.
+      if (action === "copy" && (!window.getSelection()?.isCollapsed || useProjectStore.getState().selectedClipIds.length === 0)) return;
       event.preventDefault();
       if (event.repeat && ONCE.includes(action)) return;
       actions.current[action]?.();
@@ -1666,7 +1888,7 @@ export const TimelineStudio: React.FC = () => {
             : " Speech is transcribed, captioned and ducks background sound."
         }`}
         onClick={() => setTrack(track, { role: next })}
-        className={cn(HDR_BUTTON, track.role ? (track.kind === "video" ? "!text-video-fg" : "!text-audio-fg") : "!text-studio-500")}
+        className={cn(HDR_BUTTON, track.role ? (track.kind === "video" ? "text-video-fg!" : "text-audio-fg!") : "text-studio-500!")}
       >
         <Icon className="w-4 h-4" />
       </button>
@@ -1713,7 +1935,7 @@ export const TimelineStudio: React.FC = () => {
                 } else if (e.key === "Escape") setRenaming(null);
               }}
               onBlur={() => setRenaming(null)}
-              className="w-full bg-studio-950 text-label text-white px-1.5 h-6 rounded outline-none border border-accent"
+              className="w-full bg-studio-950 text-label text-white px-1.5 h-6 rounded-sm outline-hidden border border-accent"
             />
           ) : (
             <span
@@ -1737,7 +1959,7 @@ export const TimelineStudio: React.FC = () => {
                   aria-label={`Move ${number} ${up ? "up" : "down"}`}
                   title={`Move ${number} ${up ? "up" : "down"}${audio ? "" : up ? ": it draws over more" : ": it draws under more"}`}
                   onClick={() => void edit({ kind: "moveTrack", trackId: track.id, up })}
-                  className="h-3.5 w-5 inline-flex items-center justify-center rounded text-studio-500 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-30"
+                  className="h-3.5 w-5 inline-flex items-center justify-center rounded-sm text-studio-500 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-30"
                 >
                   {up ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
@@ -1751,7 +1973,7 @@ export const TimelineStudio: React.FC = () => {
               aria-label={`${track.locked ? "Unlock" : "Lock"} ${number}`}
               title={track.locked ? "Unlock this track" : "Lock this track: edits and ripples leave it alone"}
               onClick={() => setTrack(track, { locked: !track.locked })}
-              className={cn(HDR_BUTTON, track.locked && "!text-suggest-fg")}
+              className={cn(HDR_BUTTON, track.locked && "text-suggest-fg!")}
             >
               {track.locked ? <Lock className="w-4 h-4" /> : <LockOpen className="w-4 h-4" />}
             </button>
@@ -1786,7 +2008,7 @@ export const TimelineStudio: React.FC = () => {
               aria-label={`Remove ${number}`}
               title={track.locked ? "Unlock this track to remove it" : "Remove this track and its clips (Undo brings it back)"}
               onClick={() => void edit({ kind: "removeTrack", trackId: track.id })}
-              className={cn(HDR_BUTTON, "hidden group-hover/header:inline-flex focus-visible:inline-flex hover:!text-danger-fg hover:!bg-danger/15")}
+              className={cn(HDR_BUTTON, "not-group-hover/header:not-focus-visible:hidden hover:text-danger-fg! hover:bg-danger/15!")}
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -1803,7 +2025,7 @@ export const TimelineStudio: React.FC = () => {
         type="button"
         disabled={!openedProject || editing || (audio ? audioTracks : videoTracks).length >= 16}
         onClick={() => void edit({ kind: "addTrack", trackKind: audio ? "audio" : "video" })}
-        className="h-6 px-1.5 inline-flex items-center gap-0.5 rounded text-studio-400 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-40 disabled:pointer-events-none"
+        className="h-6 px-1.5 inline-flex items-center gap-0.5 rounded-sm text-studio-400 hover:text-studio-100 hover:bg-studio-800 disabled:opacity-40 disabled:pointer-events-none"
         title={audio ? "Add an audio track below the others" : "Add a video track above the others: it draws over the ones below"}
         aria-label={audio ? "Add audio track" : "Add video track"}
       >
@@ -1971,7 +2193,7 @@ export const TimelineStudio: React.FC = () => {
   const persistedCount = openedProject?.zooms?.length ?? 0;
   const marker = (atUs: number, label: string) => (
     <div className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-accent-fg shadow-[0_0_8px_rgb(var(--accent-fg)/0.8)] z-40 pointer-events-none" style={{ left: pct(atUs) }}>
-      <span className="absolute -top-0.5 left-1.5 text-meta font-medium text-accent-fg bg-studio-950 border border-accent/50 rounded px-1.5 whitespace-nowrap">{label}</span>
+      <span className="absolute -top-0.5 left-1.5 text-meta font-medium text-accent-fg bg-studio-950 border border-accent/50 rounded-sm px-1.5 whitespace-nowrap">{label}</span>
     </div>
   );
   const dragInsertAt =
@@ -2013,7 +2235,7 @@ export const TimelineStudio: React.FC = () => {
           icon={Bookmark}
           label={`Drop a marker at the playhead, or remove the one there${hint("marker")}`}
           disabled={!openedProject || editing || durationUs === 0 || Boolean(openedProject?.shortView)}
-          onClick={toggleMarker}
+          onClick={() => toggleMarker()}
         />
         <IconButton
           icon={CopyPlus}
@@ -2041,7 +2263,7 @@ export const TimelineStudio: React.FC = () => {
           icon={Magnet}
           aria-pressed={magnetic}
           disabled={!openedProject || editing}
-          className={cn(magnetic && "!bg-accent/15 !text-accent-fg !border-accent/40")}
+          className={cn(magnetic && "text-studio-100!")}
           onClick={() => void edit({ kind: "setMagnetic", magnetic: !magnetic })}
           title={
             magnetic
@@ -2050,6 +2272,15 @@ export const TimelineStudio: React.FC = () => {
           }
         >
           Magnetic
+          <span
+            aria-hidden
+            className={cn(
+              "ml-1 inline-flex h-3.5 w-6 items-center rounded-full p-0.5 transition-colors",
+              magnetic ? "bg-accent justify-end" : "bg-studio-700 justify-start",
+            )}
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-white" />
+          </span>
         </Button>
         {cutCount > 0 && (
           <Button
@@ -2065,7 +2296,7 @@ export const TimelineStudio: React.FC = () => {
 
         <span className="flex-1 min-w-2" />
         {(pendingCount > 0 || zoomDiagnostics.length > 0 || persistedCount > 0) && (
-          <Badge tone="zoom" className="hidden xl:inline-flex" title="Review and change zooms on the Zooms track or in the Zoom panel">
+          <Badge tone={pendingCount > 0 ? "zoom" : "neutral"} className="max-xl:hidden" title="Review and change zooms on the Zooms track or in the Zoom panel">
             {pendingCount > 0
               ? `${pendingCount} zoom suggestion${pendingCount === 1 ? "" : "s"}`
               : persistedCount > 0
@@ -2138,13 +2369,13 @@ export const TimelineStudio: React.FC = () => {
               {addTrackButton(true)}
             </div>
             <div className="flex-1 space-y-2 py-2">
-              {captions.header}
-              {zooms.header}
-              {layoutLane.header}
+              <FoldRow id="captions" fold={fold} height={helperHeights.captions} label="Captions" tone="caption">{captions.header}</FoldRow>
+              <FoldRow id="zooms" fold={fold} height={helperHeights.zooms} label="Zooms" tone="zoom">{zooms.header}</FoldRow>
+              <FoldRow id="layouts" fold={fold} height={helperHeights.layouts} label="Layouts" tone="video">{layoutLane.header}</FoldRow>
               {newTrackSpacer(false)}
               {[...videoTracks].reverse().map(trackHeader)}
               {audioTracks.map(trackHeader)}
-              {soundEffects.header}
+              <FoldRow id="sfx" fold={fold} height={helperHeights.sfx} label="Sound effects" tone="audio">{soundEffects.header}</FoldRow>
               {newTrackSpacer(true)}
             </div>
           </div>
@@ -2175,7 +2406,7 @@ export const TimelineStudio: React.FC = () => {
                 {placedChapters(openedProject?.chapters ?? []).map(({ chapter, atUs }) => (
                   <div key={chapter.id} className="absolute top-0 bottom-0 pointer-events-none z-10" style={{ left: pct(atUs) }} title={chapter.title}>
                     <div className="h-full border-l border-studio-300/70" />
-                    <span className="absolute top-0.5 left-1 max-w-[180px] truncate rounded bg-studio-700 px-1.5 text-meta text-studio-100">{chapter.title}</span>
+                    <span className="absolute top-0.5 left-1 max-w-[180px] truncate rounded-sm bg-studio-700 px-1.5 text-meta text-studio-100">{chapter.title}</span>
                   </div>
                 ))}
                 {/* Markers: click one to go there; M at the playhead removes it */}
@@ -2211,6 +2442,7 @@ export const TimelineStudio: React.FC = () => {
                 }}
                 onDrop={onMediaDrop}
                 onClick={handleLanesClick}
+                onContextMenu={onLanesContextMenu}
                 onPointerDown={onMarqueeDown}
                 onPointerMove={onMarqueeMove}
                 onPointerUp={onMarqueeUp}
@@ -2237,7 +2469,7 @@ export const TimelineStudio: React.FC = () => {
                     if (!rect) return null;
                     return (
                       <div
-                        className="absolute z-50 pointer-events-none rounded-sm border border-accent-hover bg-accent/15"
+                        className="absolute z-50 pointer-events-none rounded-xs border border-accent-hover bg-accent/15"
                         style={{
                           left: Math.min(marquee.x0, marquee.x1) - rect.left,
                           top: Math.min(marquee.y0, marquee.y1) - rect.top,
@@ -2283,19 +2515,19 @@ export const TimelineStudio: React.FC = () => {
                   )}
                 </AtPlayhead>
                 <FollowPlayhead scrollRef={scrollRef} pxPerUs={pxPerUs} zoom={timelineZoom} />
-                {range && <div className="absolute top-0 bottom-0 bg-accent/[0.08] border-x border-accent-hover/60 z-10 pointer-events-none" style={{ left: pct(range.startUs), width: pct(range.endUs - range.startUs) }} />}
+                {range && <div className="absolute top-0 bottom-0 bg-accent/8 border-x border-accent-hover/60 z-10 pointer-events-none" style={{ left: pct(range.startUs), width: pct(range.endUs - range.startUs) }} />}
                 {durationUs > 0 && <div className="absolute top-0 bottom-0 bg-studio-950/40 pointer-events-none" style={{ left: pct(durationUs), right: 0 }} />}
                 {dragInsertAt !== null && marker(dragInsertAt, "Insert here")}
                 {insertAtUs !== null && marker(insertAtUs, "Insert here")}
 
                 <div data-lanes-stack className="space-y-2">
-                  {captions.lane}
-                  {zooms.lane}
-                  {layoutLane.lane}
+                  <FoldRow id="captions" fold={fold} height={helperHeights.captions}>{captions.lane}</FoldRow>
+                  <FoldRow id="zooms" fold={fold} height={helperHeights.zooms}>{zooms.lane}</FoldRow>
+                  <FoldRow id="layouts" fold={fold} height={helperHeights.layouts}>{layoutLane.lane}</FoldRow>
                   {newTrackRow(false)}
                   {[...videoTracks].reverse().map(trackLane)}
                   {audioTracks.map(trackLane)}
-                  {soundEffects.lane}
+                  <FoldRow id="sfx" fold={fold} height={helperHeights.sfx}>{soundEffects.lane}</FoldRow>
                   {newTrackRow(true)}
                 </div>
                 {empty && (
@@ -2308,6 +2540,7 @@ export const TimelineStudio: React.FC = () => {
           </div>
         </div>
       </div>
+      <ContextMenu at={contextMenu} onClose={() => setContextMenu(null)} />
     </div>
   );
 };

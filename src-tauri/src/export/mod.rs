@@ -1,9 +1,11 @@
 //! Immutable-revision export job. Preview and export share one scene evaluator.
 use crate::media::audio::{AudioMixer, CHANNELS, CHUNK_FRAMES, SAMPLE_RATE};
+pub mod changes;
 pub mod deliveries;
 pub mod files;
 pub mod graphics_out;
 pub mod handoff;
+pub mod output_check;
 pub use deliveries::ExportOwner;
 mod native;
 
@@ -138,6 +140,9 @@ pub struct ExportStatus {
     /// Its log, as it happens: the export page streams it.
     #[serde(default)]
     pub log: Vec<ExportLogLine>,
+    /// What the check of the finished file found (`output_check`).
+    #[serde(default)]
+    pub findings: Vec<output_check::Found>,
 }
 
 /// One line of an export's log.
@@ -187,6 +192,7 @@ impl ExportStatus {
             stage: None,
             stage_fraction: None,
             log: Vec::new(),
+            findings: Vec::new(),
         }
     }
 
@@ -288,6 +294,8 @@ pub struct SceneEvaluator {
     >,
     /// How much closer each camera clip plays with push-ins on (FX-3), by clip id.
     push_ins: std::cell::OnceCell<std::collections::HashMap<String, f32>>,
+    /// The camera's colour grade as one table (FX-5), read once.
+    camera_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// Where the camera fills the frame, for the graphics that ease in over it.
     full_camera: std::cell::OnceCell<Vec<(u64, u64)>>,
     /// The graphics renders it plays: the draft, or an export's final ones.
@@ -339,6 +347,9 @@ pub struct SceneEvaluator {
     >,
     /// When the webcam bubble hides because the work is under it, on the timeline.
     bubble_hidden: std::cell::OnceCell<Vec<(u64, u64)>>,
+    /// Pop words (HYP-4) on the edited timeline, and each one drawn once, by index.
+    pop_words: std::cell::OnceCell<Vec<(u64, usize)>>,
+    pop_frames: std::cell::RefCell<std::collections::HashMap<usize, Option<VideoFrame>>>,
 }
 
 type Cursors =
@@ -595,6 +606,7 @@ impl SceneEvaluator {
             layouts: std::cell::OnceCell::new(),
             camera_framing: Default::default(),
             push_ins: std::cell::OnceCell::new(),
+            camera_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
             graphics_quality: Default::default(),
             pinned_graphics: Default::default(),
@@ -615,6 +627,8 @@ impl SceneEvaluator {
             shortcut_badge: Default::default(),
             window_crops: Default::default(),
             bubble_hidden: std::cell::OnceCell::new(),
+            pop_words: std::cell::OnceCell::new(),
+            pop_frames: Default::default(),
         }
     }
 
@@ -863,6 +877,7 @@ impl SceneEvaluator {
     /// slot's shape, following the zooms (a short's own zoom and pan on top).
     fn fill_view(
         &self,
+        clip_id: &str,
         asset: &str,
         local: u64,
         frame: (u32, u32),
@@ -871,6 +886,19 @@ impl SceneEvaluator {
     ) -> (crate::layouts::arrange::Rect, (f32, f32, f32, f32)) {
         let short = self.document.short_layout.clone().unwrap_or_default();
         let crop = self.screen_crop_at(asset, local, style);
+        // Framed by hand (GAM-1): its own centre and zoom, nothing followed.
+        if let Some(framing) = short.screen_clips.get(clip_id) {
+            let (placed, uv) = crate::shorts::screen_placement(
+                frame.0,
+                frame.1,
+                crop,
+                rect.pixels(self.width, self.height),
+                framing.zoom,
+                framing.center(crop),
+                (0.0, 0.0),
+            );
+            return (crate::layouts::arrange::Rect::of(placed), uv);
+        }
         // Where the work is, when the view is narrower than the screen (DLV-5); else the
         // crop's middle.
         let base = short
@@ -980,7 +1008,17 @@ impl SceneEvaluator {
     pub fn scene_at(&self, edited_us: u64) -> Result<Scene, String> {
         use crate::layouts::arrange::{arrange, blend, Canvas, Sources};
         let shown = self.shown(edited_us);
-        let at = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        // A freeze frame on the screen recording holds every picture of its clock (HYP-6).
+        let real = |clip: &Clip| clip.local_us(edited_us).unwrap_or(clip.in_us);
+        let freeze = shown.screen.and_then(|(_, clip)| {
+            crate::effects::freeze_at(&self.document.effects, &clip.asset, real(clip))
+                .map(|(held, spot)| (real(clip), held, spot))
+        });
+        // Every picture (the camera too) goes back as far as the screen is held.
+        let at = |clip: &Clip| match &freeze {
+            Some((now, held, _)) => real(clip).saturating_sub(now - held).max(clip.in_us),
+            None => real(clip),
+        };
         let layouts = self.layouts();
         // Screen and camera decode in parallel; each waits on its own FFmpeg process. A picture
         // that some layout shows keeps decoding while hidden, so a layout change never waits
@@ -1071,9 +1109,14 @@ impl SceneEvaluator {
             (screen, parts.screen, screen_clip, local)
         {
             let size = (picture.width, picture.height);
+            let framed = self
+                .document
+                .short_layout
+                .as_ref()
+                .is_some_and(|l| l.screen_clips.contains_key(&clip.id));
             let view = |s: &crate::layouts::arrange::ScreenSlot| {
-                if s.fill {
-                    self.fill_view(&clip.asset, local, size, s.rect, screen_style)
+                if s.fill || framed {
+                    self.fill_view(&clip.id, &clip.asset, local, size, s.rect, screen_style)
                 } else {
                     (s.rect, self.screen_view(&clip.asset, local, screen_style))
                 }
@@ -1109,6 +1152,19 @@ impl SceneEvaluator {
                     unit,
                 )?;
             }
+            if let Some((_, _, Some((spot, weight)))) = &freeze {
+                let a = spot.area;
+                scene.push_screen_effect(
+                    crate::effects::EffectKind::Spotlight,
+                    [a.x, a.y, a.w, a.h],
+                    spot.amount(),
+                    *weight,
+                    unit,
+                )?;
+                if spot.arrow() {
+                    scene.push_arrow([a.x, a.y, a.w, a.h], *weight, unit)?;
+                }
+            }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {
                 let flat = 1.0 - self.zoom_weight(&clip.asset, local);
@@ -1137,6 +1193,13 @@ impl SceneEvaluator {
             let uv =
                 crate::render::camera_uv((picture.width, picture.height), &slot, focus, offset);
             scene.push_camera(picture, &slot, uv, style, unit)?;
+            let grade = self.camera_grade.get_or_init(|| {
+                crate::render::grade::camera_table(&self.root, &style.webcam_grade)
+                    .map(std::sync::Arc::new)
+            });
+            if let Some(lut) = grade {
+                scene.grade_camera(lut.clone());
+            }
             // The person over a blurred, left-out or plain background (FX-1), or cut out of
             // their room in front of the screen (a presenter, LAY-4).
             let (backdrop, strength) = if slot.cutout > 0.0 {
@@ -1171,6 +1234,9 @@ impl SceneEvaluator {
         // A short's graphics over the screen go under the captions; graphics go over
         // everything else.
         self.push_graphics(&mut scene, &shown, edited_us, true)?;
+        if let Some(clip) = screen_clip {
+            self.push_frame_effects(&mut scene, &clip.asset, real(clip))?;
+        }
         if let Some((caption, x, y)) = self.caption_at(edited_us) {
             let y = match &self.document.short_layout {
                 // Where the short's layout puts them, moving as the layout changes.
@@ -1200,10 +1266,94 @@ impl SceneEvaluator {
                 }
                 None => y,
             };
+            // Over the mouth where this moment's layout is the camera alone (position
+            // `layout`), else off the camera wherever the layout puts it (GAM-4), moving with
+            // it.
+            let captions = &self.document.captions;
+            let by_layout = captions.position == "layout";
+            let (x, y) = if self.document.short_layout.is_none()
+                && (captions.clear_camera || by_layout)
+            {
+                let at = |parts: &crate::layouts::arrange::Arrangement| {
+                    let placed = match parts.camera.filter(|c| c.opacity > 0.05) {
+                        Some(c) => {
+                            let rect = (c.rect.x, c.rect.y, c.rect.w, c.rect.h);
+                            let mouth = by_layout
+                                .then(|| {
+                                    crate::captions::over_mouth(
+                                        caption.height,
+                                        (self.width, self.height),
+                                        rect,
+                                    )
+                                })
+                                .flatten();
+                            match mouth {
+                                Some(mouth_y) => (x, mouth_y),
+                                None if captions.clear_camera => crate::captions::clear_of_camera(
+                                    (x, y),
+                                    (caption.width, caption.height),
+                                    (self.width, self.height),
+                                    rect,
+                                ),
+                                None => (x, y),
+                            }
+                        }
+                        None => (x, y),
+                    };
+                    (placed.0 as f32, placed.1 as f32)
+                };
+                let ((ax, ay), (bx, by), t) = (at(&from), at(&to), frame.weight);
+                (
+                    (ax + (bx - ax) * t).round() as u32,
+                    (ay + (by - ay) * t).round() as u32,
+                )
+            } else {
+                (x, y)
+            };
             scene.push_caption(caption, x, y);
         }
+        self.push_pop_words(&mut scene, edited_us);
         self.push_graphics(&mut scene, &shown, edited_us, false)?;
         Ok(scene)
+    }
+
+    /// Snap zooms and shakes move everything drawn so far, then a flash covers it (HYP-2):
+    /// captions and the graphics over everything stay still and clear.
+    fn push_frame_effects(&self, scene: &mut Scene, asset: &str, local: u64) -> Result<(), String> {
+        use crate::effects::{flash_at, frame_view_at, EffectKind};
+        let effects = &self.document.effects;
+        if !effects.iter().any(|e| e.kind.whole_frame()) {
+            return Ok(());
+        }
+        let (w, h) = (scene.width as f32, scene.height as f32);
+        let middle = |l: &crate::render::Layer| {
+            [
+                l.x as f32 + l.width as f32 / 2.0,
+                l.y as f32 + l.height as f32 / 2.0,
+            ]
+        };
+        let face = scene
+            .layers
+            .iter()
+            .find(|l| l.role == crate::render::LayerRole::Webcam && l.opacity > 0.05)
+            .map(middle);
+        let point = |e: &crate::effects::ScreenEffect| {
+            debug_assert_eq!(e.kind, EffectKind::SnapZoom);
+            let on_face = e.hype.as_ref().is_some_and(|h| h.face);
+            let a = e.area;
+            let boxed = scene
+                .screen_area([a.x, a.y, a.w, a.h])
+                .map(|(_, [x, y, bw, bh], _)| {
+                    [x as f32 + bw as f32 / 2.0, y as f32 + bh as f32 / 2.0]
+                });
+            Some((if on_face { face.or(boxed) } else { boxed }).unwrap_or([w / 2.0, h / 2.0]))
+        };
+        let view = frame_view_at(effects, asset, local, w, h, point);
+        scene.move_frame(view);
+        if let Some((rgb, opacity)) = flash_at(effects, asset, local) {
+            scene.push_flash(rgb, opacity)?;
+        }
+        Ok(())
     }
 
     /// Overlay clips over the canvas in track order; one below the screen's track goes under
@@ -1231,7 +1381,38 @@ impl SceneEvaluator {
                 });
                 frame.pts_us = edited_us;
                 let before = scene.layers.len();
-                scene.push_overlay(frame, clip.fit == crate::sequence::Fit::Cover, key);
+                use crate::sequence::Fit;
+                let framing = self
+                    .document
+                    .short_layout
+                    .as_ref()
+                    .and_then(|l| l.screen_clips.get(&clip.id))
+                    .copied();
+                let (w, h) = (self.width, self.height);
+                // A half of two stacked clips, or a clip framed by hand (GAM-1).
+                let rect = match clip.fit {
+                    Fit::Top => Some((0, 0, w, h / 2)),
+                    Fit::Bottom => Some((0, h / 2, w, h - h / 2)),
+                    Fit::Cover if framing.is_some() => Some((0, 0, w, h)),
+                    _ => None,
+                };
+                match rect {
+                    Some(rect) => {
+                        let framing = framing.unwrap_or_default();
+                        let full = (0.0, 0.0, 1.0, 1.0);
+                        let (placed, uv) = crate::shorts::screen_placement(
+                            frame.width,
+                            frame.height,
+                            full,
+                            rect,
+                            framing.zoom,
+                            framing.center(full),
+                            (0.0, 0.0),
+                        );
+                        scene.push_overlay_in(frame, placed, uv, key);
+                    }
+                    None => scene.push_overlay(frame, clip.fit == Fit::Cover, key),
+                }
                 if screen_track.is_some_and(|screen| *index < screen) {
                     scene.move_under_main(before);
                 }
@@ -1242,8 +1423,8 @@ impl SceneEvaluator {
 
     /// Graphics in their slots: each one's render for its slot and length, an older render while
     /// a new one is made, or a placeholder until there is one. `over_screen` picks the pass: the
-    /// graphics a short shows over its screen (pushed before the captions), or the rest (over
-    /// everything: the whole canvas, or a part of a short's split).
+    /// graphics a short shows over its screen and those behind the person (pushed before the
+    /// captions), or the rest (over everything: the whole canvas, or a part of a short's split).
     fn push_graphics(
         &self,
         scene: &mut Scene,
@@ -1253,15 +1434,21 @@ impl SceneEvaluator {
     ) -> Result<(), String> {
         use crate::shorts::GraphicSlot;
         for clip in &shown.graphics {
+            // Behind the person (LAY-5): under the captions, the person drawn again over it.
+            let behind_person = shown.webcam.is_some()
+                && self.document.effects.iter().any(|e| {
+                    e.kind == crate::effects::EffectKind::BehindPerson
+                        && e.graphic.as_deref() == Some(clip.id.as_str())
+                });
             let rect = match &self.document.short_layout {
                 Some(short) => {
                     let slot = crate::shorts::graphic_slot(short, &clip.id);
-                    if (slot == GraphicSlot::OverScreen) != over_screen {
+                    if (slot == GraphicSlot::OverScreen || behind_person) != over_screen {
                         continue;
                     }
                     crate::shorts::graphic_rect(&self.document, &clip.id, self.width, self.height)
                 }
-                None if over_screen => continue,
+                None if over_screen != behind_person => continue,
                 None => (0, 0, self.width, self.height),
             };
             let local = clip.local_us(edited_us).unwrap_or(clip.in_us);
@@ -1307,6 +1494,13 @@ impl SceneEvaluator {
                 scene.push_dim(rect, amount)?;
             }
             scene.push_graphic(frame, rect, key);
+            if behind_person {
+                let matte = shown.webcam.and_then(|camera| {
+                    let local = camera.local_us(edited_us).unwrap_or(camera.in_us);
+                    self.camera_matte(camera, local)
+                });
+                scene.person_over(matte);
+            }
         }
         Ok(())
     }
@@ -1999,6 +2193,80 @@ impl SceneEvaluator {
         })
     }
 
+    /// The pop words (HYP-4) bouncing at `edited_us`, over the captions, off the camera
+    /// layer in the scene; none where a graphic fills the frame.
+    fn push_pop_words(&self, scene: &mut Scene, edited_us: u64) {
+        use crate::captions::pop;
+        if self.document.pop_words.is_empty() {
+            return;
+        }
+        let placed = self.pop_words.get_or_init(|| pop::timeline(&self.document));
+        let from = edited_us.saturating_sub(pop::SHOWN_US);
+        let shown: Vec<(u64, usize)> = placed
+            .iter()
+            .filter(|(at, _)| *at > from && *at <= edited_us)
+            .copied()
+            .collect();
+        if shown.is_empty() {
+            return;
+        }
+        let free = self.caption_free.get_or_init(|| {
+            crate::graphics::render::whole_frame_ranges(&self.root, &self.document)
+        });
+        if crate::graphics::render::in_ranges(free, edited_us) {
+            return;
+        }
+        let camera = scene
+            .layers
+            .iter()
+            .filter(|l| l.role == crate::render::LayerRole::Webcam)
+            .max_by_key(|l| l.width as u64 * l.height as u64)
+            .map(|l| (l.x as f32, l.y as f32, l.width as f32, l.height as f32));
+        let look = self
+            .caption_look
+            .get_or_init(|| crate::captions::CaptionLook::of(&self.document));
+        for (at, index) in shown {
+            let Some((scale, alpha)) = pop::bounce(edited_us - at) else {
+                continue;
+            };
+            let frame = self
+                .pop_frames
+                .borrow_mut()
+                .entry(index)
+                .or_insert_with(|| {
+                    pop::rasterize(
+                        &self.document.pop_words[index].text,
+                        look,
+                        self.width,
+                        self.height,
+                    )
+                })
+                .clone();
+            let Some(mut frame) = frame else {
+                continue;
+            };
+            // Placed by its settled size, then grown and shrunk around its middle.
+            let size = |n: u32, by: f32| ((n as f32 * by).round() as u32).max(1);
+            let settled = (
+                size(frame.width, 1.0 / pop::PEAK),
+                size(frame.height, 1.0 / pop::PEAK),
+            );
+            let (x, y) = pop::place(settled, (self.width, self.height), camera);
+            let k = scale / pop::PEAK;
+            let (w, h) = (size(frame.width, k), size(frame.height, k));
+            let cx = x as f32 + settled.0 as f32 / 2.0;
+            let cy = y as f32 + settled.1 as f32 / 2.0;
+            let lx = (cx - w as f32 / 2.0).clamp(0.0, self.width.saturating_sub(w) as f32);
+            let ly = (cy - h as f32 / 2.0).clamp(0.0, self.height.saturating_sub(h) as f32);
+            if alpha < 1.0 {
+                for px in frame.data.chunks_exact_mut(4) {
+                    px[3] = (px[3] as f32 * alpha).round() as u8;
+                }
+            }
+            scene.push_caption_in(frame, (lx.round() as u32, ly.round() as u32, w, h));
+        }
+    }
+
     fn caption_at(&self, edited_us: u64) -> Option<(VideoFrame, u32, u32)> {
         let settings = &self.document.captions;
         if !settings.enabled {
@@ -2081,7 +2349,9 @@ pub fn caption_candidates(document: &EditDocument) -> Vec<String> {
         .filter(|t| audible(document, t))
     {
         for clip in &track.clips {
-            if crate::sequence::clip_role(&document.assets, track, clip) == Some(Role::Mic) {
+            if !clip.mix.muted
+                && crate::sequence::clip_role(&document.assets, track, clip) == Some(Role::Mic)
+            {
                 push(clip.source().key());
             }
         }
@@ -2135,7 +2405,7 @@ pub fn caption_track_cues(
         let plays = crate::sequence::clock::layers(&document.sequence, |track, clip| {
             clip.asset == source.asset
                 && clip.stream == source.stream
-                && (chosen || audible(document, track))
+                && (chosen || (audible(document, track) && !clip.mix.muted))
         });
         for entries in plays {
             let clock = crate::sequence::clock::mapper(&entries);
@@ -2194,7 +2464,7 @@ fn decode_layer(
 /// The H.264/AAC writer for whichever media backend is active.
 enum ExportWriter {
     Native(NativeExport),
-    Ffmpeg(FfmpegExport),
+    Ffmpeg(Box<FfmpegExport>),
 }
 
 /// Work for the export's writer thread.
@@ -2244,7 +2514,7 @@ impl ExportWriter {
                 rate,
                 input,
             )
-            .map(Self::Ffmpeg),
+            .map(|session| Self::Ffmpeg(Box::new(session))),
         }
     }
 
@@ -2359,6 +2629,20 @@ pub fn default_export_filename(project_name: &str) -> String {
         &out
     };
     format!("{stem}.mp4")
+}
+
+/// Where a file asked for at `requested` goes: into it, named after `stem`, when it is a
+/// folder; with `extension` added when it names a file without one.
+pub fn destination_in(requested: &str, stem: &str, extension: &str) -> PathBuf {
+    let path = Path::new(requested.trim());
+    if path.is_dir() {
+        path.join(default_export_filename(stem))
+            .with_extension(extension)
+    } else if path.extension().is_none() {
+        path.with_extension(extension)
+    } else {
+        path.to_path_buf()
+    }
 }
 
 pub fn is_inside_bundle(path: &Path, bundle_root: Option<&Path>) -> bool {
@@ -2531,6 +2815,7 @@ fn status_from(
         stage: None,
         stage_fraction: None,
         log: Vec::new(),
+        findings: Vec::new(),
     }
 }
 
@@ -2680,9 +2965,31 @@ pub fn run_job(
         },
         gate,
     );
+    // The finished file checked by itself, before it counts as done.
+    let findings = match &result {
+        Ok(path) => {
+            status.lock().stage = Some("Checking the file".into());
+            match output_check::check(path, &captured.document, &cancel) {
+                Ok(found) => {
+                    let mut slot = status.lock();
+                    for line in output_check::lines(&found) {
+                        slot.log(started, ExportLogLevel::Warn, line);
+                    }
+                    found
+                }
+                Err(e) => {
+                    let text = format!("The file was not checked: {e}");
+                    status.lock().log(started, ExportLogLevel::Warn, text);
+                    Vec::new()
+                }
+            }
+        }
+        Err(_) => Vec::new(),
+    };
     let mut slot = status.lock();
     slot.stage = None;
     slot.stage_fraction = None;
+    slot.findings = findings;
     match result {
         Ok(path) => {
             slot.state = ExportState::Completed;
@@ -3225,6 +3532,23 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_destination_folder_gets_the_file_name_and_a_bare_name_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().display().to_string();
+        let to = |d: &str, ext| super::destination_in(d, "My video", ext);
+        assert_eq!(to(&folder, "mp4"), dir.path().join("My video.mp4"));
+        assert_eq!(to(&folder, "srt"), dir.path().join("My video.srt"));
+        assert_eq!(
+            to(&format!("{folder}/take"), "mp4"),
+            dir.path().join("take.mp4")
+        );
+        assert_eq!(
+            to(&format!("{folder}/take.mov"), "mp4"),
+            dir.path().join("take.mov")
+        );
+    }
+
     use super::*;
     use crate::media::decode_h264_frame;
 
@@ -4307,6 +4631,11 @@ mod tests {
         heard.clips[0].id = "heard-repeat".into();
         document.sequence.tracks.push(heard);
         assert_eq!(starts(&document, &document.captions), [2_100_000]);
+        // A muted clip is not heard either, though its track is.
+        let last = document.sequence.tracks.len() - 1;
+        document.sequence.tracks[last].clips[0].mix.muted = true;
+        assert!(starts(&document, &document.captions).is_empty());
+        assert_eq!(starts(&document, &chosen), [100_000, 2_100_000]);
     }
 
     /// Captions come from the mic transcript, skip cut words and land in the frame.
@@ -4512,6 +4841,121 @@ mod tests {
             .layers
             .iter()
             .any(|l| l.role == crate::render::LayerRole::Caption));
+    }
+
+    /// HYP-4: pop words bounce in over the scene at 16:9 and 9:16, off the camera and, at
+    /// 9:16, off the platform bars. `POP_WORDS_FRAMES=<dir>` keeps the frames as PNGs.
+    #[test]
+    fn pop_words_bounce_in_off_the_camera_at_16_9_and_9_16() {
+        let dir = tempfile::tempdir().unwrap();
+        let keep = std::env::var_os("POP_WORDS_FRAMES").map(PathBuf::from);
+        let mut document = EditDocument::default();
+        document.assets = vec![serde_json::from_value(serde_json::json!({
+            "id": "rec", "name": "Take", "kind": "recording", "path": dir.path().join("t.aero"),
+            "durationUs": 10_000_000, "streams": []
+        }))
+        .unwrap()];
+        let mut track = crate::sequence::Track::new("v".into(), crate::sequence::TrackKind::Video);
+        // The first second is cut: the word at 3 s of the take pops at 2 s of the edit.
+        track.clips.push(Clip {
+            mix: Default::default(),
+            id: "c".into(),
+            asset: "rec".into(),
+            stream: "screen".into(),
+            start_us: 0,
+            in_us: 1_000_000,
+            duration_us: 9_000_000,
+            link: None,
+            fit: crate::sequence::Fit::Contain,
+            speed: 1.0,
+        });
+        document.sequence.tracks.push(track);
+        document.pop_words = vec![crate::captions::pop::PopWord {
+            id: "pop-1".into(),
+            text: "NO WAY".into(),
+            source_us: 3_000_000,
+            media: Some("rec".into()),
+        }];
+        let ages = [
+            0u64, 40_000, 80_000, 120_000, 160_000, 240_000, 400_000, 1_100_000,
+        ];
+        for (w, h) in [(640u32, 360u32), (360, 640)] {
+            let evaluator = scenes(dir.path(), document.clone(), w, h);
+            // A camera bubble right where the word would sit, over a grey screen.
+            let camera = if w > h {
+                (260, 60, 120, 90)
+            } else {
+                (120, 120, 120, 120)
+            };
+            let scene_at = |at: u64| {
+                let mut scene = Scene {
+                    width: w,
+                    height: h,
+                    background: [0.1, 0.1, 0.12, 1.0],
+                    layers: Vec::new(),
+                };
+                let screen = VideoFrame::solid(16, 16, 90, 80, 70, 0).unwrap();
+                scene
+                    .layers
+                    .push(crate::render::Layer::placed(screen, 0, 0, w, h));
+                let face = VideoFrame::solid(16, 16, 60, 140, 220, 0).unwrap();
+                let (x, y, cw, ch) = camera;
+                scene.layers.push(
+                    crate::render::Layer::placed(face, x, y, cw, ch)
+                        .with_role(crate::render::LayerRole::Webcam),
+                );
+                evaluator.push_pop_words(&mut scene, at);
+                scene
+            };
+            let words = |scene: &Scene| -> Vec<(u32, u32, u32, u32)> {
+                scene
+                    .layers
+                    .iter()
+                    .filter(|l| l.role == crate::render::LayerRole::Caption)
+                    .map(|l| (l.x, l.y, l.width, l.height))
+                    .collect()
+            };
+            assert!(words(&scene_at(1_900_000)).is_empty());
+            assert!(words(&scene_at(2_000_000 + crate::captions::pop::SHOWN_US)).is_empty());
+            let mut sizes = Vec::new();
+            for (i, age) in ages.iter().enumerate() {
+                let scene = scene_at(2_000_000 + age);
+                let shown = words(&scene);
+                assert_eq!(shown.len(), 1, "{w}x{h} at +{age}");
+                let (x, y, lw, lh) = shown[0];
+                sizes.push(lw);
+                let (cx, cy, cw, ch) = camera;
+                let off = x + lw <= cx || cx + cw <= x || y + lh <= cy || cy + ch <= y;
+                // Clear of the camera once it has grown to its size.
+                if *age >= 400_000 {
+                    assert!(off, "{w}x{h} at +{age}: {:?} over the camera", shown[0]);
+                }
+                if h > w && *age >= 400_000 {
+                    let (fw, fh) = (w as f32, h as f32);
+                    assert!(y as f32 >= fh * 0.08 && (y + lh) as f32 <= fh * 0.8);
+                    assert!(x as f32 >= fw * 0.05 && (x + lw) as f32 <= fw * 0.95);
+                }
+                if let Some(keep) = &keep {
+                    std::fs::create_dir_all(keep).unwrap();
+                    let frame = crate::render::Compositor::composite_cpu(&scene).unwrap();
+                    let mut rgba = frame.data.to_vec();
+                    for px in rgba.chunks_exact_mut(4) {
+                        px.swap(0, 2);
+                    }
+                    image::RgbaImage::from_raw(frame.width, frame.height, rgba)
+                        .unwrap()
+                        .save(keep.join(format!("{w}x{h}-{i}-{}ms.png", age / 1000)))
+                        .unwrap();
+                }
+            }
+            // Small, then past its size (the overshoot), then settled.
+            let settled = *sizes.last().unwrap();
+            assert!(sizes[0] < settled / 2, "{sizes:?}");
+            assert!(
+                sizes.iter().any(|s| *s as f32 > settled as f32 * 1.1),
+                "{sizes:?}"
+            );
+        }
     }
 
     #[test]
@@ -5555,6 +5999,104 @@ mod tests {
             .graphic_slots
             .insert("g1".into(), GraphicSlot::Screen);
         assert_eq!(camera_rect(&document), (0, 0, 1080, 672));
+    }
+
+    /// A graphic marked behind the person (LAY-5) goes over the camera's room and under its
+    /// person: the person is drawn again over it from the camera's matte, under the captions.
+    #[test]
+    fn a_graphic_behind_the_person_has_the_person_drawn_over_it() {
+        use crate::render::LayerRole;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, mut document) = off_centre_face_short(dir.path());
+        for track in &mut document.sequence.tracks {
+            track.clips.retain(|c| c.stream != "screen");
+        }
+        let graphic =
+            crate::graphics::create(&root, "title", None, &serde_json::Map::new()).unwrap();
+        let mut track =
+            crate::sequence::Track::new("tg".to_string(), crate::sequence::TrackKind::Video);
+        track.clips.push(Clip {
+            mix: Default::default(),
+            id: "g1".into(),
+            asset: graphic.id.clone(),
+            stream: "picture".into(),
+            start_us: 0,
+            in_us: 0,
+            duration_us: 800_000,
+            link: None,
+            fit: crate::sequence::Fit::Contain,
+            speed: 1.0,
+        });
+        document.assets.push(graphic);
+        document.sequence.tracks.push(track);
+        document.captions.enabled = true;
+        // The person is the left half of every camera picture.
+        let (asset, stream) = crate::face::camera_streams(&document).remove(0);
+        let camera = document.asset(&asset).unwrap().clone();
+        let mut mattes = crate::face::matte::MatteTrack {
+            asset: asset.clone(),
+            stream: stream.clone(),
+            source: format!("{}|{}", camera.path, camera.duration_us),
+            frames: Vec::new(),
+        };
+        let side = crate::face::matte::SIZE;
+        let left: Vec<u8> = (0..side * side)
+            .map(|i| if i % side < side / 2 { 255 } else { 0 })
+            .collect();
+        for i in 0..30 {
+            mattes.push(i * 100_000, &left);
+        }
+        crate::face::matte::save_track(&root, &mattes).unwrap();
+
+        let roles = |document: &EditDocument| {
+            let scene = scenes(&root, document.clone(), 540, 960)
+                .scene_at(400_000)
+                .unwrap();
+            scene
+                .layers
+                .iter()
+                .map(|l| (l.role, l.shares.is_some(), l.matte.is_some()))
+                .collect::<Vec<_>>()
+        };
+        let plain = roles(&document);
+        assert_eq!(
+            plain.iter().filter(|r| r.0 == LayerRole::Webcam).count(),
+            1,
+            "{plain:?}"
+        );
+        document.effects.push(crate::effects::ScreenEffect {
+            id: "e1".into(),
+            kind: crate::effects::EffectKind::BehindPerson,
+            asset: None,
+            start_us: 0,
+            end_us: 0,
+            area: crate::effects::Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: None,
+            graphic: Some("g1".into()),
+            hype: None,
+        });
+        let behind = roles(&document);
+        let at = |role: LayerRole, shared: bool| {
+            behind
+                .iter()
+                .position(|r| r.0 == role && r.1 == shared)
+                .unwrap_or_else(|| panic!("{role:?} in {behind:?}"))
+        };
+        let (camera, graphic, person) = (
+            at(LayerRole::Webcam, false),
+            at(LayerRole::Overlay, false),
+            at(LayerRole::Webcam, true),
+        );
+        assert!(camera < graphic && graphic < person, "{behind:?}");
+        assert!(behind[person].2, "the person is cut out by the matte");
+        if let Some(caption) = behind.iter().position(|r| r.0 == LayerRole::Caption) {
+            assert!(caption > person, "captions stay on top: {behind:?}");
+        }
     }
 
     /// The document with its camera clips framed by hand, in the middle.

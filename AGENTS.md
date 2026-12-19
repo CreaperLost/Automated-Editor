@@ -36,6 +36,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
+| `src-tauri/src/video_research.rs` | Research a video from a link (RES-1): download, transcript, shots, frames, notes (`video_research` tool) |
 | `src-tauri/src/smoke.rs` | Headless end-to-end smoke tests: silence cut, mouth-noise mute + loudness, portrait captions → `aeroedits render` → ffprobe |
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |
@@ -57,7 +58,7 @@ bash scripts/test-all.sh         # everything below; --quick skips the GPU set a
 | GPU compositor/export tests | `cd src-tauri && cargo test --lib gpu -- --include-ignored` (software Vulkan via `mesa-vulkan-drivers`) |
 | Smoke test | `cd src-tauri && AEROEDITS_SMOKE_OUT=/tmp/smoke.mp4 AEROEDITS_SMOKE_DIR=/tmp/smoke cargo test --lib smoke -- --nocapture` (the other smoke exports go to the folder) |
 | Look at an output | `bash scripts/snapshot-frames.sh /tmp/smoke.mp4 6` then Read the PNGs / `contact-sheet.png` |
-| Drive the app with no window | `cd src-tauri && NO_PROXY=localhost,127.0.0.1 cargo run --bin aeroedits -- serve &` then `target/debug/aeroedits do <tool>` |
+| Drive the app with no window | `cd src-tauri && NO_PROXY=localhost,127.0.0.1 cargo run --bin aeroedits -- serve --autopilot &` then `target/debug/aeroedits do <tool>` (`--autopilot` accepts proposed cuts and edits: there is no Agent panel) |
 | Faceless renders | `test/productions/<name>/` (saved with `scripts/faceless-fixture.sh save`); `faceless-render.yml` renders each to 1080×1920 and uploads `faceless-shorts`. At most 3 and 10 MB (`faceless-fixture.sh check`): a new one replaces the oldest |
 | Render a project, no app | `cd src-tauri && cargo run --bin aeroedits -- render <project> --out /tmp/x.mp4 --frames 6` (prints the MP4, stills and contact sheet) |
 | Front-end | `cd front-end && npx tsc --noEmit && npm run test:cleanup && npm run build` (no ESLint configured; tests are node scripts, not vitest) |
@@ -116,6 +117,7 @@ show that a pipeline change works; describe what the frames show in the PR.
 - The graphics runtime (Node + HyperFrames + chrome-headless-shell) downloads from nodejs.org,
   registry.npmjs.org and storage.googleapis.com; `graphics_gate_real` needs it (install:
   `cargo test --lib graphics_runtime_installs -- --ignored`; `GATE_SHEETS=<dir>` keeps the sheets).
+  Tests reach a renderer only through `AEROEDITS_GRAPHICS_RUNTIME=<dir>`, never the computer's own.
   If npm fails with "error sending request", run with `NO_PROXY=localhost` (the cloud proxy
   list sends npm direct, which Rust's client can't reach). CI runs it in `graphics-gate.yml`.
 - Windows-only: installer (`scripts/build-windows.ps1`), MCP named pipe, WASAPI audio, CUDA

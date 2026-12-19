@@ -63,6 +63,9 @@ pub struct EditLayout {
     pub webcam_backdrop: crate::style::CameraBackdrop,
     #[serde(skip)]
     pub webcam_backdrop_color: String,
+    /// The camera picture's colour grade (FX-5).
+    #[serde(skip)]
+    pub webcam_grade: crate::style::Grade,
     /// Percent of the source trimmed from each screen edge.
     pub screen_crop_left: f32,
     pub screen_crop_top: f32,
@@ -125,6 +128,7 @@ impl Default for EditLayout {
             webcam_shadow: true,
             webcam_backdrop: crate::style::CameraBackdrop::None,
             webcam_backdrop_color: "#1F2937".into(),
+            webcam_grade: Default::default(),
             face_framing: true,
             camera_clips: Default::default(),
             cursor_visible: true,

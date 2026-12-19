@@ -134,5 +134,6 @@ export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 export function elements(node: unknown): React.ReactElement[] {
   if (Array.isArray(node)) return node.flatMap(elements);
   if (!React.isValidElement(node)) return [];
-  return [node, ...elements((node.props as { children?: unknown }).children)];
+  // Children and element-valued props (a panel's `top`, a top bar's `lead` and `actions`).
+  return [node, ...Object.values(node.props as Record<string, unknown>).flatMap(elements)];
 }

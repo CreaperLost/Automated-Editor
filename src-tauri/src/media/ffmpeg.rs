@@ -243,6 +243,9 @@ struct ProbeStream {
     r_frame_rate: Option<String>,
     codec_name: Option<String>,
     pix_fmt: Option<String>,
+    /// Sound streams: ffprobe writes the rate as a string.
+    sample_rate: Option<String>,
+    channels: Option<u32>,
     #[serde(default)]
     tags: Option<ProbeTags>,
 }
@@ -330,6 +333,28 @@ pub fn duration_us(path: &Path) -> Result<u64, String> {
     Ok((seconds * 1_000_000.0).round() as u64)
 }
 
+/// The first sound stream's sample rate and channel count; `None` when the file has no sound.
+pub fn audio_format(path: &Path) -> Result<Option<(u32, u32)>, String> {
+    let output = probe(
+        path,
+        &[
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,channels",
+        ],
+    )?;
+    Ok(output.streams.into_iter().next().map(|stream| {
+        (
+            stream
+                .sample_rate
+                .and_then(|rate| rate.trim().parse().ok())
+                .unwrap_or(48_000),
+            stream.channels.unwrap_or(2).max(1),
+        )
+    }))
+}
+
 /// Display names of the file's audio streams, in stream order: the stream's title, or
 /// "Audio N" when it has none. Empty when the file has no audio.
 pub fn audio_stream_names(path: &Path) -> Result<Vec<String>, String> {
@@ -385,6 +410,20 @@ pub fn extract_audio_wav(source: &Path, stream: usize, target: &Path) -> Result<
         .args(["-c:a", "pcm_s16le", "-f", "wav"])
         .arg(file_arg(target));
     run(cmd, log, "Extracting the audio failed").map(|_| ())
+}
+
+/// `source`'s sound as mono floats at `rate`, at most `max_seconds` of it.
+pub fn decode_mono(source: &Path, rate: u32, max_seconds: u32) -> Result<Vec<f32>, String> {
+    let (mut cmd, log) = command(ffmpeg_path()?)?;
+    cmd.args(["-nostdin", "-i"])
+        .arg(file_arg(source))
+        .args(["-vn", "-sn", "-t", &max_seconds.to_string(), "-ac", "1"])
+        .args(["-ar", &rate.to_string(), "-f", "f32le", "-"]);
+    let bytes = run(cmd, log, "Reading the sound failed")?;
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect())
 }
 
 /// Decodes `source`'s sound to 48 kHz stereo 16-bit WAV at `target`, played `speed` times as

@@ -266,12 +266,18 @@ pub fn publish_thumbnail_generate_impl(
     project_handle: &str,
     target: String,
     brief: String,
+    photos: Vec<String>,
     model: Option<String>,
 ) -> Result<ThumbnailGenerated, String> {
     let draw = publish::generate::OpenRouter::from_keychain().ok_or(
         "Generating a thumbnail needs an OpenRouter key: set it in transcription settings",
     )?;
-    thumbnail_generate_with(state, project_handle, target, &brief, model, &draw)
+    let photos = crate::photo_library::chosen(&crate::photo_library::dir(), &photos)?;
+    let (mut made, note) = publish::generate::improving(&draw, |draw| {
+        thumbnail_generate_with(state, project_handle, target, &brief, &photos, model, draw)
+    })?;
+    made.notes.insert(0, note);
+    Ok(made)
 }
 
 fn thumbnail_generate_with(
@@ -279,6 +285,7 @@ fn thumbnail_generate_with(
     project_handle: &str,
     target: String,
     brief: &str,
+    photos: &[(String, String, Vec<u8>)],
     model: Option<String>,
     draw: &dyn publish::generate::Draw,
 ) -> Result<ThumbnailGenerated, String> {
@@ -300,7 +307,7 @@ fn thumbnail_generate_with(
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| publish::generate::DEFAULT_MODEL.into());
     let folder = crate::style::store::folder_of(&style);
-    let made = publish::generate::generate(brief, &style, folder.as_deref(), &model, draw)?;
+    let made = publish::generate::generate(brief, &style, folder.as_deref(), photos, &model, draw)?;
     crate::spend::record(&root, "Thumbnail", "OpenRouter", made.cost_usd, brief);
     // Kept only if the project is still the one it was drawn for (GAP-011).
     let view = save_thumbnail(state, project_handle, &target, &made.bytes)?;
@@ -312,6 +319,14 @@ fn thumbnail_generate_with(
     })
 }
 
+/// How wide a thumbnail drawn from a `w`×`h` picture is: at most 1920 on its long side and
+/// never wider than the picture.
+fn thumbnail_width(w: u32, h: u32) -> u32 {
+    let long = w.max(h).max(1);
+    let scale = (1920.0 / long as f64).min(1.0);
+    ((w as f64 * scale).round() as u32).max(2)
+}
+
 /// The thumbnail from a frame of the exported video.
 pub fn publish_thumbnail_frame_impl(
     state: &AppState,
@@ -321,7 +336,11 @@ pub fn publish_thumbnail_frame_impl(
     at_us: u64,
 ) -> Result<PackageView, String> {
     project_root(state, project_handle)?;
-    let bytes = crate::media::ffmpeg::frame_jpeg(Path::new(&file), at_us, 1920)?;
+    // At the file's own size or less: a short's 1080×1920 is not blown up to 1920 wide.
+    let width = crate::media::ffmpeg::probe_video(Path::new(&file))
+        .map(|info| thumbnail_width(info.width, info.height))
+        .unwrap_or(1920);
+    let bytes = crate::media::ffmpeg::frame_jpeg(Path::new(&file), at_us, width)?;
     save_thumbnail(state, project_handle, &target, &bytes)
 }
 
@@ -336,7 +355,18 @@ pub fn publish_thumbnail_edit_impl(
     project_root(state, project_handle)?;
     let short = (target != "video").then_some(target.as_str());
     crate::mcp::frames::wait_for_graphics(state, short, at_us, at_us)?;
-    let (frame, _) = crate::mcp::frames::render(state, short, at_us, 1920)?;
+    // A short is drawn at its own 1080×1920, the video at its canvas's size.
+    let (w, h) = match short {
+        Some(_) => (1080, 1920),
+        None => {
+            let opened = state.opened_project.lock();
+            let reader = opened
+                .as_ref()
+                .ok_or(crate::mcp::tools::NO_PROJECT_MESSAGE)?;
+            reader.document().layout.preview_dimensions()?
+        }
+    };
+    let (frame, _) = crate::mcp::frames::render(state, short, at_us, thumbnail_width(w, h))?;
     let bytes = crate::mcp::frames::png(&frame)?;
     // The frame was drawn from whatever was open: only keep it if that is still this project.
     save_thumbnail(state, project_handle, &target, &bytes)
@@ -462,6 +492,16 @@ mod tests {
     use super::*;
     use crate::faceless::{self, Format};
 
+    #[test]
+    fn a_thumbnail_is_never_drawn_wider_than_its_picture() {
+        assert_eq!(thumbnail_width(1920, 1080), 1920);
+        assert_eq!(thumbnail_width(3840, 2160), 1920);
+        assert_eq!(thumbnail_width(1080, 1920), 1080);
+        assert_eq!(thumbnail_width(2160, 3840), 1080);
+        assert_eq!(thumbnail_width(1280, 720), 1280);
+        assert_eq!(thumbnail_width(720, 1280), 720);
+    }
+
     /// GAP-011: a publish call made for project A while B is open is refused and writes
     /// nothing to either; the same call for B goes through.
     #[test]
@@ -558,6 +598,7 @@ mod tests {
             &handle,
             "video".into(),
             "A robot mid-stride; WALKS FROM VIDEO",
+            &[],
             None,
             &Drawer,
         )
@@ -573,6 +614,7 @@ mod tests {
             "other",
             "video".into(),
             "A robot and two words",
+            &[],
             None,
             &Drawer,
         );

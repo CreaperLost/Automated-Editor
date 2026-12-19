@@ -1,0 +1,27 @@
+{
+  "profile": "gta6",
+  "title": "GTA 6 creators",
+  "added": "2026-12-12",
+  "keywords": ["gta 6", "gta6", "gta vi"],
+  "makes": ["long", "shorts"],
+  "channels": [
+    {"handle": "TheAero", "id": "UCE6Q3MsE_sct7dApmuAszAg", "name": "The Aero", "tag": "mine", "language": "el", "note": "George's channel, in Greek: GTA 6 first reaction and news shorts, Steal a Brainrot (Roblox) myth busting and events"},
+    {"handle": "TmarTn2", "id": "UC36MGPfPwOWafAXauiV4LdA", "name": "TmarTn2", "note": "Story walkthrough parts, update/DLC news, collectibles"},
+    {"handle": "HJDoogan", "id": "UCh37exjsK8dS54bsm3iUxPg", "name": "HJDoogan", "note": "\"I ... UNDETECTED in GTA 6\" stealth challenges, role-play"},
+    {"handle": "TypicalGamer", "id": "UC2wKfjlioOCLP4xQMOWNcgg", "name": "Typical Gamer", "note": "Walkthroughs and free-roam robberies; also Fortnite lives"},
+    {"handle": "FormGTA", "id": "UCFz17RKDtwBOacQclVAyGHQ", "name": "Form GTA", "note": "Hunting, car restoring, \"is absolutely INSANE\" activity tests"},
+    {"handle": "Jelly", "id": "UC0DZmkupLYwc0yDsfocLh0A", "name": "Jelly", "note": "Supercars, wanted-level chaos, mystery boxes"},
+    {"handle": "Hazardous", "id": "UCgXfEXQBy0r4MywuzNf3iGQ", "name": "Hazardous", "note": "Stunts, driving mechanics, map challenges"},
+    {"handle": "Swagg", "id": "UCW1CGYCjfKhNLGp_Os1g_Pg", "name": "Swagg", "note": "\"Meet the #1 ... in GTA 6\" player interviews"},
+    {"handle": "FudgyGTA", "id": "UCAw2jEyCxPLhy0vYQ-x3L0g", "name": "Fudgy GTA", "note": "Animal chaos, glitches; many shorts"},
+    {"handle": "CaylusPlaysGames", "id": "UCwe4jvloRZ-0xgnr-vLMuZg", "name": "Caylus Games", "note": "Secrets and exploration, GTA 5 mods too"},
+    {"handle": "Caylus", "id": "UCVAYy7_zddIx6USjXscV9Vg", "name": "Caylus", "note": "Daily: myth busting, stealing supercars, \"GTA 6 but ...\" challenges"},
+    {"handle": "MrBeastGaming", "id": "UCIPPMRA040LQr5QPyJEbmXA", "name": "MrBeast Gaming", "note": "\"100 hours in\", \"whatever you steal you keep\"; also Minecraft"},
+    {"handle": "mau69", "id": "UCxYc7wg6otUcDb5bWxTwWqA", "name": "mau", "note": "Myth busting, 24-hour challenges; also Fortnite"},
+    {"handle": "MrRoflWaffles", "id": "UCzH3H8sRfqH3rEVZcpTV2Cw", "name": "MrRoflWaffles", "note": "Gaming news and reactions; little GTA 6 in recent uploads"},
+    {"handle": "Nemsk", "id": "UC9q7SVpXWT-ARQQreqyqRug", "name": "Nemsk", "note": "Heists, \"robbing EVERY ...\", long free-roam videos"},
+    {"handle": "LazarBeam", "id": "UCw1SQ6QRRtfAhrN_cjkrOgA", "name": "LazarBeam", "note": "Uploads rarely; GTA 6 now and then, Roblox shorts"},
+    {"handle": "JMDgameplay", "id": "UC3Xy8OjF7qU941Xsau3BCSw", "name": "Dylan Gaming", "note": "Hunting and fishing in GTA 6"},
+    {"handle": "FoltynGaming3", "id": "UCMgx8Z7DmuurzslRjYgVqrw", "name": "FoltynGaming", "note": "Myth busting, \"followed X for 24 hours\", breaking every law"}
+  ]
+}

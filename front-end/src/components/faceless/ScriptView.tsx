@@ -60,7 +60,7 @@ export const ScriptDetails: React.FC<{ view: FacelessScriptView }> = ({ view }) 
   const blockers = findings.filter((f) => f.severity === "blocker" && !f.resolved).length;
   return (
     <div className="mt-2 space-y-2 text-meta">
-      <p className="text-label font-semibold text-studio-100 break-words">{script.title}</p>
+      <p className="text-label font-semibold text-studio-100 wrap-break-word">{script.title}</p>
       <p className="text-studio-400">
         {script.scenes.length} scenes · {check.words} words · about {seconds(check.estimatedSeconds)}{" "}
         <span className={fits ? "text-success-fg" : "text-suggest-fg"}>
@@ -95,7 +95,7 @@ export const ScriptDetails: React.FC<{ view: FacelessScriptView }> = ({ view }) 
         {script.scenes.map((scene, i) => {
           const open = openScene === i;
           return (
-            <li key={i} className="rounded border border-studio-800 px-2 py-1.5">
+            <li key={i} className="rounded-sm border border-studio-800 px-2 py-1.5">
               <button
                 type="button"
                 className="w-full text-left"
@@ -112,7 +112,7 @@ export const ScriptDetails: React.FC<{ view: FacelessScriptView }> = ({ view }) 
                   ))}
                   {scene.source && <span className="text-studio-500">{scene.source}</span>}
                 </span>
-                <span className="mt-0.5 block text-studio-200 break-words">{scene.narration}</span>
+                <span className="mt-0.5 block text-studio-200 wrap-break-word">{scene.narration}</span>
               </button>
               {open && (
                 <div className="mt-1.5 space-y-1 border-t border-studio-800 pt-1.5">
@@ -125,7 +125,7 @@ export const ScriptDetails: React.FC<{ view: FacelessScriptView }> = ({ view }) 
                         <p className="text-studio-300">
                           {id}: {fact.statement}
                         </p>
-                        <p className="flex gap-1 text-studio-500 break-words">
+                        <p className="flex gap-1 text-studio-500 wrap-break-word">
                           <Quote className="w-3 h-3 mt-0.5 shrink-0" aria-hidden />“{fact.quote}”
                         </p>
                         <p className="text-studio-600 break-all">

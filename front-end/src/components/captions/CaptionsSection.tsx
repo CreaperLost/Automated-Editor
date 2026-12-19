@@ -8,10 +8,14 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { CaptionSettings, CaptionStyle, DEFAULT_CAPTION_SETTINGS } from "../../lib/types";
 
+const POSITION_LABELS = { top: "Top", middle: "Middle", bottom: "Bottom", layout: "By layout" } as const;
+
 export const CAPTION_STYLES: [CaptionStyle, string, string][] = [
   ["pop", "Pop in", "Each word pops in as it is said"],
   ["karaoke", "Karaoke", "The whole caption shows dim, and each word lights up as it is said"],
   ["static", "Static", "The whole caption shows at once and stays still"],
+  ["rise", "Rise", "Each word rises into place as it is said, sharpening and fading in"],
+  ["highlight", "Word colour", "The whole caption shows, and the word being said turns the active colour"],
 ];
 
 export const CAPTION_WEIGHTS: [number, string][] = [
@@ -36,7 +40,7 @@ export const Toggle: React.FC<{ label: string; hint?: string; checked: boolean; 
       type="checkbox"
       checked={checked}
       onChange={(e) => onChange(e.target.checked)}
-      className="rounded bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
+      className="rounded-sm bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
     />
   </label>
 );
@@ -52,7 +56,7 @@ export const ColorRow: React.FC<{ label: string; value: string; onChange: (value
       type="color"
       value={value.toLowerCase()}
       onChange={(e) => onChange(e.target.value.toUpperCase())}
-      className="w-12 h-6 bg-studio-850 border border-studio-800 rounded cursor-pointer"
+      className="w-12 h-6 bg-studio-850 border border-studio-800 rounded-sm cursor-pointer"
     />
   </label>
 );
@@ -95,6 +99,7 @@ export const CaptionsSection: React.FC = () => {
       id="captions"
       title="Captions"
       icon={Captions}
+      help="Captions come from the transcript, so transcribe a track first. Cut words disappear from them and fixed words show corrected. How they look (pop, karaoke or still, colours, outline, box, font) is the project's style: the Style page."
       extra={
         <input
           type="checkbox"
@@ -102,20 +107,16 @@ export const CaptionsSection: React.FC = () => {
           title="Show captions in the preview and export"
           checked={draft.enabled}
           onChange={(e) => update({ enabled: e.target.checked })}
-          className="rounded bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
+          className="rounded-sm bg-studio-800 border-studio-700 focus:ring-0 cursor-pointer"
         />
       }
     >
       {error && (
-        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded p-2">
+        <p role="alert" className="text-meta text-danger-fg bg-danger/10 border border-danger/30 rounded-sm p-2">
           {error}
         </p>
       )}
       <PresetMarks part="captions" />
-      <p className="text-meta text-studio-500">
-        Captions come from the transcript, so transcribe a track first. Cut words disappear from them and fixed words
-        show corrected.
-      </p>
       <fieldset disabled={!draft.enabled} className="space-y-4 disabled:opacity-50">
         {audioTracks.length > 1 && (
           <label className="flex items-center justify-between text-label text-studio-400">
@@ -123,7 +124,7 @@ export const CaptionsSection: React.FC = () => {
             <select
               value={draft.trackId ?? ""}
               onChange={(e) => update({ trackId: e.target.value || undefined })}
-              className="min-w-0 max-w-[15rem] truncate bg-studio-800 text-studio-100 text-label rounded px-1.5 py-0.5 border border-studio-700 focus:outline-none focus:border-accent-hover"
+              className="min-w-0 max-w-60 truncate bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
             >
               <option value="">Automatic</option>
               {audioTracks.map((t) => (
@@ -134,19 +135,21 @@ export const CaptionsSection: React.FC = () => {
             </select>
           </label>
         )}
-        <div className="grid grid-cols-3 gap-1">
-          {(["top", "middle", "bottom"] as const).map((position) => (
+        {/* Two rows when the panel is too narrow for four. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-1">
+          {(["top", "middle", "bottom", "layout"] as const).map((position) => (
             <button
               key={position}
               type="button"
+              aria-pressed={draft.position === position}
               onClick={() => update({ position })}
-              className={`py-1 rounded text-label capitalize border ${
+              className={`py-1 rounded text-label border whitespace-nowrap ${
                 draft.position === position
                   ? "bg-accent/30 border-accent-hover text-white"
                   : "bg-studio-850 border-studio-800 text-studio-400 hover:text-white"
               }`}
             >
-              {position}
+              {POSITION_LABELS[position]}
             </button>
           ))}
         </div>
@@ -188,11 +191,17 @@ export const CaptionsSection: React.FC = () => {
             unit=""
             onChange={(maxLines) => update({ maxLines })}
           />
+          <RangeRow
+            label="Shortest time on screen"
+            value={(draft.minOnScreenMs ?? 0) / 1000}
+            min={0}
+            max={3}
+            step={0.1}
+            unit=" s"
+            onChange={(s) => update({ minOnScreenMs: Math.round(s * 1000) })}
+          />
+          <Toggle label="Keep off the camera" checked={draft.clearCamera ?? true} onChange={(clearCamera) => update({ clearCamera })} />
         </MoreSettings>
-        <p className="text-meta text-studio-500 leading-relaxed">
-          How they look (pop, karaoke or still, colours, outline, box, font) is the project&apos;s style: the Style
-          page.
-        </p>
         <Toggle label="ALL CAPS" checked={draft.uppercase} onChange={(uppercase) => update({ uppercase })} />
       </fieldset>
     </InspectorSection>
