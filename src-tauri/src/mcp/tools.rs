@@ -765,8 +765,8 @@ pub struct TranscriptParams {
     /// Only words before this (edited microseconds).
     #[serde(default)]
     pub to_us: Option<u64>,
-    /// Times on this short's own timeline instead of the video's. A take's voice is read on
-    /// its short's timeline without it.
+    /// A short or clip (id or title): times on its own timeline, and a take short's voice
+    /// unless `stream`. A take's voice is read on its short's timeline without it.
     #[serde(default)]
     pub short: Option<String>,
 }
@@ -812,19 +812,31 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let state = ctx.state;
     let args: TranscriptParams = params(args)?;
     let named = args.stream.is_some() || args.short.is_some();
+    // A short by id or title; a take short's words are its voice's unless a stream is named.
+    let asked = args
+        .short
+        .as_deref()
+        .map(|wanted| super::clips::named(ctx, wanted))
+        .transpose()?;
+    let stream = args.stream.or_else(|| {
+        asked
+            .as_ref()
+            .and_then(|s| s.take.as_ref())
+            .map(|t| t.voice.clone())
+    });
     let (key, view, on_short, others) = with_reader(state, |reader| {
         let document = &reader.history().current;
-        let key = transcribed_stream(reader, args.stream)?;
+        let key = transcribed_stream(reader, stream)?;
         let transcript = store::load_transcript(reader.root(), &key)?
             .ok_or_else(|| format!("{key} has no transcript"))?;
         // A short's timeline: the one named, else the take short this is the voice of.
-        let short = match &args.short {
-            Some(id) => Some(
+        let short = match &asked {
+            Some(asked) => Some(
                 document
                     .shorts
                     .iter()
-                    .find(|s| &s.id == id)
-                    .ok_or_else(|| format!("No short {id}"))?,
+                    .find(|s| s.id == asked.id)
+                    .ok_or_else(|| format!("No short {}", asked.id))?,
             ),
             None => document
                 .shorts

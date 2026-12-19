@@ -1638,13 +1638,17 @@ pub struct SpeedArgs {
     /// Overrides magnetic for this change.
     #[serde(default)]
     pub ripple: Option<bool>,
-    /// A short's or clip's id, for its own timeline instead of the video's.
+    /// A short or clip (id or title), for its own timeline instead of the video's.
     #[serde(default)]
     pub short: Option<String>,
 }
 
 fn speed(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
-    let args: SpeedArgs = params(args)?;
+    let mut args: SpeedArgs = params(args)?;
+    // A short or clip by its title too.
+    if let Some(wanted) = &args.short {
+        args.short = Some(short_named(ctx, wanted)?.id);
+    }
     let before = opened(ctx)?;
     let report = |ctx: &Ctx| -> Result<Vec<String>, String> {
         with_reader(ctx.state, |reader| {
@@ -8585,6 +8589,9 @@ mod tests {
             .unwrap()
         };
         let (video, short) = lengths(&ctx);
+        // Named by its title, the short's words are its voice's on its own timeline.
+        let words = call(&ctx, "transcript_get", json!({ "short": "take" })).unwrap();
+        assert!(words.contains("on short take-"), "{words}");
         let done = call(&ctx, "fillers", json!({ "short": "Take" })).unwrap();
         assert!(done.contains("Cut them all from short"), "{done}");
         assert!(done.contains(": length "), "the short's own length: {done}");
