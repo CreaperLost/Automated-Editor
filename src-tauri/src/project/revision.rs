@@ -1416,12 +1416,31 @@ impl EditHistory {
             .find(|s| s.id == short_id)
             .ok_or("That short no longer exists")?;
         let timeline = crate::shorts::short_timeline(&self.current, short)?;
-        let (sequence, outcome) = crate::sequence::edit::apply_reserving(
+        let (mut sequence, outcome) = crate::sequence::edit::apply_reserving(
             &timeline.sequence,
             &self.current.assets,
             edit,
             self.current.track_ids_in_use(),
         )?;
+        // Time cut out of a take short: the B-roll over the cut plays on.
+        if let (Some(_), SequenceEdit::DeleteRange { ranges, ripple }) = (&short.take, edit) {
+            if *ripple != Some(false) {
+                let mut cuts: Vec<(u64, u64)> =
+                    ranges.iter().map(|r| (r.start_us, r.end_us)).collect();
+                cuts.sort_unstable();
+                // Where each cut closes up once the ones before it are gone.
+                let (mut joins, mut gone, mut reached) = (Vec::new(), 0, 0);
+                for (start, end) in cuts {
+                    let start = start.max(reached);
+                    if end > start {
+                        joins.push(start - gone);
+                        gone += end - start;
+                        reached = end;
+                    }
+                }
+                crate::take_short::keep_broll_whole(&mut sequence, &self.current.sequence, &joins);
+            }
+        }
         let mut next = self.current.clone();
         let own = next
             .shorts
