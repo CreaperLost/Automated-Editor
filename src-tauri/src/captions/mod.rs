@@ -638,7 +638,10 @@ fn grouped(
     let mut start = 0;
     for end in 1..=words.len() {
         if end == words.len() || natural_break(end) {
-            groups.extend(chunked(words, marks, start..end, max_words));
+            // A line joined by hand stays one line: its run may hold twice the words.
+            let joined = (start + 1..end).any(|i| marks[i].cue_join);
+            let most = if joined { max_words * 2 } else { max_words };
+            groups.extend(chunked(words, marks, start..end, most));
             start = end;
         }
     }
@@ -1869,6 +1872,28 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn a_line_joined_by_hand_stays_one_line_past_the_word_limit() {
+        // "Then press Export" | "to make the video." (seven words, six a line); joined by
+        // hand at "to", they show as one line, not re-split elsewhere.
+        let mut t = transcript(&[
+            ("Then", 0, 200),
+            ("press", 300, 500),
+            ("Export", 600, 900),
+            ("to", 1000, 1100),
+            ("make", 1200, 1400),
+            ("the", 1500, 1600),
+            ("video.", 1700, 2000),
+        ]);
+        let map = mapper(&[(0, 5000)]);
+        let settings = CaptionSettings::default();
+        assert!(build_cues(&t, &map, &settings).len() > 1);
+        t.set_caption_mark("w-3", |m| m.cue_join = true).unwrap();
+        let cues = build_cues(&t, &map, &settings);
+        assert_eq!(cues.len(), 1, "{cues:?}");
+        assert_eq!(cues[0].counts.joined, 1);
     }
 
     #[test]
