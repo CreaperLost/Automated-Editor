@@ -615,6 +615,8 @@ fn smoke_faceless_bed_sits_under_the_narration() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
@@ -711,6 +713,8 @@ fn research_reads_the_bed_and_a_hit_under_our_own_export() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,
@@ -1047,6 +1051,8 @@ fn smoke_freeze_music_drop_voice_and_bleep() {
         "sine=frequency=330:duration=12:sample_rate=48000",
         &bed.to_string_lossy(),
     ]);
+    // The music library is the app's own folder, shared by these tests: one at a time.
+    let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let library_dir = library::dir();
     let track = library::add(
         &library_dir,

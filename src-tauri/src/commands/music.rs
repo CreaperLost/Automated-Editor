@@ -124,6 +124,8 @@ mod tests {
             .status()
             .unwrap();
         assert!(status.success());
+        // The music library is the app's own folder, shared with other tests: one at a time.
+        let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let library_dir = library::dir();
         let mine = library::add(
             &library_dir,
@@ -261,6 +263,8 @@ mod tests {
             }
             None => song,
         };
+        // The music library is the app's own folder, shared with other tests: one at a time.
+        let _library = library::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let library_dir = library::dir();
         let mine = library::add(
             &library_dir,
