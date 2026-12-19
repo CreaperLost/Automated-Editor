@@ -384,9 +384,13 @@ pub fn run_pick(
     }];
     if !found.sections.is_empty() {
         lines.push(
-            "Once applied, check them with `storyboard` (a tile at each change); one undo \
-             takes them back."
-                .into(),
+            if apply {
+                "Check them with `storyboard` (a tile at each change); one undo takes them back."
+            } else {
+                "Once applied, check them with `storyboard` (a tile at each change); one undo \
+                 takes them back."
+            }
+            .into(),
         );
     }
     lines.extend(found.diagnostics.iter().cloned());

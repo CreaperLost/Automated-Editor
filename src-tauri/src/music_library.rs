@@ -606,6 +606,11 @@ pub struct Track {
 }
 
 /// The library's folder: the app's, or a test run's own.
+/// Held by tests that add a track of their own to the app's music folder and use it: two at
+/// once overwrite each other's list, and one's removal drops the other's track.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn dir() -> PathBuf {
     crate::style::store::config().join("music")
 }
