@@ -2631,6 +2631,20 @@ pub fn default_export_filename(project_name: &str) -> String {
     format!("{stem}.mp4")
 }
 
+/// Where a file asked for at `requested` goes: into it, named after `stem`, when it is a
+/// folder; with `extension` added when it names a file without one.
+pub fn destination_in(requested: &str, stem: &str, extension: &str) -> PathBuf {
+    let path = Path::new(requested.trim());
+    if path.is_dir() {
+        path.join(default_export_filename(stem))
+            .with_extension(extension)
+    } else if path.extension().is_none() {
+        path.with_extension(extension)
+    } else {
+        path.to_path_buf()
+    }
+}
+
 pub fn is_inside_bundle(path: &Path, bundle_root: Option<&Path>) -> bool {
     if let Some(bundle) = bundle_root {
         if let Ok(canonical_bundle) = dunce::canonicalize(bundle) {
@@ -3518,6 +3532,23 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_destination_folder_gets_the_file_name_and_a_bare_name_its_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().display().to_string();
+        let to = |d: &str, ext| super::destination_in(d, "My video", ext);
+        assert_eq!(to(&folder, "mp4"), dir.path().join("My video.mp4"));
+        assert_eq!(to(&folder, "srt"), dir.path().join("My video.srt"));
+        assert_eq!(
+            to(&format!("{folder}/take"), "mp4"),
+            dir.path().join("take.mp4")
+        );
+        assert_eq!(
+            to(&format!("{folder}/take.mov"), "mp4"),
+            dir.path().join("take.mov")
+        );
+    }
+
     use super::*;
     use crate::media::decode_h264_frame;
 

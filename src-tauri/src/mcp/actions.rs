@@ -3242,6 +3242,19 @@ fn zoom_span(ranges: &[crate::zoom::EditedRange]) -> Option<(u64, u64)> {
 
 /// "18 zooms, 3.2 s on average (1.5 to 8.0 s), 1.6x in" for suggestions, each as long as it
 /// stays on screen in the edit (the recording's time cut out of it is not shown).
+/// Why no zoom was suggested, said plainly: a recording without mouse data has nothing to
+/// zoom from, which the reader's file-by-file notes don't say.
+fn no_zoom_reasons(diagnostics: Vec<String>) -> Vec<String> {
+    if diagnostics.iter().any(|d| d.starts_with("No telemetry")) {
+        return vec![
+            "This recording has no mouse or key data, so there are no clicks to zoom on. \
+             Place zooms yourself with `op: create` where the words point at something."
+                .into(),
+        ];
+    }
+    diagnostics
+}
+
 fn describe_zooms(suggestions: &[crate::zoom::ZoomSuggestion]) -> String {
     let seconds: Vec<f64> = suggestions
         .iter()
@@ -3300,12 +3313,16 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 commands::project_zoom_suggestions_impl(ctx.state, before.handle.clone(), None)?
             }
         };
-        lines.push(if generation.suggestions.is_empty() {
-            "No zoom suggestions to add.".to_string()
+        if generation.suggestions.is_empty() {
+            lines.push("No zoom suggestions to add.".to_string());
+            lines.extend(no_zoom_reasons(generation.diagnostics));
         } else {
-            format!("Would add {}.", describe_zooms(&generation.suggestions))
-        });
-        lines.extend(generation.diagnostics);
+            lines.push(format!(
+                "Would add {}.",
+                describe_zooms(&generation.suggestions)
+            ));
+            lines.extend(generation.diagnostics);
+        }
         if args.settings.is_some() {
             lines.push(
                 "Nothing was saved: run it again without `apply: false` to use these settings."
@@ -3343,7 +3360,7 @@ fn run_zooms(ctx: &Ctx, args: ZoomArgs) -> Result<String, String> {
                 .collect();
             if ids.is_empty() {
                 lines.push("No zoom suggestions left to add.".into());
-                lines.extend(generation.diagnostics);
+                lines.extend(no_zoom_reasons(generation.diagnostics));
             } else if args.op == ZoomOp::Add {
                 commands::project_zoom_accept_impl(
                     ctx.state,
@@ -4651,7 +4668,11 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         } else {
             name
         };
-        settings.destination = Some(video_destination(&destination, &stem));
+        settings.destination = Some(
+            crate::export::destination_in(&destination, &stem, "mp4")
+                .display()
+                .to_string(),
+        );
     }
     if args.vertical {
         let started =
@@ -4727,21 +4748,6 @@ fn wait_for_export(
             }
         }
     }
-}
-
-/// Where a video asked for at `destination` goes: into it, named `stem`, when it is a folder;
-/// with `.mp4` added when it names a file without an extension.
-fn video_destination(destination: &str, stem: &str) -> String {
-    let path = std::path::Path::new(destination.trim());
-    if path.is_dir() {
-        path.join(crate::export::default_export_filename(stem))
-    } else if path.extension().is_none() {
-        path.with_extension("mp4")
-    } else {
-        path.to_path_buf()
-    }
-    .display()
-    .to_string()
 }
 
 /// Saves the file `kind` of the video, or of the short `short` (id, title or "all").
@@ -10535,15 +10541,15 @@ mod tests {
     }
 
     #[test]
-    fn a_video_destination_folder_gets_the_file_name_and_a_bare_name_gets_mp4() {
-        let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().display().to_string();
-        let out = |d: &str| std::path::PathBuf::from(video_destination(d, "My video"));
-        assert_eq!(out(&folder), dir.path().join("My video.mp4"));
-        assert_eq!(out(&format!("{folder}/take")), dir.path().join("take.mp4"));
-        assert_eq!(
-            out(&format!("{folder}/take.mov")),
-            dir.path().join("take.mov")
-        );
+    fn no_mouse_data_is_said_plainly_when_no_zoom_is_suggested() {
+        let missing = vec![
+            "No telemetry geometry file".to_string(),
+            "No telemetry events file".to_string(),
+        ];
+        let said = no_zoom_reasons(missing);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].contains("no mouse or key data") && said[0].contains("`op: create`"));
+        let other = vec!["No zoom interest; telemetry is empty".to_string()];
+        assert_eq!(no_zoom_reasons(other.clone()), other);
     }
 }
