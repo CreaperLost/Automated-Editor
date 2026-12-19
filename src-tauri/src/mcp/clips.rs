@@ -1048,7 +1048,15 @@ fn stack_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
 
 fn find_clips(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
     let before = opened(ctx)?;
+    let named = args.stream.is_some();
     let key = pick_sound(ctx, args.stream, Want::Transcribed)?;
+    // Each take of a video put together from takes has its own transcript: this reads one.
+    let others = match named {
+        true => Vec::new(),
+        false => with_reader(ctx.state, |reader| {
+            Ok(super::actions::also_spoken(reader, &key))
+        })?,
+    };
     let had: Vec<String> = with_reader(ctx.state, |reader| {
         Ok(reader
             .document()
@@ -1063,7 +1071,7 @@ fn find_clips(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             ctx.state,
             ctx.host.transcripts(),
             before.handle.clone(),
-            key,
+            key.clone(),
         )
     })?;
     let mut added: Vec<Short> = project
@@ -1090,6 +1098,13 @@ fn find_clips(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             } else {
                 &clip.idea
             }
+        ));
+    }
+    if !others.is_empty() {
+        lines.push(format!(
+            "These are from {key} only; also said on the timeline: {}. `find` with `stream` \
+             looks in each.",
+            others.join(", ")
         ));
     }
     text(applied(ctx, "clips", &before, lines)?)
