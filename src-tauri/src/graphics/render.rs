@@ -291,12 +291,19 @@ impl Spec {
         let mut files = Vec::new();
         list_files(&self.dir, &self.dir, &mut files)?;
         files.sort();
+        let mut greek = false;
         for (relative, path) in files {
             hasher.update(relative.as_bytes());
             hasher.update([0]);
             let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             hasher.update((bytes.len() as u64).to_le_bytes());
             hasher.update(&bytes);
+            greek |= is_text_file(&relative) && greek_bytes(&bytes);
+        }
+        // Rendered as Greek text (see `stage_render`); left out otherwise, so other renders
+        // keep their names.
+        if greek {
+            hasher.update(b"lang el\0");
         }
         // The style, so changing it (or picking another) renders it again.
         hasher.update(b"style\0");
@@ -310,6 +317,29 @@ impl Spec {
         let digest = hasher.finalize();
         Ok(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
     }
+}
+
+/// A graphic's text files: its page, scripts and variable values.
+fn is_text_file(relative: &str) -> bool {
+    let lower = relative.to_ascii_lowercase();
+    [".html", ".htm", ".js", ".json"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn greek_bytes(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(crate::transcript::language::has_greek)
+}
+
+/// Whether the graphic in `dir` has Greek words in its text files.
+fn written_in_greek(dir: &Path) -> bool {
+    let mut files = Vec::new();
+    if list_files(dir, dir, &mut files).is_err() {
+        return false;
+    }
+    files.iter().any(|(relative, path)| {
+        is_text_file(relative) && std::fs::read(path).is_ok_and(|b| greek_bytes(&b))
+    })
 }
 
 /// A digest of the source files of every graphic `document` places on a visible track, as
@@ -1141,6 +1171,16 @@ fn stage_render(
     // The video's look, after the composition's own defaults for the same tokens.
     let sized = super::look::inject_css(&sized, &spec.look);
     let sized = super::with_root_attribute(&sized, "data-mode", spec.mode);
+    // Greek words in capitals (a label's `text-transform: uppercase`) drop their accents only
+    // in a page whose language is Greek: under the templates' `lang="en"` Chrome draws ΤΈΛΟΣ.
+    let sized = match written_in_greek(stage) {
+        true => super::with_html_attribute(
+            &super::with_root_attribute(&sized, "lang", "el"),
+            "lang",
+            "el",
+        ),
+        false => sized,
+    };
     let split = |css: &str| match spec.mode {
         "split" => super::as_split_part(css, spec.width, spec.height),
         _ => css.to_string(),
@@ -1774,6 +1814,30 @@ mod tests {
         );
         assert!(moved[0] < 0.5, "the flat picture moved");
         assert!(moved[1] > 2.0, "the picture in 3D did not move");
+    }
+
+    /// Dogfood 19 Dec: Greek capitals under the templates' `lang="en"` kept their accents.
+    #[test]
+    fn a_graphic_in_greek_renders_as_a_greek_page() {
+        let root = tempfile::tempdir().unwrap();
+        let asset = super::super::create(root.path(), "blank", None, &Default::default()).unwrap();
+        let dir = super::super::folder(root.path(), &asset.id);
+        std::fs::write(dir.join("gsap.min.js"), "window.gsap = {};").unwrap();
+        let spec = Spec::new(root.path(), &asset, (1920, 1080), 4_000_000);
+        let staged = || {
+            let stage = tempfile::tempdir().unwrap();
+            stage_render(&spec, stage.path(), &AtomicBool::new(false)).unwrap();
+            std::fs::read_to_string(stage.path().join(super::super::ENTRY)).unwrap()
+        };
+        let english = staged();
+        assert!(!english.contains("lang=\"el\""));
+        let before = spec.hash().unwrap();
+        let entry = dir.join(super::super::ENTRY);
+        let html = std::fs::read_to_string(&entry).unwrap();
+        std::fs::write(&entry, html.replace("</body>", "<p>Τέλος</p></body>")).unwrap();
+        let greek = staged();
+        assert!(greek.contains("lang=\"el\"") && !greek.contains("lang=\"en\""));
+        assert_ne!(spec.hash().unwrap(), before);
     }
 
     /// KIT-1's acceptance: one hand-written graphic on roles and verbs takes another palette,

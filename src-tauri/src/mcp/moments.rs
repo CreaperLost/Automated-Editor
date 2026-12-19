@@ -247,6 +247,13 @@ fn line(m: &Moment) -> String {
 }
 
 fn describe(stored: &Stored, note: Option<String>) -> String {
+    if stored.moments.is_empty() {
+        // A calm talk: no loud lines, laughs, sudden quiet or game spikes.
+        return std::iter::once("No moments found in this edit.".to_string())
+            .chain(note)
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
     let mut lines = vec![format!(
         "{} in this edit (time, kind, strength 0-1, why):",
         plural(stored.moments.len(), "moment")
@@ -264,6 +271,21 @@ mod tests {
     use super::super::tests_support::lesson;
     use super::super::tools::{call, find as tool, Ctx, Output};
     use serde_json::{json, Value};
+
+    /// Dogfood 19 Dec: a calm talk listed a header with nothing under it.
+    #[test]
+    fn no_moments_says_so() {
+        let stored = crate::moments::Stored {
+            stamp: String::new(),
+            revision: 1,
+            moments: Vec::new(),
+            ai: None,
+        };
+        assert_eq!(
+            super::describe(&stored, None),
+            "No moments found in this edit."
+        );
+    }
 
     fn run(ctx: &mut Ctx, args: Value) -> String {
         let out = call(tool("moments").unwrap(), ctx, args).unwrap();
