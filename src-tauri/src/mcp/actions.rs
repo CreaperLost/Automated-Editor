@@ -4583,7 +4583,8 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportArgs {
-    /// The file to write. Default: next to the project, named after it.
+    /// The file to write, or a folder to write it in. Default: next to the project, named
+    /// after it.
     #[serde(default)]
     pub destination: Option<String>,
     /// Export settings to change, as in `settings export`, such as {"quality": "max"}.
@@ -4643,8 +4644,14 @@ fn export(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if let Some(wanted) = args.short {
         return export_shorts(ctx, &open.handle, &wanted, settings);
     }
-    if args.destination.is_some() {
-        settings.destination = args.destination;
+    if let Some(destination) = args.destination {
+        let name = with_reader(ctx.state, |reader| Ok(reader.summary.name.clone()))?;
+        let stem = if args.vertical {
+            format!("{name} (vertical)")
+        } else {
+            name
+        };
+        settings.destination = Some(video_destination(&destination, &stem));
     }
     if args.vertical {
         let started =
@@ -4720,6 +4727,21 @@ fn wait_for_export(
             }
         }
     }
+}
+
+/// Where a video asked for at `destination` goes: into it, named `stem`, when it is a folder;
+/// with `.mp4` added when it names a file without an extension.
+fn video_destination(destination: &str, stem: &str) -> String {
+    let path = std::path::Path::new(destination.trim());
+    if path.is_dir() {
+        path.join(crate::export::default_export_filename(stem))
+    } else if path.extension().is_none() {
+        path.with_extension("mp4")
+    } else {
+        path.to_path_buf()
+    }
+    .display()
+    .to_string()
 }
 
 /// Saves the file `kind` of the video, or of the short `short` (id, title or "all").
@@ -10510,5 +10532,18 @@ mod tests {
         assert!(call(&ctx, "fillers", json!({}))
             .unwrap_err()
             .contains("Nothing is transcribed yet"));
+    }
+
+    #[test]
+    fn a_video_destination_folder_gets_the_file_name_and_a_bare_name_gets_mp4() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().display().to_string();
+        let out = |d: &str| std::path::PathBuf::from(video_destination(d, "My video"));
+        assert_eq!(out(&folder), dir.path().join("My video.mp4"));
+        assert_eq!(out(&format!("{folder}/take")), dir.path().join("take.mp4"));
+        assert_eq!(
+            out(&format!("{folder}/take.mov")),
+            dir.path().join("take.mov")
+        );
     }
 }
