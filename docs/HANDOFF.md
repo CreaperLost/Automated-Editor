@@ -91,8 +91,9 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 
 **Product direction**
 - agentnativeinc/v2 review (28 Nov): George picked idea 1 only, the list of changes since the
-  last export (DLV-6, built). Ideas 2-4 (his words saved with agent runs, signed self-update,
-  credential check before upload) are not picked: don't build them unasked.
+  last export (DLV-6, built). 12 Dec: idea 2 (his words saved with agent runs) is back as
+  [AGT-7](ROADMAP.md#agt-7). Ideas 3-4 (signed self-update, credential check before upload) are
+  not picked: don't build them unasked.
 - Milestones: long-form tutorials → tutorial shorts → gaming shorts and videos (21 Oct).
   Faceless explainers (FCL) and publishing (PUB) were added 7 Nov and were the active work.
 - App first: improve the app, exposing each feature as an MCP tool/action as it is built.
@@ -141,8 +142,8 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 
 ## Ideas George turned down: never re-pitch
 
-- Word/forced alignment ("alignment is trash"); anchored notes / notes lane / "Ask AI about this";
-  a motion preview or MP4 with sound for the agent (11 Dec exception: short 5–20 s tie-breaker
+- Word/forced alignment ("alignment is trash"); a notes lane / "Ask AI about this" (timed notes
+  with a circle came back 12 Dec as [NOTE-1](ROADMAP.md#note-1)); a motion preview or MP4 with sound for the agent (11 Dec exception: short 5–20 s tie-breaker
   slices for Antigravity/Gemini under [GAM-6](ROADMAP.md#gam-6), not full-video agent review).
 - Learning from his corrections (unless strictly data-driven and user-approved: LOOP-1), watch
   folders and batch runs, automatic on-screen secret hiding.
@@ -154,7 +155,7 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
   notification blur, hiding the bubble during silences.
 - Turning down mouth noises that touch words (his words: never mention again).
 - Screen OCR (too heavy); selling features on caption accuracy (he doesn't care much).
-- Colour grading / LUTs (not now); a demonstration-only graphics default; per-preset references.
+- A demonstration-only graphics default; per-preset references.
 - Re-voicing/dubbing his voice: paused 18 Oct, open models not good enough (accent, lip sync).
 - Local Greek ASR (until a good model exists).
 

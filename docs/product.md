@@ -104,7 +104,8 @@ These are product decisions, not invitations to reopen old proposals.
   are refused or flagged on user imports. Every sound carries its licence. New bundled models
   must meet the commercial-use licence policy (MIT, Apache-2.0, GPL-3.0 as a separate component,
   or acceptable OpenRAIL terms); never non-commercial, research-only or revenue-capped.
-- Feedback stays in chat and the project plan, not a new notes lane. Learning must be a proposed
+- Feedback goes in chat, the project plan and timed notes for the agent (NOTE-1), not a notes
+  lane. Learning must be a proposed
   rule or a data-backed change the user accepts, never silent free-text learning. No autonomous
   creative fix-and-retry loops or agent motion/audio review pipeline.
 - Aim for about 100k tokens read per edit, a preference rather than an enforced limit. Correct
@@ -126,7 +127,6 @@ measured evidence that AeroEdits lacks something.
 ## Out of scope
 
 No second renderer, public marketplace, screen recorder inside the editor, automatic folder
-watch, anchored notes, automatic secret detection or translated subtitles (DLV-4, dropped
-1 Nov). Colour/LUT work, avatars, live collaboration, cloud rendering and an expanded model
+watch, automatic secret detection or translated subtitles (DLV-4, dropped 1 Nov). Avatars, live collaboration, cloud rendering and an expanded model
 catalogue are deferred. Re-voicing/lip sync stay paused until a suitable local, commercially
 licensed stack exists. After Effects integration is not scheduled.
