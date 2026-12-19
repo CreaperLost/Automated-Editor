@@ -811,7 +811,8 @@ pub(super) fn transcribed_stream(
 fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let state = ctx.state;
     let args: TranscriptParams = params(args)?;
-    let (key, view, on_short) = with_reader(state, |reader| {
+    let named = args.stream.is_some() || args.short.is_some();
+    let (key, view, on_short, others) = with_reader(state, |reader| {
         let document = &reader.history().current;
         let key = transcribed_stream(reader, args.stream)?;
         let transcript = store::load_transcript(reader.root(), &key)?
@@ -837,7 +838,11 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             None => document.transcript_clock(&key)?,
         };
         let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-        Ok((key, view, short.map(|s| s.id.clone())))
+        let others = match named {
+            true => Vec::new(),
+            false => super::actions::also_spoken(reader, &key),
+        };
+        Ok((key, view, short.map(|s| s.id.clone()), others))
     })?;
     let from = args.from_us.unwrap_or(0);
     let to = args.to_us.unwrap_or(u64::MAX);
@@ -861,6 +866,12 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         words.len()
     );
     out.push_str(&pack_lines(&words));
+    if !others.is_empty() {
+        out.push_str(&format!(
+            "Also said on the timeline, each with its own transcript (give `stream`): {}.\n",
+            others.join(", ")
+        ));
+    }
     text(out)
 }
 

@@ -608,6 +608,16 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
     out
 }
 
+/// Other transcribed speech playing on the timeline than `key`: a video put together from
+/// several takes has a transcript per take, and a pass on one leaves the others.
+pub(super) fn also_spoken(reader: &ProjectReader, key: &str) -> Vec<String> {
+    sounds(reader)
+        .into_iter()
+        .filter(|s| s.placed && s.transcribed && s.speech && s.key != key)
+        .map(|s| s.key)
+        .collect()
+}
+
 pub(super) enum Want {
     /// Speech on the timeline, else any sound there.
     Speech,
@@ -957,7 +967,11 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
             }
             sound_lines.push(line);
         }
-        lines.push(format!("Sounds: {}.", sound_lines.join("; ")));
+        lines.push(match sound_lines.is_empty() {
+            // A project made with no recording, before anything is imported.
+            true => "Sounds: none yet (`media_import` brings in takes).".to_string(),
+            false => format!("Sounds: {}.", sound_lines.join("; ")),
+        });
         lines.push(format!(
             "Zooms: {} in the edit. Layout: {}, {}. Captions: {}. Chapters: {}. Shorts (from a take): {}. Clips (cut from the video): {}.",
             document.zooms.len(),
@@ -2700,6 +2714,7 @@ fn fillers(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 
 fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     let before = opened(ctx)?;
+    let named = args.stream.is_some() || args.short.is_some();
     let stream = match args.stream {
         Some(stream) => Some(stream),
         None => take_voice(ctx, args.short.as_deref())?,
@@ -2856,6 +2871,17 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
             " (the rules only)".to_string()
         },
     )];
+    let others = match named {
+        true => Vec::new(),
+        false => with_reader(ctx.state, |reader| Ok(also_spoken(reader, &key)))?,
+    };
+    if !others.is_empty() {
+        lines.push(format!(
+            "Also said on the timeline, each with its own transcript: {}. Run `fillers` with \
+             `stream` for each.",
+            others.join(", ")
+        ));
+    }
     if let Some(error) = fallback {
         lines.push(format!(
             "The {} could not run ({error}), so the in-house review was used.",
@@ -7435,6 +7461,21 @@ mod tests {
                 (length + 2_550_000, 900_000, 2_150_000, id_of("take 2")),
             ]
         );
+        // Dogfood 19 Dec: a pass on the recording's words names the takes' transcripts too.
+        let takes: Vec<&str> = ids.iter().map(|i| i.2.as_str()).collect();
+        for (tool, args) in [
+            ("transcript_get", json!({})),
+            ("fillers", json!({ "apply": false, "review": "in-house" })),
+        ] {
+            let answer = call(&ctx, tool, args).unwrap();
+            assert!(
+                answer.contains("Also said on the timeline")
+                    && takes.iter().all(|t| answer.contains(t)),
+                "{tool}: {answer}"
+            );
+        }
+        let answer = call(&ctx, "transcript_get", json!({ "stream": takes[0] })).unwrap();
+        assert!(!answer.contains("Also said"), "{answer}");
     }
 
     #[test]
