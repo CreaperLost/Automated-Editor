@@ -447,6 +447,27 @@ fn ends_sentence(text: &str) -> bool {
     text.ends_with(['.', '?', '!', '\u{2026}', ';', '\u{37E}'])
 }
 
+/// Ends `kept` with `dropped`'s sentence stop when `dropped` ended a sentence and `kept` ends
+/// a clause (a comma or colon, replaced). A kept word with no stop is left alone: the cut may
+/// have taken the middle of a sentence ("open the [settings. Then click] save").
+fn take_sentence_end(kept: &mut String, dropped: &str) {
+    let is_stop = |c: char| matches!(c, '.' | '?' | '!' | '\u{2026}' | ';' | '\u{37E}');
+    if !ends_sentence(dropped) || !kept.ends_with([',', ':']) {
+        return;
+    }
+    let stop: String = dropped
+        .chars()
+        .rev()
+        .take_while(|&c| is_stop(c))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let trimmed = kept.trim_end_matches([',', ':']).len();
+    kept.truncate(trimmed);
+    kept.push_str(&stop);
+}
+
 /// `text` with its first letter a capital.
 fn capitalized(text: &str) -> String {
     match text.char_indices().find(|(_, c)| c.is_alphabetic()) {
@@ -488,6 +509,11 @@ pub fn build_cues(
         let span = mapper.edited_span_of(word.source_start_us, word.source_end_us);
         let Some((start_us, end_us)) = span.filter(|_| !mark.hidden) else {
             capitalize |= starts;
+            // A dropped word that ended a sentence hands its stop to the word kept before it:
+            // "So, so. First" with the second "so." cut reads "So. First", not "So, First".
+            if let Some((last, _, _, _)) = words.last_mut() {
+                take_sentence_end(&mut last.text, word.text.trim());
+            }
             hidden += u32::from(span.is_some());
             continue;
         };
@@ -1933,6 +1959,43 @@ mod tests {
             clear_of_camera(at, caption, canvas, (0.0, 0.0, 1920.0, 1080.0)),
             at
         );
+    }
+
+    /// Dogfood 19 Dec (Greek): "Ε, λοιπόν, λοιπόν. Πρώτα" with "Ε," and the second
+    /// "λοιπόν." cut read "Λοιπόν, Πρώτα".
+    #[test]
+    fn a_cut_sentence_end_moves_to_the_word_kept_before_it() {
+        let t = transcript(&[
+            ("Ε,", 0, 100),
+            ("λοιπόν,", 150, 300),
+            ("λοιπόν.", 350, 500),
+            ("Πρώτα", 600, 700),
+            ("πατάμε", 750, 900),
+            ("open", 1000, 1100),
+            ("the", 1150, 1200),
+            ("settings.", 1250, 1400),
+            ("Then", 1450, 1500),
+            ("save.", 1550, 1700),
+            ("Τι;", 1750, 1800),
+        ]);
+        // "Ε,", the second "λοιπόν." and "settings. Then" are cut.
+        let map = mapper(&[(150, 300), (600, 1200), (1550, 1800)]);
+        let settings = CaptionSettings {
+            max_words: 8,
+            ..Default::default()
+        };
+        let words: Vec<String> = build_cues(&t, &map, &settings)
+            .iter()
+            .flat_map(|c| c.words.iter().map(|w| w.text.clone()))
+            .collect();
+        // A kept word with no stop before a cut mid-sentence stays as it was.
+        assert_eq!(
+            words,
+            ["Λοιπόν.", "Πρώτα", "πατάμε", "open", "the", "Save.", "Τι;"]
+        );
+        let mut kept = String::from("so:");
+        take_sentence_end(&mut kept, "um?!");
+        assert_eq!(kept, "so?!");
     }
 
     /// Dogfood 30 Nov: "Um, today I ..." with "Um," cut showed "today I ...".
