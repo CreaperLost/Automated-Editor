@@ -1730,12 +1730,17 @@ fn undone(ctx: &Ctx, before: &Open, what: &str) -> Result<Vec<Output>, String> {
     let after = opened(ctx)?;
     ctx.changed_project();
     ctx.changed_proposals();
-    text(format!(
-        "{what} Length {} → {}, revision {}.",
-        clock(before.duration),
-        clock(after.duration),
-        after.revision
-    ))
+    // The length only when it changed, as `applied` says it.
+    let length = if after.duration == before.duration {
+        String::new()
+    } else {
+        format!(
+            " Length {} → {}.",
+            clock(before.duration),
+            clock(after.duration)
+        )
+    };
+    text(format!("{what}{length} Revision {}.", after.revision))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -6929,8 +6934,23 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     }
     ctx.changed_project();
     let now = commands::transcript::project_caption_cues_impl(ctx.state, open.handle, short)?;
-    let done = commands::transcript::caption_changes(&track.cues, &now.cues);
-    text(edit_said(&args, done, (track.cues.len(), now.cues.len())))
+    // What the marks did (from the track's by-hand counts before and after), and whether more
+    // lines than that changed on screen as the ones around re-flowed to fit.
+    let (was, is) = (track.counts, now.counts);
+    // A join that takes back a hand split counts as a join, and the other way round.
+    let done = crate::captions::CueCounts {
+        split: is.split.saturating_sub(was.split) + was.joined.saturating_sub(is.joined),
+        joined: is.joined.saturating_sub(was.joined) + was.split.saturating_sub(is.split),
+        held: 0,
+        hidden: is.hidden.saturating_sub(was.hidden),
+    };
+    let seen = commands::transcript::caption_changes(&track.cues, &now.cues);
+    let reflowed = seen.split + seen.joined > done.split + done.joined;
+    let mut said = edit_said(&args, done, (track.cues.len(), now.cues.len()));
+    if reflowed {
+        said.push_str(" Lines around them moved to fit.");
+    }
+    text(said)
 }
 
 /// The caption track's counts as a line of the list; `None` when nothing was split, joined
