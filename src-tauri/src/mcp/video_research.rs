@@ -107,7 +107,7 @@ pub struct VideoResearchArgs {
     #[serde(default)]
     pub section: Option<String>,
     /// Exact moments, seconds from the start (`frames`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "one_or_many")]
     pub at_s: Vec<f64>,
     /// 1024 px frames, at most 2, to read text on screen (`frames`).
     #[serde(default)]
@@ -117,7 +117,7 @@ pub struct VideoResearchArgs {
     #[serde(default)]
     pub region: Option<[f64; 4]>,
     /// The open project's moments, edited microseconds, one per `atS` (`compare`).
-    #[serde(default)]
+    #[serde(default, deserialize_with = "one_or_many")]
     pub at_us: Vec<u64>,
     /// A short or clip of the open project (id or title) for `compare`.
     #[serde(default)]
@@ -125,6 +125,24 @@ pub struct VideoResearchArgs {
     /// Each shot's type in `fromS`..`toS`, in order (`shots`).
     #[serde(default)]
     pub types: Vec<String>,
+}
+
+/// A list, or one value for a list of one (`atS: 12` as well as `atS: [12]`).
+fn one_or_many<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        Many(Vec<T>),
+        One(T),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::Many(v) => v,
+        OneOrMany::One(v) => vec![v],
+    })
 }
 
 fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -1482,8 +1500,9 @@ struct Numbers {
     cuts: Option<(f64, f64, usize)>,
     /// Zoom-ins a minute, their median scale and whether most ease; None with none.
     zooms: Option<(f64, f64, bool)>,
-    /// The share of the time a bed plays, how far under the voice, sound hits a minute.
-    sound: Option<(f64, Option<f64>, f64)>,
+    /// The share of the time a bed plays, how far under the voice, sound hits a minute, and
+    /// those that land on a picture event a minute (None when the picture is not measured).
+    sound: Option<(f64, Option<f64>, f64, Option<f64>)>,
     /// Graphics a minute and their median time on screen (s).
     graphics: Option<(f64, Option<f64>)>,
 }
@@ -1530,10 +1549,19 @@ fn numbers(m: &Measures) -> Numbers {
     let sound = m.sound.as_ref().map(|read| {
         let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
         let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
+        let shown: Vec<(u64, u64)> = m.graphics.as_ref().map_or(Vec::new(), |g| g.shown.clone());
+        let on_picture = (!m.transitions.is_empty() || !m.moves.is_empty()).then(|| {
+            read.hits
+                .iter()
+                .filter(|h| picture_event(h.at_us, &m.transitions, &m.moves, &shown).is_some())
+                .count() as f64
+                / minutes
+        });
         (
             share,
             read.bed_under_voice_db().map(f64::from),
             read.hits.len() as f64 / minutes,
+            on_picture,
         )
     });
     let graphics = m.graphics.as_ref().map(|g| (g.per_minute(), g.median_s()));
@@ -1855,7 +1883,8 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
     }
 
     // Sound.
-    let sounds: Vec<(f64, Option<f64>, f64)> = nums.iter().filter_map(|n| n.sound).collect();
+    let sounds: Vec<(f64, Option<f64>, f64, Option<f64>)> =
+        nums.iter().filter_map(|n| n.sound).collect();
     if sounds.is_empty() {
         said.push("- Sound: not measured (no sound read).".into());
     } else {
@@ -1886,13 +1915,30 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
             ));
             choices.insert("music".into(), json!({ "apply": false }));
         }
-        let hits: Vec<f64> = sounds.iter().map(|s| s.2).collect();
+        let all: Vec<f64> = sounds.iter().map(|s| s.2).collect();
+        let matched: Vec<f64> = sounds.iter().filter_map(|s| s.3).collect();
+        let hits = if matched.len() == sounds.len() {
+            matched
+        } else {
+            all.clone()
+        };
         let per_minute = median(&hits);
-        said.push(format!(
-            "- Sound effects: {per_minute:.1} a minute (sound); look at their moments to \
-             say what they go with.{}",
-            across(&hits, total, 1)
-        ));
+        said.push(if hits == all {
+            format!(
+                "- Sound effects: {per_minute:.1} a minute (sound), game and voice sounds \
+                 included: the picture is not measured to tell them apart; look at their \
+                 moments to say what they go with.{}",
+                across(&hits, total, 1)
+            )
+        } else {
+            format!(
+                "- Sound effects: {per_minute:.1} a minute land on a cut, zoom or graphic (sound \
+                 and rhythm), so likely the edit's; {:.1} a minute hit in all, the rest likely \
+                 the game's or the voice's.{}",
+                median(&all),
+                across(&hits, total, 1)
+            )
+        });
         choices.insert(
             "sounds".into(),
             json!({ "apply": per_minute >= 0.5,
@@ -1983,10 +2029,52 @@ fn sound(
     let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
     let dir = research::folder(root, id)?;
     let read = sound_read::read(&dir.join(&found.video), from, to, &speech, stop)?;
-    Ok(sound_text(&read, !lines.is_empty()))
+    let picture = (found.transitions.is_some() || found.moves.is_some()).then(|| {
+        (
+            found.transitions.clone().unwrap_or_default(),
+            found.moves.clone().unwrap_or_default(),
+        )
+    });
+    Ok(sound_text(&read, !lines.is_empty(), picture.as_ref()))
 }
 
-fn sound_text(read: &crate::media::sound_read::Reading, transcript: bool) -> String {
+/// Within this of a picture event, a short sound is taken as the edit's sound effect.
+const ON_PICTURE_US: u64 = 150_000;
+
+/// The picture event a sound at `at` lands on: a cut or transition, a zoom or pan starting, a
+/// graphic coming on. Edits put their sound effects there; a game's shots and bounces and the
+/// voice's plosives mostly fall elsewhere.
+fn picture_event(
+    at: u64,
+    transitions: &[Transition],
+    moves: &[Move],
+    graphics: &[(u64, u64)],
+) -> Option<&'static str> {
+    let near = |t: u64| t.abs_diff(at) <= ON_PICTURE_US;
+    if transitions
+        .iter()
+        .any(|t| near(t.start_us) || near(t.shot_start()))
+    {
+        Some("a cut")
+    } else if moves.iter().any(|m| near(m.start_us)) {
+        Some(
+            match moves.iter().find(|m| near(m.start_us)).map(|m| m.kind) {
+                Some(MoveKind::ZoomIn | MoveKind::ZoomOut) => "a zoom",
+                _ => "a pan",
+            },
+        )
+    } else if graphics.iter().any(|g| near(g.0)) {
+        Some("a graphic")
+    } else {
+        None
+    }
+}
+
+fn sound_text(
+    read: &crate::media::sound_read::Reading,
+    transcript: bool,
+    picture: Option<&(Vec<Transition>, Vec<Move>)>,
+) -> String {
     let db = |v: Option<f32>| v.map_or("not measured".to_string(), |v| format!("{v:.0} dBFS"));
     let mut out = vec![format!(
         "Sound from {} to {}:",
@@ -2042,18 +2130,30 @@ fn sound_text(read: &crate::media::sound_read::Reading, transcript: bool) -> Str
     if read.hits.is_empty() {
         out.push("- No short sounds hit.".into());
     } else {
+        let on = |at: u64| picture.and_then(|(t, m)| picture_event(at, t, m, &[]));
         out.push(format!(
-            "- {} short sound(s) hit ({} in pauses):",
+            "- {} short sound(s) hit ({} in pauses){}:",
             read.hits.len(),
-            read.hits.iter().filter(|h| !h.in_speech).count()
+            read.hits.iter().filter(|h| !h.in_speech).count(),
+            match picture {
+                Some(_) => format!(
+                    "; {} land on a cut, zoom or pan, so likely the edit's sound effects, the \
+                     rest likely the game's or the voice's",
+                    read.hits.iter().filter(|h| on(h.at_us).is_some()).count()
+                ),
+                None => "; the picture is not measured (`rhythm`), so game sounds are not told \
+                         apart from the edit's"
+                    .into(),
+            }
         ));
         for hit in read.hits.iter().take(30) {
             out.push(format!(
-                "  {} for {:.1} s, {:+.0} dB against the voice{}",
+                "  {} for {:.1} s, {:+.0} dB against the voice{}{}",
                 moment(hit.at_us),
                 hit.length_us as f64 / 1e6,
                 hit.over_db,
-                if hit.in_speech { ", over speech" } else { "" }
+                if hit.in_speech { ", over speech" } else { "" },
+                on(hit.at_us).map_or(String::new(), |e| format!(", on {e}"))
             ));
         }
     }
@@ -2160,6 +2260,27 @@ mod tests {
     /// A real video: `RESEARCH_URL=<link> cargo test --lib research_probe -- --ignored
     /// --nocapture` (research kept in `AEROEDITS_RESEARCH_DIR`, else the app's folder). Prints
     /// each answer and saves the boards beside the research.
+    /// Runs each `video_research` call in `RESEARCH_OPS` (a JSON list of arguments) on this
+    /// computer's research folder and prints the answers.
+    #[test]
+    #[ignore]
+    fn research_ops_probe() {
+        let Ok(ops) = std::env::var("RESEARCH_OPS") else {
+            return;
+        };
+        let host = super::super::tests_support::BareHost::default();
+        let ctx = Ctx::new(&host, "probe", false);
+        let ops: Vec<Value> = serde_json::from_str(&ops).unwrap();
+        for args in ops {
+            eprintln!("--- {args}");
+            for out in video_research(&ctx, args).unwrap() {
+                if let Output::Text(t) = out {
+                    eprintln!("{t}");
+                }
+            }
+        }
+    }
+
     #[test]
     #[ignore]
     fn research_probe() {
@@ -2482,14 +2603,19 @@ mod tests {
             }],
             changes: vec![(6_000_000, -8.0)],
         };
-        let text = sound_text(&read, true);
+        let cut = Transition {
+            kind: Kind::Cut,
+            start_us: 4_100_000,
+            end_us: 4_100_000,
+        };
+        let text = sound_text(&read, true, Some(&(vec![cut], Vec::new())));
         for said in [
             "Voice -20 dBFS, pauses -32 dBFS, dips between words -44 dBFS.",
             "plays 100% of the time: 0:00-0:10.",
             "sits 24 dB under the voice.",
             "ducks about 12 dB",
-            "1 short sound(s) hit (1 in pauses):",
-            "0:04 for 0.3 s, +4 dB against the voice",
+            "1 short sound(s) hit (1 in pauses); 1 land on a cut, zoom or pan",
+            "0:04 for 0.3 s, +4 dB against the voice, on a cut",
             "The music changes at 0:06 (-8 dB)",
         ] {
             assert!(text.contains(said), "{said:?} in:\n{text}");
@@ -2917,6 +3043,16 @@ A tutorial.
         );
         assert_eq!(read_notes(notes, None), notes.trim());
         assert!(read_notes("", None).starts_with("No notes yet"));
+    }
+
+    #[test]
+    fn one_moment_needs_no_list() {
+        let one: VideoResearchArgs =
+            serde_json::from_value(json!({ "op": "colours", "id": "x", "atS": 82.5 })).unwrap();
+        let many: VideoResearchArgs =
+            serde_json::from_value(json!({ "op": "colours", "id": "x", "atS": [1, 2.5] })).unwrap();
+        assert_eq!(one.at_s, [82.5]);
+        assert_eq!(many.at_s, [1.0, 2.5]);
     }
 
     #[test]

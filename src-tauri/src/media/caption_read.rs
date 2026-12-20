@@ -3,7 +3,9 @@
 //! part of the frame the agent says holds them. It reads no letters: the agent reads the words
 //! from sharp frames. Caption pixels are the ones that differ from the region as it looks with
 //! the least on it (the quietest frames), so it reads captions over a screen or a still shot
-//! best, and less well over footage that moves under them.
+//! best. Over footage that moves under them (gameplay), where even the quietest frames differ
+//! from that background, caption pixels are instead light letters with a dark outline around
+//! them, or the outline: captions over moving footage nearly always have one.
 use crate::style::measure::{self, Swatch};
 use std::io::Read;
 use std::path::Path;
@@ -24,6 +26,15 @@ const SHOWN: f32 = 0.004;
 const CHANGED: f32 = 0.003;
 /// The share of frames, quietest first, the background is the median of.
 const QUIET: f32 = 0.15;
+/// When frames differ from the background over this share of the region at the median, and
+/// the quietest ones over [`MOVING_QUIET`], the footage moves under the captions and letters
+/// are found by their outline.
+const MOVING: f32 = 0.25;
+const MOVING_QUIET: f32 = 0.03;
+/// Letters at least this light (luma), an outline at most this dark, this close (pixels).
+const LIGHT: u32 = 190;
+const DARK: u32 = 60;
+const NEAR: usize = 3;
 
 /// What was measured. Shares are of the whole frame.
 #[derive(Clone, Debug, PartialEq)]
@@ -236,6 +247,47 @@ pub fn analyse(
         })
         .collect();
     let share = |m: &Vec<bool>| m.iter().filter(|v| **v).count() as f32 / px as f32;
+    // Footage that moves: most frames differ from the background over much of the region,
+    // and even the quiet ones somewhat (a box caption on a still screen leaves those clear).
+    let median_share = |frames: &mut dyn Iterator<Item = usize>| {
+        let mut shares: Vec<u32> = frames.map(|f| (share(&masks[f]) * 1000.0) as u32).collect();
+        shares.sort_unstable();
+        shares
+            .get(shares.len() / 2)
+            .map_or(0.0, |s| *s as f32 / 1000.0)
+    };
+    let moving = median_share(&mut (0..n)) >= MOVING
+        && median_share(&mut quiet.iter().copied()) >= MOVING_QUIET;
+    if moving {
+        let masks: Vec<Vec<bool>> = frames.iter().map(|f| outlined(f, w, h)).collect();
+        return measure(frames, &masks, w, h, region, from_us, said);
+    }
+    let read = measure(frames, &masks, w, h, region, from_us, said);
+    // Footage that moves a little (a calm game scene) passes for a still background, and its
+    // motion for a caption that never goes: then light letters ringed dark, when found, win.
+    if read.shown >= 0.8 && read.outline.is_none() && read.boxed.is_none() {
+        let masks: Vec<Vec<bool>> = frames.iter().map(|f| outlined(f, w, h)).collect();
+        let ringed = measure(frames, &masks, w, h, region, from_us, said);
+        if ringed.outline.is_some() && ringed.fill.as_ref().is_some_and(|f| f.lightness() >= 70.0) {
+            return ringed;
+        }
+    }
+    read
+}
+
+/// Measures captions whose pixels are `masks` (one per frame).
+fn measure(
+    frames: &[Vec<u8>],
+    masks: &[Vec<bool>],
+    w: usize,
+    h: usize,
+    region: [f64; 4],
+    from_us: u64,
+    said: &[u64],
+) -> Reading {
+    let n = frames.len();
+    let px = w * h;
+    let share = |m: &Vec<bool>| m.iter().filter(|v| **v).count() as f32 / px as f32;
     let shown: Vec<bool> = masks.iter().map(|m| share(m) >= SHOWN).collect();
     // Changes, a run of changing frames counted once.
     let mut changes = Vec::new();
@@ -335,7 +387,7 @@ pub fn analyse(
                     .collect()
             })
             .collect(),
-        None => masks.clone(),
+        None => masks.to_vec(),
     };
     let (mut lines, mut words, mut heights, mut tops, mut bottoms) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -384,6 +436,43 @@ pub fn analyse(
     }
 }
 
+/// Letters over moving footage: light pixels with a dark one near, and those dark ones.
+fn outlined(frame: &[u8], w: usize, h: usize) -> Vec<bool> {
+    let luma: Vec<u32> = frame
+        .chunks_exact(3)
+        .map(|p| (p[0] as u32 * 299 + p[1] as u32 * 587 + p[2] as u32 * 114) / 1000)
+        .collect();
+    // Counts of light and dark pixels in every box from the top-left corner, so a square
+    // around a pixel is counted in four reads.
+    let integral = |pick: &dyn Fn(u32) -> bool| {
+        let mut sums = vec![0u32; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut row = 0;
+            for x in 0..w {
+                row += pick(luma[y * w + x]) as u32;
+                sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row;
+            }
+        }
+        sums
+    };
+    let light = integral(&|l| l >= LIGHT);
+    let dark = integral(&|l| l <= DARK);
+    let around = |sums: &[u32], x: usize, y: usize| {
+        let (x0, y0) = (x.saturating_sub(NEAR), y.saturating_sub(NEAR));
+        let (x1, y1) = ((x + NEAR + 1).min(w), (y + NEAR + 1).min(h));
+        sums[y1 * (w + 1) + x1] + sums[y0 * (w + 1) + x0]
+            - sums[y0 * (w + 1) + x1]
+            - sums[y1 * (w + 1) + x0]
+    };
+    (0..w * h)
+        .map(|p| {
+            let (x, y) = (p % w, p / w);
+            (luma[p] >= LIGHT && around(&dark, x, y) > 0)
+                || (luma[p] <= DARK && around(&light, x, y) > 0)
+        })
+        .collect()
+}
+
 /// The caption's colours from its pixels' main colours: a box when one colour takes most of
 /// it, the letters the biggest of the rest, an outline the darkest far from them, an emphasis
 /// the most colourful of a smaller share.
@@ -403,6 +492,19 @@ fn colours(
         .map(|s| (*s).clone());
     if boxed.is_some() {
         rest.remove(0);
+    }
+    // A thick dark outline can take more pixels than the letters it rings: then the letters
+    // are the big light colour after it.
+    if let (Some(first), false) = (rest.first().copied(), boxed.is_some()) {
+        let dark = first.chroma() < 50.0 && first.lightness() < 40.0;
+        if let Some(i) = rest.iter().position(|s| {
+            dark && s.share >= 0.1
+                && s.lightness() >= 70.0
+                && s.lightness() - first.lightness() >= 40.0
+        }) {
+            let light = rest.remove(i);
+            rest.insert(0, light);
+        }
     }
     let fill = rest.first().map(|s| (*s).clone());
     let Some(letters) = fill.clone() else {
@@ -488,6 +590,46 @@ mod tests {
         assert_eq!(read.fill.as_ref().unwrap().hex(), "#FAFAFA");
         assert_eq!(read.emphasis.as_ref().unwrap().hex(), "#E61E1E");
         assert!(read.boxed.is_none() && read.outline.is_none());
+    }
+
+    /// Noise that changes every frame, mid-grey (never as light or dark as a caption).
+    fn moving(w: usize, h: usize, seed: u32) -> Vec<u8> {
+        (0..w * h * 3)
+            .map(|i| {
+                let v =
+                    (i as u32 ^ seed.wrapping_mul(0x9E37_79B9)).wrapping_mul(2_654_435_761) >> 24;
+                (80 + v % 90) as u8
+            })
+            .collect()
+    }
+
+    #[test]
+    fn outlined_words_over_moving_footage_are_read_as_light_letters() {
+        let (w, h) = (200, 60);
+        let mut frames = Vec::new();
+        // A white word with a thick black outline on, then off, over footage that moves.
+        for (i, on) in [0, 0, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0].into_iter().enumerate() {
+            let mut f = moving(w, h, i as u32);
+            if on == 1 {
+                for &(x, y, bw, bh, rgb) in [(60, 18, 64, 24, [10, 10, 10])].iter().chain(&[
+                    (64, 22, 14, 16, [250u8, 250, 250]),
+                    (82, 22, 14, 16, [250, 250, 250]),
+                    (100, 22, 14, 16, [250, 250, 250]),
+                ]) {
+                    for yy in y..y + bh {
+                        for xx in x..x + bw {
+                            f[(yy * w + xx) * 3..(yy * w + xx) * 3 + 3].copy_from_slice(&rgb);
+                        }
+                    }
+                }
+            }
+            frames.push(f);
+        }
+        let read = analyse(&frames, w, h, [0.0, 0.5, 1.0, 0.5], 0, &[]);
+        assert!((read.shown - 5.0 / 12.0).abs() < 0.01, "{read:?}");
+        assert_eq!(read.fill.as_ref().unwrap().hex(), "#FAFAFA", "{read:?}");
+        assert_eq!(read.outline.as_ref().unwrap().hex(), "#0A0A0A", "{read:?}");
+        assert_eq!(read.changes, [200_000, 700_000]);
     }
 
     #[test]
