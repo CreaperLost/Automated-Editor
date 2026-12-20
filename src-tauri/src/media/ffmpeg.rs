@@ -569,15 +569,96 @@ pub fn assemble_audio_wav(
     for i in 0..parts.len() {
         graph.push_str(&format!("[a{i}]"));
     }
+    // The length is bound twice (the pad's own end and the output's `-t`), and the run is
+    // watched: a bare `apad` once wrote silence until the disk was full.
+    let seconds = seconds_arg(duration_us);
     graph.push_str(&format!(
-        "amix=inputs={}:normalize=0:dropout_transition=0,apad,atrim=end={}[out]",
+        "amix=inputs={}:normalize=0:dropout_transition=0,apad=whole_dur={seconds},atrim=end={seconds}[out]",
         parts.len(),
-        seconds_arg(duration_us)
     ));
     cmd.args(["-filter_complex", &graph, "-map", "[out]"])
-        .args(["-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-f", "wav"])
+        .args([
+            "-c:a",
+            "pcm_s16le",
+            "-ar",
+            "48000",
+            "-ac",
+            "2",
+            "-t",
+            &seconds,
+        ])
+        .args(["-f", "wav"])
         .arg(file_arg(target));
-    run(cmd, log, "Joining the recording's audio failed").map(|_| ())
+    // Twice the WAV's own size, and a minute plus twice its length (mixing runs far faster).
+    let bytes = (duration_us as u128 * 48_000 * 4 / 1_000_000) as u64;
+    let limits = Limits {
+        max_bytes: 2 * bytes + 64 * 1024,
+        timeout: std::time::Duration::from_secs(60)
+            + std::time::Duration::from_micros(2 * duration_us),
+    };
+    run_watched(
+        cmd,
+        log,
+        "Joining the recording's audio failed",
+        target,
+        limits,
+    )
+}
+
+/// How far a watched FFmpeg run may go before it is stopped.
+#[derive(Clone, Copy, Debug)]
+struct Limits {
+    max_bytes: u64,
+    timeout: std::time::Duration,
+}
+
+/// Runs FFmpeg writing `target`, stopping it (and deleting what it wrote) if the file grows
+/// past `limits.max_bytes` or the run takes longer than `limits.timeout`.
+fn run_watched(
+    mut cmd: Command,
+    mut log: File,
+    what: &str,
+    target: &Path,
+    limits: Limits,
+) -> Result<(), String> {
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("{what}: could not start FFmpeg: {e}"))?;
+    let started = std::time::Instant::now();
+    let stop = |child: &mut Child, why: String| {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = fs::remove_file(target);
+        Err(format!("{what}: {why}"))
+    };
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => {
+                let _ = fs::remove_file(target);
+                return Err(failure(what, &mut log));
+            }
+            Ok(None) => {}
+            Err(e) => return stop(&mut child, e.to_string()),
+        }
+        let size = fs::metadata(target).map(|m| m.len()).unwrap_or(0);
+        if size > limits.max_bytes {
+            return stop(
+                &mut child,
+                format!(
+                    "the file grew past {} MB, more than its length needs",
+                    limits.max_bytes / 1_000_000
+                ),
+            );
+        }
+        if started.elapsed() > limits.timeout {
+            return stop(
+                &mut child,
+                format!("it ran past {} s", limits.timeout.as_secs()),
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
 }
 
 /// Copies `source` to `target` with the chapters from an FFmpeg metadata file, keeping every
@@ -2155,6 +2236,83 @@ pub fn write_solid_mp4(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn joined_audio_is_exactly_its_length_and_a_runaway_run_is_stopped() {
+        if !super::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tone = |name: &str, seconds: &str| {
+            let path = dir.path().join(name);
+            let status = std::process::Command::new(super::ffmpeg_path().unwrap())
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg(format!("sine=frequency=440:duration={seconds}"))
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            path
+        };
+        // Two clips laid out with delays, the second running past the end asked for.
+        let parts = [
+            (tone("a.wav", "0.6"), 250_000),
+            (tone("b.wav", "1.0"), 1_100_000),
+        ];
+        let out = dir.path().join("joined.wav");
+        super::assemble_audio_wav(&parts, 1_500_000, &out).unwrap();
+        let length = super::duration_us(&out).unwrap();
+        // One 48 kHz sample is about 21 us: allow one.
+        assert!(length.abs_diff(1_500_000) <= 21, "{length} us");
+        let samples_bytes = 72_000 * 4;
+        let size = std::fs::metadata(&out).unwrap().len();
+        assert!(
+            (samples_bytes..samples_bytes + 256).contains(&size),
+            "{size} bytes"
+        );
+
+        // A run with no end is stopped at its size cap and leaves no file behind.
+        let endless = dir.path().join("endless.wav");
+        let (mut cmd, log) = super::command(&super::ffmpeg_path().unwrap()).unwrap();
+        cmd.args([
+            "-nostdin",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=stereo",
+        ])
+        .args(["-c:a", "pcm_s16le", "-f", "wav"])
+        .arg(&endless);
+        let limits = super::Limits {
+            max_bytes: 200_000,
+            timeout: std::time::Duration::from_secs(30),
+        };
+        let stopped = super::run_watched(cmd, log, "Endless", &endless, limits).unwrap_err();
+        assert!(stopped.contains("grew past"), "{stopped}");
+        assert!(!endless.exists());
+
+        // And at its time cap.
+        let (mut cmd, log) = super::command(&super::ffmpeg_path().unwrap()).unwrap();
+        cmd.args([
+            "-nostdin",
+            "-y",
+            "-re",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=8000:cl=mono",
+        ])
+        .args(["-c:a", "pcm_s16le", "-f", "wav"])
+        .arg(&endless);
+        let limits = super::Limits {
+            max_bytes: u64::MAX,
+            timeout: std::time::Duration::from_millis(800),
+        };
+        let stopped = super::run_watched(cmd, log, "Slow", &endless, limits).unwrap_err();
+        assert!(stopped.contains("ran past"), "{stopped}");
+        assert!(!endless.exists());
+    }
+
     use super::*;
 
     fn active_streams(values: impl IntoIterator<Item = usize>) -> Vec<(usize, std::time::Instant)> {
