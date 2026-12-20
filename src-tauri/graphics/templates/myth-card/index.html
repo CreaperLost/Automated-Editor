@@ -1,0 +1,294 @@
+<!doctype html>
+<!--
+  Myth card: an AeroEdits graphic (a HyperFrames composition) for gaming myth videos. A crumpled
+  ball of paper unfolds into a tilted card beside the action, a tab on top says which myth, and
+  the myth's words are typed onto it as they are said (`spoken`, filled by graphic_add from the
+  transcript; without it they type at an even pace). It brings itself in and out
+  (data-own-entrance), so it unfolds whether the app cuts or eases it.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "label", "type": "string", "label": "Tab", "default": "Myth #1"},
+    {"id": "title", "type": "string", "label": "The myth", "default": "You can survive a fall from any height in water"},
+    {"id": "spoken", "type": "string", "label": "Words said (word@seconds|..., filled for you)", "default": ""}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Myth card</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      /* The card beside the action: the right third, tilted a little. */
+      .spot {
+        position: absolute;
+        right: 5vw;
+        top: 13vh;
+        width: 36vw;
+        transform: rotate(-3deg);
+      }
+      .paper {
+        position: relative;
+        box-sizing: border-box;
+        border-radius: var(--surface-radius-small);
+        background: linear-gradient(135deg, var(--color-accent), var(--color-accent-2));
+        color: var(--color-on-accent);
+        box-shadow: 0 2vmin 5vmin color-mix(in srgb, var(--color-ink) 35%, transparent);
+        overflow: hidden;
+      }
+      /* Halftone dots, faint, like print on the paper. */
+      .paper::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(
+          color-mix(in srgb, var(--color-on-accent) 9%, transparent) 22%,
+          transparent 24%
+        );
+        background-size: 1.6vmin 1.6vmin;
+      }
+      .tab {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 1.2vmin;
+        padding: 1vmin 2.4vmin;
+        background: var(--color-on-accent);
+        color: var(--color-accent);
+        font-family: var(--type-font-title);
+        font-size: var(--type-label);
+        font-weight: var(--type-title-weight);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .tab::after {
+        content: "";
+        flex: 1;
+        height: 0.5vmin;
+        border-radius: 1vmin;
+        background: repeating-linear-gradient(
+          90deg,
+          var(--color-accent) 0 2vmin,
+          transparent 2vmin 3vmin
+        );
+        opacity: 0.6;
+      }
+      .title {
+        position: relative;
+        margin: 0;
+        padding: 2.6vmin 3vmin 3.2vmin;
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-heading) * 1.1);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: 1.12;
+        max-height: calc(var(--type-heading) * 1.1 * 1.12 * 5);
+        overflow-wrap: normal;
+      }
+      .title span {
+        display: inline-block;
+      }
+      /* Folds left in the paper after it opens. */
+      .folds {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+      .folds line {
+        stroke: var(--color-on-accent);
+        stroke-width: 0.35;
+        vector-effect: non-scaling-stroke;
+      }
+      .shade {
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          circle at 40% 35%,
+          transparent 10%,
+          color-mix(in srgb, var(--color-ink) 55%, transparent) 75%
+        );
+      }
+      @media (orientation: portrait) {
+        /* Above the action, off the platform's buttons on the right. */
+        .spot {
+          left: 7vw;
+          right: 15vw;
+          top: 9vh;
+          width: auto;
+          transform: rotate(-2deg);
+        }
+        .tab {
+          font-size: calc(var(--type-label) * 1.35);
+        }
+        .title {
+          font-size: calc(var(--type-heading) * 1.45);
+          max-height: calc(var(--type-heading) * 1.45 * 1.12 * 5);
+        }
+      }
+      /* In a short's split part: centred in the screen's part. */
+      [data-mode="split"] .spot {
+        left: 8vw;
+        right: 8vw;
+        top: 6vh;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="5"
+    >
+      <div class="spot" id="spot">
+        <div class="paper" id="paper">
+          <div class="tab" id="label" data-var-text="label">Myth #1</div>
+          <h1 class="title" id="title">You can survive a fall from any height in water</h1>
+          <svg class="folds" id="folds" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <line x1="0" y1="38" x2="100" y2="31" />
+            <line x1="0" y1="71" x2="100" y2="76" />
+            <line x1="34" y1="0" x2="29" y2="100" />
+            <line x1="68" y1="0" x2="72" y2="100" />
+            <line x1="0" y1="12" x2="45" y2="100" />
+          </svg>
+          <div class="shade" id="shade"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 5;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      const text = (id, fallback = "") => String(vars[id] ?? fallback);
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+
+      // The myth's words, one span each, so each can be typed on its own.
+      const title = document.getElementById("title");
+      const words = text("title", "You can survive a fall from any height in water")
+        .split(/\s+/)
+        .filter(Boolean);
+      title.textContent = "";
+      const spans = words.map((word, i) => {
+        const span = document.createElement("span");
+        span.textContent = word;
+        title.append(span);
+        if (i < words.length - 1) title.append(" ");
+        return span;
+      });
+      // Smaller until it fits its five lines.
+      {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(title).fontSize);
+        for (
+          let n = 0;
+          n < 40 && (title.scrollHeight > title.clientHeight + 1 || title.scrollWidth > title.clientWidth + 1);
+          n++
+        ) {
+          size *= 0.93;
+          title.style.fontSize = `${size / unit}vmin`;
+          title.style.maxHeight = "none";
+        }
+      }
+
+      // The paper: a crumpled ball (a ragged shape round the middle) opening to the whole card.
+      const SIDES = [
+        [0, 0], [33, 0], [66, 0], [100, 0], [100, 33], [100, 66],
+        [100, 100], [66, 100], [33, 100], [0, 100], [0, 66], [0, 33],
+      ];
+      const ragged = [0.9, 1.25, 0.8, 1.15, 0.95, 1.3, 0.85, 1.1, 0.75, 1.2, 1.0, 0.9];
+      const ball = SIDES.map(([x, y], i) => {
+        const dx = x - 50;
+        const dy = y - 50;
+        const r = (9 * ragged[i]) / Math.hypot(dx, dy);
+        return [50 + dx * r, 50 + dy * r];
+      });
+      const polygon = (points) => `polygon(${points.map(([x, y]) => `${x.toFixed(2)}% ${y.toFixed(2)}%`).join(", ")})`;
+      const paper = document.getElementById("paper");
+      const spot = document.getElementById("spot");
+      const tall = matchMedia("(orientation: portrait)").matches;
+      const rest = tall ? -2 : -3;
+      const open = Math.min(0.75, length * 0.2);
+      tl.fromTo(
+        paper,
+        { clipPath: polygon(ball) },
+        { clipPath: polygon(SIDES), duration: open, immediateRender: true },
+        0
+      );
+      tl.fromTo(
+        spot,
+        { rotation: rest - 38, scale: 0.6, opacity: 0 },
+        { rotation: rest, scale: 1, opacity: 1, duration: open, immediateRender: true },
+        0
+      );
+      tl.set(spot, { opacity: 1 }, 0.04);
+      // The crumple's shadow and creases fade as it flattens; faint folds stay.
+      tl.fromTo("#shade", { opacity: 1 }, { opacity: 0, duration: open, immediateRender: true }, 0);
+      tl.fromTo("#folds", { opacity: 0.9 }, { opacity: 0.16, duration: open, immediateRender: true }, 0);
+
+      // When each word is typed: when it is said, if it is (in order), else just after the one
+      // before it.
+      const plain = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+      const said = text("spoken")
+        .split("|")
+        .map((pair) => {
+          const at = pair.lastIndexOf("@");
+          return at < 0 ? null : { word: plain(pair.slice(0, at)), t: parseFloat(pair.slice(at + 1)) };
+        })
+        .filter((s) => s && s.word && Number.isFinite(s.t));
+      const out = Math.min(0.3, length * 0.08);
+      const last = Math.max(open, length - out - 0.5);
+      const step = Math.min(0.16, (last - open) / Math.max(1, words.length));
+      let from = 0;
+      let at = open - step;
+      spans.forEach((span, i) => {
+        let when = at + step;
+        const found = said.findIndex((s, j) => j >= from && s.word === plain(words[i]));
+        if (found >= 0 && said[found].t >= at) {
+          when = said[found].t;
+          from = found + 1;
+        }
+        at = Math.min(Math.max(when, open * 0.8), last);
+        tl.fromTo(
+          span,
+          { opacity: 0, y: Math.min(innerWidth, innerHeight) * 0.012 },
+          { opacity: 1, y: 0, duration: 0.08, immediateRender: true },
+          at
+        );
+      });
+
+      // Gone by the last frame: a quick drop away.
+      const leave = Math.max(open + 0.2, length - out - 1 / 30);
+      tl.to(spot, { scale: 0.85, opacity: 0, rotation: rest + 6, duration: out, ease: m.n.easeIn }, leave);
+      m.done();
+    </script>
+  </body>
+</html>

@@ -57,6 +57,8 @@ pub struct EditLayout {
     #[serde(skip)]
     pub webcam_border_width: u32,
     #[serde(skip)]
+    pub webcam_border_edge: crate::style::BorderEdge,
+    #[serde(skip)]
     pub webcam_shadow: bool,
     /// Behind the person in the camera, from their matte (FX-1).
     #[serde(skip)]
@@ -124,6 +126,7 @@ impl Default for EditLayout {
             screen_scale_pct: 84.0,
             webcam_border_color: "#6366f1".into(),
             webcam_border_width: MAX_BORDER_WIDTH,
+            webcam_border_edge: crate::style::BorderEdge::Straight,
             webcam_mirror: true,
             webcam_shadow: true,
             webcam_backdrop: crate::style::CameraBackdrop::None,

@@ -92,6 +92,8 @@ pub enum Kind {
     CaptionsCrossSplit,
     GraphicUnderPlatformUi,
     GraphicFramesNotChecked,
+    NothingChanges,
+    QuietGameplay,
 }
 
 impl Kind {
@@ -243,6 +245,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     graphic_reading_time(&mut out, root, document);
     graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
+    pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
         duration_us: document.duration_us(),
@@ -742,6 +745,143 @@ fn zooms(out: &mut Builder, document: &EditDocument) {
         }
         // A cut through a zoom's glide in or out no longer makes it jump: the glide is timed on
         // the edited video (`zoom::kept_stretches`).
+    }
+}
+
+/// The pace a preset asks for (its choices' `pace`): a change on screen at least every
+/// `changeEveryS`, and no talk-free stretch longer than `quietS` left at normal speed.
+/// Missing or 0 checks nothing (Tutorial).
+fn pace_choices(document: &EditDocument) -> (Option<u64>, Option<u64>) {
+    let preset = crate::preset::of(document);
+    let us = |key: &str| {
+        preset
+            .choices
+            .get("pace")
+            .and_then(|pace| pace.get(key))
+            .and_then(|v| v.as_f64())
+            .filter(|s| *s > 0.0)
+            .map(|s| (s * 1e6) as u64)
+    };
+    (us("changeEveryS"), us("quietS"))
+}
+
+/// Where the picture changes on the edited timeline: cuts, zoom and effect starts, clips on
+/// video tracks coming and going (graphics, B-roll, camera) and layout switches. Sorted.
+fn picture_changes(document: &EditDocument) -> Vec<u64> {
+    let mut at: Vec<u64> = Vec::new();
+    if let Some((_, clock)) = edit_clock(document) {
+        at.extend(
+            pieces(&clock)
+                .iter()
+                .filter(|p| p.cut_before)
+                .map(|p| p.edited_start),
+        );
+    }
+    at.extend(
+        document
+            .zooms_with_ranges()
+            .iter()
+            .filter_map(|z| z.edited_ranges.first().map(|r| r.start_us)),
+    );
+    for effect in &document.effects {
+        if effect.kind.sound() {
+            continue;
+        }
+        if let Some(asset) = &effect.asset {
+            let clock = document.picture_clock(asset);
+            at.extend(clock.source_to_edited_us(effect.start_us));
+        }
+    }
+    for track in document.sequence.video_tracks() {
+        for clip in &track.clips {
+            at.push(clip.start_us);
+            at.push(clip.end_us());
+        }
+    }
+    for section in &document.layouts.sections {
+        let asset = section.media.clone().or_else(|| {
+            document
+                .assets
+                .iter()
+                .find(|a| a.is_recording())
+                .map(|a| a.id.clone())
+        });
+        if let Some(asset) = asset {
+            at.extend(
+                document
+                    .picture_clock(&asset)
+                    .source_to_edited_us(section.source_start_us),
+            );
+        }
+    }
+    at.sort_unstable();
+    at.dedup();
+    at
+}
+
+/// Stretches longer than `most` between neighbouring `marks` (with the video's start and
+/// `end`), as (start, end).
+fn longer_gaps(marks: &[u64], end: u64, most: u64) -> Vec<(u64, u64)> {
+    let mut points: Vec<u64> = std::iter::once(0)
+        .chain(marks.iter().copied().filter(|&t| t < end))
+        .chain(std::iter::once(end))
+        .collect();
+    points.sort_unstable();
+    points
+        .windows(2)
+        .filter(|w| w[1] - w[0] > most)
+        .map(|w| (w[0], w[1]))
+        .collect()
+}
+
+/// Gaming pace (the preset's `pace`): stretches where nothing on screen changes, and long
+/// stretches with no one talking, to speed up or cut.
+fn pace(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, TimelineMapper)]) {
+    let (change_every, quiet) = pace_choices(document);
+    let end = document.duration_us();
+    if let Some(most) = change_every {
+        for (start, stop) in longer_gaps(&picture_changes(document), end, most) {
+            out.push(
+                Kind::NothingChanges,
+                Severity::Warning,
+                "Nothing changes on screen".into(),
+                format!(
+                    "{} with no cut, zoom, effect or graphic at {} (the preset wants a change \
+                     every {}): add a snap zoom, a camera punch, a sticker or a cut.",
+                    seconds(stop - start),
+                    clock(start),
+                    seconds(most)
+                ),
+            )
+            .at(start, stop);
+        }
+    }
+    let Some(most) = quiet else {
+        return;
+    };
+    let mut said: Vec<u64> = Vec::new();
+    for (transcript, mapper) in speech {
+        for word in transcript.words.iter().filter(|w| w.kind == WordKind::Word) {
+            said.extend(mapper.source_to_edited_us(word.source_start_us));
+            said.extend(mapper.source_to_edited_us(word.source_end_us.saturating_sub(1)));
+        }
+    }
+    if said.is_empty() {
+        return;
+    }
+    for (start, stop) in longer_gaps(&said, end, most) {
+        out.push(
+            Kind::QuietGameplay,
+            Severity::Info,
+            "Long stretch with no talking".into(),
+            format!(
+                "No one talks for {} at {}: unless the game shows something worth watching, \
+                 speed it up (`speed`, 2 to 4 times, with a whoosh) or cut it.",
+                seconds(stop - start),
+                clock(start)
+            ),
+        )
+        .at(start, stop);
     }
 }
 
@@ -1833,6 +1973,17 @@ fn finding_line(f: &Finding) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaps_count_from_the_start_and_to_the_end() {
+        let s = 1_000_000;
+        assert_eq!(
+            longer_gaps(&[2 * s, 3 * s, 12 * s, 30 * s], 20 * s, 4 * s),
+            vec![(3 * s, 12 * s), (12 * s, 20 * s)]
+        );
+        assert!(longer_gaps(&[], 3 * s, 4 * s).is_empty());
+        assert_eq!(longer_gaps(&[], 9 * s, 4 * s), vec![(0, 9 * s)]);
+    }
     use crate::sequence::edit::SequenceEdit;
     use crate::transcript::{test_word, ProviderKind};
     use crate::zoom::EditedRange;

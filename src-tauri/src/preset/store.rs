@@ -565,6 +565,7 @@ mod tests {
                 "Clips",
                 "Faceless long",
                 "Faceless short",
+                "GTA 6",
                 "Racing long"
             ]
         );

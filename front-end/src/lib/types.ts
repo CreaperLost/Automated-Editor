@@ -795,7 +795,10 @@ export type EffectKind =
   | "musicDrop"
   | "bleep"
   | "pitchUp"
-  | "echo";
+  | "echo"
+  | "tint"
+  | "camPunch"
+  | "backdropFlash";
 
 /** A snap zoom's, shake's or flash's own settings (HYP-2), or a freeze's arrow (HYP-6). */
 export interface EffectHype {
@@ -1118,6 +1121,8 @@ export interface Style {
     camera: {
       borderColor: string;
       borderWidth: number;
+      /** The border's outer edge: straight, or torn paper. */
+      borderEdge?: "straight" | "torn";
       shadow: boolean;
       /** Behind the person in the camera, from their matte (FX-1). */
       background?: CameraBackdrop;

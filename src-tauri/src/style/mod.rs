@@ -517,6 +517,9 @@ pub struct CameraLook {
     pub border_color: String,
     /// 0 (none) to 8.
     pub border_width: u32,
+    /// The border's outer edge: `straight`, or `torn` (a sheet of paper torn round the
+    /// camera, wider than the border width says).
+    pub border_edge: BorderEdge,
     pub shadow: bool,
     /// Behind the person in the camera (FX-1): `none`, `blur`, `remove` (what is behind the
     /// camera shows through) or `color` (`backgroundColor`).
@@ -524,6 +527,17 @@ pub struct CameraLook {
     pub background_color: String,
     /// The camera picture's colour (FX-5).
     pub grade: Grade,
+}
+
+/// The outer edge of the camera's border.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum BorderEdge {
+    #[default]
+    Straight,
+    Torn,
 }
 
 /// A colour grade (FX-5): every control at 0 and no `lut` leaves the picture as filmed.
@@ -661,6 +675,7 @@ impl Default for CameraLook {
         Self {
             border_color: "#6366F1".into(),
             border_width: MAX_BORDER_WIDTH,
+            border_edge: BorderEdge::Straight,
             shadow: true,
             background: CameraBackdrop::None,
             background_color: "#1F2937".into(),
@@ -693,7 +708,78 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    vec![Style::default(), broadsheet(), high_energy()]
+    vec![Style::default(), broadsheet(), high_energy(), gta6()]
+}
+
+/// The name of the GTA 6 style.
+pub const GTA6: &str = "GTA 6";
+
+/// GTA 6 gaming videos (myths first), from five channels studied 20 Dec (their notes in the
+/// research folder): the best of each, as lookalikes of the idea and none of their assets. A
+/// swoosh wipe with the myth's number, a paper card typing the myth as it is said, a stamp or a
+/// blinking check for the verdict with a tint before it, the camera in torn paper punching in
+/// on a shock, heavy outlined words. Words on screen in the video's language.
+fn gta6() -> Style {
+    let kind = |name: &str, trigger: &str| GraphicKind {
+        name: name.into(),
+        trigger: trigger.into(),
+        ..Default::default()
+    };
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    Style {
+        name: GTA6.into(),
+        parts: parts::PartNames {
+            colours: "gta6".into(),
+            type_: "bold".into(),
+            motion: "kinetic".into(),
+        },
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Pop,
+            weight: 800,
+            text_color: "#FFFFFF".into(),
+            outline: true,
+            outline_width: 2.2,
+            ..CaptionsLook::default()
+        },
+        frame: Frame {
+            camera: CameraLook {
+                border_color: "#5EE6F0".into(),
+                border_width: MAX_BORDER_WIDTH,
+                border_edge: BorderEdge::Torn,
+                shadow: false,
+                ..CameraLook::default()
+            },
+            ..Frame::default()
+        },
+        motion: lines(&[
+            "Each myth opens on a swoosh wipe with its number over the cut, then its card unfolds beside the action and types the myth as it is said.",
+            "Before a verdict a tint builds for about 2 s (red for busted, green for confirmed); the verdict lands on its word as a stamp, or as a blinking check or cross with the background flashing behind the person.",
+            "Reactions are hits: a sticker pops for about 1.5 s, the camera punches in on a shock, a glitch on an impact.",
+        ]),
+        kinds: vec![
+            kind("myth opener", "Each myth's start, on the cut into it: its number (template swoosh-title, \"Μύθος #3\" or \"Myth #3\")."),
+            kind("myth", "Each myth as it is first said: its number and the myth typed in step with the voice (template myth-card)."),
+            kind("verdict", "The word that settles a myth: a stamp (template myth-verdict), busted or confirmed, with a tint before it."),
+            kind("quick verdict", "A myth settled in passing or over the camera: a blinking check or cross (template check-verdict) with a backdrop_flash effect."),
+            kind("reaction", "A joke, fail or shock: a reaction picture or one word on a sticker (template sticker)."),
+        ],
+        rules: lines(&[
+            "Every word on screen in the video's language: Greek (\"Μύθος #1\", \"ΚΑΤΑΡΡΙΦΘΗΚΕ\", \"ΙΣΧΥΕΙ\") or English (\"Myth #1\", \"Busted\", \"Confirmed\").",
+            "One myth card per myth, never two at once; it sits beside the action, never over the thing being tested.",
+            "Verdicts are only busted or confirmed: the accent gradient or a cross for busted, the good colour or a check for confirmed.",
+            "Stickers are hits, not decoration: at most one every 10 seconds.",
+        ]),
+        sound: StyleSound {
+            policy: "A whoosh on each swoosh wipe, a pop on every sticker, a long riser under \
+                     each tint, the wrong buzzer or right chime on each verdict, a glitch on an \
+                     impact, a music bed under the voice."
+                .into(),
+            per_minute: 12,
+            gap_s: 1.0,
+            ..StyleSound::default()
+        },
+        ..Style::default()
+    }
 }
 
 /// The name of the high-energy gameplay style (HYP-5).
@@ -1152,6 +1238,7 @@ pub fn dress_with(document: &mut EditDocument, style: &Style) {
     layout.screen_lean_deg = frame.screen.lean_deg;
     layout.webcam_border_color = frame.camera.border_color.clone();
     layout.webcam_border_width = frame.camera.border_width;
+    layout.webcam_border_edge = frame.camera.border_edge;
     layout.webcam_shadow = frame.camera.shadow;
     layout.webcam_backdrop = frame.camera.background;
     layout.webcam_backdrop_color = frame.camera.background_color.clone();

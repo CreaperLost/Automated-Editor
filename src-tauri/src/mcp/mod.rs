@@ -1591,7 +1591,9 @@ mod tests {
         // item `html` (an own graphic drawn on the plan board), 55,216; 55,300. 14 Dec (GEN-2):
         // `library` characters and `faceless` `cast` `characters`, 55,442; 55,500. 14 Dec
         // (KIT-8): `library` style `op: kit` takes `video_research` ids, 55,515; 55,600.
+        // 20 Dec (GTA-1): `effects` `tint`, `cam_punch` and `backdrop_flash`, about 55,780;
+        // 55,850.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 55_600, "the tool list grew to {size} characters");
+        assert!(size < 55_850, "the tool list grew to {size} characters");
     }
 }

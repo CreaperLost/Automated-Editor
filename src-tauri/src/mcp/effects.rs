@@ -21,7 +21,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         behind_person (person in front) on a graphic clip (`graphic`). add: `kind`, `box` (0..1 of the frame as frame_render shows it at \
         `atUs`/`atWord`) until `untilUs` (default +5 s); it stays on what the recording shows \
         there. snap_zoom (`box` middle or `face`; amount 1.1-1.6, `frames` 0-3, `easeOut`), \
-        shake (amount 0.1-1, `decay` 0-1), flash (`color`): the whole frame under captions, \
+        shake (amount 0.1-1, `decay` 0-1), flash (`color`), tint (`color` builds to the \
+        end, 2 s, red), cam_punch (camera punches in, amount 1.05-1.6), backdrop_flash (the \
+        person's background blinks then holds `color`, green): the whole frame under captions, \
         0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights, `arrow` points at it), music_drop (1 s, back \
         with a hit), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
         move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
@@ -59,6 +61,9 @@ pub enum Kind {
     Bleep,
     PitchUp,
     Echo,
+    Tint,
+    CamPunch,
+    BackdropFlash,
 }
 
 impl From<Kind> for EffectKind {
@@ -79,6 +84,9 @@ impl From<Kind> for EffectKind {
             Kind::Bleep => Self::Bleep,
             Kind::PitchUp => Self::PitchUp,
             Kind::Echo => Self::Echo,
+            Kind::Tint => Self::Tint,
+            Kind::CamPunch => Self::CamPunch,
+            Kind::BackdropFlash => Self::BackdropFlash,
         }
     }
 }
@@ -226,7 +234,12 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
             let (at, word_end) = span(&args)?.ok_or("Give `atUs` or `atWord`")?;
             let boxless = match kind {
-                EffectKind::Shake | EffectKind::Flash | EffectKind::Freeze => true,
+                EffectKind::Shake
+                | EffectKind::Flash
+                | EffectKind::Freeze
+                | EffectKind::Tint
+                | EffectKind::CamPunch
+                | EffectKind::BackdropFlash => true,
                 _ if kind.sound() => true,
                 EffectKind::SnapZoom => args.face,
                 _ => false,
@@ -253,6 +266,9 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 EffectKind::SnapZoom => 800_000,
                 EffectKind::Shake => 500_000,
                 EffectKind::Flash => 250_000,
+                EffectKind::Tint => 2_000_000,
+                EffectKind::CamPunch => 600_000,
+                EffectKind::BackdropFlash => 1_500_000,
                 EffectKind::Freeze => 1_500_000,
                 EffectKind::MusicDrop => 1_000_000,
                 _ if kind.sound() => 400_000,

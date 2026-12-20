@@ -595,7 +595,7 @@ macro_rules! files {
 }
 
 static BUILTIN_COLOURS: &[(&str, &str)] =
-    files!("colours": "app.json", "broadsheet.json", "slate.json");
+    files!("colours": "app.json", "broadsheet.json", "slate.json", "gta6.json");
 static BUILTIN_TYPE: &[(&str, &str)] = files!("type": "app.json", "bold.json", "broadsheet.json");
 static BUILTIN_MOTION: &[(&str, &str)] =
     files!("motion": "calm.json", "snappy.json", "firm.json", "kinetic.json");

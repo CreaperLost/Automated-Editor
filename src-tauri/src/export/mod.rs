@@ -1202,22 +1202,35 @@ impl SceneEvaluator {
             }
             // The person over a blurred, left-out or plain background (FX-1), or cut out of
             // their room in front of the screen (a presenter, LAY-4).
-            let (backdrop, strength) = if slot.cutout > 0.0 {
-                (crate::style::CameraBackdrop::Remove, slot.cutout)
+            // A background flash (a verdict's "yes") takes the backdrop while it shows.
+            let flash = screen_clip.and_then(|clip| {
+                crate::effects::backdrop_flash_at(&self.document.effects, &clip.asset, real(clip))
+            });
+            let (backdrop, color, strength) = if let Some((color, strength)) = &flash {
+                (
+                    crate::style::CameraBackdrop::Color,
+                    color.as_str(),
+                    *strength,
+                )
+            } else if slot.cutout > 0.0 {
+                (
+                    crate::style::CameraBackdrop::Remove,
+                    style.webcam_backdrop_color.as_str(),
+                    slot.cutout,
+                )
             } else {
-                (style.webcam_backdrop, 1.0)
+                (
+                    style.webcam_backdrop,
+                    style.webcam_backdrop_color.as_str(),
+                    1.0,
+                )
             };
             if backdrop != crate::style::CameraBackdrop::None {
                 if let Some(matte) = shown
                     .webcam
                     .and_then(|clip| self.camera_matte(clip, at(clip)))
                 {
-                    scene.camera_backdrop(
-                        backdrop,
-                        &style.webcam_backdrop_color,
-                        matte,
-                        strength,
-                    )?;
+                    scene.camera_backdrop(backdrop, color, matte, strength)?;
                 }
             }
             // A bubble gets out of the way of work under it.
@@ -1317,10 +1330,11 @@ impl SceneEvaluator {
         Ok(scene)
     }
 
-    /// Snap zooms and shakes move everything drawn so far, then a flash covers it (HYP-2):
+    /// Snap zooms and shakes move everything drawn so far, a camera punch the camera on top of
+    /// that, a tint builds over it, then a flash covers it (HYP-2):
     /// captions and the graphics over everything stay still and clear.
     fn push_frame_effects(&self, scene: &mut Scene, asset: &str, local: u64) -> Result<(), String> {
-        use crate::effects::{flash_at, frame_view_at, EffectKind};
+        use crate::effects::{cam_punch_at, flash_at, frame_view_at, tint_at, EffectKind};
         let effects = &self.document.effects;
         if !effects.iter().any(|e| e.kind.whole_frame()) {
             return Ok(());
@@ -1350,6 +1364,10 @@ impl SceneEvaluator {
         };
         let view = frame_view_at(effects, asset, local, w, h, point);
         scene.move_frame(view);
+        scene.punch_camera(cam_punch_at(effects, asset, local));
+        if let Some((rgb, strength)) = tint_at(effects, asset, local) {
+            scene.push_tint(rgb, strength)?;
+        }
         if let Some((rgb, opacity)) = flash_at(effects, asset, local) {
             scene.push_flash(rgb, opacity)?;
         }

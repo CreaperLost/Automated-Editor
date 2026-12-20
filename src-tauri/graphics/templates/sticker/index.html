@@ -1,0 +1,183 @@
+<!doctype html>
+<!--
+  Sticker: an AeroEdits graphic (a HyperFrames composition) for gaming videos. A reaction picture
+  (`picture`: its file in the graphic, as `library` `kind: image` `use` sets it) on a white
+  sticker with a thick edge pops onto the frame, tilted, with a word under it in heavy outlined
+  type (`text`); with no picture the word is the sticker. `at` puts it right, left or in the
+  middle. It brings itself in and out (data-own-entrance): a pop with a settle, a short hold,
+  a quick shrink away.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "picture", "type": "string", "label": "Picture (its file in the graphic)", "default": ""},
+    {"id": "text", "type": "string", "label": "Word", "default": "No way"},
+    {"id": "at", "type": "enum", "label": "Where", "default": "right", "options": [{"value": "right", "label": "Right"}, {"value": "left", "label": "Left"}, {"value": "middle", "label": "Middle"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Sticker</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-title);
+        -webkit-font-smoothing: antialiased;
+      }
+      .place {
+        position: absolute;
+        top: 24vh;
+        right: 9vw;
+        width: 30vmin;
+      }
+      [data-at="left"] .place {
+        right: auto;
+        left: 9vw;
+      }
+      [data-at="middle"] .place {
+        right: auto;
+        left: calc(50% - 15vmin);
+      }
+      .sticker {
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1vmin;
+        padding: 1.4vmin;
+        background: var(--color-surface);
+        border-radius: 2.4vmin;
+        box-shadow: 0 0 0 0.5vmin var(--color-surface),
+          0 1.6vmin 3.2vmin color-mix(in srgb, var(--color-ink) 45%, transparent);
+      }
+      .picture {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+        border-radius: 1.4vmin;
+      }
+      .word {
+        margin: 0;
+        max-width: 100%;
+        font-size: calc(var(--type-heading) * 1.05);
+        font-weight: var(--type-title-weight);
+        line-height: 1.05;
+        text-transform: uppercase;
+        text-align: center;
+        overflow-wrap: anywhere;
+        color: var(--color-ink);
+        max-height: calc(var(--type-heading) * 1.05 * 1.05 * 3);
+      }
+      .word:empty {
+        display: none;
+      }
+      /* A word alone is the sticker: bigger. */
+      [data-picture="none"] .word {
+        font-size: calc(var(--type-title) * 0.95);
+        padding: 1vmin 1.4vmin;
+      }
+      @media (orientation: portrait) {
+        .place {
+          top: 30vh;
+          right: 16vw;
+          width: 44vmin;
+        }
+        [data-at="left"] .place {
+          left: 8vw;
+        }
+        [data-at="middle"] .place {
+          left: calc(50% - 22vmin);
+        }
+        .word {
+          font-size: calc(var(--type-heading) * 1.4);
+          max-height: calc(var(--type-heading) * 1.4 * 1.05 * 3);
+        }
+      }
+      [data-mode="split"] .place {
+        top: 12vh;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="1.6"
+    >
+      <div class="place">
+        <div class="sticker" id="sticker">
+          <img class="picture" id="picture" alt="" />
+          <p class="word" id="word" data-var-text="text">No way</p>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 1.6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      const at = String(vars.at ?? "right");
+      root.dataset.at = ["left", "middle"].includes(at) ? at : "right";
+      const file = String(vars.picture ?? "").trim();
+      const picture = document.getElementById("picture");
+      if (file) {
+        picture.src = file;
+        root.dataset.picture = "some";
+      } else {
+        picture.remove();
+        root.dataset.picture = "none";
+      }
+      // Smaller until the word fits.
+      {
+        const word = document.getElementById("word");
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(word).fontSize);
+        for (
+          let n = 0;
+          n < 40 && (word.scrollHeight > word.clientHeight + 1 || word.scrollWidth > word.clientWidth + 1);
+          n++
+        ) {
+          size *= 0.93;
+          word.style.fontSize = `${size / unit}vmin`;
+        }
+      }
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const tilt = root.dataset.at === "left" ? -7 : 7;
+      const pop = Math.min(0.18, length * 0.12);
+      // Pops past its size, then settles.
+      tl.fromTo(
+        "#sticker",
+        { opacity: 0, scale: 0.2, rotation: tilt * -2 },
+        { opacity: 1, scale: 1.12, rotation: tilt, duration: pop, immediateRender: true },
+        0
+      );
+      tl.to("#sticker", { scale: 1, duration: 0.14 }, pop);
+      const out = Math.min(0.18, length * 0.12);
+      const leave = Math.max(pop + 0.3, length - out - 1 / 30);
+      tl.to("#sticker", { opacity: 0, scale: 0.7, duration: out, ease: m.n.easeIn }, leave);
+      m.done();
+    </script>
+  </body>
+</html>

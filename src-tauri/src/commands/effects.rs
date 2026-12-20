@@ -345,7 +345,14 @@ pub fn project_effect_move_impl(
     if !effect.kind.on_screen() {
         return Err(format!("A {} covers its graphic", effect.kind.label()));
     }
-    if matches!(effect.kind, EffectKind::Shake | EffectKind::Flash) {
+    if matches!(
+        effect.kind,
+        EffectKind::Shake
+            | EffectKind::Flash
+            | EffectKind::Tint
+            | EffectKind::CamPunch
+            | EffectKind::BackdropFlash
+    ) {
         return Err(format!("A {} covers the whole frame", effect.kind.label()));
     }
     if effect.kind.sound() {

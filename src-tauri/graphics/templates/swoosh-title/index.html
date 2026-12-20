@@ -1,0 +1,154 @@
+<!doctype html>
+<!--
+  Swoosh title: an AeroEdits graphic (a HyperFrames composition), a transition with a title for
+  gaming videos. Three curved bands sweep up from the bottom left over the whole frame, the title
+  (`title`, "Myth #1" or "Μύθος #1") spins and zooms in, holds, and the bands curve away to the
+  bottom right to show the next shot. Put it on a cut: the frame is covered in the middle, so
+  the cut hides behind it. It brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "Title", "default": "Myth #1"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Swoosh title</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-title);
+        -webkit-font-smoothing: antialiased;
+      }
+      .band {
+        position: absolute;
+        inset: 0;
+      }
+      #band-1 {
+        background: var(--color-accent-2);
+      }
+      #band-2 {
+        background: color-mix(in srgb, var(--color-accent) 80%, var(--color-ink));
+      }
+      #band-3 {
+        background: var(--color-accent);
+      }
+      .stage {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 8vw;
+      }
+      .title {
+        margin: 0;
+        max-width: 100%;
+        text-align: center;
+        font-size: calc(var(--type-title) * 1.9);
+        font-weight: var(--type-title-weight);
+        line-height: 1.1;
+        color: var(--color-surface);
+        -webkit-text-stroke: 0.45vmin var(--color-ink);
+        paint-order: stroke fill;
+        text-shadow: 0 0.8vmin 0 var(--color-ink);
+        overflow-wrap: normal;
+      }
+      .spin {
+        display: inline-block;
+      }
+      @media (orientation: portrait) {
+        /* Off the platform's buttons on the right. */
+        .stage {
+          padding: 0 14vw 0 7vw;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.7);
+        }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="1.4"
+    >
+      <div class="band" id="band-1"></div>
+      <div class="band" id="band-2"></div>
+      <div class="band" id="band-3"></div>
+      <div class="stage"><h1 class="title" id="title"><span class="spin" id="spin" data-var-text="title">Myth #1</span></h1></div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 1.4;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      // Smaller until the title fits.
+      {
+        const title = document.getElementById("title");
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(title).fontSize);
+        for (
+          let n = 0;
+          n < 40 &&
+          (title.scrollWidth > title.clientWidth + 1 || title.offsetHeight > innerHeight * 0.6);
+          n++
+        ) {
+          size *= 0.93;
+          title.style.fontSize = `${size / unit}vmin`;
+        }
+      }
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      // A circle about a corner: 150% covers the whole frame from any corner.
+      const circle = (r, corner) => `circle(${r}% at ${corner})`;
+      const sweep = Math.min(0.32, length * 0.22);
+      const lag = Math.min(0.06, length * 0.04);
+      const out = Math.min(0.32, length * 0.22);
+      const leave = Math.max(sweep + 2 * lag + 0.1, length - out - 2 * lag - 1 / 30);
+      ["#band-1", "#band-2", "#band-3"].forEach((band, i) => {
+        // In from the bottom left...
+        tl.fromTo(
+          band,
+          { clipPath: circle(0, "0% 100%") },
+          { clipPath: circle(150, "0% 100%"), duration: sweep, ease: m.n.easeIn, immediateRender: true },
+          i * lag
+        );
+        // ...then, the frame covered, about the bottom right, and away (last band first).
+        tl.set(band, { clipPath: circle(150, "100% 100%") }, leave - 0.01);
+        tl.to(band, { clipPath: circle(0, "100% 100%"), duration: out, ease: m.n.ease }, leave + (2 - i) * lag);
+      });
+      // The title spins in big and blurred, sharpens, and leaves with the bands.
+      tl.fromTo(
+        "#spin",
+        { opacity: 0, scale: 2.6, rotation: -38, filter: "blur(1.2vmin)" },
+        { opacity: 1, scale: 1, rotation: 0, filter: "blur(0vmin)", duration: sweep * 1.2, immediateRender: true },
+        lag
+      );
+      tl.to("#spin", { opacity: 0, scale: 0.6, duration: out * 0.7, ease: m.n.easeIn }, leave);
+      m.done();
+    </script>
+  </body>
+</html>
