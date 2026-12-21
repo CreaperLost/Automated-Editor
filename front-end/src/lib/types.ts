@@ -156,7 +156,7 @@ export type BubbleSpot =
   | "bottom"
   | "bottomRight"
   | "custom";
-export type CameraShape = "rect" | "circle" | "squircle";
+export type CameraShape = "rect" | "square" | "circle" | "squircle";
 /** Fit: the whole screen letterboxed; fill: cut to its part, following zooms; auto: fit on landscape, fill on portrait. */
 export type ScreenFit = "auto" | "fit" | "fill";
 
@@ -166,10 +166,12 @@ export interface BubbleLayout {
   /** With spot "custom", 0 to 100 across the room it can move in. */
   customX: number;
   customY: number;
+  /** Gap from the frame's edges at a grid spot, border included: 0 to 20 % of the short side. */
+  edgeGapPct: number;
   /** Long side, 5 to 60 % of the canvas short side. */
   sizePct: number;
   shape: CameraShape;
-  /** Corner radius of a rect bubble, 0 to 50 % of its short side. */
+  /** Corner radius of a rect or square bubble, 0 to 50 % of its short side. */
   roundnessPct: number;
   screen: ScreenFit;
 }
@@ -286,6 +288,7 @@ export const DEFAULT_BUBBLE: BubbleLayout = {
   spot: "bottomLeft",
   customX: 80,
   customY: 80,
+  edgeGapPct: 3,
   sizePct: 60,
   shape: "squircle",
   roundnessPct: 0,

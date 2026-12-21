@@ -381,30 +381,33 @@ pub fn bubble_size(b: &Bubble, canvas_w: u32, canvas_h: u32, src: (u32, u32)) ->
         let w = ((target as f64 * src_w as f64 / src_h as f64).round() as u32).max(8);
         (w.min(canvas_w).max(1), target.min(canvas_h).max(1))
     };
-    if matches!(b.shape, CameraShape::Circle | CameraShape::Squircle) {
+    if b.shape != CameraShape::Rect {
         let side = w.min(h).max(8);
         return (side.min(canvas_w).max(1), side.min(canvas_h).max(1));
     }
     (w, h)
 }
 
-/// Where a `bubble_w` x `bubble_h` bubble sits: its grid spot a small margin from the edges,
-/// or its custom spot.
+/// Where a `bubble_w` x `bubble_h` bubble sits: its grid spot, its gap from the edges measured
+/// outside a border reaching `border` pixels out, or its custom spot.
 pub fn bubble_origin(
     b: &Bubble,
     canvas_w: u32,
     canvas_h: u32,
     bubble_w: u32,
     bubble_h: u32,
-    unit: f32,
+    border: u32,
 ) -> (u32, u32) {
     let max_x = canvas_w.saturating_sub(bubble_w);
     let max_y = canvas_h.saturating_sub(bubble_h);
-    let margin = ((8.0 * unit).round() as u32).min(max_x / 2).min(max_y / 2);
+    let gap =
+        b.edge_gap_pct.clamp(0.0, super::MAX_EDGE_GAP_PCT) / 100.0 * canvas_w.min(canvas_h) as f32;
+    let margin = gap.round() as u32 + border;
+    // A bubble with no room for its gap sits in the middle of what there is.
     let place = |cell: u8, max: u32| match cell {
-        0 => margin.min(max),
+        0 => margin.min(max / 2),
         1 => max / 2,
-        _ => max.saturating_sub(margin),
+        _ => max - margin.min(max / 2),
     };
     match b.spot.cell() {
         Some((col, row)) => (place(col, max_x), place(row, max_y)),
@@ -416,12 +419,12 @@ pub fn bubble_origin(
     }
 }
 
-/// The bubble's corners: its shape, or a rectangle rounded by its roundness.
+/// The bubble's corners: its shape, or a rectangle or square rounded by its roundness.
 pub fn bubble_corners(b: &Bubble, bubble_w: u32, bubble_h: u32) -> Corners {
     match b.shape {
         CameraShape::Circle => Corners::Circle,
         CameraShape::Squircle => Corners::Squircle,
-        CameraShape::Rect => Corners::Round(
+        CameraShape::Rect | CameraShape::Square => Corners::Round(
             b.roundness_pct.clamp(0.0, super::MAX_ROUNDNESS_PCT) / 100.0
                 * bubble_w.min(bubble_h) as f32,
         ),
@@ -430,7 +433,8 @@ pub fn bubble_corners(b: &Bubble, bubble_w: u32, bubble_h: u32) -> Corners {
 
 fn bubble_slot(b: &Bubble, style: &EditLayout, canvas: Canvas, src: (u32, u32)) -> CameraSlot {
     let (w, h) = bubble_size(b, canvas.width, canvas.height, src);
-    let (x, y) = bubble_origin(b, canvas.width, canvas.height, w, h, canvas.unit);
+    let border = crate::render::border_reach(style, canvas.unit, w, h);
+    let (x, y) = bubble_origin(b, canvas.width, canvas.height, w, h, border);
     CameraSlot {
         rect: Rect::of((x, y, w, h)),
         corners: bubble_corners(b, w, h),
@@ -562,9 +566,70 @@ mod tests {
         assert_eq!((w, h), (216.0, 122.0));
         assert_eq!((x, y), ((1920.0 - w) / 2.0, ((1080.0 - h) / 2.0).floor()));
         let (x, y, ..) = at(BubbleSpot::TopLeft);
-        assert_eq!((x, y), (8.0, 8.0));
+        // 3 % of the short side from both edges.
+        assert_eq!((x, y), (32.0, 32.0));
         let (x, y, ..) = at(BubbleSpot::Right);
-        assert_eq!((x, y), (1920.0 - w - 8.0, ((1080.0 - h) / 2.0).floor()));
+        assert_eq!((x, y), (1920.0 - w - 32.0, ((1080.0 - h) / 2.0).floor()));
+    }
+
+    #[test]
+    fn a_square_bubble_has_equal_sides_and_its_own_roundness() {
+        let square = Bubble {
+            shape: CameraShape::Square,
+            size_pct: 40.0,
+            roundness_pct: 10.0,
+            ..Bubble::default()
+        };
+        let camera = arrange(
+            &Layout::Bubble(square),
+            &style(),
+            Canvas::new(1920, 1080),
+            BOTH,
+        )
+        .camera
+        .unwrap();
+        assert_eq!((camera.rect.w, camera.rect.h), (243.0, 243.0));
+        assert!(matches!(camera.corners, Corners::Round(r) if (r - 24.3).abs() < 0.01));
+    }
+
+    /// The whole border shows: the gap starts outside it, torn paper included.
+    #[test]
+    fn a_bubble_keeps_its_gap_outside_its_border() {
+        let canvas = Canvas::new(1920, 1080);
+        let mut style = style();
+        style.webcam_border_width = crate::project::layout::MAX_BORDER_WIDTH;
+        for edge in [
+            crate::style::BorderEdge::Straight,
+            crate::style::BorderEdge::Torn,
+        ] {
+            style.webcam_border_edge = edge;
+            for (spot, gap) in [
+                (BubbleSpot::BottomLeft, 32),
+                (BubbleSpot::TopRight, 32),
+                (BubbleSpot::BottomLeft, 0),
+            ] {
+                let bubble = Bubble {
+                    spot,
+                    size_pct: 40.0,
+                    edge_gap_pct: if gap == 0 { 0.0 } else { 3.0 },
+                    ..Bubble::default()
+                };
+                let (x, y, w, h) = crate::render::webcam_bubble_rect(
+                    canvas.width,
+                    canvas.height,
+                    1280,
+                    720,
+                    &style,
+                    &bubble,
+                );
+                let (side, end) = if spot == BubbleSpot::BottomLeft {
+                    (x, canvas.height - y - h)
+                } else {
+                    (canvas.width - x - w, y)
+                };
+                assert_eq!((side, end), (gap, gap), "{edge:?} {spot:?}");
+            }
+        }
     }
 
     #[test]

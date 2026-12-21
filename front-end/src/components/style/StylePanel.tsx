@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Play, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
+import { CameraBorder } from "./CameraBorder";
 import { MovingPicture } from "./MovingPicture";
 import { StyleFromReferences } from "./StyleFromReferences";
 import { StyleKindsEditor } from "./StyleKindsEditor";
@@ -826,27 +827,13 @@ export const StylePanel: React.FC = () => {
             unit="°"
             onChange={(leanDeg) => set("frame", { screen: { ...s.frame.screen, leanDeg } })}
           />
-          <RangeRow
-            label="Camera border"
-            value={s.frame.camera.borderWidth}
-            min={0}
-            max={8}
-            unit="px"
-            onChange={(borderWidth) => set("frame", { camera: { ...s.frame.camera, borderWidth } })}
-          />
-          {s.frame.camera.borderWidth > 0 && (
-            <ColorRow
-              label="Border colour"
-              value={s.frame.camera.borderColor}
-              onChange={(borderColor) => set("frame", { camera: { ...s.frame.camera, borderColor } })}
-            />
-          )}
           <Toggle
             label="Camera shadow"
             checked={s.frame.camera.shadow}
             onChange={(shadow) => set("frame", { camera: { ...s.frame.camera, shadow } })}
           />
         </MoreSettings>
+        <CameraBorder camera={s.frame.camera} onChange={(camera) => set("frame", { camera })} />
         <Field label="Behind the person">
           <Segmented<CameraBackdrop>
             label="Behind the person in the camera"

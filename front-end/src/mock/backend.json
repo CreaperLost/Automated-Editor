@@ -1787,6 +1787,7 @@
       "base": {
         "customX": 80.0,
         "customY": 80.0,
+        "edgeGapPct": 3.0,
         "kind": "bubble",
         "roundnessPct": 0.0,
         "screen": "auto",
@@ -1969,6 +1970,7 @@
         "base": {
           "customX": 80.0,
           "customY": 80.0,
+          "edgeGapPct": 3.0,
           "kind": "bubble",
           "roundnessPct": 0.0,
           "screen": "auto",

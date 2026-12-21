@@ -28,6 +28,13 @@ where
     dt.format("Untitled %-d %b %Y").to_string()
 }
 
+/// Whether `name` is a dated default (`default_project_name`) rather than one the user gave.
+pub fn is_default_project_name(name: &str) -> bool {
+    name.trim()
+        .strip_prefix("Untitled ")
+        .is_some_and(|date| chrono::NaiveDate::parse_from_str(date, "%d %b %Y").is_ok())
+}
+
 /// Returns the default dated project name using local time, e.g. "Untitled 9 Sep 2026".
 pub fn default_project_name() -> String {
     default_project_name_at(&chrono::Local::now())
@@ -57,6 +64,14 @@ mod tests {
             .with_ymd_and_hms(2026, 12, 25, 8, 30, 0)
             .unwrap();
         assert_eq!(default_project_name_at(&dt2), "Untitled 25 Dec 2026");
+    }
+
+    #[test]
+    fn a_dated_default_is_told_from_a_given_name() {
+        assert!(is_default_project_name(&default_project_name()));
+        assert!(is_default_project_name("Untitled 9 Sep 2026"));
+        assert!(!is_default_project_name("GTA 6 - Part 1"));
+        assert!(!is_default_project_name("Untitled heist"));
     }
 
     #[test]

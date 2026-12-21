@@ -235,15 +235,7 @@ pub fn recording_asset(folder: &Path, id: String) -> Result<Asset, String> {
             (width, height) = (info.width, info.height);
         }
     }
-    let name = Some(manifest.project_name.trim())
-        .filter(|n| !n.is_empty())
-        .map(String::from)
-        .unwrap_or_else(|| {
-            folder
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "Recording".into())
-        });
+    let name = recording_name(&manifest.project_name, &folder);
     Ok(Asset {
         licence: None,
         id,
@@ -270,6 +262,26 @@ pub fn recording_asset(folder: &Path, id: String) -> Result<Asset, String> {
     })
 }
 
+/// What a recording is called in the media list: the name it was given in the recorder, else
+/// its folder's. The recorder's dated default ("Untitled 21 Dec 2026") is no name: every
+/// recording of a day shares it, and the user names a recording by renaming its folder.
+fn recording_name(project_name: &str, folder: &Path) -> String {
+    let given = project_name.trim();
+    if !given.is_empty() && !crate::project::is_default_project_name(given) {
+        return given.to_string();
+    }
+    let file = folder
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let bare = file.strip_suffix(".aero").unwrap_or(&file).trim();
+    match (bare, given) {
+        ("", "") => "Recording".into(),
+        ("", given) => given.into(),
+        (bare, _) => bare.into(),
+    }
+}
+
 /// A new asset id: `rec-…` for a recording, `m-…` for a file.
 pub fn new_asset_id(recording: bool) -> String {
     let unique = &uuid::Uuid::new_v4().simple().to_string()[..12];
@@ -277,5 +289,21 @@ pub fn new_asset_id(recording: bool) -> String {
         format!("rec-{unique}")
     } else {
         format!("m-{unique}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_recording_without_a_given_name_is_called_after_its_folder() {
+        let named = |name: &str, folder: &str| recording_name(name, Path::new(folder));
+        let dated = "Untitled 21 Dec 2026";
+        assert_eq!(named(dated, "rec/GTA 6 - Part 1"), "GTA 6 - Part 1");
+        assert_eq!(named("", "rec/GTA 6 - Part 2.aero"), "GTA 6 - Part 2");
+        assert_eq!(named("Heist", "rec/Untitled 21 Dec 2026.aero"), "Heist");
+        assert_eq!(named(dated, ""), dated);
+        assert_eq!(named("", ""), "Recording");
     }
 }

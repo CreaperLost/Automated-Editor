@@ -61,7 +61,8 @@ The shipped preset and skill are the executable workflow; do not duplicate their
   Each cutting pass also removes the blips it leaves between two cuts. Step mode previews
   passes with real numbers; automatic mode uses guards. Chapters come last.
 - Built-in passes apply directly, one undo step each. Extra judgement cuts and timeline proposals
-  await acceptance unless autopilot is authorized. Graphics are added directly as an undoable
+  await acceptance unless autopilot is authorized; media placed after the end (the next part of a
+  recording) does not. Graphics are added directly as an undoable
   batch; they do not require an extra proposal card.
 - Graphics follow the cuts. Show a plan table with words, timing, kind and what the viewer sees:
   start state, change with cue word, end state. Save agreed direction with the project's `plan`

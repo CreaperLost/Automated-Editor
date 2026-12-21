@@ -30,10 +30,9 @@ function boxes(layout: Layout, w: number, h: number): { screen?: Box; camera?: B
     }
     case "bubble": {
       const size = (short * layout.sizePct) / 100;
-      const round = layout.shape !== "rect";
-      const bw = size;
-      const bh = round ? size : (size * 9) / 16;
-      const margin = short * 0.02;
+            const bw = size;
+      const bh = layout.shape === "rect" ? (size * 9) / 16 : size;
+      const margin = (short * layout.edgeGapPct) / 100;
       const cells: Record<string, [number, number]> = {
         topLeft: [0, 0], top: [1, 0], topRight: [2, 0],
         left: [0, 1], center: [1, 1], right: [2, 1],

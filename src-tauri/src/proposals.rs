@@ -633,6 +633,22 @@ pub fn apply_edits(
     Ok(next)
 }
 
+/// Whether `change` only puts media after the end of the edit: another part of the recording,
+/// takes put together. Nothing already there changes, so it needs no approval.
+pub fn only_appends(document: &EditDocument, change: &Change) -> bool {
+    let end = document.sequence.duration_us();
+    match change {
+        Change::Edits { edits, zooms } => {
+            zooms.is_empty()
+                && !edits.is_empty()
+                && edits
+                    .iter()
+                    .all(|e| matches!(e, SequenceEdit::PlaceAsset { at_us, .. } if *at_us >= end))
+        }
+        _ => false,
+    }
+}
+
 /// `apply_edits`, then `zooms` added (on source time, so the edits leave them where they are).
 pub fn apply_change(
     document: &EditDocument,

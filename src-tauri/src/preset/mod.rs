@@ -348,6 +348,19 @@ fn gta6(all: &[Preset]) -> Preset {
         .find(|p| p.name == HIGH_ENERGY)
         .cloned()
         .unwrap_or_default();
+    // The game fills the screen: nothing of it is cropped, by the sides or to its window.
+    let mut values = base.values.clone();
+    values.insert(
+        "layout".into(),
+        serde_json::json!({
+            "screenScalePct": 100.0,
+            "screenCropLeft": 0.0,
+            "screenCropTop": 0.0,
+            "screenCropRight": 0.0,
+            "screenCropBottom": 0.0,
+            "windowCrop": false
+        }),
+    );
     let mut choices = base.choices.clone();
     choices.insert(
         "graphics".into(),
@@ -369,6 +382,7 @@ fn gta6(all: &[Preset]) -> Preset {
             every few seconds."
             .into(),
         style: crate::style::GTA6.into(),
+        values,
         choices,
         method: include_str!("methods/gta6.md").replace("\r\n", "\n"),
         ..base
@@ -845,6 +859,23 @@ mod tests {
             summary.contains("zooms") && summary.contains("chapters"),
             "{summary}"
         );
+    }
+
+    #[test]
+    fn gta_6_crops_nothing_of_the_game() {
+        let switched = switch(&EditDocument::default(), GTA6).unwrap();
+        let layout = reset(&switched, None).unwrap().layout;
+        assert_eq!(
+            [
+                layout.screen_crop_left,
+                layout.screen_crop_top,
+                layout.screen_crop_right,
+                layout.screen_crop_bottom
+            ],
+            [0.0; 4]
+        );
+        assert!(!layout.window_crop);
+        assert_eq!(layout.screen_scale_pct, 100.0);
     }
 
     #[test]

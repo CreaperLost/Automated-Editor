@@ -1192,7 +1192,8 @@ impl SceneEvaluator {
             };
             let uv =
                 crate::render::camera_uv((picture.width, picture.height), &slot, focus, offset);
-            scene.push_camera(picture, &slot, uv, style, unit)?;
+            let tear = crate::render::tear_at(edited_us);
+            scene.push_camera(picture, &slot, uv, style, unit, tear)?;
             let grade = self.camera_grade.get_or_init(|| {
                 crate::render::grade::camera_table(&self.root, &style.webcam_grade)
                     .map(std::sync::Arc::new)
