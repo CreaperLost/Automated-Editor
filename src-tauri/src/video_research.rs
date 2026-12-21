@@ -505,7 +505,8 @@ fn from_info(info: &Value, asked: &str) -> Research {
 
 /// The subtitles to read, and whether they are the site's automatic ones: the uploader's own
 /// in the video's language, English or Greek first; else the automatic ones in the language
-/// spoken (YouTube's `-orig`), then English.
+/// spoken (YouTube's `-orig` of that language: a video dubbed by YouTube lists an `-orig` for
+/// every dub), then English.
 fn pick_subtitles(info: &Value) -> Option<(String, bool)> {
     let keys = |field: &str| -> Vec<String> {
         info.get(field)
@@ -535,9 +536,17 @@ fn pick_subtitles(info: &Value) -> Option<(String, bool)> {
         return Some((found, false));
     }
     let auto = keys("automatic_captions");
-    auto.iter()
-        .find(|k| k.ends_with("-orig"))
-        .cloned()
+    let orig = |lang: &str| auto.iter().find(|k| **k == format!("{lang}-orig")).cloned();
+    spoken
+        .as_deref()
+        .and_then(orig)
+        .or_else(|| {
+            let origs: Vec<&String> = auto.iter().filter(|k| k.ends_with("-orig")).collect();
+            match origs.as_slice() {
+                [only] => Some((*only).clone()),
+                _ => None,
+            }
+        })
         .or_else(|| spoken.as_deref().and_then(|l| by_language(&auto, l)))
         .or_else(|| auto.iter().find(|k| *k == "en").cloned())
         .map(|k| (k, true))
@@ -703,6 +712,8 @@ fn parse_json3(text: &str) -> Vec<Piece> {
         return Vec::new();
     };
     let mut pieces: Vec<Piece> = Vec::new();
+    // Styled subtitles (word by word, with an outline layer) send each event twice.
+    let mut seen: std::collections::HashSet<(u64, String)> = std::collections::HashSet::new();
     for event in doc
         .get("events")
         .and_then(Value::as_array)
@@ -710,6 +721,17 @@ fn parse_json3(text: &str) -> Vec<Piece> {
         .flatten()
     {
         let start = event.get("tStartMs").and_then(Value::as_u64).unwrap_or(0);
+        // The same words at the same time, whichever pen draws them.
+        let said: String = event
+            .get("segs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|seg| seg.get("utf8").and_then(Value::as_str))
+            .collect();
+        if !seen.insert((start, said)) {
+            continue;
+        }
         let end = start
             + event
                 .get("dDurationMs")
@@ -725,7 +747,11 @@ fn parse_json3(text: &str) -> Vec<Piece> {
                 .get("utf8")
                 .and_then(Value::as_str)
                 .unwrap_or("")
-                .replace('\n', " ");
+                .replace('\n', " ")
+                .replace(
+                    ['\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'],
+                    "",
+                );
             let words = words.trim();
             if words.is_empty() {
                 continue;
@@ -957,6 +983,19 @@ mod tests {
     }
 
     #[test]
+    fn styled_json3_says_each_word_once_without_zero_width_spaces() {
+        let segs = r#"[{"utf8":"\u200b"},{"utf8":"\u200b \u200bAll "},{"utf8":"right, "},{"utf8":"cops."},{"utf8":"\u200b \u200b"}]"#;
+        // The second copy is the outline layer: another pen, the same words.
+        let outlined = segs.replace(r#""utf8""#, r#""pPenId":2,"utf8""#);
+        let doc = format!(
+            r#"{{"events":[{{"tStartMs":1000,"dDurationMs":900,"segs":{segs}}},
+                {{"tStartMs":1000,"dDurationMs":900,"segs":{outlined}}}]}}"#
+        );
+        let text: Vec<String> = parse_json3(&doc).into_iter().map(|p| p.text).collect();
+        assert_eq!(text, ["All", "right,", "cops."]);
+    }
+
+    #[test]
     fn automatic_webvtt_says_each_line_once_without_tags() {
         let vtt = "WEBVTT\nKind: captions\n\n\
             00:00:01.000 --> 00:00:03.000 align:start position:0%\n\
@@ -1003,6 +1042,10 @@ mod tests {
         assert_eq!(pick_subtitles(&info), Some(("en-GB".into(), false)));
         let auto = json!({ "automatic_captions": { "fr": [], "el-orig": [], "en": [] } });
         assert_eq!(pick_subtitles(&auto), Some(("el-orig".into(), true)));
+        // Dubbed by YouTube: an `-orig` for every dub; the spoken language's is the one.
+        let dubbed = json!({ "language": "en-US", "automatic_captions":
+            { "ar-orig": [], "bn-orig": [], "en-orig": [], "fr-orig": [], "en": [] } });
+        assert_eq!(pick_subtitles(&dubbed), Some(("en-orig".into(), true)));
         let english = json!({ "automatic_captions": { "fr": [], "en": [] } });
         assert_eq!(pick_subtitles(&english), Some(("en".into(), true)));
         assert_eq!(pick_subtitles(&json!({})), None);
