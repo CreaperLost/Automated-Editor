@@ -27,7 +27,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         needs. Asking again for the same link reuses it. The transcript is the site's own \
         subtitles, else Parakeet on this computer; with neither, `online: true` uses Scribe \
         (about $0.40 an hour of sound): ask the user first. `transcript` with `id` gives `[m:ss]` \
-        lines (`fromS`, `toS` for a part). `rhythm` with `id` gives the cuts, dissolves, zooms (how \
+        lines (`fromS`, `toS` for a part). `rhythm` with `id` gives the cuts, dissolves, fast transitions by name \
+        (white flash, dip to black, graphic wipe, slide left), zooms (how \
         far, toward where, eased or not), pans and the change every half second (`fromS`, `toS`). `colours` with `id` and `atS` gives the \
         main colours and the palette roles they likely play (`region` [left, top, width, \
         height] as shares: one box only). `compare` with `id`, `atS` and `atUs` (the open \
@@ -35,7 +36,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         row. `captions` with `id` and `region` (where captions sit; `fromS`, `toS`, up to 2 \
         min) measures them: place, size, lines, words at once, colours, word by word or by \
         phrase. `sound` with `id` (`fromS`, `toS`) measures the voice, a bed under it (how \
-        far under, ducked or not) and where short sounds hit. `recipe` with `id` (`region` for \
+        far under, ducked or not) and where short sounds hit. `graphics` with `id` (`fromS`, \
+        `toS`, up to 5 min) lists the graphics over the picture: when, how long, where, how \
+        big, how each comes in; it reads no words and misses ones that never hold still. `recipe` with `id` (`region` for \
         its captions), or `ids` for several (medians), drafts a preset and caption look to \
         edit like it, for the user to approve. `frames` with `id` shows a board of `count` \
         frames (default 12, up to 24) spread over `fromS`..`toS`, each with what is said then; \
@@ -70,6 +73,7 @@ pub enum Op {
     Sound,
     Recipe,
     Shots,
+    Graphics,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -270,6 +274,7 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
             text(recipe(&root, &ids, &args, &|| ctx.stopped())?)
         }
+        Op::Graphics => text(graphics(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Rhythm => {
             let id = id()?;
@@ -572,6 +577,36 @@ fn tokens(chars: usize) -> usize {
     chars.div_ceil(4).max(1)
 }
 
+/// The named transitions of `kind`, counted, most first: `: 28 white flash, 21 graphic wipe`.
+fn looks(transitions: &[Transition], kind: Kind) -> String {
+    let named = transitions
+        .iter()
+        .filter(|t| t.kind == kind)
+        .filter_map(|t| t.look?.words());
+    let counts = most_first(named);
+    if counts.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", counts.join(", "))
+    }
+}
+
+/// Each name with its count, most first.
+fn most_first(names: impl Iterator<Item = String>) -> Vec<String> {
+    let mut counts: Vec<(usize, String)> = Vec::new();
+    for name in names {
+        match counts.iter_mut().find(|c| c.1 == name) {
+            Some(c) => c.0 += 1,
+            None => counts.push((1, name)),
+        }
+    }
+    counts.sort_by_key(|c| std::cmp::Reverse(c.0));
+    counts
+        .into_iter()
+        .map(|(n, name)| format!("{n} {name}"))
+        .collect()
+}
+
 /// How the video is cut: shots, cuts a minute, the spread of shot lengths, and dissolves.
 fn pace(transitions: &[Transition], duration_us: u64) -> String {
     let mut edges = vec![0];
@@ -611,10 +646,11 @@ fn pace(transitions: &[Transition], duration_us: u64) -> String {
             0 => None,
             n if kind == Kind::Cut => Some(format!("{n} {}", name(n))),
             n => Some(format!(
-                "{n} {}, {:.1}–{:.1} s long",
+                "{n} {}, {:.1}–{:.1} s long{}",
                 name(n),
                 lengths.iter().copied().fold(f64::MAX, f64::min),
-                lengths.iter().copied().fold(0.0, f64::max)
+                lengths.iter().copied().fold(0.0, f64::max),
+                looks(transitions, kind)
             )),
         }
     })
@@ -748,7 +784,12 @@ fn rhythm_page(
     let span = |t: &Transition| format!("{}–{}", tenths(t.start_us), tenths(t.end_us));
     let cuts: Vec<String> = inside(Kind::Cut).map(|t| tenths(t.start_us)).collect();
     let dissolves: Vec<String> = inside(Kind::Dissolve).map(span).collect();
-    let fast: Vec<String> = inside(Kind::Fast).map(span).collect();
+    let fast: Vec<String> = inside(Kind::Fast)
+        .map(|t| match t.look.and_then(|l| l.words()) {
+            Some(name) => format!("{} {name}", span(t)),
+            None => span(t),
+        })
+        .collect();
     out.push(if cuts.is_empty() {
         "No cuts here.".to_string()
     } else {
@@ -1068,15 +1109,16 @@ pub(crate) fn kit_intake(
         let video = research::folder(root, id)?.join(&found.video);
         let starts = found.shot_starts().unwrap_or_default();
         let times = match graphics_read::read(&video, &starts, stop) {
-            Ok(read) if !read.shown.is_empty() => {
+            Ok(read) if read.passing().next().is_some() => {
+                let on = read.shown();
                 graphics_minutes += read.duration_us as f64 / 60e6;
-                shown.extend(read.shown.iter().map(|(a, b)| b - a));
+                shown.extend(on.iter().map(|(a, b)| b - a));
                 at_graphics += 1;
                 // The middle of each graphic, evenly picked.
-                let n = read.shown.len();
+                let n = on.len();
                 (0..frames_each.min(n))
                     .map(|i| {
-                        let (a, b) = read.shown[i * n / frames_each.min(n)];
+                        let (a, b) = on[i * n / frames_each.min(n)];
                         (a + b) / 2
                     })
                     .collect()
@@ -1549,7 +1591,7 @@ fn numbers(m: &Measures) -> Numbers {
     let sound = m.sound.as_ref().map(|read| {
         let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
         let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
-        let shown: Vec<(u64, u64)> = m.graphics.as_ref().map_or(Vec::new(), |g| g.shown.clone());
+        let shown: Vec<(u64, u64)> = m.graphics.as_ref().map_or(Vec::new(), |g| g.shown());
         let on_picture = (!m.transitions.is_empty() || !m.moves.is_empty()).then(|| {
             read.hits
                 .iter()
@@ -2015,6 +2057,116 @@ fn recipe_text(all: &[Measures]) -> String {
 
 /// The sound under the voice over `fromS`..`toS` (RES-7): the voice's level, a bed under it and
 /// whether it ducks, and short sounds that hit, against when the transcript says someone speaks.
+/// The most of a video one `graphics` call reads.
+const GRAPHICS_US: u64 = 300_000_000;
+
+fn graphics(
+    root: &std::path::Path,
+    id: &str,
+    args: &VideoResearchArgs,
+    stop: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    use crate::media::graphics_read;
+    let found = research::measured(root, id, stop)?;
+    let (from, asked) = range(args, found.duration_us)?;
+    let to = asked.min(from + GRAPHICS_US);
+    let video = research::folder(root, id)?.join(&found.video);
+    let cuts = found.shot_starts().unwrap_or_default();
+    let mut read = graphics_read::read_part(&video, &cuts, (from, to), stop)?;
+    graphics_read::entrances(&video, &mut read.found, stop)?;
+    let mut said = graphics_text(&read, from, to);
+    if to < asked {
+        said.push_str(&format!(
+            "\n… more: `graphics` with fromS: {}",
+            to / 1_000_000
+        ));
+    }
+    Ok(said)
+}
+
+/// Where an area sits and its size: `top left, 23×37% of the frame`.
+fn place(area: &[f32; 4]) -> String {
+    let third = |middle: f32| ((middle * 3.0) as usize).min(2);
+    let across = ["left", "centre", "right"][third(area[0] + area[2] / 2.0)];
+    let down = ["top", "middle", "bottom"][third(area[1] + area[3] / 2.0)];
+    let at = match (down, across) {
+        ("middle", "centre") => "centre".to_string(),
+        _ => format!("{down} {across}"),
+    };
+    format!(
+        "{at}, {:.0}×{:.0}% of the frame",
+        area[2] * 100.0,
+        area[3] * 100.0
+    )
+}
+
+fn graphics_text(read: &crate::media::graphics_read::Reading, from: u64, to: u64) -> String {
+    use crate::media::graphics_read::Graphic;
+    let (standing, passing): (Vec<&Graphic>, Vec<&Graphic>) =
+        read.found.iter().partition(|g| g.standing);
+    let mut out = Vec::new();
+    let stretch = format!("from {} to {}", moment(from), moment(to));
+    if passing.is_empty() {
+        out.push(format!("No graphics that come and go found {stretch}."));
+    } else {
+        let ways = most_first(
+            passing
+                .iter()
+                .filter_map(|g| g.entrance)
+                .map(|e| e.words().to_string()),
+        );
+        out.push(format!(
+            "{} graphics {stretch}: {:.1} a minute, half stay under {:.1} s{}.",
+            passing.len(),
+            read.per_minute(),
+            read.median_s().unwrap_or_default(),
+            if ways.is_empty() {
+                String::new()
+            } else {
+                format!("; {}", ways.join(", "))
+            }
+        ));
+    }
+    let mut places: Vec<[f32; 4]> = Vec::new();
+    for g in &standing {
+        let new = places.iter().all(|p| {
+            let middle = |a: &[f32; 4], i: usize| a[i] + a[i + 2] / 2.0;
+            (0..2).any(|i| (middle(p, i) - middle(&g.area, i)).abs() > p[i + 2] / 2.0)
+        });
+        if new {
+            places.push(g.area);
+        }
+    }
+    for area in &places {
+        out.push(format!(
+            "Part of the layout (a camera frame or a game's display): {}.",
+            place(area)
+        ));
+    }
+    for g in passing {
+        let mut line = format!(
+            "{}–{} ({:.1} s) {}",
+            tenths(g.from_us),
+            tenths(g.to_us),
+            (g.to_us - g.from_us) as f64 / 1e6,
+            place(&g.area)
+        );
+        if let Some(e) = g.entrance {
+            line.push_str(&format!(", {}", e.words()));
+        }
+        if g.over_cut {
+            line.push_str(", stays over a cut");
+        }
+        out.push(line);
+    }
+    out.push(
+        "Look at them with `frames` `atS`; captions are measured by `captions`. Ones that move \
+         all the time, faint or tiny ones are missed."
+            .into(),
+    );
+    out.join("\n")
+}
+
 fn sound(
     root: &std::path::Path,
     id: &str,
@@ -2351,6 +2503,7 @@ mod tests {
             kind: Kind::Cut,
             start_us: at_us,
             end_us: at_us,
+            look: None,
         }
     }
 
@@ -2359,6 +2512,7 @@ mod tests {
             kind: Kind::Dissolve,
             start_us,
             end_us,
+            look: None,
         }
     }
 
@@ -2481,6 +2635,7 @@ mod tests {
                     kind: Kind::Cut,
                     start_us: i * 11_000_000,
                     end_us: i * 11_000_000,
+                    look: None,
                 })
                 .collect(),
             moves: (0..4).map(|i| zoom(5_000_000 + i * 25_000_000)).collect(),
@@ -2514,8 +2669,9 @@ mod tests {
             }),
             graphics: Some(graphics_read::Reading {
                 duration_us: 120_000_000,
-                shown: (0..6)
-                    .map(|i| (i * 20_000_000, i * 20_000_000 + 4_000_000))
+                found: (0..6)
+                    .map(|i| i * 20_000_000)
+                    .map(|at| graphics_read::Graphic::at(at, at + 4_000_000, [0.3, 0.3, 0.4, 0.4]))
                     .collect(),
             }),
         }
@@ -2607,6 +2763,7 @@ mod tests {
             kind: Kind::Cut,
             start_us: 4_100_000,
             end_us: 4_100_000,
+            look: None,
         };
         let text = sound_text(&read, true, Some(&(vec![cut], Vec::new())));
         for said in [
@@ -2944,6 +3101,57 @@ mod tests {
             change_summary(&[0]),
             "Picture change: too short to measure."
         );
+    }
+
+    #[test]
+    fn fast_transitions_are_said_by_name() {
+        use crate::media::transition_looks::{Look, Tint, Way};
+        let fast = |at: u64, look| Transition {
+            kind: Kind::Fast,
+            start_us: at * 1_000_000,
+            end_us: at * 1_000_000 + 300_000,
+            look,
+        };
+        let all = [
+            fast(2, Some(Look::Slide(Way::Left))),
+            fast(4, Some(Look::Flash(Tint::White))),
+            fast(6, Some(Look::Flash(Tint::White))),
+            fast(8, Some(Look::Unnamed)),
+        ];
+        let page = rhythm_page(&all, &[], &[0; 20], 0, 10_000_000);
+        for said in ["–0:02.3 slide left, ", "–0:04.3 white flash, ", "–0:08.3."] {
+            assert!(page.contains(said), "{page}");
+        }
+        let pace = pace(&all, 10_000_000);
+        assert!(
+            pace.contains("s long: 2 white flash, 1 slide left"),
+            "{pace}"
+        );
+    }
+
+    #[test]
+    fn graphics_are_listed_with_their_place_and_entrance() {
+        use crate::media::graphics_read::{Entrance, Graphic, Reading};
+        let mut camera = Graphic::at(0, 60_000_000, [0.02, 0.02, 0.22, 0.34]);
+        camera.standing = true;
+        let mut badge = Graphic::at(5_100_000, 7_400_000, [0.25, 0.3, 0.5, 0.36]);
+        badge.entrance = Some(Entrance::SlidesFromTop);
+        badge.over_cut = true;
+        let banner = Graphic::at(20_000_000, 23_000_000, [0.05, 0.78, 0.4, 0.18]);
+        let read = Reading {
+            duration_us: 60_000_000,
+            found: vec![camera, badge, banner],
+        };
+        let said = graphics_text(&read, 0, 60_000_000);
+        for line in [
+            "2 graphics from",
+            "2.0 a minute, half stay under 3.0 s; 1 slides in from the top.",
+            "game's display): top left, 22×34% of the frame.",
+            "0:05.1–0:07.4 (2.3 s) centre, 50×36% of the frame, slides in from the top, stays over a cut",
+            "0:20.0–0:23.0 (3.0 s) bottom left, 40×18% of the frame\n",
+        ] {
+            assert!(said.contains(line), "{line}\n---\n{said}");
+        }
     }
 
     #[test]
