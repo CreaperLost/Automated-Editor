@@ -326,6 +326,17 @@ impl Drop for Job {
     }
 }
 
+/// Working files deleted when dropped, so a failed or stopped run leaves none behind.
+struct Scratch(Vec<PathBuf>);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// One take: a line of a scene, read by its speaker's voice.
 struct Take {
     scene: usize,
@@ -484,12 +495,14 @@ pub fn make(
     let mut parts = Vec::with_capacity(takes.len());
     let mut scenes: Vec<VoicedScene> = Vec::with_capacity(script.scenes.len());
     let mut cursor = LEAD_US;
+    let mut scratch = Scratch(Vec::with_capacity(takes.len()));
     for (t, take) in takes.iter().enumerate() {
         let first = t == 0 || takes[t - 1].scene != take.scene;
         if !first {
             cursor += LINE_GAP_US;
         }
         let paced = dir.join(format!("vo{}.wav", take.key));
+        scratch.0.push(paced.clone());
         crate::media::ffmpeg::retime_audio_wav(&raw(&take.key), settings.speed, &paced)?;
         let length = crate::media::ffmpeg::duration_us(&paced)?;
         if first {
@@ -535,9 +548,7 @@ pub fn make(
     );
     let joined = dir.join(&name);
     let assembled = crate::media::ffmpeg::assemble_audio_wav(&parts, cursor, &joined);
-    for (paced, _) in &parts {
-        let _ = std::fs::remove_file(paced);
-    }
+    drop(scratch);
     assembled?;
     let chars: usize = todo.iter().map(|&t| takes[t].text.chars().count()).sum();
     let cost_usd = if todo.is_empty() {
