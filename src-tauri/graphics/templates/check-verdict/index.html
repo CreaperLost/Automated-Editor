@@ -1,0 +1,120 @@
+<!doctype html>
+<!--
+  Check verdict: an AeroEdits graphic (a HyperFrames composition) for gaming myth videos. A big
+  hand-drawn check mark (`result` confirmed) or cross (busted) blinks on and off for half a
+  second, as if it can't wait, then holds beside the player and is gone by the end. `at` puts
+  it right, left or in the middle. Pair it with a `backdrop_flash` effect behind the person.
+  It brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "result", "type": "enum", "label": "Result", "default": "confirmed", "options": [{"value": "confirmed", "label": "Confirmed (check)"}, {"value": "busted", "label": "Busted (cross)"}]},
+    {"id": "at", "type": "enum", "label": "Where", "default": "right", "options": [{"value": "right", "label": "Right"}, {"value": "left", "label": "Left"}, {"value": "middle", "label": "Middle"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Check verdict</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+      }
+      .mark {
+        position: absolute;
+        right: 7vw;
+        top: 22vh;
+        width: 48vmin;
+        height: 48vmin;
+      }
+      [data-at="left"] .mark {
+        right: auto;
+        left: 7vw;
+      }
+      [data-at="middle"] .mark {
+        right: auto;
+        left: calc(50% - 24vmin);
+      }
+      .mark path {
+        fill: var(--color-surface);
+        stroke: var(--color-ink);
+        stroke-width: 3;
+        stroke-linejoin: round;
+      }
+      [data-result="busted"] .mark path {
+        fill: var(--color-bad);
+      }
+      @media (orientation: portrait) {
+        .mark {
+          top: 30vh;
+          right: 15vw;
+          width: 56vmin;
+          height: 56vmin;
+        }
+        [data-at="left"] .mark {
+          left: 8vw;
+        }
+        [data-at="middle"] .mark {
+          left: calc(50% - 28vmin);
+        }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="1.6"
+    >
+      <svg class="mark" id="mark" viewBox="0 0 100 100" aria-hidden="true">
+        <!-- A brush check: thick, its long stroke tapering up to the right. -->
+        <path id="check" d="M8 52 C 14 47, 20 45, 24 47 L 38 66 C 52 40, 70 18, 92 6 C 95 5, 97 8, 95 10 C 74 30, 58 56, 45 86 C 43 91, 36 92, 33 87 Z" />
+        <!-- A brush cross. -->
+        <path id="cross" d="M14 20 C 12 14, 18 10, 23 13 L 50 40 L 77 11 C 82 7, 90 12, 86 18 L 59 49 L 87 80 C 91 86, 84 93, 78 88 L 50 59 L 22 89 C 17 94, 9 88, 13 82 L 41 50 Z" />
+      </svg>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 1.6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const busted = String(vars.result ?? "confirmed") === "busted";
+      root.dataset.result = busted ? "busted" : "confirmed";
+      document.getElementById(busted ? "check" : "cross").remove();
+      const at = String(vars.at ?? "right");
+      root.dataset.at = ["left", "middle"].includes(at) ? at : "right";
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      // Blinks: two frames on, two off, for about half a second, then holds.
+      const frame = 1 / 15;
+      const blinks = Math.max(1, Math.min(4, Math.floor((length * 0.35) / (2 * frame))));
+      tl.set("#mark", { opacity: 0 }, 0);
+      for (let i = 0; i < blinks; i++) {
+        tl.set("#mark", { opacity: 1 }, frame + i * 2 * frame);
+        tl.set("#mark", { opacity: 0 }, frame + i * 2 * frame + frame);
+      }
+      const held = frame + blinks * 2 * frame;
+      tl.fromTo("#mark", { opacity: 1, scale: 1.12 }, { opacity: 1, scale: 1, duration: 0.12, immediateRender: false }, held);
+      const out = Math.min(0.16, length * 0.1);
+      const leave = Math.max(held + 0.2, length - out - 1 / 30);
+      tl.to("#mark", { opacity: 0, scale: 0.8, duration: out, ease: m.n.easeIn }, leave);
+      m.done();
+    </script>
+  </body>
+</html>

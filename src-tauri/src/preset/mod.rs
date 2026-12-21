@@ -26,6 +26,9 @@ pub const DEFAULT: &str = "Tutorial";
 pub const GAMING: &str = "Gaming";
 /// The preset for high-energy gameplay (HYP-5): Gaming cut tighter, with hits on its moments.
 pub const HIGH_ENERGY: &str = "High energy";
+/// The preset for GTA 6 gaming videos (myths first): High energy with the GTA 6 style's
+/// graphics and a pace check.
+pub const GTA6: &str = "GTA 6";
 /// The preset a project's shorts (made from a take) follow unless it picks another.
 pub const SHORTS: &str = "Shorts";
 /// The preset a project's clips (cut from the video) follow unless it picks another.
@@ -154,7 +157,7 @@ fn object(value: Value) -> Map<String, Value> {
 
 /// The presets the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Preset> {
-    vec![
+    let mut all = vec![
         Preset {
             name: DEFAULT.into(),
             description: "A screen-recorded tutorial, long form (16:9): clean speech, steady \
@@ -330,7 +333,46 @@ pub fn builtin() -> Vec<Preset> {
             rules: String::new(),
             ..Preset::default()
         },
-    ]
+    ];
+    let gta6 = gta6(&all);
+    all.push(gta6);
+    all
+}
+
+/// High energy's values and choices, with the GTA 6 style, its graphics on, and the pace the
+/// five channels studied keep: something new on screen every 4 s, no 8 s without talking left
+/// at normal speed.
+fn gta6(all: &[Preset]) -> Preset {
+    let base = all
+        .iter()
+        .find(|p| p.name == HIGH_ENERGY)
+        .cloned()
+        .unwrap_or_default();
+    let mut choices = base.choices.clone();
+    choices.insert(
+        "graphics".into(),
+        serde_json::json!({ "apply": true, "perMinute": 3, "placements": ["full", "overlay"] }),
+    );
+    choices.insert(
+        "pace".into(),
+        serde_json::json!({ "changeEveryS": 4, "quietS": 8 }),
+    );
+    choices.insert(
+        "music".into(),
+        serde_json::json!({ "apply": true, "query": "energetic" }),
+    );
+    Preset {
+        name: GTA6.into(),
+        description: "A GTA 6 gameplay video (myths first), long form (16:9), Greek or \
+            English: High energy's cut, captions and hits, with a swoosh wipe and a typed card \
+            for each myth, a verdict stamp or blinking check, stickers, and a change on screen \
+            every few seconds."
+            .into(),
+        style: crate::style::GTA6.into(),
+        choices,
+        method: include_str!("methods/gta6.md").replace("\r\n", "\n"),
+        ..base
+    }
 }
 
 pub fn is_builtin(name: &str) -> bool {

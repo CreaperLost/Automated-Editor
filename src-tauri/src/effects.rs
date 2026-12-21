@@ -66,6 +66,16 @@ pub enum EffectKind {
     PitchUp,
     /// The voice echoes.
     Echo,
+    /// A colour builds over the frame, strongest at its edges, up to its end: the red before a
+    /// "busted" stamp, the teal before "confirmed" (default red).
+    Tint,
+    /// The camera's picture punches bigger in two frames, then settles back over the stretch:
+    /// a shock or a laugh.
+    CamPunch,
+    /// The camera's background behind the person (from their matte) turns one colour,
+    /// blinking every two frames for its first half second: a check mark's "yes" (default
+    /// green).
+    BackdropFlash,
 }
 
 impl EffectKind {
@@ -76,7 +86,15 @@ impl EffectKind {
 
     /// Moves or covers the whole frame rather than a box of the screen (HYP-2).
     pub fn whole_frame(self) -> bool {
-        matches!(self, Self::SnapZoom | Self::Shake | Self::Flash)
+        matches!(
+            self,
+            Self::SnapZoom
+                | Self::Shake
+                | Self::Flash
+                | Self::Tint
+                | Self::CamPunch
+                | Self::BackdropFlash
+        )
     }
 
     /// Changes the sound, not the picture (HYP-6).
@@ -114,6 +132,9 @@ impl EffectKind {
             Self::Bleep => "bleep",
             Self::PitchUp => "pitch up",
             Self::Echo => "echo",
+            Self::Tint => "tint build-up",
+            Self::CamPunch => "camera punch",
+            Self::BackdropFlash => "background flash",
         }
     }
 }
@@ -234,6 +255,9 @@ impl ScreenEffect {
             EffectKind::Flash => (0.9, 0.1, 1.0),
             EffectKind::PitchUp => (1.5, 1.2, 2.0),
             EffectKind::Echo => (0.5, 0.2, 0.7),
+            EffectKind::Tint => (0.45, 0.1, 0.9),
+            EffectKind::CamPunch => (1.25, 1.05, 1.6),
+            EffectKind::BackdropFlash => (1.0, 0.3, 1.0),
             EffectKind::MusicDrop | EffectKind::Bleep => (1.0, 1.0, 1.0),
         };
         self.amount
@@ -300,6 +324,13 @@ impl ScreenEffect {
             EffectKind::Flash => {
                 let t = left as f32 / length as f32;
                 t * t
+            }
+            // Builds to its end, where a stamp or a cut takes over.
+            EffectKind::Tint => smooth(elapsed as f32 / length as f32),
+            // Up in two frames, back down over the rest.
+            EffectKind::CamPunch => {
+                let rise = ((elapsed / SNAP_FRAME_US + 1) as f32 / 3.0).min(1.0);
+                rise * smooth(left as f32 / length as f32 * 1.25)
             }
             _ => 1.0,
         }
@@ -450,6 +481,65 @@ pub fn flash_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option
             })
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The colour building over the frame on `asset` at `source_us` of its clock, and how strong it
+/// is now (0 to 1), if a tint plays.
+pub fn tint_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option<([f32; 3], f32)> {
+    effects
+        .iter()
+        .filter(|e| e.kind == EffectKind::Tint && e.asset.as_deref() == Some(asset))
+        .filter_map(|e| {
+            let weight = e.weight_at(source_us);
+            (weight > 0.0).then(|| {
+                let rgb = e
+                    .hype()
+                    .color
+                    .and_then(|c| crate::project::layout::parse_hex_rgb(&c).ok())
+                    .unwrap_or(TINT_RED);
+                (rgb.map(|v| v as f32 / 255.0), e.amount() * weight)
+            })
+        })
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// The colour behind the person on `asset` at `source_us` of its clock, as `#RRGGBB`, and how
+/// much (0 to 1), if a background flash plays: on and off every two frames (at 30 fps) for its
+/// first half second, then held.
+pub fn backdrop_flash_at(
+    effects: &[ScreenEffect],
+    asset: &str,
+    source_us: u64,
+) -> Option<(String, f32)> {
+    const FRAMES_US: u64 = 66_667;
+    const BLINKING_US: u64 = 500_000;
+    let e = effects.iter().find(|e| {
+        e.kind == EffectKind::BackdropFlash
+            && e.asset.as_deref() == Some(asset)
+            && (e.start_us..e.end_us).contains(&source_us)
+    })?;
+    let into = source_us - e.start_us;
+    if into < BLINKING_US && (into / FRAMES_US) % 2 == 1 {
+        return None;
+    }
+    let color = e.hype().color.unwrap_or_else(|| BACKDROP_GREEN.into());
+    Some((color, e.amount().clamp(0.0, 1.0)))
+}
+
+/// A background flash's colour when it names none: a chroma green, "yes".
+pub const BACKDROP_GREEN: &str = "#22C55E";
+
+/// A tint's colour when it names none: the red before "busted".
+pub const TINT_RED: [u8; 3] = [0xE5, 0x26, 0x2E];
+
+/// How much bigger the camera's picture is drawn on `asset` at `source_us` (1 when no camera
+/// punch plays).
+pub fn cam_punch_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> f32 {
+    effects
+        .iter()
+        .filter(|e| e.kind == EffectKind::CamPunch && e.asset.as_deref() == Some(asset))
+        .map(|e| 1.0 + (e.amount() - 1.0) * e.weight_at(source_us))
+        .fold(1.0, f32::max)
 }
 
 /// The freeze frame on `asset` at `source_us` of its clock (HYP-6): the moment of the clock
@@ -762,6 +852,47 @@ mod tests {
         assert!(spot.weight_at(1_000_000) < 0.01);
         assert_eq!(spot.weight_at(1_500_000), 1.0);
         assert!(spot.weight_at(1_100_000) > 0.0 && spot.weight_at(1_100_000) < 1.0);
+    }
+
+    #[test]
+    fn a_tint_builds_to_its_end_and_a_camera_punch_settles_back() {
+        let mut tint = effect(EffectKind::Tint, 1_000_000, 3_000_000);
+        tint.asset = Some("screen".into());
+        tint.kind = EffectKind::Tint;
+        let all = vec![tint.clone()];
+        assert!(tint_at(&all, "screen", 999_999).is_none());
+        let (rgb, early) = tint_at(&all, "screen", 1_200_000).unwrap();
+        let (_, late) = tint_at(&all, "screen", 2_900_000).unwrap();
+        assert_eq!(rgb, TINT_RED.map(|v| v as f32 / 255.0));
+        assert!(early < 0.05 && late > 0.43, "{early} {late}");
+        tint.hype = Some(Hype {
+            color: Some("#14B8A6".into()),
+            ..Hype::default()
+        });
+        let (teal, _) = tint_at(&[tint], "screen", 2_000_000).unwrap();
+        assert!(teal[1] > teal[0]);
+
+        let mut punch = effect(EffectKind::CamPunch, 1_000_000, 1_600_000);
+        punch.asset = Some("screen".into());
+        let all = vec![punch];
+        assert_eq!(cam_punch_at(&all, "screen", 900_000), 1.0);
+        // Two frames up, held, then back down by the end.
+        assert!(cam_punch_at(&all, "screen", 1_000_000) > 1.05);
+        assert!((cam_punch_at(&all, "screen", 1_080_000) - 1.25).abs() < 0.01);
+        assert!(cam_punch_at(&all, "screen", 1_590_000) < 1.03);
+
+        // A background flash blinks for half a second, then holds.
+        let mut flash = effect(EffectKind::BackdropFlash, 1_000_000, 2_000_000);
+        flash.asset = Some("screen".into());
+        let all = vec![flash];
+        let on = |t| backdrop_flash_at(&all, "screen", t).is_some();
+        assert!(!on(999_999) && on(1_000_000) && !on(1_070_000) && on(1_140_000));
+        assert!((1_500_000..2_000_000).step_by(30_000).all(on));
+        assert!(!on(2_000_000));
+        assert_eq!(
+            backdrop_flash_at(&all, "screen", 1_600_000).unwrap().0,
+            BACKDROP_GREEN
+        );
     }
 
     #[test]

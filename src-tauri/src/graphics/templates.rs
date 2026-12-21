@@ -171,6 +171,47 @@ static TEMPLATES: &[Template] = &[
          across it with the verdict (Confirmed, False, Unproven). For a claim the story tests."
     ),
     template!(
+        "myth-card",
+        "Myth card",
+        5000,
+        "Gaming: a crumpled paper ball unfolds into a tilted card beside the action, a tab on \
+         top (`label`, \"Myth #1\") and the myth (`title`) typed on as it is said (graphic_add \
+         fills `spoken`). Covers part of the frame and comes in by itself. At each myth's \
+         start."
+    ),
+    template!(
+        "myth-verdict",
+        "Myth verdict stamp",
+        3000,
+        "Gaming: a stamp slams onto the middle of the frame with a sunset badge, stars and the \
+         verdict (`verdict`); `result` busted (accent gradient) or confirmed (good colour). \
+         Comes in and leaves by itself. On the verdict's word."
+    ),
+    template!(
+        "swoosh-title",
+        "Swoosh title wipe",
+        1400,
+        "Gaming: three curved bands sweep over the whole frame, a title (`title`, \"Μύθος #1\" \
+         or \"Myth #1\") spins in, and the bands curve away to show the next shot. Put it on \
+         a cut: the cut hides behind it. Comes in and leaves by itself."
+    ),
+    template!(
+        "check-verdict",
+        "Blinking check or cross",
+        1600,
+        "Gaming: a big hand-drawn check (`result` confirmed) or cross (busted) blinks then \
+         holds, `at` right, left or middle. Pair it with a backdrop_flash effect. Comes in and \
+         leaves by itself. On the word that settles it."
+    ),
+    template!(
+        "sticker",
+        "Reaction sticker",
+        1600,
+        "Gaming: a reaction picture (`picture`, its file in the graphic) on a white sticker \
+         pops on with a word under it (`text`; alone, the word is the sticker), `at` right, \
+         left or middle. Comes in and leaves by itself. On a joke, a fail or a shock."
+    ),
+    template!(
         "bars",
         "Comparison bars",
         6000,

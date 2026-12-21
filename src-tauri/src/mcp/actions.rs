@@ -5233,6 +5233,66 @@ pub struct GraphicItem {
     pub html: Option<String>,
 }
 
+use crate::graphics::SPOKEN_VARIABLE as SPOKEN;
+
+/// How long after its start to read the words said for `item`, if its composition (a template
+/// or its own `html`) declares [`SPOKEN`].
+fn spoken_span(item: &GraphicItem, html: Option<&str>) -> Option<u64> {
+    let (declares, length_us) = match (html, item.template.as_deref()) {
+        (Some(html), _) => (html.to_string(), 6_000_000),
+        (None, Some(name)) => {
+            let template = crate::graphics::templates::find(name).ok()?;
+            (template.html().to_string(), template.length_us)
+        }
+        _ => return None,
+    };
+    crate::graphics::parse_declarations(&declares)
+        .ok()?
+        .iter()
+        .any(|d| d.id == SPOKEN)
+        .then(|| item.length_us.unwrap_or(length_us))
+}
+
+/// The words said from `at_us` for `span_us` of the edit, as [`SPOKEN`] wants them; empty
+/// without a transcript.
+fn spoken_from(ctx: &Ctx, stream: Option<String>, at_us: u64, span_us: u64) -> String {
+    let Ok(key) = pick_sound(ctx, stream, Want::Transcribed) else {
+        return String::new();
+    };
+    let words = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let Some(transcript) = store::load_transcript(reader.root(), &key)? else {
+            return Ok(Vec::new());
+        };
+        let view = crate::transcript::edit::view(
+            &transcript,
+            &document.transcript_clock(&key)?,
+            document.revision,
+        );
+        Ok(view
+            .words
+            .into_iter()
+            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
+            .filter_map(|w| Some((w.edited_start_us?, w.word.text)))
+            .collect::<Vec<_>>())
+    })
+    .unwrap_or_default();
+    spoken_text(&words, at_us, span_us)
+}
+
+/// `words` (edited start, text) said from `at_us` for `span_us`, as `word@seconds|...`.
+fn spoken_text(words: &[(u64, String)], at_us: u64, span_us: u64) -> String {
+    words
+        .iter()
+        .filter(|(t, _)| (at_us..at_us + span_us).contains(t))
+        .map(|(t, w)| {
+            let word: String = w.chars().filter(|c| !matches!(c, '|' | '@')).collect();
+            format!("{}@{:.2}", word.trim(), (t - at_us) as f64 / 1e6)
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
 /// `item`'s own composition, if it has one: only on `blank`.
 fn own_html(item: &GraphicItem) -> Result<Option<String>, String> {
     match (&item.html, item.template.as_deref()) {
@@ -5345,10 +5405,19 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
         let html = own_html(&item).map_err(at)?;
+        let span = spoken_span(&item, html.as_deref());
         let mut variables = item.variables;
         if let Some(word) = &item.action_word {
             let action = word_edited_us(ctx, args.stream.clone(), word).map_err(at)?;
             variables.insert("cue".into(), cue_value(at_us, action).map_err(at)?);
+        }
+        if !variables.contains_key(SPOKEN) {
+            if let Some(span) = span {
+                let said = spoken_from(ctx, args.stream.clone(), at_us, span);
+                if !said.is_empty() {
+                    variables.insert(SPOKEN.into(), Value::String(said));
+                }
+            }
         }
         let from = match (item.template, item.library) {
             (Some(template), None) => commands::graphics::ShortGraphicFrom::Template { template },

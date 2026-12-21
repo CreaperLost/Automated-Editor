@@ -1,0 +1,28 @@
+{
+  "label": "GTA 6",
+  "description": "Hot red to orange with near-black ink, white and a green for confirmed, for GTA 6 gaming videos.",
+  "light": {
+    "ground": "#FFF6EE",
+    "surface": "#FFFFFF",
+    "ink": "#17110F",
+    "muted": "#6B5B55",
+    "line": "#17110F",
+    "accent": "#F2402E",
+    "accent-2": "#F39A1A",
+    "on-accent": "#17110F",
+    "good": "#22C55E",
+    "bad": "#E5262E"
+  },
+  "dark": {
+    "ground": "#17110F",
+    "surface": "#2A201C",
+    "ink": "#FFF6EE",
+    "muted": "#C9B8B1",
+    "line": "#FFF6EE",
+    "accent": "#F2402E",
+    "accent-2": "#F39A1A",
+    "on-accent": "#17110F",
+    "good": "#34D46E",
+    "bad": "#FF4D55"
+  }
+}

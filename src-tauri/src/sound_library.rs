@@ -41,7 +41,7 @@ macro_rules! builtin {
 }
 
 /// The starter set; where each came from is in `assets/sounds/LICENSES.md`.
-static BUILTIN: [Builtin; 17] = [
+static BUILTIN: [Builtin; 21] = [
     builtin!(
         "whoosh-soft",
         "Soft whoosh",
@@ -160,6 +160,34 @@ static BUILTIN: [Builtin; 17] = [
         ["click", "switch", "toggle", "ui"],
         136,
         "Kenney Interface Sounds"
+    ),
+    builtin!(
+        "buzzer-wrong",
+        "Wrong buzzer",
+        ["buzzer", "wrong", "fail", "busted", "verdict"],
+        650,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "chime-right",
+        "Right chime",
+        ["chime", "right", "win", "confirmed", "verdict"],
+        800,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "riser-long",
+        "Long riser",
+        ["riser", "build", "tension", "verdict"],
+        2200,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "glitch",
+        "Glitch",
+        ["glitch", "hit", "impact", "digital"],
+        360,
+        "Made for AeroEdits"
     ),
 ];
 
@@ -618,7 +646,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sounds = list(dir.path()).unwrap();
         assert_eq!(sounds.len(), BUILTIN.len());
-        assert!((15..=20).contains(&sounds.len()));
+        assert!((15..=25).contains(&sounds.len()));
         for sound in &sounds {
             assert!(Path::new(&sound.path).is_file(), "{}", sound.path);
             assert_eq!(sound.licence.kind, LicenceKind::Cc0);

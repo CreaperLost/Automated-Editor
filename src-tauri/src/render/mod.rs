@@ -417,8 +417,9 @@ fn camera_layers(
             WEBCAM_SHADOW_OPACITY * slot.shadow,
         )
     });
+    let torn = style.webcam_border_edge == crate::style::BorderEdge::Torn;
     let inset = if style.webcam_border_width > 0 && slot.border > 0.0 {
-        let full = ((style.webcam_border_width as f32 * unit).round() as u32).max(1);
+        let full = border_inset(style, unit, w, h);
         (full as f32 * slot.border.min(1.0)).round() as u32
     } else {
         0
@@ -430,19 +431,37 @@ fn camera_layers(
         let bwidth = (w + inset * 2).min(width.saturating_sub(bx)).max(1);
         let bheight = (h + inset * 2).min(height.saturating_sub(by)).max(1);
         let [r, g, b] = crate::project::layout::parse_hex_rgb(&style.webcam_border_color)?;
-        let border = VideoFrame::solid(8, 8, b, g, r, 0)?;
-        // The ring stays concentric with the rounded camera inside it.
-        let border_radius = if radius > 0.0 {
-            radius + inset as f32
+        let mut border_layer = if torn {
+            // Paper: its picture carries the torn edge, so no clip and no square shadow.
+            let mut layer = Layer::placed(
+                torn_paper([r, g, b], (bwidth, bheight), inset)?,
+                bx,
+                by,
+                bwidth,
+                bheight,
+            )
+            .with_role(LayerRole::WebcamBorder);
+            layer.cache_key = Some(
+                u64::from_le_bytes([r, g, b, 0x74, 0x6f, 0x72, 0, 0])
+                    ^ ((bwidth as u64) << 32 | bheight as u64).rotate_left(24),
+            );
+            layer
         } else {
-            0.0
+            let border = VideoFrame::solid(8, 8, b, g, r, 0)?;
+            // The ring stays concentric with the rounded camera inside it.
+            let border_radius = if radius > 0.0 {
+                radius + inset as f32
+            } else {
+                0.0
+            };
+            let mut layer = Layer::placed(border, bx, by, bwidth, bheight)
+                .with_role(LayerRole::WebcamBorder)
+                .with_clip(clip, border_radius);
+            if let Some((blur, opacity)) = shadow {
+                layer = layer.with_shadow(blur, opacity);
+            }
+            layer
         };
-        let mut border_layer = Layer::placed(border, bx, by, bwidth, bheight)
-            .with_role(LayerRole::WebcamBorder)
-            .with_clip(clip, border_radius);
-        if let Some((blur, opacity)) = shadow {
-            border_layer = border_layer.with_shadow(blur, opacity);
-        }
         // The ring sits under the whole camera: faded faster, it hardly shows through.
         border_layer.opacity = opacity * opacity;
         layers.push(border_layer);
@@ -462,6 +481,110 @@ fn camera_layers(
     picture.opacity = opacity;
     layers.push(picture);
     Ok(layers)
+}
+
+/// How far the camera's border reaches out from a `w` by `h` camera, in pixels: its width, or
+/// for torn paper a share of the camera's short side (paper needs room to tear).
+fn border_inset(style: &EditLayout, unit: f32, w: u32, h: u32) -> u32 {
+    let width = ((style.webcam_border_width as f32 * unit).round() as u32).max(1);
+    if style.webcam_border_edge == crate::style::BorderEdge::Torn {
+        let paper = w.min(h) as f32 * TORN_SHARE * style.webcam_border_width as f32
+            / crate::project::layout::MAX_BORDER_WIDTH.max(1) as f32;
+        width.max(paper.round() as u32)
+    } else {
+        width
+    }
+}
+
+/// Torn paper's reach out from the camera at the widest border, as a share of its short side.
+const TORN_SHARE: f32 = 0.12;
+
+/// A sheet of paper in `rgb`, `w` by `h`, reaching `inset` pixels out from the camera on it:
+/// ragged at its outer edge, with a faint grain (drawn at most 320 wide). The same picture for
+/// the same size every time.
+fn torn_paper(rgb: [u8; 3], (w, h): (u32, u32), inset: u32) -> Result<VideoFrame, String> {
+    let [r, g, b] = rgb;
+    let scale = (320.0 / w.max(h).max(1) as f32).min(1.0);
+    let (tw, th) = (
+        ((w as f32 * scale).round() as u32).max(8),
+        ((h as f32 * scale).round() as u32).max(8),
+    );
+    let mut frame = VideoFrame::solid(tw, th, b, g, r, 0)?;
+    let mut data = frame.data.to_vec();
+    // Seeded noise: a hash of an integer, 0 to 1.
+    let hash = |n: u32| {
+        let mut x = n.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+        x ^= x >> 15;
+        x = x.wrapping_mul(0x2C1B_3C6D);
+        x ^= x >> 12;
+        (x & 0xFFFF) as f32 / 65535.0
+    };
+    // Rough along an edge: two octaves of smoothed noise at position `t` of side `side`.
+    let rough = |side: u32, t: f32| {
+        let octave = |step: f32, salt: u32| {
+            let at = t / step;
+            let i = at.floor() as u32;
+            let f = at - at.floor();
+            let f = f * f * (3.0 - 2.0 * f);
+            let a = hash(i.wrapping_add(side * 7919 + salt));
+            let c = hash(i.wrapping_add(1).wrapping_add(side * 7919 + salt));
+            a + (c - a) * f
+        };
+        0.65 * octave(9.0, 0) + 0.35 * octave(2.5, 104_729)
+    };
+    // The paper's margin in texture pixels: the tear eats into its outer part.
+    let margin = (inset as f32 * scale).max(3.0);
+    for y in 0..th {
+        for x in 0..tw {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            // How far in from each side the tear reaches here.
+            let edges = [
+                (fy, rough(0, fx)),
+                (th as f32 - fy, rough(1, fx)),
+                (fx, rough(2, fy)),
+                (tw as f32 - fx, rough(3, fy)),
+            ];
+            let inside = edges
+                .iter()
+                .map(|&(d, n)| d - margin * (0.1 + 0.75 * n))
+                .fold(f32::INFINITY, f32::min);
+            let alpha = (inside + 0.5).clamp(0.0, 1.0);
+            let o = ((y * tw + x) * 4) as usize;
+            // Fibres show white just inside the tear; a faint grain everywhere else.
+            let fibre = (1.0 - inside / 1.6).clamp(0.0, 1.0) * 0.55;
+            let grain = (hash(y * 4099 + x) - 0.5) * 10.0;
+            for c in 0..3 {
+                let v = data[o + c] as f32 + grain;
+                data[o + c] = (v + (255.0 - v) * fibre).round().clamp(0.0, 255.0) as u8;
+            }
+            data[o + 3] = (alpha * 255.0).round() as u8;
+        }
+    }
+    frame.data = data.into();
+    Ok(frame)
+}
+
+/// A tint's wash over the whole frame, as a share of its strength (the edges take it all).
+const TINT_WASH: f32 = 0.3;
+
+/// The colour `r, g, b` clear in the middle and solid at the edges, as a small picture the
+/// compositors stretch over the frame.
+fn vignette(r: u8, g: u8, b: u8) -> Result<VideoFrame, String> {
+    let (w, h) = (96u32, 54u32);
+    let mut frame = VideoFrame::solid(w, h, b, g, r, 0)?;
+    let mut data = frame.data.to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let dx = (x as f32 + 0.5) / w as f32 * 2.0 - 1.0;
+            let dy = (y as f32 + 0.5) / h as f32 * 2.0 - 1.0;
+            // Square-ish, so the sides fill as well as the corners.
+            let d = (dx.abs().powi(4) + dy.abs().powi(4)).powf(0.25);
+            let t = ((d - 0.55) / 0.45).clamp(0.0, 1.0);
+            data[((y * w + x) * 4 + 3) as usize] = (t * t * (3.0 - 2.0 * t) * 255.0).round() as u8;
+        }
+    }
+    frame.data = data.into();
+    Ok(frame)
 }
 
 /// The part of a camera picture a slot shows: cut to the slot's shape around the face (or the
@@ -1201,7 +1324,10 @@ impl Scene {
             | EffectKind::MusicDrop
             | EffectKind::Bleep
             | EffectKind::PitchUp
-            | EffectKind::Echo => {}
+            | EffectKind::Echo
+            | EffectKind::Tint
+            | EffectKind::CamPunch
+            | EffectKind::BackdropFlash => {}
         }
         Ok(())
     }
@@ -1322,6 +1448,60 @@ impl Scene {
         layer.opacity = opacity.min(1.0);
         self.layers.push(layer);
         Ok(())
+    }
+
+    /// A colour building over the canvas (a tint, before a verdict): a light wash over all of
+    /// it and the colour thick at its edges, `strength` 0 to 1.
+    pub fn push_tint(&mut self, rgb: [f32; 3], strength: f32) -> Result<(), String> {
+        if self.layers.len() + 2 > MAX_LAYERS || strength <= 0.0 {
+            return Ok(());
+        }
+        let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        let (w, h) = (self.width, self.height);
+        let mut wash = Layer::placed(VideoFrame::solid(8, 8, b, g, r, 0)?, 0, 0, w, h)
+            .with_role(LayerRole::Effect);
+        wash.opacity = (strength * TINT_WASH).min(1.0);
+        self.layers.push(wash);
+        // Overlay: drawn with its picture's alpha, clear in the middle.
+        let mut edges = Layer::placed(vignette(r, g, b)?, 0, 0, w, h).with_role(LayerRole::Overlay);
+        edges.opacity = strength.min(1.0);
+        edges.cache_key = Some(u64::from_le_bytes([r, g, b, 0x76, 0x69, 0x67, 0, 0]));
+        self.layers.push(edges);
+        Ok(())
+    }
+
+    /// Draws the camera (and its border) `scale` times bigger about its own middle, on top of
+    /// any move of the whole frame (a camera punch).
+    pub fn punch_camera(&mut self, scale: f32) {
+        if (scale - 1.0).abs() < 1e-4 {
+            return;
+        }
+        let Some(cam) = self
+            .layers
+            .iter()
+            .find(|l| l.role == LayerRole::Webcam && l.opacity > 0.05)
+        else {
+            return;
+        };
+        let c = [
+            cam.x as f32 + cam.width as f32 / 2.0,
+            cam.y as f32 + cam.height as f32 / 2.0,
+        ];
+        for layer in self
+            .layers
+            .iter_mut()
+            .filter(|l| matches!(l.role, LayerRole::Webcam | LayerRole::WebcamBorder))
+        {
+            let outer = layer.view.unwrap_or(crate::effects::FrameView::STILL);
+            // p -> (p * scale + c * (1 - scale)) * outer.scale + outer.shift
+            layer.view = Some(crate::effects::FrameView {
+                scale: scale * outer.scale,
+                shift: [
+                    c[0] * (1.0 - scale) * outer.scale + outer.shift[0],
+                    c[1] * (1.0 - scale) * outer.scale + outer.shift[1],
+                ],
+            });
+        }
     }
 
     /// Dims the canvas inside `rect` to `amount` black (behind a graphic about to be pushed).
@@ -2600,7 +2780,7 @@ pub fn webcam_bubble_rect(
     let (w, h) = bubble_size(bubble, canvas_w, canvas_h, (src_w, src_h));
     let (x, y) = bubble_origin(bubble, canvas_w, canvas_h, w, h, unit);
     let inset = if style.webcam_border_width > 0 {
-        ((style.webcam_border_width as f32 * unit).round() as u32).max(1)
+        border_inset(style, unit, w, h)
     } else {
         0
     };
@@ -3185,15 +3365,22 @@ fn blit_bilinear(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
             let opacity = layer.opacity.clamp(0.0, 1.0);
             if opacity < 1.0 {
                 // A fading layer: its picture is opaque except where it carries alpha.
-                let straight = matches!(layer.role, LayerRole::Caption | LayerRole::Overlay);
+                let straight = matches!(
+                    layer.role,
+                    LayerRole::Caption | LayerRole::Overlay | LayerRole::WebcamBorder
+                );
                 let alpha = if straight { src[3] as f32 / 255.0 } else { 1.0 } * opacity;
                 for (dst, s) in data[di..di + 3].iter_mut().zip(src) {
                     *dst = (s as f32 * alpha + *dst as f32 * (1.0 - alpha)).round() as u8;
                 }
                 return;
             }
-            if matches!(layer.role, LayerRole::Caption | LayerRole::Overlay) {
-                // Same blend as the GPU pipeline: source over, straight alpha.
+            if matches!(
+                layer.role,
+                LayerRole::Caption | LayerRole::Overlay | LayerRole::WebcamBorder
+            ) {
+                // Same blend as the GPU pipeline: source over, straight alpha (torn paper's
+                // edge is in its picture's alpha).
                 let alpha = src[3] as u32;
                 for c in 0..3 {
                     let dst = data[di + c] as u32;
@@ -3947,6 +4134,59 @@ mod tests {
             "rounded corner hides the webcam"
         );
         assert_eq!(pixel(&out, cx + 16, cy + 16)[0], 255);
+    }
+
+    #[test]
+    fn a_torn_border_is_paper_with_a_ragged_edge_round_the_camera() {
+        let screen = VideoFrame::solid(32, 32, 0, 0, 255, 0).unwrap();
+        let webcam = VideoFrame::solid(16, 16, 255, 0, 0, 0).unwrap();
+        let mut layout = solid_layout();
+        layout.webcam_mirror = false;
+        layout.webcam_border_width = crate::project::layout::MAX_BORDER_WIDTH;
+        layout.webcam_border_color = "#22D3EE".into();
+        layout.webcam_border_edge = crate::style::BorderEdge::Torn;
+        let square = bubble(|b| {
+            b.size_pct = 50.0;
+            b.roundness_pct = 0.0;
+        });
+        let scene = Scene::from_layout(
+            160,
+            160,
+            &layout,
+            &square,
+            Some(screen),
+            Some(webcam.clone()),
+        )
+        .unwrap();
+        let cam = scene
+            .layers
+            .iter()
+            .find(|l| l.role == LayerRole::Webcam)
+            .unwrap()
+            .clone();
+        let paper = scene
+            .layers
+            .iter()
+            .find(|l| l.role == LayerRole::WebcamBorder)
+            .unwrap();
+        // Paper needs room: wider than a straight border of the same width.
+        let reach = cam.x - paper.x;
+        assert!(reach >= 8, "{reach}");
+        assert_eq!(paper.clip, ClipMode::None);
+        assert!(paper.shadow_opacity == 0.0);
+        let out = Compositor::composite_cpu(&scene).unwrap();
+        // Paper right outside the camera, the camera inside.
+        let [b, g, r, _] = pixel(&out, cam.x - 2, cam.y + cam.height / 2);
+        assert!(r < 80 && g > 170 && b > 190, "cyan paper {r} {g} {b}");
+        assert_eq!(pixel(&out, cam.x + 4, cam.y + 4)[0], 255);
+        // The outer edge is ragged: along the paper's top row some pixels are paper, some not.
+        let row: Vec<bool> = (paper.x..paper.x + paper.width)
+            .map(|x| pixel(&out, x, paper.y + reach / 3)[1] > 150)
+            .collect();
+        assert!(row.iter().any(|&p| p) && row.iter().any(|&p| !p));
+        // The same every time.
+        let again = torn_paper([0x22, 0xD3, 0xEE], (paper.width, paper.height), reach).unwrap();
+        assert_eq!(again.data, paper.frame.data);
     }
 
     /// The circle bubble and camera-only (at `size_pct`) layouts the move tests blend.
@@ -5204,6 +5444,46 @@ mod tests {
         scene
     }
 
+    /// The moving scene with a camera in its top right, punched `punch` times bigger, and a red
+    /// tint at `tint`.
+    fn tinted_scene(punch: f32, tint: f32) -> Scene {
+        use crate::effects::FrameView;
+        let mut scene = moving_scene(FrameView::STILL, None);
+        let caption = scene.layers.pop().unwrap();
+        let face = VideoFrame::solid(16, 16, 40, 200, 40, 0).unwrap();
+        let border = VideoFrame::solid(8, 8, 250, 200, 40, 0).unwrap();
+        scene
+            .layers
+            .push(Layer::placed(border, 66, 6, 24, 20).with_role(LayerRole::WebcamBorder));
+        scene
+            .layers
+            .push(Layer::placed(face, 68, 8, 20, 16).with_role(LayerRole::Webcam));
+        scene.move_frame(crate::effects::zoom_on([48.0, 32.0], 1.1, 96.0, 64.0));
+        scene.punch_camera(punch);
+        scene.push_tint([0.9, 0.15, 0.18], tint).unwrap();
+        scene.layers.push(caption);
+        scene
+    }
+
+    #[test]
+    fn a_camera_punch_grows_the_camera_and_a_tint_reddens_the_edges_most() {
+        let plain = Compositor::composite_cpu(&tinted_scene(1.0, 0.0)).unwrap();
+        let both = Compositor::composite_cpu(&tinted_scene(1.4, 0.8)).unwrap();
+        // The camera reaches past where it was drawn (its left edge moved out).
+        let green = |f: &VideoFrame, x: u32, y: u32| pixel(f, x, y)[1] > 120;
+        assert!(!green(&plain, 64, 17) && green(&both, 64, 17));
+        // Red at the edge far more than in the middle; the caption stays white.
+        let red_gain =
+            |x: u32, y: u32| pixel(&both, x, y)[2] as i32 - pixel(&plain, x, y)[2] as i32;
+        assert!(red_gain(1, 60) > 60, "{}", red_gain(1, 60));
+        assert!(
+            red_gain(40, 34) < red_gain(1, 60) / 2,
+            "{}",
+            red_gain(40, 34)
+        );
+        assert_eq!(pixel(&both, 6, 6)[..3], [255, 255, 255]);
+    }
+
     #[test]
     fn a_frame_move_zooms_what_is_drawn_but_not_what_comes_after() {
         use crate::effects::{zoom_on, FrameView};
@@ -5249,6 +5529,7 @@ mod tests {
                 scene.push_flash([1.0, 0.2, 0.2], 0.4).unwrap();
                 scene
             }),
+            ("tint and camera punch", tinted_scene(1.3, 0.6)),
         ] {
             let cpu = Compositor::composite_cpu(&scene).unwrap();
             let gpu = compositor.composite(&scene).unwrap();

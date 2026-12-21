@@ -31,5 +31,15 @@ an account.
 | ding.flac | Kenney Interface Sounds, confirmation_002 | Kenney | https://kenney.nl/assets/interface-sounds |
 | toggle.flac | Kenney Interface Sounds, toggle_001 | Kenney | https://kenney.nl/assets/interface-sounds |
 
+Made for AeroEdits with FFmpeg's tone and noise generators (20 Dec 2026), no samples, also
+CC0 1.0:
+
+| File | What |
+|---|---|
+| buzzer-wrong.flac | Two falling square tones, low-passed: a quiz "wrong" |
+| chime-right.flac | Two rising sine tones, a fifth apart: a "right" |
+| riser-long.flac | A rising sine sweep under noise, 2.2 s: a build-up before a verdict |
+| glitch.flac | Crushed noise bursts and square chirps: a glitch hit |
+
 Not taken: Mixkit and Pixabay sounds are free without credit, but their licences forbid
 redistributing them as a sound library, which shipping them in the app would be.

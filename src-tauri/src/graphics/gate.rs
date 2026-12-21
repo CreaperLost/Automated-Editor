@@ -1354,7 +1354,9 @@ pub fn run(
     // The text an agent sets; not the depth map AeroEdits makes beside a picture (FCL-11).
     let strings: Vec<&VariableDecl> = declared
         .iter()
-        .filter(|d| d.kind == "string" && d.id != super::depth::VARIABLE)
+        .filter(|d| {
+            d.kind == "string" && d.id != super::depth::VARIABLE && d.id != super::SPOKEN_VARIABLE
+        })
         .collect();
     let mut long = values.clone();
     for decl in &strings {
@@ -1682,7 +1684,11 @@ pub fn run(
     }
 
     // Cut in and out where the app wants a cut, and marked an overlay only when it is one.
-    checks.push(cut(result("c"), wide));
+    checks.push(if super::has_own_entrance(&html) {
+        own_entrance(result("c"))
+    } else {
+        cut(result("c"), wide)
+    });
     checks.push(shape(wide, super::is_overlay(&html)));
 
     // Each string variable changes the picture.
@@ -2138,6 +2144,52 @@ fn timing(id: &str, label: &str, run: &RunResult, length_us: u64, holds_end: boo
 /// `data-entrance="cut"`) show the card whole at both ends: a graphic that fills the frame never
 /// eases, so it must not fade or slide in when the app cuts it in. `eased` is the 16:9 run whose
 /// middle still says how much the card covers.
+/// A graphic that brings itself in and out ([`super::OWN_ENTRANCE_ATTR`]), cut in: shown in
+/// the middle, gone by its last frame.
+fn own_entrance(cut: &RunResult) -> Check {
+    let (id, label) = ("cut", "Brings itself in and out");
+    if cut.frames.len() < 3 {
+        return check(
+            id,
+            label,
+            Status::Fail,
+            cut.error
+                .clone()
+                .unwrap_or_else(|| "its stills were not made".into()),
+        );
+    }
+    let shown = coverage(&cut.frames[1], 200);
+    let last = coverage(&cut.frames[2], 96);
+    if shown < SHOWN_MIN {
+        check(
+            id,
+            label,
+            Status::Fail,
+            format!(
+                "it says data-own-entrance but shows only {:.1}% of the frame halfway through",
+                shown * 100.0
+            ),
+        )
+    } else if last > SEE_THROUGH_MAX {
+        check(
+            id,
+            label,
+            Status::Fail,
+            format!(
+                "it says data-own-entrance but {:.1}% of its last frame is still covered: leave by the clip's end",
+                last * 100.0
+            ),
+        )
+    } else {
+        check(
+            id,
+            label,
+            Status::Pass,
+            "shown halfway through and gone by its last frame, by its own move",
+        )
+    }
+}
+
 fn cut(cut: &RunResult, eased: &RunResult) -> Check {
     let (id, label) = ("cut", "Cuts in and out");
     if cut.frames.len() < 3 {

@@ -511,10 +511,13 @@ pub fn wait_for_mattes(
 ) -> bool {
     let needed = document.layout.webcam_backdrop != crate::style::CameraBackdrop::None
         || document.layouts.has_presenter()
-        || document
-            .effects
-            .iter()
-            .any(|e| e.kind == crate::effects::EffectKind::BehindPerson);
+        || document.effects.iter().any(|e| {
+            matches!(
+                e.kind,
+                crate::effects::EffectKind::BehindPerson
+                    | crate::effects::EffectKind::BackdropFlash
+            )
+        });
     if !needed || !compiled_in() {
         return false;
     }

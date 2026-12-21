@@ -31,6 +31,9 @@ const KIND_LABEL: Record<EffectKind, string> = {
   bleep: "Bleep",
   pitchUp: "Pitch up",
   echo: "Echo",
+  tint: "Tint build-up",
+  camPunch: "Camera punch",
+  backdropFlash: "Background flash",
 };
 
 /** The effect tool in hand, shared by the tool buttons (in the preview bar) and the overlay. */

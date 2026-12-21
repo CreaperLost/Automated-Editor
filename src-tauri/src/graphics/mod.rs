@@ -788,6 +788,21 @@ impl Entrance {
 /// may ease in and out over the full-screen camera. Without it a graphic fills the frame.
 pub const OVERLAY_ATTR: &str = "data-overlay";
 
+/// A variable a graphic may declare to be told the words said while it plays, as
+/// `word@seconds|word@seconds` from its start: `graphic_add` fills it from the transcript (the
+/// myth card types its title as it is said).
+pub const SPOKEN_VARIABLE: &str = "spoken";
+
+/// On the root: a graphic that brings itself in and out with a move of its own (a stamp, a
+/// sticker's pop, paper unfolding) whether the app cuts or eases it, so its first and last
+/// frames may be empty.
+pub const OWN_ENTRANCE_ATTR: &str = "data-own-entrance";
+
+/// Whether the composition brings itself in and out ([`OWN_ENTRANCE_ATTR`]).
+pub fn has_own_entrance(html: &str) -> bool {
+    root_has(html, OWN_ENTRANCE_ATTR)
+}
+
 /// Where the root composition element's `data-composition-id` attribute is: the first one
 /// given a value, so a `[data-composition-id]` selector in a style (the look's) is passed by.
 pub fn root_at(html: &str) -> Option<usize> {
@@ -1305,11 +1320,13 @@ mod tests {
             placement("<div data-composition-id=\"g\" data-overlay>"),
             "overlay"
         );
+        // The cards fill the frame; the gaming overlays (a stamp, a sticker) come and go
+        // with a move of their own, as does the swoosh wipe that fills it.
         for template in templates::all() {
-            assert_eq!(placement(template.html()), "full");
+            let html = template.html();
             assert!(
-                !is_overlay(template.html()),
-                "{} fills the frame",
+                !is_overlay(html) || has_own_entrance(html),
+                "{}: an overlay template brings itself in",
                 template.name
             );
         }
@@ -1319,7 +1336,10 @@ mod tests {
     fn every_template_cuts_unless_told_to_ease() {
         // The bundled cards fill the frame, so their fades run only when the app asks for an
         // ease (a template in a short's slot over a camera scene), never by default.
-        for template in templates::all() {
+        for template in templates::all()
+            .iter()
+            .filter(|t| !has_own_entrance(t.html()))
+        {
             let html = template.html();
             assert!(
                 html.contains("root.dataset.entrance === \"ease\""),

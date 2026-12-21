@@ -1,0 +1,219 @@
+<!doctype html>
+<!--
+  Myth verdict: an AeroEdits graphic (a HyperFrames composition) for gaming myth videos. A big
+  stamp slams onto the middle of the frame: a round sunset badge, the verdict in heavy type
+  between two rows of stars, a rule under it. `result` busted wears the accent gradient,
+  confirmed the good colour. It brings itself in and out (data-own-entrance): it lands in a
+  blink, holds, and leaves bigger and see-through, so a flash and a zoom out can cover the cut.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "verdict", "type": "string", "label": "Verdict", "default": "Myth busted"},
+    {"id": "result", "type": "enum", "label": "Result", "default": "busted", "options": [{"value": "busted", "label": "Busted"}, {"value": "confirmed", "label": "Confirmed"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Myth verdict</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-title);
+        -webkit-font-smoothing: antialiased;
+        --stamp-from: var(--color-accent);
+        --stamp-to: var(--color-accent-2);
+      }
+      [data-result="confirmed"] {
+        --stamp-from: var(--color-good);
+        --stamp-to: color-mix(in srgb, var(--color-good) 55%, var(--color-surface));
+      }
+      .place {
+        position: absolute;
+        left: 50%;
+        top: 46%;
+        width: min(70vw, 120vmin);
+        transform: translate(-50%, -50%);
+      }
+      .spot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 1.4vmin;
+      }
+      .badge {
+        width: 17vmin;
+        height: 17vmin;
+        filter: drop-shadow(0 1vmin 1.6vmin color-mix(in srgb, var(--color-ink) 45%, transparent));
+      }
+      .stars {
+        display: flex;
+        gap: 2.2vmin;
+      }
+      .stars span {
+        display: block;
+        width: 3.4vmin;
+        height: 3.4vmin;
+        background: var(--stamp-to);
+        clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+        filter: drop-shadow(0 0.4vmin 0 var(--color-ink));
+      }
+      .word {
+        margin: 0;
+        padding: 0.6vmin 3vmin 1.2vmin;
+        font-size: calc(var(--type-title) * 1.45);
+        font-weight: var(--type-title-weight);
+        letter-spacing: -0.01em;
+        line-height: 1;
+        text-transform: uppercase;
+        text-align: center;
+        max-width: 100%;
+        max-height: calc(var(--type-title) * 1.45 * 2.1);
+        /* Whole words: a long one makes the verdict smaller rather than breaking. */
+        overflow-wrap: normal;
+        color: var(--color-on-accent);
+        background: linear-gradient(180deg, var(--stamp-from), var(--stamp-to));
+        border: 0.7vmin solid var(--color-on-accent);
+        border-radius: var(--surface-radius-small);
+        box-shadow: 0 1.2vmin 0 var(--color-on-accent),
+          0 2.4vmin 5vmin color-mix(in srgb, var(--color-ink) 40%, transparent);
+      }
+      .rule {
+        width: 46%;
+        height: 1vmin;
+        border-radius: 1vmin;
+        background: var(--stamp-from);
+        box-shadow: 0 0.4vmin 0 var(--color-on-accent);
+        margin-top: 1.4vmin;
+      }
+      @media (orientation: portrait) {
+        /* Above the platform's bottom bar and off its buttons on the right. */
+        .place {
+          left: 8vw;
+          right: 14vw;
+          top: 38%;
+          width: auto;
+          transform: translate(0, -50%);
+        }
+        .badge {
+          width: 22vmin;
+          height: 22vmin;
+        }
+        .word {
+          font-size: calc(var(--type-title) * 1.6);
+          max-height: calc(var(--type-title) * 1.6 * 3.2);
+        }
+      }
+      [data-mode="split"] .place {
+        top: 50%;
+      }
+      [data-mode="split"] .badge {
+        width: 13vmin;
+        height: 13vmin;
+      }
+      [data-mode="split"] .word {
+        font-size: calc(var(--type-title) * 1.15);
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="3"
+    >
+      <div class="place">
+      <div class="spot" id="spot">
+        <svg class="badge" id="badge" viewBox="0 0 100 100" aria-hidden="true" data-layout-allow-overflow>
+          <defs>
+            <clipPath id="disc"><circle cx="50" cy="50" r="44" /></clipPath>
+          </defs>
+          <circle cx="50" cy="50" r="49" fill="var(--color-on-accent)" />
+          <g clip-path="url(#disc)">
+            <rect x="0" y="0" width="100" height="100" fill="var(--stamp-to)" />
+            <rect x="0" y="0" width="100" height="40" fill="var(--stamp-from)" />
+            <circle cx="50" cy="62" r="24" fill="var(--color-surface)" opacity="0.9" />
+            <rect x="0" y="62" width="100" height="40" fill="var(--color-on-accent)" />
+            <rect x="0" y="66" width="100" height="3" fill="var(--stamp-to)" />
+            <rect x="0" y="73" width="100" height="2" fill="var(--stamp-to)" />
+            <!-- Two palms against the sky. -->
+            <path d="M24 62 C 25 50, 27 42, 31 34" stroke="var(--color-on-accent)" stroke-width="2.6" fill="none" />
+            <path d="M31 34 C 24 31, 18 33, 14 38 M31 34 C 36 29, 42 29, 46 32 M31 34 C 29 27, 24 24, 19 24 M31 34 C 37 35, 40 39, 41 44" stroke="var(--color-on-accent)" stroke-width="2.4" fill="none" stroke-linecap="round" />
+            <path d="M76 62 C 75 53, 72 47, 69 42" stroke="var(--color-on-accent)" stroke-width="2.2" fill="none" />
+            <path d="M69 42 C 64 39, 59 40, 56 44 M69 42 C 73 37, 79 37, 83 40 M69 42 C 68 36, 64 33, 60 33" stroke="var(--color-on-accent)" stroke-width="2" fill="none" stroke-linecap="round" />
+          </g>
+        </svg>
+        <div class="stars" id="stars"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <h1 class="word" id="word" data-var-text="verdict">Myth busted</h1>
+        <div class="rule" id="rule"></div>
+      </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 3;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      root.dataset.result = String(vars.result ?? "busted") === "confirmed" ? "confirmed" : "busted";
+      // Smaller until the verdict fits.
+      {
+        const word = document.getElementById("word");
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(word).fontSize);
+        for (
+          let n = 0;
+          n < 40 && (word.scrollHeight > word.clientHeight + 1 || word.scrollWidth > word.clientWidth + 1);
+          n++
+        ) {
+          size *= 0.93;
+          word.style.fontSize = `${size / unit}vmin`;
+        }
+        // And the whole stamp within the frame's height.
+        const spot = document.getElementById("spot");
+        for (let n = 0; n < 30 && spot.offsetHeight > innerHeight * 0.78; n++) {
+          size *= 0.93;
+          word.style.fontSize = `${size / unit}vmin`;
+        }
+      }
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const land = Math.min(0.22, length * 0.08);
+      // Slams down big and see-through, overshoots a touch, settles.
+      tl.fromTo(
+        "#spot",
+        { opacity: 0, scale: 1.6, rotation: -10 },
+        { opacity: 1, scale: 0.94, rotation: -4, duration: land, ease: m.n.easeIn, immediateRender: true },
+        0
+      );
+      tl.to("#spot", { scale: 1, rotation: -4, duration: 0.12 }, land);
+      // The stars and rule follow the landing.
+      tl.fromTo("#stars span", { scale: 0 }, { scale: 1, duration: 0.16, stagger: 0.03, immediateRender: true }, land * 0.8);
+      tl.fromTo("#rule", { scaleX: 0 }, { scaleX: 1, duration: 0.2, immediateRender: true }, land);
+      // Leaves bigger and see-through, gone by the last frame.
+      const out = Math.min(0.24, length * 0.08);
+      const leave = Math.max(land + 0.3, length - out - 1 / 30);
+      tl.to("#spot", { opacity: 0, scale: 1.12, duration: out, ease: m.n.easeIn }, leave);
+      m.done();
+    </script>
+  </body>
+</html>

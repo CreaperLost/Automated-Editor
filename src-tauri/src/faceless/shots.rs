@@ -347,7 +347,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let explainer = Genre::default();
         for template in crate::graphics::templates::all() {
-            if matches!(template.name, "blank" | STILL_TEMPLATE) {
+            // The gaming overlays (a check mark, a stamp) are not explainer shots.
+            if matches!(template.name, "blank" | STILL_TEMPLATE)
+                || crate::graphics::has_own_entrance(template.html())
+            {
                 continue;
             }
             let what = "Ana finds the letter";
