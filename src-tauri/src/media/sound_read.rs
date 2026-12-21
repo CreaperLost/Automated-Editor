@@ -51,6 +51,9 @@ pub struct Reading {
     pub bed: Vec<(u64, u64)>,
     /// Short sounds that hit: when, how loud against the voice (or the level before), how long.
     pub hits: Vec<Hit>,
+    /// Whether the hits come from the sound effects alone, split from the voice and music
+    /// ([`Reading::split`]), not from jumps in the whole sound.
+    pub split: bool,
     /// Where the bed changes (a new song, a drop, a build): when, and how far its level moved
     /// (dB, + louder). Read from its level away from speech only, so a duck is not a change,
     /// and a new song as loud as the old one is not found.
@@ -68,6 +71,20 @@ pub struct Hit {
 }
 
 impl Reading {
+    /// Takes the hits from the video's sound effects alone ([`super::sound_split`]).
+    pub fn split(&mut self, effects: &[super::sound_split::Effect], speech: &[(u64, u64)]) {
+        self.hits = effects
+            .iter()
+            .map(|e| Hit {
+                at_us: e.at_us,
+                over_db: e.peak_db - self.voice_db.or(self.pause_db).unwrap_or(0.0),
+                length_us: e.length_us,
+                in_speech: speech.iter().any(|&(a, b)| e.at_us >= a && e.at_us < b),
+            })
+            .collect();
+        self.split = true;
+    }
+
     /// How far under the voice the bed sits: in the dips between words if they show it, else
     /// in the pauses.
     pub fn bed_under_voice_db(&self) -> Option<f32> {
@@ -220,6 +237,7 @@ pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
         dip_db,
         bed,
         hits,
+        split: false,
         changes,
     }
 }
