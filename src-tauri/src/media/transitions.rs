@@ -72,6 +72,9 @@ pub struct Transition {
     pub kind: Kind,
     pub start_us: u64,
     pub end_us: u64,
+    /// What a fast one looks like, once read ([`super::transition_looks`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<super::transition_looks::Look>,
 }
 
 impl Transition {
@@ -334,11 +337,13 @@ fn analyse(frames: &[Frame], steps: &[Option<motion::Step>]) -> Measured {
             kind: if i == j { Kind::Cut } else { Kind::Fast },
             start_us: at(i),
             end_us: at(j),
+            look: None,
         })
         .chain(dissolves.into_iter().map(|(i, j)| Transition {
             kind: Kind::Dissolve,
             start_us: at(i),
             end_us: at(j),
+            look: None,
         }))
         .collect();
     transitions.sort_by_key(|t| t.start_us);
@@ -750,7 +755,8 @@ mod tests {
             vec![Transition {
                 kind: Kind::Cut,
                 start_us: 2_000_000,
-                end_us: 2_000_000
+                end_us: 2_000_000,
+                look: None,
             }]
         );
         assert_eq!(found.change.len(), 8);
@@ -769,7 +775,8 @@ mod tests {
             vec![Transition {
                 kind: Kind::Cut,
                 start_us: 2_000_000,
-                end_us: 2_000_000
+                end_us: 2_000_000,
+                look: None,
             }]
         );
         // Greys keep their old rule: no hue to compare.
@@ -810,7 +817,8 @@ mod tests {
             vec![Transition {
                 kind: Kind::Dissolve,
                 start_us: 2_000_000,
-                end_us: 2_900_000
+                end_us: 2_900_000,
+                look: None,
             }]
         );
         assert_eq!(found[0].shot_start(), 2_450_000);
@@ -976,7 +984,8 @@ mod tests {
         };
         let path = Path::new(&file);
         let started = std::time::Instant::now();
-        let found = measure(path, &|| false).unwrap();
+        let mut found = measure(path, &|| false).unwrap();
+        super::super::transition_looks::name(path, &mut found.transitions, &|| false).unwrap();
         eprintln!("measured in {:.1} s", started.elapsed().as_secs_f64());
         let scdet = super::super::shots::detect(path).unwrap();
         let s = |us: u64| format!("{:.1}", us as f64 / 1e6);
@@ -985,10 +994,11 @@ mod tests {
                 .iter()
                 .any(|c| c.abs_diff(t.shot_start()) <= 300_000 + (t.end_us - t.start_us) / 2);
             eprintln!(
-                "{:?} {}-{} {}",
+                "{:?} {}-{} {} {}",
                 t.kind,
                 s(t.start_us),
                 s(t.end_us),
+                t.look.and_then(|l| l.words()).unwrap_or_default(),
                 if near { "" } else { "<- scdet has none" }
             );
         }

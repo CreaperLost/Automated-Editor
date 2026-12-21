@@ -8,6 +8,7 @@
 //!
 //! One folder per video, named by the site's id: `video.*`, `video.info.json` (yt-dlp's),
 //! the subtitle file, `research.json` (what the tool knows), `transcript.json` and `notes.md`.
+use crate::media::transition_looks;
 pub use crate::media::transitions::CHANGE_STEP_US;
 use crate::media::transitions::{self, Move, Transition};
 use crate::project::reader::SegmentSummary;
@@ -231,6 +232,9 @@ pub fn get(
             Err(error) => problems.push(error),
         }
     }
+    if research.duration_us <= shots_up_to_us {
+        name_looks(&mut research, &dir, stop)?;
+    }
     save(&dir, &research)?;
     Ok(Got {
         research,
@@ -244,14 +248,32 @@ pub fn get(
 /// missing.
 pub fn measured(root: &Path, id: &str, stop: &dyn Fn() -> bool) -> Result<Research, String> {
     let mut research = load(root, id)?;
-    if is_measured(&research) {
-        return Ok(research);
-    }
     let dir = folder(root, id)?;
-    let found = transitions::measure(&dir.join(&research.video), stop)?;
-    keep(&mut research, found);
-    save(&dir, &research)?;
+    let known = is_measured(&research);
+    if !known {
+        let found = transitions::measure(&dir.join(&research.video), stop)?;
+        keep(&mut research, found);
+    }
+    if name_looks(&mut research, &dir, stop)? || !known {
+        save(&dir, &research)?;
+    }
     Ok(research)
+}
+
+/// Names the fast transitions not read yet; whether there were any.
+fn name_looks(
+    research: &mut Research,
+    dir: &Path,
+    stop: &dyn Fn() -> bool,
+) -> Result<bool, String> {
+    let video = dir.join(&research.video);
+    let all = research.transitions.as_deref_mut().unwrap_or_default();
+    let unread = |t: &Transition| t.kind == transitions::Kind::Fast && t.look.is_none();
+    if !all.iter().any(unread) {
+        return Ok(false);
+    }
+    transition_looks::name(&video, all, stop)?;
+    Ok(true)
 }
 
 fn is_measured(research: &Research) -> bool {

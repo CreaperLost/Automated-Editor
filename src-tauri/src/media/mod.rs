@@ -10,6 +10,7 @@ pub mod polish;
 pub mod room_tone;
 pub mod shots;
 pub mod sound_read;
+pub mod transition_looks;
 pub mod transitions;
 
 use crate::project::pcm::PcmReader;
