@@ -393,7 +393,8 @@ pub struct Scene {
 }
 
 /// The camera in `slot`: its border ring (if any), then the picture, showing `uv` of it
-/// (before mirroring).
+/// (before mirroring). `tear` picks the torn border's picture ([`tear_at`]).
+#[allow(clippy::too_many_arguments)]
 fn camera_layers(
     width: u32,
     height: u32,
@@ -402,6 +403,7 @@ fn camera_layers(
     uv: (f32, f32, f32, f32),
     style: &EditLayout,
     unit: f32,
+    tear: u32,
 ) -> Result<Vec<Layer>, String> {
     let mut layers = Vec::new();
     let (x, y, w, h) = slot.rect.pixels(width, height);
@@ -418,8 +420,8 @@ fn camera_layers(
         )
     });
     let torn = style.webcam_border_edge == crate::style::BorderEdge::Torn;
-    let inset = if style.webcam_border_width > 0 && slot.border > 0.0 {
-        let full = border_inset(style, unit, w, h);
+    let inset = if slot.border > 0.0 {
+        let full = border_reach(style, unit, w, h);
         (full as f32 * slot.border.min(1.0)).round() as u32
     } else {
         0
@@ -434,7 +436,7 @@ fn camera_layers(
         let mut border_layer = if torn {
             // Paper: its picture carries the torn edge, so no clip and no square shadow.
             let mut layer = Layer::placed(
-                torn_paper([r, g, b], (bwidth, bheight), inset)?,
+                torn_paper([r, g, b], (bwidth, bheight), inset, tear)?,
                 bx,
                 by,
                 bwidth,
@@ -442,7 +444,7 @@ fn camera_layers(
             )
             .with_role(LayerRole::WebcamBorder);
             layer.cache_key = Some(
-                u64::from_le_bytes([r, g, b, 0x74, 0x6f, 0x72, 0, 0])
+                u64::from_le_bytes([r, g, b, 0x74, 0x6f, 0x72, tear as u8, 0])
                     ^ ((bwidth as u64) << 32 | bheight as u64).rotate_left(24),
             );
             layer
@@ -484,8 +486,11 @@ fn camera_layers(
 }
 
 /// How far the camera's border reaches out from a `w` by `h` camera, in pixels: its width, or
-/// for torn paper a share of the camera's short side (paper needs room to tear).
-fn border_inset(style: &EditLayout, unit: f32, w: u32, h: u32) -> u32 {
+/// for torn paper a share of the camera's short side (paper needs room to tear). 0 without one.
+pub(crate) fn border_reach(style: &EditLayout, unit: f32, w: u32, h: u32) -> u32 {
+    if style.webcam_border_width == 0 {
+        return 0;
+    }
     let width = ((style.webcam_border_width as f32 * unit).round() as u32).max(1);
     if style.webcam_border_edge == crate::style::BorderEdge::Torn {
         let paper = w.min(h) as f32 * TORN_SHARE * style.webcam_border_width as f32
@@ -498,11 +503,25 @@ fn border_inset(style: &EditLayout, unit: f32, w: u32, h: u32) -> u32 {
 
 /// Torn paper's reach out from the camera at the widest border, as a share of its short side.
 const TORN_SHARE: f32 = 0.12;
+/// Torn paper moves like stop motion: this many tears, each held `TEAR_HOLD_US`, in turn.
+const TEARS: u64 = 4;
+const TEAR_HOLD_US: u64 = 160_000;
+
+/// Which tear shows at `edited_us`: from the timeline's clock, so the preview and the export
+/// agree.
+pub fn tear_at(edited_us: u64) -> u32 {
+    (edited_us / TEAR_HOLD_US % TEARS) as u32
+}
 
 /// A sheet of paper in `rgb`, `w` by `h`, reaching `inset` pixels out from the camera on it:
 /// ragged at its outer edge, with a faint grain (drawn at most 320 wide). The same picture for
-/// the same size every time.
-fn torn_paper(rgb: [u8; 3], (w, h): (u32, u32), inset: u32) -> Result<VideoFrame, String> {
+/// the same size and `tear` every time; another tear shifts part of the edge, not all of it.
+fn torn_paper(
+    rgb: [u8; 3],
+    (w, h): (u32, u32),
+    inset: u32,
+    tear: u32,
+) -> Result<VideoFrame, String> {
     let [r, g, b] = rgb;
     let scale = (320.0 / w.max(h).max(1) as f32).min(1.0);
     let (tw, th) = (
@@ -530,7 +549,10 @@ fn torn_paper(rgb: [u8; 3], (w, h): (u32, u32), inset: u32) -> Result<VideoFrame
             let c = hash(i.wrapping_add(1).wrapping_add(side * 7919 + salt));
             a + (c - a) * f
         };
-        0.65 * octave(9.0, 0) + 0.35 * octave(2.5, 104_729)
+        let moved = tear.wrapping_mul(15_485_863);
+        0.4 * octave(9.0, 0)
+            + 0.25 * octave(9.0, moved.wrapping_add(1))
+            + 0.35 * octave(2.5, moved.wrapping_add(104_729))
     };
     // The paper's margin in texture pixels: the tear eats into its outer part.
     let margin = (inset as f32 * scale).max(3.0);
@@ -702,7 +724,7 @@ impl Scene {
         }
         if let (Some(frame), Some(slot)) = (webcam, parts.camera) {
             let uv = camera_uv((frame.width, frame.height), &slot, None, (0.0, 0.0));
-            scene.push_camera(frame, &slot, uv, style, unit)?;
+            scene.push_camera(frame, &slot, uv, style, unit, 0)?;
         }
         if scene.layers.len() > MAX_LAYERS {
             return Err("Compositor layer count exceeds the F2 bound".into());
@@ -854,6 +876,7 @@ impl Scene {
 
     /// The camera in `slot`, showing `uv` of the picture (before mirroring), under the
     /// captions.
+    #[allow(clippy::too_many_arguments)]
     pub fn push_camera(
         &mut self,
         frame: VideoFrame,
@@ -861,11 +884,12 @@ impl Scene {
         uv: (f32, f32, f32, f32),
         style: &EditLayout,
         unit: f32,
+        tear: u32,
     ) -> Result<(), String> {
         if frame.width == 0 || frame.height == 0 || slot.opacity <= 0.0 {
             return Ok(());
         }
-        let layers = camera_layers(self.width, self.height, frame, slot, uv, style, unit)?;
+        let layers = camera_layers(self.width, self.height, frame, slot, uv, style, unit, tear)?;
         if self.layers.len() + layers.len() > MAX_LAYERS {
             return Ok(());
         }
@@ -2778,12 +2802,8 @@ pub fn webcam_bubble_rect(
     use crate::layouts::arrange::{bubble_origin, bubble_size};
     let unit = layout_px_unit(canvas_w, canvas_h);
     let (w, h) = bubble_size(bubble, canvas_w, canvas_h, (src_w, src_h));
-    let (x, y) = bubble_origin(bubble, canvas_w, canvas_h, w, h, unit);
-    let inset = if style.webcam_border_width > 0 {
-        border_inset(style, unit, w, h)
-    } else {
-        0
-    };
+    let inset = border_reach(style, unit, w, h);
+    let (x, y) = bubble_origin(bubble, canvas_w, canvas_h, w, h, inset);
     let bx = x.saturating_sub(inset);
     let by = y.saturating_sub(inset);
     (
@@ -3857,6 +3877,8 @@ mod tests {
         let top_left = bubble(|b| {
             b.spot = crate::layouts::BubbleSpot::TopLeft;
             b.size_pct = 36.0;
+            // Clear of the canvas corner read below, on a canvas this small.
+            b.edge_gap_pct = 20.0;
         });
         let scene =
             Scene::from_layout(16, 16, &layout, &top_left, Some(screen), Some(webcam)).unwrap();
@@ -4008,7 +4030,7 @@ mod tests {
         }
         if let Some(slot) = parts.camera {
             let uv = camera_uv((webcam.width, webcam.height), &slot, None, (0.0, 0.0));
-            scene.push_camera(webcam, &slot, uv, style, 1.0).unwrap();
+            scene.push_camera(webcam, &slot, uv, style, 1.0, 0).unwrap();
         }
         scene
     }
@@ -4185,8 +4207,33 @@ mod tests {
             .collect();
         assert!(row.iter().any(|&p| p) && row.iter().any(|&p| !p));
         // The same every time.
-        let again = torn_paper([0x22, 0xD3, 0xEE], (paper.width, paper.height), reach).unwrap();
-        assert_eq!(again.data, paper.frame.data);
+        let tear = |tear| {
+            torn_paper([0x22, 0xD3, 0xEE], (paper.width, paper.height), reach, tear)
+                .unwrap()
+                .data
+        };
+        assert_eq!(tear(0), paper.frame.data);
+        // It moves: another tear a moment later, back to the first after all of them.
+        assert_eq!((tear_at(0), tear_at(TEAR_HOLD_US)), (0, 1));
+        assert_eq!(tear_at(TEAR_HOLD_US * TEARS), 0);
+        assert_ne!(tear(1), tear(0));
+        // Each has a picture of its own on the GPU.
+        let slot = CameraSlot {
+            rect: crate::layouts::arrange::Rect::of((cam.x, cam.y, cam.width, cam.height)),
+            corners: Corners::Round(0.0),
+            border: 1.0,
+            shadow: 0.0,
+            opacity: 1.0,
+            punch_in: 1.0,
+            bubble: true,
+            cutout: 0.0,
+        };
+        let key = |tear| {
+            let uv = (0.0, 0.0, 1.0, 1.0);
+            camera_layers(160, 160, webcam.clone(), &slot, uv, &layout, 1.0, tear).unwrap()[0]
+                .cache_key
+        };
+        assert_ne!(key(0), key(1));
     }
 
     /// The circle bubble and camera-only (at `size_pct`) layouts the move tests blend.

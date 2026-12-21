@@ -109,6 +109,9 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
             </button>
           </div>
         </Field>
+        {layout.spot !== "custom" && layout.spot !== "center" && (
+          <RangeRow label="Gap from the edges" value={layout.edgeGapPct} min={0} max={20} step={0.5} unit="%" onChange={(edgeGapPct) => onChange({ ...layout, edgeGapPct })} />
+        )}
         {layout.spot === "custom" && (
           <>
             <RangeRow label="Across" value={Math.round(layout.customX)} min={0} max={100} unit="%" onChange={(customX) => onChange({ ...layout, customX })} />
@@ -142,13 +145,14 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
             value={layout.shape}
             onChange={(shape) => onChange({ ...layout, shape })}
             options={[
-              { value: "rect", label: "Rect" },
+              { value: "rect", label: "Rect", title: "The camera's own shape" },
+              { value: "square", label: "Square" },
               { value: "circle", label: "Circle" },
               { value: "squircle", label: "Squircle" },
             ]}
           />
         </Field>
-        {layout.shape === "rect" && (
+        {(layout.shape === "rect" || layout.shape === "square") && (
           <MoreSettings>
             <RangeRow label="Roundness" value={layout.roundnessPct} min={0} max={50} unit="%" onChange={(roundnessPct) => onChange({ ...layout, roundnessPct })} />
           </MoreSettings>

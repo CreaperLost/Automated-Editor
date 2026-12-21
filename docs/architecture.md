@@ -170,6 +170,9 @@ fillers/retakes, then graphics and chapters. Reanalyse after edits; stale sugges
   2–5 s, a long rest carried on as a 1.4× punch-in 1.5–4 s, and at most `shotsPerMinute`
   shots starting in any minute (opening line, then busy, then rests, then punch-ins). A shot
   that meets the next may run up to a second past its bound. [Roadmap](ROADMAP.md#lay-3).
+  A bubble at one of the nine spots keeps `edge_gap_pct` (3 % of the short side) from the canvas
+  edges, measured outside its border, torn paper included; "Anywhere" may touch them.
+  Torn paper moves like stop motion: four tears, 0.16 s each, by the timeline's clock (`tear_at`).
 - **Zooms** from clicks, dwell, click clusters and typing (`zoom/`), eased in recording time.
 - **Telemetry** (`telemetry/`): `events.jsonl` + `geometry.jsonl` (mouse), `keys.jsonl`
   ([contract](#keyboard-telemetry)), `windows.jsonl`
@@ -221,7 +224,8 @@ export stay with the agent and the user.
   or `Edits` (`SequenceEdit`s), checked on a copy when proposed, stored in
   `<project>/agent/proposals.json` (no revision used, survives restart). Accepting is one undo
   step; word cuts are re-resolved against the current edit, ranges and edits only at their base
-  revision. Autopilot accepts automatically.
+  revision. Autopilot accepts automatically; edits that only place media at or after the end
+  (`only_appends`: the next part of a recording) are applied at once without it.
 - **Project binding.** Each open gets a fresh `project_handle` (a UUID), reported to agents as
   `project` by `project_info`, `status` and `proposals_list`. `tools::call` (the one entry the
   server uses) takes a `project` argument out of any call and refuses it when another project is

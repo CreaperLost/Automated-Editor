@@ -37,6 +37,10 @@ pub const MAX_BUBBLE_PCT: f32 = 60.0;
 /// The bubble's Small, Medium and Large, as a percent of the canvas short side.
 pub const BUBBLE_SIZES: [(&str, f32); 3] = [("small", 20.0), ("medium", 35.0), ("large", 50.0)];
 pub const MAX_ROUNDNESS_PCT: f32 = 50.0;
+/// The gap a bubble keeps from the canvas edges at its grid spots, as a percent of the canvas
+/// short side.
+pub const DEFAULT_EDGE_GAP_PCT: f32 = 3.0;
+pub const MAX_EDGE_GAP_PCT: f32 = 20.0;
 pub const MIN_SIDE_PCT: f32 = 20.0;
 pub const MAX_SIDE_PCT: f32 = 80.0;
 pub const MIN_CAMERA_ONLY_PCT: f32 = 40.0;
@@ -85,6 +89,8 @@ impl BubbleSpot {
 pub enum CameraShape {
     /// A rectangle in the camera's own shape, its corners rounded by `roundnessPct`.
     Rect,
+    /// Equal sides, its corners rounded by `roundnessPct`.
+    Square,
     Circle,
     #[default]
     Squircle,
@@ -121,10 +127,13 @@ pub struct Bubble {
     /// With `spot: custom`: where the bubble sits, 0 to 100 across the room it can move in.
     pub custom_x: f32,
     pub custom_y: f32,
+    /// The gap between the bubble (its border included) and the canvas edges at a grid spot, as
+    /// a percent of the canvas short side (0 to 20).
+    pub edge_gap_pct: f32,
     /// The bubble's long side, as a percent of the canvas short side (5 to 60).
     pub size_pct: f32,
     pub shape: CameraShape,
-    /// Corner radius of a `rect` bubble, as a percent of its short side (0 to 50).
+    /// Corner radius of a `rect` or `square` bubble, as a percent of its short side (0 to 50).
     pub roundness_pct: f32,
     pub screen: ScreenFit,
 }
@@ -135,6 +144,7 @@ impl Default for Bubble {
             spot: BubbleSpot::BottomLeft,
             custom_x: 80.0,
             custom_y: 80.0,
+            edge_gap_pct: DEFAULT_EDGE_GAP_PCT,
             size_pct: MAX_BUBBLE_PCT,
             shape: CameraShape::Squircle,
             roundness_pct: 0.0,
@@ -243,6 +253,9 @@ impl Layout {
                     return Err(format!(
                         "The bubble is {MIN_BUBBLE_PCT} to {MAX_BUBBLE_PCT} % of the short side"
                     ));
+                }
+                if !in_range(b.edge_gap_pct, 0.0, MAX_EDGE_GAP_PCT) {
+                    return Err("The bubble's gap from the edges must be 0 to 20 %".into());
                 }
                 if !in_range(b.roundness_pct, 0.0, MAX_ROUNDNESS_PCT) {
                     return Err("Bubble roundness is 0 to 50 %".into());

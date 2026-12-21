@@ -158,6 +158,13 @@ rule: `library` `kind: preset`
 it in the Agent panel; never write rules yourself, and one rejected cut is not a rule. When one
 of their rules shaped a proposal, name it in the reason.
 
+## A video in several parts
+
+Parts of one video go into one project, in order: `create` with the first, `media_import` the
+rest, then `propose_edit` with one `placeAsset` each, on the first part's screen track, `atUs`
+the end of the edit. Placing at the end applies at once: do it without asking. Later parts go
+in the same way. Transcribe and clean each part's microphone.
+
 ## Stay on the right project
 
 `status` gives the open project's `project` id: pass it on every call that changes something.

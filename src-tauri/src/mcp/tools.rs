@@ -592,7 +592,7 @@ static TOOLS: [ToolDef; 14] = [
     ToolDef {
         name: "propose_edit",
         description: "Proposes timeline edits, applied in order as one undo step once the user \
-            accepts: addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, \
+            accepts (media only placed at or after the end is applied at once): addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, \
             trimClip, split, delete, deleteRange, rippleTrim, link, unlink, setMagnetic, \
             setClip, setSpeed, restoreCuts (the schema lists each one's fields). For B-roll over \
             the video use `broll`; to put imported takes together, `assemble`; elsewhere give \

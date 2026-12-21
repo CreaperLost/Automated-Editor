@@ -1182,6 +1182,44 @@ mod tests {
         running.stop.cancel();
     }
 
+    /// Another part placed after the end needs no approval; one placed over the edit does.
+    #[test]
+    fn media_placed_at_the_end_is_applied_without_approval() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let host = project(dir.path());
+        let (asset, end) = tools::with_reader(host.state(), |reader| {
+            let document = reader.document();
+            Ok((
+                document.assets[0].id.clone(),
+                document.sequence.duration_us(),
+            ))
+        })
+        .unwrap();
+        let start = revision(&host);
+        let ctx = tools::Ctx::new(host.as_ref(), "codex", false);
+        let place = |at: u64, revision: u64| {
+            let args = json!({
+                "project": project_id(&host),
+                "expectedRevision": revision,
+                "reason": "Part 2",
+                "edits": [{ "kind": "placeAsset", "assetId": asset, "atUs": at }],
+            });
+            match &propose::propose_edit(&ctx, args).unwrap()[0] {
+                tools::Output::Text(text) => text.clone(),
+                _ => panic!("no text"),
+            }
+        };
+        let placed = place(end, start);
+        assert!(placed.contains("Placed at the end"), "{placed}");
+        assert_eq!(revision(&host), start + 1);
+        let waiting = place(0, start + 1);
+        assert!(waiting.contains("waits for the user"), "{waiting}");
+        assert_eq!(revision(&host), start + 1);
+    }
+
     #[test]
     fn under_autopilot_a_proposal_is_accepted_as_it_arrives() {
         if !crate::media::ffmpeg::available() {

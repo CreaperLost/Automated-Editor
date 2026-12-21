@@ -355,8 +355,8 @@ pub struct UndoParams {
     pub expected_revision: u64,
 }
 
-/// Stores a batch with `propose`, accepts it at once under autopilot, and tells the agent
-/// what happened.
+/// Stores a batch with `propose`, accepts it at once under autopilot or when it only adds media
+/// after the end of the edit, and tells the agent what happened.
 pub(crate) fn propose(
     ctx: &Ctx,
     propose: impl FnOnce(&ProjectReader, &mut Proposals) -> Result<String, String>,
@@ -365,12 +365,14 @@ pub(crate) fn propose(
     let ((id, accepted), view) =
         with_proposals(ctx.state, ctx.project.as_deref(), |reader, proposals| {
             let id = propose(reader, proposals)?;
-            if !autopilot {
+            let change = &proposals.get(&id)?.change;
+            if !autopilot && !proposals::only_appends(reader.document(), change) {
                 return Ok((id, None));
             }
             let revision = reader.document().revision;
-            // A batch autopilot cannot take (nothing left to cut) waits for the user instead.
-            let accepted = proposals::accept(reader, proposals, &id, revision, None, false, true);
+            // A batch that cannot be taken (nothing left to cut) waits for the user instead.
+            let accepted =
+                proposals::accept(reader, proposals, &id, revision, None, false, autopilot);
             Ok((id, Some(accepted)))
         })?;
     ctx.changed_proposals();
@@ -395,13 +397,18 @@ pub(crate) fn propose(
             } else {
                 "`undo_batch` takes it back."
             };
+            let done = if autopilot {
+                format!("Proposed {id} and autopilot accepted it")
+            } else {
+                format!("Placed at the end ({id}; adding there needs no approval)")
+            };
             format!(
-                "Proposed {id} and autopilot accepted it: the edit is now at revision {}. {undo}",
+                "{done}: the edit is now at revision {}. {undo}",
                 view.revision
             )
         }
         Some(Err(error)) => format!(
-            "Proposed {id}; autopilot could not accept it ({error}), so it waits for the user. \
+            "Proposed {id}; it could not be applied ({error}), so it waits for the user. \
              The edit is at revision {}.",
             view.revision
         ),
