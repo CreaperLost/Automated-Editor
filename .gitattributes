@@ -3,5 +3,8 @@
 # Test media is binary.
 *.mp4 binary
 *.wav binary
+# The sound effects model's graph and byte ranges.
+src-tauri/assets/models/*.onnx binary
+src-tauri/assets/models/*.ranges binary
 # Saved faceless productions: byte for byte, so their hashes and history match.
 test/productions/** -text

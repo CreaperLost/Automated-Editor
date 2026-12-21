@@ -517,6 +517,8 @@ mod engine {
     }
 }
 
+#[cfg(all(feature = "parakeet", not(feature = "parakeet-cuda")))]
+pub(crate) use engine::execution_config;
 #[cfg(feature = "parakeet")]
 pub use engine::ParakeetTranscriber;
 

@@ -36,7 +36,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         row. `captions` with `id` and `region` (where captions sit; `fromS`, `toS`, up to 2 \
         min) measures them: place, size, lines, words at once, colours, word by word or by \
         phrase. `sound` with `id` (`fromS`, `toS`) measures the voice, a bed under it (how \
-        far under, ducked or not) and where short sounds hit. `graphics` with `id` (`fromS`, \
+        far under, ducked or not) and where short sounds hit; with `split: true` (`recipe` too) \
+        the sound effects are split from the voice and music first, which finds far more of \
+        them: ask the user before the first time, it downloads 447 MB. `graphics` with `id` (`fromS`, \
         `toS`, up to 5 min) lists the graphics over the picture: when, how long, where, how \
         big, how each comes in; it reads no words and misses ones that never hold still. `recipe` with `id` (`region` for \
         its captions), or `ids` for several (medians), drafts a preset and caption look to \
@@ -101,6 +103,10 @@ pub struct VideoResearchArgs {
     /// One frame per shot (`frames`).
     #[serde(default)]
     pub shots: bool,
+    /// Read sound effects from a split track (`sound`, `recipe`): downloads the model the first
+    /// time (447 MB). Once here it is used by itself on an NVIDIA GPU; without one it is slow.
+    #[serde(default)]
+    pub split: bool,
     /// Transcribe online when there are no subtitles and no Parakeet (`get`).
     #[serde(default)]
     pub online: bool,
@@ -261,8 +267,12 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Op::Colours => text(colours(&root, id()?, &args)?),
         Op::Compare => compare(ctx, &root, id()?, &args),
         Op::Captions => text(captions(&root, id()?, &args, &|| ctx.stopped())?),
-        Op::Sound => text(sound(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::Sound => {
+            split_model(ctx, &args)?;
+            text(sound(&root, id()?, &args, &|| ctx.stopped())?)
+        }
         Op::Recipe => {
+            split_model(ctx, &args)?;
             let mut ids: Vec<&str> = Vec::new();
             for i in args.id.iter().chain(&args.ids).map(|i| i.trim()) {
                 if !i.is_empty() && !ids.contains(&i) {
@@ -1514,7 +1524,13 @@ fn measures(
         None => None,
     };
     let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
-    let sound = sound_read::read(&video, 0, found.duration_us, &speech, stop).ok();
+    let sound = match sound_read::read(&video, 0, found.duration_us, &speech, stop) {
+        Ok(mut read) => {
+            split_hits(&dir, &video, &mut read, &speech, args.split, stop)?;
+            Some(read)
+        }
+        Err(_) => None,
+    };
     let graphics = graphics_read::read(&video, &found.shot_starts().unwrap_or_default(), stop).ok();
     if stop() {
         return Err("Stopped".into());
@@ -1542,11 +1558,24 @@ struct Numbers {
     cuts: Option<(f64, f64, usize)>,
     /// Zoom-ins a minute, their median scale and whether most ease; None with none.
     zooms: Option<(f64, f64, bool)>,
-    /// The share of the time a bed plays, how far under the voice, sound hits a minute, and
-    /// those that land on a picture event a minute (None when the picture is not measured).
-    sound: Option<(f64, Option<f64>, f64, Option<f64>)>,
+    sound: Option<SoundNumbers>,
     /// Graphics a minute and their median time on screen (s).
     graphics: Option<(f64, Option<f64>)>,
+}
+
+/// One video's sound, as the recipe drafts from it.
+#[derive(Clone, Copy)]
+struct SoundNumbers {
+    /// The share of the time a bed plays, and how far under the voice.
+    bed: f64,
+    under: Option<f64>,
+    /// Sound hits a minute.
+    hits: f64,
+    /// Those that are likely the edit's a minute, and whether that is clear of chance; None when
+    /// the picture is not measured.
+    edits: Option<(f64, bool)>,
+    /// Whether the effects were split from the voice and music.
+    split: bool,
 }
 
 fn numbers(m: &Measures) -> Numbers {
@@ -1592,19 +1621,19 @@ fn numbers(m: &Measures) -> Numbers {
         let bed: u64 = read.bed.iter().map(|(a, b)| b - a).sum();
         let share = bed as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64;
         let shown: Vec<(u64, u64)> = m.graphics.as_ref().map_or(Vec::new(), |g| g.shown());
-        let on_picture = (!m.transitions.is_empty() || !m.moves.is_empty()).then(|| {
-            read.hits
-                .iter()
-                .filter(|h| picture_event(h.at_us, &m.transitions, &m.moves, &shown).is_some())
-                .count() as f64
-                / minutes
+        // The part heard may be shorter than the video.
+        let minutes = (read.to_us.saturating_sub(read.from_us) as f64 / 60e6).max(1e-6);
+        let edits = (!m.transitions.is_empty() || !m.moves.is_empty()).then(|| {
+            let on = OnPicture::of(read, &m.transitions, &m.moves, &shown);
+            (on.edits() / minutes, on.clear())
         });
-        (
-            share,
-            read.bed_under_voice_db().map(f64::from),
-            read.hits.len() as f64 / minutes,
-            on_picture,
-        )
+        SoundNumbers {
+            bed: share,
+            under: read.bed_under_voice_db().map(f64::from),
+            hits: read.hits.len() as f64 / minutes,
+            edits,
+            split: read.split,
+        }
     });
     let graphics = m.graphics.as_ref().map(|g| (g.per_minute(), g.median_s()));
     Numbers {
@@ -1925,15 +1954,14 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
     }
 
     // Sound.
-    let sounds: Vec<(f64, Option<f64>, f64, Option<f64>)> =
-        nums.iter().filter_map(|n| n.sound).collect();
+    let sounds: Vec<SoundNumbers> = nums.iter().filter_map(|n| n.sound).collect();
     if sounds.is_empty() {
         said.push("- Sound: not measured (no sound read).".into());
     } else {
-        let shares: Vec<f64> = sounds.iter().map(|s| s.0 * 100.0).collect();
+        let shares: Vec<f64> = sounds.iter().map(|s| s.bed * 100.0).collect();
         let share = median(&shares) / 100.0;
         if share >= 0.5 {
-            let unders: Vec<f64> = sounds.iter().filter_map(|s| s.1).collect();
+            let unders: Vec<f64> = sounds.iter().filter_map(|s| s.under).collect();
             let under = (!unders.is_empty()).then(|| median(&unders));
             said.push(format!(
                 "- Music: a bed {:.0}% of the time{} (sound).{}",
@@ -1957,8 +1985,8 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
             ));
             choices.insert("music".into(), json!({ "apply": false }));
         }
-        let all: Vec<f64> = sounds.iter().map(|s| s.2).collect();
-        let matched: Vec<f64> = sounds.iter().filter_map(|s| s.3).collect();
+        let all: Vec<f64> = sounds.iter().map(|s| s.hits).collect();
+        let matched: Vec<f64> = sounds.iter().filter_map(|s| s.edits.map(|e| e.0)).collect();
         let hits = if matched.len() == sounds.len() {
             matched
         } else {
@@ -1974,10 +2002,18 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
             )
         } else {
             format!(
-                "- Sound effects: {per_minute:.1} a minute land on a cut, zoom or graphic (sound \
-                 and rhythm), so likely the edit's; {:.1} a minute hit in all, the rest likely \
-                 the game's or the voice's.{}",
+                "- Sound effects: about {per_minute:.1} a minute are likely the edit's (they land \
+                 on a cut, zoom or graphic more than chance would; sound and rhythm); {:.1} a \
+                 minute hit in all, the rest likely the game's or the voice's.{}{}",
                 median(&all),
+                if !sounds.iter().all(|s| s.split) {
+                    " Uncertain: the effects are not split from the voice and music (`split`)."
+                } else if !sounds.iter().all(|s| s.edits.is_some_and(|e| e.1)) {
+                    " Uncertain: the count is close to chance, as in a video full of game \
+                     sounds; ask the user how many they hear."
+                } else {
+                    ""
+                },
                 across(&hits, total, 1)
             )
         });
@@ -2180,7 +2216,9 @@ fn sound(
     let lines = research::transcript(root, id)?.unwrap_or_default();
     let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
     let dir = research::folder(root, id)?;
-    let read = sound_read::read(&dir.join(&found.video), from, to, &speech, stop)?;
+    let video = dir.join(&found.video);
+    let mut read = sound_read::read(&video, from, to, &speech, stop)?;
+    split_hits(&dir, &video, &mut read, &speech, args.split, stop)?;
     let picture = (found.transitions.is_some() || found.moves.is_some()).then(|| {
         (
             found.transitions.clone().unwrap_or_default(),
@@ -2188,6 +2226,108 @@ fn sound(
         )
     });
     Ok(sound_text(&read, !lines.is_empty(), picture.as_ref()))
+}
+
+/// Gets the model that splits sound effects out when it is asked for and not here yet.
+fn split_model(ctx: &Ctx, args: &VideoResearchArgs) -> Result<(), String> {
+    use crate::media::sound_split;
+    if !args.split {
+        return Ok(());
+    }
+    sound_split::download(
+        &sound_split::default_model_dir(),
+        &|f| ctx.progress(f, "Downloading the sound effects model"),
+        &|| ctx.stopped(),
+    )
+}
+
+/// Takes `read`'s hits from the video's sound effects alone, when the model for it is ready or
+/// `asked` for; kept beside the video. Left as they are when it fails unasked.
+fn split_hits(
+    dir: &std::path::Path,
+    video: &std::path::Path,
+    read: &mut crate::media::sound_read::Reading,
+    speech: &[(u64, u64)],
+    asked: bool,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    use crate::media::sound_split;
+    if !asked && !sound_split::ready() {
+        return Ok(());
+    }
+    let effects = sound_split::kept(
+        &dir.join("effects.json"),
+        video,
+        read.from_us,
+        read.to_us,
+        &|| sound_split::load(&sound_split::default_model_dir()),
+        stop,
+    );
+    match effects {
+        Ok(effects) => read.split(&effects, speech),
+        Err(e) if asked || stop() => return Err(e),
+        Err(_) => {}
+    }
+    Ok(())
+}
+
+/// How many sounds land on a picture event, against how many would by chance.
+struct OnPicture {
+    on: usize,
+    all: usize,
+    /// The share of the time that is within [`ON_PICTURE_US`] of a picture event.
+    near: f64,
+}
+
+impl OnPicture {
+    fn of(
+        read: &crate::media::sound_read::Reading,
+        transitions: &[Transition],
+        moves: &[Move],
+        graphics: &[(u64, u64)],
+    ) -> OnPicture {
+        let mut events: Vec<u64> = transitions
+            .iter()
+            .flat_map(|t| [t.start_us, t.shot_start()])
+            .chain(moves.iter().map(|m| m.start_us))
+            .chain(graphics.iter().map(|g| g.0))
+            .collect();
+        events.sort_unstable();
+        let (mut covered, mut until) = (0, read.from_us);
+        for at in events {
+            let from = at.saturating_sub(ON_PICTURE_US).max(until);
+            let to = (at + ON_PICTURE_US).min(read.to_us);
+            covered += to.saturating_sub(from);
+            until = until.max(to);
+        }
+        OnPicture {
+            on: read
+                .hits
+                .iter()
+                .filter(|h| picture_event(h.at_us, transitions, moves, graphics).is_some())
+                .count(),
+            all: read.hits.len(),
+            near: covered as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64,
+        }
+    }
+
+    fn by_chance(&self) -> f64 {
+        self.near * self.all as f64
+    }
+
+    /// About how many are the edit's: those on the picture, less what the rest put there by
+    /// chance.
+    fn edits(&self) -> f64 {
+        if self.near >= 0.95 {
+            return 0.0;
+        }
+        ((self.on as f64 - self.by_chance()) / (1.0 - self.near)).max(0.0)
+    }
+
+    /// Whether the edit's sounds stand out from chance.
+    fn clear(&self) -> bool {
+        self.on >= 5 && self.on as f64 >= 1.5 * self.by_chance()
+    }
 }
 
 /// Within this of a picture event, a short sound is taken as the edit's sound effect.
@@ -2284,15 +2424,32 @@ fn sound_text(
     } else {
         let on = |at: u64| picture.and_then(|(t, m)| picture_event(at, t, m, &[]));
         out.push(format!(
-            "- {} short sound(s) hit ({} in pauses){}:",
+            "- {} {} ({} in pauses){}:",
             read.hits.len(),
+            if read.split {
+                "sound effect(s), split from the voice and music"
+            } else {
+                "short sound(s) hit"
+            },
             read.hits.iter().filter(|h| !h.in_speech).count(),
             match picture {
-                Some(_) => format!(
-                    "; {} land on a cut, zoom or pan, so likely the edit's sound effects, the \
-                     rest likely the game's or the voice's",
-                    read.hits.iter().filter(|h| on(h.at_us).is_some()).count()
-                ),
+                Some((t, m)) => {
+                    let on = OnPicture::of(read, t, m, &[]);
+                    format!(
+                        "; {} land on a cut, zoom or pan, {:.0} would by chance, so {}",
+                        on.on,
+                        on.by_chance(),
+                        if on.clear() {
+                            format!(
+                                "about {:.0} are likely the edit's, the rest the game's or the \
+                                 voice's",
+                                on.edits()
+                            )
+                        } else {
+                            "which are the edit's is uncertain".into()
+                        }
+                    )
+                }
                 None => "; the picture is not measured (`rhythm`), so game sounds are not told \
                          apart from the edit's"
                     .into(),
@@ -2302,12 +2459,28 @@ fn sound_text(
             out.push(format!(
                 "  {} for {:.1} s, {:+.0} dB against the voice{}{}",
                 moment(hit.at_us),
-                hit.length_us as f64 / 1e6,
+                (hit.length_us as f64 / 1e6).max(0.1),
                 hit.over_db,
                 if hit.in_speech { ", over speech" } else { "" },
                 on(hit.at_us).map_or(String::new(), |e| format!(", on {e}"))
             ));
         }
+    }
+    if !read.split && crate::media::sound_split::compiled_in() {
+        out.push(format!(
+            "- Effects under the voice, music or game are mostly missed this way. `split: true` \
+             reads them alone{}.",
+            if crate::media::sound_split::model_present(
+                &crate::media::sound_split::default_model_dir()
+            ) {
+                " (slow here: no NVIDIA GPU ready)".to_string()
+            } else {
+                format!(
+                    "; the first time downloads {} MB: ask the user",
+                    crate::media::sound_split::DOWNLOAD_MB
+                )
+            }
+        ));
     }
     out.push(
         "Measured, not heard: look at a hit's moment with `frames` `atS` to see what it goes \
@@ -2597,6 +2770,7 @@ mod tests {
             count: None,
             shots: false,
             online: false,
+            split: false,
             text: None,
             section: None,
             at_s: vec![0.5, 1.5],
@@ -2665,6 +2839,7 @@ mod tests {
                 dip_db: None,
                 bed: vec![(0, 120_000_000)],
                 hits: Vec::new(),
+                split: false,
                 changes: Vec::new(),
             }),
             graphics: Some(graphics_read::Reading {
@@ -2757,6 +2932,7 @@ mod tests {
                 length_us: 300_000,
                 in_speech: false,
             }],
+            split: false,
             changes: vec![(6_000_000, -8.0)],
         };
         let cut = Transition {
@@ -2771,12 +2947,71 @@ mod tests {
             "plays 100% of the time: 0:00-0:10.",
             "sits 24 dB under the voice.",
             "ducks about 12 dB",
-            "1 short sound(s) hit (1 in pauses); 1 land on a cut, zoom or pan",
+            "1 short sound(s) hit (1 in pauses); 1 land on a cut, zoom or pan, 0 would by chance, \
+             so which are the edit's is uncertain:",
             "0:04 for 0.3 s, +4 dB against the voice, on a cut",
             "The music changes at 0:06 (-8 dB)",
         ] {
             assert!(text.contains(said), "{said:?} in:\n{text}");
         }
+    }
+
+    #[test]
+    fn sounds_on_the_picture_are_weighed_against_chance() {
+        use crate::media::sound_read::{Hit, Reading};
+        // A cut every 10 s for 100 s: 3% of the time is near one.
+        let cuts: Vec<Transition> = (1..=10)
+            .map(|n| Transition {
+                kind: Kind::Cut,
+                start_us: n * 10_000_000 - 5_000_000,
+                end_us: n * 10_000_000 - 5_000_000,
+                look: None,
+            })
+            .collect();
+        let read = |on: u64, off: u64| {
+            let hit = |at_us| Hit {
+                at_us,
+                over_db: 0.0,
+                length_us: 100_000,
+                in_speech: false,
+            };
+            Reading {
+                from_us: 0,
+                to_us: 100_000_000,
+                voice_db: None,
+                pause_db: None,
+                dip_db: None,
+                bed: Vec::new(),
+                hits: (0..on)
+                    .map(|n| hit(n * 10_000_000 + 5_000_000))
+                    .chain((0..off).map(|n| hit(n * 100_000 + 6_000_000)))
+                    .collect(),
+                split: true,
+                changes: Vec::new(),
+            }
+        };
+        let clear = OnPicture::of(&read(8, 12), &cuts, &[], &[]);
+        assert!((clear.near - 0.03).abs() < 1e-9);
+        assert!((clear.by_chance() - 0.6).abs() < 1e-9);
+        assert!((clear.edits() - 7.6).abs() < 0.1, "{}", clear.edits());
+        assert!(clear.clear());
+        // Nothing on the picture, or a handful among many sounds, says nothing.
+        assert!(!OnPicture::of(&read(0, 12), &cuts, &[], &[]).clear());
+        let among_many = OnPicture {
+            on: 7,
+            all: 200,
+            near: 0.03,
+        };
+        assert!(!among_many.clear());
+        let said = sound_text(&read(8, 12), true, Some(&(cuts, Vec::new())));
+        assert!(
+            said.contains(
+                "- 20 sound effect(s), split from the voice and music (20 in pauses); 8 land on \
+                 a cut, zoom or pan, 1 would by chance, so about 8 are likely the edit's"
+            ),
+            "{said}"
+        );
+        assert!(!said.contains("`split: true`"), "{said}");
     }
 
     #[test]
@@ -3060,6 +3295,7 @@ mod tests {
             count: None,
             shots: false,
             online: false,
+            split: false,
             text: None,
             section: None,
             at_s: Vec::new(),

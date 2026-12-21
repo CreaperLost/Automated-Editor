@@ -52,7 +52,8 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7
 | <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). Left: the hand count on 3 real videos, within 10%. | S |
 | <a id="res-10"></a>RES-10 | Fast transitions by name ([built](architecture.md#res-10)). Left: whips and zooms by name, once a reference uses them. | S |
 | <a id="res-11"></a>RES-11 | Graphics timeline ([built](architecture.md#res-11)). Left: graphics that keep moving, and fewer false plain patches. | M |
-| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a split model if levels under speech prove too rough on real videos (it would also find a new song as loud as the old one). | S-M |
+| <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a new song as loud as the old one, from a split music track. | S |
+| <a id="res-12"></a>RES-12 | Sound effects from a split track ([built](architecture.md#res-12)). Left: telling the edit's effects from a game's when both are loud; the GTA 6 preset's sounds a minute from it. | M |
 
 ## Next: what George liked in Scarlet (10 Dec)
 
