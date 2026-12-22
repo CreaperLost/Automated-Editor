@@ -1,6 +1,7 @@
 import { useShallow } from "zustand/react/shallow";
 import React, { Suspense, useEffect, useState } from "react";
 import { listenForProjects, listenForCaptionChanges } from "./lib/windowSync";
+import { startMacMenu } from "./lib/macMenu";
 import { startAgentSync } from "./stores/agentStore";
 import { ChevronRight, Clapperboard, Clock, FilePlus2, Film, Folder, FolderOpen, X } from "lucide-react";
 import { EditorTopBar } from "./components/navigation/EditorTopBar";
@@ -90,6 +91,7 @@ export const App: React.FC = () => {
     [],
   );
   useEffect(() => listenForCaptionChanges(() => useProjectStore.getState().bumpCaptions()), []);
+  useEffect(() => startMacMenu(), []);
   // What connected agents propose, for the Agent panel and the transcript's review list.
   useEffect(() => startAgentSync(), []);
   // An agent opened or created a project: show it as if opened from the menu.

@@ -47,7 +47,8 @@ import { placedChapters } from "../chapters/ChaptersPanel";
 import { api } from "../../lib/ipc";
 import { pausePlayback, playRange, shuttleForward } from "../../lib/playbackControl";
 import { newShortFromRange } from "../../stores/shortsStore";
-import { formatBinding, hotkeyHint, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
+import { onEditMenu } from "../../lib/macMenu";
+import { clickHint, formatBinding, hotkeyHint, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
 import { loadFavourites, pressLayoutKey } from "../../stores/layoutsStore";
 import { ClipThumbs, MIN_THUMB_LANE_PX } from "./ClipThumbs";
 import {
@@ -441,7 +442,7 @@ const ClipBlock = React.memo(function ClipBlock({
         style={{ left: pct(clip.startUs), width: pct(clip.durationUs), borderWidth: widthPx < 2 ? 0 : undefined }}
         title={`${name}${missing ? " (missing)" : ""}: ${(clip.durationUs / 1e6).toFixed(2)}s${speed !== 1 ? ` at ${formatSpeed(speed)}` : ""}${clip.mix?.muted ? " (muted)" : ""}${
           info.roleLabel ? ` · ${info.roleLabel}` : ""
-        }. Click to select (with what it is linked to; Alt+click alone, Shift/Ctrl+click to add or remove), drag to move, drag an edge to trim. Drag over empty space to select several.`}
+        }. Click to select (with what it is linked to; ${clickHint("alone")} alone, ${clickHint("add")} to add or remove), drag to move, drag an edge to trim. Drag over empty space to select several.`}
         onClick={click}
         {...drag("move")}
       >
@@ -1102,7 +1103,7 @@ export const TimelineStudio: React.FC = () => {
   const splitAtPlayhead = () => {
     const at = nowUs();
     if (selectedClipIds.length > 0 && !selectedClips.some((c) => c.startUs < at && at < clipEnd(c))) {
-      setEditError("Put the playhead over a selected clip to split it, or deselect (Ctrl+D) to split every track.");
+      setEditError(`Put the playhead over a selected clip to split it, or deselect${hotkeyHint(bindings, "deselectAll")} to split every track.`);
       return;
     }
     return edit({ kind: "split", atUs: at, clipIds: selectedClipIds });
@@ -1115,7 +1116,7 @@ export const TimelineStudio: React.FC = () => {
     const at = nowUs();
     const groups = new Set(selectedClips.map((c) => c.link ?? c.id));
     if (groups.size > 1) {
-      setEditError("Select one clip to trim, or deselect (Ctrl+D) to trim every track.");
+      setEditError(`Select one clip to trim, or deselect${hotkeyHint(bindings, "deselectAll")} to trim every track.`);
       return;
     }
     const clip = selectedClips[0];
@@ -1545,9 +1546,14 @@ export const TimelineStudio: React.FC = () => {
       actions.current[action]?.();
     };
     window.addEventListener("keydown", onKeyDown);
+    // Edit in the Mac's menu bar, outside a text field.
+    const offMenu = onEditMenu((action) => actions.current[action]?.());
     // Keys bound to favourite layouts need the favourites, Layouts open or not.
     void loadFavourites();
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      offMenu();
+    };
   }, []);
 
   // ---- Ruler: scrub, Shift+drag for a range --------------------------------------------------

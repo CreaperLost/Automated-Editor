@@ -5,6 +5,7 @@ import { LayoutsSection } from "../layouts/LayoutsSection";
 import { CameraFramingControl } from "../shorts/CameraFraming";
 import { TrackClipSection } from "./TrackClipSection";
 import { GraphicSection } from "./GraphicSection";
+import { isMac } from "../../stores/hotkeyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
@@ -221,7 +222,7 @@ export const InspectorPanel: React.FC = () => {
                   checked={canvas.shortcutBadges}
                   onChange={(shortcutBadges) => setCanvas({ shortcutBadges })}
                   label="Show shortcut badges"
-                  title="Show keyboard shortcuts pressed while recording (Ctrl + S) in a corner of the screen. Needs a recording made with keyboard recording on; typed text is never recorded."
+                  title={`Show keyboard shortcuts pressed while recording (${isMac ? "⌘S" : "Ctrl + S"}) in a corner of the screen. Needs a recording made with keyboard recording on; typed text is never recorded.`}
                 />
               </Field>
 
