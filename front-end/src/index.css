@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 
 @custom-variant dark (&:is(.dark *));
+/* On a Mac only (set in main.tsx), where WebKit draws the page. */
+@custom-variant mac (&:is(.mac *));
 
 @theme {
   --color-studio-100: rgb(var(--studio-100));
@@ -302,4 +304,52 @@
 }
 .progress-sweep {
   animation: indeterminate-sweep 1.2s ease-in-out infinite;
+}
+
+/*
+  WebKit's own controls on a Mac are larger than Chromium's (a slider's knob fills a narrow
+  track), ignore a select's height and keep a number's arrows on its digits. Drawn here as
+  Chromium draws them.
+*/
+.mac input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  /* The knob is taller than some tracks; only its drawn-out sides are cut. */
+  clip-path: inset(-9px 0);
+}
+.mac input[type="range"]:focus-visible {
+  box-shadow: none;
+}
+.mac input[type="range"]:focus-visible::-webkit-slider-thumb {
+  box-shadow: var(--focus-ring);
+}
+.mac input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgb(var(--accent-hover));
+  /* The track, drawn out from the knob: filled to its left, plain to its right. */
+  border-image: linear-gradient(90deg, rgb(var(--accent-hover)) 50%, rgb(var(--studio-600)) 0) 0 1 / 5px 100vw / 0 100vw;
+}
+.mac input[type="range"]:disabled::-webkit-slider-thumb {
+  background: rgb(var(--studio-500));
+  border-image-source: linear-gradient(90deg, rgb(var(--studio-500)) 50%, rgb(var(--studio-600)) 0);
+}
+.mac select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23dcdce2' stroke-width='2'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+}
+@layer base {
+  /* Room for the arrow, whatever padding the select asks for. */
+  .mac select {
+    padding-right: 22px !important;
+  }
+}
+.mac input[type="number"]:not(:hover, :focus)::-webkit-inner-spin-button {
+  -webkit-appearance: none;
 }
