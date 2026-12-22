@@ -139,22 +139,42 @@ The VibeRunner **Build** action calls a builder for the current platform:
 | Linux | `bash scripts/build-linux.sh` | `src-tauri/target/release/bundle/deb/` and `appimage/` |
 
 Each script installs the locked frontend dependencies, including TypeScript, before
-Tauri builds the frontend and packages the installer. Windows and Linux also fetch
-and bundle FFmpeg. The prerequisites listed above must already be installed;
+Tauri builds the frontend and packages the installer. Each also fetches
+and bundles FFmpeg. The prerequisites listed above must already be installed;
 Linux additionally needs the native Tauri/WebKit and packaging dependencies.
 
 The Windows builder enables CUDA local transcription by default
 (`tauri-app,parakeet-cuda`). For CPU transcription, append `-Transcription cpu`
 to the Windows command; for DirectML, append `-Transcription directml`.
-CUDA runtime prerequisites are listed under Transcription below. The macOS and
-Linux builders currently build without local transcription.
+CUDA runtime prerequisites are listed under Transcription below. The macOS builder
+(Apple Silicon only) includes local transcription on the CPU and the local review model on
+Metal, which needs CMake (`brew install cmake`); `--no-local-llm` leaves that model out. The
+Linux builder currently builds without local transcription.
 
 ### GitHub releases
 
 Pushing a tag `v<version>` that matches `version` in `src-tauri/tauri.conf.json` runs
 `.github/workflows/release.yml`: it builds the Windows installer with `build-windows.ps1`
-(CUDA transcription and the local model) and attaches it to a draft release. Publish the
-draft on GitHub. The installer is not code-signed, so SmartScreen warns on first run.
+(CUDA transcription and the local model) and the Mac `.dmg` with `build-macos.sh`, and attaches
+both to a draft release. Publish the draft on GitHub. The Windows installer is not code-signed,
+so SmartScreen warns on first run.
+
+### Install on a Mac
+
+The app is for Apple Silicon Macs (M1 or later) with macOS 13.3 or newer. It has no Apple
+Developer signature and is not notarized, so macOS blocks it the first time
+([Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)):
+
+1. Download the `.dmg` from this repository's Releases page, open it and drag AeroEdits to
+   Applications.
+2. Open AeroEdits. macOS says it could not verify the app. Close the message; do not choose
+   **Move to Trash**.
+3. Open **System Settings > Privacy & Security**, scroll to **Security** and click **Open
+   Anyway**. The button is there for about an hour after step 2.
+4. Confirm with your login password. From then on it opens like any other app.
+
+Each new version has to be allowed again, and may ask for your password to read the API keys it
+saved in the Keychain. If macOS says the app is damaged, download the `.dmg` again.
 
 ### Bundled FFmpeg
 
