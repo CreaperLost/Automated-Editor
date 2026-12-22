@@ -68,7 +68,7 @@ export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = 
             role="tablist"
             aria-label="Settings pages"
             aria-orientation="vertical"
-            className="flex sm:flex-col gap-0.5 overflow-x-auto"
+            className="flex sm:flex-col gap-0.5 overflow-x-auto sm:mac:overflow-visible"
             onKeyDown={(event) => groupKey(event, [...SETTINGS_PAGES], () => true, stop, openSettings)}
           >
             {SETTINGS_PAGES.map((p, index) => {
@@ -84,7 +84,7 @@ export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = 
                   tabIndex={index === stop ? 0 : -1}
                   onClick={() => openSettings(p)}
                   className={cn(
-                    "shrink-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-label font-medium whitespace-nowrap transition-colors",
+                    "shrink-0 flex items-center gap-2 rounded-control px-2 py-1.5 text-label font-medium whitespace-nowrap transition-colors mac:focus-visible:relative mac:focus-visible:z-10",
                     selected ? "bg-studio-800 text-studio-100" : "text-studio-400 hover:text-studio-100 hover:bg-studio-850",
                   )}
                 >
