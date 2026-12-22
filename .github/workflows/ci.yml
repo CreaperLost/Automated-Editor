@@ -181,7 +181,7 @@ jobs:
           AEROEDITS_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
           AEROEDITS_FFPROBE: ${{ github.workspace }}\src-tauri\binaries\ffprobe-x86_64-pc-windows-msvc.exe
 
-  # The Swift bridges for Mac preview/playback/export only build on macOS, so
+  # The Swift bridges (used on a Mac without FFmpeg) only build on macOS, so
   # this is the one place they are compiled and the Mac-only tests run.
   macos:
     name: macOS build and tests

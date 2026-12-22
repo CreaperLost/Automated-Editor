@@ -1,5 +1,5 @@
 //! FFmpeg subprocess backend for probing, decoding and encoding. Used on Windows and Linux,
-//! and on macOS when `AEROEDITS_MEDIA_BACKEND=ffmpeg`. Frames cross a pipe as raw BGRA.
+//! and on macOS unless `AEROEDITS_MEDIA_BACKEND=native`. Frames cross a pipe as raw BGRA.
 use super::{
     validate_dim, ColorInfo, PixelFormat, RateControl, VideoFrame, VideoQuality, MAX_FRAME_DIM,
 };

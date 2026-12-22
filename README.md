@@ -37,13 +37,14 @@ and performance limitations. Built features are not a claim that every path is v
 | | Windows | macOS |
 |---|---|---|
 | Open and edit projects, smart zoom, silence detection | Yes | Yes |
-| Export (H.264/AAC MP4) | Yes (FFmpeg) | Yes (Swift/AVFoundation bridge) |
-| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (Swift/AVFoundation bridge) |
+| Export (H.264/AAC MP4) | Yes (FFmpeg) | Yes (FFmpeg) |
+| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (FFmpeg, preview sent to the page as JPEGs) |
 
 The shared media backend (`src-tauri/src/media/ffmpeg.rs`) decodes and encodes through
-FFmpeg on every platform. On macOS the Swift bridges in `src-tauri/native/macos/` stay the
-default until the shared backend does everything they do; set
-`AEROEDITS_MEDIA_BACKEND=ffmpeg` to try the shared one there.
+FFmpeg on every platform. macOS builds do not bundle FFmpeg yet: install it with
+`brew install ffmpeg`. Without it the app falls back to the older Swift bridges in
+`src-tauri/native/macos/`, which cannot open WebM (every motion graphic) or MKV;
+`AEROEDITS_MEDIA_BACKEND=native` selects them.
 
 Without the Swift preview view, the backend composites each preview frame at up to 1280px,
 JPEG-encodes it, and the webview fetches it with the `preview_frame` command.
@@ -172,8 +173,8 @@ The script downloads the GPL 8.1 build from
 (`--target <triple>` to cross-fetch; Windows and Linux, x64 and ARM64) and checks it against
 the release's SHA-256 sums. FFmpeg runs as a separate program, so its GPL license covers
 only the bundled binaries, whose license text and download source are installed with the app
-under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). macOS keeps using
-the Swift bridges, with FFmpeg from Homebrew when the shared backend is forced.
+under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). macOS builds
+bundle no FFmpeg yet and use the one from Homebrew.
 
 Export uses a GPU H.264 encoder when one works on the machine (NVIDIA NVENC, then AMD AMF,
 then Intel Quick Sync, each checked with a one-frame test encode), otherwise libx264. Set

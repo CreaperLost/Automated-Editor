@@ -13,8 +13,9 @@ Measured checks and dependency policy: [Verification](verification.md).
   `commands::*_impl(&AppState, …)`; the MCP server calls the same `_impl` functions under the same
   locks (`command_lock`, then `opened_project`), to share revision/undo behavior. This is an invariant, not universal proof of ownership:
   publish commands lack handle binding (GAP-011), and checkpoint save has GAP-029's recheck gap.
-- **Media:** FFmpeg (bundled sidecar on Windows/Linux) behind `media/ffmpeg.rs`; Swift
-  AVFoundation bridges on macOS (`native/macos/`). Compositing in wgpu (`render/composite.wgsl`),
+- **Media:** FFmpeg (bundled sidecar on Windows/Linux, Homebrew's on macOS) behind
+  `media/ffmpeg.rs`. The older Swift bridges (`native/macos/`) run on macOS when FFmpeg is
+  missing or with `AEROEDITS_MEDIA_BACKEND=native`; they cannot open WebM or MKV. Compositing in wgpu (`render/composite.wgsl`),
   with a CPU path kept at parity by tests. One wgpu instance and adapter per process, devices
   opened one at a time: a second Vulkan instance made while threads start and end deadlocked
   inside the NVIDIA driver (8 Dec). Validation only with `WGPU_VALIDATION=1`.
