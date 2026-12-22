@@ -57,6 +57,8 @@ fn sentence(tool: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) 
         "proposal_withdraw" => "Taking back a proposal",
         "plan" if matches!(op, "write" | "edit") => "Updating the plan",
         "plan" => "Reading the plan",
+        "notes" if op == "resolve" => "Closing a note",
+        "notes" => "Reading your notes",
         "moments" => match op {
             "find" => "Finding the big moments",
             "hype" => "Planning the hype pass",
@@ -201,13 +203,25 @@ pub(super) fn behind_more<'a>(name: &'a str, args: &'a Value) -> (&'a str, &'a V
 }
 
 /// What a call is doing: its sentence, or "Using <tool>".
-pub(super) fn label(
-    name: &str,
-    args: &Value,
-    name_of: &dyn Fn(&str) -> Option<String>,
-) -> String {
+pub(super) fn label(name: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) -> String {
     let (tool, args) = behind_more(name, args);
     sentence(tool, args, name_of).unwrap_or_else(|| format!("Using {tool}"))
+}
+
+/// The graphic a call rewrites, for the preview's "Updated: <name>". Not one it removes, nor one
+/// it only copies into a new version (what plays stays as it was).
+pub(super) fn rewritten_graphic(name: &str, args: &Value) -> Option<String> {
+    let (tool, args) = behind_more(name, args);
+    let given = |key: &str| args.get(key).is_some_and(|v| !v.is_null());
+    let rewrites = match tool {
+        "graphic_write_file" => true,
+        "graphic_set" => {
+            args.get("remove").and_then(Value::as_bool) != Some(true) && !given("newVersion")
+        }
+        _ => false,
+    };
+    let graphic = args.get("graphic").and_then(Value::as_str);
+    graphic.filter(|_| rewrites).map(str::to_string)
 }
 
 /// Calls that may say nothing for long while they work: rendering and exporting. The panel
@@ -229,6 +243,29 @@ mod tests {
             assert!(!said.contains('_') && !said.ends_with('.'), "{said}");
         }
         assert_eq!(label("brand_new", &json!({}), &|_| None), "Using brand_new");
+    }
+
+    #[test]
+    fn only_a_rewrite_of_what_plays_counts_as_updated() {
+        let of = |tool: &str, args: Value| rewritten_graphic(tool, &args);
+        let g1 = Some("g1".to_string());
+        assert_eq!(of("graphic_write_file", json!({ "graphic": "g1" })), g1);
+        assert_eq!(
+            of("graphic_set", json!({ "graphic": "g1", "use": true })),
+            g1
+        );
+        assert_eq!(
+            of("graphic_set", json!({ "graphic": "g1", "remove": true })),
+            None
+        );
+        assert_eq!(
+            of(
+                "graphic_set",
+                json!({ "graphic": "g1", "newVersion": "bolder" })
+            ),
+            None
+        );
+        assert_eq!(of("graphic_render", json!({ "graphic": "g1" })), None);
     }
 
     #[test]

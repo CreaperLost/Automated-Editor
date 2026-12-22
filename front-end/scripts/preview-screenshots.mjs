@@ -1,7 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom,
-// Jump cuts, the other dock panels and Inspector pages (UI-13), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
+// Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
@@ -218,6 +218,26 @@ try {
       await openTab(tab);
       await shot(step);
     }
+    // An agent at work (AGT-6): a running call with the plan open and the pill in the top bar,
+    // then a call with no news for 6 minutes, then a graphic it rewrote.
+    await openTab("Agent");
+    const agent = (scene) => page.evaluate((s) => window.__mock.agent(s), scene);
+    await agent("running");
+    await page.getByRole("status", { name: "What the agent is doing" }).getByText("Cutting silences").waitFor();
+    await page.getByRole("button", { name: /^Plan/ }).click();
+    await page.getByRole("list", { name: "The agent's plan" }).waitFor();
+    await shot("2-agent-running");
+    await agent("stalled");
+    await page.getByRole("status", { name: "What the agent is doing" }).getByText("No news for 6 min").waitFor();
+    await shot("2-agent-stalled");
+    await page.evaluate(() => {
+      window.__mock.playhead(2_000_000);
+      return window.__mock.emit("aeroedits-agent-graphic", { graphic: "graphic-key-point", name: "Key point" });
+    });
+    await page.getByText("Updated: Key point").waitFor({ timeout: 10000 });
+    await shot("2-agent-graphic-updated");
+    await page.evaluate(() => window.__mock.playhead(0));
+    await agent("off");
     // The Inspector's other pages: Audio and Captions (Style is shot below).
     await openTab("Inspector");
     for (const [tab, step] of [["Audio", "2-inspector-audio"], ["Captions", "2-inspector-captions"]]) {

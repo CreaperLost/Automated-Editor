@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Bot, Check, Circle, Hand, Loader2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, Circle, Hand, Loader2 } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { agentLine, elapsed, isStalled, stallText, type AgentLine } from "../../lib/agentActivity";
 import { errorMessage } from "../../lib/format";
 import type { McpWorking } from "../../lib/types";
 import { useAgentStore } from "../../stores/agentStore";
 import { requestPanel } from "../layout/dockLayout";
-import { Fold, IconButton, cn } from "../ui";
+import { Button, Fold, cn } from "../ui";
 
 /** The time, once a second while `on`, so clocks count up. */
 export function useNow(on: boolean): number {
@@ -47,17 +47,19 @@ const StopButton: React.FC<{ call: McpWorking; onError: (message: string) => voi
   call.stopping ? (
     <span className="shrink-0 text-meta text-studio-400">Stopping…</span>
   ) : (
-    <IconButton
-      icon={X}
+    <Button
       size="sm"
-      label={`Stop: ${call.label}`}
+      variant="secondary"
+      aria-label={`Stop: ${call.label}`}
       onClick={() =>
         void api
           .mcpStopCall(call.id)
           .then(useAgentStore.getState().setStatus)
           .catch((err) => onError(errorMessage(err)))
       }
-    />
+    >
+      Stop
+    </Button>
   );
 
 /** A step's sentence; a click shows the tool behind it. */
