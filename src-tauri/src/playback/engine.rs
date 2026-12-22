@@ -18,9 +18,13 @@ use tauri::Manager;
 /// What a drawn frame showed: playback generation, time, preview generation, graphics.
 type FrameKey = (u64, u64, u64, u64);
 
-/// Audio queued ahead of the play position, in mixer chunks. The cpal queue (Windows) can
-/// take a deep lead, so a slow preview frame does not starve the audio clock.
-const AUDIO_LEAD_CHUNKS: u64 = if cfg!(windows) { 10 } else { 3 };
+/// Audio queued ahead of the play position, in mixer chunks. The cpal queue (Windows and
+/// macOS) can take a deep lead, so a slow preview frame does not starve the audio clock.
+const AUDIO_LEAD_CHUNKS: u64 = if cfg!(any(windows, target_os = "macos")) {
+    10
+} else {
+    3
+};
 /// While playing, decoders start this far ahead of the clip edges coming up.
 const PREFETCH_US: u64 = 1_200_000;
 /// The most frames per second the window preview draws at "Source fps" (recordings are 60).

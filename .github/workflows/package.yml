@@ -40,13 +40,13 @@ jobs:
             os: windows-latest
             bundles: nsis
             output: src-tauri/target/release/bundle/nsis/*.exe
-            # Windows ships FFmpeg as a sidecar; on macOS it comes from Homebrew for now.
+            # Both ship FFmpeg as a sidecar.
             config: --config tauri.ffmpeg.conf.json
           - name: macOS
             os: macos-latest
             bundles: app,dmg
             output: src-tauri/target/release/bundle/dmg/*.dmg
-            config: ""
+            config: --config tauri.ffmpeg.conf.json
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
