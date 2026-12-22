@@ -13,8 +13,8 @@ Measured checks and dependency policy: [Verification](verification.md).
   `commands::*_impl(&AppState, …)`; the MCP server calls the same `_impl` functions under the same
   locks (`command_lock`, then `opened_project`), to share revision/undo behavior. This is an invariant, not universal proof of ownership:
   publish commands lack handle binding (GAP-011), and checkpoint save has GAP-029's recheck gap.
-- **Media:** FFmpeg (bundled sidecar on Windows/Linux) behind `media/ffmpeg.rs`; Swift
-  AVFoundation bridges on macOS (`native/macos/`). Compositing in wgpu (`render/composite.wgsl`),
+- **Media:** FFmpeg (bundled sidecar; Homebrew's in a macOS build made without it) behind
+  `media/ffmpeg.rs`. Compositing in wgpu (`render/composite.wgsl`),
   with a CPU path kept at parity by tests. One wgpu instance and adapter per process, devices
   opened one at a time: a second Vulkan instance made while threads start and end deadlocked
   inside the NVIDIA driver (8 Dec). Validation only with `WGPU_VALIDATION=1`.
@@ -542,7 +542,7 @@ the first free video track above the bottom one (or `OnNewTrack`), in the same b
   of it the edit keeps, and `zoom/eval.rs` eases in and out over those, so a cut through a glide
   never makes it jump (the old "zoom jumps" check and its fix are gone).
 - **Export** (`export/mod.rs`): decode at the export fps, composite on the GPU, convert to NV12 on
-  the GPU, encode with NVENC/AMF/QSV (one-frame test) or libx264; writer thread with a two-frame
+  the GPU, encode with NVENC/AMF/QSV, VideoToolbox on macOS (one-frame test) or libx264; writer thread with a two-frame
   queue; the finished file is checked (duration, first/last frame). 1080p30 export ran at 2.6×
   real time (1.8× with jump cuts) on an RTX 3060.
 
@@ -565,8 +565,8 @@ Rules that keep it fast (break one and it shows):
   never on every revision.
 - Long reads (transcript, cues, waveforms) run on the blocking pool, not Tauri's main thread.
 - The preview worker never blocks on the JPEG encoders (fallback path; two threads take turns and
-  a frame finishing after a newer one isn't shown); on Windows the preview is
-  drawn by wgpu under a transparent webview.
+  a frame finishing after a newer one isn't shown); on Windows and macOS the
+  preview is drawn by wgpu under a transparent webview (`AEROEDITS_PREVIEW=webview` turns it off).
 - A graphic waiting for its render shows its newest older render, found once per render
   generation, not by listing the cache folder every frame.
 - Sound-effect markers, like clips, are drawn only in the timeline's drawn time.
@@ -589,6 +589,11 @@ command. Windows then reports the app as not responding and closes it (`AppHangB
   `let` statements drop it at the end of the line.
 - The window presenter (`render/present.rs`) gets the window's Win32 handle once, when it is made,
   and measures the window with `GetClientRect` on the drawing thread.
+- On a Mac it draws into a Metal layer of our own view, placed below the webview in the window
+  (`render/underlay_macos.rs`). AppKit may only be asked on the main thread, so the view notes its
+  size in pixels and whether the window can be seen as they change, and the presenter reads the
+  notes. A window that cannot be seen is not drawn: it gets no drawables, and wgpu would wait for
+  one for ever.
 - Heavy synchronous commands belong in `async` + `spawn_blocking`.
 - To see a hang: `cdb -pv -p <pid> -c "~*k 40; qd"` (Windows SDK debuggers) prints every
   thread's stack without stopping the app; look for two threads each waiting on what the other

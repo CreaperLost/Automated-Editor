@@ -4,7 +4,6 @@ pub mod audio;
 mod audio_cpal;
 #[cfg(feature = "tauri-app")]
 pub mod engine;
-mod native;
 pub mod preview;
 
 use crate::project::revision::EditDocument;
@@ -97,10 +96,10 @@ fn normal_speed() -> f64 {
 /// The playback speeds offered (the preview bar's menu, and L played twice: 2x).
 pub const PLAYBACK_SPEEDS: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
 
-/// Whether this platform's audio output can play at `speed` (Windows resamples; the macOS
-/// output plays at normal speed only, so faster playback there is silent).
+/// Whether this platform's audio output can play at `speed` (cpal on Windows and macOS
+/// resamples; elsewhere there is no output, so faster playback runs on the computer's clock).
 fn audio_plays_at(speed: f64) -> bool {
-    cfg!(windows) || speed == 1.0
+    cfg!(any(windows, target_os = "macos")) || speed == 1.0
 }
 
 pub struct PlaybackOwner {

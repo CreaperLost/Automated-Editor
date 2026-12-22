@@ -11,8 +11,8 @@
 // checksums.sha256, and update TAG, VERSION and SHA256. The default GPL build includes
 // libx264 and the NVENC, AMF and Quick Sync GPU encoders; it is a separate program the app
 // runs, shipped with its license under the GPL's terms. `--lgpl` fetches the LGPL build (same
-// GPU encoders, no libx264). macOS has no BtbN build: on a Mac the Swift bridges are the default backend and
-// FFmpeg comes from Homebrew.
+// GPU encoders, no libx264). BtbN has no macOS build: Apple Silicon Macs get Martin Riedl's GPL
+// build (static, signed and notarized by him), pinned in MAC below, with no LGPL variant.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -46,6 +46,18 @@ const PLATFORMS = {
   "aarch64-unknown-linux-gnu": { build: "linuxarm64", ext: "tar.xz", exe: "" },
 };
 
+// macOS: one zip per program. To update, copy the release's address and its .sha256 files from
+// https://ffmpeg.martin-riedl.de/ (Apple Silicon, Release). `ffmpeg -L` must still say GPL 3.
+const MAC = {
+  "aarch64-apple-darwin": {
+    release: "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1",
+    sha256: {
+      ffmpeg: "1f66e9a690a7f1c9e60b012379f8869c11818d1797f45b21dbb2f2564ba61ae1",
+      ffprobe: "6ef2df5f575042923a28537ab37adf936f28bf3e7b85de23a1447ed447ec1dbd",
+    },
+  },
+};
+
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
 const option = (name) => {
@@ -73,12 +85,85 @@ function findFile(dir, name) {
   return undefined;
 }
 
+async function download(url, attempts = 5) {
+  for (let attempt = 1; ; attempt++) {
+    let failure;
+    let final = false;
+    try {
+      const response = await fetch(url);
+      if (response.ok) return Buffer.from(await response.arrayBuffer());
+      failure = `Download failed (${response.status}): ${url}`;
+      final = response.status < 500 && response.status !== 429;
+    } catch (error) {
+      failure = `Download failed (${error.cause?.code ?? error.message}): ${url}`;
+    }
+    if (final || attempt >= attempts) throw new Error(failure);
+    console.log(`${failure}; retrying in ${5 * attempt} s`);
+    await new Promise((resolve) => setTimeout(resolve, 5000 * attempt));
+  }
+}
+
+async function fetchMac(triple, { release, sha256 }) {
+  if (flag("--lgpl")) throw new Error("There is no LGPL FFmpeg build for macOS.");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const outDir = path.join(root, "binaries");
+  const target = (name) => path.join(outDir, `${name}-${triple}`);
+  const names = Object.keys(sha256);
+  const stamp = path.join(outDir, "FFMPEG-SOURCE.txt");
+  const stampText = [
+    `${release}/`,
+    ...names.map((name) => `sha256 ${sha256[name]} ${name}.zip`),
+    "license gpl",
+    "FFmpeg source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
+    "Build scripts: https://git.martin-riedl.de/ffmpeg/build-script",
+    "",
+  ].join("\n");
+  if (
+    !flag("--force") &&
+    names.every((name) => fs.existsSync(target(name))) &&
+    fs.existsSync(stamp) &&
+    fs.readFileSync(stamp, "utf8") === stampText
+  ) {
+    console.log(`FFmpeg for ${triple} is already in ${outDir} (use --force to refresh).`);
+    return;
+  }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "aeroedits-ffmpeg-"));
+  try {
+    for (const name of names) {
+      console.log(`Downloading ${name}.zip`);
+      const archive = await download(`${release}/${name}.zip`);
+      const actual = createHash("sha256").update(archive).digest("hex");
+      if (actual !== sha256[name]) {
+        throw new Error(`Checksum mismatch for ${name}.zip: expected ${sha256[name]}, got ${actual}.`);
+      }
+      const zip = path.join(work, `${name}.zip`);
+      fs.writeFileSync(zip, archive);
+      execFileSync("unzip", ["-q", zip, name, "-d", work], { stdio: "inherit" });
+    }
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const name of names) {
+      fs.copyFileSync(path.join(work, name), target(name));
+      fs.chmodSync(target(name), 0o755);
+      console.log(`  ${path.relative(root, target(name))}`);
+    }
+    // The build ships no licence file; it is GPL 3 or later.
+    fs.copyFileSync(
+      path.join(root, "scripts", "FFMPEG-GPLv3.txt"),
+      path.join(outDir, "FFMPEG-LICENSE.txt"),
+    );
+    fs.writeFileSync(stamp, stampText);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const triple = option("--target") ?? hostTriple();
+  if (MAC[triple]) return fetchMac(triple, MAC[triple]);
   const platform = PLATFORMS[triple];
   if (!platform) {
     throw new Error(
-      `No bundled FFmpeg for ${triple}. Supported: ${Object.keys(PLATFORMS).join(", ")}.`,
+      `No bundled FFmpeg for ${triple}. Supported: ${[...Object.keys(PLATFORMS), ...Object.keys(MAC)].join(", ")}.`,
     );
   }
   const license = flag("--lgpl") ? "lgpl" : "gpl";

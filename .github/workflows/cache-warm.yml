@@ -109,8 +109,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           shared-key: macos-test
       - run: cargo test --no-run
+      # The dependencies of ci.yml's clippy step. An empty page stands in for the front-end
+      # build, which tauri::generate_context! only needs to exist.
+      - run: |
+          mkdir -p ../front-end/dist
+          touch ../front-end/dist/index.html
+          cargo clippy --features tauri-app

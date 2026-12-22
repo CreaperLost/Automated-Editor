@@ -2390,10 +2390,10 @@ export interface PreviewStatus {
   occluded: boolean;
   hitMode: PreviewHitMode;
   /**
-   * "native": a macOS child view draws frames. "underlay": the window draws them under the
+   * "underlay": the window draws them under the
    * page, which must be see-through over the preview. "webview": fetch them with `previewFrame`.
    */
-  surface: "native" | "underlay" | "webview";
+  surface: "underlay" | "webview";
   /** Drawn in the window: frames per second drawn over the last second. */
   presentedFps: number | null;
   diagnostics: string[];

@@ -12,7 +12,8 @@
 //!
 //! Inference is compiled only with the `parakeet` cargo feature; the GPU features pick the
 //! execution provider (`parakeet-cuda` or `parakeet-directml` on Windows, `parakeet-webgpu`
-//! for Metal on macOS) and ONNX Runtime falls back to the CPU when the GPU is unavailable.
+//! (Metal) or `parakeet-coreml` on macOS) and ONNX Runtime falls back to the CPU when the GPU
+//! is unavailable.
 //! Model download and status checks work in every build. CUDA builds download full precision
 //! (about 2.5 GB, fastest on the GPU); the others INT8 (about 0.7 GB, faster on a CPU).
 use super::audio::ChunkPlan;
@@ -203,7 +204,13 @@ pub fn accelerator() -> &'static str {
     } else if cfg!(feature = "parakeet-directml") {
         "DirectML"
     } else if cfg!(feature = "parakeet-webgpu") {
-        "WebGPU"
+        if cfg!(target_os = "macos") {
+            "Metal (WebGPU)"
+        } else {
+            "WebGPU"
+        }
+    } else if cfg!(all(target_os = "macos", feature = "parakeet-coreml")) {
+        "Core ML"
     } else if cfg!(feature = "parakeet") {
         "CPU"
     } else {
@@ -423,6 +430,16 @@ mod engine {
         {
             config = config.with_execution_provider(ExecutionProvider::WebGPU);
         }
+        #[cfg(all(
+            target_os = "macos",
+            feature = "parakeet-coreml",
+            not(feature = "parakeet-cuda"),
+            not(feature = "parakeet-directml"),
+            not(feature = "parakeet-webgpu")
+        ))]
+        {
+            config = config.with_execution_provider(ExecutionProvider::CoreML);
+        }
         let _ = ExecutionProvider::Cpu;
         config
     }
@@ -528,12 +545,15 @@ pub struct ParakeetTranscriber;
 #[cfg(not(feature = "parakeet"))]
 impl ParakeetTranscriber {
     pub fn new(_model: ParakeetModel, _model_dir: &Path) -> Result<Self, String> {
-        Err(
+        #[cfg(target_os = "macos")]
+        let features = "`--features parakeet` (or `parakeet-webgpu`, `parakeet-coreml`)";
+        #[cfg(not(target_os = "macos"))]
+        let features = "`--features parakeet-cuda` (or `parakeet-directml`, `parakeet-webgpu`, \
+             `parakeet` for CPU only)";
+        Err(format!(
             "This build of AeroEdits does not include local Parakeet transcription. \
-             Rebuild with `--features parakeet-cuda` (or `parakeet-directml`, `parakeet-webgpu`, \
-             `parakeet` for CPU only), or use ElevenLabs Scribe."
-                .into(),
-        )
+             Rebuild with {features}, or use ElevenLabs Scribe."
+        ))
     }
 }
 
@@ -830,6 +850,23 @@ mod tests {
             }
             println!("{line}");
         }
+    }
+
+    /// ONNX Runtime is linked and runs a model under this build's settings: one Relu, written
+    /// out by hand, so no model file is needed.
+    #[cfg(all(target_os = "macos", feature = "parakeet"))]
+    #[test]
+    fn onnx_runtime_runs_a_model_in_a_mac_build() {
+        const RELU: &[u8] = b"\x08\x08:3\x0a\x0c\x0a\x01x\x12\x01y\x22\x04Relu\x12\x01gZ\x0f\x0a\x01x\x12\x0a\x0a\x08\x08\x01\x12\x04\x0a\x02\x08\x02b\x0f\x0a\x01y\x12\x0a\x0a\x08\x08\x01\x12\x04\x0a\x02\x08\x02B\x02\x10\x0d";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("relu.onnx");
+        std::fs::write(&path, RELU).unwrap();
+        let mut session = engine::execution_config().build_session(&path).unwrap();
+        let input = ort::value::Tensor::from_array(([2usize], vec![-1.5f32, 2.5])).unwrap();
+        let outputs = session.run(ort::inputs!["x" => input]).unwrap();
+        let (_, y) = outputs["y"].try_extract_tensor::<f32>().unwrap();
+        assert_eq!(y, [0.0, 2.5]);
+        println!("ONNX Runtime ran on: {}", accelerator());
     }
 
     #[cfg(not(feature = "parakeet"))]

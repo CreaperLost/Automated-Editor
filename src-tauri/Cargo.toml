@@ -49,9 +49,6 @@ parakeet-rs = { version = "0.3.8", optional = true }
 # parakeet-rs 0.3.8 asks for ort ^2.0.0-rc.13, which also matches rc.14, and rc.14 changed
 # Session::builder. Cargo.lock is not committed, so pin ort here until parakeet-rs catches up.
 ort = { version = "=2.0.0-rc.13", optional = true, default-features = false }
-# The built-in model for fillers and retakes (Qwen3.5 4B), on the GPU through Vulkan. No
-# OpenMP: it would need the MSVC OpenMP runtime next to the app.
-llama-cpp-2 = { version = "=0.1.160", optional = true, default-features = false, features = ["common", "vulkan"] }
 fontdue = "0.9"
 # Reads an installed font's family and weight, to find a brand kit's font for captions.
 ttf-parser = "0.25"
@@ -75,12 +72,28 @@ nnnoiseless = { version = "0.5", default-features = false }
 deep_filter = { path = "vendor/deep_filter" }
 ndarray-df = { package = "ndarray", version = "0.15" }
 
+# The built-in model for fillers and retakes (Qwen3.5 4B), on the GPU: Vulkan, or Metal on a Mac.
+# No OpenMP: it would need the MSVC OpenMP runtime next to the app.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+llama-cpp-2 = { version = "=0.1.160", optional = true, default-features = false, features = ["common", "vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+llama-cpp-2 = { version = "=0.1.160", optional = true, default-features = false, features = ["common", "metal"] }
+# Output device latency and changes, which cpal does not report (cpal already builds this).
+coreaudio-sys = { version = "0.2", default-features = false, features = ["core_audio"] }
+# The view the preview is drawn into, below the webview (Tauri already builds these).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSGeometry", "NSNotification", "NSString", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
+
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
-
-# Audio output for playback on Windows (WASAPI). macOS uses the Swift bridge.
-[target.'cfg(windows)'.dependencies]
+# Audio output for playback: WASAPI on Windows, CoreAudio on macOS.
 cpal = "0.15"
+
+[target.'cfg(windows)'.dependencies]
 # The MCP pipe: only this Windows account may open it. FileSystem: exports to drives without
 # hard links (exFAT) publish with a move that never replaces.
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_LibraryLoader"] }
@@ -98,8 +111,11 @@ parakeet = ["dep:parakeet-rs", "dep:ort"]
 parakeet-cuda = ["parakeet", "parakeet-rs/cuda"]
 parakeet-directml = ["parakeet", "parakeet-rs/directml"]
 parakeet-webgpu = ["parakeet", "parakeet-rs/webgpu"]
-# The built-in local model for the filler and retake review (llama.cpp on Vulkan). Building it
-# needs CMake, the Vulkan SDK (VULKAN_SDK) and libclang (LIBCLANG_PATH).
+# Apple's Core ML, macOS only (nothing to link elsewhere).
+parakeet-coreml = ["parakeet", "parakeet-rs/coreml"]
+# The built-in local model for the filler and retake review (llama.cpp on Vulkan, or on Metal on
+# a Mac). Building it needs CMake and libclang (LIBCLANG_PATH), and the Vulkan SDK (VULKAN_SDK)
+# except on a Mac.
 local-llm = ["dep:llama-cpp-2"]
 
 [dev-dependencies]

@@ -617,6 +617,43 @@ fn perf_export() {
     export_timed(&root, &document(&state), "jump cuts");
 }
 
+/// Jumps about a video file as the preview does, each with a new decoder, then plays it on:
+/// `AERO_VIDEO=<file>`. `AEROEDITS_HWACCEL=videotoolbox` (or `d3d11va`) times the GPU decoder.
+#[test]
+#[ignore]
+fn perf_preview_jumps() {
+    use crate::media::{self, ffmpeg::DecodeLimit};
+    let Some(path) = std::env::var_os("AERO_VIDEO").map(PathBuf::from) else {
+        return;
+    };
+    let limit = DecodeLimit {
+        interactive: true,
+        yuv: true,
+        ..DecodeLimit::NONE
+    };
+    let length = media::media_duration_us(&path).unwrap();
+    let at = |i: u64| (i * 7_919 % 1_000) * (length - 12_000_000) / 1_000;
+    media::decode_h264_frame_limited(&path, 0, limit).unwrap();
+    let mut times = Vec::new();
+    for i in 1..=20 {
+        media::release_decoders();
+        let started = Instant::now();
+        media::decode_h264_frame_limited(&path, at(i), limit).unwrap();
+        times.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    println!("PERF {}", Stats(times).line("jump, new decoder"));
+    let from = at(20);
+    let started = Instant::now();
+    for frame in 0..600u64 {
+        media::decode_h264_frame_limited(&path, from + frame * 1_000_000 / 60, limit).unwrap();
+    }
+    println!(
+        "PERF play on: {:.0} frames/s",
+        600.0 / started.elapsed().as_secs_f64()
+    );
+    media::release_decoders();
+}
+
 /// How fast frames come through the decoder pipe, unpaced, at preview and export sizes.
 #[test]
 #[ignore]

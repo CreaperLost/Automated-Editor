@@ -5,7 +5,6 @@ pub mod declick;
 pub mod ffmpeg;
 pub mod graphics_read;
 pub mod motion;
-mod native;
 pub mod polish;
 pub mod room_tone;
 pub mod shots;
@@ -418,109 +417,56 @@ pub(crate) fn switch_stage(stage: &str, last: bool) {
     }
 }
 
-/// Selects the FFmpeg backend on macOS instead of the Swift bridge.
-pub const MEDIA_BACKEND_ENV: &str = "AEROEDITS_MEDIA_BACKEND";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaBackend {
-    /// The Swift AVFoundation/VideoToolbox bridge (macOS only).
-    Native,
-    /// FFmpeg subprocesses, on every platform.
-    Ffmpeg,
-}
-
-/// The macOS Swift bridge stays the default there until the FFmpeg path matches it.
-pub fn media_backend() -> MediaBackend {
-    static BACKEND: OnceLock<MediaBackend> = OnceLock::new();
-    *BACKEND.get_or_init(|| {
-        let native_built = cfg!(all(target_os = "macos", not(stub_swift_ffi)));
-        let wants_ffmpeg = std::env::var(MEDIA_BACKEND_ENV)
-            .is_ok_and(|value| value.eq_ignore_ascii_case("ffmpeg"));
-        if native_built && !wants_ffmpeg {
-            MediaBackend::Native
-        } else {
-            MediaBackend::Ffmpeg
-        }
-    })
-}
-
 pub fn decoder_backend() -> &'static str {
-    match media_backend() {
-        MediaBackend::Native => "videotoolbox",
-        MediaBackend::Ffmpeg => "ffmpeg",
-    }
+    "ffmpeg"
 }
 
 pub fn encoder_backend() -> String {
-    match media_backend() {
-        MediaBackend::Native => "videotoolbox-h264".into(),
-        MediaBackend::Ffmpeg => match ffmpeg::encoder_name() {
-            Some(name) => format!("ffmpeg-{name}"),
-            None => "ffmpeg-unavailable".into(),
-        },
+    match ffmpeg::encoder_name() {
+        Some(name) => format!("ffmpeg-{name}"),
+        None => "ffmpeg-unavailable".into(),
     }
 }
 
 /// Whether decode and export can run here.
 pub fn media_supported() -> bool {
-    match media_backend() {
-        MediaBackend::Native => true,
-        MediaBackend::Ffmpeg => ffmpeg::available() && ffmpeg::encoder_name().is_some(),
-    }
+    ffmpeg::available() && ffmpeg::encoder_name().is_some()
 }
 
 pub fn decode_h264_frame(path: &Path, time_us: u64) -> Result<VideoFrame, String> {
-    match media_backend() {
-        MediaBackend::Native => native::decode_bgra(path, time_us),
-        MediaBackend::Ffmpeg => ffmpeg::decode_bgra(path, time_us),
-    }
+    ffmpeg::decode_bgra(path, time_us)
 }
 
-/// Decode for preview: the FFmpeg backend scales and rate-caps to `limit`; the Swift bridge
-/// ignores it.
+/// Decode for preview, scaled and rate-capped to `limit`.
 pub fn decode_h264_frame_limited(
     path: &Path,
     time_us: u64,
     limit: ffmpeg::DecodeLimit,
 ) -> Result<VideoFrame, String> {
-    match media_backend() {
-        MediaBackend::Native => native::decode_bgra(path, time_us),
-        MediaBackend::Ffmpeg => ffmpeg::decode_bgra_limited(path, time_us, limit),
-    }
+    ffmpeg::decode_bgra_limited(path, time_us, limit)
 }
 
-/// Starts decoding `path` at `time_us` ahead of need, where the backend keeps decoders open
-/// (FFmpeg): a cut coming up then plays without waiting for one.
-/// False when it was turned away for now (ask again later).
+/// Starts decoding `path` at `time_us` ahead of need: a cut coming up then plays without
+/// waiting for a decoder. False when it was turned away for now (ask again later).
 pub fn prefetch_video(path: &Path, time_us: u64, limit: ffmpeg::DecodeLimit) -> bool {
-    media_backend() != MediaBackend::Ffmpeg || ffmpeg::prefetch(path, time_us, limit)
+    ffmpeg::prefetch(path, time_us, limit)
 }
 
 /// Container duration of a media file.
 pub fn media_duration_us(path: &Path) -> Result<u64, String> {
-    match media_backend() {
-        MediaBackend::Native => crate::export::native_media_duration_us(path),
-        MediaBackend::Ffmpeg => ffmpeg::duration_us(path),
-    }
+    ffmpeg::duration_us(path)
 }
 
-/// Frees decoder state kept between calls, such as open FFmpeg processes.
+/// Frees decoder state kept between calls: open FFmpeg processes.
 pub fn release_decoders() {
-    if media_backend() == MediaBackend::Ffmpeg {
-        ffmpeg::release_decoders();
-    }
+    ffmpeg::release_decoders();
 }
 
 pub fn encode_h264_frames(path: &Path, frames: &[VideoFrame], fps: u32) -> Result<(), String> {
-    match media_backend() {
-        MediaBackend::Native => native::encode_bgra_mp4(path, frames, fps),
-        MediaBackend::Ffmpeg => {
-            if frames.is_empty() || frames.len() as u32 > MAX_ENCODE_FRAMES {
-                return Err("Encoder requires 1..=8 frames".into());
-            }
-            ffmpeg::encode_bgra_mp4(path, frames, fps)
-        }
+    if frames.is_empty() || frames.len() as u32 > MAX_ENCODE_FRAMES {
+        return Err("Encoder requires 1..=8 frames".into());
     }
+    ffmpeg::encode_bgra_mp4(path, frames, fps)
 }
 
 pub fn write_solid_h264(
@@ -531,10 +477,7 @@ pub fn write_solid_h264(
     g: f32,
     b: f32,
 ) -> Result<(), String> {
-    match media_backend() {
-        MediaBackend::Native => native::write_solid_mp4(path, width, height, r, g, b),
-        MediaBackend::Ffmpeg => ffmpeg::write_solid_mp4(path, width, height, r, g, b),
-    }
+    ffmpeg::write_solid_mp4(path, width, height, r, g, b)
 }
 
 pub fn decode_pcm(path: &Path, max_frames: usize) -> Result<AudioBuffer, String> {
@@ -653,6 +596,71 @@ mod tests {
         drop(first);
         assert_eq!(gate.in_flight(), 0);
         let _second = gate.try_acquire().expect("gate should release");
+    }
+
+    /// Formats a system reader may refuse (the old Mac one did): a transparent VP9 WebM (as every motion
+    /// graphic is), an MKV, and a frame late in a long file without reading all before it.
+    #[test]
+    fn reads_transparent_webm_mkv_and_late_frames() {
+        if !ffmpeg::available() {
+            eprintln!("SKIPPED: FFmpeg is not installed");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str, args: &[&str]| {
+            let path = dir.path().join(name);
+            let made = std::process::Command::new(ffmpeg::ffmpeg_path().unwrap())
+                .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i"])
+                .args(args)
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success(), "making {name}");
+            path
+        };
+        let pixel = |frame: &VideoFrame, x: u32, y: u32| {
+            let i = (y * frame.stride + x * 4) as usize;
+            [0, 1, 2, 3].map(|c| frame.data[i + c])
+        };
+
+        let webm = make(
+            "graphic.webm",
+            &[
+                "color=c=black@0.0:s=64x48:r=10:d=1,format=rgba,\
+                 drawbox=x=16:y=12:w=32:h=24:color=white:t=fill:replace=1",
+                "-c:v",
+                "libvpx-vp9",
+                "-pix_fmt",
+                "yuva420p",
+            ],
+        );
+        let frame = decode_h264_frame(&webm, 500_000).unwrap();
+        assert_eq!((frame.width, frame.height), (64, 48));
+        assert!(pixel(&frame, 2, 2)[3] < 8, "the corner is clear");
+        assert!(pixel(&frame, 32, 24)[3] > 247, "the box is opaque");
+        assert!(pixel(&frame, 32, 24)[0] > 240, "the box is white");
+
+        // Black for 50 s, then white: only a frame from the right time is white.
+        let late = "color=c=black:s=64x48:r=10:d=60,\
+                    drawbox=color=white:t=fill:enable='gte(t,50)'";
+        let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+        for name in ["late.mkv", "late.mp4"] {
+            let path = make(name, &[&[late][..], &h264[..]].concat());
+            assert!(media_duration_us(&path).unwrap().abs_diff(60_000_000) < 200_000);
+            let white = decode_h264_frame(&path, 55_000_000).unwrap();
+            assert!(white.pts_us.abs_diff(55_000_000) <= 100_000, "{name}");
+            assert!(pixel(&white, 32, 24)[0] > 240, "{name} at 55 s");
+            let limit = ffmpeg::DecodeLimit {
+                max_width: 0,
+                max_height: 0,
+                max_rate: 0,
+                interactive: true,
+                yuv: false,
+            };
+            let black = decode_h264_frame_limited(&path, 45_000_000, limit).unwrap();
+            assert!(pixel(&black, 32, 24)[0] < 15, "{name} back at 45 s");
+        }
+        release_decoders();
     }
 
     #[test]

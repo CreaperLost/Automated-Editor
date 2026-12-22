@@ -88,3 +88,31 @@ pub fn download(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// Everything that runs on ONNX Runtime comes with the `parakeet` feature, together.
+    /// `-- --nocapture` lists what this build has.
+    #[test]
+    fn the_onnx_models_are_in_a_build_together() {
+        let features = [
+            (
+                "Local transcription",
+                crate::transcript::parakeet::compiled_in(),
+            ),
+            ("Face detection", crate::face::yunet::compiled_in()),
+            ("Person cut-out", crate::face::matte::compiled_in()),
+            ("Picture depth", crate::graphics::depth::compiled_in()),
+            (
+                "Draft voice (Kokoro)",
+                crate::faceless::kokoro::compiled_in(),
+            ),
+            ("Sound split", crate::media::sound_split::compiled_in()),
+        ];
+        for (name, there) in features {
+            println!("{name}: {}", if there { "available" } else { "left out" });
+            assert_eq!(there, cfg!(feature = "parakeet"), "{name}");
+        }
+        println!("Runs on: {}", crate::transcript::parakeet::accelerator());
+    }
+}

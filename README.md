@@ -37,15 +37,14 @@ and performance limitations. Built features are not a claim that every path is v
 | | Windows | macOS |
 |---|---|---|
 | Open and edit projects, smart zoom, silence detection | Yes | Yes |
-| Export (H.264/AAC MP4) | Yes (FFmpeg) | Yes (Swift/AVFoundation bridge) |
-| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (Swift/AVFoundation bridge) |
+| Export (H.264/AAC MP4) | Yes (FFmpeg) | Yes (FFmpeg) |
+| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (FFmpeg, preview drawn in the app window, CoreAudio) |
 
 The shared media backend (`src-tauri/src/media/ffmpeg.rs`) decodes and encodes through
-FFmpeg on every platform. On macOS the Swift bridges in `src-tauri/native/macos/` stay the
-default until the shared backend does everything they do; set
-`AEROEDITS_MEDIA_BACKEND=ffmpeg` to try the shared one there.
+FFmpeg on every platform. A Mac build made without the bundled FFmpeg needs
+`brew install ffmpeg`.
 
-Without the Swift preview view, the backend composites each preview frame at up to 1280px,
+Where the preview cannot be drawn in the window, the backend composites each preview frame at up to 1280px,
 JPEG-encodes it, and the webview fetches it with the `preview_frame` command.
 
 ## Repository layout
@@ -58,8 +57,7 @@ front-end/                 React + Vite + TypeScript + Tailwind UI
   src/lib/                 IPC wrappers (one per backend command) and shared types
 src-tauri/                 Tauri v2 backend (Rust)
   tauri.conf.json
-  build.rs                 Builds the Swift bridges on macOS
-  native/macos/            Swift preview, playback, media and export bridges
+  build.rs                 Builds the image library into the binary
   src/commands/            Tauri command implementations
   src/dsp/                 Silence detection
   src/export/              Export pipeline
@@ -99,7 +97,7 @@ the running editor, or to `aeroedits serve` (the editor's agent tools with no wi
   Then the Tauri CLI: `cargo install tauri-cli --version "^2"`
 - **Windows:** Microsoft C++ Build Tools (the "Desktop development with C++" workload) and
   the WebView2 runtime, which ships with Windows 10 and 11.
-- **macOS:** macOS 13.3 or newer (the UI needs Safari 16.4) with Xcode or the Command Line Tools, for the Swift bridges.
+- **macOS:** macOS 13.4 or newer (the UI needs Safari 16.4, the local models 13.4) with Xcode or the Command Line Tools.
 - **FFmpeg** (with `ffprobe`) for decoding and export on Windows and Linux. Either fetch the
   copy the app bundles (see [Bundled FFmpeg](#bundled-ffmpeg)) or install it: on Windows run
   `winget install Gyan.FFmpeg`, then open a new terminal. AeroEdits looks for it in
@@ -138,22 +136,42 @@ The VibeRunner **Build** action calls a builder for the current platform:
 | Linux | `bash scripts/build-linux.sh` | `src-tauri/target/release/bundle/deb/` and `appimage/` |
 
 Each script installs the locked frontend dependencies, including TypeScript, before
-Tauri builds the frontend and packages the installer. Windows and Linux also fetch
-and bundle FFmpeg. The prerequisites listed above must already be installed;
+Tauri builds the frontend and packages the installer. Each also fetches
+and bundles FFmpeg. The prerequisites listed above must already be installed;
 Linux additionally needs the native Tauri/WebKit and packaging dependencies.
 
 The Windows builder enables CUDA local transcription by default
 (`tauri-app,parakeet-cuda`). For CPU transcription, append `-Transcription cpu`
 to the Windows command; for DirectML, append `-Transcription directml`.
-CUDA runtime prerequisites are listed under Transcription below. The macOS and
-Linux builders currently build without local transcription.
+CUDA runtime prerequisites are listed under Transcription below. The macOS builder
+(Apple Silicon only) includes local transcription on the CPU and the local review model on
+Metal, which needs CMake (`brew install cmake`); `--no-local-llm` leaves that model out. The
+Linux builder currently builds without local transcription.
 
 ### GitHub releases
 
 Pushing a tag `v<version>` that matches `version` in `src-tauri/tauri.conf.json` runs
 `.github/workflows/release.yml`: it builds the Windows installer with `build-windows.ps1`
-(CUDA transcription and the local model) and attaches it to a draft release. Publish the
-draft on GitHub. The installer is not code-signed, so SmartScreen warns on first run.
+(CUDA transcription and the local model) and the Mac `.dmg` with `build-macos.sh`, and attaches
+both to a draft release. Publish the draft on GitHub. The Windows installer is not code-signed,
+so SmartScreen warns on first run.
+
+### Install on a Mac
+
+The app is for Apple Silicon Macs (M1 or later) with macOS 13.4 or newer. It has no Apple
+Developer signature and is not notarized, so macOS blocks it the first time
+([Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)):
+
+1. Download the `.dmg` from this repository's Releases page, open it and drag AeroEdits to
+   Applications.
+2. Open AeroEdits. macOS says it could not verify the app. Close the message; do not choose
+   **Move to Trash**.
+3. Open **System Settings > Privacy & Security**, scroll to **Security** and click **Open
+   Anyway**. The button is there for about an hour after step 2.
+4. Confirm with your login password. From then on it opens like any other app.
+
+Each new version has to be allowed again, and may ask for your password to read the API keys it
+saved in the Keychain. If macOS says the app is damaged, download the `.dmg` again.
 
 ### Bundled FFmpeg
 
@@ -172,11 +190,13 @@ The script downloads the GPL 8.1 build from
 (`--target <triple>` to cross-fetch; Windows and Linux, x64 and ARM64) and checks it against
 the release's SHA-256 sums. FFmpeg runs as a separate program, so its GPL license covers
 only the bundled binaries, whose license text and download source are installed with the app
-under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). macOS keeps using
-the Swift bridges, with FFmpeg from Homebrew when the shared backend is forced.
+under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). On Apple
+Silicon the script gets [Martin Riedl's](https://ffmpeg.martin-riedl.de/) GPL 9.1 build, checked
+against SHA-256 sums pinned in the script; it has no `--lgpl` variant and no Intel Mac build.
 
 Export uses a GPU H.264 encoder when one works on the machine (NVIDIA NVENC, then AMD AMF,
-then Intel Quick Sync, each checked with a one-frame test encode), otherwise libx264. Set
+then Intel Quick Sync; VideoToolbox on an Apple Silicon Mac; each checked with a one-frame
+test encode), otherwise libx264. Set
 `AEROEDITS_H264_ENCODER` to an FFmpeg encoder name, such as `libx264`, to force one.
 
 ### Transcription
@@ -256,7 +276,6 @@ npx tsc --noEmit
 
 Media tests skip when FFmpeg is missing unless `AEROEDITS_REQUIRE_FFMPEG=1` is set, as CI
 does. Tests whose names contain `gpu` need a GPU adapter and are ignored off macOS; run
-them with `cargo test --lib gpu -- --include-ignored`. The native preview tests need macOS. On macOS, set `AEROEDITS_SKIP_SWIFT=1` to build against stubbed
-Swift bridges. Frontend behavior checks: `npm run test:cleanup`; production build: `npm run build`.
+them with `cargo test --lib gpu -- --include-ignored`. Frontend behavior checks: `npm run test:cleanup`; production build: `npm run build`.
 Doc links: `python scripts/check_doc_links.py --all` (file targets only; inspect changed anchors).
 Recorded results and checks not yet performed are in [Verification](docs/verification.md).

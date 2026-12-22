@@ -357,8 +357,6 @@ export const api = {
     invokeTauri<PreviewStatus>("preview_layout", { viewport }),
   previewPresentFixed: (r: number, g: number, b: number, generation = 0) =>
     invokeTauri<PreviewStatus>("preview_present_fixed", { r, g, b, generation }),
-  previewPresentFixture: (path: string, generation = 0) =>
-    invokeTauri<PreviewStatus>("preview_present_fixture", { path, generation }),
   previewStatus: () => invokeTauri<PreviewStatus>("preview_status"),
   /**
    * Latest webview preview frame after `after`: 8-byte LE sequence number, 8-byte LE playback

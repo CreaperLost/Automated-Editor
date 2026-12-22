@@ -40,6 +40,12 @@ export type HotkeyAction =
   | "goToStart"
   | "goToEnd";
 
+/** On a Mac: ⌘ stands for Ctrl, and Ctrl+click is a right-click. */
+export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** The delete keys, the one a hint names first: a Mac laptop has only Backspace (⌫). */
+const DELETE_KEYS = isMac ? ["Backspace", "Delete"] : ["Delete", "Backspace"];
+
 export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string; group: string; defaults: string[] }[] = [
   { action: "playPause", label: "Play / pause", group: "Playback", defaults: ["Space"] },
   { action: "shuttleForward", label: "Play; press again for 2x", group: "Playback", defaults: ["KeyL"] },
@@ -57,8 +63,8 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string; group: strin
   { action: "split", label: "Split at playhead", group: "Editing", defaults: ["KeyS"] },
   { action: "rippleTrimPrevious", label: "Ripple trim to previous edit", group: "Editing", defaults: ["KeyQ"] },
   { action: "rippleTrimNext", label: "Ripple trim to next edit", group: "Editing", defaults: ["KeyE"] },
-  { action: "deleteSelection", label: "Delete selection (closes up when Magnetic)", group: "Editing", defaults: ["Delete", "Backspace"] },
-  { action: "rippleDelete", label: "Ripple delete selection", group: "Editing", defaults: ["Shift+Delete", "Shift+Backspace"] },
+  { action: "deleteSelection", label: "Delete selection (closes up when Magnetic)", group: "Editing", defaults: DELETE_KEYS },
+  { action: "rippleDelete", label: "Ripple delete selection", group: "Editing", defaults: DELETE_KEYS.map((key) => `Shift+${key}`) },
   { action: "toggleLink", label: "Link / unlink clips", group: "Editing", defaults: ["KeyU"] },
   { action: "duplicate", label: "Duplicate the selected clips after them", group: "Editing", defaults: ["Mod+Shift+KeyD"] },
   { action: "copy", label: "Copy the selected clips", group: "Editing", defaults: ["Mod+KeyC"] },
@@ -174,7 +180,6 @@ export function bindingFromEvent(
   return parts.join("+");
 }
 
-const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 const CODE_LABELS: Record<string, string> = {
   Space: "Space",
   ArrowLeft: "←",
@@ -199,20 +204,31 @@ const CODE_LABELS: Record<string, string> = {
   Backslash: "\\",
 };
 
-/** "Ctrl+Shift+Z" for "Mod+Shift+KeyZ". */
-export function formatBinding(binding: string): string {
-  return binding
-    .split("+")
-    .map((part) => {
-      if (part === "Mod") return isMac ? "⌘" : "Ctrl";
-      if (part === "Shift" || part === "Alt") return isMac && part === "Alt" ? "⌥" : part;
-      if (part.startsWith("Key")) return part.slice(3);
-      if (part.startsWith("Digit")) return part.slice(5);
-      if (part.startsWith("Numpad") && part.length === 7) return `Num ${part.slice(6)}`;
-      return CODE_LABELS[part] ?? part;
-    })
-    .join("+");
+/** The Mac's signs for its modifiers, in the order its menus show them, and for its delete keys. */
+const MAC_MODIFIERS: [string, string][] = [["Alt", "⌥"], ["Shift", "⇧"], ["Mod", "⌘"]];
+const MAC_CODE_LABELS: Record<string, string> = { Backspace: "⌫", Delete: "⌦" };
+
+function keyLabel(code: string): string {
+  if (code.startsWith("Key")) return code.slice(3);
+  if (code.startsWith("Digit")) return code.slice(5);
+  if (code.startsWith("Numpad") && code.length === 7) return `Num ${code.slice(6)}`;
+  return CODE_LABELS[code] ?? code;
 }
+
+/** "Ctrl+Shift+Z" for "Mod+Shift+KeyZ"; "⇧⌘Z" on a Mac. */
+export function formatBinding(binding: string, mac = isMac): string {
+  const parts = binding.split("+");
+  if (mac) {
+    const code = parts[parts.length - 1];
+    const modifiers = MAC_MODIFIERS.filter(([name]) => parts.slice(0, -1).includes(name)).map(([, sign]) => sign);
+    return modifiers.join("") + (MAC_CODE_LABELS[code] ?? keyLabel(code));
+  }
+  return parts.map((part) => (part === "Mod" ? "Ctrl" : keyLabel(part))).join("+");
+}
+
+/** How a hint names clicking with a key held: "Shift/Ctrl+click", or "⇧ or ⌘-click" on a Mac. */
+export const clickHint = (kind: "add" | "alone", mac = isMac) =>
+  kind === "add" ? (mac ? "⇧ or ⌘-click" : "Shift/Ctrl+click") : mac ? "⌥-click" : "Alt+click";
 
 interface HotkeyStore {
   bindings: Bindings;
@@ -291,7 +307,7 @@ export const useHotkeyStore = create<HotkeyStore>((set, get) => ({
 }));
 
 /** The first binding of `action`, formatted for a tooltip ("" when it has none). */
-export function hotkeyHint(bindings: Bindings, action: HotkeyAction): string {
+export function hotkeyHint(bindings: Bindings, action: HotkeyAction, mac = isMac): string {
   const first = bindings[action][0];
-  return first ? ` (${formatBinding(first)})` : "";
+  return first ? ` (${formatBinding(first, mac)})` : "";
 }

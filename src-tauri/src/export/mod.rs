@@ -7,12 +7,11 @@ pub mod graphics_out;
 pub mod handoff;
 pub mod output_check;
 pub use deliveries::ExportOwner;
-mod native;
 
 use crate::media::ffmpeg::{DecodeLimit, FfmpegExport};
 use crate::media::{
-    decode_h264_frame_limited, media_backend, media_duration_us, EncoderGate, MediaBackend,
-    PixelFormat, RateControl, VideoFrame, VideoQuality, MAX_FRAME_DIM,
+    decode_h264_frame_limited, media_duration_us, EncoderGate, PixelFormat, RateControl,
+    VideoFrame, VideoQuality, MAX_FRAME_DIM,
 };
 use crate::project::reader::{safe_path, SegmentSummary};
 use crate::project::revision::EditDocument;
@@ -20,9 +19,6 @@ use crate::project::EditLayout;
 use crate::render::present::{Placement, WindowPresenter, WindowTarget};
 use crate::render::{Compositor, Scene};
 use crate::sequence::{Asset, Clip, Role};
-use native::NativeExport;
-
-pub(crate) use native::media_duration_us as native_media_duration_us;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
@@ -2490,104 +2486,17 @@ fn decode_layer(
     })
 }
 
-/// The H.264/AAC writer for whichever media backend is active.
-enum ExportWriter {
-    Native(NativeExport),
-    Ffmpeg(Box<FfmpegExport>),
-}
-
 /// Work for the export's writer thread.
 enum WriteJob {
-    Video(u64, VideoFrame),
-    /// Audio at a time: interleaved samples and the number of sample frames.
-    Audio(u64, Vec<i16>, u32),
-    EndAudio,
+    Video(VideoFrame),
+    /// Interleaved samples.
+    Audio(Vec<i16>),
 }
 
 /// While exporting, decoders start this far (in video time) ahead of the cuts coming up:
 /// about as much wall time as a decoder takes to start, at export speed. Further ahead,
 /// they crowd out the ones playing (and each other) in the decoder cache.
 const EXPORT_PREFETCH_US: u64 = 1_500_000;
-
-impl ExportWriter {
-    /// Whether it takes NV12 frames (from the GPU compositor) as well as BGRA.
-    fn takes_nv12() -> bool {
-        media_backend() == MediaBackend::Ffmpeg
-    }
-
-    /// `input`: the frames it will be given; NV12 only if [`ExportWriter::takes_nv12`].
-    #[allow(clippy::too_many_arguments)]
-    fn begin(
-        path: &Path,
-        width: u32,
-        height: u32,
-        fps: u32,
-        sample_rate: u32,
-        channels: u16,
-        rate: RateControl,
-        input: PixelFormat,
-    ) -> Result<Self, String> {
-        match media_backend() {
-            MediaBackend::Native if input == PixelFormat::Bgra8888 => {
-                NativeExport::begin(path, width, height, fps, sample_rate, channels, rate)
-                    .map(Self::Native)
-            }
-            MediaBackend::Native => Err("This export writer takes BGRA frames only".into()),
-            MediaBackend::Ffmpeg => FfmpegExport::begin_with_rate(
-                path,
-                width,
-                height,
-                fps,
-                sample_rate,
-                channels,
-                rate,
-                input,
-            )
-            .map(|session| Self::Ffmpeg(Box::new(session))),
-        }
-    }
-
-    fn write_video(&mut self, pts_us: u64, frame: &VideoFrame) -> Result<(), String> {
-        match self {
-            Self::Native(session) => session.write_video(pts_us, frame),
-            Self::Ffmpeg(session) => session.write_video(frame),
-        }
-    }
-
-    fn write_audio(
-        &mut self,
-        pts_us: u64,
-        pcm: &[i16],
-        frames: u32,
-        channels: u16,
-    ) -> Result<(), String> {
-        match self {
-            Self::Native(session) => session.write_audio(pts_us, pcm, frames, channels),
-            Self::Ffmpeg(session) => {
-                let expected = frames as usize * channels.max(1) as usize;
-                let samples = pcm
-                    .get(..expected)
-                    .ok_or("Export audio buffer is truncated")?;
-                session.write_audio(samples)
-            }
-        }
-    }
-
-    /// Called once the last audio has been written.
-    fn end_audio(&mut self) -> Result<(), String> {
-        match self {
-            Self::Native(session) => session.end_audio(),
-            Self::Ffmpeg(_) => Ok(()),
-        }
-    }
-
-    fn finish(self, duration_us: u64) -> Result<(), String> {
-        match self {
-            Self::Native(session) => session.finish(duration_us),
-            Self::Ffmpeg(session) => session.finish(),
-        }
-    }
-}
 
 /// The longest gap between two of a recording's files that is the recorder changing files, not
 /// the camera being off.
@@ -3277,8 +3186,8 @@ fn export_to_temp(
     .with_transcripts(captured.inputs.transcripts.clone())
     // The GPU converts frames to the encoder's YUV: a third of the bytes to read back and
     // pipe, and no conversion on the CPU.
-    .with_nv12_output(ExportWriter::takes_nv12());
-    let mut session = ExportWriter::begin(
+    .with_nv12_output(true);
+    let mut session = FfmpegExport::begin_with_rate(
         &captured.temp,
         captured.settings.width,
         captured.settings.height,
@@ -3295,14 +3204,11 @@ fn export_to_temp(
     let (jobs, queue) = std::sync::mpsc::sync_channel::<WriteJob>(2);
     let writer = std::thread::Builder::new()
         .name("aeroedits-export-writer".into())
-        .spawn(move || -> Result<ExportWriter, String> {
+        .spawn(move || -> Result<FfmpegExport, String> {
             for job in queue {
                 match job {
-                    WriteJob::Video(pts_us, frame) => session.write_video(pts_us, &frame)?,
-                    WriteJob::Audio(pts_us, pcm, count) => {
-                        session.write_audio(pts_us, &pcm, count, CHANNELS)?
-                    }
-                    WriteJob::EndAudio => session.end_audio()?,
+                    WriteJob::Video(frame) => session.write_video(&frame)?,
+                    WriteJob::Audio(pcm) => session.write_audio(&pcm)?,
                 }
             }
             Ok(session)
@@ -3313,7 +3219,7 @@ fn export_to_temp(
     // Stops the writer and gives back its session, or the error that stopped it.
     let stop_writer =
         |jobs: std::sync::mpsc::SyncSender<WriteJob>,
-         writer: std::thread::JoinHandle<Result<ExportWriter, String>>| {
+         writer: std::thread::JoinHandle<Result<FfmpegExport, String>>| {
             drop(jobs);
             writer
                 .join()
@@ -3324,7 +3230,6 @@ fn export_to_temp(
     };
 
     let mut audio_frame = 0u64;
-    let mut audio_ended = channels == 0;
     let mut written = Ok(());
     for index in 0..frames {
         if cancel.load(Ordering::SeqCst) {
@@ -3346,14 +3251,13 @@ fn export_to_temp(
         evaluator.prefetch(pts_us, EXPORT_PREFETCH_US);
         let started = std::time::Instant::now();
         // A writer that stopped has dropped its end: its error comes back when it is joined.
-        if jobs.send(WriteJob::Video(pts_us, frame)).is_err() {
+        if jobs.send(WriteJob::Video(frame)).is_err() {
             break;
         }
         crate::media::profile("export encode (waiting)", started);
         let started = std::time::Instant::now();
         if channels > 0 {
-            // Audio runs a second ahead of video: the macOS writer interleaves its
-            // tracks and can hold video back until it has audio past that point.
+            // Audio runs a second ahead of video.
             let end = ((index as u128 + 1) * SAMPLE_RATE as u128 / captured.settings.fps as u128)
                 as u64
                 + SAMPLE_RATE as u64;
@@ -3371,20 +3275,10 @@ fn export_to_temp(
                         return Err(ExportFailure::Io { message });
                     }
                 };
-                let pts = (audio_frame as u128 * 1_000_000 / SAMPLE_RATE as u128) as u64;
-                if jobs
-                    .send(WriteJob::Audio(pts, chunk, count as u32))
-                    .is_err()
-                {
+                if jobs.send(WriteJob::Audio(chunk)).is_err() {
                     written = Err(());
                 }
                 audio_frame += count as u64;
-            }
-            if written.is_ok() && !audio_ended && audio_frame >= mixer.total_frames {
-                if jobs.send(WriteJob::EndAudio).is_err() {
-                    written = Err(());
-                }
-                audio_ended = true;
             }
         }
         crate::media::profile("export audio", started);
@@ -3396,7 +3290,7 @@ fn export_to_temp(
     let session = stop_writer(jobs, writer).map_err(|message| ExportFailure::Native { message })?;
     let started = std::time::Instant::now();
     session
-        .finish(duration_us)
+        .finish()
         .map_err(|message| ExportFailure::Native { message })?;
     if cancel.load(Ordering::SeqCst) {
         return Err(ExportFailure::Cancelled {

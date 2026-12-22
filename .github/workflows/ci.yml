@@ -181,16 +181,21 @@ jobs:
           AEROEDITS_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
           AEROEDITS_FFPROBE: ${{ github.workspace }}\src-tauri\binaries\ffprobe-x86_64-pc-windows-msvc.exe
 
-  # The Swift bridges for Mac preview/playback/export only build on macOS, so
-  # this is the one place they are compiled and the Mac-only tests run.
+  # What ships on a Mac, with the FFmpeg it ships with. The window preview only builds on macOS,
+  # so this is also the one place it is compiled. One job, in one target folder: Mac minutes cost
+  # the most, and most of the build is shared between its steps.
+  # Hosted runners may have no hardware encoder or sound device; nothing here needs either.
   macos:
     name: macOS build and tests
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.front == 'true'
     runs-on: macos-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -200,20 +205,65 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: front-end/package-lock.json
-      - name: Build front-end
+      # `npm run build` type-checks first; the tests cover the Mac shortcuts and menu.
+      - name: Front-end tests and build
         working-directory: front-end
-        run: npm ci --no-audit --no-fund && npm run build
-      # The export tests encode their fixtures with FFmpeg on macOS too.
-      - name: Install FFmpeg
-        run: brew install ffmpeg
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npm run test:cleanup
+          npm run build
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries
+          key: ffmpeg-macos-${{ hashFiles('src-tauri/scripts/fetch-ffmpeg.mjs') }}
+      # The pinned, checksum-verified build the app bundles, by path and first on PATH, so
+      # nothing here passes on another FFmpeg.
+      - name: Fetch the bundled FFmpeg and check what the app needs of it
+        working-directory: src-tauri
+        run: |
+          node scripts/fetch-ffmpeg.mjs
+          bin="$RUNNER_TEMP/ffmpeg-bin"
+          mkdir -p "$bin"
+          for tool in ffmpeg ffprobe; do
+            ln -s "$PWD/binaries/$tool-aarch64-apple-darwin" "$bin/$tool"
+            "$bin/$tool" -hide_banner -version | head -n 1
+          done
+          "$bin/ffmpeg" -hide_banner -encoders > "$RUNNER_TEMP/encoders.txt"
+          "$bin/ffmpeg" -hide_banner -decoders > "$RUNNER_TEMP/decoders.txt"
+          "$bin/ffmpeg" -hide_banner -filters > "$RUNNER_TEMP/filters.txt"
+          grep -E ' libx264 ' "$RUNNER_TEMP/encoders.txt"
+          grep -E ' h264_videotoolbox ' "$RUNNER_TEMP/encoders.txt"
+          grep -E ' libvpx-vp9 ' "$RUNNER_TEMP/decoders.txt"
+          grep -E ' adeclick ' "$RUNNER_TEMP/filters.txt"
+          if "$bin/ffmpeg" -v error -f lavfi -i color=black:size=256x256:rate=30 -frames:v 1 \
+            -vf format=yuv420p -c:v h264_videotoolbox -q:v 79 -f null -; then
+            echo "macOS exports: VideoToolbox works on this runner" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "macOS exports: no hardware encoder on this runner, libx264" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "AEROEDITS_FFMPEG=$bin/ffmpeg" >> "$GITHUB_ENV"
+          echo "AEROEDITS_FFPROBE=$bin/ffprobe" >> "$GITHUB_ENV"
+      # Clippy compiles what `cargo check --features tauri-app` does, so this is that check too;
+      # the bundled-FFmpeg config makes tauri-build validate the sidecars.
+      - name: Clippy on the desktop app
+        working-directory: src-tauri
+        run: |
+          export TAURI_CONFIG="$(cat tauri.ffmpeg.conf.json)"
+          cargo clippy --features tauri-app -- -D warnings
+          test -x target/debug/ffmpeg && test -x target/debug/ffprobe
       - name: Run tests
         working-directory: src-tauri
         run: cargo test
         env:
           AEROEDITS_REQUIRE_FFMPEG: "1"
+      # Whatever the runner's encoder, the software fallback exports too (already built: seconds).
+      - name: Smoke exports with libx264
+        working-directory: src-tauri
+        run: cargo test --lib smoke
+        env:
+          AEROEDITS_REQUIRE_FFMPEG: "1"
+          AEROEDITS_H264_ENCODER: libx264
       # VER-1: an agent's calls through `--mcp-stdio` to `aeroedits serve` over the macOS
       # socket, from a new project to an exported MP4 that ffprobe reads.
       - name: Bridge to export
@@ -230,9 +280,6 @@ jobs:
           path: ${{ runner.temp }}/bridge-check/
           if-no-files-found: ignore
           retention-days: 14
-      - name: Check the app with the Tauri feature
-        working-directory: src-tauri
-        run: cargo check --features tauri-app
 
   tauri-app:
     name: Tauri app build check
