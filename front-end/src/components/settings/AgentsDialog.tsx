@@ -335,8 +335,8 @@ export const AgentsPage: React.FC = () => {
                     <span className="w-20 shrink-0 truncate text-studio-400" title={a.client ?? undefined}>
                       {a.client ?? "agent"}
                     </span>
-                    <span className={cn("w-32 shrink-0 font-mono", a.ok ? "text-studio-200" : "text-danger-fg")}>
-                      {a.tool}
+                    <span className={cn("w-56 shrink-0 truncate", a.ok ? "text-studio-200" : "text-danger-fg")} title={`${a.label} (${a.tool})`}>
+                      {a.label}
                     </span>
                     <span className="flex-1 min-w-0 truncate text-studio-500" title={a.error}>
                       {a.ok ? `${a.millis} ms` : a.error}

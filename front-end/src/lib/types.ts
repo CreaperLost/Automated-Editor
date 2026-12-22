@@ -2993,11 +2993,19 @@ export interface AiSettings {
 
 /** One tool call an AI agent made through the MCP server. */
 export interface McpActivity {
+  /** The running call's id. */
+  id: number;
   at: string;
+  /** When it ended, in ms since 1970. */
+  endedAtMs: number;
   /** The agent's name for itself, such as `claude-ai` or `codex`. */
   client: string | null;
   tool: string;
+  /** What it did, in plain words (`Cutting silences`). */
+  label: string;
   ok: boolean;
+  /** The user stopped it, or the agent hung up. */
+  stopped: boolean;
   millis: number;
   error?: string;
 }
@@ -3008,11 +3016,24 @@ export interface McpWorking {
   id: number;
   client: string | null;
   tool: string;
+  /** What it is doing, in plain words (`Cutting silences`). */
+  label: string;
+  /** When it started, and when it last said how far it got, in ms since 1970. */
+  startedAtMs: number;
+  newsAtMs: number;
+  /** Rendering and exporting may say nothing for long: never shown as stuck. */
+  mayBeQuiet: boolean;
   /** 0 to 1, once the call has said. */
   fraction: number | null;
   message: string | null;
   /** Asked to stop, and not finished yet. */
   stopping: boolean;
+}
+
+/** The agent's plan as a checklist: the `- [ ]` lines of the project's `plan.md`. */
+export interface PlanSteps {
+  projectHandle: string;
+  items: { text: string; done: boolean }[];
 }
 
 /** An agent app AeroEdits can add itself to. */

@@ -38,6 +38,7 @@ import {
   type LayoutPreset,
 } from "../layout/dockLayout";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { AgentPill } from "../agent/AgentActivity";
 import { PresetMenu } from "../presets/PresetMenu";
 import { HistoryPopover } from "./HistoryPopover";
 import { Button, IconButton, Menu, MenuButton, Tabs, cn, type MenuEntry } from "../ui";
@@ -230,6 +231,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
       <div className="flex items-center gap-2 shrink-0">
         {project ? (
           <>
+            <AgentPill />
             <Button
               variant="primary"
               icon={exporting ? Loader2 : Download}
