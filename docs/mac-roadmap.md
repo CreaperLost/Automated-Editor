@@ -20,8 +20,10 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-12 Panels in WebKit | Sliders, selects and focus rings fixed | Transcript settings, Faceless Production panel, dropping files |
 | MAC-3 Preview in the window, on Metal | Built: a Metal view below the webview, mostly 60 fps presented for a 1080p60 clip | Seen on a real screen, covering and minimising, full screen, two displays, a packaged app |
 | MAC-15 Mac CI | Built, but no graphic render and no `parakeet` build yet | A run on GitHub |
-| MAC-9, 10 | In progress | |
-| MAC-5, 7, 8, 13, 14 | Not started | |
+| MAC-9 Models on ONNX Runtime | Built, on the CPU: transcription, faces, cut-out, depth, draft voice, sound split | Any model run on real work: words, speed, memory; Core ML against the CPU |
+| MAC-10 Local review model on Metal | Built. Refused when under about 3.5 GB is free | A review with the model |
+| MAC-7 `.dmg` in GitHub releases | Built: signed ad hoc, attached to the draft with the Windows installer | A release on GitHub |
+| MAC-5, 8, 13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
 
 **Tests:** 1,245 passed, 0 failed, 58 ignored on the FFmpeg path with MAC-1, 2, 4 and 6 together.
 With no window, the app made a project from a made-up recording and exported it with the bundled
@@ -55,17 +57,9 @@ The preview falls back to JPEGs sent to the page when it cannot draw in the wind
 
 | ID | Work and acceptance | Size |
 |---|---|---|
-| <a id="mac-7"></a>MAC-7 | **Sign, notarize, release.** A Developer ID certificate, the hardened runtime with FFmpeg signed inside the app, notarization in CI, and a Mac job in `release.yml`. Needs George's paid Apple Developer account. Acceptance: the downloaded `.dmg` opens on another Mac with no warning. | M |
 | <a id="mac-8"></a>MAC-8 | **First run of the installed app**, started from Finder: open and save, Keychain, the graphics runtime download and one graphic, a link download, connecting Claude and Codex, and an agent edit to an exported MP4. Fix what breaks. Takes over the app half of [VER-1](ROADMAP.md#ver-1). | S-M |
 
-## Step 3: the local models
-
-| ID | Work and acceptance | Size |
-|---|---|---|
-| <a id="mac-9"></a>MAC-9 | **Turn on `parakeet` in the Mac build.** CPU first, then measure `webgpu` and CoreML and keep the fastest that gives the same words. The same feature brings back face framing, the person cut-out, picture depth, the free draft voice and the sound split: check each one. Acceptance: a 15-minute recording transcribes on the M1 with the time written down, and memory stays usable on 8 GB. | M |
-| <a id="mac-10"></a>MAC-10 | **Local review model on Metal.** Split `local-llm` so the Mac asks llama.cpp for `metal`, not `vulkan`. The model is 2.7 GB, tight on 8 GB: load it only for the review, and say so in settings. Cloud review works without it. Acceptance: the review cases give the same cuts as on Windows. | S-M |
-
-## Step 4: proof on real work
+## Step 3: proof on real work
 
 | ID | Work and acceptance | Size |
 |---|---|---|
@@ -77,8 +71,12 @@ The preview falls back to JPEGs sent to the page when it cannot draw in the wind
 
 MAC-8 on an installed build, which also proves MAC-3. Then MAC-5, and MAC-13.
 
+## Decided
+
+No Apple Developer account, signing or notarizing (George, 22 December). The `.dmg` on GitHub is
+signed ad hoc, and the release notes say how to open it the first time.
+
 ## What only George can give
 
-1. **An Apple Developer account** for MAC-7. Without it the `.dmg` opens with a warning.
-2. **A Mac `.aero` recording** for MAC-13: none was found on this computer.
-3. **The other computer's branch.** It is not on GitHub, and may touch the same files.
+1. **A Mac `.aero` recording** for MAC-13: none was found on this computer.
+2. **The other computer's branch.** It is not on GitHub, and may touch the same files.

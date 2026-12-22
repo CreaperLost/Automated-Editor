@@ -100,7 +100,7 @@ the running editor, or to `aeroedits serve` (the editor's agent tools with no wi
   Then the Tauri CLI: `cargo install tauri-cli --version "^2"`
 - **Windows:** Microsoft C++ Build Tools (the "Desktop development with C++" workload) and
   the WebView2 runtime, which ships with Windows 10 and 11.
-- **macOS:** macOS 13.3 or newer (the UI needs Safari 16.4) with Xcode or the Command Line Tools, for the Swift bridges.
+- **macOS:** macOS 13.4 or newer (the UI needs Safari 16.4, the local models 13.4) with Xcode or the Command Line Tools, for the Swift bridges.
 - **FFmpeg** (with `ffprobe`) for decoding and export on Windows and Linux. Either fetch the
   copy the app bundles (see [Bundled FFmpeg](#bundled-ffmpeg)) or install it: on Windows run
   `winget install Gyan.FFmpeg`, then open a new terminal. AeroEdits looks for it in
@@ -161,7 +161,7 @@ so SmartScreen warns on first run.
 
 ### Install on a Mac
 
-The app is for Apple Silicon Macs (M1 or later) with macOS 13.3 or newer. It has no Apple
+The app is for Apple Silicon Macs (M1 or later) with macOS 13.4 or newer. It has no Apple
 Developer signature and is not notarized, so macOS blocks it the first time
 ([Apple's instructions](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unknown-developer-mh40616/mac)):
 

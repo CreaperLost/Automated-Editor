@@ -159,7 +159,7 @@ jobs:
 
           ## Installing on a Mac
 
-          For Apple Silicon Macs (M1 or later) with macOS 13.3 or newer. The app is not notarized by
+          For Apple Silicon Macs (M1 or later) with macOS 13.4 or newer. The app is not notarized by
           Apple, so macOS blocks it the first time:
 
           1. Open the `.dmg` and drag AeroEdits to Applications.

@@ -25,15 +25,15 @@ for tool in ffmpeg ffprobe; do
 done
 for tool in aeroedits ffmpeg ffprobe; do
   program="$app/Contents/MacOS/$tool"
-  # Only libraries that every Mac has, and no newer macOS than tauri.conf.json asks for.
+  # Only libraries that every Mac has, and no newer macOS than tauri.macos.conf.json asks for.
   if otool -L "$program" | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib/|/System/)'; then
     echo "$tool needs a library the Mac may not have"
     exit 1
   fi
   vtool -show-build "$program" | awk -v tool="$tool" '
     $1 == "minos" { split($2, v, "."); print tool " needs macOS " $2; seen = 1
-                    if (v[1] > 13 || (v[1] == 13 && v[2] > 3)) bad = 1 }
-    END { exit bad || !seen }' || { echo "$tool needs a newer macOS than 13.3"; exit 1; }
+                    if (v[1] > 13 || (v[1] == 13 && v[2] > 4)) bad = 1 }
+    END { exit bad || !seen }' || { echo "$tool needs a newer macOS than 13.4"; exit 1; }
 done
 python3 "$here/mac-app-export-check.py" "$app" "$repo/test/fixtures/clip.mp4" "$work" |
   tee "$work/check.log"
