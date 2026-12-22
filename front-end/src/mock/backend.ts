@@ -470,7 +470,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
-    return { ...project, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
+    // Named as the short it is, as the app does: the page asks again for a view that is not.
+    return { ...project, shortView: args.shortId, layout: { ...project.layout, aspectRatio: "9:16" }, shorts: structuredClone(CLIPS) };
   }
   if (cmd === "playback_play_range")
     return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
