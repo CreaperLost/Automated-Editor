@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs a packaged Mac app with no window and no other FFmpeg on PATH: a new project, a clip with
-a transparent WebM over it, an exported MP4, and a look at its pixels. Called by package.yml.
+a transparent WebM over it, an exported MP4, and a look at its pixels. Called by mac-dmg-check.sh.
 
     mac-app-export-check.py <AeroEdits.app> <clip.mp4> <work dir>
 """
@@ -53,6 +53,9 @@ try:
         if serve.poll() is not None:
             sys.exit("`aeroedits serve` stopped")
         time.sleep(0.5)
+    status = run(aeroedits, "do", "status").decode()
+    if os.environ.get("EXPECT_MODELS") and "not part of this build" in status:
+        sys.exit(f"the local models are missing from this build:\n{status}")
     made = run(aeroedits, "do", "create", "--name", "Mac app check", "--location", work).decode()
     folder = re.search(r"^Created (.+) and opened it", made).group(1)
     tool("media_import", paths=[clip, graphic])

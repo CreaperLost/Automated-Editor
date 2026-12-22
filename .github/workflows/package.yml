@@ -9,6 +9,7 @@ on:
     paths:
       - src-tauri/tauri.conf.json
       - src-tauri/tauri.ffmpeg.conf.json
+      - src-tauri/tauri.macos.conf.json
       - src-tauri/scripts/fetch-ffmpeg.mjs
       - src-tauri/scripts/fetch-nsis.mjs
       - src-tauri/scripts/github-release.mjs
@@ -86,35 +87,12 @@ jobs:
       - name: Build installer
         working-directory: src-tauri
         run: npx --yes @tauri-apps/cli@2.12.4 build --ci --features tauri-app --bundles ${{ matrix.bundles }} ${{ matrix.config }}
-      # The app as a user gets it, run from the .dmg with no other FFmpeg to find: it makes a
+      # The app as a user gets it, run from the .dmg with no other FFmpeg on PATH: it makes a
       # project with a transparent WebM over a clip and exports it with the FFmpeg inside.
-      - name: Export from the .dmg
+      - name: Check the .dmg
         if: runner.os == 'macOS'
         shell: bash
-        run: |
-          dmg="$(ls src-tauri/target/release/bundle/dmg/*.dmg)"
-          mount="$RUNNER_TEMP/dmg"
-          hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount"
-          app="$(ls -d "$mount"/*.app)"
-          work="$RUNNER_TEMP/export-check"
-          mkdir -p "$work/tools"
-          test -s "$app/Contents/Resources/licenses/FFMPEG-LICENSE.txt"
-          test -s "$app/Contents/Resources/licenses/FFMPEG-SOURCE.txt"
-          for tool in ffmpeg ffprobe; do
-            cmp "$app/Contents/MacOS/$tool" "src-tauri/binaries/$tool-aarch64-apple-darwin"
-            # Only libraries that every Mac has.
-            if otool -L "$app/Contents/MacOS/$tool" | tail -n +2 | grep -vE '^\s+(/usr/lib/|/System/)'; then
-              echo "$tool needs a library the Mac may not have"; exit 1
-            fi
-          done
-          # Homebrew's FFmpeg would hide a missing one.
-          if [ -e /opt/homebrew/bin/ffmpeg ] || [ -e /usr/local/bin/ffmpeg ]; then
-            echo "note: this runner also has its own FFmpeg"
-          fi
-          python3 .github/workflows/mac-app-export-check.py "$app" test/fixtures/clip.mp4 "$work" |
-            tee "$work/check.log"
-          tail -n 1 "$work/check.log" >> "$GITHUB_STEP_SUMMARY"
-          hdiutil detach "$mount"
+        run: bash .github/workflows/mac-dmg-check.sh src-tauri/target/release/bundle/dmg/*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: AeroEdits-${{ matrix.name }}
