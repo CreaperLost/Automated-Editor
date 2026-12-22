@@ -1729,6 +1729,10 @@ enum EncoderFamily {
     Nvenc,
     Amf,
     Qsv,
+    /// Apple's hardware encoder. Its constant quality needs Apple Silicon: on an Intel Mac the
+    /// test encode fails and libx264 is used.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    VideoToolbox,
     X264,
     /// Takes only `-b:v`.
     BitrateOnly,
@@ -1760,6 +1764,12 @@ const H264_ENCODERS: &[H264Encoder] = &[
         family: EncoderFamily::Qsv,
         hardware: true,
     },
+    #[cfg(target_os = "macos")]
+    H264Encoder {
+        name: "h264_videotoolbox",
+        family: EncoderFamily::VideoToolbox,
+        hardware: true,
+    },
     H264Encoder {
         name: "libx264",
         family: EncoderFamily::X264,
@@ -1781,6 +1791,10 @@ const H264_ENCODERS: &[H264Encoder] = &[
         hardware: false,
     },
 ];
+
+/// Frames between keyframes, as libx264 does. FFmpeg's default for VideoToolbox is 12, which
+/// made a still screen ten times bigger.
+const VIDEOTOOLBOX_GOP: &str = "250";
 
 impl H264Encoder {
     /// FFmpeg options for `rate` at this size and frame rate.
@@ -1820,6 +1834,19 @@ impl H264Encoder {
                     .map(String::from)
                     .to_vec()
             }
+            (EncoderFamily::VideoToolbox, RateControl::Quality(quality)) => {
+                // Measured on an M1 (22 Dec) against libx264's presets below, on three 1080p30
+                // screen clips: XPSNR level or higher on moving pictures; files a quarter to
+                // two thirds bigger.
+                let q = match quality {
+                    VideoQuality::Standard => "72",
+                    VideoQuality::High => "79",
+                    VideoQuality::Max => "84",
+                };
+                ["-q:v", q, "-g", VIDEOTOOLBOX_GOP]
+                    .map(String::from)
+                    .to_vec()
+            }
             (EncoderFamily::X264, RateControl::Quality(quality)) => {
                 let crf = match quality {
                     VideoQuality::Standard => "21",
@@ -1842,6 +1869,7 @@ impl H264Encoder {
                         .map(String::from)
                         .to_vec(),
                     EncoderFamily::Qsv => vec!["-preset".into(), "medium".into()],
+                    EncoderFamily::VideoToolbox => vec!["-g".into(), VIDEOTOOLBOX_GOP.into()],
                     EncoderFamily::X264 => vec!["-preset".into(), "fast".into()],
                     EncoderFamily::BitrateOnly => Vec::new(),
                 };
@@ -1906,10 +1934,19 @@ fn h264_encoders() -> Result<&'static [&'static H264Encoder], String> {
                     .any(|line| line.split_whitespace().nth(1) == Some(name))
             };
             if let Some(forced) = env::var(ENCODER_ENV).ok().filter(|v| !v.is_empty()) {
-                return H264_ENCODERS
+                let named: Vec<_> = H264_ENCODERS
                     .iter()
-                    .find(|encoder| encoder.name == forced && has(encoder.name))
-                    .map(|encoder| vec![encoder])
+                    .filter(|encoder| encoder.name == forced && has(encoder.name))
+                    .collect();
+                // VideoToolbox is listed twice on macOS: by quality, then by bitrate only.
+                return named
+                    .iter()
+                    .find(|encoder| {
+                        named.len() == 1
+                            || !encoder.hardware
+                            || encoder_works(ffmpeg, encoder, PROBE_DIM, PROBE_DIM)
+                    })
+                    .map(|encoder| vec![*encoder])
                     .ok_or_else(|| format!("{ENCODER_ENV}={forced} is not available"));
             }
             let usable: Vec<_> = H264_ENCODERS
@@ -1980,6 +2017,17 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     path.with_file_name(name)
 }
 
+fn check_export_size(width: u32, height: u32) -> Result<(), String> {
+    validate_dim(width, height)?;
+    if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
+        return Err("H.264 export requires even dimensions".into());
+    }
+    if width > MAX_FRAME_DIM || height > MAX_FRAME_DIM {
+        return Err("Export canvas exceeds the working-set limit".into());
+    }
+    Ok(())
+}
+
 /// Streams BGRA or NV12 frames into an H.264 video track and PCM into a side file, then
 /// muxes them with AAC audio into one MP4 on `finish`.
 pub struct FfmpegExport {
@@ -2033,15 +2081,34 @@ impl FfmpegExport {
         rate: RateControl,
         input: PixelFormat,
     ) -> Result<Self, String> {
-        validate_dim(width, height)?;
-        if !width.is_multiple_of(2) || !height.is_multiple_of(2) {
-            return Err("H.264 export requires even dimensions".into());
-        }
-        if width > MAX_FRAME_DIM || height > MAX_FRAME_DIM {
-            return Err("Export canvas exceeds the working-set limit".into());
-        }
-        let fps = fps.max(1);
+        check_export_size(width, height)?;
         let encoder = h264_encoder_for(width, height)?;
+        Self::begin_with(
+            encoder,
+            path,
+            width,
+            height,
+            fps,
+            sample_rate,
+            channels,
+            rate,
+            input,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn begin_with(
+        encoder: &H264Encoder,
+        path: &Path,
+        width: u32,
+        height: u32,
+        fps: u32,
+        sample_rate: u32,
+        channels: u16,
+        rate: RateControl,
+        input: PixelFormat,
+    ) -> Result<Self, String> {
+        let fps = fps.max(1);
         let video_path = sibling(path, ".video.mp4");
         let (mut cmd, log) = command(ffmpeg_path()?)?;
         cmd.args(["-nostdin", "-y", "-f", "rawvideo"]);
@@ -2419,10 +2486,114 @@ mod tests {
         assert_eq!(value_after(&amf, "-qp_i"), Some("14"));
         let qsv = encoder("h264_qsv").rate_args(high, 1920, 1080, 30);
         assert_eq!(value_after(&qsv, "-global_quality"), Some("20"));
+        #[cfg(target_os = "macos")]
+        {
+            let q = |quality| {
+                let rate = RateControl::Quality(quality);
+                let args = encoder("h264_videotoolbox").rate_args(rate, 1920, 1080, 30);
+                assert_eq!(value_after(&args, "-b:v"), None);
+                assert_eq!(value_after(&args, "-g"), Some("250"));
+                value_after(&args, "-q:v").unwrap().to_string()
+            };
+            assert_eq!(q(VideoQuality::Standard), "72");
+            assert_eq!(q(VideoQuality::High), "79");
+            assert_eq!(q(VideoQuality::Max), "84");
+        }
         // Bitrate-only encoders get a bitrate scaled from the preset.
         let mf = encoder("h264_mf").rate_args(high, 1920, 1080, 30);
         let bps: u64 = value_after(&mf, "-b:v").unwrap().parse().unwrap();
         assert_eq!(bps, (1920.0 * 1080.0 * 30.0 * 0.15) as u64);
+    }
+
+    /// macOS prefers VideoToolbox, tested first like the other GPU encoders, then libx264;
+    /// elsewhere the order is as it was.
+    #[test]
+    fn encoders_are_tried_in_order() {
+        let order: Vec<_> = H264_ENCODERS.iter().map(|e| (e.name, e.hardware)).collect();
+        let mut expected = vec![
+            ("h264_nvenc", true),
+            ("h264_amf", true),
+            ("h264_qsv", true),
+            ("libx264", false),
+            ("h264_mf", false),
+            ("h264_videotoolbox", false),
+            ("libopenh264", false),
+        ];
+        if cfg!(target_os = "macos") {
+            expected.insert(3, ("h264_videotoolbox", true));
+        }
+        assert_eq!(order, expected);
+    }
+
+    /// Every encoder that works here writes limited-range BT.709 at each quality and at a set
+    /// bitrate.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn working_encoders_take_every_rate_and_tag_the_colour_alike() {
+        if !ffmpeg_or_skip() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        for encoder in h264_encoders().unwrap() {
+            for (i, rate) in [
+                RateControl::Quality(VideoQuality::Standard),
+                RateControl::Quality(VideoQuality::High),
+                RateControl::Quality(VideoQuality::Max),
+                RateControl::Bitrate(5_000_000),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let path = dir.path().join(format!("{}-{i}.mp4", encoder.name));
+                let mut export = FfmpegExport::begin_with(
+                    encoder,
+                    &path,
+                    320,
+                    180,
+                    30,
+                    0,
+                    0,
+                    rate,
+                    PixelFormat::Nv12,
+                )
+                .unwrap();
+                // As the GPU compositor hands them over: a flat grey.
+                let mut data = vec![100u8; 320 * 180];
+                data.resize(320 * 180 * 3 / 2, 128);
+                let frame = VideoFrame {
+                    pts_us: 0,
+                    width: 320,
+                    height: 180,
+                    stride: 320,
+                    format: PixelFormat::Nv12,
+                    color: ColorInfo::rec709_limited(),
+                    data: data.into(),
+                };
+                for _ in 0..3 {
+                    export.write_video(&frame).unwrap();
+                }
+                export.finish().unwrap();
+                let (mut cmd, log) = command(ffprobe_path().unwrap()).unwrap();
+                cmd.args([
+                    "-show_entries",
+                    "stream=color_range,color_space,color_transfer,color_primaries,pix_fmt",
+                ])
+                .args(["-of", "default=nk=1:nw=1"])
+                .arg(file_arg(&path));
+                let tags = String::from_utf8(run(cmd, log, "probe").unwrap()).unwrap();
+                assert_eq!(
+                    tags.split_whitespace().collect::<Vec<_>>(),
+                    ["yuv420p", "tv", "bt709", "bt709", "bt709"],
+                    "{} {rate:?}",
+                    encoder.name
+                );
+                let back = decode_bgra(&path, 0).unwrap();
+                for got in &back.data[..3] {
+                    assert!(got.abs_diff(98) <= 3, "{}: {got}", encoder.name);
+                }
+            }
+        }
+        release_decoders();
     }
 
     #[test]
@@ -2432,7 +2603,9 @@ mod tests {
             let args = e.rate_args(rate, 1920, 1080, 60);
             assert_eq!(value_after(&args, "-b:v"), Some("20000000"), "{}", e.name);
             assert!(
-                !args.iter().any(|a| a == "-crf" || a == "-cq"),
+                !args
+                    .iter()
+                    .any(|a| a == "-crf" || a == "-cq" || a == "-q:v"),
                 "{}",
                 e.name
             );

@@ -177,7 +177,8 @@ under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). macOS b
 bundle no FFmpeg yet and use the one from Homebrew.
 
 Export uses a GPU H.264 encoder when one works on the machine (NVIDIA NVENC, then AMD AMF,
-then Intel Quick Sync, each checked with a one-frame test encode), otherwise libx264. Set
+then Intel Quick Sync; VideoToolbox on an Apple Silicon Mac; each checked with a one-frame
+test encode), otherwise libx264. Set
 `AEROEDITS_H264_ENCODER` to an FFmpeg encoder name, such as `libx264`, to force one.
 
 ### Transcription

@@ -541,7 +541,7 @@ the first free video track above the bottom one (or `OnNewTrack`), in the same b
   of it the edit keeps, and `zoom/eval.rs` eases in and out over those, so a cut through a glide
   never makes it jump (the old "zoom jumps" check and its fix are gone).
 - **Export** (`export/mod.rs`): decode at the export fps, composite on the GPU, convert to NV12 on
-  the GPU, encode with NVENC/AMF/QSV (one-frame test) or libx264; writer thread with a two-frame
+  the GPU, encode with NVENC/AMF/QSV, VideoToolbox on macOS (one-frame test) or libx264; writer thread with a two-frame
   queue; the finished file is checked (duration, first/last frame). 1080p30 export ran at 2.6×
   real time (1.8× with jump cuts) on an RTX 3060.
 
