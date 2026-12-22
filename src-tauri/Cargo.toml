@@ -77,10 +77,14 @@ ndarray-df = { package = "ndarray", version = "0.15" }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native"] }
-
-# Audio output for playback on Windows (WASAPI). macOS uses the Swift bridge.
-[target.'cfg(windows)'.dependencies]
+# Audio output for playback: WASAPI on Windows, CoreAudio on macOS.
 cpal = "0.15"
+
+# Output device latency and changes, which cpal does not report (cpal already builds this).
+[target.'cfg(target_os = "macos")'.dependencies]
+coreaudio-sys = { version = "0.2", default-features = false, features = ["core_audio"] }
+
+[target.'cfg(windows)'.dependencies]
 # The MCP pipe: only this Windows account may open it. FileSystem: exports to drives without
 # hard links (exFAT) publish with a move that never replaces.
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Threading", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_LibraryLoader"] }
