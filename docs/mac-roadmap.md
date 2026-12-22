@@ -64,12 +64,7 @@ Until MAC-3 is built the preview goes to the page as JPEGs, which is the fallbac
 | <a id="mac-9"></a>MAC-9 | **Turn on `parakeet` in the Mac build.** CPU first, then measure `webgpu` and CoreML and keep the fastest that gives the same words. The same feature brings back face framing, the person cut-out, picture depth, the free draft voice and the sound split: check each one. Acceptance: a 15-minute recording transcribes on the M1 with the time written down, and memory stays usable on 8 GB. | M |
 | <a id="mac-10"></a>MAC-10 | **Local review model on Metal.** Split `local-llm` so the Mac asks llama.cpp for `metal`, not `vulkan`. The model is 2.7 GB, tight on 8 GB: load it only for the review, and say so in settings. Cloud review works without it. Acceptance: the review cases give the same cuts as on Windows. | S-M |
 
-## Step 4: it feels like a Mac app
-
-| ID | Work and acceptance | Size |
-|---|---|---|
-
-## Step 5: proof on real work
+## Step 4: proof on real work
 
 | ID | Work and acceptance | Size |
 |---|---|---|
