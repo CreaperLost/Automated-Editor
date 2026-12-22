@@ -418,7 +418,7 @@ pub(crate) fn switch_stage(stage: &str, last: bool) {
     }
 }
 
-/// Selects the FFmpeg backend on macOS instead of the Swift bridge.
+/// Set to `native` on macOS for the Swift bridge, or `ffmpeg` for FFmpeg even where it is missing.
 pub const MEDIA_BACKEND_ENV: &str = "AEROEDITS_MEDIA_BACKEND";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -429,17 +429,50 @@ pub enum MediaBackend {
     Ffmpeg,
 }
 
-/// The macOS Swift bridge stays the default there until the FFmpeg path matches it.
+/// FFmpeg, on every platform. On macOS the Swift bridge runs when it is asked for, or when
+/// FFmpeg is not installed: it cannot open WebM (every motion graphic) or MKV.
 pub fn media_backend() -> MediaBackend {
     static BACKEND: OnceLock<MediaBackend> = OnceLock::new();
     *BACKEND.get_or_init(|| {
         let native_built = cfg!(all(target_os = "macos", not(stub_swift_ffi)));
-        let wants_ffmpeg = std::env::var(MEDIA_BACKEND_ENV)
-            .is_ok_and(|value| value.eq_ignore_ascii_case("ffmpeg"));
-        if native_built && !wants_ffmpeg {
-            MediaBackend::Native
+        let asked = std::env::var(MEDIA_BACKEND_ENV).unwrap_or_default();
+        let backend = choose_backend(native_built, &asked, ffmpeg::available);
+        if backend == MediaBackend::Native && !asked.trim().eq_ignore_ascii_case("native") {
+            eprintln!("{NO_FFMPEG_ON_MAC}");
+        }
+        backend
+    })
+}
+
+const NO_FFMPEG_ON_MAC: &str = "FFmpeg was not found, so the built-in macOS media code is used: \
+    motion graphics, WebM and MKV files will not open. Install FFmpeg (`brew install ffmpeg`) \
+    and restart AeroEdits.";
+
+fn choose_backend(
+    native_built: bool,
+    asked: &str,
+    ffmpeg_available: impl FnOnce() -> bool,
+) -> MediaBackend {
+    let asked = asked.trim();
+    if !native_built || asked.eq_ignore_ascii_case("ffmpeg") {
+        MediaBackend::Ffmpeg
+    } else if asked.eq_ignore_ascii_case("native") || !ffmpeg_available() {
+        MediaBackend::Native
+    } else {
+        MediaBackend::Ffmpeg
+    }
+}
+
+/// Decodes with the Swift bridge, saying what is missing when it cannot open the container.
+fn decode_native(path: &Path, time_us: u64) -> Result<VideoFrame, String> {
+    native::decode_bgra(path, time_us).map_err(|error| {
+        let needs_ffmpeg = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("webm") || ext.eq_ignore_ascii_case("mkv"));
+        if needs_ffmpeg {
+            format!("{error}: WebM and MKV need FFmpeg on macOS (`brew install ffmpeg`)")
         } else {
-            MediaBackend::Ffmpeg
+            error
         }
     })
 }
@@ -471,7 +504,7 @@ pub fn media_supported() -> bool {
 
 pub fn decode_h264_frame(path: &Path, time_us: u64) -> Result<VideoFrame, String> {
     match media_backend() {
-        MediaBackend::Native => native::decode_bgra(path, time_us),
+        MediaBackend::Native => decode_native(path, time_us),
         MediaBackend::Ffmpeg => ffmpeg::decode_bgra(path, time_us),
     }
 }
@@ -484,7 +517,7 @@ pub fn decode_h264_frame_limited(
     limit: ffmpeg::DecodeLimit,
 ) -> Result<VideoFrame, String> {
     match media_backend() {
-        MediaBackend::Native => native::decode_bgra(path, time_us),
+        MediaBackend::Native => decode_native(path, time_us),
         MediaBackend::Ffmpeg => ffmpeg::decode_bgra_limited(path, time_us, limit),
     }
 }
@@ -653,6 +686,84 @@ mod tests {
         drop(first);
         assert_eq!(gate.in_flight(), 0);
         let _second = gate.try_acquire().expect("gate should release");
+    }
+
+    #[test]
+    fn ffmpeg_is_the_default_backend_and_swift_the_way_back() {
+        use MediaBackend::{Ffmpeg, Native};
+        // Without the Swift bridge (Windows, Linux) it is always FFmpeg.
+        for asked in ["", "native", "ffmpeg"] {
+            assert_eq!(choose_backend(false, asked, || false), Ffmpeg);
+        }
+        assert_eq!(choose_backend(true, "", || true), Ffmpeg);
+        assert_eq!(choose_backend(true, "", || false), Native);
+        assert_eq!(choose_backend(true, "Native", || true), Native);
+        assert_eq!(choose_backend(true, "FFmpeg", || false), Ffmpeg);
+    }
+
+    /// What the Swift reader could not do on macOS: a transparent VP9 WebM (as every motion
+    /// graphic is), an MKV, and a frame late in a long file without reading all before it.
+    #[test]
+    fn default_backend_reads_transparent_webm_mkv_and_late_frames() {
+        if media_backend() != MediaBackend::Ffmpeg || !ffmpeg::available() {
+            eprintln!("SKIPPED: the FFmpeg backend is not in use");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let make = |name: &str, args: &[&str]| {
+            let path = dir.path().join(name);
+            let made = std::process::Command::new(ffmpeg::ffmpeg_path().unwrap())
+                .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i"])
+                .args(args)
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success(), "making {name}");
+            path
+        };
+        let pixel = |frame: &VideoFrame, x: u32, y: u32| {
+            let i = (y * frame.stride + x * 4) as usize;
+            [0, 1, 2, 3].map(|c| frame.data[i + c])
+        };
+
+        let webm = make(
+            "graphic.webm",
+            &[
+                "color=c=black@0.0:s=64x48:r=10:d=1,format=rgba,\
+                 drawbox=x=16:y=12:w=32:h=24:color=white:t=fill:replace=1",
+                "-c:v",
+                "libvpx-vp9",
+                "-pix_fmt",
+                "yuva420p",
+            ],
+        );
+        let frame = decode_h264_frame(&webm, 500_000).unwrap();
+        assert_eq!((frame.width, frame.height), (64, 48));
+        assert!(pixel(&frame, 2, 2)[3] < 8, "the corner is clear");
+        assert!(pixel(&frame, 32, 24)[3] > 247, "the box is opaque");
+        assert!(pixel(&frame, 32, 24)[0] > 240, "the box is white");
+
+        // Black for 50 s, then white: only a frame from the right time is white.
+        let late = "color=c=black:s=64x48:r=10:d=60,\
+                    drawbox=color=white:t=fill:enable='gte(t,50)'";
+        let h264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p"];
+        for name in ["late.mkv", "late.mp4"] {
+            let path = make(name, &[&[late][..], &h264[..]].concat());
+            assert!(media_duration_us(&path).unwrap().abs_diff(60_000_000) < 200_000);
+            let white = decode_h264_frame(&path, 55_000_000).unwrap();
+            assert!(white.pts_us.abs_diff(55_000_000) <= 100_000, "{name}");
+            assert!(pixel(&white, 32, 24)[0] > 240, "{name} at 55 s");
+            let limit = ffmpeg::DecodeLimit {
+                max_width: 0,
+                max_height: 0,
+                max_rate: 0,
+                interactive: true,
+                yuv: false,
+            };
+            let black = decode_h264_frame_limited(&path, 45_000_000, limit).unwrap();
+            assert!(pixel(&black, 32, 24)[0] < 15, "{name} back at 45 s");
+        }
+        release_decoders();
     }
 
     #[test]
