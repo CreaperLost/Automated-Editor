@@ -1,13 +1,11 @@
 //! Preview surface session. Geometry and lifetime are owned here. On Windows and macOS the
 //! compositor draws into the window under the webview, which is transparent over the preview
-//! (see [`crate::render::present`]); with the Swift media path on macOS pixels go to a native
-//! child view above it; elsewhere frames are JPEG-encoded and fetched by the webview.
+//! (see [`crate::render::present`]); elsewhere frames are JPEG-encoded and fetched by the webview.
 use crate::media::ffmpeg::DecodeLimit;
 use crate::render::present::{Fill, Placement, WindowTarget, MAX_FILLS};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-pub const ARRANGEMENT: &str = "child_overlay";
 pub const WEBVIEW_ARRANGEMENT: &str = "webview";
 pub const UNDERLAY_ARRANGEMENT: &str = "underlay";
 const WEBVIEW_JPEG_QUALITY: u8 = 82;
@@ -23,14 +21,6 @@ pub struct PreviewFill {
     /// RGBA, 0 to 1.
     pub color: [f64; 4],
     pub radius: f64,
-}
-
-/// What the preview draws into.
-pub enum PreviewTarget {
-    /// The macOS window for the Swift child view.
-    NativeView(*mut std::ffi::c_void),
-    /// The window to draw into under the webview.
-    Underlay(WindowTarget),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -96,8 +86,8 @@ pub struct PreviewStatus {
     pub visible: bool,
     pub occluded: bool,
     pub hit_mode: PreviewHitMode,
-    /// "native" (Swift child view), "underlay" (drawn in the window under the page) or
-    /// "webview" (frames fetched with `preview_frame`).
+    /// "underlay" (drawn in the window under the page) or "webview" (frames fetched with
+    /// `preview_frame`).
     pub surface: String,
     /// Drawn in the window: the frames per second drawn over the last second.
     pub presented_fps: Option<f64>,
@@ -118,7 +108,7 @@ pub struct PreviewQuality {
 
 impl PreviewQuality {
     /// The webview preview copies every frame through a JPEG, so it starts at 720p and 30 fps;
-    /// the macOS native view draws at full size and the source rate.
+    /// the window is drawn at full size and the source rate.
     pub fn default_for(webview: bool) -> Self {
         if webview {
             Self {
@@ -158,7 +148,7 @@ impl PreviewQuality {
     }
 
     /// Sources are decoded no larger than the canvas and no faster than the preview rate. At
-    /// full resolution the native view keeps source-size frames, so zooms stay sharp.
+    /// full resolution the window keeps source-size frames, so zooms stay sharp.
     pub fn decode_limit(&self, canvas: (u32, u32), webview: bool) -> DecodeLimit {
         let capped = webview || self.resolution != 0;
         DecodeLimit {
@@ -324,7 +314,6 @@ pub struct PreviewOwner {
     window_label: Option<String>,
     viewport: Option<PreviewViewport>,
     attached: bool,
-    native: Option<std::ptr::NonNull<std::ffi::c_void>>,
     /// The window the playback engine draws the preview into, under the webview.
     underlay: Option<WindowTarget>,
     presented_kind: String,
@@ -346,7 +335,6 @@ impl PreviewOwner {
             window_label: None,
             viewport: None,
             attached: false,
-            native: None,
             underlay: None,
             presented_kind: "none".into(),
             copies: 0,
@@ -367,10 +355,8 @@ impl PreviewOwner {
             layout_revision: self.viewport.as_ref().map(|v| v.revision).unwrap_or(0),
             arrangement: if self.underlay.is_some() {
                 UNDERLAY_ARRANGEMENT.into()
-            } else if self.attached && self.native.is_none() {
-                WEBVIEW_ARRANGEMENT.into()
             } else {
-                ARRANGEMENT.into()
+                WEBVIEW_ARRANGEMENT.into()
             },
             supported: self.supported,
             presented_kind: self.presented_kind.clone(),
@@ -386,9 +372,7 @@ impl PreviewOwner {
             visible: self.viewport.as_ref().map(|v| v.visible).unwrap_or(false),
             occluded: self.viewport.as_ref().map(|v| v.occluded).unwrap_or(false),
             hit_mode: self.hit_mode,
-            surface: if self.native.is_some() {
-                "native".into()
-            } else if self.underlay.is_some() {
+            surface: if self.underlay.is_some() {
                 "underlay".into()
             } else {
                 "webview".into()
@@ -402,7 +386,7 @@ impl PreviewOwner {
         &mut self,
         window_label: String,
         hit_mode: PreviewHitMode,
-        target: Option<PreviewTarget>,
+        underlay: Option<WindowTarget>,
     ) -> Result<PreviewStatus, String> {
         if !self.supported {
             return Err("Native preview is not implemented on this platform".into());
@@ -414,15 +398,7 @@ impl PreviewOwner {
         self.presented_kind = "none".into();
         self.copies = 0;
         self.presented_bytes = 0;
-        match target {
-            Some(PreviewTarget::NativeView(window)) => {
-                let handle = super::native::attach(window, self.generation)?;
-                super::native::set_hit_mode(handle, hit_mode)?;
-                self.native = Some(handle);
-            }
-            Some(PreviewTarget::Underlay(window)) => self.underlay = Some(window),
-            None => {}
-        }
+        self.underlay = underlay;
         self.attached = true;
         Ok(self.status())
     }
@@ -461,9 +437,6 @@ impl PreviewOwner {
                 return Err("Stale preview layout revision".into());
             }
         }
-        if let Some(handle) = self.native {
-            super::native::set_geometry(handle, &viewport, self.generation)?;
-        }
         self.viewport = Some(viewport);
         Ok(self.status())
     }
@@ -477,12 +450,9 @@ impl PreviewOwner {
     ) -> Result<PreviewStatus, String> {
         self.ensure_open()?;
         self.ensure_generation(generation)?;
-        if let Some(handle) = self.native {
-            super::native::present_fixed(handle, r, g, b, self.generation)?;
-        } else if self.underlay.is_some() {
-            // The playback engine owns the window's swapchain; a failed preview keeps its
-            // last frame rather than a colour.
-        } else {
+        // Drawn in the window: the playback engine owns its swapchain, and a failed preview keeps
+        // its last frame rather than a colour.
+        if self.underlay.is_none() {
             let to_u8 = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
             let frame = crate::media::VideoFrame::solid(16, 16, to_u8(b), to_u8(g), to_u8(r), 0)?;
             self.store_web_frame(encode_webview_frame(&frame)?, 0);
@@ -493,25 +463,6 @@ impl PreviewOwner {
         Ok(self.status())
     }
 
-    pub fn present_fixture(
-        &mut self,
-        path: &str,
-        generation: u64,
-    ) -> Result<PreviewStatus, String> {
-        self.ensure_open()?;
-        self.ensure_generation(generation)?;
-        if path.trim().is_empty() {
-            return Err("Decode fixture path is required".into());
-        }
-        let handle = self
-            .native
-            .ok_or("Native preview view is required to decode a fixture")?;
-        super::native::decode_present(handle, path, self.generation)?;
-        self.presented_kind = "decoded".into();
-        self.copies = self.copies.saturating_add(1);
-        Ok(self.status())
-    }
-
     pub fn present_frame(
         &mut self,
         frame: &crate::media::VideoFrame,
@@ -519,10 +470,7 @@ impl PreviewOwner {
     ) -> Result<(), String> {
         self.ensure_open()?;
         self.ensure_generation(generation)?;
-        match self.native {
-            Some(native) => super::native::present_frame(native, frame, generation)?,
-            None => self.store_web_frame(encode_webview_frame(frame)?, 0),
-        }
+        self.store_web_frame(encode_webview_frame(frame)?, 0);
         self.presented_kind = "project".into();
         self.copies += 1;
         self.presented_bytes = frame.data.len() as u64;
@@ -540,9 +488,6 @@ impl PreviewOwner {
     ) -> Result<(), String> {
         self.ensure_open()?;
         self.ensure_generation(generation)?;
-        if self.native.is_some() {
-            return Err("Encoded frames are only for the webview preview".into());
-        }
         self.presented_bytes = jpeg.len() as u64;
         self.store_web_frame(jpeg, playback_generation);
         self.presented_kind = "project".into();
@@ -591,9 +536,6 @@ impl PreviewOwner {
     }
 
     pub fn detach(&mut self) {
-        if let Some(handle) = self.native.take() {
-            super::native::detach(handle);
-        }
         self.underlay = None;
         self.attached = false;
         self.window_label = None;
@@ -631,10 +573,6 @@ impl Default for PreviewOwner {
         Self::new()
     }
 }
-
-// The adapter pointer is only used through Swift `onMain`; Mutex serializes Rust access.
-unsafe impl Send for PreviewOwner {}
-unsafe impl Sync for PreviewOwner {}
 
 #[cfg(test)]
 mod tests {
@@ -788,15 +726,11 @@ mod tests {
         let json = serde_json::to_value(owner.status()).unwrap();
         assert!(json.get("pixels").is_none());
         assert!(json.get("samples").is_none());
-        // No native window was given, so frames go to the webview.
+        // No window was given, so frames go to the webview.
         assert_eq!(json["arrangement"], "webview");
         assert_eq!(json["surface"], "webview");
         assert_eq!(json["copiesPerPresent"], 1);
         assert_eq!(owner.status().presented_kind, "fixed");
-        assert!(owner
-            .present_fixture("/tmp/missing-f1.mp4", generation)
-            .unwrap_err()
-            .contains("Native preview view"));
         let fixed = owner.web_frame_after(0).expect("fixed colour frame");
         assert_eq!(&fixed[..8], &1u64.to_le_bytes());
         assert_eq!(&fixed[8..16], &0u64.to_le_bytes(), "no playback generation");

@@ -12,7 +12,7 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 
 | Item | State on 22 December | Still to prove |
 |---|---|---|
-| MAC-1 FFmpeg by default | Built. Swift only when asked for, or with no FFmpeg | A real recording |
+| MAC-1 FFmpeg by default | Built | A real recording |
 | MAC-2 Hardware export | Built. A 20 s 1080p export took 6.7-7.9 s, libx264 12.6-18.9 s; files are larger, and a still screen measured slightly lower | A real recording |
 | MAC-4 Sound through cpal | Built. 1x to 2x measured on this Mac's output | Real headphone changes, 10 minutes in sync |
 | MAC-6 FFmpeg bundled | Built: Martin Riedl's 9.1, Apple Silicon | An installed app on a Mac with no Homebrew |
@@ -24,9 +24,10 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-10 Local review model on Metal | Built. Refused when under about 3.5 GB is free | A review with the model |
 | MAC-7 `.dmg` in GitHub releases | Built: signed ad hoc, attached to the draft with the Windows installer | A release on GitHub |
 | MAC-8 First run of the packaged app | Partly done, 22 December: opened the `.dmg` build's app, played, split, undid and redid from the Mac menu, changed the canvas, exported 30 s of 1080p60 from the Export window in about 16 s, quit cleanly | Real key presses, opening from Finder, Keychain, the graphics runtime, connecting an agent |
-| MAC-5, 13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
+| MAC-5 Swift bridges removed | Built: FFmpeg, wgpu and cpal are the only path, as on Windows | |
+| MAC-13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
 
-**Tests:** 1,245 passed, 0 failed, 58 ignored on the FFmpeg path with MAC-1, 2, 4 and 6 together.
+**Tests:** 1,247 passed, 0 failed, 58 ignored with everything built here together.
 With no window, the app made a project from a made-up recording and exported it with the bundled
 FFmpeg.
 
@@ -35,10 +36,10 @@ FFmpeg.
 
 ## The main decision: one media path
 
-**Recommended: use the shared FFmpeg, wgpu and cpal path on the Mac, and retire the Swift
-bridges.** The Mac has its own decoder, exporter, preview and sound output in about 1,240 lines
-of Swift. Every feature built since for Windows (decode ahead of cuts, NV12 export, faster
-playback, transparent graphics) went into the shared path only.
+**Done: the Mac uses the shared FFmpeg, wgpu and cpal path, and the Swift bridges are gone.** The
+Mac had its own decoder, exporter, preview and sound output in about 1,240 lines of Swift. Every
+feature built since for Windows (decode ahead of cuts, NV12 export, faster playback, transparent
+graphics) went into the shared path only.
 
 - The Swift path cannot simply be fixed: Apple's reader does not open WebM, and every graphic
   is one. FFmpeg would be needed beside it anyway.
@@ -46,21 +47,14 @@ playback, transparent graphics) went into the shared path only.
 - The cost is a bundled FFmpeg (GPL, a separate program), as on Windows.
 
 The preview falls back to JPEGs sent to the page when it cannot draw in the window, as on Windows.
-`AEROEDITS_MEDIA_BACKEND=native` goes back to Swift until MAC-5.
 
-## Step 1: the editor works on this Mac
-
-| ID | Work and acceptance | Size |
-|---|---|---|
-| <a id="mac-5"></a>MAC-5 | **Remove the Swift bridges**, once 1 to 4 pass: `native/macos/`, the `build.rs` step, the FFI in `media/`, `export/` and `playback/native.rs`, `AEROEDITS_SKIP_SWIFT`. | S |
-
-## Step 2: an app you can install
+## Step 1: an app you can install
 
 | ID | Work and acceptance | Size |
 |---|---|---|
 | <a id="mac-8"></a>MAC-8 | **First run of the installed app**, started from Finder: open and save, Keychain, the graphics runtime download and one graphic, a link download, connecting Claude and Codex, and an agent edit to an exported MP4. Fix what breaks. Takes over the app half of [VER-1](ROADMAP.md#ver-1). | S-M |
 
-## Step 3: proof on real work
+## Step 2: proof on real work
 
 | ID | Work and acceptance | Size |
 |---|---|---|

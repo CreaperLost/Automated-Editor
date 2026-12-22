@@ -181,9 +181,9 @@ jobs:
           AEROEDITS_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
           AEROEDITS_FFPROBE: ${{ github.workspace }}\src-tauri\binaries\ffprobe-x86_64-pc-windows-msvc.exe
 
-  # What ships on a Mac, with the FFmpeg it ships with. The Swift bridges (used on a Mac without
-  # FFmpeg) only build on macOS, so this is also the one place they are compiled. One job, in one
-  # target folder: Mac minutes cost the most, and most of the build is shared between its steps.
+  # What ships on a Mac, with the FFmpeg it ships with. The window preview only builds on macOS,
+  # so this is also the one place it is compiled. One job, in one target folder: Mac minutes cost
+  # the most, and most of the build is shared between its steps.
   # Hosted runners may have no hardware encoder or sound device; nothing here needs either.
   macos:
     name: macOS build and tests

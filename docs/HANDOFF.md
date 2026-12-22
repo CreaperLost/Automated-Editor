@@ -48,7 +48,7 @@ as an unrequested substitute for a fresh VM.
 
 Linux GUI builds need WebKitGTK/GTK libraries plus built `front-end/dist`. Local LLM Linux
 setup is not established; Parakeet compilation does not prove a downloaded model runs.
-NVENC/CUDA/DirectML, native window/audio paths, installers, macOS Swift and real recordings
+NVENC/CUDA/DirectML, native window/audio paths, installers, the macOS app and real recordings
 still need their target environment. Smoke can use lavapipe and libx264 in CI.
 
 The old handoff recorded pushing the WIP and local-only branches and a clean secrets scan;

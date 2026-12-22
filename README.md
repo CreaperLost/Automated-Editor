@@ -38,15 +38,13 @@ and performance limitations. Built features are not a claim that every path is v
 |---|---|---|
 | Open and edit projects, smart zoom, silence detection | Yes | Yes |
 | Export (H.264/AAC MP4) | Yes (FFmpeg) | Yes (FFmpeg) |
-| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (FFmpeg, preview sent to the page as JPEGs) |
+| Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (FFmpeg, preview drawn in the app window, CoreAudio) |
 
 The shared media backend (`src-tauri/src/media/ffmpeg.rs`) decodes and encodes through
 FFmpeg on every platform. A Mac build made without the bundled FFmpeg needs
-`brew install ffmpeg`. With neither, the app falls back to the older Swift bridges in
-`src-tauri/native/macos/`, which cannot open WebM (every motion graphic) or MKV;
-`AEROEDITS_MEDIA_BACKEND=native` selects them.
+`brew install ffmpeg`.
 
-Without the Swift preview view, the backend composites each preview frame at up to 1280px,
+Where the preview cannot be drawn in the window, the backend composites each preview frame at up to 1280px,
 JPEG-encodes it, and the webview fetches it with the `preview_frame` command.
 
 ## Repository layout
@@ -59,8 +57,7 @@ front-end/                 React + Vite + TypeScript + Tailwind UI
   src/lib/                 IPC wrappers (one per backend command) and shared types
 src-tauri/                 Tauri v2 backend (Rust)
   tauri.conf.json
-  build.rs                 Builds the Swift bridges on macOS
-  native/macos/            Swift preview, playback, media and export bridges
+  build.rs                 Builds the image library into the binary
   src/commands/            Tauri command implementations
   src/dsp/                 Silence detection
   src/export/              Export pipeline
@@ -100,7 +97,7 @@ the running editor, or to `aeroedits serve` (the editor's agent tools with no wi
   Then the Tauri CLI: `cargo install tauri-cli --version "^2"`
 - **Windows:** Microsoft C++ Build Tools (the "Desktop development with C++" workload) and
   the WebView2 runtime, which ships with Windows 10 and 11.
-- **macOS:** macOS 13.4 or newer (the UI needs Safari 16.4, the local models 13.4) with Xcode or the Command Line Tools, for the Swift bridges.
+- **macOS:** macOS 13.4 or newer (the UI needs Safari 16.4, the local models 13.4) with Xcode or the Command Line Tools.
 - **FFmpeg** (with `ffprobe`) for decoding and export on Windows and Linux. Either fetch the
   copy the app bundles (see [Bundled FFmpeg](#bundled-ffmpeg)) or install it: on Windows run
   `winget install Gyan.FFmpeg`, then open a new terminal. AeroEdits looks for it in
@@ -279,7 +276,6 @@ npx tsc --noEmit
 
 Media tests skip when FFmpeg is missing unless `AEROEDITS_REQUIRE_FFMPEG=1` is set, as CI
 does. Tests whose names contain `gpu` need a GPU adapter and are ignored off macOS; run
-them with `cargo test --lib gpu -- --include-ignored`. The native preview tests need macOS. On macOS, set `AEROEDITS_SKIP_SWIFT=1` to build against stubbed
-Swift bridges. Frontend behavior checks: `npm run test:cleanup`; production build: `npm run build`.
+them with `cargo test --lib gpu -- --include-ignored`. Frontend behavior checks: `npm run test:cleanup`; production build: `npm run build`.
 Doc links: `python scripts/check_doc_links.py --all` (file targets only; inspect changed anchors).
 Recorded results and checks not yet performed are in [Verification](docs/verification.md).

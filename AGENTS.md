@@ -28,7 +28,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/commands/` | Every UI command as `*_impl(&AppState, …)`; MCP calls the same functions |
 | `src-tauri/src/project/` | Project folder, reader, revisions, undo history, silence analysis |
 | `src-tauri/src/sequence/` | Tracks/clips model, `SequenceEdit`, source↔timeline clocks |
-| `src-tauri/src/media/` | FFmpeg decode/encode, audio mixer and polish; `native/macos` Swift bridges |
+| `src-tauri/src/media/` | FFmpeg decode/encode, audio mixer and polish |
 | `src-tauri/src/render/` | wgpu compositor (CPU path at parity), Windows window preview |
 | `src-tauri/src/playback/`, `export/` | Preview engine; export jobs, delivery queue |
 | `src-tauri/src/dsp/`, `transcript/`, `ai/` | Silence/noise DSP; transcripts (Parakeet, Scribe, OpenRouter); cloud/local review |
@@ -121,4 +121,4 @@ show that a pipeline change works; describe what the frames show in the PR.
   If npm fails with "error sending request", run with `NO_PROXY=localhost` (the cloud proxy
   list sends npm direct, which Rust's client can't reach). CI runs it in `graphics-gate.yml`.
 - Windows-only: installer (`scripts/build-windows.ps1`), MCP named pipe, WASAPI audio, CUDA
-  pack, keychain. macOS-only: Swift bridges. Real recordings live only on George's old disk.
+  pack, keychain. macOS-only: Metal window preview, `.dmg`. Real recordings live only on George's old disk.

@@ -1,5 +1,4 @@
-//! The playback sound output: cpal on Windows and macOS, none elsewhere. The Mac's older Swift
-//! output (`native/macos/AeroShootPlayback.swift`) is still built but no longer called.
+//! The playback sound output: cpal on Windows and macOS, none elsewhere.
 #[cfg(any(windows, target_os = "macos"))]
 pub use super::audio_cpal::AudioOutput;
 

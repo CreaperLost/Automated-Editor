@@ -3237,7 +3237,7 @@ pub fn preview_attach_impl(
     state: &AppState,
     window_label: String,
     hit_mode: PreviewHitMode,
-    target: Option<crate::playback::preview::PreviewTarget>,
+    target: Option<crate::render::present::WindowTarget>,
 ) -> Result<PreviewStatus, String> {
     // No target means the webview preview, where frames are fetched by the page.
     state.preview.lock().attach(window_label, hit_mode, target)
@@ -3263,14 +3263,6 @@ pub fn preview_present_fixed_impl(
     state.preview.lock().present_fixed(r, g, b, generation)
 }
 
-pub fn preview_present_fixture_impl(
-    state: &AppState,
-    path: String,
-    generation: u64,
-) -> Result<PreviewStatus, String> {
-    state.preview.lock().present_fixture(&path, generation)
-}
-
 pub fn preview_status_impl(state: &AppState) -> PreviewStatus {
     state.preview.lock().status()
 }
@@ -3278,11 +3270,7 @@ pub fn preview_status_impl(state: &AppState) -> PreviewStatus {
 /// The preview quality in use: the one picked, or the default for the current surface.
 pub fn preview_quality_impl(state: &AppState) -> playback::PreviewQuality {
     let status = state.preview.lock().status();
-    let webview = if status.attached {
-        status.surface == "webview"
-    } else {
-        crate::media::media_backend() != crate::media::MediaBackend::Native
-    };
+    let webview = !status.attached || status.surface == "webview";
     state
         .preview_quality
         .lock()
