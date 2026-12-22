@@ -18,7 +18,9 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-6 FFmpeg bundled | Built: Martin Riedl's 9.1, Apple Silicon | An installed app on a Mac with no Homebrew |
 | MAC-11 Menu and shortcuts | Built | Real key presses |
 | MAC-12 Panels in WebKit | Sliders, selects and focus rings fixed | Transcript settings, Faceless Production panel, dropping files |
-| MAC-3, 9, 10, 15 | In progress | |
+| MAC-3 Preview in the window, on Metal | Built: a Metal view below the webview, mostly 60 fps presented for a 1080p60 clip | Seen on a real screen, covering and minimising, full screen, two displays, a packaged app |
+| MAC-15 Mac CI | Built, but no graphic render and no `parakeet` build yet | A run on GitHub |
+| MAC-9, 10 | In progress | |
 | MAC-5, 7, 8, 13, 14 | Not started | |
 
 **Tests:** 1,245 passed, 0 failed, 58 ignored on the FFmpeg path with MAC-1, 2, 4 and 6 together.
@@ -40,14 +42,13 @@ playback, transparent graphics) went into the shared path only.
 - FFmpeg still uses Apple's hardware through VideoToolbox, for decoding and encoding.
 - The cost is a bundled FFmpeg (GPL, a separate program), as on Windows.
 
-Until MAC-3 is built the preview goes to the page as JPEGs, which is the fallback Windows has too.
+The preview falls back to JPEGs sent to the page when it cannot draw in the window, as on Windows.
 `AEROEDITS_MEDIA_BACKEND=native` goes back to Swift until MAC-5.
 
 ## Step 1: the editor works on this Mac
 
 | ID | Work and acceptance | Size |
 |---|---|---|
-| <a id="mac-3"></a>MAC-3 | **Preview drawn in the window, on Metal.** Use the Windows underlay (`render/present.rs`) on the Mac: a window made see-through when it is created (wry's `set_background_color`, which Windows uses at run time, does nothing on a Mac), the window size from AppKit, Retina scale. **Try it first, in a day:** whether wgpu can draw under Tauri's webview here is the one unproven part of this plan. If not, keep the JPEG preview and measure it. Acceptance: menus and dialogs show over the preview; it follows a resize and a move between displays; 60 fps at 1080p. | M |
 | <a id="mac-5"></a>MAC-5 | **Remove the Swift bridges**, once 1 to 4 pass: `native/macos/`, the `build.rs` step, the FFI in `media/`, `export/` and `playback/native.rs`, `AEROEDITS_SKIP_SWIFT`. | S |
 
 ## Step 2: an app you can install
@@ -74,7 +75,7 @@ Until MAC-3 is built the preview goes to the page as JPEGs, which is the fallbac
 
 ## Order
 
-MAC-3's trial decides whether MAC-5 can go ahead. Then MAC-8 on an installed build, and MAC-13.
+MAC-8 on an installed build, which also proves MAC-3. Then MAC-5, and MAC-13.
 
 ## What only George can give
 
