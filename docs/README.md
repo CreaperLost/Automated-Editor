@@ -14,6 +14,7 @@ roadmap, fixed bug records cut to an index, historical review snapshots removed.
 | [Verification](verification.md) | Measured results, procedures and acceptance still missing |
 | [Fixed bugs](gap.md) | One line per GAP ID, so code comments that cite one still resolve |
 | [Research tab](research-tab.md) | TRK: tracking channels per niche (GTA 6 first), data sources, design, steps, channel list and first read; data in [gaming-research/](gaming-research/) |
+| [Transition to Aero Studio](transition-to-aero-studio.md) | STU: one app for ideas, recording, editing, thumbnails and publishing: sections, steps, order, open decisions |
 | [Skills for videos](skills-for-videos.md) | Links and notes on outside video skills (7 Dec research behind LAY-5, RES-3..5, FCL-11..13, GFX-10, QUAL-8, GAM-1) |
 
 Build/setup is in the [root README](../README.md#development) and [AGENTS.md](../AGENTS.md).
