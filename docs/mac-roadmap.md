@@ -25,7 +25,7 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-7 `.dmg` in GitHub releases | Built: signed ad hoc, attached to the draft with the Windows installer | A release on GitHub |
 | MAC-8 First run of the packaged app | Partly done, 22 December: opened the `.dmg` build's app, played, split, undid and redid from the Mac menu, changed the canvas, exported 30 s of 1080p60 from the Export window in about 16 s, quit cleanly | Real key presses, opening from Finder, Keychain, the graphics runtime, connecting an agent |
 | MAC-5 Swift bridges removed | Built: FFmpeg, wgpu and cpal are the only path, as on Windows | |
-| MAC-14 Speed and memory | Measured on the packaged app: [Verification](verification.md#the-packaged-mac-app-mac-14-22-dec). Export matches the recorded Windows rate with jump cuts; jumping about the timeline is slow | An hour-long edit, memory over a long session |
+| MAC-14 Speed and memory | Measured on the packaged app: [Verification](verification.md#the-packaged-mac-app-mac-14-22-dec). Export matches the recorded Windows rate with jump cuts; jumping about the timeline takes about 0.14 s, was 0.57 | An hour-long edit, memory over a long session |
 | MAC-13 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
 
 **Tests:** 1,247 passed, 0 failed, 58 ignored with everything built here together.

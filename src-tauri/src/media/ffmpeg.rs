@@ -766,10 +766,10 @@ const HWACCEL_CANDIDATES: &[&str] = &[];
 static HWACCEL_BROKEN: AtomicBool = AtomicBool::new(false);
 static HWACCEL_CHOSEN: OnceLock<Option<&'static str>> = OnceLock::new();
 
-/// The GPU decode API for a decoder of `path` at `limit`. On Windows the preview decodes in
-/// software: starting a D3D11/CUDA decoder costs about 300 ms more than a software one, and
-/// every seek and every cut far into a clip starts one; at preview sizes the CPU also decodes
-/// faster. Sources larger than 1600p still use the GPU, as does anything when it is forced.
+/// The GPU decode API for a decoder of `path` at `limit`. On Windows and macOS the preview
+/// decodes in software: starting a GPU decoder costs hundreds of milliseconds more than a
+/// software one, and every seek and every cut far into a clip starts one; at preview sizes the
+/// CPU also keeps up. Sources larger than 1600p still use the GPU, as does anything when it is forced.
 fn hwaccel_for_stream(path: &Path, info: &VideoInfo, limit: DecodeLimit) -> Option<&'static str> {
     if info.alpha != Alpha::None {
         // GPU decoders hand back frames without their alpha.
@@ -777,7 +777,11 @@ fn hwaccel_for_stream(path: &Path, info: &VideoInfo, limit: DecodeLimit) -> Opti
     }
     let forced = env::var(HWACCEL_ENV).is_ok_and(|v| !v.trim().is_empty());
     let pixels = info.width as u64 * info.height as u64;
-    if cfg!(windows) && limit.interactive && !forced && pixels <= SOFTWARE_PREVIEW_MAX_PIXELS {
+    if cfg!(any(windows, target_os = "macos"))
+        && limit.interactive
+        && !forced
+        && pixels <= SOFTWARE_PREVIEW_MAX_PIXELS
+    {
         return None;
     }
     hwaccel_for(path)

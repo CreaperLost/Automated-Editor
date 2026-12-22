@@ -332,8 +332,14 @@ parts (four jump cuts). Not the same footage as the Windows numbers above.
 | Drawing a frame | 11 ms typical, 15 ms p95 |
 | Jumping to another place (new decoder) | 0.7 s typical, 1.4 s worst, of 9 |
 
-Jumping is the slow part: the Mac starts a VideoToolbox decoder for each, which is slow to open;
-Windows decodes sources this size on the processor instead (`hwaccel_for_stream`).
+Jumping was slow because the Mac started a VideoToolbox decoder for each jump. Since then the
+preview decodes sources up to 1600p on the processor, as on Windows (`hwaccel_for_stream`). On the
+same video, 20 jumps with `perf_preview_jumps`, two runs each:
+
+| | VideoToolbox (before) | Processor (now) |
+|---|---|---|
+| A jump, typical / p95 | 570 / 1,310 ms | 140 / 314 ms |
+| Playing on, unpaced | 250 frames/s | 700 frames/s |
 
 ### Dense timelines and the webview fallback (PERF-3, 2 Nov)
 
