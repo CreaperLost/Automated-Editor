@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { History } from "lucide-react";
+import { History, MessageSquarePlus } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { formatTime } from "../../lib/format";
+import { IconButton } from "../ui";
 import type { ExportChangesView } from "../../lib/types";
 
 /// What changed in the edit since the last video export (DLV-6), each at its time in the edit
@@ -11,7 +12,9 @@ export const ChangesSinceExport: React.FC<{
   revision: number;
   refreshKey?: string;
   onShow: (timeUs: number) => void;
-}> = ({ projectHandle, revision, refreshKey, onShow }) => {
+  /** Starts a note for the agent at a change (NOTE-1); none while a short is on show. */
+  onNote?: (timeUs: number) => void;
+}> = ({ projectHandle, revision, refreshKey, onShow, onNote }) => {
   const [view, setView] = useState<ExportChangesView | null>(null);
   useEffect(() => {
     let live = true;
@@ -41,7 +44,7 @@ export const ChangesSinceExport: React.FC<{
       </summary>
       <ul className="mt-2 space-y-0.5" aria-label="Changes since the last video export">
         {view.changes.map((change, i) => (
-          <li key={i} className="flex gap-2 text-meta">
+          <li key={i} className="flex items-center gap-2 text-meta">
             {change.atUs !== undefined ? (
               <button
                 type="button"
@@ -55,7 +58,10 @@ export const ChangesSinceExport: React.FC<{
             ) : (
               <span className="shrink-0 w-32 text-studio-500">Whole video</span>
             )}
-            <span className="min-w-0 text-studio-200">{change.text}</span>
+            <span className="min-w-0 flex-1 text-studio-200">{change.text}</span>
+            {onNote && change.atUs !== undefined && (
+              <IconButton icon={MessageSquarePlus} size="sm" label={`Add a note at ${formatTime(change.atUs)}`} onClick={() => onNote(change.atUs!)} />
+            )}
           </li>
         ))}
         {view.more > 0 && <li className="text-meta text-studio-500">and {view.more} more</li>}

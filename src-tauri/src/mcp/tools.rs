@@ -223,6 +223,7 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::review::TOOLS.iter())
             .chain(super::search::TOOLS.iter())
             .chain(super::plan::TOOLS.iter())
+            .chain(super::notes::TOOLS.iter())
             .chain(super::faceless::TOOLS.iter())
             .chain(super::publish::TOOLS.iter())
             .chain(super::video_research::TOOLS.iter())
@@ -269,6 +270,8 @@ pub const MORE: &[&str] = &[
     "library_tag",
     "library_remove",
     "plan",
+    // NOTE-1 (23 Dec): `status` names the open ones.
+    "notes",
     // FCL-0 (7 Nov): faceless videos, not part of a tutorial edit.
     "faceless",
     "faceless_research",
@@ -471,7 +474,8 @@ static TOOLS: [ToolDef; 14] = [
         description: "Tools an edit rarely needs, left out of this list to save tokens: `tool` \
             alone gives one's description and arguments; with `args` it runs, as if called \
             directly. plan (the edit's plan, kept in the project: read it first when \
-            `status` names one). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
+            `status` names one). notes (the user's notes at moments of the video: read the open ones \
+            first). Shorts (made from a take, the Shorts tab): media_import (bring the take's \
             files in), short_from_take (make one), short_footage (the video's footage, B-roll \
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \
             video, the Clips tab): clips (list, create, find, range, rename, remove). Both: \

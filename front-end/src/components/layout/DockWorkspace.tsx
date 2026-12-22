@@ -55,6 +55,7 @@ const ShortsListPanel = React.lazy(() => import("../shorts/ShortsListPanel").the
 const ShortLookPanel = React.lazy(() => import("../shorts/ShortLookPanel").then((m) => ({ default: m.ShortLookPanel })));
 const StylePanel = React.lazy(() => import("../style/StylePanel").then((m) => ({ default: m.StylePanel })));
 const JoinsPanel = React.lazy(() => import("../review/JoinsPanel").then((m) => ({ default: m.JoinsPanel })));
+const NotesPanel = React.lazy(() => import("../review/NotesPanel").then((m) => ({ default: m.NotesPanel })));
 const SearchPanel = React.lazy(() => import("../review/SearchPanel").then((m) => ({ default: m.SearchPanel })));
 const FacelessPanel = React.lazy(() => import("../faceless/FacelessPanel").then((m) => ({ default: m.FacelessPanel })));
 
@@ -69,6 +70,7 @@ const COMPONENTS: Record<DockPanelId, React.FunctionComponent<IDockviewPanelProp
   jumpCuts: () => fill(<JumpCutsPanel />),
   noises: () => fill(<NoisesPanel />),
   joins: () => fill(<JoinsPanel />),
+  notes: () => fill(<NotesPanel />),
   search: () => fill(<SearchPanel />),
   timeline: () => fill(<Timeline />),
   shorts: () => fill(<ShortsListPanel />),

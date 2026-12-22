@@ -430,15 +430,46 @@ function mouthNoises(key: string, config: unknown): unknown {
   };
 }
 
+/** Notes for the agent (NOTE-1): one with a circle, one without, one whose moment was cut, one done. */
+let notes: Array<Record<string, unknown>> = [
+  { id: "n1", text: "Blur this name, it is a customer's", media: "recording", sourceUs: 1_000_000, editedUs: 1_000_000, mark: { shape: "circle", x: 0.3, y: 0.32, w: 0.2, h: 0.3 } },
+  { id: "n2", text: "Too slow here, tighten it", media: "recording", sourceUs: 4_200_000, editedUs: 4_200_000 },
+  { id: "n3", text: "Say what the button does", media: "recording", sourceUs: 2_300_000, editedUs: null },
+  { id: "n4", text: "Zoom in on the menu", media: "recording", sourceUs: 3_000_000, editedUs: 3_000_000,
+    closed: { by: "claude-code", did: "Added a 1.8x zoom on the menu from 0:03.0 to 0:04.5", at: "2026-12-23T10:00:00Z" } },
+].map((n) => ({ createdAt: "2026-12-23T09:00:00Z", ...n }));
+
+/** The note commands, kept while the page is open. */
+function noteAnswer(cmd: string, args: Record<string, unknown>): unknown {
+  const change = (part: Record<string, unknown>) => {
+    notes = notes.map((n) => (n.id === args.id ? { ...n, ...part } : n));
+  };
+  if (cmd === "project_note_anchor") return { media: "recording", sourceUs: args.editedUs };
+  if (cmd === "project_note_add") {
+    const at = args.at as { sourceUs: number };
+    notes = [...notes, { id: `n${notes.length + 1}`, ...at, text: args.text, ...(args.mark ? { mark: args.mark } : {}), createdAt: "2026-12-23T11:00:00Z", editedUs: at.sourceUs }];
+  }
+  if (cmd === "project_note_edit") change({ text: args.text });
+  if (cmd === "project_note_close") change({ closed: args.done ? { at: "2026-12-23T11:00:00Z" } : undefined });
+  if (cmd === "project_note_delete") notes = notes.filter((n) => n.id !== args.id);
+  return structuredClone(notes);
+}
+
+/** Where the playhead was last put. */
+let playheadUs = 0;
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
   if (cmd === "project_clip_thumbnails") return thumbnails((args.timesUs as number[]) ?? []);
   if (cmd === "pick_project_folder") return PROJECT_PATH;
   // The engine marks the preview available once it has drawn a frame; here one is always ready.
-  if (cmd === "playback_status") return { ...(answers.playback_status as object), previewAvailable: true };
+  if (cmd === "playback_seek") playheadUs = Number(args.editedUs ?? 0);
+  if (cmd === "playback_status" || cmd === "playback_seek")
+    return { ...(answers.playback_status as object), previewAvailable: true, positionUs: playheadUs };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "project_notes" || cmd.startsWith("project_note_")) return noteAnswer(cmd, args);
   if (cmd === "presets") return presets();
   if (cmd === "faceless_list") return structuredClone(FACELESS_LIST);
   if (cmd === "faceless_made" || cmd === "faceless_watchlist") return [];

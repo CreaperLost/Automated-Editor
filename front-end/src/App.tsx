@@ -3,6 +3,7 @@ import React, { Suspense, useEffect, useState } from "react";
 import { listenForProjects, listenForCaptionChanges } from "./lib/windowSync";
 import { startMacMenu } from "./lib/macMenu";
 import { startAgentSync } from "./stores/agentStore";
+import { startNotesSync } from "./stores/notesStore";
 import { ChevronRight, Clapperboard, Clock, FilePlus2, Film, Folder, FolderOpen, X } from "lucide-react";
 import { EditorTopBar } from "./components/navigation/EditorTopBar";
 import { StatusBar } from "./components/navigation/StatusBar";
@@ -94,6 +95,7 @@ export const App: React.FC = () => {
   useEffect(() => startMacMenu(), []);
   // What connected agents propose, for the Agent panel and the transcript's review list.
   useEffect(() => startAgentSync(), []);
+  useEffect(() => startNotesSync(), []);
   // An agent opened or created a project: show it as if opened from the menu.
   useEffect(() => {
     return listenTo<{ path: string; project: OpenedProject }>("aeroedits-agent-opened", (payload) => {

@@ -23,6 +23,7 @@ mod layouts;
 mod library;
 pub(crate) mod look_check;
 mod moments;
+mod notes;
 mod plan;
 mod pop_words;
 mod presets;
@@ -70,6 +71,8 @@ pub trait Host: Send + Sync + 'static {
     fn export_started(&self, _status: &crate::export::ExportStatus, _short: bool) {}
     /// The agent changed the joins to listen to: the Joins panel reloads and comes forward.
     fn joins_changed(&self) {}
+    /// The agent closed one of the user's notes: the Notes panel reloads.
+    fn notes_changed(&self) {}
     /// The agent moved the user's preview to `_at_us` to show them a moment: the editor
     /// leaves Shorts for the video and brings the playhead into view.
     fn show_moment(&self, _at_us: u64) {}
