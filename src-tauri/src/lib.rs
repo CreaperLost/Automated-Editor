@@ -82,14 +82,14 @@ use commands::*;
 #[cfg(feature = "tauri-app")]
 use tauri::{Manager, State};
 
-/// Set to `webview` to send preview frames to the page as JPEGs on Windows, as before the
-/// preview was drawn into the window.
+/// Set to `webview` to send preview frames to the page as JPEGs on Windows and macOS, as before
+/// the preview was drawn into the window.
 #[cfg(feature = "tauri-app")]
 const PREVIEW_ENV: &str = "AEROEDITS_PREVIEW";
 
-/// What the preview draws into: on macOS the NSWindow for the native preview view, on Windows
-/// the window itself under a webview made transparent; `None` where preview frames go to the
-/// webview instead.
+/// What the preview draws into: on Windows the window itself under a webview made transparent,
+/// on macOS a view of ours below that webview (the NSWindow with the Swift media path); `None`
+/// where preview frames go to the webview instead.
 #[cfg(feature = "tauri-app")]
 fn preview_target(
     app: &tauri::AppHandle,
@@ -115,7 +115,16 @@ fn preview_target(
     }
     #[cfg(not(windows))]
     {
+        #[cfg(target_os = "macos")]
+        if std::env::var(PREVIEW_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("webview")) {
+            return Ok(None);
+        }
         if media::media_backend() != media::MediaBackend::Native {
+            #[cfg(target_os = "macos")]
+            match layer_under_page(&window) {
+                Ok(layer) => return Ok(Some(playback::preview::PreviewTarget::Underlay(layer))),
+                Err(e) => eprintln!("[preview] cannot draw under the page, using the webview: {e}"),
+            }
             return Ok(None);
         }
         #[cfg(target_os = "macos")]
@@ -131,6 +140,29 @@ fn preview_target(
             Ok(None)
         }
     }
+}
+
+/// Makes the page see-through where it paints no background and puts the preview's layer below
+/// it. Tauri runs this at once on the main thread, where `preview_attach` is.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+fn layer_under_page(
+    window: &tauri::WebviewWindow,
+) -> Result<render::present::WindowTarget, String> {
+    let (sender, layer) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: Tauri's live WKWebView, on the main thread.
+            let _ = sender.send(unsafe { render::underlay_macos::layer_under(webview.inner()) });
+        })
+        .map_err(|e| format!("Could not reach the webview: {e}"))?;
+    let layer = layer
+        .try_recv()
+        .map_err(|_| "The webview did not answer".to_string())??;
+    window
+        .as_ref()
+        .set_background_color(Some(tauri::webview::Color(0, 0, 0, 0)))
+        .map_err(|e| format!("Could not make the page transparent: {e}"))?;
+    Ok(layer)
 }
 
 #[cfg(feature = "tauri-app")]

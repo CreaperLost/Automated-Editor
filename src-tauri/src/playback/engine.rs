@@ -105,7 +105,7 @@ fn warm_neighbours_once(state: &AppState, warmer: &DecoderWarmer, short_id: &str
     })
 }
 
-/// Drawing the preview straight into the window (Windows): the swapchain, kept across edits
+/// Drawing the preview straight into the window (Windows, macOS): the swapchain, kept across edits
 /// and seeks, and the layout it last drew with.
 #[derive(Default)]
 struct Underlay {
@@ -119,6 +119,16 @@ struct Underlay {
 }
 
 impl Underlay {
+    /// Notes the layout just drawn. A Mac window that was covered took no frame (`shown` is
+    /// false), and nothing tells the engine when it is uncovered: it tries again each tick.
+    fn drew(&mut self, shown: bool, layout_revision: u64) {
+        self.layout_revision = if shown || !cfg!(target_os = "macos") {
+            layout_revision
+        } else {
+            u64::MAX
+        };
+    }
+
     /// Counts a frame drawn; once a second, returns the rate drawn since the last time.
     fn count_presented(&mut self) -> Option<f64> {
         let started = *self.window.get_or_insert_with(std::time::Instant::now);
@@ -588,7 +598,7 @@ fn tick(
                     .evaluator
                     .present_again(&mut underlay.presenter, &window, &placement)
                 {
-                    Ok(_) => underlay.layout_revision = preview.layout_revision,
+                    Ok(shown) => underlay.drew(shown, preview.layout_revision),
                     Err(e) => fall_back_to_webview(app, state, underlay, e),
                 }
             }
@@ -598,10 +608,15 @@ fn tick(
             .evaluator
             .present_at(render_us, &mut underlay.presenter, &window, &placement)
         {
-            Ok(_) => {
+            Ok(shown) => {
                 *last_frame = Some(key);
-                underlay.layout_revision = preview.layout_revision;
-                let fps = underlay.count_presented();
+                underlay.drew(shown, preview.layout_revision);
+                // A covered Mac window took no frame.
+                let fps = if shown || !cfg!(target_os = "macos") {
+                    underlay.count_presented()
+                } else {
+                    None
+                };
                 state.preview.lock().mark_underlay_presented(fps);
                 state.playback.lock().mark_presented(generation);
                 if playing {
@@ -626,7 +641,7 @@ fn tick(
                     .evaluator
                     .present_again(&mut underlay.presenter, &window, &placement)
                 {
-                    Ok(_) => underlay.layout_revision = preview.layout_revision,
+                    Ok(shown) => underlay.drew(shown, preview.layout_revision),
                     Err(e) => fall_back_to_webview(app, state, underlay, e),
                 }
             }
@@ -650,7 +665,7 @@ fn tick(
                 .evaluator
                 .present_again(&mut underlay.presenter, &window, &placement)
             {
-                Ok(_) => underlay.layout_revision = preview.layout_revision,
+                Ok(shown) => underlay.drew(shown, preview.layout_revision),
                 Err(e) => fall_back_to_webview(app, state, underlay, e),
             }
         }

@@ -1,7 +1,7 @@
 import { PreviewFill } from "../../lib/types";
 
 /**
- * When the window draws the preview under the page (Windows), the page has to be see-through
+ * When the window draws the preview under the page (Windows, macOS), the page has to be see-through
  * over it: every element from the preview up to <html> stops painting its background. The
  * window paints those backgrounds instead, from the fills returned here, so the page looks
  * the same.

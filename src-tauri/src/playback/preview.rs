@@ -1,7 +1,7 @@
-//! Preview surface session. Geometry and lifetime are owned here. On macOS pixels go to a
-//! native child view; on Windows the compositor draws into the window under the webview,
-//! which is transparent over the preview (see [`crate::render::present`]); elsewhere frames
-//! are JPEG-encoded and fetched by the webview.
+//! Preview surface session. Geometry and lifetime are owned here. On Windows and macOS the
+//! compositor draws into the window under the webview, which is transparent over the preview
+//! (see [`crate::render::present`]); with the Swift media path on macOS pixels go to a native
+//! child view above it; elsewhere frames are JPEG-encoded and fetched by the webview.
 use crate::media::ffmpeg::DecodeLimit;
 use crate::render::present::{Fill, Placement, WindowTarget, MAX_FILLS};
 use serde::{Deserialize, Serialize};

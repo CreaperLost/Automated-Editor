@@ -83,6 +83,12 @@ cpal = "0.15"
 # Output device latency and changes, which cpal does not report (cpal already builds this).
 [target.'cfg(target_os = "macos")'.dependencies]
 coreaudio-sys = { version = "0.2", default-features = false, features = ["core_audio"] }
+# The view the preview is drawn into, below the webview (Tauri already builds these).
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphics", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation", "objc2-quartz-core"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSGeometry", "NSNotification", "NSString", "objc2-core-foundation"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation", "objc2-core-graphics"] }
 
 [target.'cfg(windows)'.dependencies]
 # The MCP pipe: only this Windows account may open it. FileSystem: exports to drives without

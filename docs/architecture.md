@@ -563,8 +563,8 @@ Rules that keep it fast (break one and it shows):
   never on every revision.
 - Long reads (transcript, cues, waveforms) run on the blocking pool, not Tauri's main thread.
 - The preview worker never blocks on the JPEG encoders (fallback path; two threads take turns and
-  a frame finishing after a newer one isn't shown); on Windows the preview is
-  drawn by wgpu under a transparent webview.
+  a frame finishing after a newer one isn't shown); on Windows and macOS the
+  preview is drawn by wgpu under a transparent webview (`AEROEDITS_PREVIEW=webview` turns it off).
 - A graphic waiting for its render shows its newest older render, found once per render
   generation, not by listing the cache folder every frame.
 - Sound-effect markers, like clips, are drawn only in the timeline's drawn time.
@@ -587,6 +587,11 @@ command. Windows then reports the app as not responding and closes it (`AppHangB
   `let` statements drop it at the end of the line.
 - The window presenter (`render/present.rs`) gets the window's Win32 handle once, when it is made,
   and measures the window with `GetClientRect` on the drawing thread.
+- On a Mac it draws into a Metal layer of our own view, placed below the webview in the window
+  (`render/underlay_macos.rs`). AppKit may only be asked on the main thread, so the view notes its
+  size in pixels and whether the window can be seen as they change, and the presenter reads the
+  notes. A window that cannot be seen is not drawn: it gets no drawables, and wgpu would wait for
+  one for ever.
 - Heavy synchronous commands belong in `async` + `spawn_blocking`.
 - To see a hang: `cdb -pv -p <pid> -c "~*k 40; qd"` (Windows SDK debuggers) prints every
   thread's stack without stopping the app; look for two threads each waiting on what the other
