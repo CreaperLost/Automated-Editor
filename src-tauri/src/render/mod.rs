@@ -12,6 +12,8 @@ use wgpu::util::DeviceExt;
 
 pub mod grade;
 pub mod present;
+#[cfg(target_os = "macos")]
+pub mod underlay_macos;
 use present::{Placement, WindowPresenter, WindowTarget};
 
 pub const COPIES_COMPOSITE: u32 = 2;

@@ -82,19 +82,19 @@ use commands::*;
 #[cfg(feature = "tauri-app")]
 use tauri::{Manager, State};
 
-/// Set to `webview` to send preview frames to the page as JPEGs on Windows, as before the
-/// preview was drawn into the window.
+/// Set to `webview` to send preview frames to the page as JPEGs on Windows and macOS, as before
+/// the preview was drawn into the window.
 #[cfg(feature = "tauri-app")]
 const PREVIEW_ENV: &str = "AEROEDITS_PREVIEW";
 
-/// What the preview draws into: on macOS the NSWindow for the native preview view, on Windows
-/// the window itself under a webview made transparent; `None` where preview frames go to the
-/// webview instead.
+/// What the preview draws into: on Windows the window itself under a webview made transparent,
+/// on macOS a view of ours below that webview; `None` where preview frames go to the webview
+/// instead.
 #[cfg(feature = "tauri-app")]
 fn preview_target(
     app: &tauri::AppHandle,
     window_label: &str,
-) -> Result<Option<playback::preview::PreviewTarget>, String> {
+) -> Result<Option<render::present::WindowTarget>, String> {
     let window = app
         .get_webview_window(window_label)
         .ok_or_else(|| format!("Unknown window label: {window_label}"))?;
@@ -109,28 +109,49 @@ fn preview_target(
             .as_ref()
             .set_background_color(Some(tauri::webview::Color(0, 0, 0, 0)))
             .map_err(|e| format!("Could not make the page transparent: {e}"))?;
-        Ok(Some(playback::preview::PreviewTarget::Underlay(
-            std::sync::Arc::new(window),
-        )))
+        Ok(Some(std::sync::Arc::new(window)))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        if media::media_backend() != media::MediaBackend::Native {
+        if std::env::var(PREVIEW_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("webview")) {
             return Ok(None);
         }
-        #[cfg(target_os = "macos")]
-        {
-            window
-                .ns_window()
-                .map(|w| Some(playback::preview::PreviewTarget::NativeView(w)))
-                .map_err(|e| format!("Failed to get NSWindow: {e}"))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = window;
-            Ok(None)
+        match layer_under_page(&window) {
+            Ok(layer) => Ok(Some(layer)),
+            Err(e) => {
+                eprintln!("[preview] cannot draw under the page, using the webview: {e}");
+                Ok(None)
+            }
         }
     }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = window;
+        Ok(None)
+    }
+}
+
+/// Makes the page see-through where it paints no background and puts the preview's layer below
+/// it. Tauri runs this at once on the main thread, where `preview_attach` is.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+fn layer_under_page(
+    window: &tauri::WebviewWindow,
+) -> Result<render::present::WindowTarget, String> {
+    let (sender, layer) = std::sync::mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            // SAFETY: Tauri's live WKWebView, on the main thread.
+            let _ = sender.send(unsafe { render::underlay_macos::layer_under(webview.inner()) });
+        })
+        .map_err(|e| format!("Could not reach the webview: {e}"))?;
+    let layer = layer
+        .try_recv()
+        .map_err(|_| "The webview did not answer".to_string())??;
+    window
+        .as_ref()
+        .set_background_color(Some(tauri::webview::Color(0, 0, 0, 0)))
+        .map_err(|e| format!("Could not make the page transparent: {e}"))?;
+    Ok(layer)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -1671,16 +1692,6 @@ fn preview_present_fixed(
     generation: Option<u64>,
 ) -> Result<playback::PreviewStatus, String> {
     commands::preview_present_fixed_impl(&state, r, g, b, generation.unwrap_or(0))
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn preview_present_fixture(
-    state: State<'_, AppState>,
-    path: String,
-    generation: Option<u64>,
-) -> Result<playback::PreviewStatus, String> {
-    commands::preview_present_fixture_impl(&state, path, generation.unwrap_or(0))
 }
 
 /// The latest webview preview frame newer than `after`: an 8-byte little-endian sequence
@@ -3979,9 +3990,89 @@ fn open_url(url: String) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Items of the Mac's Edit menu that the page does itself ([`mac_menu`]); the names are
+/// `EditMenuAction` in `front-end/src/lib/macMenu.ts`.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+const MAC_EDIT_ITEMS: [&str; 3] = ["undo", "redo", "selectAll"];
+
+/// The Mac's menu bar. WebKit gives the page every key first and the menu only those the page
+/// did not take, so the timeline keeps ⌘Z, ⌘C and the rest. Cut, Copy and Paste are the system's
+/// own, which is how a text field gets them. Undo, Redo and Select All go to the page, since the
+/// system's own undo knows only text and its Select All paints the whole window.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{
+        AboutMetadata, Menu, MenuItem, PredefinedMenuItem as Item, Submenu, WINDOW_SUBMENU_ID,
+    };
+    let info = app.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+    let line = || Item::separator(app);
+    let [undo, redo, select_all] = MAC_EDIT_ITEMS;
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                &info.name,
+                true,
+                &[
+                    &Item::about(app, None, Some(about))?,
+                    &line()?,
+                    &Item::services(app, None)?,
+                    &line()?,
+                    &Item::hide(app, None)?,
+                    &Item::hide_others(app, None)?,
+                    &Item::show_all(app, None)?,
+                    &line()?,
+                    &Item::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &MenuItem::with_id(app, undo, "Undo", true, Some("Cmd+Z"))?,
+                    &MenuItem::with_id(app, redo, "Redo", true, Some("Cmd+Shift+Z"))?,
+                    &line()?,
+                    &Item::cut(app, None)?,
+                    &Item::copy(app, None)?,
+                    &Item::paste(app, None)?,
+                    &MenuItem::with_id(app, select_all, "Select All", true, Some("Cmd+A"))?,
+                ],
+            )?,
+            &Submenu::with_items(app, "View", true, &[&Item::fullscreen(app, None)?])?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                "Window",
+                true,
+                &[
+                    &Item::minimize(app, None)?,
+                    &Item::maximize(app, None)?,
+                    &line()?,
+                    &Item::close_window(app, None)?,
+                ],
+            )?,
+        ],
+    )
+}
+
 #[cfg(feature = "tauri-app")]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(mac_menu).on_menu_event(|app, event| {
+        use tauri::Emitter;
+        if MAC_EDIT_ITEMS.contains(&event.id().as_ref()) {
+            let _ = app.emit("aeroedits-edit-menu", event.id().as_ref());
+        }
+    });
+    builder
         .manage(commands::AppState::default())
         .manage(commands::transcript::TranscriptState::default())
         .setup(|app| {
@@ -4129,7 +4220,6 @@ pub fn run() {
             preview_attach,
             preview_layout,
             preview_present_fixed,
-            preview_present_fixture,
             preview_status,
             preview_frame,
             preview_quality,

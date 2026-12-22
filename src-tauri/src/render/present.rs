@@ -1,5 +1,6 @@
-//! Draws the preview straight into the editor window (Windows): the compositor's frame goes to
-//! a swapchain on the window, under the webview, which is transparent over the preview. Nothing
+//! Draws the preview straight into the editor window (Windows and macOS): the compositor's frame
+//! goes to a swapchain on the window (macOS: on a view below the webview in it, see
+//! `underlay_macos`), under the webview, which is transparent over the preview. Nothing
 //! is read back, encoded or sent to the page, and menus and dialogs the page draws over the
 //! preview stay on top of it.
 //!
@@ -264,17 +265,25 @@ fn scissor(clip: Option<Rect>, surface: (u32, u32)) -> Option<[u32; 4]> {
 }
 
 /// The window a [`WindowPresenter`] draws into.
+#[cfg(not(target_os = "macos"))]
 pub type WindowTarget = Arc<dyn wgpu::WindowHandle>;
 
+/// The layer below the webview a [`WindowPresenter`] draws into.
+#[cfg(target_os = "macos")]
+pub type WindowTarget = Arc<super::underlay_macos::WindowLayer>;
+
 /// Lends a shared window to the surface, which wants to own its handle source.
+#[cfg(not(target_os = "macos"))]
 struct SharedWindow(WindowTarget);
 
+#[cfg(not(target_os = "macos"))]
 impl wgpu::rwh::HasWindowHandle for SharedWindow {
     fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
         self.0.window_handle()
     }
 }
 
+#[cfg(not(target_os = "macos"))]
 impl wgpu::rwh::HasDisplayHandle for SharedWindow {
     fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
         self.0.display_handle()
@@ -304,6 +313,15 @@ impl WindowPresenter {
         window: WindowTarget,
         compositor_id: u64,
     ) -> Result<Self, String> {
+        // SAFETY: the presenter keeps the layer for as long as the surface.
+        #[cfg(target_os = "macos")]
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                window.as_ptr(),
+            ))
+        }
+        .map_err(|e| format!("Could not draw into the window: {e}"))?;
+        #[cfg(not(target_os = "macos"))]
         let surface = instance
             .create_surface(wgpu::SurfaceTarget::Window(Box::new(SharedWindow(
                 window.clone(),
@@ -419,6 +437,8 @@ impl WindowPresenter {
                 view_formats: vec![],
             },
         );
+        #[cfg(target_os = "macos")]
+        self.window.let_drawables_time_out();
         self.configured = Some((width, height));
     }
 }
@@ -462,7 +482,13 @@ fn client_size_of(hwnd: isize) -> Result<(u32, u32), String> {
     Ok(((right - left).max(0) as u32, (bottom - top).max(0) as u32))
 }
 
-#[cfg(not(windows))]
+/// The size of the layer in pixels, as its view last noted it.
+#[cfg(target_os = "macos")]
+fn client_size(window: &WindowTarget) -> Result<(u32, u32), String> {
+    Ok(window.drawable_size())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn client_size(_window: &WindowTarget) -> Result<(u32, u32), String> {
     Err("The window preview is only drawn this way on Windows".into())
 }

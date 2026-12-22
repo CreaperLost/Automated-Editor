@@ -1,7 +1,8 @@
 //! The built-in model for the filler and retake review: Qwen3.5 4B, 4-bit (Q4_K_M, 2.7 GB),
 //! run inside the app by llama.cpp on the GPU through Vulkan, so it is free, private and needs
 //! no key. Vulkan comes with every GPU driver, so nothing else is installed; without a GPU it
-//! runs on the CPU, slowly.
+//! runs on the CPU, slowly. On a Mac llama.cpp uses Metal, part of macOS; its GPU shares the
+//! computer's memory, so the model is refused while too little is free (see `memory_problem`).
 //!
 //! It reads only the windows the local pass flagged (see `candidates`), one page at a time,
 //! and answers in the same JSON as the OpenRouter review. A grammar made from that JSON's
@@ -41,9 +42,82 @@ pub fn compiled_in() -> bool {
     cfg!(feature = "local-llm")
 }
 
-/// The model is in this build and downloaded.
+/// The model is in this build, downloaded, and would load now.
 pub fn ready() -> bool {
-    compiled_in() && present(&default_dir())
+    compiled_in() && present(&default_dir()) && memory_problem().is_none()
+}
+
+/// Why the model should not be loaded now: a Mac's GPU has no memory of its own, and a model
+/// larger than what is free sends the whole computer into swap. Other systems are not asked.
+pub fn memory_problem() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        memory::problem(memory::available()?)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod memory {
+    /// What one review takes: the weights, and an estimate for its context and Metal's buffers.
+    const NEEDED_BYTES: u64 = super::MODEL_BYTES + 800_000_000;
+
+    pub fn problem(available: u64) -> Option<String> {
+        (available < NEEDED_BYTES).then(|| {
+            format!(
+                "The local model needs about {:.1} GB of free memory and this Mac has {:.1} GB. \
+                 Close some apps and try again, or review with a cloud model",
+                NEEDED_BYTES as f64 / 1e9,
+                available as f64 / 1e9
+            )
+        })
+    }
+
+    /// The memory macOS can give without swapping: the system-wide free percentage that
+    /// `memory_pressure` prints, of all memory. None when macOS does not say.
+    pub fn available() -> Option<u64> {
+        let percent = sysctl::<i32>(c"kern.memorystatus_level")?;
+        let total = sysctl::<u64>(c"hw.memsize")?;
+        Some(total / 100 * percent.clamp(0, 100) as u64)
+    }
+
+    fn sysctl<T: Default>(name: &std::ffi::CStr) -> Option<T> {
+        let mut value = T::default();
+        let size = std::mem::size_of::<T>();
+        let mut len = size;
+        // SAFETY: a NUL-terminated name, and room for `len` bytes; only integers are read.
+        let status = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                (&mut value as *mut T).cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        (status == 0 && len == size).then_some(value)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn too_little_free_memory_is_refused_with_both_numbers() {
+            let why = problem(2_000_000_000).unwrap();
+            assert!(why.contains("3.5 GB") && why.contains("2.0 GB"), "{why}");
+            assert_eq!(problem(NEEDED_BYTES), None);
+        }
+
+        #[test]
+        fn this_mac_says_how_much_memory_it_has_free() {
+            let free = available().unwrap();
+            assert!(free > 0 && free <= sysctl::<u64>(c"hw.memsize").unwrap());
+        }
+    }
 }
 
 pub fn download(
@@ -85,7 +159,7 @@ mod engine {
     /// llama.cpp is set up once per process.
     static BACKEND: OnceLock<Result<LlamaBackend, String>> = OnceLock::new();
 
-    fn backend() -> Result<&'static LlamaBackend, String> {
+    pub(super) fn backend() -> Result<&'static LlamaBackend, String> {
         BACKEND
             .get_or_init(|| {
                 if !vulkan_present() {
@@ -101,6 +175,7 @@ mod engine {
     }
 
     /// The Vulkan loader is delay-loaded: llama.cpp touches it only after this says it exists.
+    /// A Mac runs on Metal instead, which is always there.
     fn vulkan_present() -> bool {
         #[cfg(windows)]
         {
@@ -124,6 +199,9 @@ mod engine {
             let path = dir.join(super::FILE);
             if !path.is_file() {
                 return Err("Download the local model in transcription settings first".into());
+            }
+            if let Some(why) = super::memory_problem() {
+                return Err(why);
             }
             let backend = backend()?;
             // Every layer on the GPU; llama.cpp keeps on the CPU what the GPU cannot hold.
@@ -273,6 +351,20 @@ mod tests {
         assert_eq!(schema["required"][0], "cuts");
     }
 
+    /// llama.cpp starts and finds the Mac's GPU, and takes the answer grammar. No model needed.
+    #[cfg(all(target_os = "macos", feature = "local-llm"))]
+    #[test]
+    fn llama_finds_the_gpu_through_metal() {
+        engine::backend().unwrap();
+        let devices = llama_cpp_2::list_llama_ggml_backend_devices();
+        for d in &devices {
+            println!("{} on {}: {}", d.name, d.backend, d.description);
+        }
+        assert!(devices.iter().any(|d| d.backend == "MTL"));
+        assert!(!devices.iter().any(|d| d.backend == "Vulkan"));
+        llama_cpp_2::json_schema_to_grammar(ANSWER_SCHEMA).unwrap();
+    }
+
     /// `AEROEDITS_LLM_PROBE=1 cargo test --release --lib --features local-llm local_llm_probe
     /// -- --ignored --nocapture`: answers one English and one Greek page, timed.
     #[cfg(feature = "local-llm")]
@@ -282,7 +374,7 @@ mod tests {
         use super::super::client::JsonModel;
         use crate::transcript::Language;
         let mut model = LocalModel::load(&default_dir()).unwrap();
-        // The first answer also compiles Vulkan pipelines: warm up before timing.
+        // The first answer also compiles the GPU's pipelines: warm up before timing.
         let _ = model.complete_json("Answer {\"cuts\":[]}.", "[0]hi");
         for (language, page) in [
             (Language::English, "Window 1 of 1, check: [3] \"like\" (filler?); [8]-[12] \"so we can\" said again (retake?)\n[0]Today [1]we [2]are [3]like [4]going [5]to [6]build [7]it, (pause 0.8s) [8]so [9]we [10]can (pause 1.1s) [11]so [12]we [13]can [14]see [15]the [16]result."),

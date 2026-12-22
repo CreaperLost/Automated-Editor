@@ -319,6 +319,28 @@ edit/undo 12 ms; preview rebuild about 7 ms; audio mixer 122 ms first / 13 ms ca
 Use `src-tauri/src/perf.rs` with `AERO_PROBE=<real recording directory>` for comparisons;
 these old figures are context, not performance promises for the current build.
 
+### The packaged Mac app (MAC-14, 22 Dec)
+
+An M1 on battery, the release `.dmg` build, 30 s of 1080p60 from a 13:46 YouTube video in five
+parts (four jump cuts). Not the same footage as the Windows numbers above.
+
+| | Measured |
+|---|---|
+| Export, 1080p60, VideoToolbox | 18.5 and 16.5 s: 1.6 and 1.8× realtime |
+| Memory while exporting, highest | App 335 MB, its FFmpeg processes 1.0-1.2 GB (shared memory counted more than once) |
+| Preview while playing | 60 fps presented (median of 58 readings); 14 readings were under 55, most seen where playback started or the window changed |
+| Drawing a frame | 11 ms typical, 15 ms p95 |
+| Jumping to another place (new decoder) | 0.7 s typical, 1.4 s worst, of 9 |
+
+Jumping was slow because the Mac started a VideoToolbox decoder for each jump. Since then the
+preview decodes sources up to 1600p on the processor, as on Windows (`hwaccel_for_stream`). On the
+same video, 20 jumps with `perf_preview_jumps`, two runs each:
+
+| | VideoToolbox (before) | Processor (now) |
+|---|---|---|
+| A jump, typical / p95 | 570 / 1,310 ms | 140 / 314 ms |
+| Playing on, unpaced | 250 frames/s | 700 frames/s |
+
 ### Dense timelines and the webview fallback (PERF-3, 2 Nov)
 
 Synthetic project in the Vite dev build, measured from the store change through layout (not

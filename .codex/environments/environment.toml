@@ -16,7 +16,7 @@ command = "cd src-tauri && cargo tauri dev --features tauri-app"
 
 # Tauri builds the frontend through beforeBuildCommand and packages the app.
 # Install build dependencies here too: VibeRunner Build does not run Setup first.
-# Windows and Linux bundle FFmpeg; macOS uses the native Swift bridges.
+# Every platform decodes and encodes with FFmpeg.
 [[actions]]
 name = "Build"
 icon = "build"

@@ -2473,7 +2473,11 @@ fn sound_text(
             if crate::media::sound_split::model_present(
                 &crate::media::sound_split::default_model_dir()
             ) {
-                " (slow here: no NVIDIA GPU ready)".to_string()
+                if cfg!(target_os = "macos") {
+                    " (slow here: it runs on the processor)".to_string()
+                } else {
+                    " (slow here: no NVIDIA GPU ready)".to_string()
+                }
             } else {
                 format!(
                     "; the first time downloads {} MB: ask the user",
