@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Layers, Trash2 } from "lucide-react";
 import { InspectorSection, NumberGrid, RangeRow } from "./InspectorSection";
 import { useProjectStore } from "../../stores/projectStore";
+import { clickHint } from "../../stores/hotkeyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { api } from "../../lib/ipc";
 import {
@@ -424,7 +425,7 @@ export const TrackClipSection: React.FC = () => {
       <label className="flex items-center justify-between text-label text-studio-300">
         <span>
           Starts at (s)
-          <Help>{`Drag the clip to move it along or between ${track.kind} tracks, its edges to trim it. Alt+click picks it without what it is linked to.`}</Help>
+          <Help>{`Drag the clip to move it along or between ${track.kind} tracks, its edges to trim it. ${clickHint("alone")} picks it without what it is linked to.`}</Help>
         </span>
         <input
           key={`${clip.id}-${clip.startUs}`}

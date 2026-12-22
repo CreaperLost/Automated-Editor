@@ -4,6 +4,7 @@ import { AlertCircle, Check, ChevronDown, ChevronRight, Download, KeyRound, X } 
 import { api } from "../../lib/ipc";
 import { AiSettings, AiSettingsView, ModelDownloadProgress, TranscriptSettings, TranscriptSettingsView } from "../../lib/types";
 import { Segmented, DialogBackdrop } from "../ui";
+import { isMac } from "../../stores/hotkeyStore";
 import { useUiMode } from "../../stores/uiModeStore";
 import { errorMessage } from "../../lib/format";
 import { listenTo } from "../../lib/windowSync";
@@ -286,7 +287,8 @@ export const TranscriptSettingsModal: React.FC<{
                     {
                       value: "local",
                       label: "On this computer",
-                      title: "NVIDIA Parakeet: free and private, English only",
+                      // On a Mac the maker's name only suggests a graphics card it does not need.
+                      title: `${isMac ? "" : "NVIDIA "}Parakeet: free and private, English only`,
                       disabled: !view.parakeetAvailable,
                     },
                     { value: "online", label: "Online", title: "ElevenLabs Scribe, or Scribe through OpenRouter" },

@@ -4011,9 +4011,89 @@ fn open_url(url: String) -> Result<(), String> {
     result.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Items of the Mac's Edit menu that the page does itself ([`mac_menu`]); the names are
+/// `EditMenuAction` in `front-end/src/lib/macMenu.ts`.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+const MAC_EDIT_ITEMS: [&str; 3] = ["undo", "redo", "selectAll"];
+
+/// The Mac's menu bar. WebKit gives the page every key first and the menu only those the page
+/// did not take, so the timeline keeps ⌘Z, ⌘C and the rest. Cut, Copy and Paste are the system's
+/// own, which is how a text field gets them. Undo, Redo and Select All go to the page, since the
+/// system's own undo knows only text and its Select All paints the whole window.
+#[cfg(all(feature = "tauri-app", target_os = "macos"))]
+fn mac_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{
+        AboutMetadata, Menu, MenuItem, PredefinedMenuItem as Item, Submenu, WINDOW_SUBMENU_ID,
+    };
+    let info = app.package_info();
+    let about = AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        ..Default::default()
+    };
+    let line = || Item::separator(app);
+    let [undo, redo, select_all] = MAC_EDIT_ITEMS;
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                &info.name,
+                true,
+                &[
+                    &Item::about(app, None, Some(about))?,
+                    &line()?,
+                    &Item::services(app, None)?,
+                    &line()?,
+                    &Item::hide(app, None)?,
+                    &Item::hide_others(app, None)?,
+                    &Item::show_all(app, None)?,
+                    &line()?,
+                    &Item::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &MenuItem::with_id(app, undo, "Undo", true, Some("Cmd+Z"))?,
+                    &MenuItem::with_id(app, redo, "Redo", true, Some("Cmd+Shift+Z"))?,
+                    &line()?,
+                    &Item::cut(app, None)?,
+                    &Item::copy(app, None)?,
+                    &Item::paste(app, None)?,
+                    &MenuItem::with_id(app, select_all, "Select All", true, Some("Cmd+A"))?,
+                ],
+            )?,
+            &Submenu::with_items(app, "View", true, &[&Item::fullscreen(app, None)?])?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                "Window",
+                true,
+                &[
+                    &Item::minimize(app, None)?,
+                    &Item::maximize(app, None)?,
+                    &line()?,
+                    &Item::close_window(app, None)?,
+                ],
+            )?,
+        ],
+    )
+}
+
 #[cfg(feature = "tauri-app")]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(mac_menu).on_menu_event(|app, event| {
+        use tauri::Emitter;
+        if MAC_EDIT_ITEMS.contains(&event.id().as_ref()) {
+            let _ = app.emit("aeroedits-edit-menu", event.id().as_ref());
+        }
+    });
+    builder
         .manage(commands::AppState::default())
         .manage(commands::transcript::TranscriptState::default())
         .setup(|app| {

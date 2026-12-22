@@ -3281,7 +3281,7 @@ pub fn preview_quality_impl(state: &AppState) -> playback::PreviewQuality {
     let webview = if status.attached {
         status.surface == "webview"
     } else {
-        !cfg!(target_os = "macos")
+        crate::media::media_backend() != crate::media::MediaBackend::Native
     };
     state
         .preview_quality
