@@ -18,12 +18,13 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-6 FFmpeg bundled | Built: Martin Riedl's 9.1, Apple Silicon | An installed app on a Mac with no Homebrew |
 | MAC-11 Menu and shortcuts | Built | Real key presses |
 | MAC-12 Panels in WebKit | Sliders, selects and focus rings fixed | Transcript settings, Faceless Production panel, dropping files |
-| MAC-3 Preview in the window, on Metal | Built: a Metal view below the webview, mostly 60 fps presented for a 1080p60 clip | Seen on a real screen, covering and minimising, full screen, two displays, a packaged app |
+| MAC-3 Preview in the window, on Metal | Built. In the packaged app: a real 1080p60 video at 60 fps presented across cuts, in a window and in full screen, back at once after minimising, menus and the Export window drawn over it | Two displays |
 | MAC-15 Mac CI | Built, but no graphic render and no `parakeet` build yet | A run on GitHub |
 | MAC-9 Models on ONNX Runtime | Built, on the CPU: transcription, faces, cut-out, depth, draft voice, sound split | Any model run on real work: words, speed, memory; Core ML against the CPU |
 | MAC-10 Local review model on Metal | Built. Refused when under about 3.5 GB is free | A review with the model |
 | MAC-7 `.dmg` in GitHub releases | Built: signed ad hoc, attached to the draft with the Windows installer | A release on GitHub |
-| MAC-5, 8, 13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
+| MAC-8 First run of the packaged app | Partly done, 22 December: opened the `.dmg` build's app, played, split, undid and redid from the Mac menu, changed the canvas, exported 30 s of 1080p60 from the Export window in about 16 s, quit cleanly | Real key presses, opening from Finder, Keychain, the graphics runtime, connecting an agent |
+| MAC-5, 13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
 
 **Tests:** 1,245 passed, 0 failed, 58 ignored on the FFmpeg path with MAC-1, 2, 4 and 6 together.
 With no window, the app made a project from a made-up recording and exported it with the bundled
