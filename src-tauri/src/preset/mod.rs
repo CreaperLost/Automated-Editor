@@ -361,6 +361,14 @@ fn gta6(all: &[Preset]) -> Preset {
             "windowCrop": false
         }),
     );
+    // Short lines of capitals, always centred, with no commas or full stops.
+    values.insert(
+        "captions".into(),
+        serde_json::json!({
+            "enabled": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
+            "uppercase": true, "punctuation": false, "clearCamera": false
+        }),
+    );
     let mut choices = base.choices.clone();
     choices.insert(
         "graphics".into(),
@@ -377,7 +385,7 @@ fn gta6(all: &[Preset]) -> Preset {
     Preset {
         name: GTA6.into(),
         description: "A GTA 6 gameplay video (myths first), long form (16:9), Greek or \
-            English: High energy's cut, captions and hits, with a swoosh wipe and a typed card \
+            English: a tight cut by the speech, captions and hits, with a swoosh wipe and a typed card \
             for each myth, a verdict stamp or blinking check, stickers, and a change on screen \
             every few seconds."
             .into(),
@@ -876,6 +884,14 @@ mod tests {
         );
         assert!(!layout.window_crop);
         assert_eq!(layout.screen_scale_pct, 100.0);
+    }
+
+    #[test]
+    fn gta_6_cuts_by_the_speech_and_not_the_game_sound() {
+        let preset = builtin().into_iter().find(|p| p.name == GTA6).unwrap();
+        assert_eq!(preset.choices["gaps"]["preset"], "tight");
+        assert!(preset.method.contains("never `protect` the game sound"));
+        assert!(!preset.method.contains("keepGameMoments"));
     }
 
     #[test]

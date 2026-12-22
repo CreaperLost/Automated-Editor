@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, Tag, Trash2, X } from "lucide-react";
 import { Badge, Button, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api, isTauriEnvironment } from "../../lib/ipc";
@@ -13,7 +13,7 @@ import type {
   GraphicsInstallProgress,
   GraphicsRuntimeStatus,
 } from "../../lib/types";
-import { formatSeconds, libraryChanged, useGraphicsLibrary, useGraphicsUpdates } from "./graphicsEvents";
+import { formatSeconds, libraryChanged, splitTags, useGraphicsLibrary, useGraphicsUpdates, useStyles } from "./graphicsEvents";
 import { formatTime } from "../../lib/format";
 import { listenTo } from "../../lib/windowSync";
 
@@ -34,6 +34,9 @@ export const GraphicsPanel: React.FC = () => {
   const [error, setError] = useState<string>();
   const [filter, setFilter] = useState<"all" | "builtin" | "mine">("all");
   const [picked, setPicked] = useState<string>();
+  const [search, setSearch] = useState("");
+  const [tag, setTag] = useState<string>();
+  const [allTags, setAllTags] = useState(false);
   const handle = openedProject?.projectHandle;
   const revision = openedProject?.revision;
 
@@ -133,7 +136,24 @@ export const GraphicsPanel: React.FC = () => {
   };
 
   const ready = runtime?.installed ?? false;
-  const shown = templates.filter((t) => t.name !== "blank");
+  // What the cards are drawn in; other edits leave them as they are.
+  const styles = useStyles(handle, revision);
+  const style = styles?.styles.find((s) => s.name === styles.projectStyle)?.style;
+  const look = JSON.stringify([style, styles?.colorSet, openedProject?.layout?.aspectRatio]);
+  const drawn = useDrawnCards(handle, look, library);
+  const wanted = (texts: string[], tags: string[]) => {
+    const text = [...texts, ...tags].join(" ").toLowerCase();
+    return (!tag || tags.includes(tag)) && search.toLowerCase().split(/\s+/).every((word) => text.includes(word));
+  };
+  const everyTemplate = templates.filter((t) => t.name !== "blank");
+  const shown = everyTemplate.filter((t) => wanted([t.name, t.label, t.description], t.tags));
+  const shownLibrary = library.filter((i) => wanted([i.name, i.label, i.useWhen], i.tags));
+  // The tags of what the All / Built-in / Mine choice shows, the most used first.
+  const counts = new Map<string, number>();
+  for (const t of [...(filter !== "mine" ? everyTemplate : []), ...(filter !== "builtin" ? library : [])])
+    for (const name of t.tags) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const tags = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
+  const shownTags = allTags ? tags : tags.filter((t, i) => i < 8 || t === tag);
   const portrait = openedProject?.layout?.aspectRatio === "9:16";
 
   return (
@@ -199,6 +219,37 @@ export const GraphicsPanel: React.FC = () => {
             ]}
           />
         </div>
+        <input
+          type="search"
+          aria-label="Search graphics"
+          placeholder="Search by name, tag or use"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
+        />
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Filter by tag">
+          {shownTags.map((name) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={tag === name}
+              onClick={() => setTag(tag === name ? undefined : name)}
+              className={cn(
+                "px-1.5 py-0.5 rounded-full border text-meta",
+                tag === name
+                  ? "bg-accent/30 border-accent-hover text-white"
+                  : "bg-studio-850 border-studio-800 text-studio-400 hover:text-white",
+              )}
+            >
+              {name}
+            </button>
+          ))}
+          {tags.length > 8 && (
+            <button type="button" onClick={() => setAllTags(!allTags)} className="px-1.5 py-0.5 text-meta text-studio-500 hover:text-white">
+              {allTags ? "Fewer" : "More"}
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-1.5" role="list" aria-label="Graphics to add">
           {filter !== "mine" &&
             shown.map((template) => (
@@ -210,7 +261,8 @@ export const GraphicsPanel: React.FC = () => {
                 hint={`${template.description} · ${formatSeconds(template.lengthUs)}`}
                 length={formatSeconds(template.lengthUs)}
                 handle={handle}
-                revision={revision}
+                look={look}
+                drawn={drawn}
                 ready={ready}
                 portrait={portrait}
                 selected={picked === `t-${template.name}`}
@@ -220,12 +272,13 @@ export const GraphicsPanel: React.FC = () => {
               />
             ))}
           {filter !== "builtin" &&
-            library.map((item) => (
+            shownLibrary.map((item) => (
               <LibraryCard
                 key={`${item.id}-${item.updatedAt}`}
                 item={item}
                 handle={handle}
-                revision={revision}
+                look={look}
+                drawn={drawn}
                 ready={ready}
                 portrait={portrait}
                 selected={picked === `l-${item.id}`}
@@ -236,6 +289,10 @@ export const GraphicsPanel: React.FC = () => {
               />
             ))}
         </div>
+        {(search.trim() || tag) &&
+          (filter === "mine" ? 0 : shown.length) + (filter === "builtin" ? 0 : shownLibrary.length) === 0 && (
+            <p className="px-1 text-meta text-studio-500">No graphic matches. Clear the search or the tag.</p>
+          )}
         {filter === "mine" && library.length === 0 && (
           <p className="px-1 text-meta text-studio-500 leading-relaxed">
             Graphics you save from a project (Inspector, Save to library) show here, to use in any project.
@@ -303,7 +360,8 @@ export const GraphicsPanel: React.FC = () => {
 const LibraryCard: React.FC<{
   item: GraphicLibraryItem;
   handle?: string;
-  revision?: number;
+  look: string;
+  drawn?: DrawnCards;
   ready: boolean;
   portrait: boolean;
   selected: boolean;
@@ -311,9 +369,10 @@ const LibraryCard: React.FC<{
   canAdd: boolean;
   onUse: () => void;
   onRemove: () => void;
-}> = ({ item, handle, revision, ready, portrait, selected, onSelect, canAdd, onUse, onRemove }) => {
+}> = ({ item, handle, look, drawn, ready, portrait, selected, onSelect, canAdd, onUse, onRemove }) => {
   const [sheet, setSheet] = useState<string | null>();
   const [open, setOpen] = useState(false);
+  const [tagging, setTagging] = useState<string>();
   const toggle = () => {
     setOpen((was) => !was);
     if (sheet === undefined)
@@ -332,7 +391,8 @@ const LibraryCard: React.FC<{
         hint={`${item.useWhen || item.name}${from}`}
         length={formatSeconds(item.lengthUs)}
         handle={handle}
-        revision={revision}
+        look={look}
+        drawn={drawn}
         ready={ready}
         portrait={portrait}
         selected={selected}
@@ -369,6 +429,16 @@ const LibraryCard: React.FC<{
               />
             )}
             <IconButton
+              icon={Tag}
+              size="sm"
+              className="bg-studio-900/90"
+              label={item.tags.length ? `Tags: ${item.tags.join(", ")}` : "Add tags"}
+              onClick={(e) => {
+                e.stopPropagation();
+                setTagging(tagging === undefined ? item.tags.join(", ") : undefined);
+              }}
+            />
+            <IconButton
               icon={Trash2}
               size="sm"
               className="bg-studio-900/90"
@@ -381,6 +451,30 @@ const LibraryCard: React.FC<{
           </>
         }
       />
+      {tagging !== undefined && (
+        <form
+          className="col-span-full flex gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void api
+              .graphicsLibraryTag(item.id, splitTags(tagging))
+              .then(libraryChanged)
+              .finally(() => setTagging(undefined));
+          }}
+        >
+          <input
+            autoFocus
+            aria-label={`Tags of "${item.label}", split by commas`}
+            placeholder="gta, myth, opener"
+            value={tagging}
+            onChange={(e) => setTagging(e.target.value)}
+            className="flex-1 min-w-0 bg-studio-950 text-studio-100 text-label rounded-sm px-2 py-1 border border-studio-700 focus:outline-hidden focus:border-accent-hover"
+          />
+          <Button size="sm" variant="primary" type="submit">
+            Save tags
+          </Button>
+        </form>
+      )}
       {open && sheet && (
         <img
           src={sheet}
@@ -392,39 +486,93 @@ const LibraryCard: React.FC<{
   );
 };
 
-/** Cards already drawn, by what asked for them (the project's revision included). */
-const cards = new Map<string, GraphicCard | null>();
-/** One card is drawn at a time: each may start the renderer for a few seconds. */
-let cardQueue: Promise<unknown> = Promise.resolve();
+/** Cards already drawn, by project, look and graphic. */
+const cards = new Map<string, GraphicCard>();
+/** Cards that failed to draw in a look: not asked for again. */
+const failedCards = new Set<string>();
+/** Each draw runs the renderer for a few seconds; this many at a time. */
+const DRAWS_AT_ONCE = 3;
+let drawing = 0;
+const waiting: (() => void)[] = [];
+async function inTurn<T>(draw: () => Promise<T>): Promise<T> {
+  if (drawing >= DRAWS_AT_ONCE) await new Promise<void>((go) => waiting.push(go));
+  drawing += 1;
+  try {
+    return await draw();
+  } finally {
+    drawing -= 1;
+    waiting.shift()?.();
+  }
+}
 
-/** A template's or library graphic's card in the project's look, drawn in turn (UI-12). */
-function useCard(handle: string | undefined, revision: number | undefined, id: string, libraryItem: boolean, ready: boolean) {
-  const key = `${handle}:${revision}:${libraryItem ? "l" : "t"}:${id}`;
-  const [card, setCard] = useState<GraphicCard | null | undefined>(() => cards.get(key));
+type DrawnCards = { look: string; cards: Record<string, GraphicCard> };
+
+/** The cards drawn before, all in one call: asked for again when the project's look changes,
+ * not on every edit. */
+function useDrawnCards(handle: string | undefined, look: string, library: GraphicLibraryItem[]) {
+  const [drawn, setDrawn] = useState<DrawnCards>();
+  const saved = library.map((i) => `${i.id}${i.updatedAt}`).join();
   useEffect(() => {
-    if (!handle || !ready || !isTauriEnvironment()) return;
-    if (cards.has(key)) {
-      setCard(cards.get(key));
-      return;
-    }
+    if (!handle || !isTauriEnvironment()) return;
     let stale = false;
-    const next = cardQueue.then(async () => {
-      if (stale) return;
-      try {
-        const drawn = await api.graphicCard(handle, id, libraryItem);
-        cards.set(key, drawn);
-        if (!stale) setCard(drawn);
-      } catch {
-        cards.set(key, null);
-        if (!stale) setCard(null);
-      }
-    });
-    cardQueue = next;
+    void api
+      .graphicCardsDrawn(handle)
+      .catch(() => ({}))
+      .then((cards) => !stale && setDrawn({ look, cards }));
     return () => {
       stale = true;
     };
-  }, [key, handle, id, libraryItem, ready]);
-  return card;
+  }, [handle, look, saved]);
+  return drawn;
+}
+
+/** A template's or library graphic's card in the project's look (UI-12): what was drawn before
+ * at once, then, once the card is on screen, drawn in the current look when that is missing. */
+function useCard(
+  handle: string | undefined,
+  look: string,
+  drawn: DrawnCards | undefined,
+  id: string,
+  libraryItem: boolean,
+  ready: boolean,
+  onScreen: boolean,
+) {
+  const key = `${handle}:${look}:${libraryItem ? "l" : "t"}:${id}`;
+  const known = drawn?.cards[id];
+  const current = drawn?.look === look;
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!handle || !ready || !onScreen || !current || !isTauriEnvironment()) return;
+    if ((known && !known.stale) || cards.has(key) || failedCards.has(key)) return;
+    let gone = false;
+    void inTurn(async () => {
+      if (gone || cards.has(key)) return;
+      try {
+        cards.set(key, await api.graphicCard(handle, id, libraryItem));
+      } catch {
+        failedCards.add(key);
+      }
+      if (!gone) redraw((n) => n + 1);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [key, handle, id, libraryItem, ready, onScreen, current, known]);
+  return cards.get(key) ?? known;
+}
+
+/** Whether `ref`'s element has been on screen yet. */
+function useSeen(ref: React.RefObject<HTMLElement | null>) {
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    if (seen || !ref.current) return;
+    const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setSeen(true), {
+      rootMargin: "120px",
+    });
+    watch.observe(ref.current);
+    return () => watch.disconnect();
+  }, [ref, seen]);
+  return seen;
 }
 
 /** The picture of a card: its fullest moment, its entrance playing while hovered or focused. */
@@ -475,7 +623,8 @@ const GraphicCardTile: React.FC<{
   hint: string;
   length: string;
   handle?: string;
-  revision?: number;
+  look: string;
+  drawn?: DrawnCards;
   ready: boolean;
   portrait: boolean;
   selected: boolean;
@@ -484,10 +633,12 @@ const GraphicCardTile: React.FC<{
   onAdd: () => void;
   badges?: React.ReactNode;
   actions?: React.ReactNode;
-}> = ({ id, libraryItem, title, hint, length, handle, revision, ready, portrait, selected, onSelect, canAdd, onAdd, badges, actions }) => {
-  const card = useCard(handle, revision, id, libraryItem, ready);
+}> = ({ id, libraryItem, title, hint, length, handle, look, drawn, ready, portrait, selected, onSelect, canAdd, onAdd, badges, actions }) => {
+  const tile = useRef<HTMLDivElement>(null);
+  const card = useCard(handle, look, drawn, id, libraryItem, ready, useSeen(tile));
   return (
     <div
+      ref={tile}
       role="listitem"
       tabIndex={0}
       title={hint}

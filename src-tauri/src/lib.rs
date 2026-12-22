@@ -37,6 +37,7 @@ pub mod lively;
 pub mod mcp;
 pub mod media;
 pub mod media_bin;
+pub mod meme_library;
 pub mod models;
 pub mod moments;
 pub mod music_library;
@@ -1252,6 +1253,62 @@ fn project_sound_place(
         expected_revision,
         sound_id,
         at_us,
+        short_id,
+    )
+}
+
+/// The meme clips library, or the clips matching `query`.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn meme_library_list(query: Option<String>) -> Result<Vec<meme_library::Meme>, String> {
+    commands::memes::meme_library_list_impl(query)
+}
+
+/// A meme clip as a data URL, to see it.
+#[cfg(feature = "tauri-app")]
+#[tauri::command(async)]
+fn meme_library_preview(id: String) -> Result<String, String> {
+    commands::memes::meme_library_preview_impl(id)
+}
+
+/// Copies a short video file of the user's into the meme clips.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn meme_library_add(
+    path: String,
+    name: Option<String>,
+    tags: Vec<String>,
+    licence: sequence::Licence,
+) -> Result<meme_library::Meme, String> {
+    commands::memes::meme_library_add_impl(path, name, tags, licence)
+}
+
+/// Takes a clip of the user's out of the meme clips.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn meme_library_remove(id: String) -> Result<(), String> {
+    commands::memes::meme_library_remove_impl(id)
+}
+
+/// Lays a meme clip over the frame at a moment, on a track of its own: one undo step.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_meme_place(
+    state: State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    meme_id: String,
+    at_us: u64,
+    length_us: Option<u64>,
+    short_id: Option<String>,
+) -> Result<commands::sounds::SoundPlaced, String> {
+    commands::memes::project_meme_place_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        meme_id,
+        at_us,
+        length_us,
         short_id,
     )
 }
@@ -3537,6 +3594,19 @@ async fn graphic_card(
     .await
 }
 
+/// The cards drawn before, all at once: shown while the rest are drawn.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphic_cards_drawn(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<std::collections::BTreeMap<String, commands::graphics::GraphicCard>, String> {
+    blocking(move || {
+        commands::graphics::graphic_cards_drawn_impl(&app.state::<AppState>(), project_handle)
+    })
+    .await
+}
+
 /// The look check (KIT-9): this video in its style and up to two more, light and dark.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3620,6 +3690,15 @@ fn graphics_library() -> Vec<graphics::library::LibraryView> {
 #[tauri::command]
 fn graphics_library_remove(id: String) -> Result<(), String> {
     commands::graphics::graphics_library_remove_impl(id)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn graphics_library_tag(
+    id: String,
+    tags: Vec<String>,
+) -> Result<graphics::library::LibraryView, String> {
+    commands::graphics::graphics_library_tag_impl(id, tags)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4046,6 +4125,7 @@ pub fn run() {
             style_stills,
             style_play,
             graphic_card,
+            graphic_cards_drawn,
             style_look_check,
             graphics_in_line_plan,
             project_graphics_in_line,
@@ -4055,6 +4135,7 @@ pub fn run() {
             style_request_clear,
             graphics_library,
             graphics_library_remove,
+            graphics_library_tag,
             graphics_library_sheet,
             project_graphic_check,
             project_graphic_library_save,
@@ -4097,6 +4178,11 @@ pub fn run() {
             sound_library_update,
             sound_library_remove,
             project_sound_place,
+            meme_library_list,
+            meme_library_preview,
+            meme_library_add,
+            meme_library_remove,
+            project_meme_place,
             music_library_list,
             music_library_fetch,
             music_library_preview,

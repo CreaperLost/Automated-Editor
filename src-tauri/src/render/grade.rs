@@ -1,4 +1,4 @@
-//! A colour grade for the camera picture (FX-5): exposure, contrast, saturation and warmth,
+//! A colour grade for the camera or screen picture (FX-5): exposure, contrast, saturation and warmth,
 //! then an imported `.cube` LUT, baked into one 3D table that the GPU samples with its own
 //! filtering and the CPU path samples the same way, so the preview and the export match.
 use crate::style::Grade;
@@ -314,9 +314,9 @@ pub fn list(root: &Path) -> Vec<String> {
     names
 }
 
-/// The camera's grade in the project at `root` as one table: `None` when it changes nothing.
+/// A grade in the project at `root` as one table: `None` when it changes nothing.
 /// A LUT that is missing or unreadable is left out (the rest of the grade still applies).
-pub fn camera_table(root: &Path, grade: &Grade) -> Option<Lut> {
+pub fn project_table(root: &Path, grade: &Grade) -> Option<Lut> {
     let cube = (!grade.lut.is_empty() && grade.lut_amount > 0.0)
         .then(|| load(root, &grade.lut))
         .and_then(|loaded| {
@@ -466,7 +466,7 @@ mod tests {
             lut: name,
             ..Grade::default()
         };
-        let table = camera_table(&root, &grade).unwrap();
+        let table = project_table(&root, &grade).unwrap();
         assert_eq!(table.apply_bgra([0, 0, 255, 255]), [255, 0, 0, 255]);
         let bad = dir.path().join("bad.cube");
         std::fs::write(&bad, "LUT_3D_SIZE 3\n").unwrap();
@@ -478,6 +478,6 @@ mod tests {
             exposure: 0.5,
             ..Grade::default()
         };
-        assert!(camera_table(&root, &missing).is_some());
+        assert!(project_table(&root, &missing).is_some());
     }
 }

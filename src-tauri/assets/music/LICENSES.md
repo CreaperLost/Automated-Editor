@@ -64,7 +64,35 @@ Komiku:
 | ambient-hope | Ambiant Hope | The Binge Watchers, Score 1 | https://freemusicarchive.org/music/Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_10_Ambiant_Hope/ |
 | road-1-chill | Road 1 Chill | Hélice Awesome Dance Adventure !! | https://freemusicarchive.org/music/Komiku/Helice_Awesome_Dance_Adventure_/road-1-chill/ |
 
+For fast gaming videos, added 22 Dec 2026. Each track's own page was read that day: its only
+licence is CC0 1.0 and it says "AI generated? No". The HoliznaCC0 pages also say
+"Instrumental: Yes"; the Komiku ones say "No", which may only mean the box was never ticked, so
+check those for voices. Moods are from the titles, genres and measurements: nobody has listened
+to them yet.
+
+| Id | Track | By | Album | Page |
+|---|---|---|---|---|
+| pantheon | Pantheon | HoliznaCC0 | PHONK - AURA FARMING | https://freemusicarchive.org/music/holiznacc0/phonk-aura-farming/pantheon/ |
+| hard-mode | Hard Mode | HoliznaCC0 | Gamer Beats! | https://freemusicarchive.org/music/holiznacc0/gamer-beats/hard-mode/ |
+| legends | Legends | HoliznaCC0 | Gamer Beats! | https://freemusicarchive.org/music/holiznacc0/gamer-beats/legends/ |
+| make-money | Make Money | HoliznaCC0 | BASSIC | https://freemusicarchive.org/music/holiznacc0/bassic/make-money/ |
+| make-funk | Make Funk | HoliznaCC0 | BASSIC | https://freemusicarchive.org/music/holiznacc0/bassic/make-funk/ |
+| funky-pop | Funky Pop | HoliznaCC0 | Power Pop! | https://freemusicarchive.org/music/holiznacc0/power-pop/funky-pop/ |
+| fifty-over | 50 Over The Speed Limit | HoliznaCC0 | Power Pop! | https://freemusicarchive.org/music/holiznacc0/power-pop/50-over-the-speed-limit/ |
+| city-rearview | City In The Rearview | HoliznaCC0 | We Drove All Night | https://freemusicarchive.org/music/holiznacc0/we-drove-all-night/city-in-the-rearview/ |
+| gangsters-in-space | Gangsters In Space | HoliznaCC0 | Straight To VHS | https://freemusicarchive.org/music/holiznacc0/straight-to-vhs/gangsters-in-space/ |
+| car-chase | Car chasing pew pew | Komiku | THE GIRL WITH THE BASEBALL BAT | https://freemusicarchive.org/music/Komiku/THE_GIRL_WITH_THE_BASEBALL_BAT/Komiku_-_THE_GIRL_WITH_THE_BASEBALL_BAT_-_04_Car_chasing_pew_pew/ |
+| action-chasing | Action Chasing | Komiku | The Binge Watchers, Score 1 | https://freemusicarchive.org/music/Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_04_Action_Chasing/ |
+| action-epic | Action Epic | Komiku | The Binge Watchers, Score 1 | https://freemusicarchive.org/music/Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_11_Action_Epic/ |
+| action-investigation | Action Investigation | Komiku | The Binge Watchers, Score 1 | https://freemusicarchive.org/music/Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_06_Action_Investigation/ |
+| two-hundred-seconds | You have 200 seconds to escape | Komiku | It's time for adventure ! vol 5 | https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_5/Komiku_-_Its_time_for_adventure_vol_5_-_03_You_have_200_seconds_to_escape/ |
+| stop-talking | STOP TALKING AND MOVING !! (Game's Mascott's theme) | Komiku | It's time for adventure ! vol 4 | https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_07_STOP_TALKING_AND_MOVING__Games_Mascotts_theme/ |
+
 ## Not taken
+
+- **Phonk Remix, Childs Play, Serial, WOLF, Only Human, Re Adusjtment** (HoliznaCC0, CC0): the
+  titles or the rap genre suggest a remix source, film samples or a voice, and none of that
+  can be checked from the page.
 
 - **Loyalty Freak Music.** archive.org lists its albums as CC0 and the artist's FAQ says
   "98 %" of their work is CC0, but the artist's own Bandcamp pages show **CC BY 4.0** for every

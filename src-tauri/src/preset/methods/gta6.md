@@ -21,8 +21,9 @@ looks wrong (step 4). The review is fast unless the choices say thorough.
 
 - Given a recording (a `.aero` folder): `create` with the project name and `recording`.
   Otherwise work on the open project.
-- `status`, then `scan`. Tell the user the length and what the recording has. Note the game
-  sound's key: the cleanup passes protect it.
+- `status`, then `scan`. Tell the user the length and what the recording has. The
+  player's speech decides the cuts, so its "Gaps between words" line is the estimate, not the
+  one keeping game moments.
 
 ## 2. Transcription (automatic)
 
@@ -33,15 +34,17 @@ looks wrong (step 4). The review is fast unless the choices say thorough.
 
 The passes below, in this order, as the choices hold them (tight by default).
 <!-- steps -->
-For each pass ask in one line ("Gaps (tight, game moments kept): 80 pauses, 4:02 in all. Cut?
+For each pass ask in one line ("Gaps (tight, by speech): 80 pauses, 4:02 in all. Cut?
 yes / gentler / skip"), always offering "do the rest automatically".
 <!-- /steps -->
-Automatic: `guard: true` on `mouth_noises`, `silence` and `fillers`.
+Automatic: `guard: true` on `mouth_noises` only. A cut by speech takes out much of a gameplay
+recording, which the guard would hold: dry-run gaps and fillers (`apply: false`), then apply.
 
 1. **Mouth noises:** `mouth_noises` with `sensitivity` 0.6 (tight).
-2. **Gaps between words:** `silence` with `mode: gaps`, `preset: tight`, `protect` the game
-   sound. Game moments stay (`keepGameMoments`); only dead time goes.
-3. **Fillers and retakes:** `fillers` cut (`kinds: ["filler", "drink"]`, `guard: true`),
+2. **Gaps between words:** `silence` with `mode: gaps`, `preset: tight`, once for each
+   microphone (`stream`). The speech alone decides: never `protect` the game sound. If a myth's
+   only proof is in a stretch with no words, say where in the line.
+3. **Fillers and retakes:** `fillers` cut (`kinds: ["filler", "drink"]`),
    retakes dry-run first (`kinds: ["retake"]`, `apply: false`). Shouting at the game is not a
    retake.
 4. **Camera punch-ins** (only with a camera): `layouts` `op: pick` with `apply: false`, then
@@ -52,9 +55,8 @@ Automatic: `guard: true` on `mouth_noises`, `silence` and `fillers`.
 
 ## 4. When a result looks wrong (also in automatic)
 
-Stop and ask when a dry run would cut more than a quarter of the video (the passes together more
-than a third), keeps no game moment over
-a long recording with game sound, or reports an error or a warning.
+Stop and ask when fillers and retakes would cut more than a quarter of the video, or a pass
+reports an error. Gaps have no limit: a gameplay recording is mostly pauses.
 
 ## 5. Moments and hype (automatic, after the last cut)
 
@@ -66,26 +68,48 @@ As the choices' `moments` say. A cut clears the moments, so these come after eve
 
 ## 6. Myths (automatic, after the hype pass)
 
-Find each myth in the transcript: where it is first said, the test, and the word that settles
-it (busted or confirmed). Then `graphic_add` one batch (`plan: true` first, show the board):
-1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut),
-   a whoosh on it.
+Find each myth in the transcript: where it is first said, the test, and every line that settles
+it (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict
+each time ("ούτε αυτός ο μύθος ισχύει"). Look at a frame at each verdict: a stamp never covers
+the player's face. Then `graphic_add` one batch (`plan: true` first, show the board):
+1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut):
+   it starts 0.6 s before the cut, a whoosh on the cut.
 2. Where the myth is first said: `myth-card` with `label` its number and `title` the myth in
    a short line; `atWord` its first word (its `spoken` words fill themselves).
 3. About 2 s before the settling word: `effects` `tint` until that word (`color` the good
-   colour for confirmed), with the long riser.
-4. On the settling word: `myth-verdict` (`verdict`, `result`) over gameplay, or over the camera
+   colour for confirmed), with `riser-short`.
+4. On the settling word: `myth-verdict` (`verdict`, `result`, `label` the myth's
+   number) over gameplay, or over the camera
    `check-verdict` with an `effects` `backdrop_flash` (green for confirmed, red for busted).
-   The wrong buzzer or right chime on it.
-5. Reactions the moments found: a `sticker` (one word, or a picture from `library` `kind:
-   image`) at most one every 10 s, and `cam_punch` on a shock.
+   The wrong buzzer or right chime lands 0.2 s after it starts, as the stamp hits.
+5. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
+   image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
+   4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over
+   gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.
+6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
+   new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
+   video, with `thunder-crack`; `scratch-hit` under a `check-verdict` cross. Never on a title.
+7. Meme clips the user added or named (`library` `kind: meme`; not the built-in old films
+   unless they ask), 1 to 2 a minute, 0.9 to 1.5 s (`untilUs`), full frame
+   on a joke, a fail or a line taken literally, the voice carrying on. Never over a card, a
+   verdict or the thing being tested; not where a sticker already is.
+8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
+   on the same moments, 4 to 9 dB under the voice, never two together.
+
+Dark night gameplay is brightened only when the user asks: the style's
+`frame.screen.grade.exposure`, in stops (0.5 to 1); it changes the whole video.
 
 ## 7. Captions and music (automatic)
 
-- Captions are on (Pop, emphasis words, from the style). `captions` lists the lines; give
-  lines with no emphasis word one in `emphasis` (`[{"line": 3, "word": "boss"}]`).
+- Captions are on, at most 5 words a line, centred, the word being said in gold: nothing to
+  mark, unless the user wants key lines only (`settings` `area: captions` `keyLinesOnly`): then
+  give an emphasis word to each myth's claim, verdict, joke, shout and question, about a third
+  of the time. The game's own subtitles don't matter. Where a
+  split hides a "not" (a verdict's "ούτε", "δεν"), put it back on the verdict's line.
 - Music bed, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`,
-  pick one, then `op: use` with `atUs: 0`. It ducks under the voice. Name it to the user.
+  pick one, then `op: use` with `atUs: 0`. It ducks under the voice (set audio
+  `musicUnderSpeechDb` 12 first). It runs through verdicts; stop it dead on a death or fail
+  screen and bring it back on the verdict. Name it to the user.
 
 ## 8. Chapters (automatic, last edit)
 

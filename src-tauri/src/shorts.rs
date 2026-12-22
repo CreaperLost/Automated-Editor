@@ -1480,6 +1480,8 @@ pub fn short_timeline(base: &EditDocument, short: &Short) -> Result<EditDocument
     timeline.short_layout = None;
     timeline.layouts = short.layouts.clone();
     timeline.captions.own_marks = short.caption_marks.clone();
+    // A short is often watched muted: it keeps every line.
+    timeline.captions.key_lines_only = false;
     // A take's captions read the take's own words.
     if let Some(take) = &short.take {
         timeline.captions.track_id = Some(take.voice.clone());

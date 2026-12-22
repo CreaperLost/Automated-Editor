@@ -153,8 +153,8 @@ impl Default for Bubble {
     }
 }
 
-/// Camera and screen side by side: left and right on a landscape canvas, top and bottom on a
-/// portrait one.
+/// Camera and screen side by side: left and right on a landscape canvas (the screen's middle,
+/// both sides cut equally), top and bottom on a portrait one.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SideBySide {

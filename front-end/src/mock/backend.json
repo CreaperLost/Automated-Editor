@@ -1441,6 +1441,238 @@
     ],
     "working": []
   },
+  "meme_library_list": [
+    {
+      "builtIn": true,
+      "durationUs": 3036000,
+      "id": "belly-laugh",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
+      },
+      "name": "Belly laugh",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/belly-laugh.mp4",
+      "shows": "A man flat on his back laughs with his mouth wide open.",
+      "tags": [
+        "laugh",
+        "funny",
+        "joke",
+        "lol"
+      ],
+      "whenToUse": "On a joke, or when something in the game is absurd."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 3003000,
+      "id": "spring-laugh",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "A Case of Spring Fever (1940), Jam Handy Organization, Prelinger Archives, https://archive.org/details/CaseofSp1940"
+      },
+      "name": "Cartoon imp laughs",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/spring-laugh.mp4",
+      "shows": "A small cartoon spring imp hops and laughs at the driver.",
+      "tags": [
+        "laugh",
+        "mischief",
+        "prank",
+        "cartoon",
+        "troll"
+      ],
+      "whenToUse": "When the game trolls the player."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2436000,
+      "id": "double-take",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
+      },
+      "name": "Double take",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/double-take.mp4",
+      "shows": "A man reading looks up with his eyebrows high.",
+      "tags": [
+        "shock",
+        "surprised",
+        "confused",
+        "what"
+      ],
+      "whenToUse": "On a \"wait, what?\"."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2836000,
+      "id": "panic-face",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
+      },
+      "name": "Panic face",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/panic-face.mp4",
+      "shows": "Close-up of a man pulling a terrified face.",
+      "tags": [
+        "shock",
+        "fear",
+        "panic",
+        "nervous"
+      ],
+      "whenToUse": "Just before something that will go badly."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 1200000,
+      "id": "facepalm",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
+      },
+      "name": "Head in hands",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/facepalm.mp4",
+      "shows": "A figure in an ape mask and a red cap drops his head into his hands.",
+      "tags": [
+        "facepalm",
+        "disappointed",
+        "sad",
+        "crying",
+        "fail"
+      ],
+      "whenToUse": "On a stupid mistake or a fail."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2636000,
+      "id": "oh-no",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
+      },
+      "name": "Oh no",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/oh-no.mp4",
+      "shows": "A figure in an ape mask holds his cheeks and shakes his head.",
+      "tags": [
+        "disappointed",
+        "shock",
+        "regret",
+        "sad"
+      ],
+      "whenToUse": "When it sinks in that it went wrong."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 1735000,
+      "id": "grossed-out",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
+      },
+      "name": "Grossed out",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/grossed-out.mp4",
+      "shows": "A man curls his lip at what he reads.",
+      "tags": [
+        "disgust",
+        "disappointed",
+        "no",
+        "thumbs-down"
+      ],
+      "whenToUse": "On something ugly or a bad idea; stands in for a thumbs down."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 3237000,
+      "id": "dramatic-stare",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
+      },
+      "name": "Dramatic stare",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/dramatic-stare.mp4",
+      "shows": "A frown, then a jump cut to his eyes filling the frame.",
+      "tags": [
+        "dramatic-zoom",
+        "suspicious",
+        "stare",
+        "angry"
+      ],
+      "whenToUse": "On a claim that is hard to believe, or a tense beat."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2840000,
+      "id": "swallowed-whole",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "The Big Swallow (1901), James Williamson, Wikimedia Commons, https://commons.wikimedia.org/wiki/File:The_Big_Swallow_(1901).ogv"
+      },
+      "name": "Swallowed whole",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/swallowed-whole.mp4",
+      "shows": "A man walks at the camera until his mouth fills the frame.",
+      "tags": [
+        "dramatic-zoom",
+        "shock",
+        "weird"
+      ],
+      "whenToUse": "On a dramatic zoom, or when the player gets eaten."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2636000,
+      "id": "shell-eyes",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/DuckandC1951"
+      },
+      "name": "Eyes in the shell",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/shell-eyes.mp4",
+      "shows": "Two eyes blink in the dark of a turtle shell.",
+      "tags": [
+        "suspicious",
+        "stare",
+        "hiding",
+        "confused",
+        "cartoon"
+      ],
+      "whenToUse": "On \"something is going on here\"."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2102000,
+      "id": "smug-ape",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
+      },
+      "name": "Smug ape",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/smug-ape.mp4",
+      "shows": "A figure in an ape mask and a feathered hat stares at the camera.",
+      "tags": [
+        "suspicious",
+        "stare",
+        "smug",
+        "weird"
+      ],
+      "whenToUse": "On an awkward silence or a smug moment."
+    },
+    {
+      "builtIn": true,
+      "durationUs": 2002000,
+      "id": "turtle-shrug",
+      "licence": {
+        "kind": "publicDomain",
+        "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/DuckandC1951"
+      },
+      "name": "Turtle waves it off",
+      "path": "/home/george/.config/AeroEdits/memes/built-in/turtle-shrug.mp4",
+      "shows": "Bert the Turtle talks and spreads his hands.",
+      "tags": [
+        "confused",
+        "shrug",
+        "bye",
+        "cartoon"
+      ],
+      "whenToUse": "On \"no idea\" or a goodbye."
+    }
+  ],
   "music_library_list": [
     {
       "builtIn": true,

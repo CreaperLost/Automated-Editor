@@ -339,8 +339,8 @@ export function Tabs<T extends string>({
               segment && selected && "bg-studio-700 shadow-sm",
             )}
           >
-            {Icon && <Icon className="w-4 h-4" aria-hidden />}
-            {iconsWhenNarrow && Icon && !selected ? <span className="@max-[420px]:sr-only">{text}</span> : text}
+            {Icon && <Icon className="w-4 h-4 shrink-0" aria-hidden />}
+            {iconsWhenNarrow && Icon && !selected ? <span className="@max-[520px]:sr-only">{text}</span> : text}
             <span
               aria-hidden
               className={cn(

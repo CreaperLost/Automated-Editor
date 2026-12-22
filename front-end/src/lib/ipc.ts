@@ -137,6 +137,7 @@ import {
   FootageChange,
   ShortGraphicFrom,
   ImageLibraryView,
+  LibraryMeme,
   LibrarySound,
   SoundPlaced,
   LibraryTrack,
@@ -785,6 +786,9 @@ export const api = {
   /** A template's (or, with `libraryItem`, a library graphic's) card stills in the project's look (UI-12). */
   graphicCard: (projectHandle: string, id: string, libraryItem: boolean) =>
     invokeTauri<GraphicCard>("graphic_card", { projectHandle, id, libraryItem }),
+  /** The cards drawn before, by template name or library id, at once and drawing nothing. */
+  graphicCardsDrawn: (projectHandle: string) =>
+    invokeTauri<Record<string, GraphicCard>>("graphic_cards_drawn", { projectHandle }),
   /** Style `name`'s look as stills in colour set `colorSet`: a caption, a chapter title and a card (kept; the first takes seconds). */
   styleStills: (name: string, colorSet: ColorSet) => invokeTauri<StyleStills>("style_stills", { name, colorSet }),
   /** Style `name`'s caption said word by word, or its chapter title and card coming in (their first second; needs the renderer). */
@@ -806,6 +810,9 @@ export const api = {
   projectGraphicsInLine: (projectHandle: string, expectedRevision: number, plans: InLinePlan[]) =>
     invokeTauri<OpenedProject>("project_graphics_in_line", { projectHandle, expectedRevision, plans }),
   graphicsLibrary: () => invokeTauri<GraphicLibraryItem[]>("graphics_library"),
+  /** Replaces the tags a library item is found by. */
+  graphicsLibraryTag: (id: string, tags: string[]) =>
+    invokeTauri<GraphicLibraryItem>("graphics_library_tag", { id, tags }),
   graphicsLibraryRemove: (id: string) => invokeTauri<void>("graphics_library_remove", { id }),
   /** A library item's contact sheet from the gate, as a data URL. */
   graphicsLibrarySheet: (id: string) => invokeTauri<string | null>("graphics_library_sheet", { id }),
@@ -895,6 +902,22 @@ export const api = {
   /** Places a library sound at `atUs` on an effects track of the timeline shown (a short's own when one is): one undo step. */
   projectSoundPlace: (projectHandle: string, expectedRevision: number, soundId: string, atUs: number) =>
     invokeTauri<SoundPlaced>("project_sound_place", { projectHandle, expectedRevision, soundId, atUs, shortId: editTarget }),
+  memeLibraryList: (query?: string) => invokeTauri<LibraryMeme[]>("meme_library_list", { query: query || null }),
+  /** A meme clip as a data URL to play. */
+  memeLibraryPreview: (id: string) => invokeTauri<string>("meme_library_preview", { id }),
+  memeLibraryAdd: (path: string, name: string | null, tags: string[], licence: Licence) =>
+    invokeTauri<LibraryMeme>("meme_library_add", { path, name, tags, licence }),
+  memeLibraryRemove: (id: string) => invokeTauri<void>("meme_library_remove", { id }),
+  /** Lays a meme clip over the whole frame at `atUs` on the timeline shown: one undo step. */
+  projectMemePlace: (projectHandle: string, expectedRevision: number, memeId: string, atUs: number, lengthUs?: number) =>
+    invokeTauri<SoundPlaced>("project_meme_place", {
+      projectHandle,
+      expectedRevision,
+      memeId,
+      atUs,
+      lengthUs: lengthUs ?? null,
+      shortId: editTarget,
+    }),
   /** The screen effects showing at `editedUs`, with where each is on the canvas. */
   projectEffectsAt: (projectHandle: string, editedUs: number) =>
     invokeTauri<EffectAt[]>("project_effects_at", { projectHandle, editedUs }),

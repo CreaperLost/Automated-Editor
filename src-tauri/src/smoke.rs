@@ -1015,6 +1015,45 @@ fn smoke_snap_zoom_shake_and_flash() {
     );
 }
 
+/// FX-5 on the screen: the same recording exported as filmed and in a style whose screen is a
+/// stop brighter.
+#[test]
+fn smoke_brighter_screen() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let style = crate::style::Style::default()
+        .patched(&serde_json::json!({ "frame": { "screen": { "grade": { "exposure": 1.0 } } } }))
+        .unwrap();
+    crate::style::store::save(&crate::style::store::StyleInput {
+        name: "Brighter screen".into(),
+        previous: None,
+        style,
+        design: None,
+    })
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let plain = render(&folder, &output(dir.path(), "screen-as-filmed"), "640x360");
+    crate::commands::style::project_style_set_impl(
+        &state,
+        opened.project_handle.clone(),
+        opened.revision,
+        "Brighter screen".into(),
+    )
+    .unwrap();
+    drop(state);
+    let bright = render(&folder, &output(dir.path(), "screen-brighter"), "640x360");
+    let (before, after) = (mean_level(&plain, 1.0), mean_level(&bright, 1.0));
+    assert!(
+        after > before + 5.0,
+        "mean level {before:.0} as filmed, {after:.0} a stop brighter"
+    );
+    eprintln!("smoke: screen a stop brighter, mean level {before:.0} -> {after:.0}");
+}
+
 /// HYP-6: a freeze frame with a spotlight and an arrow (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
 /// word (1.7-2.0 s, its repeats in the pause), a music drop (2.8-3.6 s, back in with a hit)
 /// and a bleep (4.2-4.6 s), over a 330 Hz bed under the 440 Hz voice. The sound is checked

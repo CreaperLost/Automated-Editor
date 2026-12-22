@@ -1,10 +1,12 @@
 <!doctype html>
 <!--
   Swoosh title: an AeroEdits graphic (a HyperFrames composition), a transition with a title for
-  gaming videos. Three curved bands sweep up from the bottom left over the whole frame, the title
-  (`title`, "Myth #1" or "Μύθος #1") spins and zooms in, holds, and the bands curve away to the
-  bottom right to show the next shot. Put it on a cut: the frame is covered in the middle, so
-  the cut hides behind it. It brings itself in and out (data-own-entrance).
+  gaming videos. Three curved bands sweep up from the bottom left over the whole frame; the last
+  carries the scene: a sunset over a skyline with palms, and the title (`title`, "Myth #1" or
+  "Μύθος #1"), its word on a tilted slab and its number huge in front of the sun. The bands curve
+  away to the bottom right, scene and all, to show the next shot. Put it on a cut: the frame is
+  covered in the middle, so the cut hides behind it. It brings itself in and out
+  (data-own-entrance).
   Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
 -->
 <html
@@ -42,7 +44,82 @@
         background: color-mix(in srgb, var(--color-accent) 80%, var(--color-ink));
       }
       #band-3 {
-        background: var(--color-accent);
+        overflow: hidden;
+        background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--color-accent) 45%, var(--color-on-accent)) 0%,
+          var(--color-accent) 42%,
+          var(--color-accent-2) 78%
+        );
+      }
+      .scene,
+      .rays,
+      .dots {
+        position: absolute;
+        inset: 0;
+      }
+      .rays {
+        inset: -40%;
+        background: repeating-conic-gradient(
+          from 0deg at 50% 53%,
+          color-mix(in srgb, var(--color-accent-2) 34%, transparent) 0deg 7deg,
+          transparent 7deg 15deg
+        );
+      }
+      .sun {
+        position: absolute;
+        left: 50%;
+        top: 52%;
+        width: 78vmin;
+        height: 78vmin;
+        margin: -39vmin 0 0 -39vmin;
+        border-radius: 50%;
+        background: linear-gradient(
+          180deg,
+          color-mix(in srgb, var(--color-accent-2) 35%, var(--color-surface)),
+          var(--color-accent-2) 55%,
+          var(--color-accent)
+        );
+        /* Slits that widen toward the horizon. */
+        mask-image: linear-gradient(
+          180deg,
+          var(--color-on-accent) 56%, transparent 56% 57.2%, var(--color-on-accent) 57.2% 65%,
+          transparent 65% 67%, var(--color-on-accent) 67% 74%, transparent 74% 77%,
+          var(--color-on-accent) 77% 83%, transparent 83% 87%, var(--color-on-accent) 87%
+        );
+      }
+      .dots {
+        background-image: radial-gradient(
+          circle,
+          color-mix(in srgb, var(--color-on-accent) 60%, transparent) 26%,
+          transparent 29%
+        );
+        background-size: 2vmin 2vmin;
+        mask-image: linear-gradient(200deg, var(--color-on-accent), transparent 42%);
+        opacity: 0.55;
+      }
+      .skyline {
+        position: absolute;
+        left: -4%;
+        bottom: -1%;
+        width: 108%;
+        height: 26%;
+        fill: color-mix(in srgb, var(--color-accent) 30%, var(--color-on-accent));
+      }
+      .palm {
+        position: absolute;
+        bottom: -4vmin;
+        width: 74vmin;
+        height: 96vmin;
+        fill: var(--color-on-accent);
+        overflow: visible;
+      }
+      #palm-1 {
+        left: -9vmin;
+      }
+      #palm-2 {
+        right: -11vmin;
+        bottom: -16vmin;
       }
       .stage {
         position: absolute;
@@ -56,26 +133,61 @@
       .title {
         margin: 0;
         max-width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
         text-align: center;
-        font-size: calc(var(--type-title) * 1.9);
-        font-weight: var(--type-title-weight);
-        line-height: 1.1;
-        color: var(--color-surface);
-        -webkit-text-stroke: 0.45vmin var(--color-ink);
-        paint-order: stroke fill;
-        text-shadow: 0 0.8vmin 0 var(--color-ink);
+        font-size: calc(var(--type-title) * 1.35);
+        font-weight: 900;
+        line-height: 1;
         overflow-wrap: normal;
       }
-      .spin {
-        display: inline-block;
+      .word {
+        position: relative;
+        z-index: 1;
+        display: block;
+        flex: none;
+        padding: 1vmin 4vmin 1.4vmin;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--color-surface);
+        background: var(--color-ink);
+        border-radius: var(--surface-radius-small);
+        box-shadow: 1vmin 1vmin 0 var(--color-accent);
+      }
+      .number {
+        display: block;
+        flex: none;
+        margin-top: -0.1em;
+        font-size: 3.7em;
+        line-height: 1;
+        letter-spacing: -0.04em;
+        color: var(--color-surface);
+        -webkit-text-stroke: 2.4vmin var(--color-ink);
+        paint-order: stroke fill;
+        filter: drop-shadow(1.3vmin 1.3vmin 0 var(--color-ink));
+      }
+      .number:empty {
+        display: none;
       }
       @media (orientation: portrait) {
         /* Off the platform's buttons on the right. */
         .stage {
           padding: 0 14vw 0 7vw;
         }
-        .title {
-          font-size: calc(var(--type-title) * 1.7);
+        .number {
+          font-size: 2.9em;
+        }
+        .palm {
+          width: 77vmin;
+          height: 100vmin;
+        }
+        #palm-2 {
+          display: none;
+        }
+        /* The platform's own caption covers that strip: one trunk crosses it. */
+        .skyline {
+          display: none;
         }
       }
     </style>
@@ -90,21 +202,44 @@
       data-start="0"
       data-width="1920"
       data-height="1080"
-      data-duration="1.4"
+      data-duration="1.75"
     >
       <div class="band" id="band-1"></div>
       <div class="band" id="band-2"></div>
-      <div class="band" id="band-3"></div>
-      <div class="stage"><h1 class="title" id="title"><span class="spin" id="spin" data-var-text="title">Myth #1</span></h1></div>
+      <div class="band" id="band-3">
+        <div class="scene" id="scene" data-layout-allow-overflow>
+          <div class="rays" id="rays" data-layout-allow-overflow></div>
+          <div class="sun" id="sun"></div>
+          <div class="dots"></div>
+          <svg class="skyline" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" data-layout-allow-overflow>
+            <path d="M0 100V70H5V56H11V66H17V42H23V60H28V34H33V50H39V64H45V72H52V62H58V70H63V46H69V58H74V30H80V52H86V40H92V64H97V54H100V100Z" />
+          </svg>
+          <svg class="palm" id="palm-1" viewBox="0 0 100 130" aria-hidden="true" data-layout-allow-overflow>
+            <path d="M30 130C31 98 36 70 48 42L52 43C43 72 38 100 38 130Z" />
+            <g id="crown-1" transform="translate(50 42) scale(1 1)"><path d="M0 0Q-23.6 -32.1 -47.2 10.0Q-22.7 -13.1 0 0ZM0 0Q-20.0 -43.2 -40.0 -19.1Q-19.2 -24.2 0 0ZM0 0Q-10.0 -48.0 -20.0 -34.1Q-9.6 -30.9 0 0ZM0 0Q-0.6 -48.2 -1.2 -31.6Q-0.6 -31.1 0 0ZM0 0Q8.9 -49.2 17.7 -33.4Q8.5 -32.1 0 0ZM0 0Q19.2 -45.7 38.3 -19.8Q18.4 -26.7 0 0ZM0 0Q23.6 -32.1 47.2 12.0Q22.7 -13.1 0 0ZM0 0Q-17.8 -15.2 -35.5 29.7Q-17.0 1.9 0 0ZM0 0Q17.7 -14.1 35.4 33.0Q17.0 3.0 0 0Z" /></g>
+          </svg>
+          <svg class="palm" id="palm-2" viewBox="0 0 100 130" aria-hidden="true" data-layout-allow-overflow>
+            <path d="M70 130C70 100 64 74 52 48L48 50C58 76 62 102 62 130Z" />
+            <g id="crown-2" transform="translate(50 48) scale(-0.92 0.92)"><path d="M0 0Q-23.6 -32.1 -47.2 10.0Q-22.7 -13.1 0 0ZM0 0Q-20.0 -43.2 -40.0 -19.1Q-19.2 -24.2 0 0ZM0 0Q-10.0 -48.0 -20.0 -34.1Q-9.6 -30.9 0 0ZM0 0Q-0.6 -48.2 -1.2 -31.6Q-0.6 -31.1 0 0ZM0 0Q8.9 -49.2 17.7 -33.4Q8.5 -32.1 0 0ZM0 0Q19.2 -45.7 38.3 -19.8Q18.4 -26.7 0 0ZM0 0Q23.6 -32.1 47.2 12.0Q22.7 -13.1 0 0ZM0 0Q-17.8 -15.2 -35.5 29.7Q-17.0 1.9 0 0ZM0 0Q17.7 -14.1 35.4 33.0Q17.0 3.0 0 0Z" /></g>
+          </svg>
+        </div>
+        <div class="stage"><h1 class="title" id="title"><span class="word" id="word">Myth</span><span class="number" id="number">#1</span></h1></div>
+      </div>
     </div>
     <script>
       const root = document.getElementById("root");
-      const length = parseFloat(root.dataset.duration) || 1.4;
+      const length = parseFloat(root.dataset.duration) || 1.75;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      document.querySelectorAll("[data-var-text]").forEach((el) => {
-        const value = vars[el.dataset.varText];
-        if (value != null) el.textContent = String(value);
-      });
+      // "Μύθος #2": the word on the slab, the number under it. No number: all of it on the slab.
+      {
+        const title = String(vars.title ?? "Myth #1").trim();
+        const [, word, number] = title.match(/^(.*?)\s*(#?\d+)$/) || [null, title, ""];
+        const slab = document.getElementById("word");
+        slab.textContent = word || title;
+        // Greek capitals drop their accents.
+        slab.lang = /[\u0370-\u03ff]/.test(title) ? "el" : "en";
+        document.getElementById("number").textContent = word ? number : "";
+      }
       // Smaller until the title fits.
       {
         const title = document.getElementById("title");
@@ -113,7 +248,7 @@
         for (
           let n = 0;
           n < 40 &&
-          (title.scrollWidth > title.clientWidth + 1 || title.offsetHeight > innerHeight * 0.6);
+          (title.scrollWidth > title.clientWidth + 1 || title.offsetHeight > innerHeight * 0.7);
           n++
         ) {
           size *= 0.93;
@@ -140,14 +275,28 @@
         tl.set(band, { clipPath: circle(150, "100% 100%") }, leave - 0.01);
         tl.to(band, { clipPath: circle(0, "100% 100%"), duration: out, ease: m.n.ease }, leave + (2 - i) * lag);
       });
-      // The title spins in big and blurred, sharpens, and leaves with the bands.
+      // Behind the bands' sweep the scene drifts, then holds: the sun rises, the palms close in.
+      const drift = Math.min(length, 2.2);
+      tl.fromTo("#sun", { y: "9vmin" }, { y: 0, duration: drift * 0.75, immediateRender: true }, 0);
+      tl.fromTo("#rays", { rotation: -7 }, { rotation: 5, duration: drift, ease: "none", immediateRender: true }, 0);
+      tl.fromTo("#palm-1", { x: "-14vmin", rotation: -4 }, { x: 0, rotation: 0, duration: drift * 0.6, immediateRender: true }, 0);
+      tl.fromTo("#palm-2", { x: "14vmin", rotation: 4 }, { x: 0, rotation: 0, duration: drift * 0.6, immediateRender: true }, 0);
+      // The number slams in front of the sun; the slab lands on it a beat later.
+      const hit = lag * 2 + sweep * 0.5;
       tl.fromTo(
-        "#spin",
-        { opacity: 0, scale: 2.6, rotation: -38, filter: "blur(1.2vmin)" },
-        { opacity: 1, scale: 1, rotation: 0, filter: "blur(0vmin)", duration: sweep * 1.2, immediateRender: true },
-        lag
+        "#number",
+        { scale: 2.2, rotation: -14 },
+        { scale: 1, rotation: -4, duration: 0.18, ease: m.n.easeIn, immediateRender: true },
+        hit
       );
-      tl.to("#spin", { opacity: 0, scale: 0.6, duration: out * 0.7, ease: m.n.easeIn }, leave);
+      tl.fromTo("#number", { opacity: 0 }, { opacity: 1, duration: 0.07, ease: "none", immediateRender: true }, hit);
+      tl.fromTo(
+        "#word",
+        { opacity: 0, y: "-16vmin", rotation: 6 },
+        { opacity: 1, y: 0, rotation: -4, duration: 0.2, immediateRender: true },
+        hit + 0.17
+      );
+      tl.fromTo("#title", { scale: 1 }, { scale: 1.05, duration: Math.min(leave - hit - 0.18, drift), ease: "none" }, hit + 0.18);
       m.done();
     </script>
   </body>

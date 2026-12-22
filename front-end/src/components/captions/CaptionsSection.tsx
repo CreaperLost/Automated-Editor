@@ -153,6 +153,17 @@ export const CaptionsSection: React.FC = () => {
             </button>
           ))}
         </div>
+        <Toggle
+          label="Always centred"
+          checked={!(draft.clearCamera ?? true)}
+          onChange={(centred) => update({ clearCamera: !centred })}
+        />
+        <Toggle
+          label="Key lines only"
+          hint="Shows only the captions with an emphasis word. Pick one on the timeline's caption lane: click a caption, put the playhead on a word, then Emphasis. Off shows every caption again."
+          checked={draft.keyLinesOnly ?? false}
+          onChange={(keyLinesOnly) => update({ keyLinesOnly })}
+        />
         {draft.position !== "middle" && (
           <MoreSettings>
             <RangeRow
@@ -200,9 +211,13 @@ export const CaptionsSection: React.FC = () => {
             unit=" s"
             onChange={(s) => update({ minOnScreenMs: Math.round(s * 1000) })}
           />
-          <Toggle label="Keep off the camera" checked={draft.clearCamera ?? true} onChange={(clearCamera) => update({ clearCamera })} />
         </MoreSettings>
         <Toggle label="ALL CAPS" checked={draft.uppercase} onChange={(uppercase) => update({ uppercase })} />
+        <Toggle
+          label="Commas and full stops"
+          checked={draft.punctuation ?? true}
+          onChange={(punctuation) => update({ punctuation })}
+        />
       </fieldset>
     </InspectorSection>
   );

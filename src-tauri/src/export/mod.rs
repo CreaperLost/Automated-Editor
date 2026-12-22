@@ -296,6 +296,8 @@ pub struct SceneEvaluator {
     push_ins: std::cell::OnceCell<std::collections::HashMap<String, f32>>,
     /// The camera's colour grade as one table (FX-5), read once.
     camera_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
+    /// And the screen's.
+    screen_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// Where the camera fills the frame, for the graphics that ease in over it.
     full_camera: std::cell::OnceCell<Vec<(u64, u64)>>,
     /// The graphics renders it plays: the draft, or an export's final ones.
@@ -607,6 +609,7 @@ impl SceneEvaluator {
             camera_framing: Default::default(),
             push_ins: std::cell::OnceCell::new(),
             camera_grade: std::cell::OnceCell::new(),
+            screen_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
             graphics_quality: Default::default(),
             pinned_graphics: Default::default(),
@@ -899,10 +902,9 @@ impl SceneEvaluator {
             );
             return (crate::layouts::arrange::Rect::of(placed), uv);
         }
-        // Where the work is, when the view is narrower than the screen (DLV-5); else the
-        // crop's middle.
-        let base = short
-            .follow_action
+        // Where the work is, when a portrait view is narrower than the screen (DLV-5); else the
+        // crop's middle: side by side on a landscape canvas cuts both sides equally.
+        let base = (short.follow_action && self.width <= self.height)
             .then(|| self.view_path(asset, frame, rect, short.screen_zoom, style))
             .flatten()
             .and_then(|path| path.at(local))
@@ -1165,6 +1167,13 @@ impl SceneEvaluator {
                     scene.push_arrow([a.x, a.y, a.w, a.h], *weight, unit)?;
                 }
             }
+            let grade = self.screen_grade.get_or_init(|| {
+                crate::render::grade::project_table(&self.root, &style.screen_grade)
+                    .map(std::sync::Arc::new)
+            });
+            if let Some(lut) = grade {
+                scene.grade_screen(lut.clone());
+            }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {
                 let flat = 1.0 - self.zoom_weight(&clip.asset, local);
@@ -1195,7 +1204,7 @@ impl SceneEvaluator {
             let tear = crate::render::tear_at(edited_us);
             scene.push_camera(picture, &slot, uv, style, unit, tear)?;
             let grade = self.camera_grade.get_or_init(|| {
-                crate::render::grade::camera_table(&self.root, &style.webcam_grade)
+                crate::render::grade::project_table(&self.root, &style.webcam_grade)
                     .map(std::sync::Arc::new)
             });
             if let Some(lut) = grade {
@@ -2193,6 +2202,7 @@ impl SceneEvaluator {
                         })
                         .flatten()
                 });
+                let job = job.or_else(|| across_seam(segments, local_us));
                 job.map(|(segment, time)| PictureJob::Segment(segment.clone(), time))
             }
             // A file moved or deleted since import shows nothing.
@@ -2576,6 +2586,32 @@ impl ExportWriter {
             Self::Native(session) => session.finish(duration_us),
             Self::Ffmpeg(session) => session.finish(),
         }
+    }
+}
+
+/// The longest gap between two of a recording's files that is the recorder changing files, not
+/// the camera being off.
+const SEAM_US: u64 = 250_000;
+
+/// The picture at `local_us` when it falls in the moment between two files of one stream (or
+/// just before the first): the last one of the file before, else the first of the next. A
+/// camera without a picture there would leave the frame for a frame or two.
+fn across_seam(
+    segments: &[crate::project::reader::SegmentSummary],
+    local_us: u64,
+) -> Option<(&crate::project::reader::SegmentSummary, u64)> {
+    let next = segments
+        .iter()
+        .filter(|s| s.available && s.start_us > local_us)
+        .min_by_key(|s| s.start_us)?;
+    let before = segments
+        .iter()
+        .filter(|s| s.available && s.end_us <= local_us)
+        .max_by_key(|s| s.end_us);
+    match before {
+        Some(last) => (next.start_us - last.end_us <= SEAM_US)
+            .then(|| (last, last.end_us.saturating_sub(1).max(last.start_us))),
+        None => (next.start_us <= SEAM_US).then_some((next, next.start_us)),
     }
 }
 
@@ -3551,6 +3587,35 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The recorder starts a new file every 55 s, a frame or two after the last: the camera
+    /// keeps its picture there, and still leaves when it really was off.
+    #[test]
+    fn a_camera_keeps_its_picture_between_two_files() {
+        let segment = |start_us: u64, end_us: u64| crate::project::reader::SegmentSummary {
+            track_id: "webcam".into(),
+            relative_path: format!("{start_us}.mp4"),
+            start_us,
+            end_us,
+            size_bytes: 1,
+            media_timescale: 60_000,
+            media_start_value: 0,
+            host_anchor_us: start_us as i64,
+            is_keyframe_start: Some(true),
+            available: true,
+        };
+        let segments = [
+            segment(30_196, 55_076_596),
+            segment(55_123_782, 110_154_082),
+            segment(120_000_000, 130_000_000),
+        ];
+        let at = |us| across_seam(&segments, us).map(|(s, time)| (s.start_us, time));
+        assert_eq!(at(0), Some((30_196, 30_196)));
+        assert_eq!(at(55_076_596), Some((30_196, 55_076_595)));
+        assert_eq!(at(55_123_781), Some((30_196, 55_076_595)));
+        assert_eq!(at(115_000_000), None, "the camera was off");
+        assert_eq!(at(130_000_000), None, "the camera ended");
+    }
+
     #[test]
     fn a_destination_folder_gets_the_file_name_and_a_bare_name_its_extension() {
         let dir = tempfile::tempdir().unwrap();
@@ -5795,6 +5860,38 @@ mod tests {
         for t in [500_000, 1_700_000] {
             let middle = uv(&still, t);
             assert!((middle.0 + middle.2 / 2.0 - 0.5).abs() < 0.01, "{middle:?}");
+        }
+    }
+
+    #[test]
+    fn side_by_side_on_a_landscape_video_cuts_both_sides_equally() {
+        let dir = tempfile::tempdir().unwrap();
+        let (left, right) = (
+            click_line(0, 200_000, 0.1, 0.5),
+            click_line(1, 1_600_000, 0.9, 0.5),
+        );
+        let (folder, mut document) = telemetry_project(
+            dir.path(),
+            &[
+                ("geometry.jsonl", &[GEOMETRY]),
+                ("events.jsonl", &[left.as_str(), right.as_str()]),
+            ],
+        );
+        document.layout.window_crop = false;
+        document.layout.screen_crop_bottom = 0.0;
+        // A camera wide enough that the square test screen is cut at its sides.
+        document.layouts.base = crate::layouts::Layout::SideBySide(crate::layouts::SideBySide {
+            camera_pct: 60.0,
+            ..Default::default()
+        });
+        for t in [500_000, 1_700_000] {
+            let view = screen_uv(
+                &scenes(&folder, document.clone(), 320, 180)
+                    .scene_at(t)
+                    .unwrap(),
+            );
+            assert!(view.2 < 0.9, "the sides are cut: {view:?}");
+            assert!((view.0 + view.2 / 2.0 - 0.5).abs() < 0.01, "{view:?}");
         }
     }
 

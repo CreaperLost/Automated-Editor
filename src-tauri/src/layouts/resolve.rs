@@ -7,6 +7,8 @@
 //! - A piece shorter than [`MIN_SHOWN_US`] (a cut left it) is not shown.
 //! - The base showing for less than [`MIN_BASE_GAP_US`] between two sections: the earlier one
 //!   runs on to the next.
+//! - A change within [`CUT_SNAP_US`] of a cut in the video lands on it, so no frame of the
+//!   shot next to it shows in the wrong layout.
 //! - A move plays inside its section: over its first moments coming in, its last going back
 //!   to the base. Between two sections that meet, over the start of the later one.
 use super::{
@@ -14,8 +16,8 @@ use super::{
 };
 use crate::timeline::TimelineMapper;
 
-/// A layout change this close to a cut in the video is on it, so it cuts too.
-pub const CUT_SNAP_US: u64 = 50_000;
+/// A layout change this close to a cut in the video lands on it, and cuts too.
+pub const CUT_SNAP_US: u64 = 200_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
@@ -100,6 +102,21 @@ pub fn resolve(
     }
     placed.retain(|&(a, b, _)| b - a >= MIN_SHOWN_US && a < duration_us);
     placed.sort_by_key(|p| p.0);
+    // A change meant for a cut lands on it: a few milliseconds off, a frame of the next (or
+    // last) shot would flash in the wrong layout.
+    let snapped = |at: u64| {
+        let i = cuts.partition_point(|&c| c < at);
+        [i.checked_sub(1), Some(i)]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| cuts.get(i).copied())
+            .min_by_key(|c| c.abs_diff(at))
+            .filter(|c| c.abs_diff(at) <= CUT_SNAP_US)
+            .unwrap_or(at)
+    };
+    for piece in &mut placed {
+        (piece.0, piece.1) = (snapped(piece.0), snapped(piece.1));
+    }
     // A short stretch of base between two sections: the first runs on.
     for i in 1..placed.len() {
         let next_start = placed[i].0;
@@ -363,6 +380,23 @@ mod tests {
         // Outside it, the base: never another default.
         assert_eq!(resolved.layout_at(10 * S), &Layout::default());
         assert_eq!(resolved.layout_at(20 * S), &camera());
+    }
+
+    #[test]
+    fn changes_near_a_cut_land_on_it() {
+        let track = track(vec![
+            section("a", 2_010_000, 4_995_000, Some(camera())),
+            section("b", 4_995_000, 7_500_000, Some(screen())),
+        ]);
+        let cuts = [0, 2_000_000, 5_000_000, 8_000_000, 10_000_000];
+        let shown = resolve(&track, whole(10 * S), &cuts, 10 * S);
+        let spans: Vec<_> = shown
+            .pieces
+            .iter()
+            .map(|p| (p.start_us, p.end_us))
+            .collect();
+        // The end at 7.5 s is no cut's: it stays in the middle of its shot.
+        assert_eq!(spans, [(2_000_000, 5_000_000), (5_000_000, 7_500_000)]);
     }
 
     #[test]

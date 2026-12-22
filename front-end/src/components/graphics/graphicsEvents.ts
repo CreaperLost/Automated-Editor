@@ -26,6 +26,9 @@ export function useGraphicsUpdates(onUpdate: () => void) {
 
 export const formatSeconds = (us: number) => `${(us / 1e6).toFixed(1)}s`;
 
+/** "gta, Myth" as the tags it names. */
+export const splitTags = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+
 const LIBRARY_CHANGED = "aeroedits-graphics-library-changed";
 
 /** Tells every `useGraphicsLibrary` a graphic was saved to or removed from the library. */

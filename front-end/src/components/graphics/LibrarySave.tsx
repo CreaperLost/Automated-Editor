@@ -3,7 +3,7 @@ import { Check, AlertCircle, Loader2, X } from "lucide-react";
 import { Badge, Button } from "../ui";
 import { api } from "../../lib/ipc";
 import type { GateReport, GraphicCloseMatch, GraphicLibrarySave } from "../../lib/types";
-import { libraryChanged } from "./graphicsEvents";
+import { libraryChanged, splitTags } from "./graphicsEvents";
 import { listenTo } from "../../lib/windowSync";
 
 const fieldClass =
@@ -22,6 +22,7 @@ export const LibrarySave: React.FC<{
 }> = ({ projectHandle, assetId, name, onClose, onSaved }) => {
   const [label, setLabel] = useState(name);
   const [useWhen, setUseWhen] = useState("");
+  const [tags, setTags] = useState("");
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [check, setCheck] = useState<GateReport>();
@@ -47,6 +48,7 @@ export const LibrarySave: React.FC<{
         assetId,
         label: label.trim() || null,
         useWhen: useWhen.trim() || null,
+        tags: splitTags(tags),
         ...picked,
       });
       setCheck(outcome.check);
@@ -87,6 +89,16 @@ export const LibrarySave: React.FC<{
           value={useWhen}
           placeholder="A new section starts"
           onChange={(e) => setUseWhen(e.target.value)}
+          className={fieldClass}
+        />
+      </label>
+      <label className="block text-label text-studio-300 space-y-1">
+        <span>Tags</span>
+        <input
+          aria-label="Tags, split by commas"
+          value={tags}
+          placeholder="gta, myth, opener"
+          onChange={(e) => setTags(e.target.value)}
           className={fieldClass}
         />
       </label>

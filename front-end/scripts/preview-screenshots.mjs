@@ -247,6 +247,10 @@ try {
     await page.getByRole("tab", { name: "Graphics" }).click();
     await page.getByRole("list", { name: "Graphics to add" }).waitFor();
     await shot("3-graphics");
+    // The meme clips (a page of Media).
+    await page.getByRole("tab", { name: "Memes" }).click();
+    await page.getByText("Belly laugh").waitFor();
+    await shot("5-memes");
     // The image library (a page of Media), with a picture picked.
     await page.getByRole("tab", { name: "Images" }).click();
     await page.locator("[role=listitem]").nth(1).click();

@@ -135,6 +135,10 @@ pub struct CaptionSettings {
     pub font_size_pct: f32,
     #[serde(default)]
     pub uppercase: bool,
+    /// Commas, full stops and colons as said; off, captions show without them (question and
+    /// exclamation marks stay) and still break where they were.
+    #[serde(default = "default_true")]
+    pub punctuation: bool,
     /// Most words shown at once.
     #[serde(default = "default_max_words")]
     pub max_words: u32,
@@ -149,6 +153,10 @@ pub struct CaptionSettings {
     /// below it. A camera filling most of the frame is left alone.
     #[serde(default = "default_true")]
     pub clear_camera: bool,
+    /// Only the key lines show: the captions with an emphasis word. The rest stay as they are
+    /// and come back when this is turned off.
+    #[serde(default)]
+    pub key_lines_only: bool,
     // How they look: never stored, put on from the project's style as the document is drawn
     // (`style::dress`).
     #[serde(skip, default = "default_text_color")]
@@ -226,10 +234,12 @@ impl Default for CaptionSettings {
             background_color: default_background_color(),
             background_opacity: default_background_opacity(),
             uppercase: false,
+            punctuation: true,
             max_words: default_max_words(),
             max_lines: default_max_lines(),
             min_on_screen_ms: 0,
             clear_camera: true,
+            key_lines_only: false,
             own_marks: Default::default(),
         }
     }
@@ -597,7 +607,17 @@ pub fn build_cues(
         cues,
         &hand_breaks,
         u64::from(settings.min_on_screen_ms) * 1_000,
+        max_words,
     );
+    // After the lines are made, so a key line reads the same with the others gone; it may
+    // then stay up into their time.
+    if settings.key_lines_only {
+        cues.retain(|cue| cue.words.iter().any(|word| word.emphasis));
+        for cue in &mut cues {
+            let least = cue.start_us + u64::from(settings.min_on_screen_ms) * 1_000;
+            cue.end_us = cue.end_us.max(least);
+        }
+    }
     // Each cue lingers briefly but never overlaps the next one.
     for i in 0..cues.len() {
         let next_start = cues.get(i + 1).map(|c| c.start_us).unwrap_or(u64::MAX);
@@ -606,7 +626,20 @@ pub fn build_cues(
             .min(next_start)
             .max(cue.start_us + 1);
     }
+    // Last, since the lines above break and join by them.
+    if !settings.punctuation {
+        for word in cues.iter_mut().flat_map(|cue| &mut cue.words) {
+            word.text = without_stops(&word.text);
+        }
+    }
     cues
+}
+
+/// `text` without the commas, full stops, colons and ellipses around it: "ATM," is "ATM",
+/// "3.5" and "bro;" (a Greek question) stay. A word of nothing else is left alone.
+fn without_stops(text: &str) -> String {
+    let bare = text.trim_matches([',', '.', ':', '\u{2026}', '\u{387}']);
+    if bare.is_empty() { text } else { bare }.to_string()
 }
 
 /// A shown word: the word, its source start and end, and the heard words hidden before it.
@@ -746,7 +779,9 @@ fn break_cost(prev: &str, next: &str, gap_us: u64) -> f32 {
         4.0
     };
     let mut cost = place.min(pause);
-    if LEANS_ON_NEXT.contains(&prev.as_str()) || PARTICLES.contains(&next.as_str()) {
+    // A name keeps its number: "GTA 6", never "GTA | 6".
+    let numbered = next.chars().all(|c| c.is_ascii_digit()) && !next.is_empty();
+    if LEANS_ON_NEXT.contains(&prev.as_str()) || PARTICLES.contains(&next.as_str()) || numbered {
         cost += 8.0;
     } else if JOINERS.contains(&prev.as_str()) {
         cost += 3.0;
@@ -830,9 +865,15 @@ fn chunked(
 
 /// Cues shorter than `min_us` joined to the next one when it starts before they would have
 /// been on screen that long (and the two fit in [`MAX_CUE_US`]), unless that one starts at a
-/// break made by hand (`hand_breaks`, one per cue); the rest are held by the linger and
+/// break made by hand (`hand_breaks`, one per cue) or the line would pass `max_words` by more
+/// than one word; the rest are held by the linger and
 /// `min_us` in [`build_cues`].
-fn held_on_screen(cues: Vec<CaptionCue>, hand_breaks: &[bool], min_us: u64) -> Vec<CaptionCue> {
+fn held_on_screen(
+    cues: Vec<CaptionCue>,
+    hand_breaks: &[bool],
+    min_us: u64,
+    max_words: usize,
+) -> Vec<CaptionCue> {
     if min_us == 0 {
         return cues;
     }
@@ -840,7 +881,9 @@ fn held_on_screen(cues: Vec<CaptionCue>, hand_breaks: &[bool], min_us: u64) -> V
     for (cue, &hand_break) in cues.into_iter().zip(hand_breaks) {
         if let Some(last) = out.last_mut() {
             let short = cue.start_us.saturating_sub(last.start_us) < min_us;
-            if short && !hand_break && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US {
+            let fits = last.words.len() + cue.words.len() <= max_words + 1
+                && cue.end_us.saturating_sub(last.start_us) <= MAX_CUE_US;
+            if short && !hand_break && fits {
                 last.end_us = cue.end_us;
                 last.words.extend(cue.words);
                 last.counts += cue.counts;
@@ -1839,6 +1882,24 @@ mod tests {
     }
 
     #[test]
+    fn joining_short_captions_keeps_near_the_word_limit() {
+        // Fast speech: every line of four is under 0.9 s, so joins would chain up.
+        let words: Vec<(String, u64, u64)> = (0..24)
+            .map(|i| (format!("w{i}"), i * 150, i * 150 + 140))
+            .collect();
+        let words: Vec<(&str, u64, u64)> =
+            words.iter().map(|(t, a, b)| (t.as_str(), *a, *b)).collect();
+        let settings = CaptionSettings {
+            max_words: 4,
+            min_on_screen_ms: 900,
+            ..Default::default()
+        };
+        let cues = build_cues(&transcript(&words), &mapper(&[(0, 5000)]), &settings);
+        assert_eq!(cues.iter().map(|c| c.words.len()).sum::<usize>(), 24);
+        assert!(cues.iter().all(|c| c.words.len() <= 5));
+    }
+
+    #[test]
     fn short_captions_stay_long_enough_to_read() {
         // "Go!" then, 0.2 s later, a new sentence: "Go!" would flash for 0.2 s.
         let t = transcript(&[
@@ -1872,6 +1933,89 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn key_lines_only_shows_the_lines_with_an_emphasis_word_and_off_brings_all_back() {
+        let mut t = transcript(&[
+            ("We", 0, 200),
+            ("try.", 250, 450),
+            ("Not", 500, 600),
+            ("true.", 650, 700),
+            ("Next", 750, 950),
+            ("one.", 1000, 1200),
+            ("Wow!", 4000, 4200),
+        ]);
+        let map = mapper(&[(0, 5000)]);
+        let all = CaptionSettings::default();
+        assert!(!all.key_lines_only);
+        let key = CaptionSettings {
+            key_lines_only: true,
+            min_on_screen_ms: 0,
+            ..all.clone()
+        };
+        let texts = |t: &Transcript, map: &TimelineMapper, settings: &CaptionSettings| {
+            build_cues(t, map, settings)
+                .iter()
+                .map(|c| {
+                    let words: Vec<_> = c.words.iter().map(|w| w.text.as_str()).collect();
+                    words.join(" ")
+                })
+                .collect::<Vec<_>>()
+        };
+        let every = ["We try.", "Not true.", "Next one.", "Wow!"];
+        assert!(texts(&t, &map, &key).is_empty());
+        t.set_caption_mark("w-3", |m| m.emphasis = true).unwrap();
+        t.set_caption_mark("w-6", |m| m.emphasis = true).unwrap();
+        assert_eq!(texts(&t, &map, &key), ["Not true.", "Wow!"]);
+        assert_eq!(texts(&t, &map, &all), every);
+        // It stays up past where the next, unshown line starts.
+        assert_eq!(build_cues(&t, &map, &all)[1].end_us, 750_000);
+        assert_eq!(build_cues(&t, &map, &key)[0].end_us, 700_000 + LINGER_US);
+        let held = CaptionSettings {
+            min_on_screen_ms: 700,
+            max_words: 2,
+            ..key.clone()
+        };
+        let cue = &build_cues(&t, &map, &held)[0];
+        assert!(cue.end_us - cue.start_us >= 700_000, "{cue:?}");
+        // A cut before it moves the line and keeps its mark.
+        let cut = mapper(&[(500, 5000)]);
+        assert_eq!(texts(&t, &cut, &key), ["Not true.", "Wow!"]);
+        assert_eq!(build_cues(&t, &cut, &key)[0].start_us, 0);
+        // Its mark taken off, the line goes; the setting off, every line is back.
+        t.set_caption_mark("w-3", |m| m.emphasis = false).unwrap();
+        assert_eq!(texts(&t, &map, &key), ["Wow!"]);
+        assert_eq!(texts(&t, &map, &all), every);
+        // Saved with the project; off when a project does not say.
+        let saved = serde_json::to_value(&key).unwrap();
+        assert_eq!(saved["keyLinesOnly"], true);
+        let bare: CaptionSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(!bare.key_lines_only);
+    }
+
+    #[test]
+    fn key_lines_only_reads_each_recordings_own_marks() {
+        // Two recordings with the same word ids: only the marked one's line shows.
+        let first = transcript(&[("Same", 0, 200), ("words.", 250, 450)]);
+        let mut second = first.clone();
+        second.track_id = "other.mic".into();
+        second
+            .set_caption_mark("w-0", |m| m.emphasis = true)
+            .unwrap();
+        let map = mapper(&[(0, 1000)]);
+        let mut key = CaptionSettings {
+            key_lines_only: true,
+            ..Default::default()
+        };
+        assert!(build_cues(&first, &map, &key).is_empty());
+        assert_eq!(build_cues(&second, &map, &key).len(), 1);
+        // A short's own mark wins over the recording's.
+        key.own_marks.insert(
+            second.track_id.clone(),
+            [("w-0".to_string(), Default::default())].into(),
+        );
+        assert!(build_cues(&second, &map, &key).is_empty());
     }
 
     #[test]
@@ -2293,6 +2437,24 @@ mod tests {
         let cues = build_cues(&t, &mapper(&[(0, 4000)]), &CaptionSettings::default());
         let lengths: Vec<usize> = cues.iter().map(|c| c.words.len()).collect();
         assert_eq!(lengths, [6, 6]);
+    }
+
+    #[test]
+    fn captions_drop_commas_and_stops_but_break_where_they_were() {
+        assert_eq!(without_stops("ATM,"), "ATM");
+        assert_eq!(without_stops("3.5"), "3.5");
+        assert_eq!(
+            without_stops("\u{3b1}\u{3c5}\u{3c4}\u{3cc};"),
+            "\u{3b1}\u{3c5}\u{3c4}\u{3cc};"
+        );
+        assert_eq!(without_stops("..."), "...");
+        assert_eq!(without_stops("What?"), "What?");
+    }
+
+    #[test]
+    fn a_name_keeps_its_number() {
+        let lines = lines_of("if you play GTA 6 and shoot it", 3);
+        assert!(lines.iter().any(|l| l.contains("GTA 6")), "{lines:?}");
     }
 
     /// Captions of `text` said a word every 0.2 s, with `max_words` a caption.

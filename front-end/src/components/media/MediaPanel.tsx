@@ -6,6 +6,7 @@ import {
   Film,
   FolderInput,
   Image as ImageIcon,
+  Laugh,
   Link,
   Music,
   Plus,
@@ -115,14 +116,15 @@ const AssetThumbnail: React.FC<{ asset: Asset; clip?: Clip; icon: React.Componen
   );
 };
 
-type MediaPage = "media" | "graphics" | "sounds" | "music" | "images";
+type MediaPage = "media" | "graphics" | "sounds" | "memes" | "music" | "images";
 
 const SoundsPage = React.lazy(() => import("./SoundsPage").then((m) => ({ default: m.SoundsPage })));
+const MemesPage = React.lazy(() => import("./MemesPage").then((m) => ({ default: m.MemesPage })));
 const MusicPage = React.lazy(() => import("./MusicPage").then((m) => ({ default: m.MusicPage })));
 const ImagesPage = React.lazy(() => import("./ImagesPage").then((m) => ({ default: m.ImagesPage })));
 
 /// The Media panel: imported media, a Graphics page for motion graphics, and the sound effects,
-/// music and image libraries (UI-9: pages here, not panels of their own).
+/// meme clip, music and image libraries (UI-9: pages here, not panels of their own).
 export const MediaPanel: React.FC = () => {
   const [page, setPage] = useState<MediaPage>("media");
   return (
@@ -140,6 +142,7 @@ export const MediaPanel: React.FC = () => {
             { value: "media", label: "Media", icon: Film },
             { value: "graphics", label: "Graphics", icon: Sparkles },
             { value: "sounds", label: "Sounds", icon: AudioLines },
+            { value: "memes", label: "Memes", icon: Laugh },
             { value: "music", label: "Music", icon: Music },
             { value: "images", label: "Images", icon: ImageIcon },
           ]}
@@ -151,7 +154,7 @@ export const MediaPanel: React.FC = () => {
         <GraphicsPanel />
       ) : (
         <Suspense fallback={null}>
-          {page === "sounds" ? <SoundsPage /> : page === "music" ? <MusicPage /> : <ImagesPage />}
+          {page === "sounds" ? <SoundsPage /> : page === "memes" ? <MemesPage /> : page === "music" ? <MusicPage /> : <ImagesPage />}
         </Suspense>
       )}
     </div>

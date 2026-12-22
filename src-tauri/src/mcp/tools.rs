@@ -184,6 +184,7 @@ pub const DESTRUCTIVE: &[&str] = &[
     "library",
     "library_remove",
     "library_save",
+    "library_tag",
     "transcript_fix",
     "captions",
 ];
@@ -265,6 +266,7 @@ pub const MORE: &[&str] = &[
     "graphic_templatize",
     "graphic_check",
     "library_save",
+    "library_tag",
     "library_remove",
     "plan",
     // FCL-0 (7 Nov): faceless videos, not part of a tutorial edit.
@@ -482,7 +484,7 @@ static TOOLS: [ToolDef; 14] = [
             word); captions (the caption lines and their emphasis words); propose_edit (timeline edits as a batch for the user); proposal_withdraw \
             (take back your batch); \
             graphics_install (the graphics renderer, \
-            ask first); graphic_write_file, graphic_templatize, graphic_check, library_save, \
+            ask first); graphic_write_file, graphic_templatize, graphic_check, library_save, library_tag, \
             library_remove (writing a graphic of your own and keeping it in the library). \
             faceless (videos made from a topic with narration and graphics, no camera: \
             stories found on the web, productions, their stages, videos already made); \
@@ -1566,7 +1568,7 @@ mod tests {
                 "transcript_fix" => json!({ "fixes": [{ "word": "w-0", "text": "x" }] }),
                 "source_search" => json!({ "query": "x" }),
                 "open" | "create" | "status" | "export_status" | "preset" | "graphics"
-                | "graphics_install" | "library_remove" | "more" | "faceless"
+                | "graphics_install" | "library_remove" | "library_tag" | "more" | "faceless"
                 | "faceless_sources" | "video_research" => continue,
                 _ => json!({}),
             };

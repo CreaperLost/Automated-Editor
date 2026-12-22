@@ -1,5 +1,5 @@
 //! The sound effects library (SND-3): a starter set of hand-picked CC0 sounds built into the
-//! app (whooshes, risers, hits, clicks, pops), and the user's own sounds beside them, each
+//! app (whooshes, risers, hits, clicks, pops, comic and storm sounds), and the user's own sounds beside them, each
 //! tagged and carrying its licence. Placing one imports it into the project as an effects
 //! sound (with its licence) and puts it on an effects track at a moment, never pushing
 //! anything along.
@@ -41,7 +41,7 @@ macro_rules! builtin {
 }
 
 /// The starter set; where each came from is in `assets/sounds/LICENSES.md`.
-static BUILTIN: [Builtin; 21] = [
+static BUILTIN: [Builtin; 44] = [
     builtin!(
         "whoosh-soft",
         "Soft whoosh",
@@ -165,15 +165,15 @@ static BUILTIN: [Builtin; 21] = [
         "buzzer-wrong",
         "Wrong buzzer",
         ["buzzer", "wrong", "fail", "busted", "verdict"],
-        650,
-        "Made for AeroEdits"
+        1100,
+        "Made for AeroEdits, with Kenney impacts"
     ),
     builtin!(
         "chime-right",
         "Right chime",
         ["chime", "right", "win", "confirmed", "verdict"],
-        800,
-        "Made for AeroEdits"
+        1300,
+        "Made for AeroEdits, with a Kenney impact"
     ),
     builtin!(
         "riser-long",
@@ -188,6 +188,167 @@ static BUILTIN: [Builtin; 21] = [
         ["glitch", "hit", "impact", "digital"],
         360,
         "Made for AeroEdits"
+    ),
+    builtin!(
+        "boom-meme",
+        "Meme boom",
+        ["joke", "comic", "deep", "bass", "shock", "reveal"],
+        2300,
+        "Freesound 802074 (modusmogulus)"
+    ),
+    builtin!(
+        "record-scratch",
+        "Record scratch",
+        ["joke", "comic", "scratch", "stop", "wait"],
+        570,
+        "Freesound 431779 (musicvision31)"
+    ),
+    builtin!(
+        "boing",
+        "Boing",
+        ["joke", "comic", "cartoon", "spring", "bounce"],
+        1100,
+        "Freesound 540790 (magnuswaker)"
+    ),
+    builtin!(
+        "slide-whistle-down",
+        "Slide whistle down",
+        ["joke", "comic", "cartoon", "fall", "whistle"],
+        1170,
+        "Freesound 497093 (v0idation)"
+    ),
+    builtin!(
+        "sad-trombone",
+        "Sad trombone",
+        ["joke", "comic", "fail", "sad", "lose", "trombone"],
+        4700,
+        "Freesound 175409 (kirbydx)"
+    ),
+    builtin!(
+        "crowd-laugh",
+        "Crowd laugh",
+        ["joke", "comic", "crowd", "laugh", "audience"],
+        3300,
+        "Freesound 371562 (Kinoton)"
+    ),
+    builtin!(
+        "crowd-gasp",
+        "Crowd gasp",
+        ["crowd", "gasp", "shock", "audience", "surprise"],
+        1640,
+        "Freesound 324898 (deleted_user_2104797)"
+    ),
+    builtin!(
+        "applause",
+        "Applause",
+        ["crowd", "applause", "clap", "audience", "win"],
+        3800,
+        "Freesound 277022 (Sandermotions)"
+    ),
+    builtin!(
+        "crickets",
+        "Crickets",
+        ["joke", "comic", "crickets", "silence", "awkward"],
+        2040,
+        "Freesound 543965 (Lunevix)"
+    ),
+    builtin!(
+        "camera-shutter",
+        "Camera shutter",
+        ["camera", "shutter", "photo", "snap"],
+        240,
+        "Freesound 170229 (roachpowder)"
+    ),
+    builtin!(
+        "cash-register",
+        "Cash register",
+        ["cash", "money", "register", "sale"],
+        1450,
+        "Freesound 184438 (CapsLok)"
+    ),
+    builtin!(
+        "suspense-sting",
+        "Dun dun dun",
+        ["joke", "comic", "suspense", "sting", "drama", "orchestra"],
+        3600,
+        "Freesound 668130 (notKlaatu)"
+    ),
+    builtin!(
+        "piano-sting",
+        "Piano sting",
+        ["suspense", "sting", "drama", "piano", "reveal"],
+        3200,
+        "Freesound 879280 (Qvantor)"
+    ),
+    builtin!(
+        "bass-drop",
+        "Bass drop",
+        ["bass", "drop", "shock", "transition"],
+        2000,
+        "Freesound 165320 (ani_music)"
+    ),
+    builtin!(
+        "whoosh-punchy",
+        "Punchy whoosh",
+        ["whoosh", "transition", "zoom", "fast"],
+        560,
+        "Freesound 332003 (LloydEvans09)"
+    ),
+    builtin!(
+        "whoosh-heavy",
+        "Heavy whoosh",
+        ["whoosh", "transition", "zoom", "deep", "heavy"],
+        750,
+        "Freesound 475135 (bolkmar)"
+    ),
+    builtin!(
+        "thunder-crack",
+        "Thunder crack",
+        ["thunder", "lightning", "storm", "strike"],
+        2650,
+        "Freesound 840628 (loganzsound)"
+    ),
+    builtin!(
+        "thunder-rumble",
+        "Thunder rumble",
+        ["thunder", "lightning", "storm", "rumble"],
+        5500,
+        "Freesound 712017 (AudioPapkin)"
+    ),
+    builtin!(
+        "electric-zap",
+        "Electric zap",
+        ["electric", "zap", "lightning", "shock"],
+        750,
+        "Freesound 136542 (JoelAudio)"
+    ),
+    builtin!(
+        "fire-whoosh",
+        "Fire whoosh",
+        ["fire", "whoosh", "flame", "ignite"],
+        980,
+        "Freesound 267887 (wjl)"
+    ),
+    builtin!(
+        "glass-break",
+        "Glass break",
+        ["glass", "break", "smash", "shatter"],
+        1330,
+        "Freesound 244238 (chewiesmissus)"
+    ),
+    builtin!(
+        "metal-clang",
+        "Metal clang",
+        ["joke", "comic", "metal", "clang", "pipe"],
+        950,
+        "Freesound 244983 (ani_music)"
+    ),
+    builtin!(
+        "car-crash",
+        "Car crash",
+        ["car", "crash", "metal", "glass", "smash"],
+        2100,
+        "Freesound 592388 (magnuswaker)"
     ),
 ];
 
@@ -646,7 +807,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sounds = list(dir.path()).unwrap();
         assert_eq!(sounds.len(), BUILTIN.len());
-        assert!((15..=25).contains(&sounds.len()));
+        assert!((40..=50).contains(&sounds.len()));
         for sound in &sounds {
             assert!(Path::new(&sound.path).is_file(), "{}", sound.path);
             assert_eq!(sound.licence.kind, LicenceKind::Cc0);

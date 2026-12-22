@@ -1,6 +1,7 @@
 <!doctype html>
 <!--
-  Sticker: an AeroEdits graphic (a HyperFrames composition) for gaming videos. A reaction picture
+  Sticker: an AeroEdits graphic (a HyperFrames composition) for gaming videos. A drawn reaction
+  (`reaction`: laugh, cry, shock, sweat, skull, fire) as a big cut-out, or a picture
   (`picture`: its file in the graphic, as `library` `kind: image` `use` sets it) on a white
   sticker with a thick edge pops onto the frame, tilted, with a word under it in heavy outlined
   type (`text`); with no picture the word is the sticker. `at` puts it right, left or in the
@@ -11,6 +12,7 @@
 <html
   lang="en"
   data-composition-variables='[
+    {"id": "reaction", "type": "enum", "label": "Reaction", "default": "none", "options": [{"value": "none", "label": "None"}, {"value": "laugh", "label": "Laughing"}, {"value": "cry", "label": "Crying"}, {"value": "shock", "label": "Shocked"}, {"value": "sweat", "label": "Nervous"}, {"value": "skull", "label": "Skull"}, {"value": "fire", "label": "Fire"}]},
     {"id": "picture", "type": "string", "label": "Picture (its file in the graphic)", "default": ""},
     {"id": "text", "type": "string", "label": "Word", "default": "No way"},
     {"id": "at", "type": "enum", "label": "Where", "default": "right", "options": [{"value": "right", "label": "Right"}, {"value": "left", "label": "Left"}, {"value": "middle", "label": "Middle"}]}
@@ -75,12 +77,63 @@
         line-height: 1.05;
         text-transform: uppercase;
         text-align: center;
-        overflow-wrap: anywhere;
+        overflow-wrap: normal;
         color: var(--color-ink);
         max-height: calc(var(--type-heading) * 1.05 * 1.05 * 3);
       }
       .word:empty {
         display: none;
+      }
+      /* A drawn reaction is cut out: no card, a white edge round it and the word on a tag. */
+      .face {
+        display: none;
+        width: 100%;
+        aspect-ratio: 1;
+        overflow: visible;
+        filter: drop-shadow(0.7vmin 0 0 var(--color-surface)) drop-shadow(-0.7vmin 0 0 var(--color-surface))
+          drop-shadow(0 0.7vmin 0 var(--color-surface)) drop-shadow(0 -0.7vmin 0 var(--color-surface))
+          drop-shadow(0 1.2vmin 1.6vmin color-mix(in srgb, var(--color-ink) 50%, transparent));
+      }
+      .face.on {
+        display: block;
+      }
+      .face .line {
+        fill: none;
+        stroke: var(--color-ink);
+        stroke-width: 5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .face .ink {
+        fill: var(--color-ink);
+      }
+      .face .light {
+        fill: var(--color-surface);
+      }
+      .face .skin {
+        fill: var(--color-accent-2);
+        stroke: var(--color-ink);
+        stroke-width: 3;
+      }
+      .face .hot {
+        fill: var(--color-accent);
+      }
+      .face .drop {
+        fill: color-mix(in srgb, var(--color-good) 40%, var(--color-surface));
+        stroke: var(--color-ink);
+        stroke-width: 2;
+      }
+      [data-picture="drawn"] .sticker {
+        padding: 0;
+        background: none;
+        box-shadow: none;
+      }
+      [data-picture="drawn"] .word {
+        margin-top: -3vmin;
+        padding: 0.8vmin 1.8vmin;
+        background: var(--color-surface);
+        border-radius: 1.4vmin;
+        z-index: 1;
       }
       /* A word alone is the sticker: bigger. */
       [data-picture="none"] .word {
@@ -124,6 +177,51 @@
     >
       <div class="place">
         <div class="sticker" id="sticker">
+          <svg class="face" data-face="laugh" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="skin" cx="50" cy="50" r="44" />
+            <path class="line" d="M20 42 Q29 30 38 42 M62 42 Q71 30 80 42" />
+            <path class="ink" d="M22 54 H78 Q76 84 50 84 Q24 84 22 54 Z" />
+            <path class="light" d="M27 56 H73 L72 63 H28 Z" />
+            <path class="hot" d="M36 78 Q50 66 64 78 Q50 86 36 78 Z" />
+            <path class="drop" d="M16 46 Q-4 58 4 68 Q14 74 18 60 Z M84 46 Q104 58 96 68 Q86 74 82 60 Z" />
+          </svg>
+          <svg class="face" data-face="cry" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="skin" cx="50" cy="50" r="44" />
+            <path class="line" d="M18 34 L36 28 M82 34 L64 28 M20 45 Q29 52 38 45 M62 45 Q71 52 80 45" />
+            <path class="drop" d="M23 50 H35 V88 Q29 94 23 86 Z M65 50 H77 V86 Q71 94 65 88 Z" />
+            <path class="ink" d="M39 78 Q50 52 61 78 Z" />
+          </svg>
+          <svg class="face" data-face="shock" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="skin" cx="50" cy="50" r="44" />
+            <path class="line" d="M20 21 Q29 13 38 20 M62 20 Q71 13 80 21" />
+            <circle class="light" cx="31" cy="40" r="13" stroke="var(--color-ink)" stroke-width="3" />
+            <circle class="light" cx="69" cy="40" r="13" stroke="var(--color-ink)" stroke-width="3" />
+            <circle class="ink" cx="31" cy="40" r="5" />
+            <circle class="ink" cx="69" cy="40" r="5" />
+            <ellipse class="ink" cx="50" cy="73" rx="12" ry="15" />
+            <path class="hot" d="M41 81 Q50 72 59 81 Q50 91 41 81 Z" />
+          </svg>
+          <svg class="face" data-face="sweat" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="skin" cx="50" cy="50" r="44" />
+            <path class="line" d="M20 33 L36 27 M64 27 L80 33" />
+            <circle class="ink" cx="31" cy="44" r="6" />
+            <circle class="ink" cx="69" cy="44" r="6" />
+            <rect class="light" x="26" y="60" width="48" height="19" rx="7" stroke="var(--color-ink)" stroke-width="4" />
+            <path class="line" style="stroke-width: 3" d="M27 69.5 H73 M38 61 V78 M50 61 V78 M62 61 V78" />
+            <path class="drop" d="M88 10 Q104 32 94 40 Q84 44 80 34 Q80 24 88 10 Z" />
+          </svg>
+          <svg class="face" data-face="skull" viewBox="0 0 100 100" aria-hidden="true">
+            <path class="light" stroke="var(--color-ink)" stroke-width="4" d="M50 6 C22 6 8 24 8 47 C8 60 14 68 24 72 V86 Q24 93 31 93 H69 Q76 93 76 86 V72 C86 68 92 60 92 47 C92 24 78 6 50 6 Z" />
+            <ellipse class="ink" cx="31" cy="49" rx="13" ry="14" />
+            <ellipse class="ink" cx="69" cy="49" rx="13" ry="14" />
+            <path class="ink" d="M50 59 L57 71 H43 Z" />
+            <path class="line" style="stroke-width: 4" d="M39 80 V92 M50 80 V92 M61 80 V92" />
+          </svg>
+          <svg class="face" data-face="fire" viewBox="0 0 100 100" aria-hidden="true">
+            <path class="hot" stroke="var(--color-ink)" stroke-width="3" d="M52 2 C58 22 82 34 84 60 C86 82 70 97 50 97 C30 97 14 82 16 60 C17 46 26 40 28 26 C36 30 40 36 41 42 C50 32 54 18 52 2 Z" />
+            <path fill="var(--color-accent-2)" d="M53 36 C58 48 72 54 72 71 C72 85 62 93 50 93 C38 93 28 85 28 71 C28 62 34 58 36 50 C41 53 43 57 44 61 C50 55 54 46 53 36 Z" />
+            <path class="light" d="M51 64 C54 71 60 74 60 81 C60 88 56 92 50 92 C44 92 40 88 40 81 C40 75 48 72 51 64 Z" />
+          </svg>
           <img class="picture" id="picture" alt="" />
           <p class="word" id="word" data-var-text="text">No way</p>
         </div>
@@ -141,13 +239,22 @@
       root.dataset.at = ["left", "middle"].includes(at) ? at : "right";
       const file = String(vars.picture ?? "").trim();
       const picture = document.getElementById("picture");
-      if (file) {
+      const drawn = [...document.querySelectorAll(".face")].find(
+        (face) => face.dataset.face === String(vars.reaction ?? "none")
+      );
+      if (drawn && !file) {
+        drawn.classList.add("on");
+        picture.remove();
+        root.dataset.picture = "drawn";
+      } else if (file) {
         picture.src = file;
         root.dataset.picture = "some";
       } else {
         picture.remove();
         root.dataset.picture = "none";
       }
+      // Greek capitals carry no accents.
+      if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
       // Smaller until the word fits.
       {
         const word = document.getElementById("word");
