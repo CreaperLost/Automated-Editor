@@ -4,7 +4,6 @@ pub mod audio;
 mod audio_cpal;
 #[cfg(feature = "tauri-app")]
 pub mod engine;
-mod native;
 pub mod preview;
 
 use crate::project::revision::EditDocument;

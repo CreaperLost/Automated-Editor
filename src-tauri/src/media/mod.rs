@@ -5,7 +5,6 @@ pub mod declick;
 pub mod ffmpeg;
 pub mod graphics_read;
 pub mod motion;
-mod native;
 pub mod polish;
 pub mod room_tone;
 pub mod shots;
@@ -418,142 +417,56 @@ pub(crate) fn switch_stage(stage: &str, last: bool) {
     }
 }
 
-/// Set to `native` on macOS for the Swift bridge, or `ffmpeg` for FFmpeg even where it is missing.
-pub const MEDIA_BACKEND_ENV: &str = "AEROEDITS_MEDIA_BACKEND";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaBackend {
-    /// The Swift AVFoundation/VideoToolbox bridge (macOS only).
-    Native,
-    /// FFmpeg subprocesses, on every platform.
-    Ffmpeg,
-}
-
-/// FFmpeg, on every platform. On macOS the Swift bridge runs when it is asked for, or when
-/// FFmpeg is not installed: it cannot open WebM (every motion graphic) or MKV.
-pub fn media_backend() -> MediaBackend {
-    static BACKEND: OnceLock<MediaBackend> = OnceLock::new();
-    *BACKEND.get_or_init(|| {
-        let native_built = cfg!(all(target_os = "macos", not(stub_swift_ffi)));
-        let asked = std::env::var(MEDIA_BACKEND_ENV).unwrap_or_default();
-        let backend = choose_backend(native_built, &asked, ffmpeg::available);
-        if backend == MediaBackend::Native && !asked.trim().eq_ignore_ascii_case("native") {
-            eprintln!("{NO_FFMPEG_ON_MAC}");
-        }
-        backend
-    })
-}
-
-const NO_FFMPEG_ON_MAC: &str = "FFmpeg was not found, so the built-in macOS media code is used: \
-    motion graphics, WebM and MKV files will not open. Install FFmpeg (`brew install ffmpeg`) \
-    and restart AeroEdits.";
-
-fn choose_backend(
-    native_built: bool,
-    asked: &str,
-    ffmpeg_available: impl FnOnce() -> bool,
-) -> MediaBackend {
-    let asked = asked.trim();
-    if !native_built || asked.eq_ignore_ascii_case("ffmpeg") {
-        MediaBackend::Ffmpeg
-    } else if asked.eq_ignore_ascii_case("native") || !ffmpeg_available() {
-        MediaBackend::Native
-    } else {
-        MediaBackend::Ffmpeg
-    }
-}
-
-/// Decodes with the Swift bridge, saying what is missing when it cannot open the container.
-fn decode_native(path: &Path, time_us: u64) -> Result<VideoFrame, String> {
-    native::decode_bgra(path, time_us).map_err(|error| {
-        let needs_ffmpeg = path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("webm") || ext.eq_ignore_ascii_case("mkv"));
-        if needs_ffmpeg {
-            format!("{error}: WebM and MKV need FFmpeg on macOS (`brew install ffmpeg`)")
-        } else {
-            error
-        }
-    })
-}
-
 pub fn decoder_backend() -> &'static str {
-    match media_backend() {
-        MediaBackend::Native => "videotoolbox",
-        MediaBackend::Ffmpeg => "ffmpeg",
-    }
+    "ffmpeg"
 }
 
 pub fn encoder_backend() -> String {
-    match media_backend() {
-        MediaBackend::Native => "videotoolbox-h264".into(),
-        MediaBackend::Ffmpeg => match ffmpeg::encoder_name() {
-            Some(name) => format!("ffmpeg-{name}"),
-            None => "ffmpeg-unavailable".into(),
-        },
+    match ffmpeg::encoder_name() {
+        Some(name) => format!("ffmpeg-{name}"),
+        None => "ffmpeg-unavailable".into(),
     }
 }
 
 /// Whether decode and export can run here.
 pub fn media_supported() -> bool {
-    match media_backend() {
-        MediaBackend::Native => true,
-        MediaBackend::Ffmpeg => ffmpeg::available() && ffmpeg::encoder_name().is_some(),
-    }
+    ffmpeg::available() && ffmpeg::encoder_name().is_some()
 }
 
 pub fn decode_h264_frame(path: &Path, time_us: u64) -> Result<VideoFrame, String> {
-    match media_backend() {
-        MediaBackend::Native => decode_native(path, time_us),
-        MediaBackend::Ffmpeg => ffmpeg::decode_bgra(path, time_us),
-    }
+    ffmpeg::decode_bgra(path, time_us)
 }
 
-/// Decode for preview: the FFmpeg backend scales and rate-caps to `limit`; the Swift bridge
-/// ignores it.
+/// Decode for preview, scaled and rate-capped to `limit`.
 pub fn decode_h264_frame_limited(
     path: &Path,
     time_us: u64,
     limit: ffmpeg::DecodeLimit,
 ) -> Result<VideoFrame, String> {
-    match media_backend() {
-        MediaBackend::Native => decode_native(path, time_us),
-        MediaBackend::Ffmpeg => ffmpeg::decode_bgra_limited(path, time_us, limit),
-    }
+    ffmpeg::decode_bgra_limited(path, time_us, limit)
 }
 
-/// Starts decoding `path` at `time_us` ahead of need, where the backend keeps decoders open
-/// (FFmpeg): a cut coming up then plays without waiting for one.
-/// False when it was turned away for now (ask again later).
+/// Starts decoding `path` at `time_us` ahead of need: a cut coming up then plays without
+/// waiting for a decoder. False when it was turned away for now (ask again later).
 pub fn prefetch_video(path: &Path, time_us: u64, limit: ffmpeg::DecodeLimit) -> bool {
-    media_backend() != MediaBackend::Ffmpeg || ffmpeg::prefetch(path, time_us, limit)
+    ffmpeg::prefetch(path, time_us, limit)
 }
 
 /// Container duration of a media file.
 pub fn media_duration_us(path: &Path) -> Result<u64, String> {
-    match media_backend() {
-        MediaBackend::Native => crate::export::native_media_duration_us(path),
-        MediaBackend::Ffmpeg => ffmpeg::duration_us(path),
-    }
+    ffmpeg::duration_us(path)
 }
 
-/// Frees decoder state kept between calls, such as open FFmpeg processes.
+/// Frees decoder state kept between calls: open FFmpeg processes.
 pub fn release_decoders() {
-    if media_backend() == MediaBackend::Ffmpeg {
-        ffmpeg::release_decoders();
-    }
+    ffmpeg::release_decoders();
 }
 
 pub fn encode_h264_frames(path: &Path, frames: &[VideoFrame], fps: u32) -> Result<(), String> {
-    match media_backend() {
-        MediaBackend::Native => native::encode_bgra_mp4(path, frames, fps),
-        MediaBackend::Ffmpeg => {
-            if frames.is_empty() || frames.len() as u32 > MAX_ENCODE_FRAMES {
-                return Err("Encoder requires 1..=8 frames".into());
-            }
-            ffmpeg::encode_bgra_mp4(path, frames, fps)
-        }
+    if frames.is_empty() || frames.len() as u32 > MAX_ENCODE_FRAMES {
+        return Err("Encoder requires 1..=8 frames".into());
     }
+    ffmpeg::encode_bgra_mp4(path, frames, fps)
 }
 
 pub fn write_solid_h264(
@@ -564,10 +477,7 @@ pub fn write_solid_h264(
     g: f32,
     b: f32,
 ) -> Result<(), String> {
-    match media_backend() {
-        MediaBackend::Native => native::write_solid_mp4(path, width, height, r, g, b),
-        MediaBackend::Ffmpeg => ffmpeg::write_solid_mp4(path, width, height, r, g, b),
-    }
+    ffmpeg::write_solid_mp4(path, width, height, r, g, b)
 }
 
 pub fn decode_pcm(path: &Path, max_frames: usize) -> Result<AudioBuffer, String> {
@@ -688,25 +598,12 @@ mod tests {
         let _second = gate.try_acquire().expect("gate should release");
     }
 
-    #[test]
-    fn ffmpeg_is_the_default_backend_and_swift_the_way_back() {
-        use MediaBackend::{Ffmpeg, Native};
-        // Without the Swift bridge (Windows, Linux) it is always FFmpeg.
-        for asked in ["", "native", "ffmpeg"] {
-            assert_eq!(choose_backend(false, asked, || false), Ffmpeg);
-        }
-        assert_eq!(choose_backend(true, "", || true), Ffmpeg);
-        assert_eq!(choose_backend(true, "", || false), Native);
-        assert_eq!(choose_backend(true, "Native", || true), Native);
-        assert_eq!(choose_backend(true, "FFmpeg", || false), Ffmpeg);
-    }
-
-    /// What the Swift reader could not do on macOS: a transparent VP9 WebM (as every motion
+    /// Formats a system reader may refuse (the old Mac one did): a transparent VP9 WebM (as every motion
     /// graphic is), an MKV, and a frame late in a long file without reading all before it.
     #[test]
-    fn default_backend_reads_transparent_webm_mkv_and_late_frames() {
-        if media_backend() != MediaBackend::Ffmpeg || !ffmpeg::available() {
-            eprintln!("SKIPPED: the FFmpeg backend is not in use");
+    fn reads_transparent_webm_mkv_and_late_frames() {
+        if !ffmpeg::available() {
+            eprintln!("SKIPPED: FFmpeg is not installed");
             return;
         }
         let dir = tempfile::tempdir().unwrap();

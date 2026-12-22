@@ -88,13 +88,13 @@ use tauri::{Manager, State};
 const PREVIEW_ENV: &str = "AEROEDITS_PREVIEW";
 
 /// What the preview draws into: on Windows the window itself under a webview made transparent,
-/// on macOS a view of ours below that webview (the NSWindow with the Swift media path); `None`
-/// where preview frames go to the webview instead.
+/// on macOS a view of ours below that webview; `None` where preview frames go to the webview
+/// instead.
 #[cfg(feature = "tauri-app")]
 fn preview_target(
     app: &tauri::AppHandle,
     window_label: &str,
-) -> Result<Option<playback::preview::PreviewTarget>, String> {
+) -> Result<Option<render::present::WindowTarget>, String> {
     let window = app
         .get_webview_window(window_label)
         .ok_or_else(|| format!("Unknown window label: {window_label}"))?;
@@ -109,36 +109,25 @@ fn preview_target(
             .as_ref()
             .set_background_color(Some(tauri::webview::Color(0, 0, 0, 0)))
             .map_err(|e| format!("Could not make the page transparent: {e}"))?;
-        Ok(Some(playback::preview::PreviewTarget::Underlay(
-            std::sync::Arc::new(window),
-        )))
+        Ok(Some(std::sync::Arc::new(window)))
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        #[cfg(target_os = "macos")]
         if std::env::var(PREVIEW_ENV).is_ok_and(|v| v.trim().eq_ignore_ascii_case("webview")) {
             return Ok(None);
         }
-        if media::media_backend() != media::MediaBackend::Native {
-            #[cfg(target_os = "macos")]
-            match layer_under_page(&window) {
-                Ok(layer) => return Ok(Some(playback::preview::PreviewTarget::Underlay(layer))),
-                Err(e) => eprintln!("[preview] cannot draw under the page, using the webview: {e}"),
+        match layer_under_page(&window) {
+            Ok(layer) => Ok(Some(layer)),
+            Err(e) => {
+                eprintln!("[preview] cannot draw under the page, using the webview: {e}");
+                Ok(None)
             }
-            return Ok(None);
         }
-        #[cfg(target_os = "macos")]
-        {
-            window
-                .ns_window()
-                .map(|w| Some(playback::preview::PreviewTarget::NativeView(w)))
-                .map_err(|e| format!("Failed to get NSWindow: {e}"))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = window;
-            Ok(None)
-        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = window;
+        Ok(None)
     }
 }
 
@@ -1703,16 +1692,6 @@ fn preview_present_fixed(
     generation: Option<u64>,
 ) -> Result<playback::PreviewStatus, String> {
     commands::preview_present_fixed_impl(&state, r, g, b, generation.unwrap_or(0))
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn preview_present_fixture(
-    state: State<'_, AppState>,
-    path: String,
-    generation: Option<u64>,
-) -> Result<playback::PreviewStatus, String> {
-    commands::preview_present_fixture_impl(&state, path, generation.unwrap_or(0))
 }
 
 /// The latest webview preview frame newer than `after`: an 8-byte little-endian sequence
@@ -4241,7 +4220,6 @@ pub fn run() {
             preview_attach,
             preview_layout,
             preview_present_fixed,
-            preview_present_fixture,
             preview_status,
             preview_frame,
             preview_quality,
