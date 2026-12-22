@@ -168,7 +168,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     if params.pass_kind == 2u {
         let color = blurred(in.uv);
-        return vec4<f32>(color.rgb, params.opacity);
+        return vec4<f32>(graded(color.rgb), params.opacity);
     }
     if params.pass_kind == 4u {
         // Camera backdrop: effect.z is the mode (1 blur, 2 left out, 3 colour in hole.rgb).

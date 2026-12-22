@@ -28,6 +28,9 @@ pub struct LibraryItem {
     pub label: String,
     /// One line on when to use it, so an agent can pick it.
     pub use_when: String,
+    /// What it is found by ("gta", "myth"), lowercase.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// How long it plays when used.
     pub length_us: u64,
     /// 1 when first saved, one more each time it is updated.
@@ -65,6 +68,58 @@ pub struct LibraryView {
     pub folder: String,
     /// The gate's contact sheet for this version, if it was checked.
     pub sheet: Option<String>,
+}
+
+impl LibraryView {
+    /// Whether every word of `query` is in its name, label, tags or use.
+    pub fn matches(&self, query: &str) -> bool {
+        let item = &self.item;
+        has_words(
+            &[
+                &item.name,
+                &item.label,
+                &item.use_when,
+                &item.tags.join(" "),
+            ],
+            query,
+        )
+    }
+}
+
+/// Whether every word of `query` is in `texts` (an empty query is in everything).
+pub fn has_words(texts: &[&str], query: &str) -> bool {
+    let text = texts.join(" ").to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| text.contains(word))
+}
+
+/// Tags as they are kept: lowercase, trimmed, each once, at most [`MAX_TAGS`].
+pub fn clean_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim().trim_start_matches('#').to_lowercase();
+        let tag: String = tag.chars().take(MAX_TAG_CHARS).collect();
+        if !tag.is_empty() && !out.contains(&tag) && out.len() < MAX_TAGS {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+const MAX_TAGS: usize = 12;
+const MAX_TAG_CHARS: usize = 24;
+
+/// Replaces an item's tags; its version stays.
+pub fn set_tags(library: &Path, id_or_name: &str, tags: &[String]) -> Result<LibraryView, String> {
+    let dir = find(library, id_or_name)?;
+    let mut item = read_item(&dir)?;
+    item.tags = clean_tags(tags);
+    let path = dir.join(ITEM_FILE);
+    let text = serde_json::to_string_pretty(&item).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+    view(library, id_or_name)
 }
 
 fn check_id(id: &str) -> Result<(), String> {
@@ -192,6 +247,8 @@ pub struct SaveRequest {
     pub name: Option<String>,
     pub label: String,
     pub use_when: String,
+    /// What it is found by; an update given none keeps the item's.
+    pub tags: Vec<String>,
     pub length_us: u64,
     pub project: Option<String>,
     pub project_folder: Option<String>,
@@ -267,6 +324,11 @@ pub fn save(library: &Path, from: &Path, request: &SaveRequest) -> Result<Librar
             LibraryItem {
                 version: old.version + 1,
                 created_at: old.created_at,
+                tags: if request.tags.is_empty() {
+                    old.tags
+                } else {
+                    clean_tags(&request.tags)
+                },
                 ..item(request, name, label, use_when, &now)
             },
         ),
@@ -328,6 +390,7 @@ fn item(
         name,
         label,
         use_when,
+        tags: clean_tags(&request.tags),
         length_us: request
             .length_us
             .clamp(super::MIN_LENGTH_US, super::MAX_LENGTH_US),
@@ -499,6 +562,31 @@ mod tests {
             general: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn an_item_is_found_by_its_tags_and_keeps_them_when_updated() {
+        let project = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        let asset =
+            super::super::create(project.path(), "title", Some("Opener"), &Default::default())
+                .unwrap();
+        let from = PathBuf::from(&asset.path);
+        let mut wanted = request("Opener");
+        wanted.tags = vec![" GTA ".into(), "gta".into(), "#Myth".into(), "".into()];
+        let saved = save(library.path(), &from, &wanted).unwrap();
+        assert_eq!(saved.item.tags, ["gta", "myth"]);
+        assert!(saved.matches("GTA opener") && saved.matches(""));
+        assert!(!saved.matches("gta tutorial"));
+        let mut next = request("Opener");
+        next.update = Some(saved.id.clone());
+        let next = save(library.path(), &from, &next).unwrap();
+        assert_eq!((next.item.version, next.item.tags.len()), (2, 2));
+        let tagged = set_tags(library.path(), &saved.id, &["tutorial".into()]).unwrap();
+        assert_eq!(
+            (tagged.item.version, tagged.item.tags),
+            (2, vec!["tutorial".into()])
+        );
     }
 
     #[test]

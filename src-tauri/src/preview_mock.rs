@@ -160,6 +160,10 @@ fn preview_mock_writes_the_front_end_answers() {
     let mut sounds = sounds::sound_library_list_impl(None).unwrap();
     sounds.truncate(12);
     put("sound_library_list", json(sounds));
+    put(
+        "meme_library_list",
+        json(crate::commands::memes::meme_library_list_impl(None).unwrap()),
+    );
     let mut music = music::music_library_list_impl(None).unwrap();
     music.truncate(12);
     put("music_library_list", json(music));

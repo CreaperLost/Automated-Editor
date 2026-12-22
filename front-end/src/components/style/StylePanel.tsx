@@ -350,47 +350,52 @@ export const StylePanel: React.FC = () => {
     value: Partial<Style[K]>,
   ) =>
     change((was) => ({ ...was, [key]: { ...was[key], ...value } }));
-  const grade: Grade = { ...NEUTRAL_GRADE, ...s.frame.camera.grade };
-  const setGrade = (value: Partial<Grade>) =>
-    set("frame", { camera: { ...s.frame.camera, grade: { ...grade, ...value } } });
+  /** The screen's or the camera's colour. */
+  const gradeOf = (of: "screen" | "camera"): Grade => ({ ...NEUTRAL_GRADE, ...s.frame[of].grade });
+  const putGrade = (of: "screen" | "camera", value: Partial<Grade>) =>
+    set("frame", { [of]: { ...s.frame[of], grade: { ...gradeOf(of), ...value } } });
   const luts = view.luts ?? [];
-  const importLut = async () => {
+  const importLut = async (of: "screen" | "camera") => {
     if (!handle) return;
     try {
       const path = await api.pickLutSource();
       if (!path) return;
       const lut = await api.lutImport(handle, path);
       stylesChanged();
-      setGrade({ lut, lutAmount: grade.lut ? grade.lutAmount : 1 });
+      putGrade(of, { lut, lutAmount: gradeOf(of).lut ? gradeOf(of).lutAmount : 1 });
     } catch (err) {
       setError(String(err));
     }
   };
-  // The camera's colour (FX-5): the controls, then a .cube LUT on top.
-  const gradeRows = () => (
+  // The screen's or camera's colour (FX-5): the controls, then a .cube LUT on top.
+  const gradeRows = (of: "screen" | "camera") => {
+    const grade = gradeOf(of);
+    const setGrade = (value: Partial<Grade>) => putGrade(of, value);
+    const name = of === "screen" ? "Screen" : "Camera";
+    return (
     <>
-      <p className="text-label text-studio-300 pt-1">Camera colour</p>
-      <RangeRow label="Exposure (stops)" value={grade.exposure} min={-2} max={2} step={0.1} unit="" onChange={(exposure) => setGrade({ exposure })} />
+      <p className="text-label text-studio-300 pt-1">{name} colour</p>
+      <RangeRow label="Brightness (stops)" value={grade.exposure} min={-2} max={2} step={0.1} unit="" onChange={(exposure) => setGrade({ exposure })} />
       <RangeRow label="Contrast" value={grade.contrast} min={-1} max={1} step={0.05} unit="" onChange={(contrast) => setGrade({ contrast })} />
       <RangeRow label="Saturation" value={grade.saturation} min={-1} max={1} step={0.05} unit="" onChange={(saturation) => setGrade({ saturation })} />
       <RangeRow label="Warmth" value={grade.warmth} min={-1} max={1} step={0.05} unit="" onChange={(warmth) => setGrade({ warmth })} />
       <label className="flex items-center justify-between gap-2 text-label text-studio-400">
         <span>LUT</span>
         <select
-          aria-label="Camera LUT"
+          aria-label={`${name} LUT`}
           value={grade.lut}
           onChange={(e) => setGrade({ lut: e.target.value })}
           className="min-w-0 flex-1 bg-studio-800 text-studio-100 text-label rounded-sm px-1.5 py-0.5 border border-studio-700"
         >
           <option value="">None</option>
           {grade.lut && !luts.includes(grade.lut) && <option value={grade.lut}>{grade.lut} (not in this project)</option>}
-          {luts.map((name) => (
-            <option key={name} value={name}>
-              {name}
+          {luts.map((file) => (
+            <option key={file} value={file}>
+              {file}
             </option>
           ))}
         </select>
-        <Button size="sm" variant="secondary" onClick={() => void importLut()} disabled={!handle} title="Import a 3D .cube LUT into this project">
+        <Button size="sm" variant="secondary" onClick={() => void importLut(of)} disabled={!handle} title="Import a 3D .cube LUT into this project">
           Import…
         </Button>
       </label>
@@ -403,7 +408,8 @@ export const StylePanel: React.FC = () => {
         </Button>
       ) : null}
     </>
-  );
+    );
+  };
   // The parts it joins (KIT-1): a palette, a type and surface, a motion pack.
   const colorSet: ColorSet = view.colorSet ?? "light";
   const palette = view.parts.colours.find((p) => p.name === s.parts.colours);
@@ -861,7 +867,8 @@ export const StylePanel: React.FC = () => {
             The app finds you in the camera once, in the background; until then the camera shows as filmed.
           </p>
         )}
-        {gradeRows()}
+        {gradeRows("screen")}
+        {gradeRows("camera")}
       </InspectorSection>
 
       <InspectorSection id="style-portrait" title="At 9:16 (shorts)" icon={Smartphone}>

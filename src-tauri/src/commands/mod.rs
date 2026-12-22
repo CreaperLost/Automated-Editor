@@ -20,6 +20,7 @@ pub mod faceless;
 pub mod graphics;
 pub mod history;
 pub mod images;
+pub mod memes;
 pub mod music;
 pub mod noises;
 pub mod pop_words;

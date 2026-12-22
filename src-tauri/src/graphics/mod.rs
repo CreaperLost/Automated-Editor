@@ -1138,6 +1138,22 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn templates_are_found_by_their_tags() {
+        for template in templates::all().iter().filter(|t| t.name != "blank") {
+            assert!(!template.tags().is_empty(), "{} has no tags", template.name);
+        }
+        let gta: Vec<String> = templates::views()
+            .into_iter()
+            .filter(|t| t.matches("GTA myth"))
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(
+            gta,
+            ["myth-card", "myth-verdict", "swoosh-title", "check-verdict"]
+        );
+    }
+
+    #[test]
     fn the_root_is_found_past_the_looks_selector() {
         let html = "<style>[data-composition-id] { --surface-radius: 1vmin; }</style>\n\
                     <div id=\"root\" data-composition-id=\"graphic\" data-overlay>";

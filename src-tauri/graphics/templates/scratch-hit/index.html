@@ -1,0 +1,172 @@
+<!doctype html>
+<!--
+  Scratch hit: an AeroEdits graphic (a HyperFrames composition) for gaming videos. Drawn claw
+  marks slash over the whole frame in one frame, thin to lines and wipe themselves away, to
+  show what is under them: a fail, a crash, the cross of a busted myth. `glow` is their colour,
+  `seed` their shape. One flash. It brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "glow", "type": "enum", "label": "Colour", "default": "bad", "options": [{"value": "accent", "label": "Accent"}, {"value": "accent-2", "label": "Second accent"}, {"value": "good", "label": "Good"}, {"value": "bad", "label": "Bad"}]},
+    {"id": "seed", "type": "number", "label": "Shape (another number, another shape)", "default": 4, "min": 1, "max": 999}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Scratch hit</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        /* Not `--glow`: the renderer gives each variable a property of its own name. */
+        --charge-color: var(--color-accent);
+        /* The lighter of the two in any palette: the script swaps it on a dark one. */
+        --bright: var(--color-surface);
+      }
+      #root[data-glow="accent-2"] {
+        --charge-color: var(--color-accent-2);
+      }
+      #root[data-glow="good"] {
+        --charge-color: var(--color-good);
+      }
+      #root[data-glow="bad"] {
+        --charge-color: var(--color-bad);
+      }
+      #art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .bright {
+        fill: var(--bright);
+      }
+      .tint {
+        fill: var(--charge-color);
+        stroke: var(--charge-color);
+        stroke-linejoin: miter;
+      }
+      .tint {
+        stroke-width: 0;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="0.8"
+    >
+      <svg id="art" aria-hidden="true" data-layout-allow-overflow></svg>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const art = document.getElementById("art");
+      const length = parseFloat(root.dataset.duration) || 0.8;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const number = (id, or, min, max) => {
+        const n = Number(vars[id] ?? or);
+        return Math.min(max, Math.max(min, Number.isFinite(n) ? n : or));
+      };
+      root.dataset.glow = String(vars.glow ?? "bad");
+      const W = innerWidth;
+      const H = innerHeight;
+      const unit = Math.min(W, H) / 100;
+      const far = Math.hypot(W, H);
+      art.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      // The bright core is the lighter of the surface and the ink.
+      {
+        const light = (role) => {
+          root.style.color = `var(--color-${role})`;
+          const [r, g, b] = (getComputedStyle(root).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+          return 0.3 * r + 0.59 * g + 0.11 * b;
+        };
+        if (light("ink") > light("surface")) root.style.setProperty("--bright", "var(--color-ink)");
+        root.style.color = "";
+      }
+      // Random numbers from the seed, so every render draws the same shapes.
+      let state = Math.round(number("seed", 4, 1, 999)) * 2654435761;
+      const random = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const between = (a, b) => a + (b - a) * random();
+      const add = (parent, tag, attributes) => {
+        const el = document.createElementNS(document.getElementById("art").namespaceURI, tag);
+        for (const [key, value] of Object.entries(attributes || {})) el.setAttribute(key, value);
+        return parent.appendChild(el);
+      };
+      const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const out = Math.min(0.3, length * 0.38);
+      const leave = length - out - 1 / 30;
+      // A mark along a bowed line up the frame, sharp at both ends, `grow` wider all round.
+      const mark = (long, wide, bow) => (grow) => {
+        const steps = 14;
+        const left = [];
+        const right = [];
+        for (let i = 0; i <= steps; i++) {
+          const k = i / steps;
+          const y = (k - 0.5) * (long + grow * 6);
+          const x = bow * (4 * k * (1 - k) - 0.5);
+          const half = Math.sin(Math.PI * k ** 0.8) * (wide / 2 + grow);
+          left.push([x - half, y]);
+          right.unshift([x + half * 0.8, y]);
+        }
+        return line(left.concat(right));
+      };
+      // Fewer on a tall frame, or they read as a grid.
+      const marks = W < H ? 13 : 30;
+      const order = Array.from({ length: marks }, (_, i) => (i * 11) % marks);
+      order.forEach((slot, i) => {
+        const x = ((slot + 0.5 + between(-0.5, 0.5)) / marks) * W * 1.1 - W * 0.05;
+        const y = H * between(0.1, 0.9);
+        const long = H * between(0.55, 1.35);
+        const wide = (W / marks) * between(1.3, 2.7);
+        const shape = mark(long, wide, between(-9, 9) * unit);
+        // Most lean the way the claws went; a few cross them.
+        const lean = i % 6 === 5 ? between(-62, -34) : between(8, 34);
+        const place = add(art, "g", {
+          transform: `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${lean.toFixed(1)})`,
+        });
+        const g = add(place, "g");
+        add(g, "path", { class: "tint", d: shape(1.1 * unit) });
+        const core = add(g, "path", { class: "bright", d: mark(long * 0.86, wide * 0.6, 0)(0) });
+        const late = (i % 3) / 60;
+        gsap.set(g, { opacity: 0 });
+        tl.set(g, { opacity: 1 }, 1 / 60 + late);
+        // Whole at once, then thin in steps, as drawn frames do.
+        tl.fromTo(g, { scaleX: 1.5, svgOrigin: "0 0" }, { scaleX: 1, duration: 0.05, immediateRender: true }, 1 / 60 + late);
+        const thin = Math.min(0.24, length * 0.3) * between(0.5, 1);
+        tl.to(g, { scaleX: 0.13, x: between(-3, 3) * unit, duration: thin, ease: "none" }, 0.09 + late);
+        tl.to(core, { opacity: 0, duration: 0.04, ease: "none" }, 0.09 + late + thin * 0.8);
+        // Each line wipes itself off along its own length.
+        const go = leave + out * between(0, 0.45);
+        tl.to(g, { scaleY: 0, y: (i % 2 ? 1 : -1) * long * 0.4, duration: out * 0.5, ease: m.n.easeIn }, go);
+        tl.set(g, { opacity: 0 }, go + out * 0.5);
+      });
+      m.done();
+    </script>
+  </body>
+</html>

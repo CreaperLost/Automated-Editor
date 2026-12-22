@@ -86,6 +86,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "graphics_install",
             "library",
             "library_save",
+            "library_tag",
             "library_remove",
         ],
     ),

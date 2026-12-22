@@ -3,7 +3,7 @@
 //! track whose licence asks for credit, forbids monetised use or isn't known, and `check`
 //! flags such music anywhere in an edit.
 //!
-//! The built-in tracks are too big to ship inside the app (nearly forty songs), so each is listed
+//! The built-in tracks are too big to ship inside the app (over fifty songs), so each is listed
 //! with its file on the Free Music Archive, its size and SHA-256, downloaded the first time it
 //! is played or placed and kept in `music/built-in`. Where each came from, and what was turned
 //! down, is in `assets/music/LICENSES.md`. The user's own go in `music/mine` with `mine.json`.
@@ -86,7 +86,7 @@ macro_rules! track {
 }
 
 /// The built-in tracks, by HoliznaCC0 and Komiku (CC0 1.0, checked on each track's page).
-static BUILTIN: [Builtin; 38] = [
+static BUILTIN: [Builtin; 53] = [
     track!(
         "HoliznaCC0",
         "calm-currents",
@@ -581,6 +581,202 @@ static BUILTIN: [Builtin; 38] = [
         4397106,
         "1797ad197cb078456702773799c42593b8cf801658938e29d0fe7350d97cbe37"
     ),
+    // For fast gaming videos: beats, chases, builds and comic turns.
+    track!(
+        "HoliznaCC0",
+        "pantheon",
+        "Pantheon",
+        ["game", "phonk", "energetic", "intense"],
+        192432,
+        0,
+        -10.9,
+        "holiznacc0/phonk-aura-farming/pantheon/",
+        "tracks/15yiCDxLujj0mWw7LZHHsSxb33E1qfdAHyzoTqPB.mp3",
+        7698445,
+        "91f12bcbab2a774933f0beef26fccf92911d5da1c09588558374d31962fd9ee1"
+    ),
+    track!(
+        "HoliznaCC0",
+        "hard-mode",
+        "Hard Mode",
+        ["game", "hiphop", "energetic", "upbeat"],
+        179568,
+        406,
+        -10.7,
+        "holiznacc0/gamer-beats/hard-mode/",
+        "tracks/it8JEzrHmTA7UdLbFgepdmkjtfFeW4QX2D5tkSRP.mp3",
+        7183885,
+        "280c17c6dbb5b37224d5e96e992876f785a78f42835ed51012253818881db544"
+    ),
+    track!(
+        "HoliznaCC0",
+        "legends",
+        "Legends",
+        ["game", "hiphop", "synth", "energetic"],
+        210432,
+        0,
+        -11.2,
+        "holiznacc0/gamer-beats/legends/",
+        "tracks/DdGp8GQnQdt86CUuKRioGCiEeB9wrYK1UtKbRTCc.mp3",
+        8418445,
+        "8b1767800c4d5047edd2e59dea96c071c3e313be7536f6954c7bab2a9d5b041c"
+    ),
+    track!(
+        "HoliznaCC0",
+        "make-money",
+        "Make Money",
+        ["hiphop", "funk", "upbeat"],
+        223944,
+        647,
+        -10.2,
+        "holiznacc0/bassic/make-money/",
+        "tracks/4rHAGwpxfZXDye4JNMh9EQs6MsDoQgPyCrxC4pzR.mp3",
+        8957760,
+        "3f10f346e5ab4c4c63977bd0157926075e0bba768bc48e89515669b1a9c8fe90"
+    ),
+    track!(
+        "HoliznaCC0",
+        "make-funk",
+        "Make Funk",
+        ["funk", "hiphop", "upbeat", "playful"],
+        163032,
+        592,
+        -8.8,
+        "holiznacc0/bassic/make-funk/",
+        "tracks/gvipQswrNI4uF5PNymw5d1cWq9gqqdTIsgHDMKCJ.mp3",
+        6522445,
+        "4631f55b7fc2a021f24b22f60ec87735cf9163638b3a79ac1719ea3515949f9c"
+    ),
+    track!(
+        "HoliznaCC0",
+        "funky-pop",
+        "Funky Pop",
+        ["funk", "synth", "upbeat", "happy"],
+        142776,
+        0,
+        -10.7,
+        "holiznacc0/power-pop/funky-pop/",
+        "tracks/c3qtEJjVKXI87BexJ5Ra4Sxy2iY9DAphxzqyrhg6.mp3",
+        5712163,
+        "f4ece98b361ba68fdfa5c94c8856e639c64459f10b10c5294e523e3c00d9bbcf"
+    ),
+    track!(
+        "HoliznaCC0",
+        "fifty-over",
+        "50 Over The Speed Limit",
+        ["synthwave", "energetic", "upbeat", "dance"],
+        130680,
+        428,
+        -8.4,
+        "holiznacc0/power-pop/50-over-the-speed-limit/",
+        "tracks/nBHRjy9qqBbnbEEJHQAWphNq016wwx2z22RBGkO7.mp3",
+        5228365,
+        "c00de3e6294bc7dbd484c26815dfcfe0787cb352e7129a0e84ba14941fcab37f"
+    ),
+    track!(
+        "HoliznaCC0",
+        "city-rearview",
+        "City In The Rearview",
+        ["synthwave", "retro", "upbeat"],
+        175656,
+        0,
+        -10.7,
+        "holiznacc0/we-drove-all-night/city-in-the-rearview/",
+        "tracks/ibz34TlpYCxnJBjQnSAUdpH0ZNwsiCWCsFNWB8GN.mp3",
+        7026240,
+        "7bed6ce57a2430b22cc54f005bc0d111aa0bbbf4243b9081db12d0168369b91b"
+    ),
+    track!(
+        "HoliznaCC0",
+        "gangsters-in-space",
+        "Gangsters In Space",
+        ["hiphop", "playful", "upbeat"],
+        114840,
+        0,
+        -10.0,
+        "holiznacc0/straight-to-vhs/gangsters-in-space/",
+        "tracks/aBa3z3mjnsNxNjNnSWPqByeBtA50ICDzCk9wfrzK.mp3",
+        4594765,
+        "a4403551d38517af91630e6e1c6b1acc0257517c858598aae824254c1fcba7d0"
+    ),
+    track!(
+        "Komiku",
+        "car-chase",
+        "Car Chasing Pew Pew",
+        ["chase", "energetic", "intense", "rock"],
+        124473,
+        0,
+        -10.0,
+        "Komiku/THE_GIRL_WITH_THE_BASEBALL_BAT/Komiku_-_THE_GIRL_WITH_THE_BASEBALL_BAT_-_04_Car_chasing_pew_pew/",
+        "music/Music_for_Video/Komiku/THE_GIRL_WITH_THE_BASEBALL_BAT/Komiku_-_04_-_Car_chasing_pew_pew.mp3",
+        5137688,
+        "a4262ad9d0f6a08a419b28113b49d9296773e71dd4acad00c1d14b9526b66a2c"
+    ),
+    track!(
+        "Komiku",
+        "action-chasing",
+        "Action Chasing",
+        ["chase", "tense", "intense", "electronic"],
+        83174,
+        0,
+        -9.2,
+        "Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_04_Action_Chasing/",
+        "music/Music_for_Video/Komiku/The_Binge_Watchers__Score_1/Komiku_-_04_-_Action_Chasing.mp3",
+        3420169,
+        "a0a060560422f232fa9de9eb7e5c22f7ce8ef8bbcba8c15aeb76a5e8aece81f8"
+    ),
+    track!(
+        "Komiku",
+        "action-epic",
+        "Action Epic",
+        ["epic", "build", "triumphant", "intense"],
+        149734,
+        0,
+        -12.0,
+        "Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_11_Action_Epic/",
+        "music/Music_for_Video/Komiku/The_Binge_Watchers__Score_1/Komiku_-_11_-_Action_Epic.mp3",
+        6082569,
+        "35dc1747f4fadcaed85cf66f0a52f7f886bfedce8d3d4017a6c1524c58052872"
+    ),
+    track!(
+        "Komiku",
+        "action-investigation",
+        "Action Investigation",
+        ["tense", "sneaky", "dark"],
+        121051,
+        0,
+        -18.0,
+        "Komiku/The_Binge_Watchers__Score_1/Komiku_-_The_Binge_Watchers_-_Score_1_-_06_Action_Investigation/",
+        "music/Music_for_Video/Komiku/The_Binge_Watchers__Score_1/Komiku_-_06_-_Action_Investigation.mp3",
+        4935271,
+        "179d78f3711ee1cf10c5936002349f98a50a5057e899b57a23b014dc888676e9"
+    ),
+    track!(
+        "Komiku",
+        "two-hundred-seconds",
+        "You Have 200 Seconds to Escape",
+        ["tense", "chase", "game", "intense"],
+        200777,
+        0,
+        -11.4,
+        "Komiku/Its_time_for_adventure__vol_5/Komiku_-_Its_time_for_adventure_vol_5_-_03_You_have_200_seconds_to_escape/",
+        "music/Music_for_Video/Komiku/Its_time_for_adventure__vol_5/Komiku_-_03_-_You_have_200_seconds_to_escape.mp3",
+        8175499,
+        "7ed744b2322b0e6f4df68f4fb4b9465a5662857e2d4b3e18d534740e18b5875a"
+    ),
+    track!(
+        "Komiku",
+        "stop-talking",
+        "Stop Talking and Moving!!",
+        ["playful", "comic", "game"],
+        116898,
+        444,
+        -13.9,
+        "Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_07_STOP_TALKING_AND_MOVING__Games_Mascotts_theme/",
+        "music/Music_for_Video/Komiku/Its_time_for_adventure__vol_4/Komiku_-_07_-_STOP_TALKING_AND_MOVING__Games_Mascotts_theme.mp3",
+        4870508,
+        "611b2ca5655e16ffb3e6309cad5bc7b5ccee33030b15187ec79832b9a11f61e7"
+    ),
 ];
 
 /// One track of the library, as the app and agents see it.
@@ -1028,7 +1224,16 @@ mod tests {
                 b.artist
             )));
         }
-        for mood in ["calm", "happy", "dreamy", "nostalgic", "game", "upbeat"] {
+        for mood in [
+            "calm",
+            "happy",
+            "dreamy",
+            "nostalgic",
+            "game",
+            "upbeat",
+            "tense",
+            "funk",
+        ] {
             assert!(!search(tracks.clone(), mood).is_empty(), "no {mood}");
         }
         assert_eq!(search(tracks, "calm focus").len(), 6);

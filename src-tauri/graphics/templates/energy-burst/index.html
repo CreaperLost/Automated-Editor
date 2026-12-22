@@ -1,0 +1,281 @@
+<!doctype html>
+<!--
+  Energy burst: an AeroEdits graphic (a HyperFrames composition), a drawn transition for gaming
+  videos. A spark lights at a point (`x`, `y`, percent of the frame), arcs whirl out of it, the
+  charge covers the frame, then tears open from the point and its last drops fly off. The frame
+  is covered at the graphic's middle: put that on a cut. `play` open is only the tearing open,
+  for a video's first frame. One flash. Its colour is `glow`, its
+  shape `seed`. It brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "play", "type": "enum", "label": "Part", "default": "whole", "options": [{"value": "whole", "label": "Whole, over a cut"}, {"value": "open", "label": "Only opens (the start of a video)"}]},
+    {"id": "x", "type": "number", "label": "Where it starts, across (percent)", "default": 50, "min": 10, "max": 90},
+    {"id": "y", "type": "number", "label": "Where it starts, down (percent)", "default": 50, "min": 10, "max": 90},
+    {"id": "glow", "type": "enum", "label": "Colour", "default": "accent-2", "options": [{"value": "accent", "label": "Accent"}, {"value": "accent-2", "label": "Second accent"}, {"value": "good", "label": "Good"}, {"value": "bad", "label": "Bad"}]},
+    {"id": "seed", "type": "number", "label": "Shape (another number, another shape)", "default": 5, "min": 1, "max": 999}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Energy burst</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        /* Not `--glow`: the renderer gives each variable a property of its own name. */
+        --charge-color: var(--color-accent);
+        /* The lighter of the two in any palette: the script swaps it on a dark one. */
+        --bright: var(--color-surface);
+      }
+      #root[data-glow="accent-2"] {
+        --charge-color: var(--color-accent-2);
+      }
+      #root[data-glow="good"] {
+        --charge-color: var(--color-good);
+      }
+      #root[data-glow="bad"] {
+        --charge-color: var(--color-bad);
+      }
+      #art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .bright {
+        fill: var(--bright);
+      }
+      .tint {
+        fill: var(--charge-color);
+        stroke: var(--charge-color);
+        stroke-linejoin: miter;
+      }
+      .tint {
+        stroke-width: 0;
+      }
+      .charge {
+        filter: drop-shadow(0 0 1.6vmin var(--charge-color));
+      }
+      #cover {
+        position: absolute;
+        inset: 0;
+        background: var(--bright);
+        opacity: 0;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="0.6"
+    >
+      <svg id="art" aria-hidden="true" data-layout-allow-overflow></svg>
+      <div id="cover"></div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const art = document.getElementById("art");
+      const length = parseFloat(root.dataset.duration) || 0.6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const number = (id, or, min, max) => {
+        const n = Number(vars[id] ?? or);
+        return Math.min(max, Math.max(min, Number.isFinite(n) ? n : or));
+      };
+      root.dataset.glow = String(vars.glow ?? "accent-2");
+      const W = innerWidth;
+      const H = innerHeight;
+      const unit = Math.min(W, H) / 100;
+      const far = Math.hypot(W, H);
+      art.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      // The bright core is the lighter of the surface and the ink.
+      {
+        const light = (role) => {
+          root.style.color = `var(--color-${role})`;
+          const [r, g, b] = (getComputedStyle(root).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+          return 0.3 * r + 0.59 * g + 0.11 * b;
+        };
+        if (light("ink") > light("surface")) root.style.setProperty("--bright", "var(--color-ink)");
+        root.style.color = "";
+      }
+      // Random numbers from the seed, so every render draws the same shapes.
+      let state = Math.round(number("seed", 5, 1, 999)) * 2654435761;
+      const random = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const between = (a, b) => a + (b - a) * random();
+      const add = (parent, tag, attributes) => {
+        const el = document.createElementNS(document.getElementById("art").namespaceURI, tag);
+        for (const [key, value] of Object.entries(attributes || {})) el.setAttribute(key, value);
+        return parent.appendChild(el);
+      };
+      const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
+      const cx = (number("x", 50, 10, 90) / 100) * W;
+      const cy = (number("y", 50, 10, 90) / 100) * H;
+      const origin = `${cx} ${cy}`;
+      const at = (a, r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      // `open`: only the second half, the frame covered from its first frame (a video's start).
+      const open = String(vars.play ?? "whole") === "open";
+      const part = open ? Math.min(0.3, length * 0.8) : Math.min(0.27, length * 0.44);
+      const out = open ? 1 / 30 : length - part - 1 / 30;
+      const twice = (parent, make) => {
+        // The colour round the bright shape.
+        const g = add(parent, "g");
+        add(g, "path", { class: "tint", d: make(1.1 * unit) });
+        add(g, "path", { class: "bright", d: make(0) });
+        return g;
+      };
+      const charge = add(art, "g", { class: "charge" });
+      // A ring of points about the point, in and out like a torn edge.
+      const torn = (points, low, high) => {
+        const radii = Array.from({ length: points }, (_, i) => (i % 2 ? between(low, 1) : between(1, high)));
+        return (r) => radii.map((k, i) => at((i / points) * Math.PI * 2, r * k));
+      };
+      if (!open) {
+        // An arc about the point, thick in its middle and sharp at both ends.
+        const arc = (from, sweep, r, thick) => (grow) => {
+          const steps = 26;
+          const outer = [];
+          const inner = [];
+          for (let i = 0; i <= steps; i++) {
+            const k = i / steps;
+            const a = from + sweep * k;
+            const half = thick * Math.sin(Math.PI * Math.min(1, k * 1.25) ** 1.4) * 0.5 + grow * Math.sin(Math.PI * k);
+            const bend = r * (1 + 0.24 * k);
+            outer.push(at(a, bend + half));
+            inner.unshift(at(a, bend - half));
+          }
+          return line(outer.concat(inner));
+        };
+        // The arcs whirl out, each later, bigger and thicker than the last.
+        const arcs = 4;
+        for (let i = 0; i < arcs; i++) {
+          const g = twice(charge, arc(between(0, Math.PI * 2), between(2.3, 3.9), 17 * unit, between(7, 11) * unit));
+          const start = 0.034 + i * part * 0.15;
+          gsap.set(g, { opacity: 0 });
+          tl.set(g, { opacity: 1 }, start);
+          tl.fromTo(
+            g,
+            { scale: 0.55, rotation: i % 2 ? 60 : -70, svgOrigin: origin },
+            { scale: 5.5, rotation: i % 2 ? -50 : 60, duration: part - start + 0.02, ease: m.n.easeIn, immediateRender: true },
+            start
+          );
+          tl.set(g, { opacity: 0 }, part + 0.02);
+        }
+        // The spark: a star with four long points.
+        const spikes = Array.from({ length: 8 }, (_, i) => (i % 2 ? between(4, 8) : between(15, 26)) * unit);
+        const spark = twice(charge, (grow) =>
+          line(
+            spikes.flatMap((r, i) => {
+              const a = (i / 8) * Math.PI * 2 + 0.35;
+              return [at(a, r + grow * 2.4), at(a + Math.PI / 8, 2.3 * unit + grow)];
+            })
+          )
+        );
+        gsap.set(spark, { opacity: 0 });
+        tl.set(spark, { opacity: 1 }, 1 / 60);
+        tl.fromTo(
+          spark,
+          { scale: 0.15, rotation: -25, svgOrigin: origin },
+          { scale: 1.3, rotation: 12, duration: part * 0.6, immediateRender: true },
+          1 / 60
+        );
+        tl.set(spark, { opacity: 0 }, part);
+        // The charge fills the frame from the point: a blot with a torn edge.
+        const edge = torn(34, 0.72, 1.4);
+        const blot = add(charge, "g");
+        add(blot, "path", { class: "tint", d: line(edge(11 * unit)) });
+        add(blot, "path", { class: "bright", d: line(edge(10 * unit)) });
+        gsap.set(blot, { opacity: 0 });
+        tl.set(blot, { opacity: 1 }, part * 0.5);
+        tl.fromTo(
+          blot,
+          { scale: 0.1, svgOrigin: origin },
+          { scale: (far * 1.5) / (10 * unit), duration: part * 0.5, ease: m.n.easeIn, immediateRender: true },
+          part * 0.5
+        );
+        tl.set(blot, { opacity: 0 }, part);
+      }
+      if (open) gsap.set("#cover", { opacity: 1 });
+      else tl.set("#cover", { opacity: 1 }, part);
+      tl.set("#cover", { opacity: 0 }, out);
+      // It tears open: a wide sheet with a hole that grows, a coloured rim inside it.
+      const hole = torn(18, 0.6, 1.25);
+      const sheet = (r) => {
+        const big = far * 60;
+        const [a, b, c, d] = [[cx - big, cy - big], [cx + big, cy - big], [cx + big, cy + big], [cx - big, cy + big]];
+        // The hole's sides are bowed, so it looks poured, not cut.
+        const points = hole(r);
+        const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+        const start = mid(points[points.length - 1], points[0]);
+        const curve = points
+          .map((p, i) => {
+            const to = mid(p, points[(i + 1) % points.length]);
+            return `Q${p[0].toFixed(1)} ${p[1].toFixed(1)} ${to[0].toFixed(1)} ${to[1].toFixed(1)}`;
+          })
+          .join("");
+        return `${line([a, b, c, d])}M${start[0].toFixed(1)} ${start[1].toFixed(1)}${curve}Z`;
+      };
+      const tear = add(art, "g");
+      add(tear, "path", { class: "tint", d: sheet(10 * unit), "fill-rule": "evenodd" });
+      add(tear, "path", { class: "bright", d: sheet(11 * unit), "fill-rule": "evenodd" });
+      gsap.set(tear, { opacity: 0 });
+      tl.set(tear, { opacity: 1 }, out);
+      tl.fromTo(
+        tear,
+        { scale: 1.3, rotation: -14, svgOrigin: origin },
+        { scale: (far * 1.75) / (10 * unit), rotation: 10, duration: part * 0.8, ease: m.n.easeIn, immediateRender: true },
+        out
+      );
+      tl.set(tear, { opacity: 0 }, out + part * 0.8);
+      // Drops thrown off as it opens, smaller as they go.
+      const drops = add(art, "g", { class: "charge" });
+      for (let i = 0; i < 11; i++) {
+        const angle = ((i + between(-0.3, 0.3)) / 11) * Math.PI * 2;
+        const size = between(2, 4.6) * unit;
+        const away = far * between(0.12, 0.24);
+        const g = add(drops, "g", {
+          transform: `translate(${at(angle, away).map((n) => n.toFixed(1)).join(" ")}) rotate(${((angle * 180) / Math.PI).toFixed(1)})`,
+        });
+        const drop = add(g, "g");
+        const shape = (r) =>
+          `M${-r * 2.6} 0C${-r} ${-r * 0.5} ${-r * 0.4} ${-r} ${r * 0.2} ${-r}A${r} ${r} 0 1 1 ${r * 0.2} ${r}C${-r * 0.4} ${r} ${-r} ${r * 0.5} ${-r * 2.6} 0Z`;
+        add(drop, "path", { class: "tint", d: shape(size + 0.8 * unit) });
+        add(drop, "path", { class: "bright", d: shape(size) });
+        gsap.set(drop, { opacity: 0 });
+        tl.set(drop, { opacity: 1 }, out + part * 0.25);
+        tl.fromTo(
+          drop,
+          { x: 0, scale: 1, svgOrigin: "0 0" },
+          { x: far * between(0.16, 0.3), scale: 0.1, duration: part * 0.72, ease: "none", immediateRender: true },
+          out + part * 0.25
+        );
+        tl.set(drop, { opacity: 0 }, out + part * 0.97);
+      }
+      m.done();
+    </script>
+  </body>
+</html>

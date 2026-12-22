@@ -15,6 +15,7 @@ pub enum Kind {
     Preset,
     Layout,
     Sound,
+    Meme,
     Music,
     Image,
     Photo,
@@ -49,7 +50,7 @@ pub enum Op {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryArgs {
-    /// style, preset, layout, sound, music, image, photo or character.
+    /// style, preset, layout, sound, meme, music, image, photo or character.
     pub kind: Kind,
     /// list (default), show, use (in this project), set, remove; each kind's others are in
     /// the tool's description.
@@ -158,7 +159,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         version), reset (the project's changes back), propose_rule (`rule`, `example`: the \
         user accepts it in the Agent panel). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
         (the style's sound cues at graphic moments; `set` {role: id}; `apply: false` \
-        lists). Music \
+        lists). Memes (silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
         (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech. \
         Images (still pictures for graphics, one set per look so a video keeps one; sourced \
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
@@ -183,6 +184,7 @@ fn library(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Kind::Preset => super::presets::library(ctx, args),
         Kind::Layout => layout(args),
         Kind::Sound => sound(ctx, args),
+        Kind::Meme => meme(ctx, args),
         Kind::Music => music(ctx, args),
         Kind::Image => image(ctx, args),
         Kind::Photo => photo(args),
@@ -1487,6 +1489,72 @@ fn problems(style: &crate::style::Style) -> Vec<String> {
     out
 }
 
+/// `kind: meme`: the reaction clips; `use` lays one over the frame.
+fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
+    use crate::commands::memes;
+    match args.op {
+        Op::List => {
+            let found = memes::meme_library_list_impl(args.query.clone())?;
+            let mut lines = vec![format!(
+                "{} (id, length, tags: what it shows; * needs credit or unknown licence: not \
+                 without the user's word):",
+                plural(found.len(), "meme clip")
+            )];
+            lines.extend(found.iter().map(|m| {
+                let mut line = format!(
+                    "{}{} {:.1}s {}",
+                    m.id,
+                    if m.licence.kind.needs_no_credit() {
+                        ""
+                    } else {
+                        "*"
+                    },
+                    m.duration_us as f64 / 1e6,
+                    m.tags.join(",")
+                );
+                if !m.shows.is_empty() {
+                    line.push_str(&format!(": {} {}", m.shows, m.when_to_use));
+                }
+                line
+            }));
+            text(lines.join("\n"))
+        }
+        Op::Use => {
+            let id = args.name.ok_or("Give the clip's id as `name` (op: list)")?;
+            let at = match (args.at_us, args.at_word) {
+                (Some(at), _) => at,
+                (None, Some(word)) => super::actions::word_edited_us(ctx, None, &word)?,
+                (None, None) => return Err("Give `atUs` or `atWord`".into()),
+            };
+            let length = match args.until_us {
+                Some(until) if until <= at => {
+                    return Err("`untilUs` is not after the clip's start".into())
+                }
+                Some(until) => Some(until - at),
+                None => None,
+            };
+            let before = opened(ctx)?;
+            let placed = memes::project_meme_place_impl(
+                ctx.state,
+                before.handle.clone(),
+                before.revision,
+                id.clone(),
+                at,
+                length,
+                None,
+            )?;
+            let line = format!(
+                "Placed {id} at {} as clip {} (media {}), over the whole frame.",
+                super::tools::clock(at),
+                placed.clip_id,
+                placed.asset_id
+            );
+            text(applied(ctx, "library", &before, vec![line])?)
+        }
+        _ => Err("Meme clips take `op`: list or use".into()),
+    }
+}
+
 fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
     use crate::commands::sounds;
     match args.op {
@@ -1748,7 +1816,7 @@ mod tests {
         let (host, _) = crate::mcp::tests_support::lesson(dir.path());
         let ctx = Ctx::new(&host, "agent", false);
         let list = said(library(&ctx, json!({ "kind": "sound", "query": "whoosh" })).unwrap());
-        assert!(list.starts_with("4 sounds"), "{list}");
+        assert!(list.starts_with("7 sounds"), "{list}");
         assert!(list.contains("\nwhoosh-whip 0.38s "), "{list}");
         let placed = said(
             library(

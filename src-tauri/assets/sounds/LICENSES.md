@@ -31,15 +31,44 @@ an account.
 | ding.flac | Kenney Interface Sounds, confirmation_002 | Kenney | https://kenney.nl/assets/interface-sounds |
 | toggle.flac | Kenney Interface Sounds, toggle_001 | Kenney | https://kenney.nl/assets/interface-sounds |
 
-Made for AeroEdits with FFmpeg's tone and noise generators (20 Dec 2026), no samples, also
-CC0 1.0:
+Made for AeroEdits from generated tones and noise (20 Dec 2026), also CC0 1.0; the only samples
+in them are the CC0 ones named:
 
 | File | What |
 |---|---|
-| buzzer-wrong.flac | Two falling square tones, low-passed: a quiz "wrong" |
-| chime-right.flac | Two rising sine tones, a fifth apart: a "right" |
+| buzzer-wrong.flac | Two low brass-like chords, the second falling, on hit-punch and hit-boom above (22 Dec 2026): a quiz "wrong" |
+| chime-right.flac | Two bell tones, a fifth apart, on hit-soft above (22 Dec 2026): a "right" |
 | riser-long.flac | A rising sine sweep under noise, 2.2 s: a build-up before a verdict |
 | glitch.flac | Crushed noise bursts and square chirps: a glitch hit |
+
+Added 22 Dec 2026 for jokes, reactions and storms: each licence was read on its own Freesound page
+that day (all "Creative Commons 0"), and the files were made the same way, with a 30 Hz low cut:
+
+| File | Source | Author | Original |
+|---|---|---|---|
+| boom-meme.flac | Freesound 802074 "Drama Boom 02" | modusmogulus | https://freesound.org/people/modusmogulus/sounds/802074/ |
+| record-scratch.flac | Freesound 431779 "Record Scratch #6" | musicvision31 | https://freesound.org/people/musicvision31/sounds/431779/ |
+| boing.flac | Freesound 540790 "Boing 2" | magnuswaker | https://freesound.org/people/magnuswaker/sounds/540790/ |
+| slide-whistle-down.flac | Freesound 497093 "FX swanee whistle down.wav" | v0idation | https://freesound.org/people/v0idation/sounds/497093/ |
+| sad-trombone.flac | Freesound 175409 "wah wah sad trombone.wav" | kirbydx | https://freesound.org/people/kirbydx/sounds/175409/ |
+| crowd-laugh.flac | Freesound 371562 "Sitcom Laughter with Applause, Small Audience" | Kinoton | https://freesound.org/people/Kinoton/sounds/371562/ |
+| crowd-gasp.flac | Freesound 324898 "Crowd shock.wav" | deleted_user_2104797 | https://freesound.org/people/deleted_user_2104797/sounds/324898/ |
+| applause.flac | Freesound 277022 "Applause 1.WAV" | Sandermotions | https://freesound.org/people/Sandermotions/sounds/277022/ |
+| crickets.flac | Freesound 543965 "Cricket - Grillo" | Lunevix | https://freesound.org/people/Lunevix/sounds/543965/ |
+| camera-shutter.flac | Freesound 170229 "Camera Shutter" | roachpowder | https://freesound.org/people/roachpowder/sounds/170229/ |
+| cash-register.flac | Freesound 184438 "Cash Register Fake.wav" | CapsLok | https://freesound.org/people/CapsLok/sounds/184438/ |
+| suspense-sting.flac | Freesound 668130 "Dun-dun-duuuuun" | notKlaatu | https://freesound.org/people/notKlaatu/sounds/668130/ |
+| piano-sting.flac | Freesound 879280 "Dramatic Piano Sting" | Qvantor | https://freesound.org/people/Qvantor/sounds/879280/ |
+| bass-drop.flac | Freesound 165320 "Wicked Bass Drop" | ani_music | https://freesound.org/people/ani_music/sounds/165320/ |
+| whoosh-punchy.flac | Freesound 332003 "whoosh.wav" | LloydEvans09 | https://freesound.org/people/LloydEvans09/sounds/332003/ |
+| whoosh-heavy.flac | Freesound 475135 "FX - Swoosh - Low Pitch" | bolkmar | https://freesound.org/people/bolkmar/sounds/475135/ |
+| thunder-crack.flac | Freesound 840628 "Closeup Thunder Strike 01" | loganzsound | https://freesound.org/people/loganzsound/sounds/840628/ |
+| thunder-rumble.flac | Freesound 712017 "Thunder" | AudioPapkin | https://freesound.org/people/AudioPapkin/sounds/712017/ |
+| electric-zap.flac | Freesound 136542 "ELECTRIC_ZAP_001.wav" | JoelAudio | https://freesound.org/people/JoelAudio/sounds/136542/ |
+| fire-whoosh.flac | Freesound 267887 "Short-Fireball-Woosh.flac" | wjl | https://freesound.org/people/wjl/sounds/267887/ |
+| glass-break.flac | Freesound 244238 "Glass Smash.wav" | chewiesmissus | https://freesound.org/people/chewiesmissus/sounds/244238/ |
+| metal-clang.flac | Freesound 244983 "ANI Big Pipe Hit" | ani_music | https://freesound.org/people/ani_music/sounds/244983/ |
+| car-crash.flac | Freesound 592388 "Car Crash (with Glass)" | magnuswaker | https://freesound.org/people/magnuswaker/sounds/592388/ |
 
 Not taken: Mixkit and Pixabay sounds are free without credit, but their licences forbid
 redistributing them as a sound library, which shipping them in the app would be.

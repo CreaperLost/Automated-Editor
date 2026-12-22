@@ -509,6 +509,8 @@ pub struct ScreenLook {
     /// (positive takes the top edge away). The screen flattens as a zoom comes in.
     pub turn_deg: f32,
     pub lean_deg: f32,
+    /// The screen picture's colour (FX-5): `exposure` brightens dark footage.
+    pub grade: Grade,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -666,6 +668,7 @@ impl Default for ScreenLook {
             shadow_opacity: 0.5,
             turn_deg: 0.0,
             lean_deg: 0.0,
+            grade: Grade::default(),
         }
     }
 }
@@ -734,11 +737,14 @@ fn gta6() -> Style {
             motion: "kinetic".into(),
         },
         captions: CaptionsLook {
-            style: crate::captions::CaptionStyle::Pop,
-            weight: 800,
+            // The whole line at once, so it stays centred; the word being said lights up.
+            style: crate::captions::CaptionStyle::Highlight,
+            active_color: "#FFB52E".into(),
+            emphasis: false,
+            weight: 900,
             text_color: "#FFFFFF".into(),
             outline: true,
-            outline_width: 2.2,
+            outline_width: 2.4,
             ..CaptionsLook::default()
         },
         frame: Frame {
@@ -748,6 +754,11 @@ fn gta6() -> Style {
                 border_edge: BorderEdge::Torn,
                 shadow: false,
                 ..CameraLook::default()
+            },
+            // The game fills the frame: rounded corners would show the background behind it.
+            screen: ScreenLook {
+                corner_radius_px: 0,
+                ..ScreenLook::default()
             },
             ..Frame::default()
         },
@@ -762,6 +773,7 @@ fn gta6() -> Style {
             kind("verdict", "The word that settles a myth: a stamp (template myth-verdict), busted or confirmed, with a tint before it."),
             kind("quick verdict", "A myth settled in passing or over the camera: a blinking check or cross (template check-verdict) with a backdrop_flash effect."),
             kind("reaction", "A joke, fail or shock: a reaction picture or one word on a sticker (template sticker)."),
+            kind("energy", "A cut to a new place or the biggest hits: flash-cut on the cut, lightning on a crash or fall, scratch-hit under a cross, energy-burst on the first frame."),
         ],
         rules: lines(&[
             "Every word on screen in the video's language: Greek (\"Μύθος #1\", \"ΚΑΤΑΡΡΙΦΘΗΚΕ\", \"ΙΣΧΥΕΙ\") or English (\"Myth #1\", \"Busted\", \"Confirmed\").",
@@ -770,7 +782,7 @@ fn gta6() -> Style {
             "Stickers are hits, not decoration: at most one every 10 seconds.",
         ]),
         sound: StyleSound {
-            policy: "A whoosh on each swoosh wipe, a pop on every sticker, a long riser under \
+            policy: "A whoosh on each swoosh wipe, a pop on every sticker, a short riser under \
                      each tint, the wrong buzzer or right chime on each verdict, a glitch on an \
                      impact, a music bed under the voice."
                 .into(),
@@ -1236,6 +1248,7 @@ pub fn dress_with(document: &mut EditDocument, style: &Style) {
     layout.shadow_opacity = frame.screen.shadow_opacity;
     layout.screen_turn_deg = frame.screen.turn_deg;
     layout.screen_lean_deg = frame.screen.lean_deg;
+    layout.screen_grade = frame.screen.grade.clone();
     layout.webcam_border_color = frame.camera.border_color.clone();
     layout.webcam_border_width = frame.camera.border_width;
     layout.webcam_border_edge = frame.camera.border_edge;

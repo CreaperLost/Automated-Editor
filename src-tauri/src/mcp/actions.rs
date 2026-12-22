@@ -15,7 +15,7 @@ use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub static ACTIONS: [ToolDef; 36] = [
+pub static ACTIONS: [ToolDef; 37] = [
     ToolDef {
         name: "status",
         description: "Where the open project stands, in a few lines: length, sounds and whether \
@@ -299,12 +299,7 @@ pub static ACTIONS: [ToolDef; 36] = [
     },
     ToolDef {
         name: "graphics",
-        description: "Motion graphics and their rules: whether the renderer is installed, the \
-            templates (variables, types, defaults), the user's library (saved \
-            templates, each with when to use it: look there before writing a new graphic) and \
-            the project's graphics (id, where they play, variables, style, render). They play \
-            over everything and cuts never go through one: add them \
-            after the cuts are checked, before chapters.",
+        description: "Motion graphics and their rules: whether the renderer is installed, the templates, the user's library (saved templates: look there before writing a new graphic) and the project's graphics (id, where they play, variables, style, render). They play over everything and cuts never go through one: add them after the cuts are checked, before chapters.",
         schema: schema::<GraphicsArgs>,
         read_only: true,
         run: graphics_list,
@@ -413,6 +408,15 @@ pub static ACTIONS: [ToolDef; 36] = [
         schema: schema::<NoArgs>,
         read_only: false,
         run: graphics_install,
+    },
+    ToolDef {
+        name: "library_tag",
+        description: "Sets the `tags` a graphics library `item` (id or name, from `graphics`) is \
+            found by, like [\"gta\", \"myth\"]; `graphics` `query` searches them. The list \
+            replaces the old one.",
+        schema: schema::<LibraryTagArgs>,
+        read_only: false,
+        run: library_tag,
     },
     ToolDef {
         name: "library_remove",
@@ -5008,12 +5012,17 @@ pub struct GraphicsArgs {
     /// false: without the rules (read before in this conversation).
     #[serde(default)]
     pub rules: Option<bool>,
+    /// Only those with these words or tags (`gta myth`).
+    #[serde(default)]
+    pub query: Option<String>,
 }
 
 fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicsArgs = params(args)?;
     let runtime = crate::graphics::runtime::status();
-    let templates = crate::graphics::templates::views();
+    let query = args.query.as_deref().unwrap_or_default();
+    let mut templates = crate::graphics::templates::views();
+    templates.retain(|t| t.matches(query));
     let in_project = match current(ctx) {
         Ok(open) => commands::graphics::project_graphics_list_impl(ctx.state, open.handle)?,
         Err(_) => Vec::new(),
@@ -5051,32 +5060,43 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     )];
     lines.push(
-        "Templates (name, length: what it is; its variables and their defaults; besides these, \
+        "Templates (name [tags], length: what it is; its variables and their defaults; besides these, \
          each takes the colours `background`, `text`, `accent`, which the style sets):"
             .into(),
     );
     lines.extend(templates.iter().map(|t| {
         format!(
-            "- {}, {}: {} {}",
+            "- {} [{}], {}: {} {}",
             t.name,
+            t.tags.join(" "),
             seconds(t.length_us),
             t.description,
             variable_list(&t.variables)
         )
     }));
-    let library = crate::graphics::library::list(&crate::graphics::library::dir());
+    let mut library = crate::graphics::library::list(&crate::graphics::library::dir());
+    library.retain(|item| item.matches(query));
     if library.is_empty() {
-        lines.push("Library: empty.".into());
+        lines.push(if query.trim().is_empty() {
+            "Library: empty.".into()
+        } else {
+            format!("Library: nothing for \"{query}\".")
+        });
     } else {
         lines.push(
-            "Library (name and id, length: when to use it; its variables and their defaults):"
+            "Library (name and id [tags], length: when to use it; its variables and their defaults):"
                 .into(),
         );
         lines.extend(library.iter().map(|item| {
             format!(
-                "- {} ({}), {}{}: {} {}",
+                "- {} ({}){}, {}{}: {} {}",
                 item.item.name,
                 item.id,
+                if item.item.tags.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", item.item.tags.join(" "))
+                },
                 seconds(item.item.length_us),
                 if item.item.general {
                     ""
@@ -6615,6 +6635,9 @@ pub struct LibrarySaveArgs {
     /// Its short name for graphic_add (lowercase words joined with -); default from the label.
     #[serde(default)]
     pub name: Option<String>,
+    /// What to find it by, like ["gta", "gaming", "myth"].
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// How long it plays when used; default its clip's length here.
     #[serde(default)]
     pub length_us: Option<u64>,
@@ -6643,6 +6666,7 @@ fn library_save(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             asset_id: args.graphic.clone(),
             label: args.label,
             name: args.name,
+            tags: args.tags,
             use_when: Some(args.use_when),
             length_us: args.length_us,
             as_is: args.as_is,
@@ -6703,6 +6727,28 @@ fn graphics_install(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 pub struct LibraryRemoveArgs {
     /// The library item's id or name (from `graphics`).
     pub item: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryTagArgs {
+    /// The library item's id or name.
+    pub item: String,
+    pub tags: Vec<String>,
+}
+
+fn library_tag(_ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
+    let args: LibraryTagArgs = params(args)?;
+    let item = commands::graphics::graphics_library_tag_impl(args.item, args.tags)?;
+    text(format!(
+        "{} is tagged {}.",
+        item.item.name,
+        if item.item.tags.is_empty() {
+            "with nothing".into()
+        } else {
+            item.item.tags.join(", ")
+        }
+    ))
 }
 
 fn library_remove(_ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -6844,9 +6890,9 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         open.handle.clone(),
         short.clone(),
     )?;
-    let Some(track_id) = track.track_id.clone() else {
+    if track.track_id.is_none() {
         return Err("No captions yet: nothing is transcribed.".into());
-    };
+    }
     if args.emphasis.is_empty()
         && args.split.is_empty()
         && args.join.is_empty()
@@ -6959,22 +7005,35 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     };
     use crate::commands::transcript::CaptionEdit;
     let mut edits = Vec::new();
-    let mut on = Vec::new();
-    let mut off = Vec::new();
+    // By recording: each has its own transcript, and their word ids repeat.
+    type Words = std::collections::BTreeMap<String, Vec<String>>;
+    let mut on = Words::new();
+    let mut off = Words::new();
     for pick in &args.emphasis {
         match word_of(pick)? {
-            None => off.extend(line(pick.line)?.emphasis.clone()),
-            Some(id) => on.push(id),
+            None => off
+                .entry(line(pick.line)?.track_id.clone())
+                .or_default()
+                .extend(line(pick.line)?.emphasis.clone()),
+            Some(id) => on
+                .entry(line(pick.line)?.track_id.clone())
+                .or_default()
+                .push(id),
         }
     }
-    for (word_ids, on) in [(off, false), (on, true)] {
-        if !word_ids.is_empty() {
-            edits.push(CaptionEdit::Emphasis { word_ids, on });
+    for (words, on) in [(off, false), (on, true)] {
+        for (track, word_ids) in words {
+            if !word_ids.is_empty() {
+                edits.push((track, CaptionEdit::Emphasis { word_ids, on }));
+            }
         }
     }
     for pick in &args.split {
         let word_id = word_of(pick)?.ok_or("`split` needs the word a new line starts at")?;
-        edits.push(CaptionEdit::Split { word_id });
+        edits.push((
+            line(pick.line)?.track_id.clone(),
+            CaptionEdit::Split { word_id },
+        ));
     }
     for &n in &args.join {
         let word_id = line(n)?
@@ -6982,26 +7041,30 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .first()
             .cloned()
             .ok_or("That line is empty")?;
-        edits.push(CaptionEdit::Merge { word_id });
+        edits.push((line(n)?.track_id.clone(), CaptionEdit::Merge { word_id }));
     }
-    let mut hidden = Vec::new();
+    let mut hidden = Words::new();
     for pick in &args.hide {
+        let hidden = hidden.entry(line(pick.line)?.track_id.clone()).or_default();
         match word_of(pick)? {
             Some(id) => hidden.push(id),
             None => hidden.extend(line(pick.line)?.word_ids.iter().cloned()),
         }
     }
-    if !hidden.is_empty() {
-        edits.push(CaptionEdit::Hide {
-            word_ids: hidden,
-            hidden: true,
-        });
+    for (track, word_ids) in hidden {
+        edits.push((
+            track,
+            CaptionEdit::Hide {
+                word_ids,
+                hidden: true,
+            },
+        ));
     }
-    for edit in edits {
+    for (track_id, edit) in edits {
         commands::transcript::transcript_caption_edit_impl(
             ctx.state,
             open.handle.clone(),
-            track_id.clone(),
+            track_id,
             edit,
             short.clone(),
         )?;
@@ -8504,6 +8567,87 @@ mod tests {
         );
         let shorts = with_reader(ctx.state, |r| Ok(r.document().shorts.len())).unwrap();
         assert_eq!(shorts, 0);
+    }
+
+    /// Word ids repeat between recordings: a pick lands in its own line's transcript.
+    #[test]
+    fn caption_picks_land_in_their_own_recording() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, first) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let state = &host.state;
+        let again = dir.path().join("again.wav");
+        std::fs::copy(dir.path().join("voice.wav"), &again).unwrap();
+        let open = opened(&ctx).unwrap();
+        let project = commands::project_media_import_impl(
+            state,
+            open.handle.clone(),
+            open.revision,
+            vec![again.to_string_lossy().into()],
+        )
+        .unwrap();
+        let asset = project.assets.last().unwrap().clone();
+        let stream = asset.streams[0].id.clone();
+        let project = commands::project_media_roles_impl(
+            state,
+            project.project_handle.clone(),
+            project.revision,
+            asset.id.clone(),
+            vec![commands::StreamRoleInput {
+                stream: stream.clone(),
+                role: crate::sequence::Role::Mic,
+            }],
+        )
+        .unwrap();
+        commands::project_sequence_edit_impl(
+            state,
+            project.project_handle.clone(),
+            project.revision,
+            serde_json::from_value(json!({
+                "kind": "placeAsset", "assetId": asset.id, "atUs": 4_000_000
+            }))
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        let root = with_reader(state, |r| Ok(r.root().to_path_buf())).unwrap();
+        let second = format!("{}.{stream}", asset.id);
+        let load = |key: &str| {
+            crate::transcript::store::load_transcript(&root, key)
+                .unwrap()
+                .unwrap()
+        };
+        let mut copy = load(&first);
+        copy.track_id = second.clone();
+        crate::transcript::store::save_transcript(&root, &copy).unwrap();
+        let listed = call(&ctx, "captions", json!({})).unwrap();
+        let lines: Vec<&str> = listed.lines().filter(|l| l.contains("next step")).collect();
+        assert_eq!(lines.len(), 2, "{listed}");
+        let number = |l: &str| l.split(' ').next().unwrap().parse::<usize>().unwrap();
+        call(
+            &ctx,
+            "captions",
+            json!({ "emphasis": [
+                { "line": number(lines[0]), "word": "next" },
+                { "line": number(lines[1]), "word": "step" }
+            ] }),
+        )
+        .unwrap();
+        let marked = |key: &str| {
+            let marks = load(key).caption_marks;
+            let mut ids: Vec<String> = marks
+                .into_iter()
+                .filter(|(_, m)| m.emphasis)
+                .map(|(id, _)| id)
+                .collect();
+            ids.sort();
+            ids
+        };
+        assert_eq!(marked(&first), ["w-4"]);
+        assert_eq!(marked(&second), ["w-5"]);
     }
 
     #[test]

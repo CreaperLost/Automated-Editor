@@ -1485,6 +1485,8 @@ pub(crate) fn caption_cues(
 > {
     let timeline = caption_timeline(reader, short)?;
     let mut settings = timeline.captions.clone();
+    // Every line, so any can be marked; only the picture leaves the others out.
+    settings.key_lines_only = false;
     if written {
         settings.uppercase = false;
     }

@@ -245,12 +245,20 @@ const ZOOM_SUGGESTIONS = [zoom("preview-suggest-1", 2_000_000, 3_200_000, 1.8, "
 /** The Graphics page (UI-12): a few templates, the renderer installed, and two real cards
  * (key-point and quote in the App style, from `graphic_card`); the rest show the video's frame. */
 const TEMPLATES = [
-  ["key-point", "Key point", "One sentence to remember"],
-  ["quote", "Quote", "A sourced quote with its point marked"],
-  ["step", "Step", "A numbered step"],
-  ["headline", "Headline", "A big line over the video"],
-  ["count-up", "Count up", "A number that counts up"],
-].map(([name, label, description]) => ({ name, label, description, lengthUs: 4_000_000, variables: [] }));
+  ["key-point", "Key point", "One sentence to remember", "any card text"],
+  ["quote", "Quote", "A sourced quote with its point marked", "story news text"],
+  ["step", "Step", "A numbered step", "tutorial step card"],
+  ["headline", "Headline", "A big line over the video", "story news opener text"],
+  ["count-up", "Count up", "A number that counts up", "any number"],
+  ["swoosh-title", "Swoosh title wipe", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
+].map(([name, label, description, tags]) => ({
+  name,
+  label,
+  description,
+  tags: tags.split(" "),
+  lengthUs: 4_000_000,
+  variables: [],
+}));
 const CARDS: Record<string, string[]> = {
   "key-point": [keyPoint0, keyPoint1, keyPoint2, keyPoint3],
   quote: [quote0, quote1, quote2, quote3],
@@ -360,6 +368,9 @@ function project(): unknown {
   return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
 }
 
+/** The built-in meme clips themselves, for the Memes page. */
+const MEME_FILES = import.meta.glob("../../../src-tauri/assets/memes/*.mp4", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -443,7 +454,9 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "style_stills") return styleStills(String(args.name));
   // A part playing: its drawn stills as one-frame samples.
   if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
-  if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl] };
+  if (cmd === "meme_library_preview") return MEME_FILES[`../../../src-tauri/assets/memes/${String(args.id)}.mp4`] ?? "";
+  if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl], stale: false };
+  if (cmd === "graphic_cards_drawn") return {};
   if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
   // The Style panel: no graphics plan their look in line in the canned project.
   if (cmd === "graphics_in_line_plan") return [];

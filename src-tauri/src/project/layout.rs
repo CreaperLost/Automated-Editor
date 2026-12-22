@@ -52,6 +52,9 @@ pub struct EditLayout {
     pub screen_turn_deg: f32,
     #[serde(skip)]
     pub screen_lean_deg: f32,
+    /// The screen picture's colour grade (FX-5).
+    #[serde(skip)]
+    pub screen_grade: crate::style::Grade,
     #[serde(skip)]
     pub webcam_border_color: String,
     #[serde(skip)]
@@ -132,6 +135,7 @@ impl Default for EditLayout {
             webcam_backdrop: crate::style::CameraBackdrop::None,
             webcam_backdrop_color: "#1F2937".into(),
             webcam_grade: Default::default(),
+            screen_grade: Default::default(),
             face_framing: true,
             camera_clips: Default::default(),
             cursor_visible: true,

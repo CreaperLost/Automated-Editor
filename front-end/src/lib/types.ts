@@ -471,6 +471,8 @@ export interface CaptionSettings {
   /** Text size, 2 to 15 % of the canvas height. */
   fontSizePct: number;
   uppercase: boolean;
+  /** Commas, full stops and colons as said; false shows captions without them. */
+  punctuation?: boolean;
   /** Most words on screen at once, 1 to 12. */
   maxWords: number;
   /** Most lines a caption takes (1 to 3). */
@@ -479,6 +481,8 @@ export interface CaptionSettings {
   minOnScreenMs?: number;
   /** Moved off the camera wherever the layout puts it. */
   clearCamera?: boolean;
+  /** Only the captions with an emphasis word show (off by default). */
+  keyLinesOnly?: boolean;
 }
 
 export const DEFAULT_CAPTION_SETTINGS: CaptionSettings = {
@@ -776,6 +780,20 @@ export interface LibrarySound {
   peakUs?: number;
 }
 
+/** A meme clip: a short silent reaction clip from a public domain film, or one of the user's own. */
+export interface LibraryMeme {
+  id: string;
+  name: string;
+  tags: string[];
+  durationUs: number;
+  /** What is seen; empty for the user's own. */
+  shows: string;
+  whenToUse: string;
+  path: string;
+  builtIn: boolean;
+  licence: Licence;
+}
+
 export interface SoundPlaced {
   project: OpenedProject;
   assetId: string;
@@ -932,6 +950,8 @@ export interface GraphicTemplate {
   name: string;
   label: string;
   description: string;
+  /** What it is found by: the kinds of video it suits, then what it does. */
+  tags: string[];
   lengthUs: number;
   variables: GraphicVariable[];
 }
@@ -1120,6 +1140,8 @@ export interface Style {
       /** 3D tilt of a fitted screen, degrees (-25 to 25): about the vertical and horizontal axes. */
       turnDeg: number;
       leanDeg: number;
+      /** The screen picture's colour (FX-5). */
+      grade?: Grade;
     };
     camera: {
       borderColor: string;
@@ -1411,6 +1433,8 @@ export interface StyleInput {
 export interface GraphicCard {
   key: string;
   frames: string[];
+  /** Drawn in an earlier look: shown while the current one is drawn. */
+  stale: boolean;
 }
 
 /** A style's look on the Styles page (UI-17): its caption (always), a chapter title and a card (with the renderer). */
@@ -1455,6 +1479,8 @@ export interface GraphicLibraryItem {
   label: string;
   /** When to use it, for agents picking from the library. */
   useWhen: string;
+  /** What it is found by ("gta", "myth"). */
+  tags: string[];
   lengthUs: number;
   version: number;
   /** The project it was saved from. */
@@ -1507,6 +1533,7 @@ export interface GraphicLibrarySave {
   assetId: string;
   label?: string | null;
   name?: string | null;
+  tags?: string[];
   useWhen?: string | null;
   lengthUs?: number | null;
   /** Save it although the gate fails, marked not general. */

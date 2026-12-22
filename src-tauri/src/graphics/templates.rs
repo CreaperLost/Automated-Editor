@@ -17,6 +17,44 @@ pub struct Template {
 }
 
 impl Template {
+    /// What it is found by: the kinds of video it was made for, then what it does.
+    pub fn tags(&self) -> &'static [&'static str] {
+        match self.name {
+            "title" => &["any", "opener", "title"],
+            "scene-title" => &["any", "opener", "title", "3d"],
+            "step" => &["tutorial", "step", "card"],
+            "shortcut" => &["tutorial", "keyboard"],
+            "app-click" => &["tutorial", "app", "cursor"],
+            "timeline-cut" => &["tutorial", "editing", "before after"],
+            "prompt-reply" => &["tutorial", "ai", "chat"],
+            "device" => &["tutorial", "app", "picture", "3d"],
+            "steps-link" => &["tutorial", "explainer", "step", "flow"],
+            "items-stack" => &["tutorial", "explainer", "list"],
+            "key-point" => &["any", "card", "text"],
+            "recap" => &["tutorial", "list", "ending"],
+            "end-card" => &["any", "ending"],
+            "count-up" => &["any", "number"],
+            "before-after" => &["any", "before after"],
+            "headline" => &["story", "news", "opener", "text"],
+            "quote" => &["story", "news", "text"],
+            "verdict" => &["story", "verdict", "stamp"],
+            "rank" => &["story", "gaming", "ranking", "number"],
+            "bars" | "chart" => &["explainer", "story", "chart", "number"],
+            "dates" => &["story", "explainer", "chart"],
+            "picture" => &["story", "explainer", "picture"],
+            "myth-card" => &["gaming", "gta", "myth", "card"],
+            "myth-verdict" => &["gaming", "gta", "myth", "verdict", "stamp"],
+            "check-verdict" => &["gaming", "gta", "myth", "verdict"],
+            "swoosh-title" => &["gaming", "gta", "myth", "opener", "transition"],
+            "sticker" => &["gaming", "gta", "reaction", "picture"],
+            "lightning" => &["gaming", "gta", "lightning", "thunder", "hit"],
+            "flash-cut" => &["gaming", "gta", "transition", "flash", "cut"],
+            "energy-burst" => &["gaming", "gta", "transition", "energy", "opener"],
+            "scratch-hit" => &["gaming", "gta", "hit", "fail", "scratch"],
+            _ => &[],
+        }
+    }
+
     pub fn html(&self) -> &'static str {
         self.files
             .iter()
@@ -183,17 +221,19 @@ static TEMPLATES: &[Template] = &[
         "myth-verdict",
         "Myth verdict stamp",
         3000,
-        "Gaming: a stamp slams onto the middle of the frame with a sunset badge, stars and the \
-         verdict (`verdict`); `result` busted (accent gradient) or confirmed (good colour). \
-         Comes in and leaves by itself. On the verdict's word."
+        "Gaming: the verdict (`verdict`) slams onto the middle of the frame in huge game-logo \
+         letters over a sunset, `label` (\"Myth #1\") on a slab above it, the frame's edges lit; \
+         `result` busted (accents) or confirmed (good colour). Comes in and leaves by itself. \
+         On the verdict's word."
     ),
     template!(
         "swoosh-title",
         "Swoosh title wipe",
-        1400,
-        "Gaming: three curved bands sweep over the whole frame, a title (`title`, \"Μύθος #1\" \
-         or \"Myth #1\") spins in, and the bands curve away to show the next shot. Put it on \
-         a cut: the cut hides behind it. Comes in and leaves by itself."
+        1750,
+        "Gaming: three curved bands sweep over the whole frame onto a sunset with palms, the \
+         number of `title` (\"Μύθος #1\" or \"Myth #1\") slams in huge with its word on a slab, \
+         and the bands curve away to show the next shot. Put it on a cut, 0.6 s before it: the \
+         cut hides behind it. Comes in and leaves by itself."
     ),
     template!(
         "check-verdict",
@@ -207,9 +247,45 @@ static TEMPLATES: &[Template] = &[
         "sticker",
         "Reaction sticker",
         1600,
-        "Gaming: a reaction picture (`picture`, its file in the graphic) on a white sticker \
-         pops on with a word under it (`text`; alone, the word is the sticker), `at` right, \
-         left or middle. Comes in and leaves by itself. On a joke, a fail or a shock."
+        "Gaming: a big drawn `reaction` (laugh, cry, shock, sweat, skull, fire) or a `picture` \
+         (its file in the graphic) pops on with a word under it (`text`; alone, the word is \
+         the sticker), `at` right, left or middle. Comes in and leaves by itself. On a joke, a \
+         fail or a shock."
+    ),
+    template!(
+        "lightning",
+        "Lightning strike",
+        900,
+        "Gaming: branching bolts strike a point (`x`, `y`, percent of the frame) within three \
+         frames, flicker, light the frame's edges and die. `strikes` 1 to 3 (the last on the \
+         point), `strength`, `glow` its colour, `seed` its shape. The last lands 0.33 s \
+         in (0.07 s with one strike): put that on a big hit. Comes in and leaves by itself."
+    ),
+    template!(
+        "flash-cut",
+        "Flash cut",
+        500,
+        "Gaming: a very fast transition over a cut: speed lines rush in and out round a flash, \
+         or a jagged slash (`look` rays or slash; `glow` its colour). The frame is covered at \
+         0.23 s: start it that long before the cut. Comes in and leaves by itself. At most one \
+         a second."
+    ),
+    template!(
+        "energy-burst",
+        "Energy burst wipe",
+        600,
+        "Gaming: a drawn transition over a cut: a spark at a point (`x`, `y`, percent) whirls \
+         out, its charge covers the frame, then tears open onto the next shot (`glow` its \
+         colour). Covered at 0.28 s: start it that long before the cut; `play` open is \
+         only the tearing open, for a video's first half second. Comes in and leaves by itself."
+    ),
+    template!(
+        "scratch-hit",
+        "Scratch hit",
+        800,
+        "Gaming: drawn claw marks slash over the whole frame at once, thin to lines and wipe \
+         away, to show what is under them (`glow` their colour, red by default). On a fail or a \
+         crash, or on the frame a check-verdict cross lands. Comes in and leaves by itself."
     ),
     template!(
         "bars",
@@ -291,8 +367,24 @@ pub struct TemplateView {
     pub name: String,
     pub label: String,
     pub description: String,
+    pub tags: Vec<String>,
     pub length_us: u64,
     pub variables: Vec<super::VariableDecl>,
+}
+
+impl TemplateView {
+    /// Whether every word of `query` is in its name, label, tags or description.
+    pub fn matches(&self, query: &str) -> bool {
+        super::library::has_words(
+            &[
+                &self.name,
+                &self.label,
+                &self.description,
+                &self.tags.join(" "),
+            ],
+            query,
+        )
+    }
 }
 
 pub fn views() -> Vec<TemplateView> {
@@ -302,6 +394,7 @@ pub fn views() -> Vec<TemplateView> {
             name: t.name.into(),
             label: t.label.into(),
             description: t.description.into(),
+            tags: t.tags().iter().map(|t| t.to_string()).collect(),
             length_us: t.length_us,
             variables: super::parse_declarations(t.html()).unwrap_or_default(),
         })

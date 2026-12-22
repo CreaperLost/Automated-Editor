@@ -993,6 +993,21 @@ impl Scene {
         }
     }
 
+    /// Puts the screen's picture through `lut`: the screen, its blurs and lenses, and a `blur`
+    /// background made of it. Call once its effects are pushed.
+    pub fn grade_screen(&mut self, lut: std::sync::Arc<grade::Lut>) {
+        let Some(screen) = self.layers.iter().position(|l| l.role == LayerRole::Screen) else {
+            return;
+        };
+        for (index, layer) in self.layers.iter_mut().enumerate() {
+            let fill = layer.role == LayerRole::Background
+                && matches!(layer.effect, LayerEffect::Blur { .. });
+            if index == screen || layer.shares == Some(screen) || fill {
+                layer.grade = Some(lut.clone());
+            }
+        }
+    }
+
     /// Adds a caption on top of everything else, if the scene has room for one more layer.
     pub fn push_caption(&mut self, frame: VideoFrame, x: u32, y: u32) {
         if self.layers.len() >= MAX_LAYERS || x >= self.width || y >= self.height {
@@ -1606,6 +1621,7 @@ impl Scene {
                 ],
             };
             layer.opacity = weight.min(1.0) * source.opacity;
+            layer.grade = source.grade.clone();
             layer.shares = Some(index);
             self.layers.push(layer);
         }
@@ -1732,8 +1748,9 @@ pub struct Compositor {
     no_matte: wgpu::TextureView,
     /// Bound as the colour table of layers that have none.
     no_grade: wgpu::TextureView,
-    /// The last colour table uploaded, by its key: one grade plays for a whole edit.
-    grade_cache: std::sync::Mutex<Option<(u64, wgpu::TextureView)>>,
+    /// The colour tables last uploaded, by their keys, newest last: the screen's and the
+    /// camera's play for a whole edit.
+    grade_cache: std::sync::Mutex<Vec<(u64, wgpu::TextureView)>>,
     /// Converting the composited frame to NV12 (see `to_yuv.wgsl`).
     yuv_layout: wgpu::BindGroupLayout,
     luma_pipeline: wgpu::RenderPipeline,
@@ -2003,7 +2020,7 @@ impl Compositor {
             no_chroma,
             no_matte,
             no_grade,
-            grade_cache: std::sync::Mutex::new(None),
+            grade_cache: std::sync::Mutex::new(Vec::new()),
             yuv_layout,
             luma_pipeline,
             chroma_pipeline,
@@ -2110,10 +2127,8 @@ impl Compositor {
     /// `lut` as a 3D texture, uploaded once while the same table plays.
     fn grade_view(&self, lut: &grade::Lut) -> Result<wgpu::TextureView, String> {
         let mut cache = self.grade_cache.lock().map_err(|e| e.to_string())?;
-        if let Some((key, view)) = cache.as_ref() {
-            if *key == lut.key {
-                return Ok(view.clone());
-            }
+        if let Some((_, view)) = cache.iter().find(|(key, _)| *key == lut.key) {
+            return Ok(view.clone());
         }
         let side = lut.size as u32;
         if lut.rgba.len() != (side * side * side * 4) as usize {
@@ -2150,7 +2165,10 @@ impl Compositor {
             size,
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        *cache = Some((lut.key, view.clone()));
+        if cache.len() >= 2 {
+            cache.remove(0);
+        }
+        cache.push((lut.key, view.clone()));
         Ok(view)
     }
 
@@ -3130,7 +3148,7 @@ fn layer_params(layer: &Layer, pass_kind: u32) -> LayerParams {
             PixelFormat::Nv12 => 1,
         },
         opacity: layer.opacity.clamp(0.0, 1.0),
-        graded: u32::from(layer.grade.is_some() && matches!(pass_kind, 0 | 4)),
+        graded: u32::from(layer.grade.is_some() && matches!(pass_kind, 0 | 2 | 4)),
         hole,
         effect,
     }
@@ -3480,7 +3498,7 @@ fn blit_effect(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
                 color
             };
             let (color, alpha) = match layer.effect {
-                LayerEffect::Blur { block } => (blurred(block), opacity),
+                LayerEffect::Blur { block } => (graded(&layer.grade, blurred(block)), opacity),
                 LayerEffect::Backdrop {
                     mode,
                     block,
@@ -5067,6 +5085,65 @@ mod tests {
         assert!(b[0] > b[2], "graded BGRA {b:?} from {a:?}");
     }
 
+    /// A dark screen with `kind` on it under a camera, the screen a stop brighter.
+    fn brighter_screen_scene(kind: crate::effects::EffectKind) -> Scene {
+        let mut scene = effects_scene();
+        scene.layers[0].role = LayerRole::Screen;
+        scene
+            .push_screen_effect(kind, [0.4, 0.4, 0.2, 0.2], 0.6, 1.0, 0.5)
+            .unwrap();
+        let look = crate::style::Grade {
+            exposure: 1.0,
+            ..Default::default()
+        };
+        scene.grade_screen(std::sync::Arc::new(grade::bake(&look, None).unwrap()));
+        let camera = VideoFrame::solid(16, 16, 60, 60, 60, 255).unwrap();
+        scene
+            .layers
+            .push(Layer::placed(camera, 0, 0, 8, 8).with_role(LayerRole::Webcam));
+        scene
+    }
+
+    #[test]
+    fn a_brighter_screen_takes_its_blur_and_lens_along_and_leaves_the_camera() {
+        use crate::effects::EffectKind;
+        for kind in [EffectKind::Blur, EffectKind::Magnify] {
+            let scene = brighter_screen_scene(kind);
+            for layer in &scene.layers {
+                let of_screen = layer.role == LayerRole::Screen || layer.shares.is_some();
+                assert_eq!(
+                    layer.grade.is_some(),
+                    of_screen,
+                    "{kind:?} {:?}",
+                    layer.role
+                );
+            }
+            let mut plain = scene.clone();
+            plain.layers.iter_mut().for_each(|l| l.grade = None);
+            let (a, b) = (
+                Compositor::composite_cpu(&plain).unwrap(),
+                Compositor::composite_cpu(&scene).unwrap(),
+            );
+            let light = |f: &VideoFrame, x, y| {
+                let p = pixel(f, x, y);
+                p[0] as u32 + p[1] as u32 + p[2] as u32
+            };
+            assert_eq!(pixel(&a, 3, 3), pixel(&b, 3, 3), "the camera changed");
+            let (w, h) = (scene.width, scene.height);
+            assert!(light(&b, w / 2, h / 2) >= light(&a, w / 2, h / 2));
+            let sum = |f: &VideoFrame| f.data.iter().map(|v| *v as u64).sum::<u64>();
+            assert!(sum(&b) > sum(&a), "{kind:?}: no brighter");
+        }
+        // A `blur` background is the screen too.
+        let mut scene = blurred_fill_scene();
+        let look = crate::style::Grade {
+            saturation: -1.0,
+            ..Default::default()
+        };
+        scene.grade_screen(std::sync::Arc::new(grade::bake(&look, None).unwrap()));
+        assert_eq!(scene.layers.iter().filter(|l| l.grade.is_some()).count(), 2);
+    }
+
     /// A 16:9 screen, left blue and right red (BGRA), letterboxed on a square canvas with the
     /// `blur` background (GAM-4).
     fn blurred_fill_scene() -> Scene {
@@ -5300,6 +5377,16 @@ mod tests {
     fn gpu_cpu_screen_effects_within_tolerance() {
         use crate::effects::EffectKind;
         let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        for kind in [EffectKind::Blur, EffectKind::Magnify] {
+            let scene = brighter_screen_scene(kind);
+            let cpu = Compositor::composite_cpu(&scene).unwrap();
+            let gpu = compositor.composite(&scene).unwrap();
+            let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+            assert!(
+                mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE + 1.0,
+                "brighter {kind:?}: GPU vs CPU mean {mean} max {max}"
+            );
+        }
         for kind in [
             EffectKind::Blur,
             EffectKind::Hide,

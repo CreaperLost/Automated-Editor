@@ -1,0 +1,401 @@
+[
+  {
+    "id": "belly-laugh",
+    "title": "Belly laugh",
+    "tags": [
+      "laugh",
+      "funny",
+      "joke",
+      "lol"
+    ],
+    "durationMs": 3036,
+    "shows": "A man flat on his back laughs with his mouth wide open.",
+    "whenToUse": "On a joke, or when something in the game is absurd.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "spring-laugh",
+    "title": "Cartoon imp laughs",
+    "tags": [
+      "laugh",
+      "mischief",
+      "prank",
+      "cartoon",
+      "troll"
+    ],
+    "durationMs": 3003,
+    "shows": "A small cartoon spring imp hops and laughs at the driver.",
+    "whenToUse": "When the game trolls the player.",
+    "source": "A Case of Spring Fever (1940), Jam Handy Organization, Prelinger Archives",
+    "url": "https://archive.org/details/CaseofSp1940",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "double-take",
+    "title": "Double take",
+    "tags": [
+      "shock",
+      "surprised",
+      "confused",
+      "what"
+    ],
+    "durationMs": 2436,
+    "shows": "A man reading looks up with his eyebrows high.",
+    "whenToUse": "On a \"wait, what?\".",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "panic-face",
+    "title": "Panic face",
+    "tags": [
+      "shock",
+      "fear",
+      "panic",
+      "nervous"
+    ],
+    "durationMs": 2836,
+    "shows": "Close-up of a man pulling a terrified face.",
+    "whenToUse": "Just before something that will go badly.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "facepalm",
+    "title": "Head in hands",
+    "tags": [
+      "facepalm",
+      "disappointed",
+      "sad",
+      "crying",
+      "fail"
+    ],
+    "durationMs": 1200,
+    "shows": "A figure in an ape mask and a red cap drops his head into his hands.",
+    "whenToUse": "On a stupid mistake or a fail.",
+    "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives",
+    "url": "https://archive.org/details/OneGotFa1963",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "oh-no",
+    "title": "Oh no",
+    "tags": [
+      "disappointed",
+      "shock",
+      "regret",
+      "sad"
+    ],
+    "durationMs": 2636,
+    "shows": "A figure in an ape mask holds his cheeks and shakes his head.",
+    "whenToUse": "When it sinks in that it went wrong.",
+    "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives",
+    "url": "https://archive.org/details/OneGotFa1963",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "grossed-out",
+    "title": "Grossed out",
+    "tags": [
+      "disgust",
+      "disappointed",
+      "no",
+      "thumbs-down"
+    ],
+    "durationMs": 1735,
+    "shows": "A man curls his lip at what he reads.",
+    "whenToUse": "On something ugly or a bad idea; stands in for a thumbs down.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "dramatic-stare",
+    "title": "Dramatic stare",
+    "tags": [
+      "dramatic-zoom",
+      "suspicious",
+      "stare",
+      "angry"
+    ],
+    "durationMs": 3237,
+    "shows": "A frown, then a jump cut to his eyes filling the frame.",
+    "whenToUse": "On a claim that is hard to believe, or a tense beat.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "swallowed-whole",
+    "title": "Swallowed whole",
+    "tags": [
+      "dramatic-zoom",
+      "shock",
+      "weird"
+    ],
+    "durationMs": 2840,
+    "shows": "A man walks at the camera until his mouth fills the frame.",
+    "whenToUse": "On a dramatic zoom, or when the player gets eaten.",
+    "source": "The Big Swallow (1901), James Williamson, Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:The_Big_Swallow_(1901).ogv",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "shell-eyes",
+    "title": "Eyes in the shell",
+    "tags": [
+      "suspicious",
+      "stare",
+      "hiding",
+      "confused",
+      "cartoon"
+    ],
+    "durationMs": 2636,
+    "shows": "Two eyes blink in the dark of a turtle shell.",
+    "whenToUse": "On \"something is going on here\".",
+    "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives",
+    "url": "https://archive.org/details/DuckandC1951",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "smug-ape",
+    "title": "Smug ape",
+    "tags": [
+      "suspicious",
+      "stare",
+      "smug",
+      "weird"
+    ],
+    "durationMs": 2102,
+    "shows": "A figure in an ape mask and a feathered hat stares at the camera.",
+    "whenToUse": "On an awkward silence or a smug moment.",
+    "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives",
+    "url": "https://archive.org/details/OneGotFa1963",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "turtle-shrug",
+    "title": "Turtle waves it off",
+    "tags": [
+      "confused",
+      "shrug",
+      "bye",
+      "cartoon"
+    ],
+    "durationMs": 2002,
+    "shows": "Bert the Turtle talks and spreads his hands.",
+    "whenToUse": "On \"no idea\" or a goodbye.",
+    "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives",
+    "url": "https://archive.org/details/DuckandC1951",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "turtle-hides",
+    "title": "Turtle ducks",
+    "tags": [
+      "running-away",
+      "hiding",
+      "fear",
+      "explosion",
+      "cartoon"
+    ],
+    "durationMs": 2636,
+    "shows": "A cartoon turtle dives into his shell as a firecracker goes off.",
+    "whenToUse": "When the player takes cover.",
+    "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives",
+    "url": "https://archive.org/details/DuckandC1951",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "running-late",
+    "title": "Man runs",
+    "tags": [
+      "running-away",
+      "escape",
+      "hurry",
+      "tired"
+    ],
+    "durationMs": 2536,
+    "shows": "A man in a coat and hat runs across an empty set.",
+    "whenToUse": "On running away, being late or being out of breath.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "burrow-peek",
+    "title": "Peek and gone",
+    "tags": [
+      "running-away",
+      "hiding",
+      "animal",
+      "nope"
+    ],
+    "durationMs": 2035,
+    "shows": "A ground squirrel stands at its burrow, looks at the camera and drops out of sight.",
+    "whenToUse": "On a quick \"nope\".",
+    "source": "Curious Oregon squirrels, U.S. Bureau of Land Management, Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Curious_Oregon_squirrels_(26288379860).webm",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "desk-leap",
+    "title": "Off the desk",
+    "tags": [
+      "fail",
+      "fall",
+      "jump",
+      "money"
+    ],
+    "durationMs": 2903,
+    "shows": "A man climbs over his desk, jumps down and drops to the floor.",
+    "whenToUse": "On a fall or a jump that ends badly.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "crash-boom",
+    "title": "Truck and splat",
+    "tags": [
+      "fail",
+      "explosion",
+      "crash",
+      "shock"
+    ],
+    "durationMs": 3737,
+    "shows": "An ape mask, a truck coming closer, hands over the mouth, a cartoon splat.",
+    "whenToUse": "On a car crash or getting run over.",
+    "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives",
+    "url": "https://archive.org/details/OneGotFa1963",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "comic-boom",
+    "title": "Comic splat",
+    "tags": [
+      "explosion",
+      "fail",
+      "hit",
+      "transition"
+    ],
+    "durationMs": 1034,
+    "shows": "Pink and white cartoon starbursts.",
+    "whenToUse": "On a hit; short enough to be a transition.",
+    "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives",
+    "url": "https://archive.org/details/OneGotFa1963",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "house-blown-up",
+    "title": "House blown up",
+    "tags": [
+      "explosion",
+      "fail",
+      "destroyed"
+    ],
+    "durationMs": 2636,
+    "shows": "An empty test house is torn apart by a blast.",
+    "whenToUse": "When a plan or a vehicle blows up.",
+    "source": "Operation Cue (1955), U.S. Federal Civil Defense Administration, Prelinger Archives",
+    "url": "https://archive.org/details/Operatio1955",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "boxing-cats",
+    "title": "Boxing cats",
+    "tags": [
+      "fight",
+      "funny",
+      "animal",
+      "win"
+    ],
+    "durationMs": 2833,
+    "shows": "Two cats with boxing gloves spar in a small ring.",
+    "whenToUse": "On a fist fight.",
+    "source": "The Boxing Cats (1894), Edison Manufacturing Company, Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:The_Boxing_Cats_(Prof._Welton%27s)_(1894)_Best_Picture_Quality_Available.webm",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "big-yawn",
+    "title": "Big yawn",
+    "tags": [
+      "bored",
+      "sleeping",
+      "tired"
+    ],
+    "durationMs": 2836,
+    "shows": "A man yawns over his book.",
+    "whenToUse": "When something takes too long.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "fireworks",
+    "title": "Fireworks",
+    "tags": [
+      "win",
+      "applause",
+      "celebration"
+    ],
+    "durationMs": 2035,
+    "shows": "Fireworks burst on black.",
+    "whenToUse": "On a win.",
+    "source": "Design for Dreaming (1956), MPO Productions, Prelinger Archives",
+    "url": "https://archive.org/details/Designfo1956",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "feet-up-win",
+    "title": "Leaning back",
+    "tags": [
+      "win",
+      "relaxed",
+      "smug",
+      "rich"
+    ],
+    "durationMs": 2803,
+    "shows": "A businessman throws his arms up and leans back in his chair.",
+    "whenToUse": "When a plan works.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "good-work",
+    "title": "Perfect, good work",
+    "tags": [
+      "win",
+      "thumbs-up",
+      "approve"
+    ],
+    "durationMs": 2436,
+    "shows": "A dial on a man's head reads \"Perfect, my very best, good work\".",
+    "whenToUse": "On something done right; stands in for a thumbs up.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  },
+  {
+    "id": "money-hook",
+    "title": "Money on a hook",
+    "tags": [
+      "money",
+      "bait",
+      "greedy",
+      "rich"
+    ],
+    "durationMs": 2035,
+    "shows": "Dollar notes swing on a hook.",
+    "whenToUse": "On getting paid, or asking to be.",
+    "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives",
+    "url": "https://archive.org/details/RelaxedW1957",
+    "licence": "publicDomain"
+  }
+]

@@ -1,0 +1,302 @@
+<!doctype html>
+<!--
+  Lightning: an AeroEdits graphic (a HyperFrames composition) for gaming videos. Branching bolts
+  come down from the top of the frame and hit a point (`x`, `y`, percent of the frame) within
+  three frames, flicker, throw sparks, light the frame's edges and die. `strikes` 1 to 3, the
+  last on the point; `strength` how thick and bright; `glow` its colour; `seed` its shape. Each
+  strike lights the frame once, so three strikes stay within three flashes a second. It brings
+  itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "x", "type": "number", "label": "Where it hits, across (percent)", "default": 50, "min": 0, "max": 100},
+    {"id": "y", "type": "number", "label": "Where it hits, down (percent)", "default": 72, "min": 20, "max": 100},
+    {"id": "strikes", "type": "number", "label": "Strikes", "default": 2, "min": 1, "max": 3},
+    {"id": "strength", "type": "number", "label": "Strength", "default": 1, "min": 0.5, "max": 1.6},
+    {"id": "glow", "type": "enum", "label": "Colour", "default": "accent", "options": [{"value": "accent", "label": "Accent"}, {"value": "accent-2", "label": "Second accent"}, {"value": "good", "label": "Good"}, {"value": "bad", "label": "Bad"}]},
+    {"id": "seed", "type": "number", "label": "Shape (another number, another shape)", "default": 7, "min": 1, "max": 999}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Lightning</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        /* Not `--glow`: the renderer gives each variable a property of its own name. */
+        --charge-color: var(--color-accent);
+        /* The lighter of the two in any palette: the script swaps it on a dark one. */
+        --bright: var(--color-surface);
+      }
+      #root[data-glow="accent-2"] {
+        --charge-color: var(--color-accent-2);
+      }
+      #root[data-glow="good"] {
+        --charge-color: var(--color-good);
+      }
+      #root[data-glow="bad"] {
+        --charge-color: var(--color-bad);
+      }
+      #art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .bright {
+        fill: var(--bright);
+      }
+      .tint {
+        fill: var(--charge-color);
+        stroke: var(--charge-color);
+        stroke-linejoin: miter;
+      }
+      .edges,
+      .wash {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+      }
+      .edges {
+        background: radial-gradient(
+          ellipse 74% 74% at 50% 50%,
+          transparent 52%,
+          color-mix(in srgb, var(--charge-color) 82%, transparent) 100%
+        );
+      }
+      .wash {
+        background: var(--bright);
+      }
+      .strike {
+        filter: drop-shadow(0 0 0.8vmin var(--charge-color)) drop-shadow(0 0 3vmin var(--charge-color));
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="0.9"
+    >
+      <div class="wash" id="wash"></div>
+      <div class="edges" id="edges"></div>
+      <svg id="art" aria-hidden="true" data-layout-allow-overflow></svg>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const art = document.getElementById("art");
+      const length = parseFloat(root.dataset.duration) || 0.9;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const number = (id, or, min, max) => {
+        const n = Number(vars[id] ?? or);
+        return Math.min(max, Math.max(min, Number.isFinite(n) ? n : or));
+      };
+      root.dataset.glow = String(vars.glow ?? "accent");
+      const W = innerWidth;
+      const H = innerHeight;
+      const unit = Math.min(W, H) / 100;
+      const far = Math.hypot(W, H);
+      art.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      // The bright core is the lighter of the surface and the ink.
+      {
+        const light = (role) => {
+          root.style.color = `var(--color-${role})`;
+          const [r, g, b] = (getComputedStyle(root).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+          return 0.3 * r + 0.59 * g + 0.11 * b;
+        };
+        if (light("ink") > light("surface")) root.style.setProperty("--bright", "var(--color-ink)");
+        root.style.color = "";
+      }
+      // Random numbers from the seed, so every render draws the same shapes.
+      let state = Math.round(number("seed", 7, 1, 999)) * 2654435761;
+      const random = () => {
+        state = (state + 0x6d2b79f5) | 0;
+        let t = Math.imul(state ^ (state >>> 15), 1 | state);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+      const between = (a, b) => a + (b - a) * random();
+      const add = (parent, tag, attributes) => {
+        const el = document.createElementNS(document.getElementById("art").namespaceURI, tag);
+        for (const [key, value] of Object.entries(attributes || {})) el.setAttribute(key, value);
+        return parent.appendChild(el);
+      };
+      const line = (points) => `M${points.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
+      const strength = number("strength", 1, 0.5, 1.6);
+      const strikes = Math.round(number("strikes", 2, 1, 3));
+      const hitX = (number("x", 50, 0, 100) / 100) * W;
+      const hitY = (number("y", 72, 20, 100) / 100) * H;
+      // A crooked way from a to b: each half's middle is pushed aside, less each time.
+      const crooked = (a, b, turns, push) => {
+        let points = [a, b];
+        for (let n = 0; n < turns; n++) {
+          const next = [points[0]];
+          for (let i = 1; i < points.length; i++) {
+            const [p, q] = [points[i - 1], points[i]];
+            const at = between(0.35, 0.65);
+            const aside = between(-1, 1) * push;
+            const long = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+            next.push([
+              p[0] + (q[0] - p[0]) * at - ((q[1] - p[1]) / long) * aside,
+              p[1] + (q[1] - p[1]) * at + ((q[0] - p[0]) / long) * aside,
+            ]);
+            next.push(q);
+          }
+          points = next;
+          push *= 0.52;
+        }
+        return points;
+      };
+      // A blade along those points, `from` wide at its start and `to` at its end.
+      const blade = (points, from, to) => {
+        const left = [];
+        const right = [];
+        points.forEach(([x, y], i) => {
+          const p = points[Math.max(0, i - 1)];
+          const q = points[Math.min(points.length - 1, i + 1)];
+          const long = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+          const half = ((from + (to - from) * (i / (points.length - 1))) / 2) * between(0.7, 1.35);
+          left.push([x - ((q[1] - p[1]) / long) * half, y + ((q[0] - p[0]) / long) * half]);
+          right.unshift([x + ((q[1] - p[1]) / long) * half, y - ((q[0] - p[0]) / long) * half]);
+        });
+        return line(left.concat(right));
+      };
+      // A bolt and its branches, as one path.
+      const bolt = (x, y, wide) => {
+        const from = [x + between(-0.16, 0.16) * W, -4 * unit];
+        const main = crooked(from, [x, y], 4, 0.13 * H);
+        let d = blade(main, wide * 1.25, wide * 0.7);
+        const count = Math.round(3 + 3 * strength);
+        for (let i = 0; i < count; i++) {
+          const at = main[Math.round(between(0.12, 0.8) * (main.length - 1))];
+          const angle = Math.PI / 2 + (i % 2 ? 1 : -1) * between(0.45, 1.15);
+          const reach = between(0.16, 0.38) * Math.min(H, W * 1.2);
+          const end = [at[0] + Math.cos(angle) * reach, at[1] + Math.sin(angle) * reach];
+          const branch = crooked(at, end, 3, reach * 0.2);
+          d += blade(branch, wide * 0.6, 0);
+          const twig = branch[Math.floor(branch.length * 0.55)];
+          const turn = angle + (i % 2 ? -1 : 1) * between(0.4, 0.8);
+          const tip = [twig[0] + Math.cos(turn) * reach * 0.45, twig[1] + Math.sin(turn) * reach * 0.45];
+          d += blade(crooked(twig, tip, 2, reach * 0.08), wide * 0.34, 0);
+        }
+        return d;
+      };
+      const star = (x, y, points, inner, outer) =>
+        line(
+          Array.from({ length: points * 2 }, (_, i) => {
+            const r = i % 2 ? inner : outer * between(0.55, 1);
+            const a = (i / (points * 2)) * Math.PI * 2;
+            return [x + Math.cos(a) * r, y + Math.sin(a) * r];
+          })
+        );
+      const draw = (parent, d, edge) => {
+        const g = add(parent, "g");
+        add(g, "path", { class: "tint", d, "stroke-width": edge });
+        add(g, "path", { class: "bright", d });
+        return g;
+      };
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const out = Math.min(0.2, length * 0.24);
+      const leave = length - out - 1 / 30;
+      const gap = Math.min(0.3, (leave - 0.12) / strikes);
+      for (let n = 0; n < strikes; n++) {
+        const last = n === strikes - 1;
+        const at = 1 / 60 + n * gap;
+        // The earlier strikes land beside the point, thinner; the last on it.
+        const side = (n % 2 ? 1 : -1) * between(0.2, 0.32) * W;
+        const x = last ? hitX : Math.min(W * 0.95, Math.max(W * 0.05, hitX + side));
+        const y = last ? hitY : hitY * between(0.75, 1);
+        const wide = 3.1 * unit * strength * (last ? 1 : 0.7);
+        const strike = add(art, "g", { class: "strike" });
+        const way = add(strike, "g");
+        // Three shapes of one bolt: it jumps from one to the next.
+        const shapes = [wide, wide * 1.15, wide * 0.45].map((w) =>
+          draw(way, bolt(x, y, w), 1.5 * unit * Math.min(1, w / wide) * (last ? 1 : 0.75))
+        );
+        const burst = draw(strike, star(x, y, 9, 2.2 * unit * strength, 15 * unit * strength), 1.2 * unit);
+        gsap.set([strike, burst, ...shapes], { opacity: 0 });
+        tl.set(strike, { opacity: 1 }, at);
+        tl.set(shapes[0], { opacity: 1 }, at);
+        // Down in three frames, from the top.
+        tl.fromTo(
+          way,
+          { scaleY: 0.3, svgOrigin: `${x} ${-4 * unit}` },
+          { scaleY: 1, duration: 0.05, ease: "none", immediateRender: true },
+          at
+        );
+        const hit = at + 0.05;
+        tl.set(burst, { opacity: 1 }, hit);
+        tl.fromTo(
+          burst,
+          { scale: 0.2, rotation: 0, svgOrigin: `${x} ${y}` },
+          { scale: 1.1, rotation: 14, duration: 0.07, immediateRender: true },
+          hit
+        );
+        tl.to(burst, { scale: 0.6, duration: 0.12 }, hit + 0.07);
+        // Its flicker: the shape jumps, the frame's light does not.
+        if (hit + 0.14 < (last ? leave : at + gap - 0.04)) {
+          tl.set(shapes[0], { opacity: 0 }, hit + 0.05);
+          tl.set(shapes[1], { opacity: 1 }, hit + 0.05);
+          tl.set(shapes[1], { opacity: 0 }, hit + 0.12);
+          tl.set(shapes[0], { opacity: 1 }, hit + 0.12);
+        }
+        if (last && hit + 0.26 < leave) {
+          tl.set(shapes[0], { opacity: 0 }, hit + 0.19);
+          tl.set(shapes[1], { opacity: 1 }, hit + 0.19);
+          tl.set(shapes[1], { opacity: 0 }, hit + 0.24);
+          tl.set(shapes[0], { opacity: 1 }, hit + 0.24);
+        }
+        // Sparks off the point.
+        for (let i = 0; i < 9; i++) {
+          const angle = -Math.PI * between(0.02, 0.98);
+          const reach = between(9, 24) * unit * strength;
+          const spark = add(strike, "path", {
+            class: i % 3 ? "bright" : "tint",
+            d: line([
+              [x - 0.5 * unit, y],
+              [x, y - 1.7 * unit],
+              [x + 0.5 * unit, y],
+              [x, y + 1.7 * unit],
+            ]),
+          });
+          gsap.set(spark, { opacity: 0, rotation: (angle * 180) / Math.PI + 90, transformOrigin: "50% 50%" });
+          tl.set(spark, { opacity: 1 }, hit);
+          tl.to(spark, { x: Math.cos(angle) * reach, y: Math.sin(angle) * reach, duration: 0.24 }, hit);
+          tl.to(spark, { opacity: 0, duration: 0.08, ease: "none" }, hit + 0.16);
+        }
+        // One flash of the frame for each strike: up in two frames, then only down.
+        const power = Math.min(1, 0.85 * strength) * (last ? 1 : 0.6);
+        tl.fromTo("#edges", { opacity: 0 }, { opacity: power, duration: 0.034, ease: "none", immediateRender: n === 0 }, hit - 0.01);
+        tl.to("#edges", { opacity: 0, duration: last ? 0.34 : gap - 0.1, ease: "none" }, hit + 0.03);
+        tl.fromTo("#wash", { opacity: 0 }, { opacity: 0.34 * power, duration: 0.034, ease: "none", immediateRender: n === 0 }, hit - 0.01);
+        tl.to("#wash", { opacity: 0, duration: 0.12, ease: "none" }, hit + 0.03);
+        // Thins to a thread, then gone.
+        const die = last ? leave : at + gap - 0.04;
+        tl.set([shapes[0], shapes[1], burst], { opacity: 0 }, die);
+        tl.set(shapes[2], { opacity: 1 }, die);
+        tl.to(strike, { opacity: 0, duration: last ? out : 0.08, ease: "none" }, die + 0.02);
+      }
+      m.done();
+    </script>
+  </body>
+</html>

@@ -1303,6 +1303,8 @@ pub fn project_graphics_in_line_impl(
 pub struct GraphicCard {
     pub key: String,
     pub frames: Vec<String>,
+    /// Drawn in an earlier look: shown while the current one is drawn.
+    pub stale: bool,
 }
 
 /// Where a card's stills are drawn: the fullest moment first (60% in, past the entrance), then
@@ -1313,58 +1315,169 @@ const CARD_MOMENTS: usize = 1 + CARD_ENTRANCE_S.len();
 /// A card still's width (its height follows the shape).
 const CARD_WIDTH: u32 = 360;
 
+/// The project's look its cards are drawn in: its style, whether it is portrait, its colour set.
+type CardLook = (crate::style::Style, bool, crate::style::parts::ColorSet);
+
+fn card_look(state: &AppState, project_handle: &str) -> Result<CardLook, String> {
+    let opened = state.opened_project.lock();
+    let reader = opened.as_ref().ok_or("No opened project")?;
+    require_handle(reader, project_handle)?;
+    let document = reader.document();
+    Ok((
+        crate::style::of(document),
+        crate::style::is_portrait(document),
+        document.color_set,
+    ))
+}
+
+/// What a card draws: the graphic as made in a folder of its own, its look and its key.
+struct CardJob {
+    _temp: tempfile::TempDir,
+    spec: render::Spec,
+    key: String,
+    /// The file naming the key last drawn for this graphic and shape, whatever the look.
+    last: std::path::PathBuf,
+}
+
+fn cards_dir() -> std::path::PathBuf {
+    runtime::runtime_dir().join("cards")
+}
+
+impl CardJob {
+    fn new(
+        (style, portrait, set): &CardLook,
+        id: &str,
+        library_item: bool,
+    ) -> Result<Self, String> {
+        let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let (asset, length_us) = if library_item {
+            let lib = library::dir();
+            let item = library::view(&lib, id)?;
+            let from = library::find(&lib, id)?;
+            (
+                graphics::create_from_folder(temp.path(), &from, None)?,
+                item.item.length_us,
+            )
+        } else {
+            let found = templates::find(id)?;
+            (
+                graphics::create(temp.path(), id, None, &Map::new())?,
+                found.length_us,
+            )
+        };
+        let canvas = if *portrait {
+            (1080, 1920)
+        } else {
+            (1920, 1080)
+        };
+        let mut spec = render::Spec::new(temp.path(), &asset, canvas, length_us);
+        spec.dress(style, *portrait, *set);
+        let key = spec.hash()?;
+        let last = cards_dir().join(format!(
+            "last-{id}-{}.txt",
+            if *portrait { "tall" } else { "wide" }
+        ));
+        Ok(CardJob {
+            _temp: temp,
+            spec,
+            key,
+            last,
+        })
+    }
+
+    fn drawn(key: &str) -> bool {
+        (0..CARD_MOMENTS).all(|n| cards_dir().join(format!("{key}-{n}.jpg")).is_file())
+    }
+}
+
+/// The card kept under `key`.
+fn read_card(key: String, stale: bool) -> Result<GraphicCard, String> {
+    use base64::Engine;
+    let frames = (0..CARD_MOMENTS)
+        .map(|n| {
+            let bytes = std::fs::read(cards_dir().join(format!("{key}-{n}.jpg")))
+                .map_err(|e| e.to_string())?;
+            Ok(format!(
+                "data:image/jpeg;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(GraphicCard { key, frames, stale })
+}
+
+/// The cards of every template and library graphic that were drawn before, by id, drawing
+/// nothing: the page shows these at once and asks [`graphic_card_impl`] for the rest. One not
+/// drawn in the current look yet comes in the last look it was drawn in, `stale`.
+pub fn graphic_cards_drawn_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<std::collections::BTreeMap<String, GraphicCard>, String> {
+    let look = card_look(state, &project_handle)?;
+    let ids: Vec<(String, bool)> = templates::all()
+        .iter()
+        .map(|t| (t.name.to_string(), false))
+        .chain(
+            library::list(&library::dir())
+                .into_iter()
+                .map(|i| (i.id, true)),
+        )
+        .collect();
+    let workers = 4;
+    Ok(std::thread::scope(|scope| {
+        let jobs: Vec<_> = ids
+            .chunks(ids.len().div_ceil(workers).max(1))
+            .map(|chunk| {
+                let look = &look;
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .filter_map(|(id, library_item)| {
+                            let job = CardJob::new(look, id, *library_item).ok()?;
+                            if CardJob::drawn(&job.key) {
+                                return Some((id.clone(), read_card(job.key, false).ok()?));
+                            }
+                            let last = std::fs::read_to_string(&job.last).ok()?;
+                            let last = last.trim();
+                            // Only a name this app wrote.
+                            (!last.is_empty()
+                                && last.chars().all(|c| c.is_ascii_alphanumeric())
+                                && CardJob::drawn(last))
+                            .then(|| read_card(last.to_string(), true).ok())
+                            .flatten()
+                            .map(|card| (id.clone(), card))
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter()
+            .flat_map(|job| job.join().unwrap_or_default())
+            .collect()
+    }))
+}
+
 /// The card of `id` (a template's name, or a library graphic's id when `library`): from the
 /// cache (`<renderer>/cards/<hash>`) when drawn before in this look, else drawn now (a few
-/// seconds; the page asks one card at a time). Errs when the renderer is not installed.
+/// seconds; the page asks for a few at a time). Errs when the renderer is not installed.
 pub fn graphic_card_impl(
     state: &AppState,
     project_handle: String,
     id: String,
     library_item: bool,
 ) -> Result<GraphicCard, String> {
-    let (style, portrait, set) = {
-        let opened = state.opened_project.lock();
-        let reader = opened.as_ref().ok_or("No opened project")?;
-        require_handle(reader, &project_handle)?;
-        let document = reader.document();
-        (
-            crate::style::of(document),
-            crate::style::is_portrait(document),
-            document.color_set,
-        )
-    };
+    let look = card_look(state, &project_handle)?;
     if !runtime::status().installed {
         return Err("Install the graphics renderer to see the graphics".into());
     }
-    let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let (asset, length_us) = if library_item {
-        let lib = library::dir();
-        let item = library::view(&lib, &id)?;
-        let from = library::find(&lib, &id)?;
-        (
-            graphics::create_from_folder(temp.path(), &from, None)?,
-            item.item.length_us,
-        )
-    } else {
-        let found = templates::find(&id)?;
-        (
-            graphics::create(temp.path(), &id, None, &Map::new())?,
-            found.length_us,
-        )
-    };
-    let canvas = if portrait { (1080, 1920) } else { (1920, 1080) };
-    let mut spec = render::Spec::new(temp.path(), &asset, canvas, length_us);
-    spec.dress(&style, portrait, set);
-    let key = spec.hash()?;
-    let cards = runtime::runtime_dir().join("cards");
-    let file = |n: usize| cards.join(format!("{key}-{n}.jpg"));
-    let cached = (0..CARD_MOMENTS).all(|n| file(n).is_file());
-    if !cached {
-        let seconds = length_us as f64 / 1e6;
+    let job = CardJob::new(&look, &id, library_item)?;
+    if !CardJob::drawn(&job.key) {
+        let seconds = job.spec.length_us as f64 / 1e6;
         let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
             .chain(CARD_ENTRANCE_S)
             .collect();
-        let pngs = render::stills(&spec, &at, &AtomicBool::new(false))?;
+        let pngs = render::stills(&job.spec, &at, &AtomicBool::new(false))?;
+        let cards = cards_dir();
         std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
         for (n, png) in pngs.iter().enumerate() {
             let small = image::load_from_memory(png)
@@ -1372,21 +1485,15 @@ pub fn graphic_card_impl(
                 .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
                 .to_rgb8();
             small
-                .save_with_format(file(n), image::ImageFormat::Jpeg)
+                .save_with_format(
+                    cards.join(format!("{}-{n}.jpg", job.key)),
+                    image::ImageFormat::Jpeg,
+                )
                 .map_err(|e| e.to_string())?;
         }
     }
-    use base64::Engine;
-    let frames = (0..CARD_MOMENTS)
-        .map(|n| {
-            let bytes = std::fs::read(file(n)).map_err(|e| e.to_string())?;
-            Ok(format!(
-                "data:image/jpeg;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(bytes)
-            ))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(GraphicCard { key, frames })
+    let _ = std::fs::write(&job.last, &job.key);
+    read_card(job.key, false)
 }
 
 /// What the Styles page shows of a style's look (UI-17): a caption the app draws, and a
@@ -1918,6 +2025,9 @@ pub struct LibrarySave {
     /// Its short name; default made from the label.
     #[serde(default)]
     pub name: Option<String>,
+    /// What it is found by; an update given none keeps the item's.
+    #[serde(default)]
+    pub tags: Vec<String>,
     #[serde(default)]
     pub use_when: Option<String>,
     /// Default how long its first clip plays.
@@ -2009,6 +2119,7 @@ pub fn project_graphic_library_save_impl(
             name: request.name.clone(),
             label,
             use_when: request.use_when.clone().unwrap_or_default(),
+            tags: request.tags.clone(),
             length_us: request.length_us.unwrap_or(at.length_us),
             project: Some(at.project),
             project_folder: at.project_folder,
@@ -2029,6 +2140,14 @@ pub fn project_graphic_library_save_impl(
 pub fn graphics_library_sheet_impl(id: String) -> Result<Option<String>, String> {
     let item = library::view(&library::dir(), &id)?;
     Ok(item.sheet.as_deref().and_then(png_data_url))
+}
+
+/// Replaces the tags a library item is found by.
+pub fn graphics_library_tag_impl(
+    id: String,
+    tags: Vec<String>,
+) -> Result<library::LibraryView, String> {
+    library::set_tags(&library::dir(), &id, &tags)
 }
 
 pub fn graphics_library_remove_impl(id: String) -> Result<(), String> {
@@ -2122,8 +2241,15 @@ pub(crate) mod tests {
         let again = graphic_card_impl(&state, handle.clone(), "key-point".into(), false).unwrap();
         assert_eq!(again.key, first.key, "the same template in the same look");
         assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
-        let other = graphic_card_impl(&state, handle, "quote".into(), false).unwrap();
+        let other = graphic_card_impl(&state, handle.clone(), "quote".into(), false).unwrap();
         assert_ne!(other.key, first.key);
+        // Both come at once from what was drawn, in this look.
+        let started = std::time::Instant::now();
+        let drawn = graphic_cards_drawn_impl(&state, handle).unwrap();
+        println!("{} kept cards in {:?}", drawn.len(), started.elapsed());
+        for card in [&first, &other] {
+            assert!(drawn.values().any(|d| d.key == card.key && !d.stale));
+        }
     }
 
     #[test]
