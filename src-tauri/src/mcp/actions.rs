@@ -838,11 +838,13 @@ fn readiness_text() -> String {
     lines.push(format!(
         "Local filler review model: {}.",
         if !crate::ai::local::compiled_in() {
-            "not part of this build"
-        } else if crate::ai::local::ready() {
-            "ready"
+            "not part of this build".to_string()
+        } else if !crate::ai::local::present(&crate::ai::local::default_dir()) {
+            "not downloaded (AI settings in the app)".to_string()
+        } else if let Some(why) = crate::ai::local::memory_problem() {
+            format!("downloaded, but not now: {why}")
         } else {
-            "not downloaded (AI settings in the app)"
+            "ready".to_string()
         }
     ));
     lines.push(format!(
