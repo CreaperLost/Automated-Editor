@@ -84,6 +84,10 @@ jobs:
         run: node scripts/fetch-nsis.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+      # Apple's newer `strip` breaks some libraries of the build: see scripts/build-macos.sh.
+      - name: Leave release builds unstripped
+        if: runner.os == 'macOS'
+        run: echo "CARGO_PROFILE_RELEASE_STRIP=false" >> "$GITHUB_ENV"
       - name: Build installer
         working-directory: src-tauri
         run: npx --yes @tauri-apps/cli@2.12.4 build --ci --features tauri-app --bundles ${{ matrix.bundles }} ${{ matrix.config }}

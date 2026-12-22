@@ -29,5 +29,11 @@ cd -- "$repo_root"
 npm --prefix front-end ci --include=dev
 cd -- "$repo_root/src-tauri"
 node scripts/fetch-ffmpeg.mjs
+# Cargo strips release builds with Apple's `strip`, and macOS 27's writes some libraries that the
+# system then refuses to load ("mis-aligned LINKEDIT string pool"), which stops the build.
+export CARGO_PROFILE_RELEASE_STRIP=false
+# With CI set the bundler does not ask Finder to arrange the .dmg's window, which needs someone to
+# allow it and times out otherwise. The .dmg still holds the app beside a link to Applications.
+export CI=true
 "${tauri[@]}" build --ci --features "$features" --bundles app,dmg --config tauri.ffmpeg.conf.json
 printf 'Installer output: %s/src-tauri/target/release/bundle/dmg\n' "$repo_root"
