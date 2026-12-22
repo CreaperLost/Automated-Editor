@@ -29,12 +29,12 @@ recording yet.
 
 ## Channels
 
-George runs two channels (his answer, 23 Dec), each with its own topic:
+George runs two YouTube channels (his answer, 23 Dec), each with its own topic:
 
 | Channel | Topic | Language |
 |---|---|---|
 | The Aero | GTA 6 and myths | Greek |
-| Aero | AI education | To be confirmed |
+| Aero | AI education | English |
 
 So **the channel is the top level**: everything on screen belongs to the one that is picked, and "All
 channels" shows them together on Home. The two names are nearly the same, so each channel also has
@@ -196,8 +196,8 @@ The GTA 6 video comes first: it is the real test of Edit.
 3. **YouTube sign-in**, later: yes or no. It decides whether private numbers and comments are ever
    possible.
 
-4. **The channels:** answered 23 Dec: The Aero and Aero. Still open for Aero: its language, the
-   formats it makes, and which channels it should watch.
+4. **The channels:** answered 23 Dec: The Aero and Aero. Still open for Aero: the formats it
+   makes, and which channels it should watch.
 5. **TikTok and Instagram accounts:** he connects them in Zernio himself, when STU-10 is ready.
 
 Not blocking: STU-1 can start without any of them.
