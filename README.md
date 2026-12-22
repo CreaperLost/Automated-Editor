@@ -41,8 +41,8 @@ and performance limitations. Built features are not a claim that every path is v
 | Preview and playback | Yes (FFmpeg, preview drawn in the app window, WASAPI audio) | Yes (FFmpeg, preview sent to the page as JPEGs) |
 
 The shared media backend (`src-tauri/src/media/ffmpeg.rs`) decodes and encodes through
-FFmpeg on every platform. macOS builds do not bundle FFmpeg yet: install it with
-`brew install ffmpeg`. Without it the app falls back to the older Swift bridges in
+FFmpeg on every platform. A Mac build made without the bundled FFmpeg needs
+`brew install ffmpeg`. With neither, the app falls back to the older Swift bridges in
 `src-tauri/native/macos/`, which cannot open WebM (every motion graphic) or MKV;
 `AEROEDITS_MEDIA_BACKEND=native` selects them.
 
@@ -173,8 +173,9 @@ The script downloads the GPL 8.1 build from
 (`--target <triple>` to cross-fetch; Windows and Linux, x64 and ARM64) and checks it against
 the release's SHA-256 sums. FFmpeg runs as a separate program, so its GPL license covers
 only the bundled binaries, whose license text and download source are installed with the app
-under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). macOS builds
-bundle no FFmpeg yet and use the one from Homebrew.
+under `licenses/`. `--lgpl` fetches the LGPL build instead (no libx264). On Apple
+Silicon the script gets [Martin Riedl's](https://ffmpeg.martin-riedl.de/) GPL 9.1 build, checked
+against SHA-256 sums pinned in the script; it has no `--lgpl` variant and no Intel Mac build.
 
 Export uses a GPU H.264 encoder when one works on the machine (NVIDIA NVENC, then AMD AMF,
 then Intel Quick Sync; VideoToolbox on an Apple Silicon Mac; each checked with a one-frame
