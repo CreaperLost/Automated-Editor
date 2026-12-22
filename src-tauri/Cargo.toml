@@ -102,6 +102,8 @@ parakeet = ["dep:parakeet-rs", "dep:ort"]
 parakeet-cuda = ["parakeet", "parakeet-rs/cuda"]
 parakeet-directml = ["parakeet", "parakeet-rs/directml"]
 parakeet-webgpu = ["parakeet", "parakeet-rs/webgpu"]
+# Apple's Core ML, macOS only (nothing to link elsewhere).
+parakeet-coreml = ["parakeet", "parakeet-rs/coreml"]
 # The built-in local model for the filler and retake review (llama.cpp on Vulkan). Building it
 # needs CMake, the Vulkan SDK (VULKAN_SDK) and libclang (LIBCLANG_PATH).
 local-llm = ["dep:llama-cpp-2"]
