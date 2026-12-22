@@ -2,7 +2,8 @@ import { closePage, dom } from "./dom";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { HOTKEY_ACTIONS, clickHint, formatBinding, hotkeyHint, useHotkeyStore } from "../src/stores/hotkeyStore";
-import { dropControlClick, onEditMenu, runEditMenu } from "../src/lib/macMenu";
+import { clipboardMenu, dropControlClick, onEditMenu, runEditMenu } from "../src/lib/macMenu";
+import { useProjectStore } from "../src/stores/projectStore";
 
 after(closePage);
 
@@ -93,4 +94,28 @@ test("the click WebKit sends after a Ctrl+click's menu does nothing", () => {
   click({});
   assert.equal(clicks, 2);
   dom.removeEventListener("click", dropControlClick, true);
+});
+
+test("Copy and Paste in the menu are the timeline's only when no text is meant", () => {
+  const { document } = dom;
+  document.body.innerHTML = `<input id="text">`;
+  const edited: string[] = [];
+  const off = onEditMenu((action) => edited.push(action));
+  /** Whether the page took the event from WebKit. */
+  const ask = (name: string) => {
+    const event = new dom.Event(name, { bubbles: true, cancelable: true });
+    clipboardMenu(event as unknown as Event);
+    return event.defaultPrevented;
+  };
+  useProjectStore.setState({ selectedClipIds: [] });
+  assert.equal(ask("beforecopy"), false, "no clip selected: Copy stays grey");
+  useProjectStore.setState({ selectedClipIds: ["c1"] });
+  assert.ok(ask("beforecopy") && ask("beforepaste"));
+  assert.deepEqual(edited, [], "asking does nothing yet");
+  assert.ok(ask("copy") && ask("paste"));
+  assert.deepEqual(edited, ["copy", "paste"]);
+  document.getElementById("text")!.focus();
+  assert.ok(!ask("beforecopy") && !ask("copy") && !ask("beforepaste") && !ask("paste"));
+  assert.deepEqual(edited, ["copy", "paste"], "a text field keeps the system's own");
+  off();
 });
