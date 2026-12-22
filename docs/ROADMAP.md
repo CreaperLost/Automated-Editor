@@ -145,7 +145,8 @@ George: [Research tab](research-tab.md). Order: TRK-1, TRK-2, TRK-6, TRK-3, TRK-
 
 ## Next: Aero Studio (STU)
 
-One app for ideas, recording, editing, thumbnails and publishing (George, 23 Dec). The plan, steps
+One app for ideas, recording, streaming, editing, thumbnails and publishing, for several channels
+and formats (George, 23 Dec). The plan, steps
 and open decisions are in [Transition to Aero Studio](transition-to-aero-studio.md); it takes in
 the Research tab above as its Ideas section. Planned, not started.
 
