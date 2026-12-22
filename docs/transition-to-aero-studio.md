@@ -29,9 +29,10 @@ recording yet.
 
 ## Channels
 
-George runs, or will run, several channels, and each has its own topic. So **the channel is the top
-level**: everything on screen belongs to the one that is picked, and "All channels" shows them
-together on Home.
+George wants several channels, each with its own topic. **For now there is one: The Aero** (his
+answer, 23 Dec). So every video, idea and post carries its channel from the first version, and the
+screens for switching, adding and "All channels" wait for the second one. **The channel is the top
+level**: everything on screen belongs to the one that is picked.
 
 A channel holds its name, topic, language and the formats it makes, and **points to** things that
 exist already:
@@ -136,7 +137,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 |---|---|---|---|
 | <a id="stu-1"></a>STU-1 | **Mockup.** The home screen and the sections as pictures, in the UI-13 look, with a real video in each stage | George picks or corrects it | 45 min |
 | <a id="stu-2"></a>STU-2 | **Shell and home.** A side bar with the sections and the channel switcher, open with no project. Home lists videos with their stage (idea, recorded, editing, ready, published), next step and thumbnail. The stage is worked out from what the project holds, never typed in | Every project opens from Home in the right section; Edit starts no slower than before | 1.5–2 h |
-| <a id="stu-9"></a>STU-9 | **Channels**, as above: add, edit and switch; a new video takes the channel's preset, style and language; existing projects go to the first channel | Two channels with different topics: a new video in each starts with the right look, and neither shows the other's ideas or videos | 2–3 h |
+| <a id="stu-9"></a>STU-9 | **The channel, with one: The Aero.** Its page (topic, language, preset, style, research profile, accounts); a new video takes all of these; every video, idea and post stores its channel; existing projects go to The Aero. Later, when George has a second channel (1–2 h): add, switch, "All channels" | A new video starts with The Aero's preset, style and language; a test with a second channel shows neither's videos in the other | 1–1.5 h |
 | <a id="stu-3"></a>STU-3 | **Thumbnails and Publish pages.** Thumbnails: the video's drawings side by side, photos, redraw with a note, choose one, see it at phone size. Publish: title, description, chapters, channel, private or scheduled, and past uploads with their state | Both do all that Export does, on the same saved package; no paid call without a click and its price | 3–4 h |
 | <a id="stu-10"></a>STU-10 | **Formats and places.** Posts per video; TikTok and Instagram through Zernio; a caption per place; the checks per place | One short goes to three places from one page with mocked replies; a real one only when George says so | 3–4 h |
 | <a id="stu-4"></a>STU-4 | **Record link**, as above | A recording made from the Record page reaches its project in two clicks | 1–2 h |
@@ -150,7 +151,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 **Order:** the table is in working order; IDs are fixed. Channels come right after the shell, because
 adding them later would mean reworking every page.
 
-- **First version (STU-1, 2, 9, 3, 10, 4): 11–16 hours.** Several channels, every format, and all
+- **First version (STU-1, 2, 9, 3, 10, 4): 10–15 hours.** The Aero, every format, and all
   sections except Live, with Ideas showing saved ideas only.
 - **Then Ideas, numbers, Live before and after, and the name (STU-6, 7, 11, 8): 12–17 more.**
 - **Last, the recorder inside the app and streaming from it (STU-5, 12): 10–18 more.** STU-12 needs
@@ -189,8 +190,7 @@ The GTA 6 video comes first: it is the real test of Edit.
 3. **YouTube sign-in**, later: yes or no. It decides whether private numbers and comments are ever
    possible.
 
-4. **The channels.** Which ones, on which topics and in which language? Two are enough to build and
-   test STU-9.
+4. **The channels:** answered 23 Dec, only The Aero for now.
 5. **TikTok and Instagram accounts:** he connects them in Zernio himself, when STU-10 is ready.
 
 Not blocking: STU-1 can start without any of them.
