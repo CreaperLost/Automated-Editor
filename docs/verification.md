@@ -332,7 +332,8 @@ parts (four jump cuts). Not the same footage as the Windows numbers above.
 | Drawing a frame | 11 ms typical, 15 ms p95 |
 | Jumping to another place (new decoder) | 0.7 s typical, 1.4 s worst, of 9 |
 
-Jumping is the slow part: on the Mac the preview decodes without the graphics chip there.
+Jumping is the slow part: the Mac starts a VideoToolbox decoder for each, which is slow to open;
+Windows decodes sources this size on the processor instead (`hwaccel_for_stream`).
 
 ### Dense timelines and the webview fallback (PERF-3, 2 Nov)
 
