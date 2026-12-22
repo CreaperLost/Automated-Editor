@@ -25,7 +25,8 @@ Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on 
 | MAC-7 `.dmg` in GitHub releases | Built: signed ad hoc, attached to the draft with the Windows installer | A release on GitHub |
 | MAC-8 First run of the packaged app | Partly done, 22 December: opened the `.dmg` build's app, played, split, undid and redid from the Mac menu, changed the canvas, exported 30 s of 1080p60 from the Export window in about 16 s, quit cleanly | Real key presses, opening from Finder, Keychain, the graphics runtime, connecting an agent |
 | MAC-5 Swift bridges removed | Built: FFmpeg, wgpu and cpal are the only path, as on Windows | |
-| MAC-13, 14 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
+| MAC-14 Speed and memory | Measured on the packaged app: [Verification](verification.md#the-packaged-mac-app-mac-14-22-dec). Export matches the recorded Windows rate with jump cuts; jumping about the timeline is slow | An hour-long edit, memory over a long session |
+| MAC-13 | Not started | A 1080p60 YouTube video was cut and exported for MAC-13; a Mac `.aero` was not |
 
 **Tests:** 1,247 passed, 0 failed, 58 ignored with everything built here together.
 With no window, the app made a project from a made-up recording and exported it with the bundled
@@ -59,7 +60,6 @@ The preview falls back to JPEGs sent to the page when it cannot draw in the wind
 | ID | Work and acceptance | Size |
 |---|---|---|
 | <a id="mac-13"></a>MAC-13 | **A real recording end to end**: an `.aero` made by AeroShoot on a Mac, with its cursor, keys and window data, edited and exported. Also open one made on Windows. | S |
-| <a id="mac-14"></a>MAC-14 | **Speed and memory on the M1**: seek, preview rate, export speed and memory with `perf.rs`, written in [Verification](verification.md) beside the Windows numbers. | S |
 | <a id="mac-15"></a>MAC-15 | **CI matches what ships**: the Mac job tests the FFmpeg path and the `parakeet` build, draws one real graphic, and packages with the bundled FFmpeg. | S |
 
 ## Order
