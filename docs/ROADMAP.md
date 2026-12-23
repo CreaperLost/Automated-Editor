@@ -287,9 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Edit one real video from start to end
 
-- **UI-29 to UI-31, the new layout.** <a id="ui-29"></a><a id="ui-19"></a>Edit in it, and look at a short too. Move a panel, close the app,
-  open it. Point at the timeline and press **F** twice; the same over the preview while it plays. Open a video with many
-  tracks. Is anything harder to reach, are there black bars round the picture, can you read every row?
 - **UI-32, Export.** Press **Export** in **Edit**, then in **Clips** with three ticked. Open **Upload to YouTube**. Does it show all
   you want to see? Nothing goes up until you press upload.
 - **UI-26, background work.** Open the GTA 6 project and click the line at the bottom left. Pause, go on, cancel, try again.
@@ -298,7 +295,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
   done? Try **Stop** in the card.
 - **SAY-1 and CHK-3, the check.** <a id="chk-3"></a>**Export**, then "Check of the edit". Which notes are wrong?
 - **Playing during an export.** On a test project start an export, then press Play. Does anything stutter?
-- **FIX-12, updating.** Install over the old version just after closing it. Does the FFmpeg message stay away?
 
 ### Sound
 
