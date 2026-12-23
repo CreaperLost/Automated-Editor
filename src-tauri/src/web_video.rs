@@ -527,12 +527,28 @@ mod tests {
         assert!(said.contains("signed-in browser"));
     }
 
+    /// Writes a script to run, from another process: a program this one still has open for
+    /// writing in a test beside it can't start on Linux ("Text file busy").
+    #[cfg(unix)]
+    fn write_program(path: &Path, script: &str) {
+        use std::io::Write;
+        let mut child = Command::new("sh")
+            .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+            .arg(path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        stdin.write_all(script.as_bytes()).unwrap();
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+    }
+
     /// A stand-in yt-dlp: prints progress, saves a copy of the fixture clip where `-o` says and
     /// reports it as yt-dlp does.
     #[cfg(unix)]
     #[test]
     fn a_download_is_saved_in_the_projects_downloads_with_its_licence() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/clip.mp4");
         let fake = dir.path().join("yt-dlp");
@@ -544,8 +560,7 @@ mod tests {
              printf 'aeroedits-file {{\"filepath\": \"%s\", \"title\": \"Clip\", \"uploader\": \"Me\", \"webpage_url\": \"%s\", \"license\": \"http://creativecommons.org/licenses/by/3.0/\"}}\\n' \"$out/Clip [abc].mp4\" \"$last\"\n",
             clip = clip.display()
         );
-        std::fs::write(&fake, script).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&fake, &script);
         let root = dir.path().join("project");
         std::fs::create_dir_all(&root).unwrap();
         let seen = std::sync::Mutex::new(Vec::new());
@@ -576,11 +591,10 @@ mod tests {
             .iter()
             .any(|(_, m)| m == "Downloading 42%"));
 
-        std::fs::write(
+        write_program(
             &fake,
             "#!/bin/sh\necho 'ERROR: [x] Video unavailable' >&2\nexit 1\n",
-        )
-        .unwrap();
+        );
         let failed = download_with(
             &fake,
             &root,
