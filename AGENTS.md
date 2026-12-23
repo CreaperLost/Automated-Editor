@@ -5,13 +5,13 @@ screen-recorded tutorials made with George's own recorder (AeroShoot, `.aero` fo
 screen, webcam, mic, system audio and mouse/keyboard telemetry). It cleans recordings up
 (silence and filler cuts, mouth-noise muting, zooms from telemetry, layouts, captions, chapters),
 makes shorts and clips, adds HyperFrames motion graphics, builds faceless explainer videos and
-exports/uploads MP4s. It has no built-in chat: the user's own agent (Claude Code, Codex) drives
+exports/uploads MP4s. It has no built-in chat and won't get one: the user's own agent (Claude Code, Codex) drives
 the app's passes over MCP or `aeroedits do`, and the user approves.
 
-The owner, George, works only through Claude Code cloud sessions from his phone and reviews PRs
-in the GitHub app. He cannot watch video or click the UI. Read [docs/HANDOFF.md](docs/HANDOFF.md)
-first (state, standing decisions, ideas never to re-pitch, questions for him), then pick work
-from [docs/ROADMAP.md](docs/ROADMAP.md).
+The owner, George, edits real videos in the installed app on Windows and tests there; some sessions
+run in the cloud instead (see below). Read [docs/HANDOFF.md](docs/HANDOFF.md) first (where things stand,
+standing decisions, ideas never to re-pitch, gotchas), then pick work from
+[docs/ROADMAP.md](docs/ROADMAP.md), first section first.
 
 ## Editing a video with the `aeroedits` tools
 
@@ -36,12 +36,16 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
+| `src-tauri/src/check.rs`, `check/` | `check`: what is wrong with an edit before export |
+| `src-tauri/src/effects.rs`, `hype.rs`, `moments.rs` | Screen effects; the hype pass; finding jokes, fails and wins |
+| `src-tauri/src/directions.rs`, `notes.rs`, `script.rs` | Spoken directions, timed notes, cutting against a script |
 | `src-tauri/src/video_research.rs` | Research a video from a link (RES-1): download, transcript, shots, frames, notes (`video_research` tool) |
 | `src-tauri/src/smoke.rs` | Headless end-to-end smoke tests: silence cut, mouth-noise mute + loudness, portrait captions → `aeroedits render` → ffprobe |
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |
 | `test/fixtures/` | 6 s screen/voice/clip media (`scripts/make-fixtures.sh` regenerates) |
-| `docs/` | HANDOFF, ROADMAP, product, architecture, verification, audit, gap (8 Nov review) |
+| `website/` | One-page site about the app (`index.html`, not online yet) |
+| `docs/` | HANDOFF, ROADMAP, product, architecture, verification, Mac, Aero Studio, gap ([index](docs/README.md)) |
 
 ## Setup and commands (Ubuntu, confirmed in CI)
 
@@ -54,7 +58,7 @@ bash scripts/test-all.sh         # everything below; --quick skips the GPU set a
 | Check | Command |
 |---|---|
 | Rust format (gate) | `cd src-tauri && cargo fmt --check` (run `cargo fmt` before every commit touching Rust) |
-| Rust tests | `cd src-tauri && cargo test` (~800 tests; media tests need FFmpeg) |
+| Rust tests | `cd src-tauri && cargo test` (~1,400 tests; media tests need FFmpeg) |
 | GPU compositor/export tests | `cd src-tauri && cargo test --lib gpu -- --include-ignored` (software Vulkan via `mesa-vulkan-drivers`) |
 | Smoke test | `cd src-tauri && AEROEDITS_SMOKE_OUT=/tmp/smoke.mp4 AEROEDITS_SMOKE_DIR=/tmp/smoke cargo test --lib smoke -- --nocapture` (the other smoke exports go to the folder) |
 | Look at an output | `bash scripts/snapshot-frames.sh /tmp/smoke.mp4 6` then Read the PNGs / `contact-sheet.png` |
@@ -69,6 +73,20 @@ bash scripts/test-all.sh         # everything below; --quick skips the GPU set a
 
 You cannot run the GUI in a cloud session. The smoke test plus frame snapshots are how you
 show that a pipeline change works; describe what the frames show in the PR.
+
+## What makes a change good here
+
+- **Rules with a number or a fixed order go into the app's code**, not into a prompt, skill or
+  method. The agent decides what a moment means; the app does the placing, spacing and timing.
+- **Plain words in the UI.** The people using it are not programmers. Say what is happening, what it
+  costs in time, and how to stop it; nothing slow runs without showing itself.
+- **The face is never covered** by a graphic, in any layout or shape. Look at frames of 16:9 and 9:16.
+- **Look at the result**, not only at the tests: render, read the frames, and say what they show.
+  Never say a sound or a movement is good; an agent can't hear or watch, George judges those.
+- **Keep the preview fast.** Never subscribe a big React component to `currentTimeUs` (read it in the
+  handler, or draw it in a small component); heavy Tauri commands are `async` + `spawn_blocking`;
+  the window thread never waits on our locks.
+- **Never export or upload a video without George's go.** Test on a copy of a project or recording.
 
 ## Conventions
 
@@ -86,15 +104,16 @@ show that a pipeline change works; describe what the frames show in the PR.
 - Prose style in docs and UI: plain short sentences, no marketing words.
 - Line endings: the Windows checkout is CRLF; `.sh` files are LF (`.gitattributes`).
 
-## Rules for cloud sessions
+## Rules for every session
 
 - Always work on a new branch and open a PR. Never push to `main`, never force-push, never
-  rewrite history. One focused change per PR; no drive-by refactors.
+  rewrite history. Group several finished roadmap items per build and per PR, one commit each, and
+  open the PR only after function and quality are checked locally; no drive-by refactors.
 - Run `bash scripts/test-all.sh` (or at least the parts your change touches) before finishing,
   and say in the PR what you ran and what passed. CI runs the same on every PR.
 - PR description: **what changed**, **how it was verified** (commands and results, the smoke
-  test's summary line), and **what George should check by eye later** (which screen or output,
-  with the frame snapshots you looked at described in words).
+  test's summary line), and **what George should check** (the click path to it, and what the frame
+  snapshots you looked at show).
 - Don't commit secrets, `.env`, build output or media over a few MB. Test media is made by
   `scripts/make-fixtures.sh`.
 - Tests mock the HTTP server as the existing tests do. The cloud environment has
@@ -121,4 +140,4 @@ show that a pipeline change works; describe what the frames show in the PR.
   If npm fails with "error sending request", run with `NO_PROXY=localhost` (the cloud proxy
   list sends npm direct, which Rust's client can't reach). CI runs it in `graphics-gate.yml`.
 - Windows-only: installer (`scripts/build-windows.ps1`), MCP named pipe, WASAPI audio, CUDA
-  pack, keychain. macOS-only: Metal window preview, `.dmg`. Real recordings live only on George's old disk.
+  pack, keychain. macOS-only: Metal window preview, `.dmg`. Real recordings live only on George's computer.

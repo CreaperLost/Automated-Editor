@@ -2,12 +2,12 @@
 
 AeroEdits is a desktop app for automated video editing, built for Windows and macOS. It opens
 multi-track `.aero` recording projects (screen, webcam, microphone and system audio, plus
-mouse telemetry) and edits them with smart zoom, silence cuts and layout presets before
-exporting an MP4.
+mouse and keyboard telemetry) and turns them into tutorials, gaming videos, shorts and clips:
+cuts, zooms, layouts, captions, motion graphics and sound, exported as an MP4.
 
 ## Working with AI agents
 
-AeroEdits has no built-in chat. AI comes from your own agent (Claude Code, Codex, the Claude
+AeroEdits has no built-in chat, by choice. AI comes from your own agent (Claude Code, Codex, the Claude
 app…) over MCP or the `aeroedits do` command line. The app runs the editing passes; the agent
 runs them in order, asks you with real numbers, and you approve. Agent proposals wait in the
 Agent panel, and timeline edits are undoable. Publish packages and production-stage records
@@ -24,13 +24,15 @@ Start with [docs/](docs/README.md) for product direction, architecture, the road
 - English/Greek transcription, noise/silence/filler/retake cleanup, audio mix and loudness.
 - Telemetry-driven zooms, window crops, layouts, captions and editable HyperFrames graphics.
 - Separate workflows for shorts from a fresh take and clips from the edited long video.
+- Gaming presets: moment finder, hype effects, memes, sounds and ready GTA 6 graphics.
+- Timed notes and spoken directions for the agent, and `check`, which looks for mistakes before export.
+- Styles copied from videos you like, and presets that remember how you want each kind of video.
 - Faceless researched explainers with generated narration, Broadsheet graphics and an image library.
 - Video/subtitle/transcript/audio export, delivery history, YouTube packages and Zernio uploads.
 
 The [Product](docs/product.md#what-is-built) document owns current capabilities and constraints;
-[Architecture](docs/architecture.md) owns implementation and recorder contracts. Faceless/publish
-paths still need real-production acceptance, and [gap.md](docs/gap.md) records known correctness
-and performance limitations. Built features are not a claim that every path is verified.
+[Architecture](docs/architecture.md) owns implementation and recorder contracts. Faceless videos
+still need a real production; what else is unproven is in [Verification](docs/verification.md). Built features are not a claim that every path is verified.
 
 ## Platform status
 
@@ -49,27 +51,9 @@ JPEG-encodes it, and the webview fetches it with the `preview_frame` command.
 
 ## Repository layout
 
-```
-front-end/                 React + Vite + TypeScript + Tailwind UI
-  src/App.tsx              Main editor window
-  src/components/          Timeline, canvas preview, inspector, waveform, silence dialog
-  src/hooks/, src/stores/  Timeline hooks and zustand stores
-  src/lib/                 IPC wrappers (one per backend command) and shared types
-src-tauri/                 Tauri v2 backend (Rust)
-  tauri.conf.json
-  build.rs                 Builds the image library into the binary
-  src/commands/            Tauri command implementations
-  src/dsp/                 Silence detection
-  src/export/              Export pipeline
-  src/fixtures/            Synthetic media and projects for tests
-  src/media/               Frame model, decoder and encoder adapters
-  src/playback/            Playback engine and native preview
-  src/project/             Project reader, manifest, journal format, waveforms, edit revisions
-  src/render/              wgpu compositor (composite.wgsl)
-  src/telemetry/           Mouse telemetry reader
-  src/timeline/            Timeline model and interval mapping
-  src/zoom/                Smart zoom generator
-```
+`src-tauri/` is the Rust back end, `front-end/` the React UI, `docs/` the plans and design,
+`website/` a one-page site, `test/` small test media. [AGENTS.md](AGENTS.md#map) says what each
+part of the code does.
 
 ## Development
 
