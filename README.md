@@ -143,6 +143,8 @@ Linux additionally needs the native Tauri/WebKit and packaging dependencies.
 The Windows builder enables CUDA local transcription by default
 (`tauri-app,parakeet-cuda`). For CPU transcription, append `-Transcription cpu`
 to the Windows command; for DirectML, append `-Transcription directml`.
+It packs quickly into a bigger installer; `-Small` packs the smallest one, minutes slower, as
+releases do.
 CUDA runtime prerequisites are listed under Transcription below. The macOS builder
 (Apple Silicon only) includes local transcription on the CPU and the local review model on
 Metal, which needs CMake (`brew install cmake`); `--no-local-llm` leaves that model out. The

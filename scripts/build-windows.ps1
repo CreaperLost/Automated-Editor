@@ -3,7 +3,9 @@ param(
     [string]$Transcription = 'cuda',
     # The built-in model for fillers and retakes (llama.cpp on Vulkan). Building it needs the
     # Vulkan SDK and LLVM (for libclang); -NoLocalLlm leaves it out.
-    [switch]$NoLocalLlm
+    [switch]$NoLocalLlm,
+    # The smallest installer, for a release: packing takes minutes longer.
+    [switch]$Small
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,7 +44,7 @@ $targetDir = $env:CARGO_TARGET_DIR
 # The CUDA build ships ONNX Runtime's CUDA provider beside the app; CUDA and cuDNN themselves
 # are the GPU pack users download from transcription settings. The provider DLLs sit in the
 # target folder, which can be anywhere, so the bundle config naming them is made here.
-$bundleConfig = 'tauri.ffmpeg.conf.json'
+$bundleConfig = Join-Path $targetDir 'tauri.bundle.conf.json'
 $providers = Join-Path $targetDir 'ort-providers'
 
 function Invoke-Checked {
@@ -58,20 +60,23 @@ try {
     Invoke-Checked 'npm.cmd' @('--prefix', 'front-end', 'ci', '--include=dev')
     Set-Location -LiteralPath (Join-Path $repoRoot 'src-tauri')
     Invoke-Checked 'node' @('scripts/fetch-ffmpeg.mjs')
+    # Compiled once, then packed: ONNX Runtime's build drops its provider DLLs in the target
+    # folder, and the installer's config names them.
+    Invoke-Checked 'cargo' @('tauri', 'build', '--ci', '--no-bundle', '--features', $features, '--config', 'tauri.ffmpeg.conf.json')
+    $config = Get-Content -Raw 'tauri.ffmpeg.conf.json' | ConvertFrom-Json
+    $compression = if ($Small) { 'lzma' } else { 'zlib' }
+    $config.bundle | Add-Member -NotePropertyName 'windows' -NotePropertyValue @{ nsis = @{ compression = $compression } }
     if ($Transcription -eq 'cuda') {
-        # ONNX Runtime's build drops its provider DLLs in the target folder. Tauri copies
-        # resources into that same folder, so they are bundled from a copy of their own.
-        Invoke-Checked 'cargo' @('build', '--release', '--lib', '--features', $features)
+        # Tauri copies resources into the target folder, so they are bundled from a copy of
+        # their own.
         New-Item -ItemType Directory -Force $providers | Out-Null
-        $config = Get-Content -Raw 'tauri.ffmpeg.conf.json' | ConvertFrom-Json
         foreach ($dll in 'onnxruntime_providers_shared.dll', 'onnxruntime_providers_cuda.dll') {
             Copy-Item -Force (Join-Path $targetDir "release\$dll") (Join-Path $providers $dll)
             $config.bundle.resources | Add-Member -NotePropertyName (Join-Path $providers $dll) -NotePropertyValue $dll
         }
-        $bundleConfig = Join-Path $targetDir 'tauri.cuda.conf.json'
-        $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $bundleConfig
     }
-    Invoke-Checked 'cargo' @('tauri', 'build', '--ci', '--features', $features, '--bundles', 'nsis', '--config', $bundleConfig)
+    $config | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 $bundleConfig
+    Invoke-Checked 'cargo' @('tauri', 'bundle', '--ci', '--features', $features, '--bundles', 'nsis', '--config', $bundleConfig)
     Write-Output "Installer output: $targetDir\release\bundle\nsis"
 } finally {
     Pop-Location
