@@ -287,9 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Sound
 
-- **SND-16 and SND-17, voice.** **Inspector** → **Audio**: switch "Polish my voice" on and off, pick another noise method,
-  then play **Before** and **After**. Does it answer at once, and do you hear the difference?
-- <a id="snd-5"></a>**SND-5:** in the same place, is going back to an earlier noise method quick?
 - **SND-14, sounds on graphics.** In a GTA 6 project ask for a sticker, a verdict and a red arrow. Is each sound
   fitting, at a good level?
 - <a id="snd-15"></a>**SND-15, fewer effects tracks.** Add or move one effect in the GTA 6 edit. Does everything sound as before?
