@@ -38,9 +38,31 @@ app as templates (search `gta` in Media → Graphics), so nothing is left to sav
 | <a id="ui-24"></a>UI-24 | **An export stops the playback.** George, 23 Dec: "When exporting make sure to stop playback." He saw playback turn slow during a GTA 6 export (the export uses the GPU fully), with no freeze reported; that is expected, and a reason to pause. Starting an export (Export tab, an agent, a delivery) pauses the preview first, in every window, and the playhead stays where it was. Playing again during an export stays possible and must not freeze: the one shared GPU device (PR 202) covers that, so keep its test. Acceptance: a test that starting an export while playing pauses the preview, and the export runs to its end. | S |
 | <a id="snd-15"></a>SND-15 | **As few sound effect tracks as possible.** George, 23 Dec: keep them "as minimum as possible without messing up the edit". The GTA 6 edit had four effects tracks where two are enough: `sound_library::free_track` takes the first free track for each new sound, but nothing tidies up when sounds are removed or replaced. After placing, moving or removing effects, repack the unlocked effects tracks to the fewest that hold every sound (only sounds that overlap need another track), drop the empty ones, and never change a sound's time, length or level; music and tracks the user named, locked or muted stay as they are. It is part of the same undo step. Acceptance: that edit's 53 effects land on two tracks with the same start, length and level each, and the mixed sound is the same. | S-M |
 
-Order: UI-24, SCR-2, UI-22, UI-21, UI-19, UI-23, UI-20, SND-13, SND-15, SND-12, TAKE-1, CHK-4, AUTO-4 (SND-14 is its piece 2), FX-7, OVL-1, MEM-1.
+Order: UI-24, SCR-2, UI-22, UI-21, UI-19, UI-23, UI-20, SND-13, SND-15, SND-12, TAKE-1, SND-14, CHK-4, FX-7, OVL-1, MEM-1. AUTO-4 waits for the talk with George.
 
-### <a id="auto-4"></a>AUTO-4: fixed rules move from the prompt into the app (L)
+### <a id="auto-4"></a>AUTO-4: the whole AI side, reviewed for tokens and reliability (L)
+
+**Do not build this yet: George wants to discuss it first.** 23 Dec: "The token/reliability part
+must be deep, into all of AI agent side. We need to discuss it. We need to do it right."
+
+**Before the talk, a review (reading and measuring only)** of everything an AI does in or with the app:
+
+1. The agent's text: skill, rules, graphics rules, every preset's method, tool descriptions, server instructions.
+2. The tools: which calls every edit makes, which are always made together, which answers are long, which get refused and retried, what needs `more`.
+3. The app's own AI calls: filler and retake review, moments, chapters, shorts and clips, video research, packaging, the faceless pipeline.
+4. Looking: frames, boards and transcripts read, how many and how large.
+5. Misses: what agents forgot or got wrong in the EVAL-1 runs, the GTA 6 edit and George's corrections.
+6. Clients: Claude Code, Codex, and later the ChatGPT chat (CHAT-0) and free local models (EVAL-3).
+
+For each: what it costs (calls, tokens), how often it goes wrong, and one of three answers: code
+in the app, a smaller AI call with a checked answer, or the agent's judgement. No numbers are
+guessed: they come from recorded runs, or are marked as missing.
+
+**For the talk, one page:** the costliest and least reliable parts, a proposal for each, and what
+George decides: how much the app does without asking, which quality he won't trade for tokens,
+the order, and how we prove it (which videos are rerun, what counts as better).
+
+**First input for the review: fixed rules move from the prompt into the app**
 
 George, 23 Dec: "A lot of stuff we have been making are rule-based or prompt/skill based. We need
 to see which parts can be made in the app deterministically, so we keep token count low, and also
@@ -70,9 +92,7 @@ freezes in his GTA videos, so freezes become a preset choice, off in GTA 6.
 **Stays with the agent:** which lines are a myth, its test and its verdict; what is funny; choosing
 or writing a graphic for an idea; reading George's notes; looking at the frames at the end.
 
-Steps: finish this list for the tutorial, shorts and faceless methods; note calls, tokens and
-misses on one GTA 6 and one tutorial run (EVAL-1); then one piece per PR, 1 first, each deleting
-the text it replaces. Every piece can also be run by hand in the app. Acceptance: fewer calls and
+After the talk: one piece per PR in the order agreed, each deleting the text it replaces. Every piece can also be run by hand in the app. Acceptance: fewer calls and
 tokens than the first run, the same or better edit on George's look at it, and a test for each
 rule that moved.
 
