@@ -285,11 +285,6 @@ on the beat. What stays out is in [Product](product.md#out-of-scope).
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-### Sound
-
-- <a id="snd-2"></a>**SND-2, sounds on a tutorial's graphics.** **Media** → **Sounds**: tell your agent which sound for coming on,
-  inside and going off, then "add sound cues to the graphics". Do they help or distract?
-
 ### GTA and gaming
 
 - **GFX-12, your face stays free.** Make a 9:16 clip of the first 21 s of the GTA 6 edit in **Shorts**. Do the cards sit

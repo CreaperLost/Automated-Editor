@@ -109,7 +109,7 @@ Treat as settled; don't ask again.
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
   copied for a video goes on the project before its first graphic.
 - Graphic text is at least 2.8% of the screen's short side (GAP-030).
-- Sounds on graphics: in tutorials only when asked; in GTA and gaming videos add fitting ones
+- Sounds on graphics: in tutorials only when asked (they help there, 24 Dec); in GTA and gaming videos add fitting ones
   unasked (23 Dec). New sounds are added beside old ones, for variety. As few effect tracks as
   possible. Effects "you feel but don't notice".
 - GTA and gaming (the `GTA 6` preset holds these): cut by the speech, not the game sound; layouts
