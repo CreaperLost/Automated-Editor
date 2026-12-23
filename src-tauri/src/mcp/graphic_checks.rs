@@ -18,6 +18,8 @@ const OPAQUE_ALPHA: u8 = 200;
 const CARD_SHARE: f64 = 0.85;
 /// Share of the face (or the caption line) hidden from which it counts.
 const FACE_HIDDEN: f64 = 0.35;
+/// The same where graphics are kept off the face (GFX-12): more than a sliver.
+const FACE_TOUCHED: f64 = 0.08;
 const CAPTION_HIDDEN: f64 = 0.3;
 /// A graphic changing less than this share of its signature between two moments holds still.
 const STILL_CHANGE: f64 = 0.004;
@@ -353,6 +355,11 @@ fn look_at(
     moments: &[u64],
 ) -> Result<Seen, String> {
     let portrait = crate::style::is_portrait(document);
+    let face_hidden = if crate::preset::of(document).clear_face() {
+        FACE_TOUCHED
+    } else {
+        FACE_HIDDEN
+    };
     let mut seen = Seen::default();
     for &at in moments {
         let scene = evaluator.scene_at(at)?;
@@ -407,7 +414,7 @@ fn look_at(
             let covered = overlays.iter().any(|(oi, o)| {
                 !behind(*oi)
                     && opaque_share(o, whole) < CARD_SHARE
-                    && opaque_share(o, face) >= FACE_HIDDEN
+                    && opaque_share(o, face) >= face_hidden
             });
             if covered {
                 seen.face_hidden.push(at);

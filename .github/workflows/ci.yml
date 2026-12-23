@@ -1,6 +1,8 @@
 name: CI
 
 # Pull requests only: main is checked before it merges, not again after.
+# Each thing runs once (QUAL-9): the Rust tests on Linux, clippy, formatting and the front-end's
+# type check and tests are cloud-check.yml's; here is what that computer cannot do.
 # cache-warm.yml keeps the shared caches on main fresh so PRs start warm.
 on:
   pull_request:
@@ -44,7 +46,7 @@ jobs:
               - front-end/**
 
   front-end:
-    name: Front-end type check
+    name: UI screenshots
     needs: changes
     if: needs.changes.outputs.front == 'true'
     runs-on: ubuntu-24.04
@@ -59,8 +61,6 @@ jobs:
           cache: npm
           cache-dependency-path: front-end/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - run: npx tsc --noEmit
-      - run: npm run test:cleanup
       # The UI in a browser with a canned backend (src/mock/), screenshotted at phone and
       # desktop widths, so a PR shows what its screens look like.
       - run: npm run build:preview
@@ -73,61 +73,6 @@ jobs:
           path: front-end/preview-screenshots/
           if-no-files-found: ignore
           retention-days: 14
-
-  rust-tests:
-    name: Rust tests
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: src-tauri
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.92.0
-        with:
-          components: rustfmt
-      # Formatting first: it needs no build and fails fast.
-      - run: cargo fmt --check
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          shared-key: linux-test
-      # Lavapipe gives wgpu a software Vulkan adapter, so the GPU compositor
-      # tests can run without a real GPU. The .debs come from the Actions
-      # cache, not the Ubuntu mirror. FFmpeg is the shared media backend.
-      - uses: awalsh128/cache-apt-pkgs-action@v1
-        with:
-          packages: mesa-vulkan-drivers libvulkan1
-          version: 1
-      # A static FFmpeg build: apt's ffmpeg breaks when restored from the
-      # apt cache (its BLAS library is wired up by an install-time script).
-      # Downloaded directly: setup-ffmpeg@v3 failed intermittently with
-      # "Failed to read version from readme". If the download fails, Ubuntu's
-      # own package (installed normally, not from the cache) is used instead,
-      # also when the site answers with something that is not the archive.
-      - name: Install FFmpeg
-        run: |
-          url=https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          if curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/ffmpeg.tar.xz" "$url" &&
-            tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1 &&
-            "$RUNNER_TEMP/ffmpeg/ffmpeg" -hide_banner -version >/dev/null; then
-            echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
-            "$RUNNER_TEMP/ffmpeg/ffmpeg" -hide_banner -version | head -n 1
-          else
-            echo "Static FFmpeg download failed; installing Ubuntu's ffmpeg"
-            sudo apt-get update -q
-            sudo apt-get install -y -q --no-install-recommends ffmpeg
-            ffmpeg -hide_banner -version | head -n 1
-          fi
-      - run: cargo test
-        env:
-          AEROEDITS_REQUIRE_FFMPEG: "1"
-      - name: GPU compositor, media parity and export tests (software adapter)
-        run: cargo test --lib gpu -- --include-ignored
-        env:
-          AEROEDITS_REQUIRE_FFMPEG: "1"
 
   # Local Parakeet transcription is opt-in; make sure it keeps compiling.
   parakeet:
@@ -175,8 +120,13 @@ jobs:
           binaries/ffmpeg-x86_64-pc-windows-msvc.exe -hide_banner -encoders > encoders.txt
           grep -E ' libx264 ' encoders.txt
           grep -E ' h264_nvenc ' encoders.txt
-      - run: cargo test
+      # `--lib`: every test is in the library; plain `cargo test` compiles the crate twice. The
+      # smoke exports run on Linux: they test the pictures and the sound, which are the same
+      # here, and the other tests here export through Windows' FFmpeg.
+      - run: "cargo test --lib -- --skip smoke::"
         env:
+          # As scripts/test-all.sh: compiles in less than half the time.
+          CARGO_PROFILE_DEV_OPT_LEVEL: "0"
           AEROEDITS_REQUIRE_FFMPEG: "1"
           AEROEDITS_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
           AEROEDITS_FFPROBE: ${{ github.workspace }}\src-tauri\binaries\ffprobe-x86_64-pc-windows-msvc.exe
@@ -256,7 +206,7 @@ jobs:
           test -x target/debug/ffmpeg && test -x target/debug/ffprobe
       - name: Run tests
         working-directory: src-tauri
-        run: cargo test
+        run: cargo test --lib
         env:
           AEROEDITS_REQUIRE_FFMPEG: "1"
       # Whatever the runner's encoder, the software fallback exports too (already built: seconds).

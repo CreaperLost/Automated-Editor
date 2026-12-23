@@ -172,7 +172,8 @@ pub fn with_document_evaluator<T>(
                 max_rate: 0,
                 interactive: true,
                 yuv: false,
-            });
+            })
+            .settled();
         *cache = Some((key, evaluator));
     }
     let evaluator = &mut cache.as_mut().ok_or("The renderer is not ready")?.1;

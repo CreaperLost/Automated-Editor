@@ -2100,6 +2100,21 @@ mod tests {
             .unwrap_or(-14.0);
         let reader = crate::project::ProjectReader::open(&root).unwrap();
         let mut doc = reader.document().clone();
+        // `AEROEDITS_LOUDNESS_RANGE=0-21`: only those seconds of the edit, as a clip plays them.
+        if let Some((from, to)) = std::env::var("AEROEDITS_LOUDNESS_RANGE")
+            .ok()
+            .and_then(|v| {
+                let (a, b) = v.split_once('-')?;
+                Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?))
+            })
+        {
+            doc.sequence = crate::shorts::slice_sequence(
+                &doc.sequence,
+                &doc.assets,
+                from * 1_000_000,
+                to * 1_000_000,
+            );
+        }
         let measure = |doc: &EditDocument| {
             let mixer = AudioMixer::new(&root, doc).unwrap();
             let mut filters = [KWeighting::new(SAMPLE_RATE), KWeighting::new(SAMPLE_RATE)];

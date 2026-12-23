@@ -560,13 +560,26 @@ impl Preset {
             .get("graphics")
             .and_then(|g| g.get("sounds"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| {
-                self.values
-                    .get("cleanup")
-                    .and_then(|c| c.get("secondaryGuard"))
-                    .and_then(Value::as_str)
-                    == Some("keepGameMoments")
-            })
+            .unwrap_or_else(|| self.keeps_game_moments())
+    }
+
+    /// Whether graphics are kept off the speaker's face (GFX-12): the choices'
+    /// `graphics.clearFace`, else for a gaming preset.
+    pub fn clear_face(&self) -> bool {
+        self.choices
+            .get("graphics")
+            .and_then(|g| g.get("clearFace"))
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| self.keeps_game_moments())
+    }
+
+    /// A gaming preset: one whose cleanup keeps the game's moments.
+    fn keeps_game_moments(&self) -> bool {
+        self.values
+            .get("cleanup")
+            .and_then(|c| c.get("secondaryGuard"))
+            .and_then(Value::as_str)
+            == Some("keepGameMoments")
     }
 
     fn check_placements(&self) -> Result<(), String> {

@@ -49,6 +49,12 @@ const LIMIT_CEILING: f64 = 0.891;
 /// a quiet recording to the target regardless clipped every syllable into the limiter, so
 /// the edit sounded squashed and much louder than its LUFS.
 const PEAK_PERCENTILE: f64 = 0.995;
+/// In a short clip that share is less than one block: up to this many loud blocks are let go
+/// (a second), but never more than this share of them.
+const PEAK_SPARE_BLOCKS: f64 = 10.0;
+const PEAK_SPARE_SHARE: f64 = 0.05;
+/// Times the gain is corrected for what the levellers took: each leaves a fraction of a dB.
+const LEVEL_ROUNDS: usize = 6;
 /// The leveller turns a loud 100 ms block down only as far as its peak needs to stay under
 /// the limiter, so normalization can boost quiet speech to the target instead of stopping at
 /// the first loud syllable (real edits fell 4-5 dB short of -14 LUFS). Normalization still
@@ -539,6 +545,10 @@ pub struct PolishPlan {
     /// The leveller's gain at each 100 ms block edge of the timeline, linear in between
     /// (empty when nothing needs turning down).
     level: Vec<f64>,
+    /// The same for every lane that isn't speech: a loud effect is turned down by itself, so it
+    /// neither holds the voice's level back nor ducks it (SND-18).
+    under: Vec<f64>,
+    speech_lanes: HashSet<String>,
     /// Noise reduction by lane and file (relative path): each audio track has its own
     /// setting, even where two play the same sound.
     denoisers: HashMap<(String, String), Arc<Denoiser>>,
@@ -614,6 +624,12 @@ impl PolishPlan {
             gain: 1.0,
             limit: settings.normalize,
             level: Vec::new(),
+            under: Vec::new(),
+            speech_lanes: lanes
+                .iter()
+                .filter(|l| l.speech)
+                .map(|l| l.id.clone())
+                .collect(),
             denoisers,
             lane_ducks,
             lane_gains: HashMap::new(),
@@ -639,15 +655,22 @@ impl PolishPlan {
                     false => MAX_NORMALIZE_DB,
                 };
                 let limited = |db: f64| db.clamp(-MAX_NORMALIZE_DB, MAX_NORMALIZE_DB).min(most);
-                let mut db = limited(settings.target_lufs as f64 - edit.lufs);
-                // The leveller takes a little loudness off the loud blocks: measured on the
-                // same blocks, that is made up once, within the same limits.
-                let level = level_envelope(&edit.peaks, 10f64.powf(db / 20.0));
-                if let Some(levelled) = levelled_lufs(&edit.energy, &level) {
-                    db = limited(db + edit.lufs - levelled);
+                let target = settings.target_lufs as f64;
+                let mut db = limited(target - edit.lufs);
+                // The levellers take loudness off the loud blocks: measured on the same
+                // blocks, that is made up, within the same limits.
+                for _ in 0..LEVEL_ROUNDS {
+                    let Some(levelled) = edit.levelled(db).2 else {
+                        break;
+                    };
+                    let next = limited(target - levelled);
+                    if (next - db).abs() < 0.05 {
+                        break;
+                    }
+                    db = next;
                 }
                 plan.gain = 10f64.powf(db / 20.0);
-                plan.level = level_envelope(&edit.peaks, plan.gain);
+                (plan.under, plan.level, _) = edit.levelled(db);
             }
         }
         Some(plan)
@@ -662,10 +685,14 @@ impl PolishPlan {
         analyze: &dyn Fn(&SegmentSummary) -> Option<Arc<SegmentAnalysis>>,
     ) -> Option<EditLoudness> {
         let blocks = duration_us.div_ceil(LOUDNESS_BLOCK_US) as usize;
-        let mut energy = vec![0f64; blocks];
-        // Lanes add: their peaks sum at worst.
-        let mut peaks = vec![0f64; blocks];
+        // Speech, then everything else. Lanes add: their peaks sum at worst.
+        let mut energies = [vec![0f64; blocks], vec![0f64; blocks]];
+        let mut all_peaks = [vec![0f64; blocks], vec![0f64; blocks]];
         for lane in lanes {
+            let (energy, peaks) = (
+                &mut energies[!lane.speech as usize],
+                &mut all_peaks[!lane.speech as usize],
+            );
             for clip in &lane.clips {
                 for segment in clip.segments.iter().filter(|s| s.available) {
                     let (a, b) = (
@@ -710,23 +737,44 @@ impl PolishPlan {
                 }
             }
         }
-        let lufs = integrated_lufs(&energy)?;
+        let total: Vec<f64> = energies[0]
+            .iter()
+            .zip(&energies[1])
+            .map(|(a, b)| a + b)
+            .collect();
+        let lufs = integrated_lufs(&total)?;
+        // What must not be squashed is the voice; an edit without one goes by all it plays.
+        let voiced = integrated_lufs(&energies[0]).is_some();
+        if !voiced {
+            let [speech, other] = &mut all_peaks;
+            speech
+                .iter_mut()
+                .zip(other)
+                .for_each(|(a, b)| *a += std::mem::take(b));
+            let [speech, other] = &mut energies;
+            speech
+                .iter_mut()
+                .zip(other)
+                .for_each(|(a, b)| *a += std::mem::take(b));
+        }
         // Only blocks that count towards loudness: silence between takes says nothing.
         let gate = 10f64.powf((lufs - 20.0 + 0.691) / 10.0);
-        let mut loud: Vec<f64> = energy
+        let mut loud: Vec<f64> = energies[0]
             .iter()
-            .zip(&peaks)
+            .zip(&all_peaks[0])
             .filter(|(&e, _)| e > gate)
             .map(|(_, &p)| p)
             .collect();
         loud.sort_by(f64::total_cmp);
-        let index =
-            ((loud.len() as f64 * PEAK_PERCENTILE) as usize).min(loud.len().saturating_sub(1));
+        let count = loud.len() as f64;
+        let spare =
+            (count * (1.0 - PEAK_PERCENTILE)).max(PEAK_SPARE_BLOCKS.min(count * PEAK_SPARE_SHARE));
+        let index = ((count - spare).max(0.0) as usize).min(loud.len().saturating_sub(1));
         Some(EditLoudness {
             lufs,
             peak: loud.get(index).copied().unwrap_or(0.0),
-            energy,
-            peaks,
+            energies,
+            peaks: all_peaks,
         })
     }
 
@@ -751,11 +799,25 @@ impl PolishPlan {
 
     /// Whether lane `lane` is lowered under speech.
     pub fn ducks(&self, lane: &str) -> bool {
-        self.lane_ducks.contains_key(lane)
+        self.lane_ducks.contains_key(lane) || self.is_under(lane)
     }
 
-    /// The ducking gain of lane `lane` at timeline time `edited_us` (1 when it is not ducked).
+    /// Whether the background's leveller works on lane `lane`.
+    fn is_under(&self, lane: &str) -> bool {
+        !self.under.is_empty() && !self.speech_lanes.contains(lane)
+    }
+
+    /// The gain of lane `lane` at timeline time `edited_us`: lowered under speech, and where it
+    /// alone would reach the limiter (1 when it is neither).
     pub fn lane_duck_gain(&self, lane: &str, edited_us: f64) -> f64 {
+        let under = match self.is_under(lane) {
+            true => envelope_at(&self.under, edited_us),
+            false => 1.0,
+        };
+        under * self.speech_duck_gain(lane, edited_us)
+    }
+
+    fn speech_duck_gain(&self, lane: &str, edited_us: f64) -> f64 {
         let Some(envelope) = self.lane_ducks.get(lane) else {
             return 1.0;
         };
@@ -776,15 +838,7 @@ impl PolishPlan {
 
     /// The leveller's gain at timeline time `edited_us` (1 where nothing is turned down).
     fn level_gain(&self, edited_us: f64) -> f64 {
-        if self.level.is_empty() {
-            return 1.0;
-        }
-        let pos = (edited_us / LOUDNESS_BLOCK_US as f64).max(0.0);
-        let i = pos.floor() as usize;
-        let t = pos - i as f64;
-        let a = self.level.get(i).copied().unwrap_or(1.0);
-        let b = self.level.get(i + 1).copied().unwrap_or(1.0);
-        a + (b - a) * t
+        envelope_at(&self.level, edited_us)
     }
 
     /// Applies normalization gain and the leveller at timeline time `edited_us` and, when
@@ -869,9 +923,59 @@ struct EditLoudness {
     lufs: f64,
     /// The peak all but the loudest blocks stay under (`PEAK_PERCENTILE`).
     peak: f64,
-    /// Each block's K-weighted energy and peak.
-    energy: Vec<f64>,
-    peaks: Vec<f64>,
+    /// Each block's K-weighted energy and peak: speech's, then everything else's.
+    energies: [Vec<f64>; 2],
+    peaks: [Vec<f64>; 2],
+}
+
+impl EditLoudness {
+    /// Played `db` louder: the background's leveller, the whole mix's, and the integrated
+    /// loudness of what they leave before the gain.
+    fn levelled(&self, db: f64) -> (Vec<f64>, Vec<f64>, Option<f64>) {
+        let gain = 10f64.powf(db / 20.0);
+        let edge = |level: &[f64], k: usize| level.get(k).copied().unwrap_or(1.0);
+        // The background gets what the voice leaves of the ceiling, half of it at least.
+        let needed: Vec<f64> = self.peaks[0]
+            .iter()
+            .zip(&self.peaks[1])
+            .map(|(&voice, &other)| {
+                let room = LIMIT_CEILING - (voice * gain).min(LIMIT_CEILING / 2.0);
+                (20.0 * (room / (other * gain).max(1e-12)).log10()).min(0.0)
+            })
+            .collect();
+        let under = envelope(needed);
+        let peaks: Vec<f64> = self.peaks[0]
+            .iter()
+            .zip(&self.peaks[1])
+            .enumerate()
+            .map(|(i, (&voice, &other))| voice + other * edge(&under, i).max(edge(&under, i + 1)))
+            .collect();
+        let level = level_envelope(&peaks, gain);
+        let energy: Vec<f64> = self.energies[0]
+            .iter()
+            .zip(&self.energies[1])
+            .enumerate()
+            .map(|(i, (&voice, &other))| {
+                let g = (edge(&under, i) + edge(&under, i + 1)) / 2.0;
+                voice + other * g * g
+            })
+            .collect();
+        let lufs = levelled_lufs(&energy, &level);
+        (under, level, lufs)
+    }
+}
+
+/// A gain kept at 100 ms block edges, at timeline time `edited_us` (1 where there is none).
+fn envelope_at(edges: &[f64], edited_us: f64) -> f64 {
+    if edges.is_empty() {
+        return 1.0;
+    }
+    let pos = (edited_us / LOUDNESS_BLOCK_US as f64).max(0.0);
+    let i = pos.floor() as usize;
+    let t = pos - i as f64;
+    let a = edges.get(i).copied().unwrap_or(1.0);
+    let b = edges.get(i + 1).copied().unwrap_or(1.0);
+    a + (b - a) * t
 }
 
 /// Integrated loudness of blocks of `energy` played through the leveller `level` (its gain
@@ -895,10 +999,16 @@ fn levelled_lufs(energy: &[f64], level: &[f64]) -> Option<f64> {
 /// Linear between the edges, so never above either edge inside a block. Empty when no block
 /// needs it.
 fn level_envelope(peaks: &[f64], gain: f64) -> Vec<f64> {
-    let needed: Vec<f64> = peaks
-        .iter()
-        .map(|&p| (20.0 * (LIMIT_CEILING / (p * gain).max(1e-12)).log10()).min(0.0))
-        .collect();
+    envelope(
+        peaks
+            .iter()
+            .map(|&p| (20.0 * (LIMIT_CEILING / (p * gain).max(1e-12)).log10()).min(0.0))
+            .collect(),
+    )
+}
+
+/// Block gains `needed` (dB, 0 at most) as gains at the block edges, ramped.
+fn envelope(needed: Vec<f64>) -> Vec<f64> {
     if needed.iter().all(|&db| db >= 0.0) {
         return Vec::new();
     }
@@ -1280,6 +1390,40 @@ mod tests {
     }
 
     #[test]
+    fn one_loud_effect_does_not_hold_a_clip_back() {
+        // SND-18: 20 s of talk at -20 LUFS peaking at -8 dBFS, with a second of thunder near
+        // full scale: the clip came out 4 dB short of the target.
+        let blocks = 200;
+        let talk = 10f64.powf((-20.0 + 0.691) / 10.0);
+        let mut other = (vec![0.0; blocks], vec![0.0; blocks]);
+        for i in 50..60 {
+            (other.0[i], other.1[i]) = (talk * 10.0, 0.95);
+        }
+        let edit = EditLoudness {
+            lufs: -19.0,
+            peak: 0.4,
+            energies: [vec![talk; blocks], other.0],
+            peaks: [vec![0.4; blocks], other.1],
+        };
+        let db = 6.0;
+        let (under, level, lufs) = edit.levelled(db);
+        assert!((lufs.unwrap() + db + 14.0).abs() < 0.8, "{lufs:?}");
+        let gain = 10f64.powf(db / 20.0);
+        for i in 0..blocks {
+            for k in [i, i + 1] {
+                let heard = (edit.peaks[0][i] + edit.peaks[1][i] * under[k])
+                    * gain
+                    * level.get(k).copied().unwrap_or(1.0);
+                assert!(heard <= LIMIT_CEILING + 1e-3, "block {i}: {heard}");
+            }
+        }
+        // The voice keeps most of its level under the thunder, and all of it away from it.
+        let under_thunder = level.get(55).copied().unwrap_or(1.0);
+        assert!(under_thunder > 0.6, "{under_thunder}");
+        assert_eq!(level.get(150).copied().unwrap_or(1.0), 1.0);
+    }
+
+    #[test]
     fn the_leveller_turns_down_one_loud_block_and_ramps_back() {
         // Blocks under the ceiling, one 5.6 dB over it at block 5.
         let mut peaks = vec![0.5; 20];
@@ -1348,6 +1492,8 @@ mod tests {
             gain: 2.0,
             limit: true,
             level: Vec::new(),
+            under: Vec::new(),
+            speech_lanes: HashSet::new(),
             denoisers: HashMap::new(),
             takes: HashMap::new(),
         };

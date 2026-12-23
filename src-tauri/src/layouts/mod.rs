@@ -610,7 +610,7 @@ impl LayoutTrack {
     pub fn replace_auto(&mut self, picked: Vec<LayoutSection>) {
         self.sections.retain(|s| !s.auto);
         let picked = if self.pick.paced {
-            pick::beside_manual(picked, &self.sections, &self.pick)
+            pick::beside_manual(picked, &self.sections, &self.pick, None)
         } else {
             picked
         };

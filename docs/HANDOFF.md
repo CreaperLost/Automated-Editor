@@ -10,8 +10,7 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
 - From 23 December 2026, for about six months, most development happens from George's phone in
   Claude Code cloud sessions. The Windows PC, with the installed app and the real recordings, is used
   now and then. The first full edit (GTA 6 myths, 5:26, two recordings) was a test: "overall the
-  video feels good". The notes from it are in the [Roadmap](ROADMAP.md#gta6-findings), right after the
-  number one item, [lighter tests](ROADMAP.md#qual-9).
+  video feels good". The notes from it are in the [Roadmap](ROADMAP.md#gta6-findings).
 - George went through everything built so far on 23 December. What is still unproven is under
   [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
 - Two YouTube channels: **The Aero** (GTA, in Greek, long videos and shorts) and **Aero** (AI
@@ -96,7 +95,7 @@ Treat as settled; don't ask again.
 
 **Picture and sound**
 - **The face is never hidden** (23 Dec). Graphics go over the gameplay or the screen, in 16:9 and
-  9:16 ([GFX-12](ROADMAP.md#gfx-12)).
+  9:16 ([GFX-12](architecture.md#gfx-12-built)).
 - One look for every graphic in a video (GFX-5, "very important"); the default is the light
   "app-like" library style. Graphics are never chopped by cuts. Text cards and demonstration
   graphics are equals. No Accept card for graphics: apply as one undo step. References belong to

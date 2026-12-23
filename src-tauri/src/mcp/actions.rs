@@ -7600,6 +7600,70 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_as_broll_shows_its_screen_and_not_its_camera() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", true);
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures");
+        let voice = std::fs::read(fixtures.join("voice.wav")).unwrap();
+        let recording =
+            crate::smoke::recording_with(dir.path(), &fixtures.join("screen.mp4"), &voice, true);
+        call(
+            &ctx,
+            "media_import",
+            json!({ "paths": [recording.display().to_string()] }),
+        )
+        .unwrap();
+        let (revision, media) = with_reader(ctx.state, |r| {
+            let d = r.document();
+            let recording = d.assets.iter().find(|a| a.is_recording()).unwrap();
+            Ok((d.revision, recording.id.clone()))
+        })
+        .unwrap();
+        let roles = |ctx: &Ctx| {
+            with_reader(ctx.state, |r| {
+                let d = r.document();
+                let asset = d.asset(&media).unwrap();
+                Ok(d.sequence
+                    .video_tracks()
+                    .flat_map(|t| t.clips.iter())
+                    .filter(|c| c.asset == media)
+                    .map(|c| {
+                        asset
+                            .streams
+                            .iter()
+                            .find(|s| s.id == c.stream)
+                            .unwrap()
+                            .role
+                    })
+                    .collect::<Vec<_>>())
+            })
+            .unwrap()
+        };
+        let place = |revision: u64, at: f64, camera: bool| {
+            call(
+                &ctx,
+                "propose_edit",
+                json!({ "expectedRevision": revision, "reason": "Show it again",
+                    "broll": [{ "media": media, "fromS": 1.0, "lengthS": 1.0, "atS": at,
+                        "camera": camera }] }),
+            )
+            .unwrap()
+        };
+        use crate::sequence::Role;
+        place(revision, 0.5, false);
+        assert_eq!(roles(&ctx), [Role::Screen], "the live camera stays in view");
+        let revision = with_reader(ctx.state, |r| Ok(r.document().revision)).unwrap();
+        place(revision, 2.0, true);
+        let with_camera = roles(&ctx);
+        assert_eq!(with_camera.len(), 3, "{with_camera:?}");
+        assert!(with_camera.contains(&Role::Webcam));
+    }
+
+    #[test]
     fn takes_are_put_together_from_a_script_with_the_missing_line_listed() {
         if !crate::media::ffmpeg::available() {
             return;

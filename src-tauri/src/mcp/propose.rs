@@ -214,6 +214,9 @@ pub struct BrollItem {
     /// Default 4.
     #[serde(default)]
     pub length_s: Option<f64>,
+    /// A recording's camera too, not only its screen: only when the user asks.
+    #[serde(default)]
+    pub camera: bool,
     /// Lands on word `atWord` (an id) or at `atS` on the timeline.
     #[serde(default)]
     pub at_word: Option<String>,
@@ -222,6 +225,22 @@ pub struct BrollItem {
 }
 
 const BROLL_DEFAULT_US: u64 = 4_000_000;
+
+/// What can be B-roll: the project's media with a picture, for an agent that named another.
+fn broll_choices(document: &crate::project::revision::EditDocument) -> String {
+    use crate::sequence::StreamKind;
+    let with_picture: Vec<String> = document
+        .assets
+        .iter()
+        .filter(|a| !a.is_graphic() && a.streams.iter().any(|s| s.kind == StreamKind::Picture))
+        .take(20)
+        .map(|a| format!("{} \"{}\"", a.id, a.name))
+        .collect();
+    if with_picture.is_empty() {
+        return "Nothing in Media has a picture: import a clip first".into();
+    }
+    format!("With a picture: {}", with_picture.join(", "))
+}
 
 /// The placements for `items` on `reader`'s video, after `before` (the batch's other edits):
 /// each item's picture streams on a video track above the first that is free there, or a new
@@ -234,7 +253,7 @@ fn broll_edits(
     at: &[u64],
 ) -> Result<Vec<SequenceEdit>, String> {
     use crate::sequence::edit::apply_reserving;
-    use crate::sequence::{SourceRange, StreamKind, TrackKind};
+    use crate::sequence::{Role, SourceRange, StreamKind, TrackKind};
     let document = reader.document();
     let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
     let mut sequence = document.sequence.clone();
@@ -252,15 +271,21 @@ fn broll_edits(
     for (item, &at_us) in items.iter().zip(at) {
         let asset = document
             .asset(&item.media)
-            .ok_or_else(|| format!("No media {}", item.media))?;
+            .ok_or_else(|| format!("No media {}. {}", item.media, broll_choices(document)))?;
         let streams: Vec<String> = asset
             .streams
             .iter()
             .filter(|s| s.kind == StreamKind::Picture)
+            // Another moment's camera would cover the live one, its lips off the voice (MEM-2).
+            .filter(|s| item.camera || !asset.is_recording() || s.role != Role::Webcam)
             .map(|s| s.id.clone())
             .collect();
         if streams.is_empty() || asset.is_graphic() {
-            return Err(format!("{} has no picture for B-roll", item.media));
+            return Err(format!(
+                "{} has no picture for B-roll. {}",
+                item.media,
+                broll_choices(document)
+            ));
         }
         let from_us = match (&item.select, item.from_s) {
             (Some(words), _) => {
