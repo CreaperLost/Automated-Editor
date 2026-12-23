@@ -3,8 +3,15 @@
 Asked by George on 23 Dec 2026. AeroEdits edits videos. Aero Studio would cover the whole job:
 the idea, the recording, the edit, the thumbnail and the upload, for several channels, in every
 format, and live. This file owns the plan (work IDs `STU-1` to `STU-12`). Nothing here is built
-yet. "Aero Studio" is the working name. George added channels, formats and the Live section the
+yet. The name "Aero Studio" and the mockup are OK
+(George, 23 Dec); building waits for his word. George added channels, formats and the Live section the
 same night, after the first mockup.
+
+**The look** ([all 8 screens](images/aero-studio-look.jpg)): George made these with an image tool from
+the mockup and the app's colours, 23 Dec. Build to them, with these corrections: text about 15%
+larger, the window fills the screen; Home has larger steps with icons and five short teal segments
+in place of the grey lines; Thumbnails has a delete button on each photo and drawing, not on the
+phone's videos; Publish also has each app's own caption and the list of videos with their views.
 
 ## What it is
 
@@ -141,7 +148,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 
 | ID | Work | Done when | Time |
 |---|---|---|---|
-| <a id="stu-1"></a>STU-1 | **Mockup.** The home screen and the sections as pictures, in the UI-13 look, with a real video in each stage | George picks or corrects it | 45 min |
+| <a id="stu-1"></a>STU-1 | **Mockup.** The home screen and the sections as pictures, in the UI-13 look, with a real video in each stage | Done: George picked the look above | 45 min |
 | <a id="stu-2"></a>STU-2 | **Shell and home.** A side bar with the sections and the channel switcher, open with no project. Home lists videos with their stage (idea, recorded, editing, ready, published), next step and thumbnail. The stage is worked out from what the project holds, never typed in | Every project opens from Home in the right section; Edit starts no slower than before | 1.5–2 h |
 | <a id="stu-9"></a>STU-9 | **Channels: The Aero and Aero.** Add, edit, switch, "All channels"; a new video takes the channel's preset, style, language, research profile and accounts; every video, idea and post stores its channel; existing projects are sorted once by George | A new video in each starts with the right look, and neither shows the other's ideas or videos | 2–3 h |
 | <a id="stu-3"></a>STU-3 | **Thumbnails and Publish pages.** Thumbnails: the video's drawings side by side, photos, redraw with a note, choose one, see it at phone size. Publish: title, description, chapters, channel, private or scheduled, and past uploads with their state | Both do all that Export does, on the same saved package; no paid call without a click and its price | 3–4 h |
