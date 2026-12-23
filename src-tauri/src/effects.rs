@@ -76,6 +76,15 @@ pub enum EffectKind {
     /// blinking every two frames for its first half second: a check mark's "yes" (default
     /// green).
     BackdropFlash,
+    /// A highlighter over words on the screen, swept from left to right as they are read.
+    Marker,
+    /// The answer: the whole picture turns green (or red, `color`) at once and holds, and so do
+    /// the caption's words said meanwhile.
+    Verdict,
+    /// A fail: the face fills the frame in black and white with a slow push in.
+    FailFace,
+    /// The picture starts blurred and clears, for the opening of a long explainer.
+    ClearIn,
 }
 
 impl EffectKind {
@@ -94,6 +103,9 @@ impl EffectKind {
                 | Self::Tint
                 | Self::CamPunch
                 | Self::BackdropFlash
+                | Self::Verdict
+                | Self::FailFace
+                | Self::ClearIn
         )
     }
 
@@ -135,6 +147,10 @@ impl EffectKind {
             Self::Tint => "tint build-up",
             Self::CamPunch => "camera punch",
             Self::BackdropFlash => "background flash",
+            Self::Marker => "marker",
+            Self::Verdict => "verdict colour",
+            Self::FailFace => "face in black and white",
+            Self::ClearIn => "blurred opening",
         }
     }
 }
@@ -264,6 +280,10 @@ impl ScreenEffect {
             EffectKind::Tint => (0.45, 0.1, 0.9),
             EffectKind::CamPunch => (1.25, 1.05, 1.6),
             EffectKind::BackdropFlash => (1.0, 0.3, 1.0),
+            EffectKind::Marker => (0.42, 0.2, 0.7),
+            EffectKind::Verdict => (0.6, 0.2, 0.9),
+            EffectKind::FailFace => (1.15, 1.0, 1.4),
+            EffectKind::ClearIn => (1.0, 0.4, 1.0),
             EffectKind::MusicDrop | EffectKind::Bleep => (1.0, 1.0, 1.0),
         };
         self.amount
@@ -301,7 +321,7 @@ impl ScreenEffect {
         self.kind == EffectKind::Freeze && self.hype.as_ref().is_some_and(|h| h.arrow)
     }
 
-    /// The colour of a freeze's arrow (FX-7).
+    /// The colour of a freeze's arrow (FX-7) or a marker.
     pub fn arrow_rgb(&self) -> [u8; 3] {
         self.hype
             .as_ref()
@@ -347,6 +367,13 @@ impl ScreenEffect {
                 let rise = ((elapsed / SNAP_FRAME_US + 1) as f32 / 3.0).min(1.0);
                 rise * smooth(left as f32 / length as f32 * 1.25)
             }
+            // On at once, like the answer; it fades over its last third of a second.
+            EffectKind::Verdict => {
+                let rise = ((elapsed / SNAP_FRAME_US + 1) as f32 / 3.0).min(1.0);
+                rise * smooth(left as f32 / 350_000u64.min(length / 2).max(1) as f32)
+            }
+            // Blurred for the first half, clear at its end.
+            EffectKind::ClearIn => 1.0 - smooth(elapsed as f32 / length as f32 * 2.0 - 1.0),
             _ => 1.0,
         }
     }
@@ -366,7 +393,7 @@ impl FrameView {
     };
 
     /// `self` then `next`.
-    fn then(self, next: Self) -> Self {
+    pub(crate) fn then(self, next: Self) -> Self {
         Self {
             scale: self.scale * next.scale,
             shift: [
@@ -516,6 +543,55 @@ pub fn tint_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option<
             })
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
+}
+
+/// How far a marker has swept over its words at `source_us` (0 to 1).
+pub fn marker_sweep(effect: &ScreenEffect, source_us: u64) -> f32 {
+    const SWEEP_US: f32 = 450_000.0;
+    let t = (source_us.saturating_sub(effect.start_us) as f32 / SWEEP_US).min(1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+/// The verdict on `asset` at `source_us` of its clock: its colour, how strong it is now (0 to
+/// 1) and how long it has played.
+pub fn verdict_at(
+    effects: &[ScreenEffect],
+    asset: &str,
+    source_us: u64,
+) -> Option<([u8; 3], f32, u64)> {
+    let e = effects.iter().rev().find(|e| {
+        e.kind == EffectKind::Verdict
+            && e.asset.as_deref() == Some(asset)
+            && (e.start_us..e.end_us).contains(&source_us)
+    })?;
+    let color = e.hype().color.unwrap_or_else(|| BACKDROP_GREEN.into());
+    let rgb = crate::project::layout::parse_hex_rgb(&color).ok()?;
+    Some((
+        rgb,
+        e.amount() * e.weight_at(source_us),
+        source_us - e.start_us,
+    ))
+}
+
+/// How much closer the face is at `source_us` of `asset`'s clock while a fail shows it alone in
+/// black and white (`None` when none does): from 1 to its amount, slowly, at an even speed.
+pub fn fail_face_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> Option<f32> {
+    let e = effects.iter().find(|e| {
+        e.kind == EffectKind::FailFace
+            && e.asset.as_deref() == Some(asset)
+            && (e.start_us..e.end_us).contains(&source_us)
+    })?;
+    let t = (source_us - e.start_us) as f32 / (e.end_us - e.start_us).max(1) as f32;
+    Some(1.0 + (e.amount() - 1.0) * t)
+}
+
+/// How blurred the picture on `asset` still is at `source_us` of its clock (0 clear, 1 all).
+pub fn clear_in_at(effects: &[ScreenEffect], asset: &str, source_us: u64) -> f32 {
+    effects
+        .iter()
+        .filter(|e| e.kind == EffectKind::ClearIn && e.asset.as_deref() == Some(asset))
+        .map(|e| e.amount() * e.weight_at(source_us))
+        .fold(0.0, f32::max)
 }
 
 /// The colour behind the person on `asset` at `source_us` of its clock, as `#RRGGBB`, and how
@@ -670,6 +746,16 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
         hype.frames = hype.frames.map(|f| f.min(3));
         hype.arrow = false;
         effect.hype = (hype != Hype::default()).then_some(hype);
+    } else if effect.kind == EffectKind::Marker {
+        // Only its colour.
+        let color = effect.hype.take().and_then(|h| h.color);
+        if let Some(color) = &color {
+            crate::project::layout::parse_hex_rgb(color)?;
+        }
+        effect.hype = color.map(|color| Hype {
+            color: Some(color),
+            ..Hype::default()
+        });
     } else if effect.kind == EffectKind::Freeze && effect.area != whole() {
         // A freeze keeps only its arrow and that arrow's colour, and only with a box to point at.
         effect.hype = match effect.hype.take().filter(|h| h.arrow) {
@@ -862,6 +948,35 @@ mod tests {
             graphic: None,
             hype: None,
         }
+    }
+
+    #[test]
+    fn a_marker_sweeps_a_verdict_lands_at_once_and_a_fail_closes_in() {
+        let marker = effect(EffectKind::Marker, 1_000_000, 3_000_000);
+        assert_eq!(marker_sweep(&marker, 1_000_000), 0.0);
+        assert!(marker_sweep(&marker, 1_100_000) < marker_sweep(&marker, 1_300_000));
+        assert_eq!(marker_sweep(&marker, 1_500_000), 1.0);
+
+        let mut verdict = effect(EffectKind::Verdict, 1_000_000, 2_000_000);
+        let at = |e: &ScreenEffect, t| verdict_at(std::slice::from_ref(e), "rec", t);
+        assert_eq!(at(&verdict, 999_999), None);
+        let (green, strong, since) = at(&verdict, 1_100_000).unwrap();
+        assert!(green[1] > green[0] && since == 100_000);
+        assert!((strong - 0.6).abs() < 1e-6 && at(&verdict, 1_950_000).unwrap().1 < 0.2);
+        verdict.hype = Some(Hype {
+            color: Some("#E5262E".into()),
+            ..Default::default()
+        });
+        assert_eq!(at(&verdict, 1_100_000).unwrap().0, TINT_RED);
+
+        let fail = [effect(EffectKind::FailFace, 0, 2_000_000)];
+        assert_eq!(fail_face_at(&fail, "rec", 0), Some(1.0));
+        assert!((fail_face_at(&fail, "rec", 1_999_999).unwrap() - 1.15).abs() < 1e-3);
+        assert_eq!(fail_face_at(&fail, "rec", 2_000_000), None);
+
+        let opening = [effect(EffectKind::ClearIn, 0, 2_000_000)];
+        assert_eq!(clear_in_at(&opening, "rec", 900_000), 1.0);
+        assert!(clear_in_at(&opening, "rec", 1_990_000) < 0.01);
     }
 
     #[test]

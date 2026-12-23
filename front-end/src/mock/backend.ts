@@ -112,13 +112,13 @@ const CHARACTERS = [
   {
     id: "mara",
     name: "Mara",
-    voice: "alloy",
+    voice: "Luna",
     note: "A tired inventor who talks to her machines",
     looks: ["mara-front.png", "mara-side.png", "mara-workshop.png"],
     makers: ["stickman", "still"],
     picture: keyPoint0,
   },
-  { id: "bolt", name: "Bolt", voice: "echo", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
+  { id: "bolt", name: "Bolt", voice: "Edward", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
   { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
 ];
 
@@ -136,9 +136,9 @@ const VOICE_CHOICES = [
     "adam:male-American alice:female-British bella:female-American bill:male-American brian:male-American callum:male-Transatlantic charlie:male-Australian chris:male-American daniel:male-British eric:male-American george:male-British harry:male-American jessica:female-American laura:female-American liam:male-American lily:female-British matilda:female-American river:American roger:male-American sarah:female-American will:male-American",
   ),
   ...voices(
-    "OpenAI",
-    "openai/gpt-4o-mini-tts",
-    "alloy:American ash:male-American ballad:male-American coral:female-American echo:male-American fable:male-British nova:female-American onyx:male-American sage:female-American shimmer:female-American verse:male-American",
+    "Inworld",
+    "inworld/inworld-tts-2",
+    "Alex:male-American Ashley:female-American Blake:male-American Craig:male-British Deborah:female-American Edward:male-American Hades:male-American Luna:female-American Mark:male-American Olivia:female-British Ronald:male-British Theodore:male-American Wendy:female-British",
   ),
   ...voices(
     "Free draft",
@@ -192,10 +192,7 @@ function styles(): unknown {
     design: "# Gaming neon\n\nDark with one neon green word in big captions. Cards stay off the game's own score.",
     style: {
       ...look,
-      kinds: [
-        { name: "kill count", job: "pin a number", trigger: "a number of kills or a score" },
-        { name: "round title", job: "signpost a part", trigger: "a new round or map" },
-      ],
+      ownGraphics: [{ kind: "verdict", graphic: "neon-stamp" }],
       sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
     },
   });
@@ -245,17 +242,18 @@ const ZOOM_SUGGESTIONS = [zoom("preview-suggest-1", 2_000_000, 3_200_000, 1.8, "
 /** The Graphics page (UI-12): a few templates, the renderer installed, and two real cards
  * (key-point and quote in the App style, from `graphic_card`); the rest show the video's frame. */
 const TEMPLATES = [
-  ["key-point", "Key point", "One sentence to remember", "any card text"],
-  ["quote", "Quote", "A sourced quote with its point marked", "story news text"],
-  ["step", "Step", "A numbered step", "tutorial step card"],
-  ["headline", "Headline", "A big line over the video", "story news opener text"],
-  ["count-up", "Count up", "A number that counts up", "any number"],
-  ["subscribe", "Subscribe and bell", "The channel with a button that is pressed", "any overlay subscribe bell"],
-  ["like", "Like", "A thumb that is pressed", "any overlay like"],
-  ["swoosh-title", "Swoosh title wipe", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
-].map(([name, label, description, tags]) => ({
+  ["key-point", "Key point", "Fix one idea to remember", "One sentence to remember", "any card text"],
+  ["quote", "Quote", "Show a source's own words", "A sourced quote with its point marked", "story news text"],
+  ["step", "Step", "Say which step this is", "A numbered step", "tutorial step card"],
+  ["headline", "Headline", "Say what happened", "A big line over the video", "story news opener text"],
+  ["count-up", "Count up", "Pin one number", "A number that counts up", "any number"],
+  ["subscribe", "Subscribe and bell", "Ask to subscribe", "The channel with a button that is pressed", "any overlay subscribe bell"],
+  ["like", "Like", "Ask for a like", "A thumb that is pressed", "any overlay like"],
+  ["swoosh-title", "Swoosh title wipe", "Open a myth over a cut", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
+].map(([name, label, job, description, tags]) => ({
   name,
   label,
+  job,
   description,
   tags: tags.split(" "),
   lengthUs: 4_000_000,

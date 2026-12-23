@@ -85,7 +85,16 @@ pub enum LayerEffect {
     /// The picture reduced to the mean colour of blocks `block` (uv) across, blended smoothly
     /// between them: what it shows can't be read. The grid sits on the picture, so it holds
     /// still through a zoom.
-    Blur { block: [f32; 2] },
+    ///
+    /// `soft` fades it in from the layer's left, top, right and bottom edges, each over that
+    /// share of its width or height (0 none), and `dim` darkens it (0 to 1). `fine` blends over
+    /// three blocks each way instead of two, so the grid itself doesn't show.
+    Blur {
+        block: [f32; 2],
+        soft: [f32; 4],
+        dim: f32,
+        fine: bool,
+    },
     /// Black at `amount` everywhere in the layer but a rounded `hole` (layer pixels: x, y, w,
     /// h; none when empty), its edge `feather` pixels soft. Its picture is not drawn.
     Dim {
@@ -850,6 +859,9 @@ impl Scene {
                 block_px * blurred.uv_w.abs() / w as f32,
                 block_px * blurred.uv_h.abs() / h as f32,
             ],
+            soft: [0.0; 4],
+            dim: 0.0,
+            fine: false,
         };
         let Ok(black) = VideoFrame::solid(8, 8, 0, 0, 0, 0) else {
             return vec![blurred];
@@ -1318,6 +1330,9 @@ impl Scene {
                 (layer.uv_x, layer.uv_y, layer.uv_w, layer.uv_h) = (uv[0], uv[1], uv[2], uv[3]);
                 layer.effect = LayerEffect::Blur {
                     block: [block_px / fw, block_px / fh],
+                    soft: [0.0; 4],
+                    dim: 0.0,
+                    fine: false,
                 };
                 layer.shares = Some(index);
                 self.layers.push(layer);
@@ -1407,9 +1422,52 @@ impl Scene {
             | EffectKind::Echo
             | EffectKind::Tint
             | EffectKind::CamPunch
-            | EffectKind::BackdropFlash => {}
+            | EffectKind::BackdropFlash
+            | EffectKind::Marker
+            | EffectKind::Verdict
+            | EffectKind::FailFace
+            | EffectKind::ClearIn => {}
         }
         Ok(())
+    }
+
+    /// A highlighter over `area` of the screen's picture, swept `sweep` of the way across from
+    /// its left: see-through colour with round corners, over the screen and under the camera.
+    pub fn push_marker(
+        &mut self,
+        area: [f32; 4],
+        rgb: [u8; 3],
+        opacity: f32,
+        sweep: f32,
+        unit: f32,
+    ) -> Result<(), String> {
+        let swept = [area[0], area[1], area[2] * sweep.clamp(0.0, 1.0), area[3]];
+        let Some((index, [x, y, w, h], _)) = self.screen_area(swept) else {
+            return Ok(());
+        };
+        if self.layers.len() >= MAX_LAYERS || opacity <= 0.0 {
+            return Ok(());
+        }
+        let [r, g, b] = rgb;
+        let radius = (4.0 * unit).min(w as f32 / 2.0).min(h as f32 / 2.0);
+        let mut layer = Layer::placed(VideoFrame::solid(8, 8, b, g, r, 0)?, x, y, w, h)
+            .with_role(LayerRole::Effect)
+            .with_clip(ClipMode::RoundedRect, radius);
+        layer.opacity = opacity.min(1.0) * self.layers[index].opacity;
+        self.layers.push(layer);
+        Ok(())
+    }
+
+    /// Moves every layer so far by `view` on top of any move it has: the whole picture into a
+    /// graphic's window.
+    pub fn move_all(&mut self, view: crate::effects::FrameView) {
+        if view.is_still() {
+            return;
+        }
+        for layer in &mut self.layers {
+            let own = layer.view.unwrap_or(crate::effects::FrameView::STILL);
+            layer.view = Some(own.then(view));
+        }
     }
 
     /// An arrow pointing at `area` of the screen's picture (a freeze frame's, HYP-6), from the
@@ -1664,11 +1722,43 @@ impl Scene {
                     block_px * source.uv_w.abs() / sw,
                     block_px * source.uv_h.abs() / sh,
                 ],
+                soft: [0.0; 4],
+                dim: 0.0,
+                fine: true,
             };
             layer.opacity = weight.min(1.0) * source.opacity;
             layer.grade = source.grade.clone();
             layer.shares = Some(index);
             self.layers.push(layer);
+        }
+        Ok(())
+    }
+
+    /// Blurs and darkens the pictures under `rect` softly, for words on top (a key line near
+    /// the face): it fades in from each edge of `rect` that is not the canvas's own, over 45%
+    /// of its size there. `weight` (0 to 1) fades the whole of it.
+    pub fn push_soft_shade(
+        &mut self,
+        rect: (u32, u32, u32, u32),
+        weight: f32,
+    ) -> Result<(), String> {
+        const FADE: f32 = 0.45;
+        const DIM: f32 = 0.5;
+        let before = self.layers.len();
+        self.push_blur_behind(rect, 0.55, weight)?;
+        let (cw, ch) = (self.width, self.height);
+        for layer in &mut self.layers[before..] {
+            let edge = |inside: bool| if inside { FADE } else { 0.0 };
+            let edges = [
+                edge(layer.x > 0),
+                edge(layer.y > 0),
+                edge(layer.x + layer.width < cw),
+                edge(layer.y + layer.height < ch),
+            ];
+            if let LayerEffect::Blur { soft, dim, .. } = &mut layer.effect {
+                *soft = edges;
+                *dim = DIM;
+            }
         }
         Ok(())
     }
@@ -3174,7 +3264,15 @@ fn shadow_pad(layer: &Layer) -> f32 {
 fn layer_params(layer: &Layer, pass_kind: u32) -> LayerParams {
     // The content pass of an effect layer draws the effect instead.
     let (pass_kind, hole, effect) = match (pass_kind, layer.effect) {
-        (0, LayerEffect::Blur { block }) => (2, [0.0; 4], [block[0], block[1], 0.0, 0.0]),
+        (
+            0,
+            LayerEffect::Blur {
+                block,
+                soft,
+                dim,
+                fine,
+            },
+        ) => (2, soft, [block[0], block[1], fine as u32 as f32, dim]),
         (
             0,
             LayerEffect::Dim {
@@ -3532,6 +3630,14 @@ fn blit_effect(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
         sum.map(|s| s / 16.0)
     };
     let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    // How much the block before, this one and the next count, `t` of the way through this one.
+    let spline = |t: f32| {
+        [
+            0.5 * (1.0 - t) * (1.0 - t),
+            0.5 + t * (1.0 - t),
+            0.5 * t * t,
+        ]
+    };
     let stride = dest.stride;
     let data = &mut dest.data;
     layer_pixels(
@@ -3561,8 +3667,53 @@ fn blit_effect(dest: &mut VideoFrame, layer: &Layer) -> Result<(), String> {
                 }
                 color
             };
+            let finely_blurred = |block: [f32; 2]| {
+                let (gx, gy) = (u / block[0], v / block[1]);
+                let (ix, iy) = (gx.floor(), gy.floor());
+                let (wx, wy) = (spline(gx - ix), spline(gy - iy));
+                let mut color = [0f32; 3];
+                for (b, wy) in wy.iter().enumerate() {
+                    for (a, wx) in wx.iter().enumerate() {
+                        let mean = block_mean(
+                            (ix + a as f32 - 0.5) * block[0],
+                            (iy + b as f32 - 0.5) * block[1],
+                            block,
+                        );
+                        for (total, value) in color.iter_mut().zip(mean) {
+                            *total += value * wx * wy;
+                        }
+                    }
+                }
+                color
+            };
             let (color, alpha) = match layer.effect {
-                LayerEffect::Blur { block } => (graded(&layer.grade, blurred(block)), opacity),
+                LayerEffect::Blur {
+                    block,
+                    soft,
+                    dim,
+                    fine,
+                } => {
+                    let from = |edge: f32, share: f32| {
+                        if share > 0.0 {
+                            smooth((edge / share).clamp(0.0, 1.0))
+                        } else {
+                            1.0
+                        }
+                    };
+                    let shown = from(local_x, soft[0])
+                        * from(local_y, soft[1])
+                        * from(1.0 - local_x, soft[2])
+                        * from(1.0 - local_y, soft[3]);
+                    let color = {
+                        let color = if fine {
+                            finely_blurred(block)
+                        } else {
+                            blurred(block)
+                        };
+                        graded(&layer.grade, color).map(|c| c * (1.0 - dim))
+                    };
+                    (color, opacity * shown)
+                }
                 LayerEffect::Backdrop {
                     mode,
                     block,
@@ -5321,6 +5472,37 @@ mod tests {
                 && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
             "GPU vs CPU mean {mean} max {max}"
         );
+    }
+
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_cpu_soft_shade_within_tolerance() {
+        let compositor = Compositor::new().expect("GPU compositor required for contract tests");
+        let mut scene = effects_scene();
+        let bare = Compositor::composite_cpu(&scene).unwrap();
+        let (w, h) = (scene.width, scene.height);
+        scene
+            .push_soft_shade((0, h / 2, w, h - h / 2), 1.0)
+            .unwrap();
+        let cpu = Compositor::composite_cpu(&scene).unwrap();
+        let gpu = compositor.composite(&scene).unwrap();
+        let (max, mean) = crate::media::compare_frames(&gpu, &cpu).unwrap();
+        assert!(
+            mean <= crate::media::COMPOSITOR_MEAN_TOLERANCE
+                && max <= crate::media::COMPOSITOR_MAX_TOLERANCE,
+            "GPU vs CPU mean {mean} max {max}"
+        );
+        // Darker at the bottom, untouched above the shade.
+        let sum = |f: &VideoFrame, y: u32| -> u32 {
+            (0..w)
+                .map(|x| f.data[(y * f.stride + x * 4) as usize] as u32)
+                .sum()
+        };
+        assert_eq!(sum(&bare, h / 4), sum(&cpu, h / 4));
+        assert!(sum(&cpu, h * 7 / 10) < sum(&bare, h * 7 / 10));
     }
 
     #[test]

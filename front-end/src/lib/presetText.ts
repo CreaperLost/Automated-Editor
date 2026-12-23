@@ -1,3 +1,4 @@
+import type { KindsOf } from "./graphicKinds";
 import type { PresetInput, PresetView } from "./types";
 
 /** A piece of a line of a preset's method or rules, as the Preset edit page (UI-16) reads it. */
@@ -109,16 +110,17 @@ export function blocks(markdown: string, names: Names): Block[] {
 }
 
 /** What the page edits of a preset. */
-export interface PresetText {
+export interface PresetText extends KindsOf {
   description: string;
   method: string;
   rules: string;
 }
 
-export const textOf = (p: PresetView): PresetText => ({ description: p.preset.description, method: p.method, rules: p.rules });
+export const textOf = (p: PresetView): PresetText => ({ description: p.preset.description, method: p.method, rules: p.rules, kinds: p.preset.kinds, playbook: p.preset.playbook });
 
 export const changed = (p: PresetView, text: PresetText) =>
-  text.description !== p.preset.description || text.method !== p.method || text.rules !== p.rules;
+  text.description !== p.preset.description || text.method !== p.method || text.rules !== p.rules ||
+  JSON.stringify([text.kinds ?? [], text.playbook]) !== JSON.stringify([p.preset.kinds ?? [], p.preset.playbook]);
 
 /** A free name for a copy of `name`: "My tutorial", then "My tutorial 2"... */
 export function copyName(name: string, taken: string[]): string {
@@ -142,10 +144,11 @@ export function cannotSave(p: PresetView, text: PresetText, asName: string, take
 /** What Save sends: the user's preset as a new version, or a built-in as a new preset. */
 export function saveInput(p: PresetView, text: PresetText, asName: string): PresetInput {
   const description = text.description.trim();
+  const { kinds, playbook } = text;
   if (!p.builtin) {
-    return { name: p.name, previous: p.name, preset: { ...p.preset, description }, method: text.method, rules: text.rules };
+    return { name: p.name, previous: p.name, preset: { ...p.preset, description, kinds, playbook }, method: text.method, rules: text.rules };
   }
   // The copy starts as its own first version, not approved on any edit.
   const { version: _version, savedAt: _savedAt, approved: _approved, ...preset } = p.preset;
-  return { name: asName.trim(), previous: null, preset: { ...preset, description }, method: text.method, rules: text.rules };
+  return { name: asName.trim(), previous: null, preset: { ...preset, description, kinds, playbook }, method: text.method, rules: text.rules };
 }

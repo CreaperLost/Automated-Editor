@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicBool;
 pub const MOST: usize = 3;
 /// A tile's width on the board (16:9 cells; a tall picture is fitted inside one).
 const TILE_W: u32 = 400;
-/// The template drawn when a style names none of its own.
+/// The template drawn when the preset names none.
 const FALLBACK_TEMPLATE: &str = "key-point";
 
 pub fn look(ctx: &Ctx, asked: &[String]) -> Result<Vec<Output>, String> {
@@ -36,7 +36,8 @@ pub fn board(
     let portrait = crate::style::is_portrait(&document);
     let tile_h = TILE_W * 9 / 16;
     let line = said_line(&root, &document);
-    let graphics = graphics(&styles, &all, line.as_deref(), portrait);
+    let kinds = crate::preset::of(&document).kinds;
+    let graphics = graphics(&styles, &all, &kinds, line.as_deref(), portrait);
     let mut tiles: Vec<(RgbaImage, String, String)> = Vec::new();
     let mut missing = None;
     for (n, (style, drawn)) in styles.iter().zip(graphics).enumerate() {
@@ -112,12 +113,13 @@ pub fn board(
     Ok((png, lines.join("\n")))
 }
 
-/// Each style's usual graphic (a template its kinds name, else [`FALLBACK_TEMPLATE`]) filled
+/// The preset's first graphic in each style (its own for it when it has one, else [`FALLBACK_TEMPLATE`]) filled
 /// with `line`, drawn light and dark, all at once in a folder of their own.
 #[allow(clippy::type_complexity)]
 fn graphics(
     styles: &[String],
     all: &[crate::style::Style],
+    kinds: &[crate::preset::scenes::GraphicKind],
     line: Option<&str>,
     portrait: bool,
 ) -> Vec<(String, Vec<Result<RgbaImage, String>>)> {
@@ -141,10 +143,9 @@ fn graphics(
                 .find(|s| &s.name == name)
                 .cloned()
                 .unwrap_or_default();
-            let template = style
-                .kinds
+            let template = kinds
                 .iter()
-                .flat_map(|k| &k.graphics)
+                .flat_map(|k| style.own_for(&k.name).chain(&k.graphics))
                 .find(|g| crate::graphics::templates::find(g).is_ok())
                 .cloned()
                 .unwrap_or_else(|| FALLBACK_TEMPLATE.into());

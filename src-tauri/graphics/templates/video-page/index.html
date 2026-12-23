@@ -1,0 +1,399 @@
+<!doctype html>
+<!--
+  Video page: an AeroEdits graphic (a HyperFrames composition). The user's own video shrinks
+  into the player of a page drawn here, nobody's real site: under it the title, the channel, and
+  the buttons, a cursor pressing the one asked for (`ask`) on `cue`. Then the video grows back.
+  The app moves the video into the window named on the root (`data-window`, `data-window-tall`:
+  x, y and size, shares of the frame) over the first 0.75 s and out over the last 0.6 s; the
+  page moves by the same numbers. Brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "The video’s title", "default": "This video"},
+    {"id": "channel", "type": "string", "label": "Your channel", "default": "Your channel"},
+    {"id": "picture", "type": "string", "label": "Channel picture (its file in the graphic)", "default": ""},
+    {"id": "ask", "type": "enum", "label": "Asks for", "default": "both", "options": [{"value": "both", "label": "Like and subscribe"}, {"value": "subscribe", "label": "Subscribe"}, {"value": "like", "label": "Like"}]},
+    {"id": "like", "type": "string", "label": "Like button", "default": "Like"},
+    {"id": "subscribe", "type": "string", "label": "Subscribe button", "default": "Subscribe"},
+    {"id": "subscribed", "type": "string", "label": "After it is pressed", "default": "Subscribed"},
+    {"id": "cue", "type": "number", "label": "First press at (s)", "default": 1.5, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Video page</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      .shot {
+        overflow: hidden;
+        background: var(--color-surface);
+      }
+      .shot img,
+      .shot svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .shot .sky {
+        fill: color-mix(in oklab, var(--color-accent) 26%, var(--color-surface));
+      }
+      .shot .sun {
+        fill: var(--color-accent-2);
+      }
+      .shot .far {
+        fill: color-mix(in oklab, var(--color-accent) 58%, var(--color-surface));
+      }
+      .shot .near {
+        fill: var(--color-accent);
+      }
+      #page { position: absolute; inset: 0; transform-origin: 0 0; }
+      #hole { position: absolute; border-radius: 1.6vmin; box-shadow: 0 0 0 300vmax var(--color-ground); }
+      #rim { position: absolute; border-radius: 1.6vmin; box-shadow: 0 1.4vmin 5vmin color-mix(in srgb, black 30%, transparent), inset 0 0 0 0.25vmin color-mix(in srgb, var(--color-ink) 18%, transparent); }
+      #under { position: absolute; display: flex; flex-direction: column; gap: 2.4vmin; }
+      #title { font-size: calc(var(--type-text) * 1.45); font-weight: 720; line-height: 1.2; max-height: calc(var(--type-text) * 1.45 * 1.2 * 1.05); max-width: 100%; }
+      .row { display: flex; align-items: center; gap: 2vmin; }
+      #face { flex: none; width: 8vmin; height: 8vmin; border-radius: 50%; }
+      #channel { flex: 0 1 auto; min-width: 24%; font-size: calc(var(--type-text) * 1.1); font-weight: 650; line-height: 1.2; max-height: calc(var(--type-text) * 1.1 * 1.2 * 2); overflow-wrap: break-word; }
+      .button { position: relative; flex: none; display: flex; align-items: center; gap: 1.2vmin; height: 7.4vmin; padding: 0 3.2vmin; border-radius: 99vmin; font-size: calc(var(--type-text) * 1.05); font-weight: 720; white-space: nowrap; }
+      #like { margin-left: auto; background: color-mix(in oklab, var(--color-ink) 10%, var(--color-ground)); }
+      #like svg { width: 3.8vmin; height: 3.8vmin; overflow: visible; }
+      #like path { fill: transparent; stroke: var(--color-ink); stroke-width: 2; stroke-linejoin: round; }
+      #like .full { fill: var(--color-accent); stroke: var(--color-accent); }
+      #subscribe { background: var(--color-ink); color: var(--color-ground); display: grid; place-items: center; }
+      #subscribe > * { grid-area: 1 / 1; }
+      #subscribe > i { grid-area: auto; position: absolute; inset: 0; border-radius: inherit; background: var(--color-accent); }
+      #subscribe #after { position: relative; color: var(--color-on-accent); }
+      #subscribe #before { position: relative; }
+      #side { position: absolute; display: flex; flex-direction: column; gap: 2.6vmin; }
+      .next { display: flex; flex-direction: column; gap: 1.4vmin; }
+      .next b { display: block; border-radius: 1.2vmin; aspect-ratio: 16 / 9; background: color-mix(in oklab, var(--color-ink) 11%, var(--color-ground)); }
+      .next i { display: block; height: 1.5vmin; border-radius: 9vmin; width: 82%; background: color-mix(in oklab, var(--color-ink) 9%, var(--color-ground)); }
+      .next i + i { width: 50%; }
+      #cursor { position: absolute; left: 0; top: 0; width: 6vmin; height: 6vmin; filter: drop-shadow(0 0.6vmin 0.8vmin color-mix(in srgb, black 40%, transparent)); }
+      #cursor path { fill: var(--color-ink); stroke: var(--color-ground); stroke-width: 1.6; stroke-linejoin: round; }
+      @media (orientation: portrait) {
+        #under { gap: 3.4vmin; }
+        #title { font-size: calc(var(--type-text) * 1.75); max-height: calc(var(--type-text) * 1.75 * 1.2 * 1.05); }
+        .row { flex-wrap: wrap; row-gap: 3.4vmin; }
+        #face { width: 11vmin; height: 11vmin; }
+        #channel { flex: 1 0 60%; font-size: calc(var(--type-text) * 1.5); }
+        .button { height: 10.4vmin; padding: 0 4.6vmin; font-size: calc(var(--type-text) * 1.5); }
+        #like { margin-left: 0; }
+        #like svg { width: 5vmin; height: 5vmin; }
+        #cursor { width: 8vmin; height: 8vmin; }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="5"
+      data-overlay
+      data-own-entrance
+      data-window="0.05 0.07 0.62"
+      data-window-tall="0.26 0.07 0.48"
+    >
+      <!-- While the video still fills the frame the page is bigger than it, out of sight. -->
+      <div id="page" data-layout-allow-overflow>
+        <div id="hole"></div>
+        <div id="rim"></div>
+        <div id="under">
+          <div class="title" id="title" data-var-text="title">This video</div>
+          <div class="row">
+            <div class="shot" id="face"></div>
+            <div id="channel" data-var-text="channel">Your channel</div>
+            <div class="button" id="like"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 21H3.500V10H7zM7 10l4.200-7.500c1.700 0 2.800 1.300 2.500 3L13 9h5.700c1.500 0 2.500 1.400 2.100 2.800l-2 7.200c-.3 1.200-1.300 2-2.500 2H7"/><path class="full" id="liked" d="M7 21H3.500V10H7zM7 10l4.200-7.500c1.700 0 2.800 1.300 2.500 3L13 9h5.700c1.500 0 2.500 1.400 2.100 2.800l-2 7.200c-.3 1.200-1.300 2-2.500 2H7"/></svg><span data-var-text="like">Like</span></div>
+            <div class="button" id="subscribe"><i id="pressed"></i><span id="before" data-var-text="subscribe">Subscribe</span><span id="after" data-var-text="subscribed">Subscribed</span></div>
+          </div>
+        </div>
+        <div id="side"></div>
+        <svg id="cursor" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2l15.500 9.300-7 1.500-3.700 6.200z"/></svg>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 5;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? [...document.querySelectorAll("[data-var-text]")].find((el) => el.dataset.varText === id)?.textContent ?? "").trim();
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        if (vars[el.dataset.varText] != null) el.textContent = String(vars[el.dataset.varText]);
+      });
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const portrait = innerHeight > innerWidth;
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+      // Text a long value would push out of its box gets smaller until it fits: while more
+      // than half a line spills (a line too many), and by width too (`wide`) where the box's
+      // width doesn't follow its text. What spills after that is the letters themselves (a
+      // font whose glyphs reach past tight lines, at any size): the box grows to hold them,
+      // as shrinking would never stop.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+      // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
+      // empty place is seen for what it is. A file that isn't there is named on it.
+      function show(box, file) {
+        const stand = () => {
+          box.innerHTML =
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS(box.firstChild.namespaceURI, "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
+        };
+        const name = String(file || "").trim();
+        if (!name) return stand();
+        const img = document.createElement("img");
+        img.alt = "";
+        img.addEventListener("error", stand);
+        img.src = name;
+        box.replaceChildren(img);
+      }
+
+      const [wx, wy, ws] = root.getAttribute(portrait ? "data-window-tall" : "data-window").split(" ").map(Number);
+      const w = innerWidth;
+      const h = innerHeight;
+      const unit = Math.min(w, h) / 100;
+      const put = (id, box) => Object.assign(document.getElementById(id).style, Object.fromEntries(Object.entries(box).map(([k, v]) => [k, `${v}px`])));
+      const hole = { left: wx * w, top: wy * h, width: ws * w, height: ws * h };
+      put("hole", hole);
+      put("rim", hole);
+      put("under", { left: portrait ? w * 0.07 : hole.left, top: hole.top + hole.height + unit * 3.2, width: portrait ? w * 0.8 : hole.width });
+      if (portrait) document.getElementById("side").remove();
+      else {
+        put("side", { left: hole.left + hole.width + unit * 5, top: hole.top, width: w - hole.left * 2 - hole.width - unit * 5 });
+        for (let i = 0; i < 3; i += 1) {
+          const next = make("div", "next");
+          next.append(make("b"), make("i"), make("i"));
+          document.getElementById("side").append(next);
+        }
+      }
+      const face = document.getElementById("face");
+      show(face, text("picture"));
+      if (!text("picture")) {
+        // No picture given: an empty head and shoulders, as `profile-card` has it.
+        face.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><rect class="sky" width="100" height="100"/><circle class="far" cx="50" cy="40" r="17"/><path class="far" d="M14 100a36 34 0 0 1 72 0z"/></svg>';
+      }
+      fit(document.getElementById("title"));
+      // Long words on the buttons, or a low frame: smaller until the row is inside the page.
+      const under = document.getElementById("under");
+      const row = under.querySelector(".row");
+      const spills = () => row.scrollWidth > row.clientWidth + 1 || [...row.children].some((el) => el.offsetWidth > row.clientWidth);
+      const buttons = [...document.querySelectorAll(".button")];
+      for (let n = 0; n < 24 && spills(); n++) {
+        buttons.forEach((el) => {
+          el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 0.93}px`;
+          el.style.paddingInline = `${parseFloat(getComputedStyle(el).paddingLeft) * 0.93}px`;
+        });
+      }
+      fit(document.getElementById("channel"), true);
+      const below = h - under.offsetTop - unit * 3;
+      const lower = Math.min(1, below / under.offsetHeight);
+      if (lower < 1) Object.assign(under.style, { transformOrigin: "0 0", transform: `scale(${lower})` });
+
+      // The page moves with the video: it is laid out round the window, so while the video still
+      // fills the frame the page is as much bigger, out of sight.
+      const page = document.getElementById("page");
+      const rise = Math.min(0.75, length / 4);
+      const fall = Math.min(0.6, length / 4);
+      const smooth = (t) => t * t * (3 - 2 * t);
+      const at = { q: 0 };
+      const move = () => {
+        const k = 1 + (ws - 1) * at.q;
+        const s = k / ws;
+        gsap.set(page, { scale: s, x: wx * w * at.q - wx * w * s, y: wy * h * at.q - wy * h * s });
+      };
+      move();
+      tl.to(at, { q: 1, duration: rise, ease: smooth, onUpdate: move }, 0);
+      tl.to(at, { q: 0, duration: fall, ease: smooth, onUpdate: move }, length - fall);
+      // Gone by the clip's last frame, when only a hair of it is still inside.
+      tl.to(page, { opacity: 0, duration: 0.03, ease: "none" }, length - 0.06);
+
+      const ask = ["like", "subscribe"].includes(text("ask")) ? [text("ask")] : ["like", "subscribe"];
+      const cue = Math.min(Math.max(num("cue", 1.5), rise + 0.45), Math.max(rise + 0.45, length * 0.5));
+      const gap = Math.min(0.8, Math.max(0.5, (length - fall - cue - 0.4) / 2));
+      tl.set(["#liked", "#pressed", "#after"], { opacity: 0 }, 0);
+      const cursor = document.getElementById("cursor");
+      const middle = (id) => {
+        // Where the button is on the page itself, whatever the page's own move.
+        let el = document.getElementById(id);
+        const box = { x: el.offsetWidth * 0.62, y: el.offsetHeight * 0.55 };
+        while (el && el !== page) {
+          if (el === under) {
+            box.x *= lower;
+            box.y *= lower;
+          }
+          box.x += el.offsetLeft;
+          box.y += el.offsetTop;
+          el = el.offsetParent;
+        }
+        return box;
+      };
+      const from = { x: w * (portrait ? 0.7 : 0.66), y: h * (portrait ? 0.92 : 0.97) };
+      tl.set(cursor, { x: from.x, y: from.y, opacity: 0 }, 0);
+      tl.to(cursor, { opacity: 1, duration: 0.15 }, Math.max(0, cue - 0.6));
+      ask.forEach((id, i) => {
+        const press = cue + gap * i;
+        const to = middle(id);
+        tl.to(cursor, { x: to.x, y: to.y, duration: i ? Math.min(0.42, gap - 0.14) : 0.5, ease: smooth }, press - (i ? Math.min(0.42, gap - 0.14) : 0.5));
+        tl.to([cursor, `#${id}`], { scale: 0.9, duration: 0.08, ease: m.n.easeIn }, press).to([cursor, `#${id}`], { scale: 1, duration: 0.2, ease: m.n.ease }, press + 0.08);
+        if (id === "like") tl.to("#liked", { opacity: 1, duration: 0.1 }, press + 0.08);
+        else {
+          tl.to(["#pressed", "#after"], { opacity: 1, duration: 0.1 }, press + 0.08);
+          tl.to("#before", { opacity: 0, duration: 0.1 }, press + 0.08);
+        }
+      });
+
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

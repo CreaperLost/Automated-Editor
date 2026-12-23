@@ -1,0 +1,353 @@
+<!doctype html>
+<!--
+  Profile card: an AeroEdits graphic (a HyperFrames composition), built on `blank`'s parts. Who
+  the person just named is: their picture, name and handle on a thick card turned a little, up
+  to three numbers that count up on `cue`, and one line about them with the words that matter
+  marked. Every value is real and given by the user or a source: a field without one is left
+  empty and takes no room. The user's own channel has `channel-name`, `follow` and `socials`.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "picture", "type": "string", "label": "Their picture (its file in the graphic)", "default": ""},
+    {"id": "name", "type": "string", "label": "Name", "default": "Their name"},
+    {"id": "handle", "type": "string", "label": "Handle or what they do", "default": "@theirhandle"},
+    {"id": "facts", "type": "string", "label": "Numbers (value: what, split by |, up to 3)", "default": "000K: followers | 000: videos"},
+    {"id": "line", "type": "string", "label": "One line about them", "default": "What they are known for, in one line"},
+    {"id": "highlight", "type": "string", "label": "Words to mark in it", "default": "known for"},
+    {"id": "cue", "type": "number", "label": "Numbers at (s)", "default": 0.9, "min": 0, "max": 60},
+    {"id": "mark", "type": "number", "label": "Marked at (s)", "default": 1.8, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Profile card</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      .shot {
+        overflow: hidden;
+        background: var(--color-surface);
+      }
+      .shot img,
+      .shot svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .shot .sky {
+        fill: color-mix(in oklab, var(--color-accent) 26%, var(--color-surface));
+      }
+      .shot .sun {
+        fill: var(--color-accent-2);
+      }
+      .shot .far {
+        fill: color-mix(in oklab, var(--color-accent) 58%, var(--color-surface));
+      }
+      .shot .near {
+        fill: var(--color-accent);
+      }
+      .layout { perspective: 190vmin; }
+      #card { flex: none; position: relative; box-sizing: border-box; width: 66vw; padding: 5.4vmin 6vmin; display: grid; grid-template-columns: 30vmin 1fr; column-gap: 6vmin; row-gap: 4vmin; align-items: center; text-align: left; border-radius: calc(var(--surface-radius) * 1.3); background: var(--color-surface); --thick: 1.8vmin; }
+      #face { width: 30vmin; height: 30vmin; border-radius: 50%; box-shadow: 0 0 0 0.9vmin var(--color-surface), 0 0 0 1.5vmin var(--color-accent); }
+      .who { min-width: 0; display: flex; flex-direction: column; gap: 1.2vmin; }
+      #name { max-width: 100%; max-height: calc(var(--type-title) * var(--type-leading) * 2); }
+      #handle { max-width: 100%; }
+      #facts { display: flex; gap: 6vmin; margin-top: 2.4vmin; }
+      #facts:empty { display: none; }
+      .fact { min-width: 0; }
+      .fact b { display: block; font-family: var(--type-font-title); font-size: calc(var(--type-title) * 0.82); font-weight: 760; line-height: 1.1; font-variant-numeric: tabular-nums; }
+      .fact span { display: block; font-size: var(--type-text); color: var(--color-muted); }
+      #line { grid-column: 1 / -1; padding-top: 3.6vmin; border-top: 0.25vmin solid color-mix(in srgb, var(--color-ink) 16%, transparent); font-size: calc(var(--type-text) * 1.3); font-weight: 560; line-height: 1.35; max-height: calc(var(--type-text) * 1.3 * 1.35 * 2 + 4vmin); overflow-wrap: break-word; }
+      #line:empty { display: none; }
+      #line mark { color: inherit; background: linear-gradient(color-mix(in srgb, var(--color-accent-2) 42%, transparent), color-mix(in srgb, var(--color-accent-2) 42%, transparent)) no-repeat 0 60% / var(--swept, 0%) 82%; border-radius: 0.6vmin; }
+      @media (orientation: portrait) {
+        .layout { padding-bottom: 8vh; }
+        #card { width: 84vw; grid-template-columns: 1fr; justify-items: center; text-align: center; padding: 8vmin 6vmin; row-gap: 5vmin; }
+        #face { width: 40vmin; height: 40vmin; }
+        .who { align-items: center; }
+        .fact b { font-size: calc(var(--type-title) * 1.15); }
+        .fact span { font-size: calc(var(--type-text) * 1.3); }
+        #facts { gap: 3vmin 9vmin; max-width: 100%; flex-wrap: wrap; justify-content: center; }
+        #line { font-size: calc(var(--type-text) * 1.5); max-height: calc(var(--type-text) * 1.5 * 1.35 * 3 + 4vmin); }
+      }
+      /* A short's split part: the face beside the words, as in 16:9. */
+      @media (orientation: portrait) and (min-aspect-ratio: 1/1) {
+        .layout { padding-bottom: 0; }
+        #card { width: 88vw; grid-template-columns: 30vmin 1fr; justify-items: start; text-align: left; }
+        #face { width: 30vmin; height: 30vmin; }
+        .who { align-items: flex-start; }
+        #facts { justify-content: flex-start; }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="6"
+    >
+      <div id="card-back" class="aero-light"></div>
+      <div class="layout" id="layout">
+        <div class="aero-slab" id="card">
+          <div class="shot" id="face"></div>
+          <div class="who">
+            <h1 class="title" id="name" data-var-text="name">Their name</h1>
+            <p class="muted" id="handle" data-var-text="handle">@theirhandle</p>
+            <div id="facts"></div>
+          </div>
+          <div id="line" data-var-text="line">What they are known for, in one line</div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? [...document.querySelectorAll("[data-var-text]")].find((el) => el.dataset.varText === id)?.textContent ?? "").trim();
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        if (vars[el.dataset.varText] != null) el.textContent = String(vars[el.dataset.varText]);
+      });
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      // From rest to rest, for a thing that moves from one place to another.
+      const smooth = (t) => t * t * (3 - 2 * t);
+      const portrait = matchMedia("(orientation: portrait)").matches;
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+      // Text a long value would push out of its box gets smaller until it fits: while more
+      // than half a line spills (a line too many), and by width too (`wide`) where the box's
+      // width doesn't follow its text. What spills after that is the letters themselves (a
+      // font whose glyphs reach past tight lines, at any size): the box grows to hold them,
+      // as shrinking would never stop.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+      // Everything gets smaller together where it would leave the frame: long words, or a short's
+      // split part, which is lower than a phone's frame. Returns how much.
+      function fitFrame(parts) {
+        const box = document.getElementById("layout");
+        const pad = getComputedStyle(box);
+        const over = root.dataset.mode === "over";
+        const room = over ? innerHeight * 0.7 : innerHeight * 0.94 - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+        const tall = () => {
+          const seen = parts.map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+          return Math.max(...seen.map((r) => r.bottom)) - Math.min(...seen.map((r) => r.top));
+        };
+        let zoom = parseFloat(getComputedStyle(parts[0]).zoom) || 1;
+        for (let n = 0; n < 24 && tall() > room; n++) {
+          zoom *= 0.96;
+          parts.forEach((el) => (el.style.zoom = zoom));
+        }
+        return zoom;
+      }
+      // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
+      // empty place is seen for what it is. A file that isn't there is named on it.
+      function show(box, file) {
+        const stand = () => {
+          box.innerHTML =
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS(box.firstChild.namespaceURI, "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
+        };
+        const name = String(file || "").trim();
+        if (!name) return stand();
+        const img = document.createElement("img");
+        img.alt = "";
+        img.addEventListener("error", stand);
+        img.src = name;
+        box.replaceChildren(img);
+      }
+
+      const face = document.getElementById("face");
+      show(face, text("picture"));
+      if (!text("picture")) {
+        // No picture given: an empty head and shoulders, never somebody's face.
+        face.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><rect class="sky" width="100" height="100"/><circle class="far" cx="50" cy="40" r="17"/><path class="far" d="M14 100a36 34 0 0 1 72 0z"/></svg>';
+      }
+      const cue = Math.min(Math.max(num("cue", 0.9), 0.4), Math.max(0.4, length * 0.35));
+      const facts = lines("facts", 3).map((line) => {
+        const [, value, what] = line.match(/^([^:]+):?\s*(.*)$/) || [, line, ""];
+        const fact = make("div", "fact");
+        const number = make("b", "", value.trim());
+        fact.append(number, make("span", "", what));
+        document.getElementById("facts").append(fact);
+        return { fact, number, value: value.trim() };
+      });
+      const line = document.getElementById("line");
+      const said = line.textContent;
+      const marked = text("highlight");
+      const at = marked ? said.toLowerCase().indexOf(marked.toLowerCase()) : -1;
+      if (at >= 0) line.replaceChildren(said.slice(0, at), make("mark", "", said.slice(at, at + marked.length)), said.slice(at + marked.length));
+      ["name", "handle", "line"].forEach((id) => fit(document.getElementById(id)));
+      fitFrame([document.getElementById("card")]);
+      tl.fromTo("#card", { opacity: 0, rotationY: -26, rotationX: 5, y: innerHeight * 0.04 }, { opacity: 1, rotationY: portrait ? 0 : -7, rotationX: portrait ? 0 : 3, y: 0, duration: Math.max(0.6, seconds), ease: m.n.ease }, 0.05);
+      facts.forEach(({ fact, number, value }, i) => {
+        const start = cue + i * 0.14;
+        m.enter(fact, start);
+        // The digits count up to the value as it was written, its sign and unit kept.
+        const [, before, digits, after] = value.match(/^(\D*)([\d.,]+)(.*)$/) || [];
+        if (!digits || !(parseFloat(digits.replace(/,/g, "")) > 0)) return;
+        const decimals = (digits.split(".")[1] || "").length;
+        const count = { v: 0 };
+        const total = parseFloat(digits.replace(/,/g, ""));
+        const write = () => (number.textContent = count.v >= total ? value : before + count.v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: digits.includes(",") }) + after);
+        tl.to(count, { v: total, duration: 0.6, ease: m.n.ease, onUpdate: write }, start);
+      });
+      const mark = Math.min(Math.max(num("mark", 1.8), cue), Math.max(cue, length * 0.5 - 0.5));
+      m.enter("#line", Math.max(0.3, Math.min(cue, mark - 0.3)));
+      if (at >= 0) tl.fromTo("#line mark", { "--swept": "0%" }, { "--swept": "100%", duration: 0.45, ease: smooth }, mark);
+      // Full screen: cut in and out unless AeroEdits asks for an ease.
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

@@ -13,12 +13,13 @@ pub const DESCRIPTION: &str = "Layouts: how the screen and the camera share the 
     video or a short (`short`: its id or title). A timeline has a base layout and sections that \
     change it, anchored to their content so cuts never move them; the base shows everywhere \
     else. Kinds: `bubble` (screen with the camera in a bubble: `spot` topLeft..bottomRight on a \
-    3x3 grid or custom, `sizePct` 5-60, small 20/medium 35/large 50, `shape` rect/circle/squircle), \
+    3x3 grid or custom, `sizePct` 5-60, small 20/medium 35/large 50, `shape` rect/square/circle/squircle/tall; tall is a 9:16 card, to 92), \
     `sideBySide` (camera left or right, top or bottom in 9:16: `cameraFirst`, `cameraPct` 20-80, \
     `overlap`, `screen` fit/fill/auto), `cameraOnly` (`sizePct` 40-100, `punchIn` 1-2), \
     `screenOnly`, `presenter` (the person cut out of their room standing on the bottom edge \
     over the screen: `right`, `sizePct` 40-90 of the height). `layout` is a built-in name \
-    (Camera bubble, Side by side, Camera only, Punch-in, Screen only, Presenter), a favourite's name, `base`, or a spec like {\"kind\":\"sideBySide\", \
+    (Camera bubble, Side by side, Camera only, Punch-in, Screen only, Presenter, Tall card, \
+    Tall card, corner), a favourite's name, `base`, or a spec like {\"kind\":\"sideBySide\", \
     \"cameraPct\":30}. `op`: `list` (default); `add` with `sections` [{fromS, toS, layout, \
     transition?}] in one step; `update` `id` with `layout`/`transition`; `retime` `id` to \
     `fromS`-`toS`; `remove` `ids`; `clear` `fromS`-`toS` (or all, or `autoOnly`); `base` \

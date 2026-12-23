@@ -10,9 +10,10 @@ use image::GenericImageView;
 use std::path::Path;
 use std::time::Duration;
 
-/// The image model asked by default: Google's Gemini 3.1 Flash Image, about 7 cents a picture
-/// (1,120 image tokens at OpenRouter's price, Nov 2026).
-pub const DEFAULT_MODEL: &str = "google/gemini-3.1-flash-image";
+/// The image model asked by default: Google's Nano Banana 3, about 4 cents a picture. On the
+/// same brief and photo (23 Dec 2026) it followed the brief closer than Gemini 3.1 Flash Image,
+/// which took 7 cents.
+pub const DEFAULT_MODEL: &str = "google/gemini-nano-banana-3";
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 /// The size the model is asked to compose for; YouTube's own is 1280×720.
 const ASKED: (u32, u32) = (1536, 864);
@@ -426,6 +427,47 @@ pub fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One picture from the brief in `AEROEDITS_PICTURE` by each model of
+    /// `AEROEDITS_PICTURE_MODELS` (split by `,`), with `AEROEDITS_PICTURE_REFERENCE` as a photo
+    /// to put in it, into `AEROEDITS_PICTURE_OUT`. Paid, on the real key.
+    #[test]
+    #[ignore = "paid: set AEROEDITS_PICTURE"]
+    fn live_picture() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let draw = OpenRouter::from_keychain().expect("an OpenRouter key");
+        let photo = std::fs::read(var("AEROEDITS_PICTURE_REFERENCE")).unwrap();
+        let photos = [("image/jpeg".to_string(), photo)];
+        let asked = prompt(
+            &var("AEROEDITS_PICTURE"),
+            &Style::default(),
+            &["the photo".into()],
+            false,
+        );
+        let models = var("AEROEDITS_PICTURE_MODELS");
+        std::thread::scope(|scope| {
+            for model in models.split(',') {
+                let (draw, asked, photos) = (&draw, &asked, &photos);
+                let out = Path::new(&var("AEROEDITS_PICTURE_OUT")).to_path_buf();
+                scope.spawn(move || {
+                    let started = std::time::Instant::now();
+                    match draw.draw(model, asked, photos, "16:9") {
+                        Ok(made) => {
+                            let name = model.rsplit('/').next().unwrap();
+                            let size = image::load_from_memory(&made.bytes).unwrap().dimensions();
+                            std::fs::write(out.join(format!("{name}.img")), &made.bytes).unwrap();
+                            println!(
+                                "{model}: {size:?}, ${:?}, {:.0} s",
+                                made.cost_usd,
+                                started.elapsed().as_secs_f32()
+                            );
+                        }
+                        Err(e) => println!("{model}: FAILED {e}"),
+                    }
+                });
+            }
+        });
+    }
     use parking_lot::Mutex;
 
     /// A picture `w`×`h`: a dark ground with a light block (or flat, when `flat`), as PNG.

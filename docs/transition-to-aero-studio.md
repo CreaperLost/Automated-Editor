@@ -2,7 +2,7 @@
 
 Asked by George on 23 Dec 2026. AeroEdits edits videos. Aero Studio would cover the whole job:
 the idea, the recording, the edit, the thumbnail and the upload, for several channels, in every
-format, and live. This file owns the plan (work IDs `STU-1` to `STU-12`). Nothing here is built
+format, and live. This file owns the plan (work IDs `STU-1` to `STU-12`, and `TRK` for [Ideas](#trk)). Nothing here is built
 yet. The name "Aero Studio" and the mockup are OK
 (George, 23 Dec); building waits for his word. George added channels, formats and the Live section the
 same night, after the first mockup.
@@ -25,7 +25,7 @@ One app with a channel switcher, a home screen and six sections:
 
 | Section | Answers | Exists today | Missing |
 |---|---|---|---|
-| **Ideas** | What do I make next? | `video_research` for one video; the [Research tab](research-tab.md) design | The tab (TRK-1 to TRK-7) |
+| **Ideas** | What do I make next? | `video_research` for one video; the [design](#trk) | The section (TRK-1 to TRK-7) |
 | **Record** | Get the footage | AeroShoot, a separate app | Starting it from here, and the recording arriving in the project |
 | **Live** | Stream, then use the stream | Nothing for streaming; Clips cuts the best moments from a long video | The section: plan a stream, and turn a finished one into videos |
 | **Edit** | Make the video | AeroEdits: Edit, Shorts, Clips, Faceless | Nothing |
@@ -58,7 +58,7 @@ exist already:
 
 - its preset (how its videos are edited) and its style (how they look), so picking the channel
   sets both for a new video;
-- its research profile (which channels to watch, [TRK](research-tab.md#concepts)), so Ideas are
+- its research profile (which channels to watch, [TRK](#concepts)), so Ideas are
   about its topic;
 - its accounts: which YouTube channel, TikTok and Instagram its videos go to.
 
@@ -160,7 +160,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 | <a id="stu-3"></a>STU-3 | **Thumbnails and Publish pages.** Thumbnails: the video's drawings side by side, photos, redraw with a note, choose one, see it at phone size. Publish: title, description, chapters, channel, private or scheduled, and past uploads with their state | Both do all that Export does, on the same saved package; no paid call without a click and its price | 3–4 h |
 | <a id="stu-10"></a>STU-10 | **Formats and places.** Posts per video; TikTok and Instagram through Zernio; a caption per place; the checks per place | One short goes to three places from one page with mocked replies; a real one only when George says so | 3–4 h |
 | <a id="stu-4"></a>STU-4 | **Record link**, as above | A recording made from the Record page reaches its project in two clicks | 1–2 h |
-| <a id="stu-6"></a>STU-6 | **Ideas.** TRK-1 to TRK-6 from [Research tab](research-tab.md), shown as the Ideas section instead of a tab beside Edit. "Make it" creates the video with its record list, which the Record page shows as a checklist | The acceptance checks of TRK-1 to TRK-6 | 7–10 h |
+| <a id="stu-6"></a>STU-6 | **Ideas.** [TRK-1 to TRK-6](#trk), shown as the Ideas section instead of a tab beside Edit. "Make it" creates the video with its record list, which the Record page shows as a checklist | The acceptance checks of TRK-1 to TRK-6 | 7–10 h |
 | <a id="stu-7"></a>STU-7 | **How my videos do.** Views of George's own uploads from public data (the same source as TRK-1, no sign-in): each against the channel's usual, in Publish and in Ideas | Numbers match the public YouTube page on the day | 1–1.5 h |
 | <a id="stu-11"></a>STU-11 | **Live: before and after.** The Live section, stream plans, finished streams, "Find the best moments" | A finished stream of 2 hours gives clips George would post, without him scrubbing through it | 3–4 h |
 | <a id="stu-8"></a>STU-8 | **The name.** Window title, installer, icon, start menu and docs. Internal names stay | An update over AeroEdits keeps projects, keys, styles and agents working, and leaves one app installed, not two | 1–1.5 h |
@@ -168,7 +168,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 | <a id="stu-12"></a>STU-12 | **Live: on air.** Stream from the recorder with the channel's key, recording at the same time; a private test stream; a clear on-air sign; reconnect when the internet drops | A one-hour private stream with no break, a clean recording beside it, and the game no slower than when only recording | 6–10 h, plus George's test streams |
 
 **Order:** the [Roadmap's table](ROADMAP.md#the-order-george-23-dec) decides (George, 23 Dec):
-STU-4, then STU-2, 9 and 8, then STU-10, 11, 5 and 12, then STU-3, then STU-6 and 7. IDs are fixed. Channels come right after the shell, because
+STU-4, then STU-2, 9 and 8, then STU-10 (from today's Export page), 11, 5 and 12, then STU-3, then STU-6 and 7. IDs are fixed. Channels come right after the shell, because
 adding them later would mean reworking every page.
 
 Sizes, in the first plan's groups:
@@ -180,6 +180,72 @@ Sizes, in the first plan's groups:
   STU-5's connection to the recorder.
 
 The GTA 6 video comes first: it is the real test of Edit.
+
+<a id="trk"></a>
+## The Ideas section in detail (TRK)
+
+George, 12 Dec: keep a list of YouTube channels per niche, see what works, get the next video to make, and turn any
+video into a script, key moments and a list of what to record. GTA 6 first. It becomes the Ideas section (STU-6).
+
+**Limits.** Research runs on a click or an agent's call, never a timer. It looks at other people's videos, never at his
+recordings for highlights. The app gathers and counts; his own agent reads and writes. Downloads stay in
+`video_research`'s folder ([RES-1](architecture.md#res-1)). New operations go on an existing tool.
+
+**Today.** `video_research` studies one video. [channels.json](gaming-research/channels.json) holds 17 channels plus The
+Aero, with what each makes. `python scripts/gaming_research.py` (`--days 21 --top 20`) takes a
+[snapshot](gaming-research/snapshots/) and ranks uploads; it goes when TRK-1 lands.
+
+### Where the numbers come from (measured 12 Dec)
+
+| Source | Gives |
+|---|---|
+| RSS feed per channel | Latest 15 uploads with exact views and dates; under 1 s, no key |
+| yt-dlp flat listing | Every long upload with length, rounded views, about-right dates, subscribers; about 4 s for 40 |
+| yt-dlp on one video | Everything exact; 2 to 3 s each. Needed for each short, whose listing has no views |
+| YouTube Data API | Everything exact, about 100 of 10,000 free units a refresh; needs a Google key |
+
+George's choice: RSS and yt-dlp now, the API key later. So build one `ChannelSource` trait with the keyless source, and an
+API source that waits for a `youtubeApiKey` setting and falls back when it fails. Every number says whether it is exact or
+rounded. Never fetch the plain page: from Greece it gives the consent page.
+
+### What it keeps
+
+- **Profile:** a niche with keywords, channels and what George makes in it, in the app data folder
+  (`research/profiles/<slug>.json`). A niche is added when he wants one.
+- <a id="concepts"></a>**Channel:** tagged *mine* (compared, never ranked), *peer* (his size) or *big* (sets trends).
+- **Snapshot:** one refresh a day; two give growth.
+- **Format:** an idea several channels repeat ("break in unseen"). The agent names it, the app counts it.
+- **Idea:** title, format, source videos, why now, what to record, long or short, and a status.
+
+### The numbers
+
+The app computes them, long videos and shorts apart: views against the channel's median of its last 30 (needs at least 8
+uploads), views a day (from the second day, or past 30 days for rounded dates), growth between snapshots, views per
+subscriber, share of videos on the topic, a format's score across channels, how many made it in the last 7 days, and which
+length works.
+
+### Steps
+
+Order: TRK-1, 2, 6, 3, 4, 5, 7.
+
+| ID | Work, and when it is done |
+|---|---|
+| <a id="trk-1"></a>TRK-1 (M) | **Profiles and refresh.** Four channels at a time, with progress and Stop; shorts of the last 30 days; add a channel from any link. Done when 18 channels refresh in under 3 minutes, then under 1, with tests on saved answers |
+| <a id="trk-2"></a>TRK-2 (M) | **Formats,** kept between refreshes. Done when the six below are found and every video over 3 times its median has one |
+| <a id="trk-3"></a>TRK-3 (M) | **Five ideas** with sources and numbers, titles in Greek in his style, skipping what The Aero made in the last 30 days. Done when an idea citing an unknown video is refused |
+| <a id="trk-4"></a>TRK-4 (M) | **Copy a video:** beats with times, the first 30 s in full, pictures per beat, an ordered list of what to do in the game, RES-2's recipe, title and thumbnail pattern. Done when the list covers every beat of one HJDoogan and one FoltynGaming video |
+| <a id="trk-5"></a>TRK-5 (L) | **The page,** open with no project: videos table, format cards, ideas with "Make it" (a project with its record list), channels. Done with screenshots at phone and desktop width |
+| <a id="trk-6"></a>TRK-6 (S) | **For agents:** `profiles`, `refresh`, `channels`, `dashboard`, `formats`, `suggest`, `idea` on `video_research`. Done when "what GTA 6 video next?" cites real videos |
+| <a id="trk-7"></a>TRK-7 (S each) | **More niches:** stickman, mini-drama, automations; a faceless one starts a faceless production |
+
+### First read (12 Dec, 21 days)
+
+Six formats that repeat: **break in unseen** (HJDoogan, 18 times his median), **rob every X** (Nemsk, mau), **myths with a
+count** (FoltynGaming, Caylus, mau), **follow someone for 24 hours** (FoltynGaming), **hunting rare animals** (Form GTA,
+Dylan Gaming), **animal chaos in public** (Fudgy GTA).
+
+The Aero: shorts carry the reach (up to 175,000 views, long videos up to 1,600), and nothing on GTA 6 since 12 September. No
+Greek channel is tracked; one or two as *peer* would help, when George names them.
 
 ## Not in the first version
 
@@ -215,5 +281,3 @@ The GTA 6 video comes first: it is the real test of Edit.
 4. **The channels:** answered 23 Dec: The Aero and Aero. Still open for Aero: the formats it
    makes, and which channels it should watch.
 5. **TikTok and Instagram accounts:** he connects them in Zernio himself, when STU-10 is ready.
-
-Not blocking: STU-1 can start without any of them.

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub const DEFAULT_MODEL: &str = "scribe_v2";
 /// Scribe's model id on OpenRouter.
-pub const OPENROUTER_MODEL: &str = "elevenlabs/scribe-v2";
+pub const OPENROUTER_MODEL: &str = "elevenlabs/scribe-v3";
 const ENDPOINT: &str = "https://api.elevenlabs.io/v1/speech-to-text";
 const OPENROUTER_ENDPOINT: &str = "https://openrouter.ai/api/v1/audio/transcriptions";
 const MAX_ATTEMPTS: u32 = 3;
@@ -59,7 +59,7 @@ impl ScribeTranscriber {
         Self::build(Route::ElevenLabs, api_key, model, language, keyterms)
     }
 
-    /// Scribe v2 through OpenRouter, billed to the OpenRouter key.
+    /// Scribe v3 through OpenRouter, billed to the OpenRouter key.
     pub fn via_openrouter(
         api_key: String,
         language: Option<String>,
@@ -525,7 +525,7 @@ mod tests {
     }
 
     /// Sends one real chunk through OpenRouter with the stored key and prints the raw answer.
-    /// `AEROEDITS_OPENROUTER_PROBE=<16 kHz mono wav>;<from s>;<to s>`
+    /// `AEROEDITS_OPENROUTER_PROBE=<16 kHz mono wav>;<from s>;<to s>[;<language>[;<model>]]`
     #[test]
     #[ignore]
     fn openrouter_probe() {
@@ -545,7 +545,12 @@ mod tests {
         let dir = super::super::settings::config_dir();
         let (key, _) =
             crate::secrets::get(&dir, crate::ai::AiProvider::OpenRouter.key_spec()).unwrap();
-        let scribe = ScribeTranscriber::via_openrouter(key, Some("en".into()), Vec::new()).unwrap();
+        let language = parts.get(3).copied().unwrap_or("en");
+        let mut scribe =
+            ScribeTranscriber::via_openrouter(key, Some(language.into()), Vec::new()).unwrap();
+        if let Some(model) = parts.get(4) {
+            scribe.model = model.to_string();
+        }
         let (status, body) = scribe.send(chunk.to_wav_bytes()).unwrap().unwrap();
         println!("status {status}\n{body}");
     }

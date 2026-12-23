@@ -491,11 +491,19 @@ fn likeness(
     })
 }
 
-/// The library item or bundled template closest to a graphic labelled `label` with variable
-/// ids `variables`, if one is close; `exclude` (an item id) is left out.
+/// How alike two graphics' jobs (when to use them) are, when they are close: a new graphic does
+/// a job no other does (KIT-15).
+fn same_job(use_when: &str, other: &str) -> Option<(f64, String)> {
+    let score = jaccard(&words(use_when), &words(other));
+    (score >= 0.6).then(|| (score, format!("the same job (\"{}\")", other.trim())))
+}
+
+/// The library item or bundled template closest to a graphic labelled `label`, used when
+/// `use_when`, with variable ids `variables`, if one is close; `exclude` (an item id) is left out.
 pub fn closest(
     library: &Path,
     label: &str,
+    use_when: &str,
     variables: &[String],
     exclude: Option<&str>,
 ) -> Option<CloseMatch> {
@@ -514,7 +522,8 @@ pub fn closest(
         let theirs = ids(&mut item.variables.iter().map(|v| v.id.clone()));
         let same_name = slug(label) == item.item.name;
         let found = likeness(label, &mine, &item.item.label, &theirs)
-            .or_else(|| same_name.then(|| (1.0, "the same name".to_string())));
+            .or_else(|| same_name.then(|| (1.0, "the same name".to_string())))
+            .or_else(|| same_job(use_when, &item.item.use_when));
         if let Some((score, why)) = found {
             consider(
                 score,
@@ -533,7 +542,9 @@ pub fn closest(
             continue;
         }
         let theirs = ids(&mut template.variables.iter().map(|v| v.id.clone()));
-        if let Some((score, why)) = likeness(label, &mine, &template.label, &theirs) {
+        if let Some((score, why)) = likeness(label, &mine, &template.label, &theirs)
+            .or_else(|| same_job(use_when, &template.job))
+        {
             consider(
                 score,
                 CloseMatch {
@@ -706,6 +717,7 @@ mod tests {
         let found = closest(
             library.path(),
             "Chapter opener",
+            "",
             &ids(&["kicker", "title", "subtitle", "accent"]),
             None,
         )
@@ -718,6 +730,7 @@ mod tests {
         assert!(closest(
             library.path(),
             "Lower third",
+            "Somebody is introduced",
             &ids(&["person", "role"]),
             None
         )
@@ -731,16 +744,24 @@ mod tests {
             &request("Quote card"),
         )
         .unwrap();
-        let found = closest(library.path(), "Big quote card", &ids(&["quote"]), None).unwrap();
+        let found = closest(library.path(), "Big quote card", "", &ids(&["quote"]), None).unwrap();
         assert_eq!(found.id, saved.id);
         assert_eq!(found.version, Some(1));
         assert!(closest(
             library.path(),
             "Big quote card",
+            "",
             &ids(&["quote"]),
             Some(&saved.id)
         )
         .is_none());
+        // KIT-15: another look for a job one already does, a template's or a library item's.
+        let job = |when: &str| closest(library.path(), "Splash", when, &ids(&["x"]), None);
+        let found = job("To compare the numbers").unwrap();
+        assert!(found.why.contains("the same job"), "{}", found.why);
+        assert_eq!(found.id, "bars");
+        assert_eq!(job("When a new section starts").unwrap().id, saved.id);
+        assert!(job("Show a map of the parts").is_none());
     }
 
     #[test]

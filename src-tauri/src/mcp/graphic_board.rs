@@ -38,7 +38,7 @@ pub struct Planned {
     pub html: Option<String>,
     /// Its kind or where it comes from, for the tile.
     pub label: String,
-    /// Its scene type's job for the viewer (KIT-13), when the style says.
+    /// Its scene type's job for the viewer (KIT-13), when the preset says.
     pub reason: Option<String>,
     /// The sentence it sits on.
     pub said: String,
@@ -253,25 +253,20 @@ pub fn seconds(s: f64) -> String {
 }
 
 /// KIT-13's comparison of plans: the planned graphics (start, length, scene type) over a video
-/// of `length_us` against the reference's timeline in the style's playbook, by scene type and
+/// of `length_us` against the reference's timeline in the preset's playbook, by scene type and
 /// rhythm. Empty when the playbook has no timeline.
 pub fn against_playbook(
-    style: &crate::style::Style,
+    preset: &crate::preset::Preset,
     planned: &[(u64, u64, Option<String>)],
     length_us: u64,
 ) -> Vec<String> {
-    let book = &style.playbook;
+    let book = &preset.playbook;
     if book.timeline.is_empty() || length_us == 0 {
         return Vec::new();
     }
     let length_s = length_us as f64 / 1e6;
     let minutes = length_s / 60.0;
-    let known = |k: &str| {
-        style
-            .kinds
-            .iter()
-            .find(|s| s.name.eq_ignore_ascii_case(k.trim()))
-    };
+    let known = |k: &str| crate::preset::scenes::find(&preset.kinds, k);
     let ours: Vec<(f64, f64, String, bool)> = planned
         .iter()
         .map(|(start, len, kind)| {
@@ -286,8 +281,8 @@ pub fn against_playbook(
             )
         })
         .collect();
-    let theirs = crate::style::rhythm(&book.spans(), book.length_s);
-    let mine = crate::style::rhythm(&ours, length_s);
+    let theirs = crate::preset::scenes::rhythm(&book.spans(), book.length_s);
+    let mine = crate::preset::scenes::rhythm(&ours, length_s);
     let mut out = vec![
         format!(
             "Against the playbook (the reference's rhythm scaled to this video's {}):",
@@ -329,7 +324,7 @@ pub fn against_playbook(
         .collect();
     if !loose.is_empty() {
         out.push(format!(
-            "- {} {} no scene type of the style (`kind`): forced, or a new scene type to \
+            "- {} {} no scene type of the preset (`kind`): forced, or a new scene type to \
              offer the user?",
             loose.join(", "),
             if loose.len() == 1 { "has" } else { "have" }
@@ -424,26 +419,25 @@ mod tests {
 
     #[test]
     fn a_plan_is_compared_with_the_playbook_by_scene_type() {
-        let style = crate::style::Style::default()
-            .patched(&serde_json::json!({
-                "kinds": [
-                    { "name": "count-up", "trigger": "a number said" },
-                    { "name": "chapter card", "trigger": "a new part" },
-                    { "name": "quote", "trigger": "a line worth reading" }
-                ],
-                "playbook": {
-                    "lengthS": 120.0,
-                    "timeline": [
-                        { "startS": 0.0, "endS": 4.0, "kind": "chapter card", "full": true },
-                        { "startS": 10.0, "endS": 13.0, "kind": "count-up" },
-                        { "startS": 30.0, "endS": 33.0, "kind": "count-up" },
-                        { "startS": 50.0, "endS": 53.0, "kind": "count-up" },
-                        { "startS": 70.0, "endS": 73.0, "kind": "count-up" },
-                        { "startS": 90.0, "endS": 93.0, "kind": "quote" }
-                    ]
-                }
-            }))
-            .unwrap();
+        let preset: crate::preset::Preset = serde_json::from_value(serde_json::json!({
+            "kinds": [
+                { "name": "count-up", "trigger": "a number said" },
+                { "name": "chapter card", "trigger": "a new part" },
+                { "name": "quote", "trigger": "a line worth reading" }
+            ],
+            "playbook": {
+                "lengthS": 120.0,
+                "timeline": [
+                    { "startS": 0.0, "endS": 4.0, "kind": "chapter card", "full": true },
+                    { "startS": 10.0, "endS": 13.0, "kind": "count-up" },
+                    { "startS": 30.0, "endS": 33.0, "kind": "count-up" },
+                    { "startS": 50.0, "endS": 53.0, "kind": "count-up" },
+                    { "startS": 70.0, "endS": 73.0, "kind": "count-up" },
+                    { "startS": 90.0, "endS": 93.0, "kind": "quote" }
+                ]
+            }
+        }))
+        .unwrap();
         // Four minutes: about 8 count-ups, 2 chapter cards and 2 quotes at the reference's rate.
         let s = |t: u64| t * 1_000_000;
         let planned: Vec<(u64, u64, Option<String>)> = vec![
@@ -457,7 +451,7 @@ mod tests {
             (s(150), s(3), Some("quote".into())),
             (s(160), s(3), None),
         ];
-        let lines = against_playbook(&style, &planned, s(240));
+        let lines = against_playbook(&preset, &planned, s(240));
         let text = lines.join("\n");
         assert!(text.contains("reference 3.0, this plan 2.2"), "{text}");
         assert!(text.contains("this plan 1 min 17 s"), "{text}");
@@ -475,7 +469,7 @@ mod tests {
         );
         assert!(text.contains("- 9 has no scene type"), "{text}");
         // No timeline, no comparison.
-        assert!(against_playbook(&crate::style::Style::default(), &planned, s(240)).is_empty());
+        assert!(against_playbook(&crate::preset::Preset::default(), &planned, s(240)).is_empty());
     }
 
     /// With a real renderer (`AEROEDITS_GRAPHICS_RUNTIME=<dir>`): planning draws a board of the

@@ -24,7 +24,9 @@ AeroMotion.timeline()`, say what moves when (`m.enter`, `exit`, `reveal`, `empha
 `m.done()`; every move ends before the hold (`m.idle` for one that goes on). A mark that must
 stay (a brand colour) goes in `graphic.json` `signature` with why: any other raw colour, font
 or ease fails the library check, which renders it light and dark, calm and snappy.
-`blank` starts that way. GSAP 3.15 works offline: load it by file name (a plugin as
+`blank` starts that way. Flat things that look solid are classes the look brings, in the
+palette: `aero-solid` (a block, inside `aero-stage`), `aero-slab` (a thick card), `aero-tile` (an
+icon tile), `aero-tilt`, `aero-light` (the ground, lit); `--solid` sets the colour. GSAP 3.15 works offline: load it by file name (a plugin as
 `SplitText.min.js`...; a CDN link to GSAP is turned into that name). The root has no height yet when your
 script runs: to shrink text to fit, measure only boxes nothing can squeeze (`flex: none`, or a
 size in vw/vh). Design for the size `graphic_add` says the graphic was made at (the video's
@@ -45,12 +47,13 @@ post-processing, `RenderPass` first and `OutputPass` last.
 
 A style you copy, draft or suggest goes on the project before its first graphic (`library`
 `kind: style` `op: use`, or `op: set` with `saveAs`, which the project then wears), never after.
-Before the first graphic, read the project's style once (`library` `kind: style` `op: show`).
-Its kinds are scene types: a job and the trigger in the words that calls for it. Read the
+Before the first graphic, read the project's preset and style once (`library` `op: show`,
+`kind: preset`, then `kind: style`): the preset says which graphics and when, the style how they look.
+The preset's `kinds` are scene types: a job and the trigger in the words that calls for it. Read the
 transcript and mark where each trigger fires first, then pick: add each by `kind` (`graphic_add`
-gives the kind's graphic; fill its variables), follow its motion and look rules. Write a new
-graphic only when no kind's graphic shows the moment, from the kind's examples, on the roles
-and verbs; give it the `kind` still. The plan compares itself with the style's playbook. In a gaming
+gives its graphic, the style's own for it if there is one; fill its variables), follow the style's
+motion and look rules. Write a new graphic only for a job no graphic in the list does, on the roles
+and verbs; give it the `kind` still. The plan compares itself with the preset's playbook. In a gaming
 preset (the choices' `graphics.sounds`) each graphic brings its own sound: add none. Elsewhere
 sounds only when the user or the preset asks. Then mark the moments a sound fits
 with `data-cues="0.4:pop 1.2:hit"` on the root (seconds in, a role of the style's sound) and
@@ -74,7 +77,8 @@ the camera and the screen's key part leave free.
 
 The list below has the bundled templates and the user's library, each library item with when
 to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations
-(`timeline-cut`, `prompt-reply`, `count-up`, `before-after`, `app-click`, `steps-link`, `items-stack`, `device`) have a `cue`: the second into the
+(`timeline-cut`, `prompt-reply`, `count-up`, `before-after`, `app-click`, `steps-link`, `items-stack`, `device`, `levels`,
+`labelled-picture`, `video-map`, `this-or-that`, `proof-around`, `profile-card`, `table`, `crossed-out`, `share-grid`, `in-and-out`) have a `cue`: the second into the
 graphic their change (or first step) happens; set it from the word that says it (its time minus the graphic's start). They are starting points,
 not a limit: when none can show the idea, write a composition of your own (`graphic_add` with
 `blank`, then `graphic_write_file`; change it with `graphic_write_file` `edits`). Its folder in the project holds its only copy: write no copies, drafts or notes into
@@ -91,10 +95,10 @@ show what this sentence says ("Reset the chat. Keep the plan."), the numbers it 
 three things it lists, the before and after it describes. If a sentence has nothing to show,
 it gets no graphic. Propose graphics with `graphic_add` `plan: true` (adds nothing; an own one with its `html`, which adding then writes): it
 answers with a numbered picture board (each graphic over the video at its moment) and a table.
-Show the user both, one row each: start, end, kind (the style's) and template, library item or
+Show the user both, one row each: start, end, kind (the preset's) and template, library item or
 "own", what the viewer sees (for a demonstration: the start state, the change and the word that
 cues it, the end state), and the words it sits on. They answer by number ("drop 3"); add the
-kept ones in one call. When the style has a playbook, the plan ends with its scene types
+kept ones in one call. When the preset has a playbook, the plan ends with its scene types
 against the reference's: say to the user where it has fewer or more and why. Build exactly what the row says; never promise motion the graphic won't
 have.
 

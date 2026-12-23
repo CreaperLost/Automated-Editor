@@ -12,6 +12,7 @@
 //! A saved workflow (AUTO-3) is a preset the user approved on a real edit: the same settings,
 //! choices, method and rules, with its exceptions, its checks before export and where it was
 //! approved. Each change to a preset of the user's is a new version that can be restored.
+pub mod scenes;
 pub mod settings;
 pub mod store;
 pub mod workflow;
@@ -84,6 +85,13 @@ pub struct Preset {
     /// shape the method gives: the agent reads and saves them here.
     #[schemars(with = "Map<String, Value>")]
     pub choices: Map<String, Value>,
+    /// Its scene types (KIT-15): which graphics the genre uses and what in the words calls for
+    /// each. Their look is the style's.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kinds: Vec<scenes::GraphicKind>,
+    /// How the video they were read from uses them (KIT-13).
+    #[serde(skip_serializing_if = "scenes::Playbook::is_empty")]
+    pub playbook: scenes::Playbook,
     /// A faceless genre's part (GEN-1): story, script kind, voices, shot makers, pace. A
     /// production made with the preset runs the stages it picks.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -174,6 +182,7 @@ pub fn builtin() -> Vec<Preset> {
             })),
             short: Map::new(),
             choices: tutorial_choices(),
+            kinds: scenes::explains(),
             method: include_str!("methods/tutorial.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
@@ -310,6 +319,7 @@ pub fn builtin() -> Vec<Preset> {
             values: object(serde_json::json!({ "audio": faceless_audio() })),
             short: Map::new(),
             choices: faceless_choices(),
+            kinds: scenes::story(),
             faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-long.md").replace("\r\n", "\n"),
             rules: String::new(),
@@ -328,6 +338,7 @@ pub fn builtin() -> Vec<Preset> {
             })),
             short: Map::new(),
             choices: faceless_choices(),
+            kinds: scenes::story(),
             faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-short.md").replace("\r\n", "\n"),
             rules: String::new(),
@@ -392,6 +403,7 @@ fn gta6(all: &[Preset]) -> Preset {
         style: crate::style::GTA6.into(),
         values,
         choices,
+        kinds: scenes::myths(),
         method: include_str!("methods/gta6.md").replace("\r\n", "\n"),
         ..base
     }
@@ -532,6 +544,7 @@ impl Preset {
                 .validate()
                 .map_err(|e| format!("The preset's faceless part: {e}"))?;
         }
+        scenes::validate(&self.kinds, &self.playbook)?;
         workflow::validate(self)?;
         self.check_placements()?;
         Ok(())

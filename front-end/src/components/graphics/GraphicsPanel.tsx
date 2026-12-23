@@ -149,7 +149,7 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
   const here = (item: { tags: string[] }) => item.tags.includes("overlay") === overlays;
   const everyTemplate = templates.filter((t) => t.name !== "blank" && here(t));
   const mine = library.filter(here);
-  const shown = everyTemplate.filter((t) => wanted([t.name, t.label, t.description], t.tags));
+  const shown = everyTemplate.filter((t) => wanted([t.name, t.label, t.job, t.description], t.tags));
   const shownLibrary = mine.filter((i) => wanted([i.name, i.label, i.useWhen], i.tags));
   // The tags of what the All / Built-in / Mine choice shows, the most used first.
   const counts = new Map<string, number>();
@@ -261,7 +261,7 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
                 id={template.name}
                 libraryItem={false}
                 title={template.label}
-                hint={`${template.description} · ${formatSeconds(template.lengthUs)}`}
+                hint={`${template.job}. ${template.description} · ${formatSeconds(template.lengthUs)}`}
                 length={formatSeconds(template.lengthUs)}
                 handle={handle}
                 look={look}

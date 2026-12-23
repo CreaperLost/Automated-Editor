@@ -475,8 +475,8 @@ const StyleDetail: React.FC<{
           <Part title="Captions" lines={[captionLine]} empty="" play={playButton("caption", "captions")} />
           <Part
             title="Graphics"
-            lines={(s.kinds ?? []).map((k) => (k.job ? `${k.name}: ${k.job}` : k.name))}
-            empty="No kinds of its own: the agent picks from every template."
+            lines={(s.ownGraphics ?? []).map((o) => `${o.kind}: ${o.graphic}`)}
+            empty="The video's preset picks the graphics; this style gives them its look."
             play={graphicsPlay && playButton("graphics", "graphics")}
           />
           <Part

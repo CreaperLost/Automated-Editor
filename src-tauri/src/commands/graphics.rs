@@ -1256,7 +1256,7 @@ pub fn project_graphic_picture_web_impl(
 
 /// An illustration of `brief` drawn in the graphic's look, at the video's shape, by an image
 /// model on the user's OpenRouter key, brought into graphic `asset_id` (FCL-6). Paid: about
-/// 7 cents with the default model. With `mark` (FCL-16) it stands in for the real person, place
+/// 4 cents with the default model. With `mark` (FCL-16) it stands in for the real person, place
 /// or document described and the picture part labels it so on screen.
 pub fn project_graphic_picture_draw_impl(
     state: &AppState,
@@ -2200,7 +2200,13 @@ pub fn project_graphic_library_save_impl(
             .into_iter()
             .map(|d| d.id)
             .collect();
-        if let Some(close) = library::closest(&lib, &label, &variables, None) {
+        if let Some(close) = library::closest(
+            &lib,
+            &label,
+            request.use_when.as_deref().unwrap_or_default(),
+            &variables,
+            None,
+        ) {
             return Ok(LibrarySaved {
                 saved: None,
                 check: report.into(),

@@ -1,0 +1,290 @@
+<!doctype html>
+<!--
+  Table that fills in: an AeroEdits graphic (a HyperFrames composition), built on `blank`'s
+  parts. A light table on a thick card: its columns and empty rows are there from the start,
+  then the rows fill in one by one from `cue` as they are explained, the one being said tinted,
+  and one row (`highlight`) stays marked at the end. For a few things described by the same
+  questions; numbers compared to scale are `bars`.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "Title", "default": ""},
+    {"id": "columns", "type": "string", "label": "Columns (split by |, 2 to 4)", "default": "Tool | Good for | Price"},
+    {"id": "rows", "type": "string", "label": "Rows (one per line, cells split by |, up to 6)", "default": "First tool | Quick answers | Free\nSecond tool | Long writing | Paid\nThird tool | Pictures | Free"},
+    {"id": "highlight", "type": "number", "label": "Row to keep marked (0 none)", "default": 0, "min": 0, "max": 6},
+    {"id": "cue", "type": "number", "label": "First row at (s)", "default": 0.8, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Table that fills in</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      .layout { gap: 5vh; }
+      #title:empty { display: none; }
+      #table { flex: none; box-sizing: border-box; width: 78vw; border-radius: var(--surface-radius); background: var(--color-surface); --thick: 1.4vmin; }
+      .row { position: relative; display: grid; grid-template-columns: var(--columns); column-gap: 3vmin; align-items: center; padding: 1.4vmin 3.6vmin; min-height: 10.4vh; box-sizing: border-box; text-align: left; }
+      .row + .row { border-top: 0.2vmin solid color-mix(in srgb, var(--color-ink) 13%, transparent); }
+      .row.head { min-height: 8.4vh; border-radius: var(--surface-radius) var(--surface-radius) 0 0; background: color-mix(in oklab, var(--color-accent) 12%, var(--color-surface)); }
+      .cell { position: relative; z-index: 1; font-size: calc(var(--type-text) * 1.1); line-height: 1.2; overflow-wrap: break-word; min-width: 0; }
+      .cell:first-child { font-weight: 700; }
+      .head .cell { font-size: var(--type-text); font-weight: 650; color: color-mix(in oklab, var(--color-ink) 80%, var(--color-accent)); }
+      .tint, .bar { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-accent) 11%, transparent); }
+      .bar { right: auto; width: 0.9vmin; background: var(--color-accent); }
+      .blank { position: absolute; left: 0; top: 50%; width: 46%; height: 1.5vmin; margin-top: -0.75vmin; border-radius: 9vmin; background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
+      @media (orientation: portrait) {
+        .layout { gap: 3.5vh; padding-bottom: 6vh; }
+        #table { width: 88vw; }
+        .row { column-gap: 2.4vmin; min-height: 8.8vh; }
+        .row.head { min-height: 6vh; }
+        .cell { font-size: calc(var(--type-text) * 1.28); }
+        .head .cell { font-size: calc(var(--type-text) * 1.18); }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="6"
+    >
+      <div id="card-back" class="aero-light"></div>
+      <div class="layout" id="layout">
+        <h1 class="title" id="title" data-var-text="title"></h1>
+        <div class="aero-slab" id="table"></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? [...document.querySelectorAll("[data-var-text]")].find((el) => el.dataset.varText === id)?.textContent ?? "").trim();
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        if (vars[el.dataset.varText] != null) el.textContent = String(vars[el.dataset.varText]);
+      });
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const portrait = innerHeight > innerWidth;
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+      // Text a long value would push out of its box gets smaller until it fits: while more
+      // than half a line spills (a line too many), and by width too (`wide`) where the box's
+      // width doesn't follow its text. What spills after that is the letters themselves (a
+      // font whose glyphs reach past tight lines, at any size): the box grows to hold them,
+      // as shrinking would never stop.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+
+      const cells = (line) => line.split("|").map((s) => s.trim());
+      const columns = cells(text("columns")).slice(0, 4);
+      const rows = text("rows").split(/\r?\n/).filter((s) => s.trim()).slice(0, 6).map(cells);
+      const table = document.getElementById("table");
+      table.style.setProperty("--columns", columns.map((_, i) => (i ? "1fr" : "1.15fr")).join(" "));
+      fit(document.getElementById("title"));
+      const head = make("div", "row head");
+      columns.forEach((c) => head.append(make("div", "cell", c)));
+      table.append(head);
+      const made = rows.map((row) => {
+        const el = make("div", "row");
+        const tint = make("i", "tint");
+        const bar = make("i", "bar");
+        const said = columns.map((_, i) => {
+          const cell = make("div", "cell");
+          const word = make("span", "", row[i] || "");
+          const blank = make("i", "blank");
+          word.style.display = "inline-block";
+          cell.append(blank, word);
+          el.append(cell);
+          return { cell, word, blank };
+        });
+        // Behind the words, out of the columns' count.
+        el.append(tint, bar);
+        tint.style.zIndex = "0";
+        table.append(el);
+        return { tint, bar, said };
+      });
+      // Every cell one size, so the table reads as one.
+      const all = [...table.querySelectorAll(".row:not(.head) .cell")];
+      let size = parseFloat(getComputedStyle(all[0] || table).fontSize);
+      const least = Math.min(innerWidth, innerHeight) * 0.0285;
+      const room = innerHeight * (text("title") ? 0.6 : 0.78);
+      while (size > least && (table.offsetHeight > room || all.some((c) => c.scrollWidth > c.clientWidth + 2))) {
+        size -= 1;
+        all.forEach((c) => (c.style.fontSize = `${size}px`));
+      }
+      const heads = [...table.querySelectorAll(".head .cell")];
+      if (size < parseFloat(getComputedStyle(heads[0] || table).fontSize)) heads.forEach((c) => (c.style.fontSize = `${Math.max(least, size)}px`));
+      if (table.offsetHeight > room) table.querySelectorAll(".row").forEach((row) => Object.assign(row.style, { minHeight: "0", paddingBlock: "0.9vmin" }));
+      const n = Math.max(1, made.length);
+      const cue = Math.min(Math.max(num("cue", 0.8), 0.4), Math.max(0.4, length * 0.35));
+      const last = Math.max(cue, length * 0.5 - 0.6);
+      const every = n > 1 ? (last - cue) / (n - 1) : 0;
+      const keep = Math.round(num("highlight", 0));
+      m.enter("#title", 0.05);
+      m.enter("#table", 0.1);
+      made.forEach(({ tint, bar, said }, i) => {
+        const at = cue + every * i;
+        tl.set([tint, bar], { opacity: 0 }, 0);
+        tl.to([tint, bar], { opacity: 1, duration: 0.15 }, at);
+        said.forEach(({ word, blank }, c) => {
+          const start = at + c * Math.min(0.09, every ? every / 5 : 0.09);
+          tl.to(blank, { opacity: 0, duration: 0.12 }, start);
+          m.enter(word, start, { duration: Math.min(400, m.n.duration), distance: Math.min(0.8, m.n.distance) });
+        });
+        const over = i < n - 1 ? at + every : at + 0.45;
+        if (keep !== i + 1) tl.to([tint, bar], { opacity: 0, duration: 0.15 }, over);
+      });
+      if (keep >= 1 && keep <= n - 1) tl.set({}, {}, 0);
+      // Full screen: cut in and out unless AeroEdits asks for an ease.
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

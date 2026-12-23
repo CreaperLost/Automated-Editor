@@ -211,15 +211,20 @@ pub fn arrange(
             )),
             ..Default::default()
         },
-        Layout::Bubble(b) => Arrangement {
-            screen: Some(screen_in(
-                full,
-                b.screen.fills(canvas.width, canvas.height),
-                0.0,
-            )),
-            camera: Some(bubble_slot(b, style, canvas, camera_src)),
-            seam: None,
-        },
+        Layout::Bubble(b) => {
+            let mut camera = bubble_slot(b, style, canvas, camera_src);
+            let fill = b.screen.fills(canvas.width, canvas.height);
+            let beside = (!fill)
+                .then(|| beside_card(b, canvas, camera.rect))
+                .flatten();
+            // Nothing lies under a card with the screen beside it: it never hides for the mouse.
+            camera.bubble = beside.is_none();
+            Arrangement {
+                screen: Some(screen_in(beside.unwrap_or(full), fill, 0.0)),
+                camera: Some(camera),
+                seam: None,
+            }
+        }
         Layout::CameraOnly(c) => {
             let frac = c.size_pct.clamp(super::MIN_CAMERA_ONLY_PCT, 100.0) / 100.0;
             let rect = if frac >= 1.0 { full } else { full.scaled(frac) };
@@ -365,11 +370,11 @@ pub fn fitted_screen(area: Rect, style: &EditLayout, src: (u32, u32), unit: f32)
 
 /// A bubble's size on the canvas, for a camera picture of `src`.
 pub fn bubble_size(b: &Bubble, canvas_w: u32, canvas_h: u32, src: (u32, u32)) -> (u32, u32) {
-    let frac = b
-        .size_pct
-        .clamp(super::MIN_BUBBLE_PCT, super::MAX_BUBBLE_PCT)
-        / 100.0;
+    let frac = b.size_pct.clamp(super::MIN_BUBBLE_PCT, b.shape.max_pct()) / 100.0;
     let target = (((canvas_w.min(canvas_h) as f32) * frac).round() as u32).max(8);
+    if b.shape == CameraShape::Tall {
+        return ((target as f32 * 9.0 / 16.0).round() as u32, target);
+    }
     let (src_w, src_h) = src;
     if src_w == 0 || src_h == 0 {
         return (target, target);
@@ -424,13 +429,28 @@ pub fn bubble_corners(b: &Bubble, bubble_w: u32, bubble_h: u32) -> Corners {
     match b.shape {
         CameraShape::Circle => Corners::Circle,
         CameraShape::Squircle => Corners::Squircle,
-        CameraShape::Rect | CameraShape::Square => Corners::Round(
+        CameraShape::Rect | CameraShape::Square | CameraShape::Tall => Corners::Round(
             b.roundness_pct.clamp(0.0, super::MAX_ROUNDNESS_PCT) / 100.0
                 * bubble_w.min(bubble_h) as f32,
         ),
     }
 }
 
+/// The part of a landscape canvas left beside a big tall card at a side, for the screen.
+fn beside_card(b: &Bubble, canvas: Canvas, card: Rect) -> Option<Rect> {
+    let big = b.shape == CameraShape::Tall && b.size_pct > super::MAX_BUBBLE_PCT;
+    if !big || !canvas.landscape() {
+        return None;
+    }
+    let (w, h) = (canvas.width as f32, canvas.height as f32);
+    match b.spot.cell()?.0 {
+        0 => Some(Rect::new(card.x + card.w, 0.0, w - card.x - card.w, h)),
+        2 => Some(Rect::new(0.0, 0.0, card.x, h)),
+        _ => None,
+    }
+}
+
+/// The bubble on the canvas, its border and shadow the style's.
 fn bubble_slot(b: &Bubble, style: &EditLayout, canvas: Canvas, src: (u32, u32)) -> CameraSlot {
     let (w, h) = bubble_size(b, canvas.width, canvas.height, src);
     let border = crate::render::border_reach(style, canvas.unit, w, h);
@@ -590,6 +610,40 @@ mod tests {
         .unwrap();
         assert_eq!((camera.rect.w, camera.rect.h), (243.0, 243.0));
         assert!(matches!(camera.corners, Corners::Round(r) if (r - 24.3).abs() < 0.01));
+    }
+
+    /// Big at a side the screen moves over beside it; in a corner it sits over the screen.
+    #[test]
+    fn a_tall_card_is_9_16_and_the_screen_sits_beside_a_big_one() {
+        let wide = Canvas::new(1920, 1080);
+        let made = |name: &str, canvas| {
+            let layout = crate::layouts::built_in(name).unwrap();
+            layout.validate().unwrap();
+            arrange(&layout, &style(), canvas, BOTH)
+        };
+        let big = made("Tall card", wide);
+        let camera = big.camera.unwrap();
+        assert_eq!((camera.rect.w, camera.rect.h), (559.0, 994.0));
+        assert_eq!(camera.rect.x, 1920.0 - 559.0 - 32.0);
+        assert!(!camera.bubble);
+        let screen = big.screen.unwrap().rect;
+        assert!(screen.x + screen.w <= camera.rect.x, "{screen:?}");
+        let corner = made("Tall card, corner", wide);
+        let camera = corner.camera.unwrap();
+        assert_eq!((camera.rect.w, camera.rect.h), (304.0, 540.0));
+        assert!(camera.bubble);
+        assert_eq!(corner.screen.unwrap().rect.x, 0.0);
+        // On 9:16 it stands over the screen, inside the frame.
+        let phone = made("Tall card", Canvas::new(1080, 1920)).camera.unwrap();
+        assert_eq!((phone.rect.w, phone.rect.h), (559.0, 994.0));
+        assert!(phone.bubble);
+        // Only a tall card goes past 60 %.
+        assert!(Layout::Bubble(Bubble {
+            size_pct: 92.0,
+            ..Bubble::default()
+        })
+        .validate()
+        .is_err());
     }
 
     /// The whole border shows: the gap starts outside it, torn paper included.

@@ -17,13 +17,13 @@ export function styleDescription(view: StyleView, parts?: PartsView): string {
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** What a style holds, in a few words: "12 graphic kinds · 2 sounds · captions karaoke". */
+/** What a style holds, in a few words: "2 own graphics · 2 sounds · captions karaoke". */
 export function styleCounts(view: StyleView): string {
   const s = view.style;
-  const kinds = s.kinds?.length ?? 0;
+  const own = s.ownGraphics?.length ?? 0;
   const sounds = s.sound?.cues?.length ?? 0;
   return [
-    kinds ? count(kinds, "graphic kind") : "",
+    own ? count(own, "own graphic") : "",
     sounds ? count(sounds, "sound") : "",
     `captions ${s.captions.style}`,
   ]

@@ -1245,7 +1245,7 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     let duration_us = document.duration_us();
     let mut beats = visuals::gather(document, &root);
     visuals::caption(&mut beats, &words);
-    let hold = visuals::hold_for(&crate::style::of(document), &production.genre);
+    let hold = visuals::hold_for(&crate::preset::of(document), &production.genre);
     let (errors, notes) = visuals::judge(
         &beats,
         &words,
@@ -2002,13 +2002,42 @@ mod tests {
         assert!(!view.review_current && view.accepted_at.is_none());
     }
 
-    /// One short sentence through OpenRouter with the channel's voice, on the real key. Run by
-    /// hand: `cargo test --lib live_voice -- --ignored`.
+    /// One short sentence through OpenRouter on the real key, with the channel's voice or each
+    /// of `AEROEDITS_VOICES=<model>|<voice>|<how>|<text>;…`, into `AEROEDITS_VOICES_OUT`. Run by
+    /// hand: `cargo test --lib live_voice -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn live_voice() {
         use faceless::voice::{OpenRouter, Speak, VoiceSettings};
         let speak = OpenRouter::from_keychain().expect("an OpenRouter key");
+        if let Ok(asked) = std::env::var("AEROEDITS_VOICES") {
+            let out = std::path::PathBuf::from(std::env::var("AEROEDITS_VOICES_OUT").unwrap());
+            let speak = &speak;
+            let out = &out;
+            std::thread::scope(|scope| {
+                for (n, one) in asked.split(';').enumerate() {
+                    scope.spawn(move || {
+                        let parts: Vec<&str> = one.split('|').collect();
+                        let [model, voice, how, text] = parts[..] else {
+                            panic!("{one}: not <model>|<voice>|<how>|<text>");
+                        };
+                        let name = model.rsplit('/').next().unwrap();
+                        match speak.speak(model, voice, text, how) {
+                            Ok(audio) => {
+                                std::fs::write(
+                                    out.join(format!("{n:02}-{name}-{voice}.mp3")),
+                                    &audio,
+                                )
+                                .unwrap();
+                                println!("ok {n:02} {name} {voice} {} bytes", audio.len());
+                            }
+                            Err(e) => println!("FAILED {n:02} {name} {voice}: {e}"),
+                        }
+                    });
+                }
+            });
+            return;
+        }
         let settings = VoiceSettings::default();
         let audio = speak
             .speak(

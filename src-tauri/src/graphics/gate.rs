@@ -40,7 +40,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Bumped when the checks change, so older results are not reused.
-const GATE_VERSION: u32 = 6;
+const GATE_VERSION: u32 = 7;
 /// The two lengths the gate plays a graphic at.
 pub const SHORT_US: u64 = 3_000_000;
 pub const LONG_US: u64 = 8_000_000;
@@ -147,6 +147,7 @@ fn check(id: &str, label: &str, status: Status, reason: impl Into<String>) -> Ch
 /// copy wears.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Cell {
+    colours: &'static str,
     set: ColorSet,
     motion: &'static str,
     type_: &'static str,
@@ -154,6 +155,7 @@ struct Cell {
 
 impl Cell {
     const BASE: Cell = Cell {
+        colours: "app",
         set: ColorSet::Light,
         motion: "calm",
         type_: "app",
@@ -163,6 +165,7 @@ impl Cell {
         (
             "dc",
             Cell {
+                colours: "app",
                 set: ColorSet::Dark,
                 motion: "calm",
                 type_: "app",
@@ -171,6 +174,7 @@ impl Cell {
         (
             "ls",
             Cell {
+                colours: "app",
                 set: ColorSet::Light,
                 motion: "snappy",
                 type_: "app",
@@ -180,6 +184,7 @@ impl Cell {
             "ds",
             // Another type too: a serif with square corners and no shadow.
             Cell {
+                colours: "app",
                 set: ColorSet::Dark,
                 motion: "snappy",
                 type_: "broadsheet",
@@ -187,16 +192,46 @@ impl Cell {
         ),
     ];
 
+    /// Light and dark cells for each built-in style whose parts are its own (KIT-15): a new
+    /// graphic is drawn in every style, and a new style on every graphic, with no list to keep.
+    fn styles() -> Vec<[Cell; 2]> {
+        static BUILTIN: std::sync::LazyLock<Vec<crate::style::Style>> =
+            std::sync::LazyLock::new(crate::style::builtin);
+        let mut out: Vec<[Cell; 2]> = Vec::new();
+        for style in BUILTIN.iter() {
+            let light = Cell {
+                colours: &style.parts.colours,
+                set: ColorSet::Light,
+                motion: &style.parts.motion,
+                type_: &style.parts.type_,
+            };
+            if light.colours != Cell::BASE.colours && !out.iter().any(|[l, _]| *l == light) {
+                out.push([
+                    light,
+                    Cell {
+                        set: ColorSet::Dark,
+                        ..light
+                    },
+                ]);
+            }
+        }
+        out
+    }
+
     fn label(&self) -> String {
+        if self.colours != Cell::BASE.colours {
+            return format!("{} style colours, {}", self.colours, self.set.as_str());
+        }
         match self.type_ {
             "app" => format!("{}, {}", self.set.as_str(), self.motion),
             type_ => format!("{}, {}, {type_} type", self.set.as_str(), self.motion),
         }
     }
 
-    /// The style a copy in this cell wears: the App palette with this motion pack and type.
+    /// The style a copy in this cell wears: its palette, motion pack and type.
     fn style(&self) -> crate::style::Style {
         let mut style = crate::style::Style::default();
+        style.parts.colours = self.colours.into();
         style.parts.motion = self.motion.into();
         style.parts.type_ = self.type_.into();
         style
@@ -1115,8 +1150,12 @@ pub fn long_value(default: &str) -> String {
         .join("\n")
 }
 
-/// Another value for a string variable, with as many lines as `default`.
-fn other_value(default: &str) -> String {
+/// Another value for a string variable, with as many lines as `default`. One that lists times
+/// (its label says seconds) gets a time after the stills, so its part isn't there yet.
+fn other_value(default: &str, label: &str) -> String {
+    if label.starts_with("Seconds") {
+        return "2.9".into();
+    }
     let lines = default.split('\n').count().max(1);
     (0..lines)
         .map(|n| format!("{OTHER_VALUE}{n}"))
@@ -1418,7 +1457,10 @@ pub fn run(
     for (n, decl) in strings.iter().enumerate() {
         let mut changed = values.clone();
         let now = values[&decl.id].as_str().unwrap_or_default();
-        changed.insert(decl.id.clone(), Value::String(other_value(now)));
+        changed.insert(
+            decl.id.clone(),
+            Value::String(other_value(now, &decl.label)),
+        );
         runs.push(Run {
             key: format!("v{n}"),
             size: WIDE,
@@ -1487,6 +1529,23 @@ pub fn run(
                 cell: Some(cell),
                 at: times(LONG_US, &[0.0, 0.5, 0.75], true),
             });
+        }
+        // Each built-in style once in each shape and colour set.
+        for (n, [light, dark]) in Cell::styles().into_iter().enumerate() {
+            for (shape, size, cell) in [("w", WIDE, light), ("t", TALL, dark)] {
+                runs.push(Run {
+                    key: format!("{shape}st{n}"),
+                    size,
+                    length_us: SHORT_US,
+                    values: values.clone(),
+                    check: true,
+                    contrast: true,
+                    entrance: super::Entrance::Ease,
+                    split: false,
+                    cell: Some(cell),
+                    at: times(SHORT_US, &[0.5], false),
+                });
+            }
         }
         if source.manifest.layouts.iter().any(|l| l == "split") {
             runs.push(Run {
@@ -1815,6 +1874,11 @@ pub fn run(
         tiles.push(("16:9 dark", result("wdc").frames.first()));
         tiles.push(("16:9 snappy", result("wls").frames.first()));
         tiles.push(("9:16 dark snappy", result("tds").frames.get(1)));
+        for (n, [light, _]) in Cell::styles().into_iter().enumerate() {
+            for key in [format!("wst{n}"), format!("tst{n}")] {
+                tiles.push((light.colours, result(&key).frames.first()));
+            }
+        }
     }
     let sheet_path = results_dir.join(format!("{hash}.png"));
     contact_sheet(&tiles)
@@ -1893,7 +1957,7 @@ fn matrix(runs: &[Run], results: &[RunResult], holds: bool) -> Check {
             LABEL,
             Status::Pass,
             format!(
-                "light and dark, calm and snappy, App and Broadsheet type, 16:9 and 9:16: {} more copies fit, read and time right",
+                "light and dark, calm and snappy, every built-in style, 16:9 and 9:16: {} more copies fit, read and time right",
                 cells
             ),
         )
@@ -3138,7 +3202,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(items.lines().all(|l| l.chars().count() >= 24), "{items}");
         assert!(long_value("").starts_with("Configure the continuous"));
         assert!(long_value(&"word ".repeat(100)).chars().count() <= 145);
-        assert_eq!(other_value("a\nb\nc").lines().count(), 3);
+        assert_eq!(other_value("a\nb\nc", "Title").lines().count(), 3);
     }
 
     #[test]
@@ -3406,6 +3470,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let only = std::env::var("GATE_ONLY").unwrap_or_default();
         // Built-in templates keep their words off a short's platform bars at 9:16.
         let mut under_bars = Vec::new();
+        let mut failed = Vec::new();
         // `GATE_SHARD=2/4` checks its share of them: CI draws them on several computers.
         let shard = std::env::var("GATE_SHARD").unwrap_or_else(|_| "1/1".into());
         let (shard, shards) = shard.split_once('/').unwrap();
@@ -3444,6 +3509,15 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
             let asset =
                 super::super::create(root.path(), template.name, None, &Map::new()).unwrap();
             let dir = super::super::folder(root.path(), &asset.id);
+            // `GATE_LIVE=1` draws the file as it is on disk now, so a fix needs no new build.
+            if std::env::var_os("GATE_LIVE").is_some() {
+                let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("graphics/templates")
+                    .join(template.name)
+                    .join("index.html");
+                let html = std::fs::read(file).unwrap();
+                super::super::write_file(&dir, "index.html", &html).unwrap();
+            }
             let cache = super::super::cache_folder(root.path(), &asset.id);
             let report = run(&dir, &cache, &cancel, &mut quiet).unwrap();
             eprintln!(
@@ -3458,7 +3532,10 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 let to = Path::new(&keep).join(format!("{}.png", template.name));
                 std::fs::copy(report.sheet.as_deref().unwrap(), to).unwrap();
             }
-            assert!(report.passed, "{} fails the gate", template.name);
+            if !report.passed {
+                failed.push(template.name);
+                continue;
+            }
             let bars = report
                 .checks
                 .iter()
@@ -3546,6 +3623,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
             }
         }
         assert!(under_bars.is_empty(), "{}", under_bars.join("\n"));
+        assert!(failed.is_empty(), "{failed:?} fail the gate");
 
         let asset =
             super::super::create(root.path(), "blank", Some("Launch"), &Map::new()).unwrap();

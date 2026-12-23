@@ -4,7 +4,7 @@ import { InspectorSection, MoreSettings, RangeRow } from "../inspector/Inspector
 import { CameraBorder } from "./CameraBorder";
 import { MovingPicture } from "./MovingPicture";
 import { StyleFromReferences } from "./StyleFromReferences";
-import { StyleKindsEditor } from "./StyleKindsEditor";
+import { StyleMotionEditor } from "./StyleMotionEditor";
 import { CaptionSample, StyleSample, backgroundCss, type SampleLook } from "./StyleSample";
 import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/CaptionsSection";
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
@@ -703,11 +703,11 @@ export const StylePanel: React.FC = () => {
 
       <InspectorSection
         id="style-kinds"
-        title="Scene types and motion"
+        title="Motion and its own graphics"
         icon={Shapes}
-        help="The kinds of graphics this style uses: why each is there (its job and what in the words calls for it), when, how it looks and its graphics. The agent picks graphics by these. Motion is how they move, in words."
+        help="Motion is how its graphics move, in words. Which graphics a video uses, and when, is its preset's; here a style can bring up to 4 of its own, each used in place of the preset's for one kind (its name in the preset, like verdict)."
       >
-        <StyleKindsEditor style={s} onChange={change} />
+        <StyleMotionEditor style={s} onChange={change} />
       </InspectorSection>
 
       <InspectorSection id="style-captions" title="Captions" icon={Captions}>
@@ -794,6 +794,12 @@ export const StylePanel: React.FC = () => {
               />
             </>
           )}
+          <Toggle
+            label="Soft dark blur behind the words"
+            hint="Where the camera fills the picture. The words stay off the face"
+            checked={s.captions.softShade ?? false}
+            onChange={(softShade) => set("captions", { softShade })}
+          />
         </MoreSettings>
         <MoreSettings>
           <Toggle label="Outline" checked={s.captions.outline} onChange={(outline) => set("captions", { outline })} />

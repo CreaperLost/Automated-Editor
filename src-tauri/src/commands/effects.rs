@@ -182,6 +182,22 @@ pub fn project_effect_add_with_impl(
         return Err(format!("A {} is set on its graphic", kind.label()));
     }
     let (document, root) = document_and_root(state, &project_handle)?;
+    if kind == EffectKind::ClearIn {
+        // George: only where it is appropriate, never the start of a gaming video or a short.
+        let gaming = crate::preset::of(&document)
+            .choices
+            .get("graphics")
+            .and_then(|g| g.get("sounds"))
+            .and_then(|s| s.as_bool())
+            == Some(true);
+        if gaming || crate::style::is_portrait(&document) {
+            return Err(
+                "A blurred opening is for a long explainer, not a gaming video or a \
+                 short: start on the action"
+                    .into(),
+            );
+        }
+    }
     if kind.sound() {
         return add_sound(
             state,
@@ -352,6 +368,9 @@ pub fn project_effect_move_impl(
             | EffectKind::Tint
             | EffectKind::CamPunch
             | EffectKind::BackdropFlash
+            | EffectKind::Verdict
+            | EffectKind::FailFace
+            | EffectKind::ClearIn
     ) {
         return Err(format!("A {} covers the whole frame", effect.kind.label()));
     }

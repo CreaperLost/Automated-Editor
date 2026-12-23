@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { EyeOff, Grid3x3, Sparkles, Sun, X, ZoomIn } from "lucide-react";
+import { EyeOff, Grid3x3, Highlighter, Sparkles, Sun, X, ZoomIn } from "lucide-react";
 import { create } from "zustand";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
@@ -15,6 +15,7 @@ const TOOLS: { kind: EffectKind; label: string; icon: typeof Sun; hint: string }
   { kind: "hide", label: "Hide", icon: EyeOff, hint: "Cover a part of the screen with a block: the safest way to keep it out" },
   { kind: "spotlight", label: "Spotlight", icon: Sun, hint: "Dim the screen around a part of it" },
   { kind: "magnify", label: "Magnify", icon: ZoomIn, hint: "Show a part of the screen larger" },
+  { kind: "marker", label: "Marker", icon: Highlighter, hint: "A highlighter sweeps over the words you box. One line at a time" },
 ];
 
 const KIND_LABEL: Record<EffectKind, string> = {
@@ -36,6 +37,10 @@ const KIND_LABEL: Record<EffectKind, string> = {
   tint: "Tint build-up",
   camPunch: "Camera punch",
   backdropFlash: "Background flash",
+  marker: "Marker",
+  verdict: "Verdict colour",
+  failFace: "Face in black and white",
+  clearIn: "Blurred opening",
 };
 
 /** The effect tool in hand, shared by the tool buttons (in the preview bar) and the overlay. */

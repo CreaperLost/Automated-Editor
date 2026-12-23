@@ -292,6 +292,8 @@ pub struct SceneEvaluator {
     push_ins: std::cell::OnceCell<std::collections::HashMap<String, f32>>,
     /// The camera's colour grade as one table (FX-5), read once.
     camera_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
+    /// The camera's in black and white, for a fail (`fail_face`).
+    grey_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// And the screen's.
     screen_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// Where the camera fills the frame, for the graphics that ease in over it.
@@ -299,6 +301,10 @@ pub struct SceneEvaluator {
     /// Whether graphics are kept off the face (GFX-12), and where each graphic clip goes for
     /// it, by clip id and the render looked at.
     clear_face: std::cell::OnceCell<bool>,
+    /// The window each graphic leaves for the video, by its media and the renders' generation.
+    graphic_windows: std::cell::RefCell<
+        std::collections::HashMap<(String, u64), Option<crate::graphics::window::Window>>,
+    >,
     /// Every frame is the final one, even with a preview's decoders (see [`Self::settled`]).
     settled: bool,
     graphic_moves: std::cell::RefCell<
@@ -385,8 +391,11 @@ impl MediaLookups {
 #[derive(Default)]
 struct CaptionCache {
     raster: Option<(usize, Option<crate::captions::CueRaster>)>,
-    frame: Option<((usize, Vec<crate::captions::WordState>), VideoFrame)>,
+    frame: Option<(CaptionKey, VideoFrame)>,
 }
+
+/// What a caption's picture was drawn for: its cue, its words' states and a verdict's colour.
+type CaptionKey = (usize, Vec<crate::captions::WordState>, Option<[u8; 3]>);
 
 /// State worth keeping when the playback worker rebuilds its evaluator after a seek or an
 /// edit: the GPU device (slow to create), the background if the layout kept it, and the
@@ -613,6 +622,8 @@ impl SceneEvaluator {
             camera_framing: Default::default(),
             push_ins: std::cell::OnceCell::new(),
             camera_grade: std::cell::OnceCell::new(),
+            grey_grade: std::cell::OnceCell::new(),
+            graphic_windows: std::cell::RefCell::new(std::collections::HashMap::new()),
             screen_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
             clear_face: std::cell::OnceCell::new(),
@@ -1074,7 +1085,19 @@ impl SceneEvaluator {
         let unit = crate::render::layout_px_unit(self.width, self.height);
         let screen_clip = shown.screen.map(|(_, clip)| clip);
         let local = screen_clip.map(at);
-        let frame = layouts.frame_at(edited_us);
+        // A fail: the face alone, in black and white, pushed in on slowly.
+        let alone = crate::layouts::Layout::CameraOnly(Default::default());
+        let fail_face = screen_clip.filter(|_| webcam.is_some()).and_then(|clip| {
+            crate::effects::fail_face_at(&self.document.effects, &clip.asset, real(clip))
+        });
+        let frame = match fail_face {
+            Some(_) => crate::layouts::resolve::Frame {
+                from: &alone,
+                to: &alone,
+                weight: 1.0,
+            },
+            None => layouts.frame_at(edited_us),
+        };
         let canvas = Canvas {
             width: self.width,
             height: self.height,
@@ -1160,6 +1183,18 @@ impl SceneEvaluator {
                 crate::effects::on_screen_at(&self.document.effects, &clip.asset, local)
             {
                 let a = effect.area;
+                if effect.kind == crate::effects::EffectKind::Marker {
+                    // It sweeps in whole and only its end fades.
+                    let late = local + crate::effects::EASE_US >= effect.end_us;
+                    scene.push_marker(
+                        [a.x, a.y, a.w, a.h],
+                        effect.arrow_rgb(),
+                        effect.amount() * if late { weight } else { 1.0 },
+                        crate::effects::marker_sweep(effect, local),
+                        unit,
+                    )?;
+                    continue;
+                }
                 scene.push_screen_effect(
                     effect.kind,
                     [a.x, a.y, a.w, a.h],
@@ -1213,7 +1248,7 @@ impl SceneEvaluator {
                     .unwrap_or(1.0)
             });
             let slot = crate::layouts::arrange::CameraSlot {
-                punch_in: slot.punch_in.max(1.0) * push,
+                punch_in: slot.punch_in.max(1.0) * push * fail_face.unwrap_or(1.0),
                 ..slot
             };
             let uv =
@@ -1224,7 +1259,19 @@ impl SceneEvaluator {
                 crate::render::grade::project_table(&self.root, &style.webcam_grade)
                     .map(std::sync::Arc::new)
             });
-            if let Some(lut) = grade {
+            let grey = fail_face.and_then(|_| {
+                self.grey_grade
+                    .get_or_init(|| {
+                        let grade = crate::style::Grade {
+                            saturation: -1.0,
+                            ..style.webcam_grade.clone()
+                        };
+                        crate::render::grade::project_table(&self.root, &grade)
+                            .map(std::sync::Arc::new)
+                    })
+                    .as_ref()
+            });
+            if let Some(lut) = grey.or(grade.as_ref()) {
                 scene.grade_camera(lut.clone());
             }
             // The person over a blurred, left-out or plain background (FX-1), or cut out of
@@ -1350,6 +1397,23 @@ impl SceneEvaluator {
             } else {
                 (x, y)
             };
+            let shade = self.document.captions.soft_shade
+                && [&from, &to].iter().all(|parts| {
+                    parts.camera.is_some_and(|c| {
+                        c.rect.w >= self.width as f32 * 0.95
+                            && c.rect.h >= self.height as f32 * 0.95
+                    })
+                });
+            let ((x, y), shaded) = if shade {
+                let size = (caption.width, caption.height);
+                let (at, part, weight) = self.key_line((x, y), size, edited_us);
+                (at, Some((part, weight)))
+            } else {
+                ((x, y), None)
+            };
+            if let Some((part, weight)) = shaded {
+                scene.push_soft_shade(part, weight)?;
+            }
             scene.push_caption(caption, x, y);
         }
         self.push_pop_words(&mut scene, edited_us);
@@ -1361,7 +1425,9 @@ impl SceneEvaluator {
     /// that, a tint builds over it, then a flash covers it (HYP-2):
     /// captions and the graphics over everything stay still and clear.
     fn push_frame_effects(&self, scene: &mut Scene, asset: &str, local: u64) -> Result<(), String> {
-        use crate::effects::{cam_punch_at, flash_at, frame_view_at, tint_at, EffectKind};
+        use crate::effects::{
+            cam_punch_at, clear_in_at, flash_at, frame_view_at, tint_at, verdict_at, EffectKind,
+        };
         let effects = &self.document.effects;
         if !effects.iter().any(|e| e.kind.whole_frame()) {
             return Ok(());
@@ -1392,6 +1458,14 @@ impl SceneEvaluator {
         let view = frame_view_at(effects, asset, local, w, h, point);
         scene.move_frame(view);
         scene.punch_camera(cam_punch_at(effects, asset, local));
+        let blurred = clear_in_at(effects, asset, local);
+        if blurred > 0.0 {
+            let canvas = (0, 0, scene.width, scene.height);
+            scene.push_blur_behind(canvas, blurred, (blurred * 2.5).min(1.0))?;
+        }
+        if let Some((rgb, strength, _)) = verdict_at(effects, asset, local) {
+            scene.push_tint(rgb.map(|v| v as f32 / 255.0), strength)?;
+        }
         if let Some((rgb, strength)) = tint_at(effects, asset, local) {
             scene.push_tint(rgb, strength)?;
         }
@@ -1515,8 +1589,11 @@ impl SceneEvaluator {
                 }),
                 _ => None,
             };
+            let window = self.graphic_window(clip, rect);
             let moved = match &job {
-                PictureJob::Video(path, _) if !behind_person => self.graphic_move(clip, path),
+                PictureJob::Video(path, _) if !behind_person && window.is_none() => {
+                    self.graphic_move(clip, path)
+                }
                 _ => None,
             };
             let mut frame = match job.run(&self.root, self.decode_limit, false) {
@@ -1525,6 +1602,15 @@ impl SceneEvaluator {
                 Err(_) => continue,
             };
             frame.pts_us = edited_us;
+            // The whole picture so far shrinks into the graphic's window (a video page).
+            if let Some(window) = window {
+                let view = window.view_at(
+                    edited_us.saturating_sub(clip.start_us),
+                    clip.duration_us,
+                    (self.width as f32, self.height as f32),
+                );
+                scene.move_all(view);
+            }
             if let Some((amount, weight)) = crate::effects::behind(
                 &self.document.effects,
                 crate::effects::EffectKind::BlurBehind,
@@ -1555,6 +1641,28 @@ impl SceneEvaluator {
             }
         }
         Ok(())
+    }
+
+    /// The window graphic `clip` leaves for the video, when it has one and fills the frame.
+    fn graphic_window(
+        &self,
+        clip: &Clip,
+        rect: (u32, u32, u32, u32),
+    ) -> Option<crate::graphics::window::Window> {
+        if rect != (0, 0, self.width, self.height) {
+            return None;
+        }
+        let key = (clip.asset.clone(), crate::graphics::render::generation());
+        *self
+            .graphic_windows
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let entry =
+                    crate::graphics::folder(&self.root, &clip.asset).join(crate::graphics::ENTRY);
+                let html = std::fs::read_to_string(entry).ok()?;
+                crate::graphics::window::Window::of(&html, self.height > self.width)
+            })
     }
 
     /// Where graphic `clip`, played from `render`, goes so it leaves the face free (GFX-12):
@@ -1600,6 +1708,55 @@ impl SceneEvaluator {
         };
         self.graphic_moves.borrow_mut().insert(key, moved);
         moved
+    }
+
+    /// Where a caption of `size` meant for `at` goes on a camera that fills the frame, the part
+    /// of the picture to shade behind it, and how strongly at `edited_us`. One place for as long
+    /// as the caption shows: clear of the face at its start, middle and end.
+    fn key_line(
+        &self,
+        at: (u32, u32),
+        size: (u32, u32),
+        edited_us: u64,
+    ) -> ((u32, u32), (u32, u32, u32, u32), f32) {
+        let canvas = (self.width, self.height);
+        let (cw, ch) = (self.width as f32, self.height as f32);
+        let mut around = crate::graphics::clear::Around::default();
+        let mut weight = 1.0;
+        let cues = self.caption_cues.get().map_or(&[][..], |c| c.as_slice());
+        if let Some(index) = crate::captions::cue_at(cues, edited_us) {
+            let cue = &cues[index];
+            weight = crate::captions::shade_weight(cues, index, edited_us);
+            for t in [
+                cue.start_us,
+                (cue.start_us + cue.end_us) / 2,
+                cue.end_us.saturating_sub(1),
+            ] {
+                self.look_around(t, &mut around);
+            }
+        }
+        // The faces it has to clear, as one box.
+        let face = around
+            .faces
+            .iter()
+            .map(|f| {
+                (
+                    f.0 as f32,
+                    f.1 as f32,
+                    (f.0 + f.2) as f32,
+                    (f.1 + f.3) as f32,
+                )
+            })
+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))
+            .unwrap_or((0.35, 0.12, 0.65, 0.78));
+        let face = (
+            face.0 * cw,
+            face.1 * ch,
+            (face.2 - face.0) * cw,
+            (face.3 - face.1) * ch,
+        );
+        let (at, part) = crate::captions::off_the_face(at, size, canvas, face);
+        (at, part, weight)
     }
 
     /// Adds where the face, the camera and the captions are at `edited_us`.
@@ -2492,10 +2649,24 @@ impl SceneEvaluator {
         let look = self
             .caption_look
             .get_or_init(|| crate::captions::CaptionLook::of(&self.document));
-        let states = crate::captions::word_states(cue, settings.style, look, edited_us);
+        let mut states = crate::captions::word_states(cue, settings.style, look, edited_us);
+        // The words of a verdict take its colour, from when it lands.
+        let verdict = self.screen_clip_at(edited_us).and_then(|(asset, local)| {
+            crate::effects::verdict_at(&self.document.effects, &asset, local)
+        });
+        if let Some((_, _, since)) = verdict {
+            let from = edited_us.saturating_sub(since);
+            for (state, word) in states.iter_mut().zip(&cue.words) {
+                state.active = if word.end_us > from { 1.0 } else { 0.0 };
+            }
+        }
+        // Lighter than the picture's tint, so the words still read on it.
+        let verdict = verdict.map(|(rgb, _, _)| rgb.map(|v| v + ((255 - v) as f32 * 0.45) as u8));
         let mut cache = self.caption_cache.borrow_mut();
         let frame = match &cache.frame {
-            Some((key, frame)) if key.0 == index && key.1 == states => frame.clone(),
+            Some((key, frame)) if key.0 == index && key.1 == states && key.2 == verdict => {
+                frame.clone()
+            }
             _ => {
                 if cache.raster.as_ref().map(|(i, _)| *i) != Some(index) {
                     let raster = crate::captions::rasterize_cue(
@@ -2508,8 +2679,17 @@ impl SceneEvaluator {
                     cache.raster = Some((index, raster));
                 }
                 let raster = cache.raster.as_ref()?.1.as_ref()?;
-                let frame = crate::captions::colorize(raster, settings, look, &states);
-                cache.frame = Some(((index, states), frame.clone()));
+                let frame = match verdict {
+                    Some([r, g, b]) => {
+                        let settings = crate::captions::CaptionSettings {
+                            active_color: format!("#{r:02X}{g:02X}{b:02X}"),
+                            ..settings.clone()
+                        };
+                        crate::captions::colorize(raster, &settings, look, &states)
+                    }
+                    None => crate::captions::colorize(raster, settings, look, &states),
+                };
+                cache.frame = Some(((index, states, verdict), frame.clone()));
                 frame
             }
         };
@@ -6405,6 +6585,139 @@ mod tests {
         assert!(json.get("pixels").is_none());
         assert!(json.get("samples").is_none());
         assert_eq!(json["state"], "idle");
+    }
+
+    /// Draws the looks of STY-3 the app itself makes (the tall cards, a key line, the effects)
+    /// over a copied recording with a screen and a webcam, both shapes, for looking at.
+    /// `AEROEDITS_LOOKS=<copied .aero>`, `AEROEDITS_LOOKS_OUT=<folder>`.
+    #[test]
+    #[ignore = "set AEROEDITS_LOOKS to a copied recording"]
+    fn new_looks_probe() {
+        use crate::effects::{Area, EffectKind, Hype, ScreenEffect};
+        use crate::layouts::Layout;
+        let out = PathBuf::from(std::env::var("AEROEDITS_LOOKS_OUT").unwrap());
+        let work = tempfile::tempdir().unwrap();
+        let recording = PathBuf::from(std::env::var("AEROEDITS_LOOKS").unwrap());
+        let folder = crate::project::folder::create_project_folder(
+            &work.path().join("projects"),
+            "Looks",
+            Some(&recording),
+        )
+        .unwrap();
+        let reader = crate::project::ProjectReader::open(&folder).unwrap();
+        let base = reader.document().clone();
+        let asset = reader.summary.assets[0].id.clone();
+        let key = format!("{asset}.mic");
+        let words = ["this", "one", "line", "changes", "everything"]
+            .iter()
+            .enumerate()
+            .map(|(i, w)| crate::transcript::test_word(w, i as u64 * 500, i as u64 * 500 + 450))
+            .collect();
+        crate::transcript::store::save_transcript(
+            &folder,
+            &crate::transcript::Transcript::new(
+                key,
+                crate::transcript::ProviderKind::ElevenLabs,
+                "scribe_v2".into(),
+                None,
+                words,
+            ),
+        )
+        .unwrap();
+        let effect = |kind, area: [f32; 4], color: Option<&str>| ScreenEffect {
+            id: "fx1".into(),
+            kind,
+            asset: Some(asset.clone()),
+            start_us: 0,
+            end_us: 2_400_000,
+            area: Area {
+                x: area[0],
+                y: area[1],
+                w: area[2],
+                h: area[3],
+            },
+            amount: None,
+            graphic: None,
+            hype: color.map(|c| Hype {
+                color: Some(c.into()),
+                ..Default::default()
+            }),
+        };
+        let whole = [0.0, 0.0, 1.0, 1.0];
+        let named = |name: &str| crate::layouts::built_in(name).unwrap();
+        let alone = || Layout::CameraOnly(Default::default());
+        let looks: Vec<(&str, Layout, bool, Option<ScreenEffect>, u64)> = vec![
+            ("tall", named("Tall card"), false, None, 1_200_000),
+            (
+                "tall-corner",
+                named("Tall card, corner"),
+                false,
+                None,
+                1_200_000,
+            ),
+            ("key-line", alone(), true, None, 1_200_000),
+            (
+                "marker",
+                Layout::default(),
+                false,
+                Some(effect(EffectKind::Marker, [0.27, 0.104, 0.3, 0.03], None)),
+                1_200_000,
+            ),
+            (
+                "verdict-yes",
+                Layout::default(),
+                true,
+                Some(effect(EffectKind::Verdict, whole, None)),
+                1_200_000,
+            ),
+            (
+                "verdict-no",
+                Layout::default(),
+                true,
+                Some(effect(EffectKind::Verdict, whole, Some("#E5262E"))),
+                1_200_000,
+            ),
+            (
+                "fail-face",
+                Layout::default(),
+                false,
+                Some(effect(EffectKind::FailFace, whole, None)),
+                2_200_000,
+            ),
+            (
+                "clear-in",
+                alone(),
+                false,
+                Some(effect(EffectKind::ClearIn, whole, None)),
+                600_000,
+            ),
+            (
+                "clear-in-later",
+                alone(),
+                false,
+                Some(effect(EffectKind::ClearIn, whole, None)),
+                2_000_000,
+            ),
+        ];
+        for (shape, w, h) in [("wide", 960, 540), ("tall", 540, 960)] {
+            for (name, layout, captions, effect, at) in &looks {
+                let mut document = base.clone();
+                document.layout.aspect_ratio = if h > w { "9:16" } else { "16:9" }.into();
+                document.layouts.base = layout.clone();
+                document.captions.enabled = *captions;
+                document.captions.soft_shade = true;
+                document.captions.emphasis = true;
+                document.effects = effect.clone().into_iter().collect();
+                let scene = scenes(&folder, document, w, h).scene_at(*at).unwrap();
+                let frame = crate::render::Compositor::composite_cpu(&scene).unwrap();
+                image::RgbImage::from_fn(frame.width, frame.height, |x, y| {
+                    let i = (y * frame.stride + x * 4) as usize;
+                    image::Rgb([frame.data[i + 2], frame.data[i + 1], frame.data[i]])
+                })
+                .save(out.join(format!("{name}-{shape}.png")))
+                .unwrap();
+            }
+        }
     }
 
     /// Draws a stretch of a project as a vertical clip or as the video, for looking at.

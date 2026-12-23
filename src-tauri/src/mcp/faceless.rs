@@ -598,8 +598,8 @@ fn voice_text(result: &fc::VoiceResult) -> String {
     }
     if v.emotions_unsent > 0 {
         out.push_str(&format!(
-            "\n{} line(s) have an emotion {} doesn't take: read plainly.",
-            v.emotions_unsent, v.model
+            "\n{} line(s) have an emotion their voice doesn't take: read plainly.",
+            v.emotions_unsent
         ));
     }
     if !v.issues.is_empty() {

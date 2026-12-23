@@ -106,6 +106,14 @@ try {
     await shot("2-preset-saved-edit");
     await page.getByRole("button", { name: "Take back" }).click();
     await page.getByRole("button", { name: "All presets" }).click();
+    // Which graphics a kind of video uses, and when (KIT-15): read, then edited.
+    await page.getByRole("list", { name: "Whole videos" }).getByRole("button", { name: /^GTA 6/ }).click();
+    await page.getByRole("region", { name: "Graphics" }).scrollIntoViewIfNeeded();
+    await shot("2-preset-graphics");
+    await page.getByRole("radio", { name: "Edit" }).click();
+    await page.getByRole("list", { name: "Graphics it uses" }).scrollIntoViewIfNeeded();
+    await shot("2-preset-graphics-edit");
+    await page.getByRole("button", { name: "All presets" }).click();
     // The other Settings pages (UI-15): General, Accounts, AI agents, Shortcuts.
     for (const [tab, step] of [["General", "2-settings-general"], ["Accounts", "2-settings-accounts"],
       ["AI agents", "2-settings-agents"], ["Shortcuts", "2-settings-shortcuts"]]) {
@@ -363,8 +371,8 @@ try {
     // Its sound hit numbers (HYP-3): how dense graphic cues and the hype pass's hits get.
     await page.getByRole("slider", { name: "Hits a minute, at most" }).scrollIntoViewIfNeeded();
     await shot("6-style-sound-hits");
-    // Its scene types and motion, editable by hand (STY-2).
-    await page.getByRole("list", { name: "Scene types" }).scrollIntoViewIfNeeded();
+    // Its motion and the few graphics of its own, editable by hand (KIT-15).
+    await page.getByRole("list", { name: "Graphics of its own" }).scrollIntoViewIfNeeded();
     await shot("6-style-kinds");
     await exportButton.click();
     await shot("7-export");

@@ -186,7 +186,7 @@ no choice, ask whether the user wants graphics (automatic: no). If yes:
    (`status`; `library` `kind: style`) gives every graphic its colours, fonts and look, so
    leave `background`, `text` and `accent` unset. If the user has styles of their own and the
    project wears a built-in one, ask which (`library` `op: use`).
-2. Read `transcript_get`, mark where the style's scene types' triggers fire, and propose them
+2. Read `transcript_get`, mark where the preset's scene types' (`kinds`) triggers fire, and propose them
    with `graphic_add` `plan: true` (each with its `kind`): show its picture
    board with a table, one row each (the graphics rules say how to pick between showing and a
    card):
@@ -203,7 +203,9 @@ no choice, ask whether the user wants graphics (automatic: no). If yes:
    `prompt-reply` when the speaker asks an agent or app something, `count-up` for a number
    worth seeing, `before-after` for a result or two states, `app-click` for a click the
    screen doesn't show clearly, `steps-link` for a process told step by step, `items-stack` for
-   things that add up. Few: at most the choices' `graphics.perMinute` a minute (default 1) and
+   things that add up; the preset's `kinds` name the rest. Three or more parts: the `video-map`
+   early, then at each part. A line that matters to the speaker's face: a key-line caption, not a
+   card. Few: at most the choices' `graphics.perMinute` a minute (default 1) and
    `graphics.fullScreenShare` of the video full screen (default a quarter); leave the speaker on
    screen where nothing adds to the words. Cards 3–5 s, a demonstration as long as its action
    needs; never over a part where the screen must be seen. Ask: add them all / pick

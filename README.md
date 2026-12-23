@@ -16,7 +16,7 @@ are stored separately from edit undo.
 The agent can keep a word-anchored project plan, trial a style in context and make
 editable graphics. It reviews stills and boards; you judge motion, listen and approve export.
 
-Start with [docs/](docs/README.md) for product direction, architecture, the roadmap and verification.
+Start with [docs/](docs/README.md) for product direction, architecture and the roadmap.
 
 ## Features
 
@@ -32,7 +32,7 @@ Start with [docs/](docs/README.md) for product direction, architecture, the road
 
 The [Product](docs/product.md#what-is-built) document owns current capabilities and constraints;
 [Architecture](docs/architecture.md) owns implementation and recorder contracts. Faceless videos
-still need a real production; what else is unproven is in [Verification](docs/verification.md). Built features are not a claim that every path is verified.
+still need a real production; what else is unproven is in the [Roadmap](docs/ROADMAP.md#checks-waiting-on-george). Built features are not a claim that every path is verified.
 
 ## Platform status
 
@@ -241,8 +241,7 @@ developer environment, and a short `CARGO_TARGET_DIR` such as `C:\aeb`: under
 build script sets all of that up. Users need nothing, since Vulkan comes with GPU drivers. Choose it or OpenRouter / OpenAI under **Filler and retake review**.
 
 Transcripts are saved in the editor project at `transcripts/<asset>.<stream>.json`, with
-word times in source time. The shared clock maps them through edits; repeated/muted speech
-caption limitations remain GAP-022/023.
+word times in source time. The shared clock maps them through edits.
 
 **Word timing:** forced alignment was removed on 22 Oct. There is no `align` tool or
 wav2vec2 model download in the current source. Parakeet groups token spans without extending
@@ -264,4 +263,5 @@ Media tests skip when FFmpeg is missing unless `AEROEDITS_REQUIRE_FFMPEG=1` is s
 does. Tests whose names contain `gpu` need a GPU adapter and are ignored off macOS; run
 them with `cargo test --lib gpu -- --include-ignored`. Frontend behavior checks: `npm run test:cleanup`; production build: `npm run build`.
 Doc links: `python scripts/check_doc_links.py --all` (file targets only; inspect changed anchors).
-Recorded results and checks not yet performed are in [Verification](docs/verification.md).
+Measured results are in [Architecture](docs/architecture.md#measuring-and-maintenance), checks not yet
+done in the [Roadmap](docs/ROADMAP.md#checks-waiting-on-george).

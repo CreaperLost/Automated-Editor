@@ -18,9 +18,9 @@ struct LayerParams {
     opacity: f32,
     // 1: the picture goes through `grade_lut` (FX-5).
     graded: u32,
-    // A dim's hole in layer pixels: x, y, w, h. A camera backdrop: its colour (rgb).
+    // A dim's hole in layer pixels: x, y, w, h. A blur's fade from each edge. A camera backdrop: its colour (rgb).
     hole: vec4<f32>,
-    // Blur: block size (uv). Dim: feather (px), unused, amount, hole radius (px).
+    // Blur: block size (uv), unused, how dark. Dim: feather (px), unused, amount, hole radius (px).
     effect: vec4<f32>,
 }
 
@@ -86,6 +86,26 @@ fn blurred(uv: vec2<f32>) -> vec4<f32> {
     let c01 = block_mean((i + vec2<f32>(0.5, 1.5)) * block);
     let c11 = block_mean((i + vec2<f32>(1.5, 1.5)) * block);
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+// The same over three blocks each way (a quadratic spline), so the grid doesn't show.
+fn finely_blurred(uv: vec2<f32>) -> vec4<f32> {
+    let block = params.effect.xy;
+    let g = uv / block;
+    let i = floor(g);
+    let t = g - i;
+    let before = 0.5 * (vec2<f32>(1.0) - t) * (vec2<f32>(1.0) - t);
+    let after = 0.5 * t * t;
+    let here = vec2<f32>(1.0) - before - after;
+    var sum = vec4<f32>(0.0);
+    for (var a = 0; a < 3; a++) {
+        for (var b = 0; b < 3; b++) {
+            let wx = select(select(after.x, here.x, a == 1), before.x, a == 0);
+            let wy = select(select(after.y, here.y, b == 1), before.y, b == 0);
+            sum += wx * wy * block_mean((i + vec2<f32>(f32(a), f32(b)) - 0.5) * block);
+        }
+    }
+    return sum;
 }
 
 @vertex
@@ -167,8 +187,17 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, alpha * params.opacity);
     }
     if params.pass_kind == 2u {
-        let color = blurred(in.uv);
-        return vec4<f32>(graded(color.rgb), params.opacity);
+        var color: vec4<f32>;
+        if params.effect.z > 0.5 {
+            color = finely_blurred(in.uv);
+        } else {
+            color = blurred(in.uv);
+        }
+        // hole: how far it fades in from the left, top, right and bottom edges; effect.w: dim.
+        let edge = vec4<f32>(in.local.xy, vec2<f32>(1.0) - in.local.xy);
+        let t = select(vec4<f32>(1.0), clamp(edge / max(params.hole, vec4<f32>(0.0001)), vec4<f32>(0.0), vec4<f32>(1.0)), params.hole > vec4<f32>(0.0));
+        let s = t * t * (vec4<f32>(3.0) - 2.0 * t);
+        return vec4<f32>(graded(color.rgb) * (1.0 - params.effect.w), params.opacity * s.x * s.y * s.z * s.w);
     }
     if params.pass_kind == 4u {
         // Camera backdrop: effect.z is the mode (1 blur, 2 left out, 3 colour in hole.rgb).

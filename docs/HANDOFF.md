@@ -16,7 +16,7 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
 - Two YouTube channels: **The Aero** (GTA, in Greek, long videos and shorts) and **Aero** (AI
   education, in English, mainly long videos). Zernio is connected to Aero only; The Aero has to be
   connected before a GTA video can go up. The first private upload worked on 23 December.
-- The Mac version is in `main` ([Mac roadmap](mac-roadmap.md)). George builds the Mac installer
+- The Mac version is in `main` ([what is left](ROADMAP.md#mac)). George builds the Mac installer
   on a Mac and puts it in the GitHub release.
 - Direction after the current notes: [Aero Studio](transition-to-aero-studio.md), one app for
   ideas, recording, live, editing, thumbnails and publishing.
@@ -30,7 +30,7 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
   would make.
 - One pull request open at a time where possible: keep adding finished items to it. Merge when George
   says so.
-- A check that needs the PC goes to the list in [Verification](verification.md#georges-checks) with
+- A check that needs the PC goes to the list in the [Roadmap](ROADMAP.md#georges-checks) with
   its click path, and work goes on. George does those together on a day at the PC, on one new installer.
 - A new installer: the "Package" workflow builds the Windows and macOS ones on GitHub (Actions →
   Package → Run workflow, on the branch). George builds the Mac installer for releases on a Mac.
@@ -102,9 +102,9 @@ Treat as settled; don't ask again.
   the style, not the preset.
 - Styles are our own (23 Dec): each blends ideas from several creators and adds something new, never
   a copy of one. A style is not tied to a channel: any channel can use any style. A style is only the
-  look; the preset says which graphics a genre uses and when ([KIT-15](ROADMAP.md#kit-15)). No
+  look; the preset says which graphics a genre uses and when ([KIT-15](architecture.md#kit-15-built)). No
   graphics are joined because they look alike: each is unique to George ([KIT-14](ROADMAP.md#kit-14)).
-- Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows as a
+- Copying graphics (8 Dec): reasons first. Why each graphic shows is kept in the preset as a
   playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
   copied for a video goes on the project before its first graphic.
@@ -132,8 +132,8 @@ Treat as settled; don't ask again.
   `provider: auto` and don't change app settings.
 - Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
   paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
-  step 2 of the Export page for every video. Voice through OpenRouter: "Will",
-  `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
+  step 2 of the Export page for every video. Voice through OpenRouter: Mark on
+  `inworld/inworld-tts-2-flash` (24 Dec, was Will on Eleven v4 Turbo), 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
   for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
   search.
 
@@ -142,7 +142,7 @@ Treat as settled; don't ask again.
 - A chat inside the app, with any provider.
 - Word/forced alignment ("alignment is trash"); a notes lane / "Ask AI about this" (timed notes
   with a circle came back as [NOTE-1](ROADMAP.md#note-1)); a motion preview or MP4 with sound for
-  the agent (exception: 5-20 s tie-breaker slices, [GAM-6](ROADMAP.md#gam-6)).
+  the agent, or sound and video sent to an in-app AI pass (GAM-6, dropped 24 Dec).
 - Learning from corrections (unless strictly data-driven and user-approved: LOOP-1), watch
   folders and batch runs, automatic on-screen secret hiding.
 - OBS/MKV import or facecam detection for gaming (the recordings come from AeroShoot).
@@ -151,6 +151,7 @@ Treat as settled; don't ask again.
   pacing heat strip. Multi-angle editing: "multi-camera" means layout keys.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
+- A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).
 - Screen OCR (too heavy); selling features on caption accuracy.
 - A demonstration-only graphics default; per-preset references.
@@ -201,7 +202,7 @@ and audio paths, installers and real recordings need their target computer.
   don't reach old ones.
 - Unit tests alone missed agent behaviour (agents call `preset tutorial` before `status`): when
   a change depends on what an agent reads, run a headless agent (`claude -p`) against a dev
-  build. Recipe: [verification.md](verification.md#agent-edit-evaluation-eval-1).
+  build. Recipe: [Architecture](architecture.md#agent-edit-evaluation-eval-1).
 - `aeroedits do <tool>` can't reach tools behind `more`: use `do more --tool X --args '{…}'`.
 - A project gets a new `project` id each time it is opened: read `status` before a change.
 - The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start

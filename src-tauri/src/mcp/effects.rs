@@ -25,7 +25,10 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         end, 2 s, red), cam_punch (camera punches in, amount 1.05-1.6), backdrop_flash (the \
         person's background blinks then holds `color`, green): the whole frame under captions, \
         0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights, `arrow` at it in `color`, `amount` 0 no dim), music_drop (1 s, back \
-        with a hit), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
+        with a hit), marker (sweeps `color`, yellow, over the words read in `box`, one line each), \
+        verdict (picture and caption words turn green at once, `color` for red), fail_face (the \
+        face alone, black and white, slow push in), clear_in (a long explainer opens blurred, \
+        then clears), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
         move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
     read_only: false,
@@ -64,6 +67,10 @@ pub enum Kind {
     Tint,
     CamPunch,
     BackdropFlash,
+    Marker,
+    Verdict,
+    FailFace,
+    ClearIn,
 }
 
 impl From<Kind> for EffectKind {
@@ -87,6 +94,10 @@ impl From<Kind> for EffectKind {
             Kind::Tint => Self::Tint,
             Kind::CamPunch => Self::CamPunch,
             Kind::BackdropFlash => Self::BackdropFlash,
+            Kind::Marker => Self::Marker,
+            Kind::Verdict => Self::Verdict,
+            Kind::FailFace => Self::FailFace,
+            Kind::ClearIn => Self::ClearIn,
         }
     }
 }
@@ -156,11 +167,20 @@ impl EffectsArgs {
             || kind.sound()
             || matches!(
                 kind,
-                K::Shake | K::Flash | K::Tint | K::CamPunch | K::BackdropFlash
+                K::Shake
+                    | K::Flash
+                    | K::Tint
+                    | K::CamPunch
+                    | K::BackdropFlash
+                    | K::Verdict
+                    | K::FailFace
+                    | K::ClearIn
             ));
         let snap = kind == K::SnapZoom;
-        let coloured = matches!(kind, K::Flash | K::Tint | K::BackdropFlash)
-            || (kind == K::Freeze && self.arrow);
+        let coloured = matches!(
+            kind,
+            K::Flash | K::Tint | K::BackdropFlash | K::Marker | K::Verdict
+        ) || (kind == K::Freeze && self.arrow);
         let given = [
             ("box", self.area.is_some(), boxed),
             ("graphic", self.graphic.is_some(), kind.behind_graphic()),
@@ -285,7 +305,10 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 | EffectKind::Freeze
                 | EffectKind::Tint
                 | EffectKind::CamPunch
-                | EffectKind::BackdropFlash => true,
+                | EffectKind::BackdropFlash
+                | EffectKind::Verdict
+                | EffectKind::FailFace
+                | EffectKind::ClearIn => true,
                 _ if kind.sound() => true,
                 EffectKind::SnapZoom => args.face,
                 _ => false,
@@ -315,6 +338,9 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 EffectKind::Tint => 2_000_000,
                 EffectKind::CamPunch => 600_000,
                 EffectKind::BackdropFlash => 1_500_000,
+                EffectKind::Verdict => 1_200_000,
+                EffectKind::FailFace => 2_000_000,
+                EffectKind::ClearIn => 2_000_000,
                 EffectKind::Freeze => 1_500_000,
                 EffectKind::MusicDrop => 1_000_000,
                 _ if kind.sound() => 400_000,

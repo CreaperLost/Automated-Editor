@@ -83,7 +83,7 @@ export const LibrarySave: React.FC<{
         <input aria-label="Library label" value={label} onChange={(e) => setLabel(e.target.value)} className={fieldClass} />
       </label>
       <label className="block text-label text-studio-300 space-y-1">
-        <span>Use when</span>
+        <span>Its job: use it when</span>
         <input
           aria-label="When to use it"
           value={useWhen}
@@ -114,7 +114,7 @@ export const LibrarySave: React.FC<{
       ) : (
         !close &&
         !failed && (
-          <Button variant="primary" size="sm" disabled={!label.trim()} onClick={() => void save()}>
+          <Button variant="primary" size="sm" disabled={!label.trim() || !useWhen.trim()} onClick={() => void save()}>
             Check and save
           </Button>
         )

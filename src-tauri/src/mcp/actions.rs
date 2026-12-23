@@ -2822,7 +2822,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         FillerReview::OpenRouter => Some(FillerEngine::Cloud),
         FillerReview::Local => Some(FillerEngine::Local),
         // The OpenRouter review first: measured against the local one on 21 Oct 2026 it missed
-        // fewer cuts and made no wrong ones (docs/verification.md#speech-review-evaluation).
+        // fewer cuts and made no wrong ones (docs/architecture.md#speech-review-evaluation).
         FillerReview::Auto if ctx.host.ai_review_ready() => Some(FillerEngine::Cloud),
         FillerReview::Auto if ctx.host.local_review_ready() => Some(FillerEngine::Local),
         FillerReview::Auto | FillerReview::InHouse => None,
@@ -5129,10 +5129,11 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     );
     lines.extend(templates.iter().map(|t| {
         format!(
-            "- {} [{}], {}: {} {}",
+            "- {} [{}], {}: {}. {} {}",
             t.name,
             t.tags.join(" "),
             seconds(t.length_us),
+            t.job,
             t.description,
             variable_list(&t.variables)
         )
@@ -5292,7 +5293,7 @@ pub struct GraphicItem {
     /// Or: a library item's id or name from `graphics` (copied into the project).
     #[serde(default)]
     pub library: Option<String>,
-    /// Or: a kind of the project's style: its graphic; beside `template`/`library`, its kind.
+    /// Or: a kind of the project's preset: its graphic; beside `template`/`library`, its kind.
     #[serde(default)]
     pub kind: Option<String>,
     /// Where it starts on the edited timeline, in microseconds.
@@ -5656,8 +5657,8 @@ fn check_placement(item: &GraphicItem, allowed: &[String]) -> Result<(), String>
     }
 }
 
-/// `items` with each `kind` turned into the project style's graphic for it: a bundled template
-/// or a library item, the kind's first whose placement the preset allows (KIT-6).
+/// `items` with each `kind` (the preset's, KIT-15) turned into its graphic: the project style's
+/// own for it, else the kind's first, whose placement the preset allows (KIT-6).
 fn with_kinds(
     ctx: &Ctx,
     items: Vec<GraphicItem>,
@@ -5666,7 +5667,10 @@ fn with_kinds(
     if items.iter().all(|i| i.kind.is_none()) {
         return Ok(items);
     }
-    let style = with_reader(ctx.state, |reader| Ok(crate::style::of(reader.document())))?;
+    let (preset, style) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok((crate::preset::of(document), crate::style::of(document)))
+    })?;
     let several = items.len() > 1;
     items
         .into_iter()
@@ -5682,36 +5686,34 @@ fn with_kinds(
                     error
                 }
             };
-            let found = style
-                .kinds
-                .iter()
-                .find(|k| k.name.eq_ignore_ascii_case(kind.trim()))
-                .ok_or_else(|| {
-                    let known: Vec<&str> = style.kinds.iter().map(|k| k.name.as_str()).collect();
-                    at(if known.is_empty() {
-                        format!(
-                            "Style \"{}\" has no kinds: give `template` or `library`",
-                            style.name
-                        )
-                    } else {
-                        format!(
-                            "Style \"{}\" has no kind \"{kind}\" (it has: {})",
-                            style.name,
-                            known.join(", ")
-                        )
-                    })
-                })?;
+            let found = crate::preset::scenes::find(&preset.kinds, &kind).ok_or_else(|| {
+                let known: Vec<&str> = preset.kinds.iter().map(|k| k.name.as_str()).collect();
+                at(if known.is_empty() {
+                    format!(
+                        "Preset \"{}\" has no kinds: give `template` or `library`",
+                        preset.name
+                    )
+                } else {
+                    format!(
+                        "Preset \"{}\" has no kind \"{kind}\" (it has: {})",
+                        preset.name,
+                        known.join(", ")
+                    )
+                })
+            })?;
             item.kind = Some(found.name.clone());
             if item.template.is_some() || item.library.is_some() {
                 return Ok(item);
             }
-            if found.graphics.is_empty() {
+            let graphics: Vec<&String> =
+                style.own_for(&found.name).chain(&found.graphics).collect();
+            if graphics.is_empty() {
                 return Err(at(format!(
                     "The kind \"{}\" has no graphic yet: give `template` or `library`",
                     found.name
                 )));
             }
-            for graphic in &found.graphics {
+            for &graphic in &graphics {
                 let mut picked = GraphicItem {
                     template: None,
                     library: None,
@@ -5785,9 +5787,9 @@ fn graphic_plan(
         None => Vec::new(),
     };
     let library = crate::graphics::library::dir();
-    let (style, length) = with_reader(ctx.state, |reader| {
+    let (preset, length) = with_reader(ctx.state, |reader| {
         Ok((
-            crate::style::of(reader.document()),
+            crate::preset::of(reader.document()),
             reader.document().duration_us(),
         ))
     })?;
@@ -5853,7 +5855,7 @@ fn graphic_plan(
             reason: item
                 .kind
                 .as_deref()
-                .and_then(|kind| style.kinds.iter().find(|k| k.name == kind))
+                .and_then(|kind| crate::preset::scenes::find(&preset.kinds, kind))
                 .map(|k| k.job.trim().to_string())
                 .filter(|job| !job.is_empty()),
             said: if said.is_empty() {
@@ -5908,7 +5910,7 @@ fn graphic_plan(
         ));
     }
     rows.extend(super::graphic_board::against_playbook(
-        &style,
+        &preset,
         &planned
             .iter()
             .zip(items)
@@ -6613,6 +6615,7 @@ fn graphic_templatize(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if let Some(close) = crate::graphics::library::closest(
         &crate::graphics::library::dir(),
         &source.name,
+        "",
         &ids,
         None,
     ) {
@@ -9874,12 +9877,11 @@ mod tests {
             "{planned}"
         );
         // A kind takes its first graphic in an allowed placement, or is refused.
-        // Saved as a style of its own, so the built-in's copy other tests make stays theirs.
         let kinds = |graphics: Value| {
             call(
                 &ctx,
                 "library",
-                json!({ "kind": "style", "op": "set", "saveAs": "Placement kinds", "set": {
+                json!({ "kind": "preset", "op": "set", "set": {
                     "kinds": [{ "name": "note", "trigger": "a note", "graphics": graphics }]
                 } }),
             )
@@ -9901,6 +9903,71 @@ mod tests {
         )
         .unwrap_err();
         assert!(none.contains("allow (overlay)"), "{none}");
+    }
+
+    /// KIT-15: which graphics is the preset's, how they look the style's. GTA 6 in every other
+    /// style still finds a graphic for each of its kinds, and a style may bring its own.
+    #[test]
+    fn a_genre_keeps_its_graphics_in_any_style() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "preset", "op": "use", "name": "GTA 6" }),
+        )
+        .unwrap();
+        let plan = |kind: &str| {
+            call(
+                &ctx,
+                "graphic_add",
+                json!({ "items": [{ "kind": kind, "atUs": 0 }], "plan": true }),
+            )
+            .unwrap()
+        };
+        let wear = |style: &str| {
+            call(
+                &ctx,
+                "library",
+                json!({ "kind": "style", "op": "use", "name": style }),
+            )
+            .unwrap()
+        };
+        for style in crate::style::builtin() {
+            wear(&style.name);
+            assert!(plan("myth").contains("| myth-card |"), "{}", style.name);
+            assert!(
+                plan("verdict").contains("| myth-verdict |"),
+                "{}",
+                style.name
+            );
+            assert!(plan("myth opener").contains("| swoosh-title |"));
+        }
+        // A new style: no preset and no graphic changes, and its own graphic does one job.
+        let presets = crate::preset::builtin();
+        wear("App");
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "style", "op": "set", "saveAs": "Test board", "set": {
+                "ownGraphics": [{ "kind": "Myth", "graphic": "key-point" }]
+            } }),
+        )
+        .unwrap();
+        assert_eq!(crate::preset::builtin(), presets);
+        assert!(plan("myth").contains("| key-point |"));
+        assert!(plan("verdict").contains("| myth-verdict |"));
+        let error = call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [{ "kind": "chart", "atUs": 0 }], "plan": true }),
+        )
+        .unwrap_err();
+        assert!(error.contains("Preset \"GTA 6\" has no kind"), "{error}");
     }
 
     #[test]
@@ -10068,7 +10135,7 @@ mod tests {
             "library",
             json!({ "kind": "style", "op": "set", "set": {
                 "motion": ["Enter with ease-out; hold the result"],
-                "kinds": [{ "name": "quote card", "trigger": "a line worth reading", "shorts": "overFace", "graphics": ["no-such-graphic", "quote"] }],
+                "ownGraphics": [{ "kind": "quote card", "graphic": "no-such-graphic" }],
                 "sound": { "policy": "Minimal", "cues": [{ "role": "pop", "sound": "no-such-sound" }, { "role": "hit", "sound": "hit-soft" }] }
             } }),
         )
@@ -10076,11 +10143,8 @@ mod tests {
         let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
         assert!(
             shown.contains("## Motion\n- Enter with ease-out")
-                && shown.contains(
-                    "- quote card: trigger: a line worth reading. In a short: over the face"
-                )
+                && shown.contains("- quote card:\n")
                 && shown.contains("  - no-such-graphic: not in the graphics library")
-                && shown.contains("  - template quote")
                 && shown.contains("- pop: no-such-sound, not in the sound library")
                 && shown.contains("- hit: hit-soft (Soft hit, 0.53 s)")
                 && !shown.contains("only its parts"),
@@ -10092,7 +10156,23 @@ mod tests {
                 && problems.contains("pop cue's sound no-such-sound"),
             "{problems}"
         );
-        // A graphic is added by its kind: the style's graphic for it.
+        // A graphic is added by its kind (the preset's): the style's own for it first.
+        let made = call(
+            &ctx,
+            "library",
+            json!({ "kind": "preset", "op": "set", "saveAs": "Quotes", "set": {
+                "kinds": [{ "name": "quote card", "trigger": "a line worth reading", "shorts": "overFace", "graphics": ["quote"] }]
+            } }),
+        )
+        .unwrap();
+        assert!(made.contains("Quotes"), "{made}");
+        let shown = call(&ctx, "library", json!({ "kind": "preset", "op": "show" })).unwrap();
+        assert!(
+            shown
+                .contains("- quote card: trigger: a line worth reading. In a short: over the face")
+                && shown.contains("  - template quote"),
+            "{shown}"
+        );
         let unknown = call(
             &ctx,
             "graphic_add",
@@ -10110,9 +10190,7 @@ mod tests {
         call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "set", "set": {
-                "kinds": [{ "name": "quote card", "trigger": "a line worth reading", "graphics": ["quote"] }]
-            } }),
+            json!({ "kind": "style", "op": "set", "set": { "ownGraphics": null } }),
         )
         .unwrap();
         let planned = call(
@@ -10149,7 +10227,7 @@ mod tests {
         call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "set", "set": { "motion": null, "kinds": null, "sound": null } }),
+            json!({ "kind": "style", "op": "set", "set": { "motion": null, "sound": null } }),
         )
         .unwrap();
 

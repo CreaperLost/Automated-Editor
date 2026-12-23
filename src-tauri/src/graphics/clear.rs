@@ -37,7 +37,8 @@ const SCALES: [f64; 8] = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35];
 const STEPS: usize = 32;
 /// Templates that aim at something in the picture, or wipe over all of it: moved, they would
 /// point elsewhere.
-const AIMED: [&str; 8] = [
+const AIMED: [&str; 9] = [
+    "video-page",
     "arrow",
     "lightning",
     "scratch-hit",

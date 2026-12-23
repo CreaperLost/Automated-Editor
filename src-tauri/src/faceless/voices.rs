@@ -10,7 +10,7 @@ pub struct VoiceChoice {
     /// What the character's `voice` holds.
     pub id: String,
     pub name: String,
-    /// "OpenAI", "ElevenLabs" or "Free draft".
+    /// "Inworld", "ElevenLabs" or "Free draft".
     pub provider: String,
     /// The speech model that reads it.
     pub model: String,
@@ -21,21 +21,26 @@ pub struct VoiceChoice {
 /// A paid voice: id, gender (`Some(true)` male, `None` neither) and accent.
 type Known = (&'static str, Option<bool>, &'static str);
 
-const OPENAI_MODEL: &str = "openai/gpt-4o-mini-tts";
-/// OpenAI gpt-4o-mini-tts.
-const OPENAI: [Known; 11] = [
-    ("alloy", None, "American"),
-    ("ash", Some(true), "American"),
-    ("ballad", Some(true), "American"),
-    ("coral", Some(false), "American"),
-    ("echo", Some(true), "American"),
-    ("fable", Some(true), "British"),
-    ("nova", Some(false), "American"),
-    ("onyx", Some(true), "American"),
-    ("sage", Some(false), "American"),
-    ("shimmer", Some(false), "American"),
-    ("verse", Some(true), "American"),
+/// Inworld's TTS-2: reads a line the way its emotion says.
+pub const INWORLD_MODEL: &str = "inworld/inworld-tts-2";
+/// A few of its 499 voices, tried on 23 Dec 2026. OpenRouter wants the names spelled just so.
+const INWORLD: [Known; 13] = [
+    ("Alex", Some(true), "American"),
+    ("Ashley", Some(false), "American"),
+    ("Blake", Some(true), "American"),
+    ("Craig", Some(true), "British"),
+    ("Deborah", Some(false), "American"),
+    ("Edward", Some(true), "American"),
+    ("Hades", Some(true), "American"),
+    ("Luna", Some(false), "American"),
+    ("Mark", Some(true), "American"),
+    ("Olivia", Some(false), "British"),
+    ("Ronald", Some(true), "British"),
+    ("Theodore", Some(true), "American"),
+    ("Wendy", Some(false), "British"),
 ];
+/// The model ElevenLabs' voices are read with.
+pub const ELEVEN_MODEL: &str = "elevenlabs/eleven-v4-turbo";
 /// ElevenLabs' voices on OpenRouter (the same for every Eleven model).
 const ELEVEN: [Known; 21] = [
     ("adam", Some(true), "American"),
@@ -62,12 +67,42 @@ const ELEVEN: [Known; 21] = [
 ];
 
 /// A paid voice's gender (`true` for male) and whether it is British; `None` for one not
-/// listed or with no clear gender. A full id like `openai/onyx` names the same voice.
+/// listed or with no clear gender. A full id like `inworld/Hades` names the same voice.
 pub fn paid_kind(voice: &str) -> Option<(bool, bool)> {
-    let voice = voice.trim().to_ascii_lowercase();
-    let voice = voice.rsplit('/').next().unwrap_or_default();
-    let (_, male, accent) = OPENAI.iter().chain(&ELEVEN).find(|(id, ..)| *id == voice)?;
+    let voice = exact(voice);
+    let (_, male, accent) = INWORLD
+        .iter()
+        .chain(&ELEVEN)
+        .find(|(id, ..)| *id == voice)?;
     Some(((*male)?, *accent == "British"))
+}
+
+/// `voice` spelled as its service wants it: "hades" and `inworld/Hades` are "Hades". One not
+/// listed stays as it was given.
+pub fn exact(voice: &str) -> &str {
+    let voice = voice.trim();
+    let name = voice.rsplit('/').next().unwrap_or_default();
+    INWORLD
+        .iter()
+        .chain(&ELEVEN)
+        .find(|(id, ..)| id.eq_ignore_ascii_case(name))
+        .map_or(voice, |(id, ..)| id)
+}
+
+/// The model a character's `voice` is read with: a listed voice's own, whatever the narrator's
+/// is, so a cast can mix them. The free draft and voices not listed stay on `model`.
+pub fn model_for<'a>(voice: &str, model: &'a str) -> &'a str {
+    let voice = exact(voice);
+    let has = |list: &[Known]| list.iter().any(|(id, ..)| *id == voice);
+    if model == super::kokoro::MODEL {
+        model
+    } else if has(&INWORLD) {
+        INWORLD_MODEL
+    } else if has(&ELEVEN) && !model.starts_with("elevenlabs/") {
+        ELEVEN_MODEL
+    } else {
+        model
+    }
 }
 
 fn about(male: Option<bool>, accent: &str) -> String {
@@ -86,7 +121,7 @@ fn title(id: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Every voice to pick from: ElevenLabs (the channel's default model), OpenAI, then the free
+/// Every voice to pick from: ElevenLabs (the channel's default model), Inworld, then the free
 /// draft's, each in name order.
 pub fn choices() -> Vec<VoiceChoice> {
     let paid = |list: &[Known], provider: &str, model: &str| -> Vec<VoiceChoice> {
@@ -100,8 +135,8 @@ pub fn choices() -> Vec<VoiceChoice> {
             })
             .collect()
     };
-    let mut out = paid(&ELEVEN, "ElevenLabs", super::voice::MODEL);
-    out.extend(paid(&OPENAI, "OpenAI", OPENAI_MODEL));
+    let mut out = paid(&ELEVEN, "ElevenLabs", ELEVEN_MODEL);
+    out.extend(paid(&INWORLD, "Inworld", INWORLD_MODEL));
     let mut draft: Vec<&str> = std::iter::once(super::kokoro::VOICE)
         .chain(super::kokoro::CAST_VOICES)
         .collect();
@@ -141,12 +176,12 @@ mod tests {
                 will.model.as_str(),
                 will.about.as_str()
             ),
-            ("ElevenLabs", super::super::voice::MODEL, "male, American")
+            ("ElevenLabs", ELEVEN_MODEL, "male, American")
         );
-        let fable = all.iter().find(|v| v.id == "fable").unwrap();
+        let craig = all.iter().find(|v| v.id == "Craig").unwrap();
         assert_eq!(
-            (fable.name.as_str(), fable.about.as_str()),
-            ("Fable", "male, British")
+            (craig.name.as_str(), craig.about.as_str()),
+            ("Craig", "male, British")
         );
         let draft: Vec<&VoiceChoice> = all.iter().filter(|v| v.provider == "Free draft").collect();
         assert_eq!(draft.len(), 1 + super::super::kokoro::CAST_VOICES.len());
@@ -156,17 +191,31 @@ mod tests {
             ("Lewis", "male, British")
         );
         assert_eq!(
-            all.iter().find(|v| v.id == "alloy").unwrap().about,
+            all.iter().find(|v| v.id == "river").unwrap().about,
             "American"
         );
     }
 
     #[test]
     fn a_paid_voice_has_a_gender_and_accent() {
-        assert_eq!(paid_kind("openai/onyx"), Some((true, false)));
-        assert_eq!(paid_kind("Fable"), Some((true, true)));
+        assert_eq!(paid_kind("inworld/hades"), Some((true, false)));
+        assert_eq!(paid_kind("CRAIG"), Some((true, true)));
         assert_eq!(paid_kind("lily"), Some((false, true)));
-        assert_eq!(paid_kind("alloy"), None);
+        assert_eq!(paid_kind("river"), None);
         assert_eq!(paid_kind("x1"), None);
+        let narrator = crate::faceless::voice::MODEL;
+        assert_eq!(model_for("hades", narrator), INWORLD_MODEL);
+        assert_eq!(model_for("will", narrator), ELEVEN_MODEL);
+        assert_eq!(
+            model_for("will", "elevenlabs/eleven-v4"),
+            "elevenlabs/eleven-v4"
+        );
+        assert_eq!(model_for("x1", "some/model"), "some/model");
+        let draft = crate::faceless::kokoro::MODEL;
+        assert_eq!(model_for("hades", draft), draft);
+        assert_eq!(
+            (exact("hades"), exact("Will"), exact("x1")),
+            ("Hades", "will", "x1")
+        );
     }
 }

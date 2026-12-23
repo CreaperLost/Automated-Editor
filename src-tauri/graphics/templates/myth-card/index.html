@@ -12,6 +12,7 @@
   data-composition-variables='[
     {"id": "label", "type": "string", "label": "Tab", "default": "Myth #1"},
     {"id": "title", "type": "string", "label": "The myth", "default": "You can survive a fall from any height in water"},
+    {"id": "look", "type": "enum", "label": "Look", "default": "card", "options": [{"value": "card", "label": "Card beside the action"}, {"value": "strip", "label": "Strip on top of the game, until the verdict"}]},
     {"id": "spoken", "type": "string", "label": "Words said (word@seconds|..., filled for you)", "default": ""}
   ]'
 >
@@ -149,6 +150,39 @@
         right: 8vw;
         top: 6vh;
       }
+      /* The strip: the number, then the claim, on top of the game for as long as it is tested. */
+      [data-look="strip"] .spot {
+        left: 4vw;
+        right: auto;
+        top: 5vh;
+        width: auto;
+        max-width: 44vw;
+        transform: none;
+      }
+      [data-look="strip"] .tab {
+        padding: 0.7vmin 2vmin;
+      }
+      [data-look="strip"] .title {
+        padding: 1.3vmin 2vmin 1.6vmin;
+        font-size: calc(var(--type-heading) * 0.86);
+        max-height: calc(var(--type-heading) * 0.86 * 1.12 * 2);
+      }
+      @media (orientation: portrait) {
+        [data-look="strip"] .spot {
+          left: 5vw;
+          top: 45vh;
+          max-width: 80vw;
+        }
+        [data-look="strip"] .title {
+          font-size: calc(var(--type-heading) * 1.2);
+          max-height: calc(var(--type-heading) * 1.2 * 1.12 * 2);
+        }
+      }
+      [data-mode="split"][data-look="strip"] .spot {
+        left: 5vw;
+        top: 11vh;
+        max-width: 80vw;
+      }
     </style>
     <script src="gsap.min.js"></script>
     <script src="motion.js"></script>
@@ -188,6 +222,8 @@
         if (value != null) el.textContent = String(value);
       });
       const text = (id, fallback = "") => String(vars[id] ?? fallback);
+      const strip = text("look") === "strip";
+      if (strip) root.dataset.look = "strip";
       const m = AeroMotion.timeline();
       const tl = m.tl;
 
@@ -235,7 +271,7 @@
       const paper = document.getElementById("paper");
       const spot = document.getElementById("spot");
       const tall = matchMedia("(orientation: portrait)").matches;
-      const rest = tall ? -2 : -3;
+      const rest = strip ? 0 : tall ? -2 : -3;
       const open = Math.min(0.75, length * 0.2);
       tl.fromTo(
         paper,

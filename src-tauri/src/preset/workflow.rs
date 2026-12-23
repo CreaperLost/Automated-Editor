@@ -169,6 +169,10 @@ pub fn summary(preset: &Preset) -> String {
     if !preset.choices.is_empty() {
         lines.push(format!("Steps: {}", list(&preset.choices, &choice)));
     }
+    if !preset.kinds.is_empty() {
+        let names: Vec<&str> = preset.kinds.iter().map(|k| k.name.as_str()).collect();
+        lines.push(format!("Graphics for: {}", names.join(", ")));
+    }
     if let Some(genre) = &preset.faceless {
         lines.push(format!("Faceless genre: {}", genre.summary()));
     }

@@ -1,5 +1,5 @@
 //! Narration (FCL-4), ported from the explainer's `voice.py` and `film.narrate`. The channel's
-//! one voice (Will on Eleven v4 Turbo, through OpenRouter on the user's key) reads each scene
+//! one voice (Mark on Inworld TTS-2 Flash, through OpenRouter on the user's key) reads each scene
 //! of the accepted script. Each scene is its own file, so a changed scene is the only one paid
 //! for again; the takes are sped up to the channel's pace without changing pitch (OpenRouter
 //! refuses `speed` for this model) and laid end to end with a short gap into one narration
@@ -13,9 +13,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The explainer's locked voice: "Will, on Eleven v4 Turbo. Do not change it."
-pub const MODEL: &str = "elevenlabs/eleven-v4-turbo";
-pub const VOICE: &str = "will";
+/// The narrator's model, George's pick by ear (24 Dec 2026) over Will on Eleven v4 Turbo.
+pub const MODEL: &str = "inworld/inworld-tts-2-flash";
+pub const VOICE: &str = "Mark";
 const SPEECH_URL: &str = "https://openrouter.ai/api/v1/audio/speech";
 const MODELS_URL: &str = "https://openrouter.ai/api/v1/models?output_modalities=speech";
 /// Silence before the first word, so an opening sound doesn't bury it.
@@ -67,10 +67,10 @@ pub trait Speak: Sync {
     }
 }
 
-/// Whether `model` reads a line the way its `instructions` say (OpenAI's gpt-4o-mini-tts).
+/// Whether `model` reads a line the way its `instructions` say (Inworld's TTS-2).
 /// Other models are sent the words alone, so a line's emotion doesn't reach them.
 pub fn takes_emotion(model: &str) -> bool {
-    model.rsplit('/').next() == Some("gpt-4o-mini-tts")
+    model == super::voices::INWORLD_MODEL
 }
 
 /// OpenRouter's speech endpoint on the key the app already keeps for transcription and review.
@@ -119,7 +119,7 @@ impl Speak for OpenRouter {
         let mut body = serde_json::json!({
             "model": model,
             "input": text,
-            "voice": voice,
+            "voice": super::voices::exact(voice),
             "response_format": "mp3",
         });
         if !how.is_empty() && takes_emotion(model) {
@@ -344,6 +344,8 @@ struct Take {
     key: String,
     speaker: String,
     voice: String,
+    /// The model that has the voice ([`super::voices::model_for`]).
+    model: String,
     text: String,
     /// The line's emotion ("" for none).
     how: String,
@@ -398,9 +400,15 @@ pub fn make(
                 ));
             }
             let speaker = line.speaker.trim().to_string();
-            let voice = match cast.get(&speaker) {
-                Some(voice) => voice.clone(),
-                None if speaker == super::genre::NARRATOR => settings.voice.clone(),
+            // A cast voice is read by the model that has it; the narrator by the channel's.
+            let (voice, model) = match cast.get(&speaker) {
+                Some(voice) => (
+                    voice.clone(),
+                    super::voices::model_for(voice, &settings.model),
+                ),
+                None if speaker == super::genre::NARRATOR => {
+                    (settings.voice.clone(), settings.model.as_str())
+                }
                 None => return Err(format!("{speaker} has no voice: cast them first")),
             };
             takes.push(Take {
@@ -411,6 +419,7 @@ pub fn make(
                     format!("{i}-{j}")
                 },
                 speaker,
+                model: model.to_string(),
                 voice,
                 text,
                 how: line.emotion.trim().to_string(),
@@ -427,7 +436,7 @@ pub fn make(
     let raw = |key: &str| dir.join(format!("raw{key}.{}", speak.extension()));
     let prints: Vec<String> = takes
         .iter()
-        .map(|t| fingerprint(&settings.model, &t.voice, &t.text, &t.how))
+        .map(|t| fingerprint(&t.model, &t.voice, &t.text, &t.how))
         .collect();
     let todo: Vec<usize> = (0..takes.len())
         .filter(|&t| {
@@ -451,7 +460,7 @@ pub fn make(
                     (
                         t,
                         scope.spawn(move || {
-                            speak.speak(&settings.model, &take.voice, &take.text, &take.how)
+                            speak.speak(&take.model, &take.voice, &take.text, &take.how)
                         }),
                     )
                 })
@@ -550,13 +559,17 @@ pub fn make(
     let assembled = crate::media::ffmpeg::assemble_audio_wav(&parts, cursor, &joined);
     drop(scratch);
     assembled?;
-    let chars: usize = todo.iter().map(|&t| takes[t].text.chars().count()).sum();
     let cost_usd = if todo.is_empty() {
         Some(0.0)
     } else {
-        speak
-            .price_per_char(&settings.model)
-            .map(|price| price * chars as f64)
+        let mut chars: BTreeMap<&str, usize> = BTreeMap::new();
+        for &t in &todo {
+            *chars.entry(&takes[t].model).or_default() += takes[t].text.chars().count();
+        }
+        chars
+            .into_iter()
+            .map(|(model, n)| Some(speak.price_per_char(model)? * n as f64))
+            .sum()
     };
     let used: BTreeMap<String, String> = takes
         .iter()
@@ -569,7 +582,7 @@ pub fn make(
         cast: used,
         emotions_unsent: takes
             .iter()
-            .filter(|t| !t.how.is_empty() && !takes_emotion(&settings.model))
+            .filter(|t| !t.how.is_empty() && !takes_emotion(&t.model))
             .count(),
         speed: settings.speed,
         narration: format!("{FOLDER}/{name}"),
@@ -1135,13 +1148,13 @@ mod tests {
         let mut speak = OpenRouter::new("key".into()).unwrap();
         speak.url = url;
         speak
-            .speak("openai/gpt-4o-mini-tts", "onyx", "Get out.", "angry")
+            .speak("inworld/inworld-tts-2", "Hades", "Get out.", "angry")
             .unwrap();
         let body = sent.recv().unwrap();
         assert_eq!(body["instructions"], "Say it angry.");
         assert_eq!(body["input"], "Get out.");
         speak
-            .speak("openai/gpt-4o-mini-tts", "onyx", "Get out.", "")
+            .speak("inworld/inworld-tts-2", "Hades", "Get out.", "")
             .unwrap();
         assert!(sent.recv().unwrap().get("instructions").is_none());
         speak.speak(MODEL, VOICE, "Get out.", "angry").unwrap();
@@ -1185,11 +1198,11 @@ mod tests {
             ..Default::default()
         };
         let cast = BTreeMap::from([
-            ("Mara".to_string(), "alloy".to_string()),
-            ("Lamp".to_string(), "onyx".to_string()),
+            ("Mara".to_string(), "x1".to_string()),
+            ("Lamp".to_string(), "x2".to_string()),
         ]);
         let heard = Heard(Tone(Default::default()), Default::default());
-        for model in ["openai/gpt-4o-mini-tts", MODEL] {
+        for model in ["inworld/inworld-tts-2", MODEL] {
             let dir = tempfile::tempdir().unwrap();
             let settings = VoiceSettings {
                 model: model.into(),
@@ -1344,7 +1357,7 @@ mod tests {
         if !crate::media::ffmpeg::available() {
             return;
         }
-        /// Remembers each call's voice and words, and answers with a tone.
+        /// Remembers each call's model, voice and words, and answers with a tone.
         struct Heard(Tone, std::sync::Mutex<Vec<(String, String)>>);
         impl Speak for Heard {
             fn speak(
@@ -1354,7 +1367,10 @@ mod tests {
                 text: &str,
                 how: &str,
             ) -> Result<Vec<u8>, String> {
-                self.1.lock().unwrap().push((voice.into(), text.into()));
+                self.1
+                    .lock()
+                    .unwrap()
+                    .push((format!("{model} {voice}"), text.into()));
                 self.0.speak(model, voice, text, how)
             }
         }
@@ -1368,8 +1384,8 @@ mod tests {
             )]),
             ..Default::default()
         };
-        characters::save(&library, "Mara", set("alloy"), &[]).unwrap();
-        characters::save(&library, "Lamp", set("onyx"), &[]).unwrap();
+        characters::save(&library, "Mara", set("river"), &[]).unwrap();
+        characters::save(&library, "Lamp", set("Hades"), &[]).unwrap();
         let genre = genre::Genre {
             story: genre::Story::Fiction,
             script: genre::ScriptKind::Lines,
@@ -1431,8 +1447,14 @@ mod tests {
             assert_eq!(
                 sorted,
                 [
-                    ("alloy".into(), "Who keeps the light on at night?".into()),
-                    ("onyx".into(), "I do, every night.".into())
+                    (
+                        format!("{} river", crate::faceless::voices::ELEVEN_MODEL),
+                        "Who keeps the light on at night?".to_string()
+                    ),
+                    (
+                        format!("{} Hades", crate::faceless::voices::INWORLD_MODEL),
+                        "I do, every night.".to_string()
+                    ),
                 ]
             );
             // One scene, its two lines in order, a short gap apart, in the joined narration.
@@ -1448,7 +1470,7 @@ mod tests {
             );
             assert_eq!(made.duration_us, scene.end_us + PADDING_US);
             assert!(root.join("faceless").join(&made.narration).is_file());
-            assert_eq!(made.cast["Lamp"], "onyx");
+            assert_eq!(made.cast["Lamp"], "Hades");
             voiced_with.push(made.cast);
         }
         assert_eq!(voiced_with[0], voiced_with[1], "the series keeps its cast");
@@ -1458,7 +1480,7 @@ mod tests {
             &other,
             &lines_script,
             &VoiceSettings::default(),
-            &BTreeMap::from([("Mara".to_string(), "alloy".to_string())]),
+            &BTreeMap::from([("Mara".to_string(), "river".to_string())]),
             &Tone(Default::default()),
             &[],
             &|_, _| {},
