@@ -21,7 +21,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         and where its words play now (a range `w-1..w-9` as the stretch its kept words play, \
         or `cut`); `write` with `text` \
         replaces it; `edit` with `edits` (`[{oldText, newText}]`, each old text found once) \
-        changes parts. Read it at the start of a turn when `status` names one, keep it \
+        changes parts. Write what you will do as `- [ ]` lines and tick them (`- [x]`) as you \
+        finish: the user sees them as a checklist. Read it at the start of a turn when `status` names one, keep it \
         current as the user decides, and follow what it locks.",
     schema: schema::<PlanArgs>,
     read_only: false,
@@ -65,6 +66,27 @@ pub fn load(root: &Path) -> Result<Option<String>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("Could not read the plan: {e}")),
     }
+}
+
+/// The plan's checklist: its `- [ ]` and `- [x]` lines, as (text, done).
+pub fn steps(plan: &str) -> Vec<(String, bool)> {
+    plan.lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let rest = ["- [", "* [", "+ ["]
+                .iter()
+                .find_map(|bullet| line.strip_prefix(bullet))?;
+            let (mark, text) = rest.split_once(']')?;
+            let done = match mark {
+                " " | "" => false,
+                "x" | "X" => true,
+                _ => return None,
+            };
+            // Shown as plain text: without Markdown's bold and code marks.
+            let text = text.replace("**", "").replace('`', "").trim().to_string();
+            (!text.is_empty()).then_some((text, done))
+        })
+        .collect()
 }
 
 fn save(root: &Path, plan: &str) -> Result<(), String> {
@@ -276,6 +298,22 @@ mod tests {
         assert!(apply_edits(plan, &[edit("steps", "a"), edit("nowhere", "b")]).is_err());
         assert!(apply_edits(plan, &[edit("", "b")]).is_err());
         assert!(apply_edits(plan, &[]).is_err());
+    }
+
+    #[test]
+    fn the_checklist_is_the_plans_box_lines() {
+        let plan = "# Plan\r\n- [x] Cut the silences\r\n  - [ ] **Zooms** on `Settings`\r\n\
+                    * [X] Chapters\n- a note\n- [link](x) no\n- [ ]\n| w-1 | [ ] no |\n";
+        let step = |text: &str, done| (text.to_string(), done);
+        assert_eq!(
+            steps(plan),
+            vec![
+                step("Cut the silences", true),
+                step("Zooms on Settings", false),
+                step("Chapters", true)
+            ]
+        );
+        assert!(steps("").is_empty());
     }
 
     #[test]

@@ -368,6 +368,57 @@ function project(): unknown {
   return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
 }
 
+/** What the agent is doing (AGT-6), picked by the screenshots through `window.__mock.agent`:
+ * nothing, a call running, or that call with one that stopped sending news. */
+export type AgentScene = "off" | "running" | "stalled";
+let agentScene: AgentScene = "off";
+export const setAgentScene = (scene: AgentScene) => {
+  agentScene = scene;
+};
+/** Where the engine says the playhead is. */
+let playheadUs = 0;
+export const setPlayhead = (us: number) => {
+  playheadUs = us;
+};
+const sinceMs = (seconds: number) => Date.now() - seconds * 1000;
+function agentStatus(): unknown {
+  const base = structuredClone(answers.mcp_status) as object;
+  if (agentScene === "off") return base;
+  const call = { client: "claude-code", fraction: null, message: null, mayBeQuiet: false, stopping: false };
+  const step = { client: "claude-code", ok: true, stopped: false };
+  const silence = {
+    ...call,
+    id: 11,
+    tool: "silence",
+    label: "Cutting silences",
+    startedAtMs: sinceMs(42),
+    newsAtMs: sinceMs(2),
+    fraction: 0.6,
+    message: "Finding silence in the microphone",
+  };
+  const stuck = { ...call, id: 10, tool: "video_research", label: "Studying a video", startedAtMs: sinceMs(560), newsAtMs: sinceMs(370) };
+  return {
+    ...base,
+    enabled: true,
+    running: true,
+    connected: ["claude-code"],
+    working: agentScene === "stalled" ? [stuck] : [silence],
+    activity: [
+      { ...step, id: 9, at: "18:04:10", endedAtMs: sinceMs(50), tool: "graphic_write_file", label: "Writing the graphic Key point", millis: 1200 },
+      { ...step, id: 8, at: "18:03:31", endedAtMs: sinceMs(90), tool: "frame_render", label: "Rendering a frame at 1:12", millis: 4300 },
+      { ...step, id: 7, at: "18:02:02", endedAtMs: sinceMs(180), tool: "fillers", label: "Finding filler words", ok: false, error: "Not transcribed yet", millis: 80 },
+      { ...step, id: 6, at: "18:01:15", endedAtMs: sinceMs(230), tool: "transcribe", label: "Transcribing the speech", millis: 72_000 },
+    ],
+  };
+}
+const PLAN = [
+  { text: "Transcribe the speech", done: true },
+  { text: "Cut silences and filler words", done: true },
+  { text: "Add a key point card at 0:01", done: false },
+  { text: "Zoom in on the settings page", done: false },
+  { text: "Chapters, then check the video", done: false },
+];
+
 /** The built-in meme clips themselves, for the Memes page. */
 const MEME_FILES = import.meta.glob("../../../src-tauri/assets/memes/*.mp4", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
@@ -455,9 +506,6 @@ function noteAnswer(cmd: string, args: Record<string, unknown>): unknown {
   return structuredClone(notes);
 }
 
-/** Where the playhead was last put. */
-let playheadUs = 0;
-
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
@@ -467,6 +515,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_seek") playheadUs = Number(args.editedUs ?? 0);
   if (cmd === "playback_status" || cmd === "playback_seek")
     return { ...(answers.playback_status as object), previewAvailable: true, positionUs: playheadUs };
+  if (cmd === "mcp_status") return agentStatus();
+  if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
   if (cmd === "project_notes" || cmd.startsWith("project_note_")) return noteAnswer(cmd, args);

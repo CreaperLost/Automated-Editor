@@ -3,6 +3,7 @@ import { NativePreviewHost } from "../canvas/NativePreviewHost";
 import { EffectTools, EffectsOverlay } from "../canvas/EffectsOverlay";
 import { NoteForm, NoteTool, NotesOverlay } from "../canvas/NotesOverlay";
 import { useNotesStore } from "../../stores/notesStore";
+import { GraphicUpdated } from "../canvas/GraphicUpdated";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { api } from "../../lib/ipc";
@@ -115,6 +116,7 @@ export const StagePanel: React.FC = () => {
           <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsShort ? 9 / 16 : aspectValue(aspectRatio)}>
             {!showsShort && !drafting && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
             {!showsShort && <NotesOverlay aspect={aspectValue(aspectRatio)} />}
+            <GraphicUpdated />
           </NativePreviewHost>
         )}
       </div>

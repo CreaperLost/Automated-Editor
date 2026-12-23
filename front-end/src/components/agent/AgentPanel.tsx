@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Bot, Check, Clapperboard, Loader2, Play, Scissors, Settings2, Undo2, X } from "lucide-react";
+import { Bot, Check, Clapperboard, Play, Scissors, Settings2, Undo2, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import type { ProposalBatch, ProposalItem, ProposalOutcome } from "../../lib/types";
@@ -11,6 +11,7 @@ import { formatTimeUs } from "../../hooks/useTimeline";
 import { Badge, Button, EmptyState, Help, IconButton, Notice, Segmented, Switch, TopBar, cn, type Tone } from "../ui";
 import { errorMessage } from "../../lib/format";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { AgentStatus, PlanChecklist } from "./AgentActivity";
 
 const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", retake: "Retake", drink: "Drink", cut: "Cut" };
 /** Lines of an edit batch's diff shown before "Show all". */
@@ -387,45 +388,8 @@ export const AgentPanel: React.FC = () => {
       {status?.autopilot && (
         <Notice tone="suggest">Autopilot is on: proposals are applied as they arrive.</Notice>
       )}
-      {(status?.working ?? []).length > 0 && (
-        <ul className="shrink-0 px-3 pt-2.5 space-y-1.5" aria-label="Running now">
-          {status!.working.map((call) => (
-            <li key={call.id} className="rounded-control border border-accent/30 bg-accent/10 px-2.5 py-1.5">
-              <div className="flex items-center gap-1.5 text-meta">
-                <Loader2 className="w-3.5 h-3.5 text-accent-fg animate-spin shrink-0" aria-hidden />
-                <span className="text-studio-300">{call.client ?? "agent"}</span>
-                <span className="font-mono text-studio-100">{call.tool}</span>
-                <span className="ml-auto flex items-center gap-1.5">
-                  {call.fraction !== null && (
-                    <span className="font-mono tabular-nums text-studio-400">{Math.round(call.fraction * 100)}%</span>
-                  )}
-                  {call.stopping ? (
-                    <span className="text-studio-400">Stopping…</span>
-                  ) : (
-                    <IconButton
-                      icon={X}
-                      size="sm"
-                      label={`Stop ${call.tool}`}
-                      onClick={() =>
-                        void api
-                          .mcpStopCall(call.id)
-                          .then(setStatus)
-                          .catch((err) => setError(errorMessage(err)))
-                      }
-                    />
-                  )}
-                </span>
-              </div>
-              {call.message && <p className="mt-0.5 text-meta text-studio-400 truncate">{call.message}</p>}
-              {call.fraction !== null && (
-                <div className="mt-1 h-1 rounded-full bg-studio-800 overflow-hidden">
-                  <div className="h-full bg-accent" style={{ width: `${Math.round(call.fraction * 100)}%` }} />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <AgentStatus onError={setError} />
+      <PlanChecklist />
 
       {openedProject && lastRun && (
         <div className="shrink-0 mx-3 mt-2.5 rounded-control border border-studio-800 bg-studio-850 px-2.5 py-2">

@@ -2567,6 +2567,13 @@ impl mcp::Host for McpHost {
         let _ = self.0.emit("aeroedits-agent-activity", ());
     }
 
+    fn graphic_updated(&self, id: &str, name: &str) {
+        use tauri::Emitter;
+        // front-end/src/components/canvas/GraphicUpdated.tsx says so over the preview.
+        let payload = serde_json::json!({ "graphic": id, "name": name });
+        let _ = self.0.emit("aeroedits-agent-graphic", payload);
+    }
+
     fn autopilot(&self) -> bool {
         mcp::load_settings(&transcript::settings::config_dir()).autopilot
     }
@@ -2693,6 +2700,16 @@ fn proposals_list(
     project_handle: String,
 ) -> Result<proposals::ProposalsView, String> {
     commands::proposals::proposals_list_impl(&state, project_handle)
+}
+
+/// The open project's plan as a checklist, for the Agent panel.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_plan_steps(
+    state: tauri::State<'_, AppState>,
+    project_handle: String,
+) -> Result<commands::proposals::PlanSteps, String> {
+    commands::proposals::project_plan_steps_impl(&state, project_handle)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4421,6 +4438,7 @@ pub fn run() {
             mcp_set_autopilot,
             mcp_stop_call,
             proposals_list,
+            project_plan_steps,
             proposal_accept,
             proposal_reject,
             proposal_undo,
