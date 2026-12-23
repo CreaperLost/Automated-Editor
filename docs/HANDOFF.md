@@ -101,6 +101,8 @@ Treat as settled; don't ask again.
   "app-like" library style. Graphics are never chopped by cuts. Text cards and demonstration
   graphics are equals. No Accept card for graphics: apply as one undo step. References belong to
   the style, not the preset.
+- Styles are our own (23 Dec): each blends ideas from several creators and adds something new, never
+  a copy of one. A style is not tied to a channel: any channel can use any style.
 - Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows as a
   playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style

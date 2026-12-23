@@ -57,7 +57,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Movement:** full frame for each explosion.
 - **Sound:** bed about 11 dB under the voice. Ends by asking for a follow.
 
-## Long AI videos (the Aero channel)
+## Long AI videos
 
 ### Ben AI
 
@@ -195,32 +195,60 @@ They differ on captions: one word (FoltynGaming), two or three (MrRoflWaffles), 
 8. A quiet bed, mostly 13 to 23 dB under the voice.
 9. Full captions are rare: only key lines are written out.
 
-## Suggested first styles
+## Suggested styles: our own blends
 
-Claude's suggestions. George picks, and the choice goes in [STY-2](ROADMAP.md#sty-2).
+George, 23 December: a style is not tied to a channel, and each one is unique, blending ideas from
+several creators. So a style is named after its look, any channel can wear it, and every blend adds
+something none of the sources has. No blend takes its colours, letters and movement from the same
+creator. Claude's suggestions; George picks, and the choice goes in [STY-2](ROADMAP.md#sty-2).
 
-**Gaming (The Aero, his GTA channel).** No new style: the `GTA 6` style and preset
-([GTA-1](architecture.md#gta-1-built)) were built on 20 December from this kind of channel, for long
-16:9 myth videos. They have the myth card, the verdict stamp, the red and green, the hits and
-captions of up to 5 words with the spoken word in gold. The shorts would add:
+### For long explainers
+
+**Workbench (light; Claude's pick).** The whole video happens on one big board.
+
+| Part | From |
+|---|---|
+| One board the camera travels over | Joseph |
+| A map of the parts, the current one lit | Duncan Rogoff |
+| Face: full, then a card, then the corner | Ben AI |
+| Small typewriter labels on real things | Chase AI |
+| Ours | The map is the board: each part has its place on it, fills in as it is explained, and at the end the camera pulls back over everything as the recap |
+
+**Afterglow (dark).** A dark room that lights up as the video goes on.
+
+| Part | From |
+|---|---|
+| A glow from below, a path of steps | Koussay Alabed |
+| A step bar and proof screens | Chase AI |
+| Key lines over the darkened face | Joseph |
+| One slanted serif word | Jack Roberts |
+| Ours | The glow is the progress: low at the start, higher with each finished step, full on the result |
+
+**Receipts (light or dark).** Every claim is shown, then judged.
+
+| Part | From |
+|---|---|
+| The original beside the copy | Goretska AI |
+| Two prices side by side as the hook | Jad M.H |
+| A marker over the words being read | Ben AI |
+| Claim, test, verdict | The gaming shorts |
+| Ours | Each claim ends in a printed slip with its proof and verdict; the slips pile up and are counted at the end |
+
+All three leave out: several looks in one video, white flashes, and music closer than 13 dB to the
+voice. Colours and letters are chosen fresh when the samples are made.
+
+### For gaming shorts
+
+The `GTA 6` style and preset ([GTA-1](architecture.md#gta-1-built)) stay, and already cover long 16:9
+myth videos. In a 9:16 short they would add:
 
 | Now | In a 9:16 short |
 |---|---|
-| Captions of 4 to 5 words | One word at a time, on the line between face and game |
-| The myth card opens, then leaves | The myth's number and claim stay on top of the game until the verdict |
-| Camera punch-ins | The game fills the frame at the peak, then the split returns |
-| A sound and scratch marks on a fail | The face too: full frame, black and white, slow push in |
-| No buttons | Controller buttons as they are said, for how-tos |
-
-**Long AI videos (Aero, his AI channel).** The app has no style for it yet. Joseph as the base: light paper with a faint grid, plain dark sans, one
-accent colour, words out of a blur, selection frames and labels on real things. From Duncan Rogoff
-the map that returns with the current step lit. From Ben AI how the face moves from full to card to
-corner. Leave out: many looks in one video (Jack Roberts), white flashes (Jad M.H), and a loud bed
-(Koussay Alabed). The accent should be Aero's own colour, not Joseph's blue.
-
-First graphics: for gaming the myth label, the verdict, the button row and the fail look; for Aero
-the step map, the numbered list, before and after, a labelled picture, a number, a marked screen and
-a key line over the darkened face.
+| Captions of 4 to 5 words | One word at a time, on the line between face and game (FoltynGaming) |
+| The myth card opens, then leaves | The myth's number and claim stay on top of the game until the verdict (Caylus) |
+| Camera punch-ins | The game fills the frame at the peak, then the split returns (all three) |
+| A sound and scratch marks on a fail | The face too: full frame, black and white, slow push in (FoltynGaming) |
+| No buttons | Controller buttons as they are said, for how-tos (MrRoflWaffles) |
 
 ## The hand count (RES-3)
 

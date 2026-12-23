@@ -55,7 +55,7 @@ batch in docs/ROADMAP.md, one step at a time. Guide me through what I have to cl
 | 2 | **Sound and screens** ([Mac roadmap](mac-roadmap.md#where-the-mac-stands), "Still to prove"). Take headphones off and on while it plays, 10 minutes of playback in sync, a second display if there is one | George | Noted the same way |
 | 3 | **A real Mac recording** ([MAC-13](mac-roadmap.md#mac-13)). Only if AeroShoot runs on the MacBook: record two minutes with clicks and typing, then edit and export it | George records, Claude edits | The export has the right zooms and the sound in sync |
 | 4 | **Study the reference videos** ([STY-2](#sty-2), [RES-2](#res-2), [RES-3](#res-3)). With `video_research`, take Caylus and MrRoflWaffles first, then the long videos for the Aero channel, in the order of the list in STY-2. FoltynGaming is studied already. For each: cuts a minute, hook, captions, colours, letters, movement, which graphics and why each one appears, sounds. On three of them count the cuts by hand against what the tool found (RES-3 wants 10% or closer) | Claude studies; George says what he likes | One page, `docs/style-references.md`: a short part per video, then what they share for gaming shorts and for long AI videos. No copied text or pictures from the videos |
-| 5 | **Pick the first style** ([STY-2](#sty-2)). From that page George says what to keep and what to leave out, for gaming and for the Aero channel | George decides | The choice is written in STY-2; building the graphics waits for it |
+| 5 | **Pick the first style** ([STY-2](#sty-2)). From that page George says what to keep and what to leave out, for gaming and for long AI videos. **Decided 23 Dec:** styles are our own blends, not tied to a channel; which blend comes first is open | George decides | The choice is written in STY-2; building the graphics waits for it |
 | 6 | **Decisions, by talking**: how the new thumbnails are made ([PUB-3](#pub-3)), how a graphic should play the moment it is added ([GFX-13](#gfx-13)), and whether car radio and in-game songs are cut as dead time ([GAM-2](#gam-2)) | George decides | Each answer is in its row, and the question is gone from [HANDOFF](HANDOFF.md#questions-for-george) |
 
 **Rules, so the two computers don't collide.** Work on a new branch and open one pull request at the
@@ -185,9 +185,11 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 De
   the Aero (AI) channel, long: [Ben AI](https://youtu.be/tHhlKXpJEHE), [Duncan Rogoff](https://youtu.be/52beXO-k4lA),
   [Joseph](https://youtu.be/TxiP5B4TzTU), [Koussay Alabed](https://youtu.be/GKk_LBuHvHs), [Chase AI](https://youtu.be/EYzW3slyG24),
   [Jack Roberts](https://youtu.be/F1Ou8TWfa_8), [Goretska AI](https://youtu.be/8-iWyt-L20U), [Jad M.H](https://youtu.be/DT1e-Fo5SIU).
-  All eleven are studied: [Style references](style-references.md), with a suggested first style for each channel.
+  All eleven are studied: [Style references](style-references.md), with suggested blends.
+  **George, 23 Dec:** a style is not tied to a channel; each is unique, blending several creators.
   **Gaming needs no new style:** `GTA 6` ([GTA-1](architecture.md#gta-1-built)) already covers the long 16:9 myth videos. What the
-  shorts add to it is listed on that page. **Aero has no style yet**; that is the new one to build.
+  shorts add to it is listed on that page. **Long explainers have no style yet**: Workbench, Afterglow
+  or Receipts, whichever George picks.
   Aero is mainly long, shorts maybe later; The Aero (GTA) makes both. Candidates (7 Dec,
 [skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
 (talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
