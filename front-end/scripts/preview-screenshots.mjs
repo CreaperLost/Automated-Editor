@@ -45,7 +45,8 @@ const sizes = [
 const problems = [];
 const browser = await chromium.launch();
 try {
-  for (const { name, viewport } of sizes) {
+  // The sizes side by side: each in a window of its own.
+  await Promise.all(sizes.map(async ({ name, viewport }) => {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
     page.on("pageerror", (e) => problems.push(`${name}: page error: ${e.message}`));
     page.on("console", (m) => {
@@ -379,7 +380,7 @@ try {
       await shot("failed");
     }
     await page.close();
-  }
+  }));
 } finally {
   await browser.close();
   server.close();
