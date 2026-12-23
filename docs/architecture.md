@@ -11,8 +11,8 @@ Measured checks and dependency policy: [Verification](verification.md).
   (Edit, Shorts, Clips, Faceless). `front-end/src/lib/ipc.ts` wraps every backend command.
 - **Back end:** Tauri v2, Rust. Every Tauri command is a thin wrapper over
   `commands::*_impl(&AppState, …)`; the MCP server calls the same `_impl` functions under the same
-  locks (`command_lock`, then `opened_project`), to share revision/undo behavior. This is an invariant, not universal proof of ownership:
-  publish commands lack handle binding (GAP-011), and checkpoint save has GAP-029's recheck gap.
+  locks (`command_lock`, then `opened_project`), to share revision/undo behavior.
+  Publish commands and checkpoint saves check that the project is still the open one (GAP-011, GAP-029).
 - **Media:** FFmpeg (bundled sidecar; Homebrew's in a macOS build made without it) behind
   `media/ffmpeg.rs`. Compositing in wgpu (`render/composite.wgsl`),
   with a CPU path kept at parity by tests. One wgpu instance, adapter and device per process,
@@ -57,8 +57,8 @@ mounted at `recordings/<asset id>/`.
   or asset, a map between source time and timeline time (a moment can appear twice; the earlier
   clip owns it). Transcripts, captions, word cuts, silence suggestions, zooms, layout sections,
   chapters and shorts all live in **source time** and are mapped through a clock on read, so they follow cuts,
-  reorders and undo. The first-occurrence rule loses captions on repeated footage (GAP-023),
-  and automatic captions currently include muted tracks (GAP-022).
+  reorders and undo. Repeated footage keeps its captions (GAP-023), and automatic
+  captions leave out muted speech (GAP-022).
 - **Revisions and undo.** Every edit bumps `revision`; edits pass `expected_revision` and a
   mismatch is refused ("Stale edit revision").
 - **History on disk** (`project/history.rs`, SAFE-2). Each edit state is saved gzip-compressed
@@ -392,9 +392,9 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   `Documents/AeroEdits/Faceless`, with `faceless/production.json` outside edit undo. Stages:
   research, script, review, cast, voice, visuals, package, publish; its genre picks which run
   ([GEN-1](#gen-1-built)). Each records input/output
-  hashes and a timestamp; changed upstream input makes downstream stages stale. Current
-  status does not compare the stage's own output digest (GAP-027), and voice acceptance lacks
-  a script binding (GAP-008). A stage label is not content proof.
+  hashes and a timestamp; changed upstream input makes downstream stages stale. A stage's
+  own file changed after it finished is no longer certified (GAP-027), and a voice is accepted only
+  for the script it reads (GAP-008). A stage label is not content proof.
 - **Stories/profile** (`faceless/{discover,ideas,profile,stories,watch,demand}.rs`): on-request
   discovery from feeds, HN, releases, viral repos/papers and lab sources, plus Treg X/Reddit.
   `<config>/AeroEdits/faceless/stories.json` keeps a week; `profile.json` replaces the built-in
@@ -452,22 +452,23 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   twelve kinds are not twelve templates here; the rest are listed under FCL-5.
 
 **Publishing is app-wide** (`publish/{mod,zernio}.rs`, `commands/publish.rs`,
-`components/export/PackageEditor.tsx`, `PublishDialog.tsx`). Each project stores target-keyed
+`components/export/PackageEditor.tsx`, `UploadStep.tsx`). Each project stores target-keyed
 packages in `publish/package.json`, outside undo: main `video` or a short/clip ID. Metadata,
 chapter insertion, disclosure (default on for new faceless packages), image/export-frame/edit-
 playhead thumbnails, constraints and 160 px preview share one editor in Export and Publish.
 Ordinary upload can omit a thumbnail; a completed faceless package requires tags, and a long
 one a thumbnail too (a short needs none: Shorts show a frame of the video).
-Generated thumbnails are still PUB-1. Autosave currently waits 600 ms and does not flush on
-unmount or synchronize Upload (GAP-015/016); “saved as you type” is intent, not a durable-save
-guarantee. Commands resolve the open root without a handle (GAP-011).
+Generated thumbnails are still PUB-1. `lib/packageSaver.ts` saves
+as you type, keeps the last change on closing, and Upload waits for every save (GAP-015/016).
+Commands take the handle of the project they were opened for (GAP-011).
 
 File → Accounts stores Zernio's key like other service keys and chooses the only active
 YouTube channel automatically. Upload requests private, scheduled (>5 minutes ahead) or draft,
 with `madeForKids: false`, category and disclosure; no immediate-public mode. A scheduled
 request is a request for future public release and still needs the user's go. The journal
 (`publish/uploads.json`) records before posting, uses an idempotency key and looks up a lost
-reply. Identity is file digest/channel/title; changed release/metadata can be ignored (GAP-002).
+reply. Identity is file digest/channel/title; changed release or details are
+reported, not dropped (GAP-002).
 Status reads YouTube ID/visibility and links to Studio; monetization remains a Studio action.
 
 `faceless::sync_package` mirrors a package plus thumbnail digest to `faceless/package.json`,

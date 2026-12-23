@@ -39,32 +39,6 @@ screen. STU-10 starts from today's Export page; block 15 then gives it its own.
 Items whose only work left is George's look are in [Checks waiting on George](#checks-waiting-on-george)
 and in the "built" rows.
 
-<a id="macbook-batch"></a>
-## MacBook batch (George, 23 Dec)
-
-For George on the MacBook (M1, 8 GB) while the PC does the rest: little compiling, mostly
-looking, studying and deciding. Take them in this order; each stands alone.
-
-**To start:** `git pull` on `main`, open Claude Code in the repository and say: "Do the MacBook
-batch in docs/ROADMAP.md, one step at a time. Guide me through what I have to click."
-
-| # | What | Who | Done when |
-|---|---|---|---|
-| 1 | **Install and first run** ([MAC-8](mac-roadmap.md#mac-8)). Take the `.dmg` from GitHub → Actions → Package → the newest run on `main` → Artifacts; nothing to compile. Install it as the [README](../README.md#install-on-a-mac) says. Then, in the installed app: start it from Finder, open a video, cut, undo and redo with the keys, save, quit and open it again; add an API key in Settings; add one graphic (it downloads its renderer, about 200 MB); get a video from a link; connect Claude Code and ask it for a small edit; export | George clicks, Claude guides one step at a time | Every step is marked worked or broken in the Mac roadmap; what broke is a row with how to see it again |
-| 2 | **Sound and screens** ([Mac roadmap](mac-roadmap.md#where-the-mac-stands), "Still to prove"). Take headphones off and on while it plays, 10 minutes of playback in sync, a second display if there is one | George | Noted the same way |
-| 3 | **A real Mac recording** ([MAC-13](mac-roadmap.md#mac-13)). Only if AeroShoot runs on the MacBook: record two minutes with clicks and typing, then edit and export it | George records, Claude edits | The export has the right zooms and the sound in sync |
-| 4 | **Study the reference videos** ([STY-2](#sty-2), [RES-2](#res-2), [RES-3](#res-3)). With `video_research`, take Caylus and MrRoflWaffles first, then the long videos for the Aero channel, in the order of the list in STY-2. FoltynGaming is studied already. For each: cuts a minute, hook, captions, colours, letters, movement, which graphics and why each one appears, sounds. On three of them count the cuts by hand against what the tool found (RES-3 wants 10% or closer) | Claude studies; George says what he likes | One page, `docs/style-references.md`: a short part per video, then what they share for gaming shorts and for long AI videos. No copied text or pictures from the videos |
-| 5 | **Pick the first style** ([STY-2](#sty-2)). From that page George says what to keep and what to leave out, for gaming and for long AI videos. **Decided 23 Dec:** styles are our own blends, not tied to a channel; Workbench and Afterglow are liked, Receipts is dropped; which is built first is open | George decides | The choice is written in STY-2; building the graphics waits for it |
-| 6 | **Decisions, by talking**: how the new thumbnails are made ([PUB-3](#pub-3)), how a graphic should play the moment it is added ([GFX-13](#gfx-13)), and whether car radio and in-game songs are cut as dead time ([GAM-2](#gam-2)) | George decides | Each answer is in its row, and the question is gone from [HANDOFF](HANDOFF.md#questions-for-george) |
-
-**Rules, so the two computers don't collide.** Work on a new branch and open one pull request at the
-end. Write only in `docs/`. The PC is changing `src-tauri/`, `scripts/` and `.github/` now, so
-write a bug you find into the Mac roadmap instead of fixing it; Mac fixes come after the PC's pull
-request is merged. In this file change only the rows of this batch. Local models need about 3.5 GB
-of free memory: close other apps first. Nothing is uploaded or exported to a channel without
-George's go. Projects, research notes and keys on the PC are not on the MacBook, and the GTA 6
-recording isn't either.
-
 <a id="gta6-findings"></a>
 ## Then: what the first full GTA 6 edit showed (23 Dec)
 
@@ -76,7 +50,6 @@ app as templates (search `gta` in Media → Graphics), so nothing is left to sav
 | ID | Work and acceptance | Size |
 |---|---|---|
 | <a id="ui-19"></a>UI-19 | **The preview keeps the picture's shape.** Built: [Architecture](architecture.md#ui-19-built). George, 23 Dec: good in Edit in the real window. Left: Shorts ([UI-27](architecture.md#ui-27-built)), and the bars of 1:1, 4:3 and 9:16 projects in Edit on a small window. | S |
-| <a id="take-1"></a>TAKE-1 | **Repeated takes in other words.** Built: [Architecture](architecture.md#take-1-built). Checked 23 Dec on a copy of the GTA 6 edit: 15 pairs, George's four among them. He agreed to cut one line of each of the four. Left: nothing; close it with the next docs clean-up. | S |
 | <a id="ovl-1"></a>OVL-1 | **Overlay library.** Nine are built: [Architecture](architecture.md#ovl-1-built). George, 23 Dec: keep all nine. Left: placing them clear of the camera by itself (`at` is chosen by the agent or the user now); they play at once with [GFX-13](#gfx-13). | S |
 | <a id="mem-1"></a>MEM-1 | **Memes and B-roll that get used.** The methods say when a clip fits and the agent proposes 3 to 5: [Architecture](architecture.md#mem-1-built). Tried 23 Dec on the GTA 6 edit: four placed, George says they match, the clips are poor ([MEM-3](#mem-3)). Left: clips people know, once George picks from the [rights notes](famous-clips.md). | S-M |
 | <a id="fx-7"></a>FX-7 | **An arrow in any colour.** Built: [Architecture](architecture.md#fx-7-built). George, 23 Dec: "Arrow is good". Left: from a circled note, find where the thing holds still and place the arrow there (AUTO-4, row 8). | S |
@@ -212,10 +185,7 @@ user's agent works over MCP). `.cube` import is built (FX-5); colour looks are
 
 | ID | Work and acceptance | Size |
 |---|---|---|
-| <a id="ui-15"></a>UI-15 | Settings window and Presets page ([built](architecture.md#ui-15)). Left: a Styles page (UI-17) in the side list. | — |
-| <a id="ui-16"></a>UI-16 | Preset edit page ([built](architecture.md#ui-16)). Left: nothing beyond George trying it in the app. | — |
 | <a id="ui-17"></a>UI-17 | Styles page in Settings ([built](architecture.md#ui-17)), with style file import and export and each style drawn. Left: a Default toggle once it is settled what "default" means beside the preset's own style. | S |
-| <a id="ui-13"></a>UI-13 | Every panel on the shared kit ([built](architecture.md#ui-13)). Nothing left. | S |
 
 ## Next: what George liked in Final Phase Lite (12 Dec)
 
@@ -335,10 +305,10 @@ FCL-0, FCL-2, FCL-3, FCL-8 and FCL-13 to FCL-16 are done; their IDs stay reserve
 ### PUB-2 — Validate the existing upload workflow
 
 Zernio account/channel selection, private/scheduled/draft requests, journal and lost-reply
-lookup exist in `publish/{mod,zernio}.rs` and `commands/publish.rs`. Left: a real private
-upload approved and performed by George, with saved package, correct disclosure/channel,
-real visibility, Studio link, retry and status behavior. Do not infer success from a returned
-post alone. FCL-9 owns faceless release-time/source checks. No live upload was performed yet.
+lookup exist in `publish/{mod,zernio}.rs` and `commands/publish.rs`. The first private upload
+worked on 23 December (a 21 s vertical clip). Left: a scheduled one, and retry and status
+behavior on a real upload. Do not infer success from a returned
+post alone. FCL-9 owns faceless release-time/source checks.
 
 ## Checks waiting on George
 

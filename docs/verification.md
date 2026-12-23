@@ -8,7 +8,6 @@ Measured results, procedures and the acceptance runs still missing.
 How to try each check his 9 Dec review asked about. Each needs a project with a screen and camera
 recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
 
-<a id="new-in-batch-b"></a>
 ### New in the layout build
 
 - **UI-29, one layout.** Edit one real video from start to end. Move a panel, close the app, open it.
@@ -19,6 +18,7 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **UI-32, Export.** Press **Export** in Edit, then in Clips with three ticked. Open **Upload to YouTube**.
   Judge: does the page show all you want to see? (Nothing goes up until you press the upload button.)
 
+<a id="new-in-batch-b"></a>
 ### New in batch B (23 December)
 
 - **UI-26, background work.** Open the GTA 6 project and click the line at the bottom left
@@ -28,10 +28,6 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   another noise method. Judge: does it light at once, and does the bottom bar show the clean-up?
 - **SND-17, voice help.** In the same place, once the clean-up is done, play **Before** and **After**.
   Judge: do you know what each of the three does, and do you hear the difference?
-- **PUB-4, before an upload.** In **Clips**, open Clip 1 → **Export** → **Upload to YouTube**. Change its title and
-  export it. Judge: does the page show all you want to see? (Close it: nothing goes up
-  until you press Upload.)
-- **UI-27, Shorts layouts.** In **Shorts**: **File** → **Layout for tall videos**, and try each. Judge: which one do you keep, and does the divider go small enough?
 - **UI-28, Agent tab.** After an agent run, look at the **Agent** tab. Judge: one scroll bar, and
   does each line say what was added?
 - **FIX-12, updating.** Install this build over the old one while the app is open or just closed. Judge:
@@ -62,19 +58,10 @@ sounds by job (keep all) and the arrow. The preview's shape is good in Edit; Sho
 - **UI-19, the preview's shape.** Switch between **Edit** and **Shorts**, drag the dividers beside
   the preview, and open and close a side panel. Judge: are there black bars, and does the picture
   lag or flash black while you drag? (If you moved panels yourself, that layout is kept.)
-- **TAKE-1, said twice.** Ask your agent to look for retakes in the GTA 6 project. It lists pairs
-  that say the same thing. Judge: are your four there (0:21, 0:59, 3:30, 4:44), and is any pair
-  one that should stay?
-- **MEM-1, memes and B-roll.** Ask your agent to propose reaction clips for the GTA 6 project.
-  It should offer 3 to 5 with the time and the words, and place only what you keep. Your own
-  clips come first in **Media** → **Memes & B-roll**. Judge: are they on real jokes?
 - **SND-14, sounds on graphics.** In a GTA 6 project ask your agent to add a sticker, a verdict and
   a red arrow. Judge: does each come with a fitting sound, at a good level under your voice?
 - **SND-15, fewer effects tracks.** Add or move one sound effect in the GTA 6 edit. Judge: the
   effects sit on fewer tracks and everything sounds as before.
-- **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
-  "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
-  right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
 - **GRD-1, camera colour.** Edit tab, Inspector, **Style**, down to Camera colour
   (in Frame): press **Auto**. Judge: on a dull or
   yellow camera, does your face look natural? On your usual setup it should change little or
@@ -101,6 +88,9 @@ sounds by job (keep all) and the arrow. The preview's shape is good in Edit; Sho
 
 ### From 9 December
 
+LAY-5 and FX-1 (a graphic or a changed room behind you) wait for the better cut-out,
+[LAY-6](ROADMAP.md#lay-6).
+
 - **FCL-11, a slow 3D push on a picture.** Ask your agent: "add a Picture graphic with <a picture
   or a frame of the recording> and give it a depth push". The app makes a depth map of the
   picture on this computer (a 27 MB download the first time), then the graphic plays with the
@@ -112,14 +102,6 @@ sounds by job (keep all) and the arrow. The preview's shape is good in Edit; Sho
   first time, 30 s to load), then places it and times its words with Parakeet on this computer (its model downloads once if it isn't there). Play it. A draft can't be accepted or uploaded. Judge: good
   enough only to check timing and pictures before paying for the real voice, or good enough to
   publish? Voicing again without "Free draft" replaces it with the channel's paid voice.
-- **LAY-5, a graphic behind the person.** Have the camera on screen (the bubble, side by side,
-  Presenter or the camera full screen) with a graphic playing over it. Select the graphic on the
-  timeline → Inspector → Clip → switch "Behind the person". The first time it waits a moment
-  for the person's outline. Judge: the person stands in front of the graphic; are the edges
-  (hair, shoulders, hands) clean?
-- **FX-1, the room behind you.** Inspector → Style → Frame → "Behind the person": None, Blur,
-  Remove or Colour. Play a part with the camera showing. Judge: Blur leaves a dark halo round the
-  hair: is it acceptable? With Remove and Colour, are the edges clean?
 - **GFX-9, the two 3D graphics.** Media → Graphics: "Scene title" (a title over turning 3D
   blocks in the style's colours) and "Device" (a picture or a frame of the recording on a 3D
   laptop, or a phone in a short). Add each with + and play it. Judge: would you use them in a
@@ -153,7 +135,7 @@ Implementation present is not production acceptance. No live calls were made in 
 | FCL-6 | Word/action cues and visuals gap-fill tests; picture intake (file, drawn with a fake image model, record, undo, check findings) and the `picture` part gated empty, with a library picture and with a screenshot | One complete agent-built film: verify coverage, pacing, word starts, reading holds, variety and render frames. Phone clearance limits are GAP-030. |
 | FCL-7 | 17 Nov: faceless presets set music 18 dB under speech and choose a calm bed and `hit-soft` opening; `smoke_faceless_bed_sits_under_the_narration` measured −14.1 LUFS, bed 18.3 dB under speech (tones on the fixture, lavapipe) | Listening to a real production's bed and opening. |
 | FCL-8/PUB-1 | Shared package editor, thumbnail constraints, package-stage test; 20 Nov: generation tests on mocked replies (1376×768 and square in, 1280×720 JPEG under 2 MB out, flat picture flagged at 160 px, style rules and references in the request) and one live draw (1376×768 PNG, $0.067) | George judges real generated thumbnails. |
-| PUB-2/FCL-9 | 17 Nov: release recheck tests (`faceless::release`, `the_check_before_sending_stops_a_new_post_but_not_a_retry`) pass on mocked pages. Mocked lost-reply upload test passes; package/upload stage hooks exist; old handoff recorded Zernio channel connection | First private upload done 23 Dec (a 21 s vertical clip, approved by George: up in 19 s, YouTube reported private); made-list behavior, including failed/uncertain replies. GAP-002/011/016/027 remain. |
+| PUB-2/FCL-9 | 17 Nov: release recheck tests (`faceless::release`, `the_check_before_sending_stops_a_new_post_but_not_a_retry`) pass on mocked pages. Mocked lost-reply upload test passes; package/upload stage hooks exist; old handoff recorded Zernio channel connection | First private upload done 23 Dec (a 21 s vertical clip, approved by George: up in 19 s, YouTube reported private); made-list behavior, including failed/uncertain replies. |
 | FCL-10 | MCP methods/operations exist; `first_steps` faceless plan by stage (no paid step, sound steps not repeated) and an opened production's plan | Long and short idea→approved private upload EVAL-1 with corrections, app/provider/agent costs and elapsed time. Do not report the old Python pipeline as required runtime. |
 
 **First full short in a cloud session (9 Nov).** `aeroedits serve` ran the app with no window and
