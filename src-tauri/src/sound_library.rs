@@ -405,6 +405,17 @@ fn with_peaks(root: &Path, sounds: &mut [Sound]) {
     }
 }
 
+/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
+pub(crate) fn is_app_track(track: &Track) -> bool {
+    track.role == Some(Role::Effects)
+        && [
+            TRACK_NAME,
+            crate::graphic_cues::TRACK_NAME,
+            crate::hype::TRACK_NAME,
+        ]
+        .contains(&track.name.as_str())
+}
+
 /// The library's folder: the app's, or a test run's own.
 pub fn dir() -> PathBuf {
     crate::style::store::config().join("sounds")
@@ -438,17 +449,6 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
             path: built_in
                 .join(format!("{}.flac", b.id))
                 .to_string_lossy()
-/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
-pub(crate) fn is_app_track(track: &Track) -> bool {
-    track.role == Some(Role::Effects)
-        && [
-            TRACK_NAME,
-            crate::graphic_cues::TRACK_NAME,
-            crate::hype::TRACK_NAME,
-        ]
-        .contains(&track.name.as_str())
-}
-
                 .into_owned(),
             built_in: true,
             licence: Licence {
@@ -799,6 +799,14 @@ pub fn place_hits(
             }
         }
     }
+    // Nothing placed: no empty track stays behind.
+    document
+        .sequence
+        .tracks
+        .retain(|t| t.id != track_id || !t.clips.is_empty());
+    if document.sequence.track(&track_id).is_none() {
+        return Ok(());
+    }
     document
         .audio
         .tracks
@@ -846,14 +854,6 @@ mod tests {
                 diff < 30_000,
                 "{}: {real} vs {}",
                 sound.id,
-    // Nothing placed: no empty track stays behind.
-    document
-        .sequence
-        .tracks
-        .retain(|t| t.id != track_id || !t.clips.is_empty());
-    if document.sequence.track(&track_id).is_none() {
-        return Ok(());
-    }
                 sound.duration_us
             );
         }
