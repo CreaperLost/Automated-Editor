@@ -52,7 +52,7 @@ JPEG-encodes it, and the webview fetches it with the `preview_frame` command.
 ## Repository layout
 
 `src-tauri/` is the Rust back end, `front-end/` the React UI, `docs/` the plans and design,
-`website/` a one-page site, `test/` small test media. [AGENTS.md](AGENTS.md#map) says what each
+`test/` small test media. [AGENTS.md](AGENTS.md#map) says what each
 part of the code does.
 
 ## Development

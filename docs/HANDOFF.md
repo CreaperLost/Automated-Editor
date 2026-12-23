@@ -7,8 +7,9 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
 
 ## Where things stand
 
-- George edits real videos in the installed app on a Windows PC, tests there, and sends
-  screenshots. The first full edit (GTA 6 myths, 5:26, two recordings) was a test: "overall the
+- From 23 December 2026, for about six months, most development happens from George's phone in
+  Claude Code cloud sessions. The Windows PC, with the installed app and the real recordings, is used
+  now and then. The first full edit (GTA 6 myths, 5:26, two recordings) was a test: "overall the
   video feels good". The notes from it are the first section of the [Roadmap](ROADMAP.md#gta6-findings).
 - George went through everything built so far on 23 December. What is still unproven is under
   [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
@@ -19,6 +20,33 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
   on a Mac and puts it in the GitHub release.
 - Direction after the current notes: [Aero Studio](transition-to-aero-studio.md), one app for
   ideas, recording, live, editing, thumbnails and publishing.
+
+## Working from the phone
+
+- George reads the session's messages and the pull request in the GitHub app, and answers in a line
+  or two. The app can't be opened there, so show a visible change as pictures sent into the chat:
+  UI screenshots (`npm run screenshots`, phone and desktop) and frames of a rendered video.
+- Decide what you can and list it under "Choices I made". One question at a time, with the choice you
+  would make.
+- One pull request open at a time where possible: keep adding finished items to it. Merge when George
+  says so.
+- A check that needs the PC goes to the list in [Verification](verification.md#georges-checks) with
+  its click path, and work goes on. George does those together on a day at the PC, on one new installer.
+- A new installer: the "Package" workflow builds the Windows and macOS ones on GitHub (Actions →
+  Package → Run workflow, on the branch). George builds the Mac installer for releases on a Mac.
+
+### What the cloud can finish
+
+| Can be finished and checked in the cloud | Needs the PC, or George |
+|---|---|
+| App logic, `check`, agent tools and texts, presets, faceless, publishing with mocks | Real recordings and the GTA 6 project |
+| Graphics, overlays, captions, layouts: rendered and looked at as frames | Speed on a real graphics card, NVENC, CUDA models ([LAY-6](ROADMAP.md#lay-6)) |
+| UI pages, as screenshots with canned answers ([Aero Studio](transition-to-aero-studio.md) screens too) | The preview in the window, playback, dragging, the installed app |
+| Loudness and timing, by measuring | Whether it sounds or moves well |
+| Uploads with a mock server | A real upload, only on George's word |
+
+When an item was found on the GTA 6 edit, make the same case from `test/fixtures/` (a webcam and a
+screen, short shots, quiet voice) and test that; the real edit is a later check on the PC.
 
 ## Standing decisions
 
@@ -80,8 +108,14 @@ Treat as settled; don't ask again.
 - Sounds on graphics: in tutorials only when asked; in GTA and gaming videos add fitting ones
   unasked (23 Dec). New sounds are added beside old ones, for variety. As few effect tracks as
   possible. Effects "you feel but don't notice".
-- GTA and gaming: no frozen pictures, no captions of what the game says, B-roll and memes that
-  people know. Captions of 4 or 5 words, big and centred.
+- GTA and gaming (the `GTA 6` preset holds these): cut by the speech, not the game sound; layouts
+  rotate, side by side shows the game centred; no cropping of the game; the camera stays bottom left,
+  3% from the edges. A verdict graphic each time a myth is settled. Quick zooms, flash cuts, music,
+  jokes with a sound, real memes people know. No frozen pictures: an arrow goes over the moving
+  picture. No teaser at the start. Captions only on key lines, 4 or 5 words, centred, no commas or
+  full stops; the game's own subtitles don't matter.
+- The channels George compares with are FoltynGaming, W1ndz and Caylus. Style changes taken from them
+  are proposed first.
 - Captions: off in long-form, on in shorts; never under a full-frame graphic.
 - Blur, remove and Presenter are not used in George's videos until [LAY-6](ROADMAP.md#lay-6).
 - Zooms glide on the edited timeline. History up to 2 GB per project, no step cap; a checkpoint
@@ -119,7 +153,7 @@ Treat as settled; don't ask again.
 - Re-voicing/dubbing: paused 18 Oct, open models not good enough (accent, lip sync).
 - Local Greek ASR (until a good model exists). An Apple Developer account, signing or notarizing.
 
-## Cloud sessions
+## Cloud setup
 
 Run `bash scripts/cloud-setup.sh`, then `bash scripts/check-env.sh`, then the touched checks or
 `bash scripts/test-all.sh`. There is no GUI: use the smoke export and frame snapshots, or
@@ -145,7 +179,7 @@ and audio paths, installers and real recordings need their target computer.
 | App data: saved styles, presets, looks, research, faceless stories, history | `%APPDATA%\AeroEdits\` |
 | API keys: OpenRouter, Zernio, Treg | Windows Credential Manager, service "AeroEdits" |
 | Claude Code memory notes (their durable parts are here) | `~/.claude/projects/C--Users-George-Desktop-Automated-Editor/memory/` |
-| Aero Studio screens and image prompts; UI mockups (style, not specs) | `output/aero-studio-mockup/`, `output/ui-review/` |
+| Aero Studio screens one by one and their image prompts (all 8 in one picture are [in the repo](images/aero-studio-look.jpg)); UI mockups (style, not specs) | `output/aero-studio-mockup/`, `output/ui-review/` |
 | Latest Windows installer | `output/installer/` |
 | Old Python explainer pipeline (ported into FCL) | `Desktop\Explainer-Video-Automation` |
 | Re-voice lab clips (paused) | `Documents\AeroVoiceLab\review_clips` |

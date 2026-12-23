@@ -8,10 +8,11 @@ makes shorts and clips, adds HyperFrames motion graphics, builds faceless explai
 exports/uploads MP4s. It has no built-in chat and won't get one: the user's own agent (Claude Code, Codex) drives
 the app's passes over MCP or `aeroedits do`, and the user approves.
 
-The owner, George, edits real videos in the installed app on Windows and tests there; some sessions
-run in the cloud instead (see below). Read [docs/HANDOFF.md](docs/HANDOFF.md) first (where things stand,
-standing decisions, ideas never to re-pitch, gotchas), then pick work from
-[docs/ROADMAP.md](docs/ROADMAP.md), first section first.
+The owner, George, works mostly from a phone through Claude Code cloud sessions until about June
+2027, and only now and then at the Windows PC where the app is installed. Read
+[docs/HANDOFF.md](docs/HANDOFF.md) first (how to work with George from the phone, standing decisions,
+ideas never to re-pitch, gotchas), then pick work from [docs/ROADMAP.md](docs/ROADMAP.md), first
+section first, starting with what [the cloud can finish](docs/HANDOFF.md#what-the-cloud-can-finish).
 
 ## Editing a video with the `aeroedits` tools
 
@@ -44,7 +45,6 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |
 | `test/fixtures/` | 6 s screen/voice/clip media (`scripts/make-fixtures.sh` regenerates) |
-| `website/` | One-page site about the app (`index.html`, not online yet) |
 | `docs/` | HANDOFF, ROADMAP, product, architecture, verification, Mac, Aero Studio, gap ([index](docs/README.md)) |
 
 ## Setup and commands (Ubuntu, confirmed in CI)
@@ -106,7 +106,12 @@ show that a pipeline change works; describe what the frames show in the PR.
 
 ## Rules for every session
 
-- Always work on a new branch and open a PR. Never push to `main`, never force-push, never
+- Say what George needs in the session's last message, short enough for a phone: what changed, one
+  question at most, no tables wider than two columns. Send pictures of a visible change into the chat
+  (screenshots, frames); a CI artifact is a zip and hard to open on a phone.
+- Anything the next session must know goes into the repository (HANDOFF for decisions, ROADMAP for
+  work, ARCHITECTURE for what was built). Memory notes on George's PC don't exist in the cloud.
+- If a PR is open for the current work, add to its branch; otherwise start a new branch. Never push to `main`, never force-push, never
   rewrite history. Group several finished roadmap items per build and per PR, one commit each, and
   open the PR only after function and quality are checked locally; no drive-by refactors.
 - Run `bash scripts/test-all.sh` (or at least the parts your change touches) before finishing,
