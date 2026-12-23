@@ -868,12 +868,14 @@ with `set`), then `op: set` with `saveAs` (a working name) and `parts`: the proj
 from then on, so every graphic is made in it. Show `video_research` `compare` (the reference \
 beside ours at the same moments), fix what differs, show it again.\n\
 6. Make it the user's own: `graphic_add` `options: 3` on one of them; they pick by number.\n\
-7. On the user's pick only: grow it to 8 to 12 graphics across its kinds, then `op: set` on \
-that style (`name`) with `kinds` (the scene types: name, job, trigger, timing, look, \
-examples; library graphics in their `graphics`), `playbook` ({\"from\": research id, \
+7. On the user's pick only: the look goes to the style, the jobs to a preset. `op: set` on \
+that style (`name`) with `ownGraphics` (at most 4, each for one of the preset's kinds), \
+`references` ([{\"file\": full path, \"note\": what it gives}]) and `design` (its \
+design.md), then `op: check`. `library` `kind: preset` `op: set` with `saveAs` (or `name`, one \
+of theirs) and `kinds` (the scene types: name, job, trigger, timing, look, examples; built-in \
+or library graphics in their `graphics`: make a new one only for a job none does), `playbook` ({\"from\": research id, \
 \"lengthS\", \"timeline\": every graphic stretch [{\"startS\", \"endS\", \"kind\", \"full\"}], \
-\"rhythm\", \"devices\", \"never\"}), `references` ([{\"file\": full path, \"note\": what it \
-gives}]) and `design` (its design.md), then `op: check`. After each video, offer the picks and fixes as lines for its design.md; add \
+\"rhythm\", \"devices\", \"never\"}). After each video, offer the picks and fixes as lines for its design.md; add \
 them only on the user's yes.";
 
 const MAX_REFERENCES: usize = 8;
@@ -1130,7 +1132,7 @@ fn graphic_line(graphic: &str) -> String {
     }
 }
 
-fn kind_lines(kind: &crate::style::GraphicKind) -> Vec<String> {
+pub(super) fn kind_lines(kind: &crate::preset::scenes::GraphicKind) -> Vec<String> {
     let short = kind
         .shorts
         .map(|slot| format!(" In a short: {}.", slot.describe()))
@@ -1157,7 +1159,7 @@ fn kind_lines(kind: &crate::style::GraphicKind) -> Vec<String> {
 }
 
 /// A rhythm in words: graphics a minute, full-screen share, longest gap, per scene type.
-pub(crate) fn rhythm_line(r: &crate::style::Rhythm) -> String {
+pub(crate) fn rhythm_line(r: &crate::preset::scenes::Rhythm) -> String {
     format!(
         "{:.1} graphics a minute, {:.0}% of the time full screen, at most {:.0} s with none; \
          a minute: {}",
@@ -1174,13 +1176,13 @@ pub(crate) fn rhythm_line(r: &crate::style::Rhythm) -> String {
 
 /// The playbook's lines for the brief: the reference's rhythm (with its shot types, RES-8),
 /// devices and what it never does.
-fn playbook_lines(p: &crate::style::Playbook) -> Vec<String> {
+pub(super) fn playbook_lines(p: &crate::preset::scenes::Playbook) -> Vec<String> {
     let mut out = Vec::new();
     if !p.timeline.is_empty() {
         out.push(format!(
             "Rhythm over the reference's {}: {}.",
             super::graphic_board::seconds(p.length_s),
-            rhythm_line(&crate::style::rhythm(&p.spans(), p.length_s))
+            rhythm_line(&crate::preset::scenes::rhythm(&p.spans(), p.length_s))
         ));
     }
     if !p.rhythm.is_empty() {
@@ -1337,9 +1339,9 @@ fn brief(style: &crate::style::Style) -> String {
             look.size, look.roundness, look.speed, look.energy, look.density
         ),
     ];
-    if style.motion.is_empty() && style.kinds.is_empty() {
+    if style.motion.is_empty() && style.own_graphics.is_empty() {
         out.push(
-            "It has no motion rules or kinds yet: only its parts. Adding them changes the \
+            "It has no motion rules yet: only its parts. Adding them changes the \
              user's style, so ask first."
                 .into(),
         );
@@ -1347,12 +1349,14 @@ fn brief(style: &crate::style::Style) -> String {
     section(&mut out, "Motion", bullets(&style.motion));
     section(
         &mut out,
-        "Scene types (`kinds`): mark where each trigger fires in the transcript, then fill a \
-         graphic of its own when one fits (read its source and adapt it) or write a new one \
-         from it",
-        style.kinds.iter().flat_map(kind_lines).collect(),
+        "Graphics of its own, each for one of the preset's kinds (which graphics, and when: \
+         `library` `kind: preset` `op: show`)",
+        style
+            .own_graphics
+            .iter()
+            .flat_map(|own| [format!("- {}:", own.kind), graphic_line(&own.graphic)])
+            .collect(),
     );
-    section(&mut out, "Playbook", playbook_lines(&style.playbook));
     section(&mut out, "Look rules", bullets(&style.rules));
     let mut sound = Vec::new();
     if !style.sound.policy.is_empty() {
@@ -1412,26 +1416,23 @@ fn brief(style: &crate::style::Style) -> String {
         p.caption_style.unwrap_or(style.captions.style).label()
     )];
     short.extend(bullets(&p.motion));
-    short.extend(p.kinds.iter().flat_map(kind_lines));
     section(&mut out, "In a short (9:16)", short);
     // The parts written out above aren't repeated as fields.
     let settings = crate::style::Style {
         motion: Vec::new(),
-        kinds: Vec::new(),
-        playbook: Default::default(),
+        own_graphics: Vec::new(),
         rules: Vec::new(),
         references: Vec::new(),
         design: String::new(),
         sound: Default::default(),
         portrait: crate::style::Portrait {
             motion: Vec::new(),
-            kinds: Vec::new(),
             ..style.portrait.clone()
         },
         ..style.clone()
     };
     out.push(format!(
-        "\nFields, for `set` (motion, kinds, playbook, rules, references, design and sound as \
+        "\nFields, for `set` (motion, ownGraphics [{{kind, graphic}}] (at most 4), rules, references, design and sound as \
          above; a list given replaces the whole list): {}\nParts: `op: part`. Backgrounds: {}.",
         serde_json::to_string(&settings).unwrap_or_default(),
         crate::project::layout::BACKGROUND_PRESETS.join(", ")
@@ -1449,10 +1450,9 @@ fn problems(style: &crate::style::Style) -> Vec<String> {
         .collect();
     let library = crate::graphics::library::dir();
     for graphic in style
-        .kinds
+        .own_graphics
         .iter()
-        .chain(&style.portrait.kinds)
-        .flat_map(|k| &k.graphics)
+        .map(|own| &own.graphic)
         .filter(|g| crate::graphics::templates::find(g).is_err())
     {
         match crate::graphics::library::view(&library, graphic) {

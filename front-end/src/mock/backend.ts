@@ -192,10 +192,7 @@ function styles(): unknown {
     design: "# Gaming neon\n\nDark with one neon green word in big captions. Cards stay off the game's own score.",
     style: {
       ...look,
-      kinds: [
-        { name: "kill count", job: "pin a number", trigger: "a number of kills or a score" },
-        { name: "round title", job: "signpost a part", trigger: "a new round or map" },
-      ],
+      ownGraphics: [{ kind: "verdict", graphic: "neon-stamp" }],
       sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
     },
   });
@@ -245,17 +242,18 @@ const ZOOM_SUGGESTIONS = [zoom("preview-suggest-1", 2_000_000, 3_200_000, 1.8, "
 /** The Graphics page (UI-12): a few templates, the renderer installed, and two real cards
  * (key-point and quote in the App style, from `graphic_card`); the rest show the video's frame. */
 const TEMPLATES = [
-  ["key-point", "Key point", "One sentence to remember", "any card text"],
-  ["quote", "Quote", "A sourced quote with its point marked", "story news text"],
-  ["step", "Step", "A numbered step", "tutorial step card"],
-  ["headline", "Headline", "A big line over the video", "story news opener text"],
-  ["count-up", "Count up", "A number that counts up", "any number"],
-  ["subscribe", "Subscribe and bell", "The channel with a button that is pressed", "any overlay subscribe bell"],
-  ["like", "Like", "A thumb that is pressed", "any overlay like"],
-  ["swoosh-title", "Swoosh title wipe", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
-].map(([name, label, description, tags]) => ({
+  ["key-point", "Key point", "Fix one idea to remember", "One sentence to remember", "any card text"],
+  ["quote", "Quote", "Show a source's own words", "A sourced quote with its point marked", "story news text"],
+  ["step", "Step", "Say which step this is", "A numbered step", "tutorial step card"],
+  ["headline", "Headline", "Say what happened", "A big line over the video", "story news opener text"],
+  ["count-up", "Count up", "Pin one number", "A number that counts up", "any number"],
+  ["subscribe", "Subscribe and bell", "Ask to subscribe", "The channel with a button that is pressed", "any overlay subscribe bell"],
+  ["like", "Like", "Ask for a like", "A thumb that is pressed", "any overlay like"],
+  ["swoosh-title", "Swoosh title wipe", "Open a myth over a cut", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
+].map(([name, label, job, description, tags]) => ({
   name,
   label,
+  job,
   description,
   tags: tags.split(" "),
   lengthUs: 4_000_000,

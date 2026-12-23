@@ -949,6 +949,8 @@ export interface GraphicVariable {
 export interface GraphicTemplate {
   name: string;
   label: string;
+  /** Its one job, in any style: "Compare numbers". */
+  job: string;
   description: string;
   /** What it is found by: the kinds of video it suits, then what it does. */
   tags: string[];
@@ -1165,12 +1167,11 @@ export interface Style {
     /** Absent keeps the frame's. */
     background?: StyleBackground | null;
     motion?: string[];
-    kinds?: StyleGraphicKind[];
   };
   /** How its graphics move, in words; the look's tokens are the numbers. */
   motion?: string[];
-  /** The kinds of graphics it uses, when, and its graphics for each. */
-  kinds?: StyleGraphicKind[];
+  /** The few graphics it brings of its own (4 at most), each for one of a preset's kinds. */
+  ownGraphics?: { kind: string; graphic: string }[];
   /** Rules about the look ("never an opaque card over the face"). */
   rules?: string[];
   /** Images and clips it was made from: files in its folder, or full paths to copy in. */
@@ -1181,8 +1182,13 @@ export interface Style {
   thumbnail?: string[];
 }
 
+/** The front end only keeps a playbook's kind names in step (KIT-13). */
+export interface GraphicPlaybook {
+  timeline?: { kind: string }[];
+}
+
 /** A scene type (KIT-13): the graphic's job and what in the words calls for it, then its look. */
-export interface StyleGraphicKind {
+export interface GraphicKind {
   name: string;
   job?: string;
   trigger: string;
@@ -1283,6 +1289,10 @@ export interface Preset {
   short: Record<string, unknown>;
   /** The choices the agent's method asks about (cleanup, review depth, graphics, export). */
   choices: Record<string, unknown>;
+  /** Which graphics this kind of video uses, and what in the words calls for each. */
+  kinds?: GraphicKind[];
+  /** How the video they were read from uses them. */
+  playbook?: GraphicPlaybook;
   /** Which save of it this is; built-ins have none. */
   version?: number;
   savedAt?: string;

@@ -2165,7 +2165,13 @@ pub fn project_graphic_library_save_impl(
             .into_iter()
             .map(|d| d.id)
             .collect();
-        if let Some(close) = library::closest(&lib, &label, &variables, None) {
+        if let Some(close) = library::closest(
+            &lib,
+            &label,
+            request.use_when.as_deref().unwrap_or_default(),
+            &variables,
+            None,
+        ) {
             return Ok(LibrarySaved {
                 saved: None,
                 check: report.into(),

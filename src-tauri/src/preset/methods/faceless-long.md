@@ -41,8 +41,8 @@ tools are behind `more`: `faceless` (stories, productions), `faceless_research`,
    the script and voice again (only changed scenes are paid for; `scenes` redoes others), or
    `op: acceptVoice` when the user says it sounds right. A length outside the format means
    rewriting to the pace it names.
-6. **Visuals.** Read the style (`library` `op: show`, the project's: Broadsheet) and the
-   narration's words (`transcript_get`). Plan a beat for every 5 to 8 seconds: what the
+6. **Visuals.** Read the preset's graphics and the project's style (`library` `op: show`, `kind:
+   preset`, then `kind: style`) and the narration's words (`transcript_get`). Plan a beat for every 5 to 8 seconds: what the
    sentence shows (never just the topic), its kind (headline, quote, verdict, bars, chart, dates,
    count-up, steps-link, items-stack, before-after, key-point, or picture: then `library`
    `kind: image` `use` a library picture, a screenshot `file` with its `source`, a web picture

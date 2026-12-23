@@ -46,6 +46,8 @@ pub fn library(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 "values": preset.values,
                 "short": preset.short,
                 "choices": preset.choices,
+                "kinds": preset.kinds.iter().flat_map(super::library::kind_lines).collect::<Vec<_>>(),
+                "playbook": super::library::playbook_lines(&preset.playbook),
                 "faceless": preset.faceless,
                 "rules": preset.rules,
                 "exceptions": preset.exceptions,

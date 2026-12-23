@@ -54,13 +54,10 @@ pub struct Style {
     /// tokens (`ease`, `duration`...) are the numbers; these are the words.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<String>,
-    /// Its scene types (KIT-13): each graphic's job and what in the words calls for it, then its
-    /// look, with examples from the reference and its saved graphics.
+    /// The few graphics it brings of its own, each for one of a preset's kinds (KIT-15): which
+    /// graphics a video uses and when is the preset's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub kinds: Vec<GraphicKind>,
-    /// How the reference uses its scene types over a whole video (KIT-13).
-    #[serde(skip_serializing_if = "Playbook::is_empty")]
-    pub playbook: Playbook,
+    pub own_graphics: Vec<OwnGraphic>,
     /// Rules about the look ("never an opaque card over the face"). Workflow rules are the
     /// preset's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -116,138 +113,14 @@ fn is_default_gap(s: &f32) -> bool {
     *s == DEFAULT_GAP_S
 }
 
-/// A scene type of a style (KIT-13): the reason a graphic is there first, then how it looks.
+/// A graphic a style uses for one of a preset's kinds, in place of the preset's own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
-pub struct GraphicKind {
-    /// Like "app mock-up", "quote card", "count-up".
-    pub name: String,
-    /// Its job for the viewer ("pin a number", "show the thing named", "signpost a part").
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub job: String,
-    /// What in the words calls for it ("a number the speaker gives", "a list starting").
-    pub trigger: String,
-    /// When it comes against the speech and for how long ("on the number, 3 s").
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub timing: String,
-    /// Its look and motion in a line.
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub look: String,
-    /// 2 or 3 moments of the reference: "4:12 \"three ways\": three cards count in".
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub examples: Vec<String>,
-    /// Where it shows in a short.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shorts: Option<crate::shorts::GraphicSlot>,
-    /// Its graphics: library items (id or name) or bundled templates, the first the usual.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub graphics: Vec<String>,
-}
-
-/// How a reference uses its scene types over the whole video (KIT-13): its graphics timeline
-/// (which gives the rhythm), its running devices and what it never does.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Playbook {
-    /// The researched video it was read from (a `video_research` id): its shot types and shot
-    /// length join the rhythm.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
-    /// The reference's running time, seconds.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub length_s: f64,
-    /// Every graphic stretch of the reference, in order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub timeline: Vec<Stretch>,
-    /// Where graphics cluster, in a line ("dense in the first minute, none in stories").
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub rhythm: String,
-    /// Running devices: a diagram that grows, a recurring character, a colour that always
-    /// means one thing.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub devices: Vec<String>,
-    /// What the video never does.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub never: Vec<String>,
-}
-
-fn is_zero(v: &f64) -> bool {
-    *v == 0.0
-}
-
-/// One graphic of the reference: when, its scene type, and whether it filled the frame.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", default)]
-pub struct Stretch {
-    pub start_s: f64,
-    pub end_s: f64,
-    /// A scene type's `name`.
+pub struct OwnGraphic {
+    /// The kind's name, as presets write it.
     pub kind: String,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub full: bool,
-}
-
-impl Playbook {
-    pub fn is_empty(&self) -> bool {
-        self == &Playbook::default()
-    }
-
-    /// Its timeline as [`rhythm`] reads it.
-    pub fn spans(&self) -> Vec<(f64, f64, String, bool)> {
-        self.timeline
-            .iter()
-            .map(|s| (s.start_s, s.end_s, s.kind.clone(), s.full))
-            .collect()
-    }
-}
-
-/// A graphics timeline's rhythm: graphics a minute, the share of the time a graphic fills the
-/// frame, and the longest stretch with none.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Rhythm {
-    pub per_minute: f64,
-    pub full_share: f64,
-    pub longest_gap_s: f64,
-    /// Per scene type: its name and graphics a minute, most used first.
-    pub by_kind: Vec<(String, f64)>,
-}
-
-/// The rhythm of graphics at `spans` (start, end, kind, full) over `length_s` seconds.
-pub fn rhythm(spans: &[(f64, f64, String, bool)], length_s: f64) -> Rhythm {
-    let minutes = (length_s / 60.0).max(1.0 / 60.0);
-    let mut by_kind: Vec<(String, f64)> = Vec::new();
-    for (_, _, kind, _) in spans {
-        match by_kind
-            .iter_mut()
-            .find(|(k, _)| k.eq_ignore_ascii_case(kind))
-        {
-            Some((_, n)) => *n += 1.0,
-            None => by_kind.push((kind.clone(), 1.0)),
-        }
-    }
-    for (_, n) in &mut by_kind {
-        *n /= minutes;
-    }
-    by_kind.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let full: f64 = spans
-        .iter()
-        .filter(|s| s.3)
-        .map(|s| (s.1.min(length_s) - s.0).max(0.0))
-        .sum();
-    let mut sorted: Vec<(f64, f64)> = spans.iter().map(|s| (s.0, s.1)).collect();
-    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut longest, mut covered) = (0f64, 0f64);
-    for (start, end) in sorted {
-        longest = longest.max(start - covered);
-        covered = covered.max(end);
-    }
-    longest = longest.max(length_s - covered);
-    Rhythm {
-        per_minute: spans.len() as f64 / minutes,
-        full_share: if length_s > 0.0 { full / length_s } else { 0.0 },
-        longest_gap_s: longest.max(0.0),
-        by_kind,
-    }
+    /// A library item (id or name) or a bundled template.
+    pub graphic: String,
 }
 
 /// An image or clip the style was made from.
@@ -292,11 +165,8 @@ pub struct Cue {
 }
 
 const MAX_ITEMS: usize = 12;
-const MAX_KINDS: usize = 24;
-const MAX_KIND_GRAPHICS: usize = 8;
-const MAX_EXAMPLES: usize = 3;
-/// The most graphics a playbook's timeline holds (a long reference, every graphic).
-const MAX_STRETCHES: usize = 400;
+/// Graphics a style brings of its own (KIT-15): more would be a second list to keep.
+const MAX_OWN_GRAPHICS: usize = 4;
 const MAX_LINE_CHARS: usize = 240;
 const MAX_NAME_CHARS: usize = 40;
 pub const MAX_DESIGN_CHARS: usize = 12_000;
@@ -325,84 +195,6 @@ fn short_text(what: &str, value: &str, max: usize) -> Result<(), String> {
     } else {
         Ok(())
     }
-}
-
-fn kinds(which: &str, kinds: &[GraphicKind]) -> Result<(), String> {
-    if kinds.len() > MAX_KINDS {
-        return Err(format!("Keep at most {MAX_KINDS} {which}kinds"));
-    }
-    for kind in kinds {
-        if kind.name.trim().is_empty() || kind.name.chars().count() > MAX_NAME_CHARS {
-            return Err(format!(
-                "Name each {which}kind of graphic in 1 to {MAX_NAME_CHARS} characters"
-            ));
-        }
-        for (what, text) in [
-            ("job", &kind.job),
-            ("trigger", &kind.trigger),
-            ("timing", &kind.timing),
-            ("look", &kind.look),
-        ] {
-            short_text(&format!("kind's `{what}`"), text, MAX_LINE_CHARS)?;
-        }
-        if kind.examples.len() > MAX_EXAMPLES {
-            return Err(format!(
-                "Keep at most {MAX_EXAMPLES} examples for the kind {}",
-                kind.name
-            ));
-        }
-        lines(&format!("kind {}'s examples", kind.name), &kind.examples)?;
-        if kind.graphics.len() > MAX_KIND_GRAPHICS {
-            return Err(format!(
-                "Keep at most {MAX_KIND_GRAPHICS} graphics for the kind {}",
-                kind.name
-            ));
-        }
-        if kind
-            .graphics
-            .iter()
-            .any(|g| g.trim().is_empty() || g.chars().count() > 80)
-        {
-            return Err(format!(
-                "Each of the kind {}'s graphics is a library item's id or name, or a template",
-                kind.name
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn playbook(p: &Playbook, kinds: &[GraphicKind]) -> Result<(), String> {
-    lines("running devices", &p.devices)?;
-    lines("things it never does", &p.never)?;
-    short_text("playbook's rhythm", &p.rhythm, MAX_LINE_CHARS)?;
-    if p.timeline.len() > MAX_STRETCHES {
-        return Err(format!(
-            "Keep at most {MAX_STRETCHES} graphics in the playbook's timeline"
-        ));
-    }
-    if !(p.timeline.is_empty() || p.length_s.is_finite() && p.length_s > 0.0) {
-        return Err("Give the playbook's `lengthS`, the reference's running time".into());
-    }
-    for (n, s) in p.timeline.iter().enumerate() {
-        let at = |e: &str| format!("The playbook's graphic {}: {e}", n + 1);
-        if !(s.start_s.is_finite() && s.end_s.is_finite() && 0.0 <= s.start_s)
-            || s.end_s <= s.start_s
-            || s.start_s >= p.length_s
-        {
-            return Err(at("give `startS` before `endS`, inside `lengthS`"));
-        }
-        if !kinds
-            .iter()
-            .any(|k| k.name.eq_ignore_ascii_case(s.kind.trim()))
-        {
-            return Err(at(&format!(
-                "\"{}\" is not one of the style's kinds",
-                s.kind
-            )));
-        }
-    }
-    Ok(())
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -607,9 +399,6 @@ pub struct Portrait {
     /// Motion rules a short adds to the style's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub motion: Vec<String>,
-    /// Kinds of graphics only shorts use.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub kinds: Vec<GraphicKind>,
 }
 
 impl Default for Portrait {
@@ -620,7 +409,6 @@ impl Default for Portrait {
             caption_style: Some(CaptionStyle::Pop),
             background: None,
             motion: Vec::new(),
-            kinds: Vec::new(),
         }
     }
 }
@@ -704,8 +492,7 @@ impl Default for Style {
             frame: Frame::default(),
             portrait: Portrait::default(),
             motion: Vec::new(),
-            kinds: Vec::new(),
-            playbook: Playbook::default(),
+            own_graphics: Vec::new(),
             rules: Vec::new(),
             references: Vec::new(),
             design: String::new(),
@@ -729,11 +516,6 @@ pub const GTA6: &str = "GTA 6";
 /// blinking check for the verdict with a tint before it, the camera in torn paper punching in
 /// on a shock, heavy outlined words. Words on screen in the video's language.
 fn gta6() -> Style {
-    let kind = |name: &str, trigger: &str| GraphicKind {
-        name: name.into(),
-        trigger: trigger.into(),
-        ..Default::default()
-    };
     let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Style {
         name: GTA6.into(),
@@ -769,24 +551,14 @@ fn gta6() -> Style {
             ..Frame::default()
         },
         motion: lines(&[
-            "Each myth opens on a swoosh wipe with its number over the cut, then its card unfolds beside the action and types the myth as it is said.",
-            "Before a verdict a tint builds for about 2 s (red for busted, green for confirmed); the verdict lands on its word as a stamp, or as a blinking check or cross with the background flashing behind the person.",
+            "Titles sweep in on a wipe over a cut; cards unfold beside the action and type as they are said.",
+            "Before a verdict a tint builds for about 2 s; the verdict lands on its word as a hit.",
             "Reactions are hits: a sticker pops for about 1.5 s, the camera punches in on a shock, a glitch on an impact.",
         ]),
-        kinds: vec![
-            kind("myth opener", "Each myth's start, on the cut into it: its number (template swoosh-title, \"Μύθος #3\" or \"Myth #3\")."),
-            kind("myth", "Each myth as it is first said: its number and the myth typed in step with the voice (template myth-card)."),
-            kind("verdict", "The word that settles a myth: a stamp (template myth-verdict), busted or confirmed, with a tint before it."),
-            kind("quick verdict", "A myth settled in passing or over the camera: a blinking check or cross (template check-verdict) with a backdrop_flash effect."),
-            kind("reaction", "A joke, fail or shock: a reaction picture or one word on a sticker (template sticker)."),
-            kind("energy", "A cut to a new place or the biggest hits: flash-cut on the cut, lightning on a crash or fall, scratch-hit under a cross, energy-burst on the first frame."),
-        ],
         rules: lines(&[
-            "Every word on screen in the video's language: Greek (\"Μύθος #1\", \"ΚΑΤΑΡΡΙΦΘΗΚΕ\", \"ΙΣΧΥΕΙ\") or English (\"Myth #1\", \"Busted\", \"Confirmed\").",
-            "One myth card per myth, never two at once; it sits beside the action, never over the thing being tested.",
-            "Verdicts are only busted or confirmed: the accent gradient or a cross for busted, the good colour or a check for confirmed.",
-            "Stickers are hits, not decoration: at most one every 10 seconds.",
-        ]),
+            "A card sits beside the action, never over the thing being shown, and never two at once.",
+            "Bad news in the accent gradient, good news in the good colour.",
+                ]),
         sound: StyleSound {
             policy: "A whoosh on each swoosh wipe, a pop on every sticker, a short riser under \
                      each tint, the wrong buzzer or right chime on each verdict, a glitch on an \
@@ -836,11 +608,6 @@ pub const BROADSHEET: &str = "Broadsheet";
 /// ink and one vermilion; Newsreader for what is said, IBM Plex Mono for data (both shipped);
 /// square corners, ink rules, no shadows; things land hard and never bounce.
 fn broadsheet() -> Style {
-    let kind = |name: &str, trigger: &str| GraphicKind {
-        name: name.into(),
-        trigger: trigger.into(),
-        ..Default::default()
-    };
     let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Style {
         name: BROADSHEET.into(),
@@ -865,20 +632,6 @@ fn broadsheet() -> Style {
             "Hold still while the viewer reads; a slow drift between reading holds never counts as a beat.",
             "A meaningful visual change every 5 to 8 seconds, never more than 12 seconds without one.",
         ]),
-        kinds: vec![
-            kind("headline", "The opening and each turn of the story: what happened in one line, one word in red italic (template headline)."),
-            kind("source", "A report's own words, the key clause marked and a margin note on what it means (template quote)."),
-            kind("claim", "A claim the story tests: its evidence, then the verdict stamp on the spoken word (template verdict)."),
-            kind("comparison", "Numbers side by side, bars growing on the spoken word (template bars)."),
-            kind("trend", "A number over time, the line drawing to the point that matters (template chart)."),
-            kind("history", "When things happened: dated events on a rule, each marker landing in turn (template dates)."),
-            kind("number", "One number the narration gives, counted up with its unit and source (template count-up)."),
-            kind("sequence", "Events in order or a process, each step joined as it is said (template steps-link)."),
-            kind("stack", "Things that add up, landing one on another (template items-stack)."),
-            kind("change", "One object in a new state: before and after (template before-after)."),
-            kind("picture", "What something looks like (template picture): a library illustration (look broadsheet) or sourced logo, flag, map or portrait, a screenshot (`file`), or a drawn illustration (`draw`) only where none fits."),
-            kind("consequence", "The ending: the consequence or the open question, worth repeating (template key-point)."),
-        ],
         rules: lines(&[
             "Paper ground always, ink for text; vermilion is the only accent, for the one thing that matters in a frame, never decoration.",
             "Newsreader for what is said, one word in red italic for emphasis; IBM Plex Mono for data, labels and attribution. No other fonts.",
@@ -887,7 +640,6 @@ fn broadsheet() -> Style {
             "Real material wherever possible: real logos, screenshots and product shapes. Every name and number comes from a checked fact.",
             "A card shows what the sentence says, never merely names the topic; with the text removed, the motion still says something.",
             "Allow about three words a second of reading time.",
-            "Neighbouring graphics use different kinds unless the same kind explains better; a long video uses at least six kinds.",
         ]),
         sound: StyleSound {
             policy: "Quiet and in the background: a subtle opening whoosh or pop and one slow \
@@ -1041,9 +793,23 @@ impl Style {
         lines("motion rules", &self.motion)?;
         lines("look rules", &self.rules)?;
         lines("9:16 motion rules", &self.portrait.motion)?;
-        kinds("", &self.kinds)?;
-        kinds("9:16 ", &self.portrait.kinds)?;
-        playbook(&self.playbook, &self.kinds)?;
+        if self.own_graphics.len() > MAX_OWN_GRAPHICS {
+            return Err(format!(
+                "A style brings at most {MAX_OWN_GRAPHICS} graphics of its own: the rest are the \
+                 preset's `kinds`"
+            ));
+        }
+        for own in &self.own_graphics {
+            if own.kind.trim().is_empty()
+                || own.kind.chars().count() > MAX_NAME_CHARS
+                || own.graphic.trim().is_empty()
+                || own.graphic.chars().count() > 80
+            {
+                return Err(
+                    "Each of `ownGraphics` names a preset's `kind` and its `graphic`".into(),
+                );
+            }
+        }
         if self.references.len() > MAX_ITEMS {
             return Err(format!("Keep at most {MAX_ITEMS} references"));
         }
@@ -1101,6 +867,14 @@ impl Style {
             *name = name.trim().into();
         }
         self
+    }
+
+    /// Its own graphic for a preset's `kind`, if it brings one (KIT-15).
+    pub fn own_for<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a String> {
+        self.own_graphics
+            .iter()
+            .filter(move |own| own.kind.trim().eq_ignore_ascii_case(kind.trim()))
+            .map(|own| &own.graphic)
     }
 
     /// Its parts, read (a missing one takes the default's).
@@ -1439,82 +1213,34 @@ mod tests {
     }
 
     #[test]
-    fn a_playbook_names_its_kinds_and_gives_its_rhythm() {
-        let style = Style::default()
-            .patched(&serde_json::json!({
-                "kinds": [
-                    { "name": "count-up", "job": "pin a number", "trigger": "a number said",
-                      "timing": "on the number, 3 s", "examples": ["0:12 \"40%\": the 40 counts up"] },
-                    { "name": "chapter card", "job": "signpost a part", "trigger": "a new part" }
-                ],
-                "playbook": {
-                    "from": "abc", "lengthS": 120.0, "never": ["no stock footage"],
-                    "timeline": [
-                        { "startS": 0.0, "endS": 4.0, "kind": "Chapter card", "full": true },
-                        { "startS": 10.0, "endS": 13.0, "kind": "count-up" },
-                        { "startS": 70.0, "endS": 73.0, "kind": "count-up" }
-                    ]
-                }
-            }))
-            .unwrap();
-        let p = &style.playbook;
-        let r = rhythm(&p.spans(), p.length_s);
-        assert_eq!(r.per_minute, 1.5);
-        assert!((r.full_share - 4.0 / 120.0).abs() < 1e-9);
-        assert_eq!(r.longest_gap_s, 57.0);
-        assert_eq!(
-            r.by_kind,
-            [("count-up".into(), 1.0), ("Chapter card".into(), 0.5)]
-        );
-        for bad in [
-            serde_json::json!({ "playbook": { "lengthS": 60.0, "timeline": [{ "startS": 1.0, "endS": 2.0, "kind": "map" }] } }),
-            serde_json::json!({ "playbook": { "lengthS": 0.0, "timeline": [{ "startS": 1.0, "endS": 2.0, "kind": "count-up" }] } }),
-            serde_json::json!({ "playbook": { "lengthS": 60.0, "timeline": [{ "startS": 3.0, "endS": 2.0, "kind": "count-up" }] } }),
-            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "examples": ["1", "2", "3", "4"] }] }),
-        ] {
-            assert!(style.patched(&bad).is_err(), "{bad}");
-        }
-        assert!(!serde_json::to_string(&Style::default())
-            .unwrap()
-            .contains("playbook"));
-    }
-
-    #[test]
-    fn motion_kinds_and_rules_are_kept_within_limits() {
+    fn motion_own_graphics_and_rules_are_kept_within_limits() {
         let style = Style::default()
             .patched(&serde_json::json!({
                 "motion": ["Enter with ease-out, never linear", "Hold the result two seconds"],
-                "kinds": [
-                    { "name": "app mock-up", "trigger": "a step in the app", "shorts": "screen" },
-                    { "name": "quote card", "trigger": "a line worth reading", "graphics": ["white-chat-reset", "quote"] }
-                ],
+                "ownGraphics": [{ "kind": "Quote card", "graphic": "quote" }],
                 "rules": ["Never an opaque card over the face"],
-                "sound": { "policy": "Minimal, no heavy risers", "cues": [{ "role": "pop", "sound": "pop" }] },
-                "portrait": { "kinds": [{ "name": "hook", "trigger": "the first second", "graphics": ["x"] }] }
+                "sound": { "policy": "Minimal, no heavy risers", "cues": [{ "role": "pop", "sound": "pop" }] }
             }))
             .unwrap();
-        assert_eq!(
-            style.kinds[0].shorts,
-            Some(crate::shorts::GraphicSlot::Screen)
-        );
-        assert_eq!(style.kinds[1].graphics, ["white-chat-reset", "quote"]);
-        // Up to 24 kinds.
-        let many: Vec<serde_json::Value> = (0..24)
-            .map(|i| serde_json::json!({ "name": format!("kind {i}"), "trigger": "x" }))
-            .collect();
-        assert!(style.patched(&serde_json::json!({ "kinds": many })).is_ok());
+        assert_eq!(style.own_for("quote card").collect::<Vec<_>>(), ["quote"]);
+        assert_eq!(style.own_for("map").count(), 0);
+        // At most four of its own (KIT-15): the rest are the preset's.
+        let own =
+            |n: usize| vec![serde_json::json!({ "kind": "quote card", "graphic": "quote" }); n];
+        assert!(style
+            .patched(&serde_json::json!({ "ownGraphics": own(4) }))
+            .is_ok());
         // Saved as written, and an empty part is left out of the file.
         let text = serde_json::to_string(&style).unwrap();
         assert!(text.contains("\"motion\"") && !text.contains("\"references\""));
         assert!(!serde_json::to_string(&Style::default())
             .unwrap()
-            .contains("\"kinds\""));
+            .contains("\"ownGraphics\""));
         for bad in [
             serde_json::json!({ "motion": [""] }),
             serde_json::json!({ "rules": ["x".repeat(300)] }),
-            serde_json::json!({ "kinds": [{ "name": "", "trigger": "x" }] }),
-            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "graphics": [""] }] }),
-            serde_json::json!({ "kinds": [{ "name": "a", "trigger": "x", "graphics": vec!["g"; 9] }] }),
+            serde_json::json!({ "ownGraphics": own(5) }),
+            serde_json::json!({ "ownGraphics": [{ "kind": "a", "graphic": "" }] }),
             serde_json::json!({ "sound": { "cues": [{ "role": "pop", "sound": "" }] } }),
             serde_json::json!({ "references": [{ "file": "" }] }),
         ] {

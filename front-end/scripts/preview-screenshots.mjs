@@ -104,6 +104,14 @@ try {
     await shot("2-preset-saved-edit");
     await page.getByRole("button", { name: "Take back" }).click();
     await page.getByRole("button", { name: "All presets" }).click();
+    // Which graphics a kind of video uses, and when (KIT-15): read, then edited.
+    await page.getByRole("list", { name: "Whole videos" }).getByRole("button", { name: /^GTA 6/ }).click();
+    await page.getByRole("region", { name: "Graphics" }).scrollIntoViewIfNeeded();
+    await shot("2-preset-graphics");
+    await page.getByRole("radio", { name: "Edit" }).click();
+    await page.getByRole("list", { name: "Graphics it uses" }).scrollIntoViewIfNeeded();
+    await shot("2-preset-graphics-edit");
+    await page.getByRole("button", { name: "All presets" }).click();
     // The other Settings pages (UI-15): General, Accounts, AI agents, Shortcuts.
     for (const [tab, step] of [["General", "2-settings-general"], ["Accounts", "2-settings-accounts"],
       ["AI agents", "2-settings-agents"], ["Shortcuts", "2-settings-shortcuts"]]) {

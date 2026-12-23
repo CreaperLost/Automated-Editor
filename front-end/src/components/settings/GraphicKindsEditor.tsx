@@ -1,40 +1,24 @@
 import React from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button, IconButton } from "../ui";
-import type { Style, StyleGraphicKind } from "../../lib/types";
-import { freeKindName, kindInPlaybook, linesOf, namesOf, withKind } from "../../lib/styleKinds";
+import type { GraphicKind } from "../../lib/types";
+import { freeKindName, kindInPlaybook, linesOf, namesOf, withKind, type KindsOf } from "../../lib/graphicKinds";
 
 const field = "ui-field w-full";
 const area = "ui-field w-full h-16 resize-y";
 
 /**
- * The style's motion rules and scene types (STY-2, KIT-13), edited by hand: until now only the
- * agent's tools reached them. Each field saves when it loses focus, so a name half typed is
- * never checked.
+ * Which graphics a preset uses and when (KIT-15), edited by hand. Each field saves into the page
+ * when it loses focus, so a name half typed is never checked.
  */
-export const StyleKindsEditor: React.FC<{ style: Style; onChange: (next: (style: Style) => Style) => void }> = ({ style, onChange }) => {
-  const kinds = style.kinds ?? [];
-  const setKind = (index: number, patch: Partial<StyleGraphicKind>) =>
+export const GraphicKindsEditor: React.FC<{ of: KindsOf; onChange: (next: (of: KindsOf) => KindsOf) => void }> = ({ of, onChange }) => {
+  const kinds = of.kinds ?? [];
+  const setKind = (index: number, patch: Partial<GraphicKind>) =>
     onChange((s) => withKind(s, index, { ...(s.kinds ?? [])[index], ...patch }));
   return (
-    <div className="space-y-3">
-      <label className="block space-y-1">
-        <span className="text-label text-studio-400">Motion, one rule a line</span>
-        <textarea
-          key={`motion-${(style.motion ?? []).join("\n")}`}
-          aria-label="Motion rules, one a line"
-          defaultValue={(style.motion ?? []).join("\n")}
-          placeholder={"Cards rise 20 px in 0.3 s\nNothing bounces"}
-          onBlur={(e) => {
-            const motion = linesOf(e.target.value);
-            if (motion.join("\n") !== (style.motion ?? []).join("\n")) onChange((s) => ({ ...s, motion }));
-          }}
-          className={area}
-        />
-      </label>
-      <div className="space-y-2" role="list" aria-label="Scene types">
+      <div className="space-y-2" role="list" aria-label="Graphics it uses">
         <div className="flex items-center">
-          <span className="flex-1 text-label text-studio-400">Scene types: why a graphic is there, then how it looks</span>
+          <span className="flex-1 text-label text-studio-400">Graphics: what calls for each one</span>
           <Button
             size="sm"
             variant="ghost"
@@ -45,9 +29,9 @@ export const StyleKindsEditor: React.FC<{ style: Style; onChange: (next: (style:
             Add
           </Button>
         </div>
-        {kinds.length === 0 && <p className="text-meta text-studio-500">None: the agent picks from every template.</p>}
+        {kinds.length === 0 && <p className="text-meta text-studio-500">None: your agent picks from every graphic.</p>}
         {kinds.map((kind, index) => {
-          const used = kindInPlaybook(style, kind.name);
+          const used = kindInPlaybook(of, kind.name);
           // Remounted when the saved kind changes, so the fields show what was saved.
           const key = `${index}-${JSON.stringify(kind)}`;
           const text = (label: string, value: string | undefined, save: (v: string) => void, placeholder: string) => (
@@ -64,7 +48,7 @@ export const StyleKindsEditor: React.FC<{ style: Style; onChange: (next: (style:
             <div key={key} role="listitem" className="space-y-1 rounded-control border border-studio-800 bg-studio-850 p-2">
               <div className="flex items-center gap-1">
                 <input
-                  aria-label="Scene type name"
+                  aria-label="Kind of graphic"
                   defaultValue={kind.name}
                   maxLength={40}
                   onBlur={(e) => {
@@ -77,7 +61,7 @@ export const StyleKindsEditor: React.FC<{ style: Style; onChange: (next: (style:
                 <IconButton
                   icon={Trash2}
                   size="sm"
-                  label={used ? `${kind.name} is in the style's playbook: it stays` : `Remove ${kind.name}`}
+                  label={used ? `${kind.name} is in the video it was copied from: it stays` : `Remove ${kind.name}`}
                   disabled={used}
                   onClick={() => onChange((s) => ({ ...s, kinds: (s.kinds ?? []).filter((_, i) => i !== index) }))}
                 />
@@ -110,6 +94,5 @@ export const StyleKindsEditor: React.FC<{ style: Style; onChange: (next: (style:
           );
         })}
       </div>
-    </div>
   );
 };

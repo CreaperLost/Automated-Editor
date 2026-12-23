@@ -45,12 +45,13 @@ post-processing, `RenderPass` first and `OutputPass` last.
 
 A style you copy, draft or suggest goes on the project before its first graphic (`library`
 `kind: style` `op: use`, or `op: set` with `saveAs`, which the project then wears), never after.
-Before the first graphic, read the project's style once (`library` `kind: style` `op: show`).
-Its kinds are scene types: a job and the trigger in the words that calls for it. Read the
+Before the first graphic, read the project's preset and style once (`library` `op: show`,
+`kind: preset`, then `kind: style`): the preset says which graphics and when, the style how they look.
+The preset's `kinds` are scene types: a job and the trigger in the words that calls for it. Read the
 transcript and mark where each trigger fires first, then pick: add each by `kind` (`graphic_add`
-gives the kind's graphic; fill its variables), follow its motion and look rules. Write a new
-graphic only when no kind's graphic shows the moment, from the kind's examples, on the roles
-and verbs; give it the `kind` still. The plan compares itself with the style's playbook. In a gaming
+gives its graphic, the style's own for it if there is one; fill its variables), follow the style's
+motion and look rules. Write a new graphic only for a job no graphic in the list does, on the roles
+and verbs; give it the `kind` still. The plan compares itself with the preset's playbook. In a gaming
 preset (the choices' `graphics.sounds`) each graphic brings its own sound: add none. Elsewhere
 sounds only when the user or the preset asks. Then mark the moments a sound fits
 with `data-cues="0.4:pop 1.2:hit"` on the root (seconds in, a role of the style's sound) and
@@ -91,10 +92,10 @@ show what this sentence says ("Reset the chat. Keep the plan."), the numbers it 
 three things it lists, the before and after it describes. If a sentence has nothing to show,
 it gets no graphic. Propose graphics with `graphic_add` `plan: true` (adds nothing; an own one with its `html`, which adding then writes): it
 answers with a numbered picture board (each graphic over the video at its moment) and a table.
-Show the user both, one row each: start, end, kind (the style's) and template, library item or
+Show the user both, one row each: start, end, kind (the preset's) and template, library item or
 "own", what the viewer sees (for a demonstration: the start state, the change and the word that
 cues it, the end state), and the words it sits on. They answer by number ("drop 3"); add the
-kept ones in one call. When the style has a playbook, the plan ends with its scene types
+kept ones in one call. When the preset has a playbook, the plan ends with its scene types
 against the reference's: say to the user where it has fewer or more and why. Build exactly what the row says; never promise motion the graphic won't
 have.
 

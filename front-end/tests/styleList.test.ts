@@ -27,7 +27,7 @@ const all = [
   style("App", true),
   style("Broadsheet", true, "# Broadsheet\n\nA newspaper page. Red marks the word that matters."),
   style("Gaming neon", false, "Dark with neon green. Big captions.", {
-    kinds: [{ name: "kill count", trigger: "a number" }],
+    ownGraphics: [{ kind: "number", graphic: "kill-count" }],
     sound: { cues: [{ role: "pop", sound: "pop-1" }, { role: "whoosh", sound: "w-2" }] },
   }),
 ];
@@ -39,8 +39,8 @@ test("UI-17: a style's description is its design's first sentence, else its pale
   assert.equal(styleDescription(all[0]), "");
 });
 
-test("UI-17: counts name kinds and sounds only when there are some", () => {
-  assert.equal(styleCounts(all[2]), "1 graphic kind · 2 sounds · captions pop");
+test("UI-17: counts name own graphics and sounds only when there are some", () => {
+  assert.equal(styleCounts(all[2]), "1 own graphic · 2 sounds · captions pop");
   assert.equal(styleCounts(all[0]), "captions pop");
 });
 

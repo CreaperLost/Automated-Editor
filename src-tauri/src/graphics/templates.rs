@@ -17,6 +17,56 @@ pub struct Template {
 }
 
 impl Template {
+    /// Its one job, in any style (KIT-15): no two graphics do the same.
+    pub fn job(&self) -> &'static str {
+        match self.name {
+            "title" => "Open a section",
+            "scene-title" => "Open the video or a big part, with depth",
+            "step" => "Say which step this is",
+            "shortcut" => "Show keys to press",
+            "app-click" => "Show where to click",
+            "timeline-cut" => "Show an edit closing gaps",
+            "prompt-reply" => "Show asking an AI and its answer",
+            "device" => "Show a screen as a real product",
+            "steps-link" => "Show a process, step by step",
+            "items-stack" => "Show things that add up",
+            "key-point" => "Fix one idea to remember",
+            "recap" => "Recap what was covered",
+            "end-card" => "Close the video",
+            "count-up" => "Pin one number",
+            "before-after" => "Show a change",
+            "headline" => "Say what happened",
+            "quote" => "Show a source's own words",
+            "verdict" => "Test a claim against evidence",
+            "rank" => "Give a place in a countdown",
+            "bars" => "Compare numbers",
+            "chart" => "Show a number over time",
+            "dates" => "Say when things happened",
+            "picture" => "Show what something looks like",
+            "myth-card" => "Say the myth being tested",
+            "myth-verdict" => "Settle a myth, big",
+            "check-verdict" => "Settle a myth, quickly",
+            "swoosh-title" => "Open a myth over a cut",
+            "sticker" => "React to a joke or a fail",
+            "lightning" => "Hit a crash or a fall",
+            "flash-cut" => "Hide a cut, fast",
+            "energy-burst" => "Carry a cut to a new place",
+            "scratch-hit" => "Mark a fail",
+            "arrow" => "Point at a thing in the picture",
+            "like" => "Ask for a like",
+            "subscribe" => "Ask to subscribe",
+            "comment" => "Ask for a comment",
+            "follow" => "Ask for a follow",
+            "share" => "Ask to share",
+            "next-video" => "Send to the next video",
+            "channel-name" => "Say who is speaking",
+            "socials" => "Say where else to find the channel",
+            "progress-bar" => "Show how far along a part is",
+            "blank" => "Start a graphic of your own",
+            _ => "",
+        }
+    }
+
     /// What it is found by: the kinds of video it was made for, then what it does.
     pub fn tags(&self) -> &'static [&'static str] {
         match self.name {
@@ -439,6 +489,8 @@ pub fn find(name: &str) -> Result<&'static Template, String> {
 pub struct TemplateView {
     pub name: String,
     pub label: String,
+    /// Its one job ([`Template::job`]).
+    pub job: String,
     pub description: String,
     pub tags: Vec<String>,
     pub length_us: u64,
@@ -452,6 +504,7 @@ impl TemplateView {
             &[
                 &self.name,
                 &self.label,
+                &self.job,
                 &self.description,
                 &self.tags.join(" "),
             ],
@@ -466,10 +519,29 @@ pub fn views() -> Vec<TemplateView> {
         .map(|t| TemplateView {
             name: t.name.into(),
             label: t.label.into(),
+            job: t.job().into(),
             description: t.description.into(),
             tags: t.tags().iter().map(|t| t.to_string()).collect(),
             length_us: t.length_us,
             variables: super::parse_declarations(t.html()).unwrap_or_default(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// KIT-15: a new template names a job of its own.
+    #[test]
+    fn every_template_does_a_job_no_other_does() {
+        let mut jobs = std::collections::HashMap::new();
+        for template in all() {
+            let job = template.job();
+            assert!(!job.is_empty(), "give {} a job", template.name);
+            if let Some(other) = jobs.insert(job, template.name) {
+                panic!("{} and {other} both \"{job}\"", template.name);
+            }
+        }
+    }
 }

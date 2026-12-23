@@ -461,13 +461,11 @@ pub fn import(path: &Path) -> Result<Imported, String> {
     let library = crate::graphics::library::dir();
     let sounds = crate::sound_library::dir();
     let mut missing = Vec::new();
-    for kind in &saved.kinds {
-        for graphic in &kind.graphics {
-            if crate::graphics::templates::find(graphic).is_err()
-                && crate::graphics::library::find(&library, graphic).is_err()
-            {
-                missing.push(format!("graphic \"{graphic}\" (scene type {})", kind.name));
-            }
+    for own in &saved.own_graphics {
+        if crate::graphics::templates::find(&own.graphic).is_err()
+            && crate::graphics::library::find(&library, &own.graphic).is_err()
+        {
+            missing.push(format!("graphic \"{}\" (for {})", own.graphic, own.kind));
         }
     }
     for cue in &saved.sound.cues {

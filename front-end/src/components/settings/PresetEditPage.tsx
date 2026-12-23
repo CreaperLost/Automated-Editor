@@ -6,6 +6,7 @@ import type { PresetView, ToolGroup } from "../../lib/types";
 import { blocks, cannotSave, changed, copyName, saveInput, textOf, type Inline, type Names, type PresetText } from "../../lib/presetText";
 import { useProjectStore } from "../../stores/projectStore";
 import { Badge, Button, Notice, Segmented, cn } from "../ui";
+import { GraphicKindsEditor } from "./GraphicKindsEditor";
 import { presetsChanged } from "../presets/usePresets";
 
 const day = (iso: string | undefined) => {
@@ -178,7 +179,7 @@ export const PresetEditPage: React.FC<{
       </label>
 
       <div className="flex items-center justify-between gap-2">
-        <span className="text-studio-300 font-medium">Method and your rules</span>
+        <span className="text-studio-300 font-medium">Method, your rules and graphics</span>
         <Segmented
           size="sm"
           label="Show the text"
@@ -208,6 +209,21 @@ export const PresetEditPage: React.FC<{
               <p className="text-studio-500">None yet.</p>
             )}
           </section>
+          <section aria-label="Graphics" className="rounded-control border border-studio-800 px-3 py-2 space-y-2">
+            <h4 className="text-studio-300 font-medium">Graphics: what calls for each one</h4>
+            {(text.kinds ?? []).length === 0 && (
+              <p className="text-studio-500">No list of its own: your agent picks from every graphic.</p>
+            )}
+            <ul className="space-y-1.5">
+              {(text.kinds ?? []).map((kind) => (
+                <li key={kind.name} className="text-studio-400 leading-snug">
+                  <span className="font-semibold text-studio-200">{kind.name}</span>: {kind.trigger || kind.job}
+                  {!!kind.graphics?.length && <span className="block text-meta text-studio-500">{kind.graphics.join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+            <p className="text-meta text-studio-500">The video&apos;s style decides how they look.</p>
+          </section>
         </>
       ) : (
         <>
@@ -226,6 +242,7 @@ export const PresetEditPage: React.FC<{
               className={cn(area, "h-32")}
             />
           </label>
+          <GraphicKindsEditor of={text} onChange={(next) => edit(next({ kinds: text.kinds, playbook: text.playbook }))} />
         </>
       )}
 

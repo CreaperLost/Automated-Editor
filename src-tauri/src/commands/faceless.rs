@@ -1245,7 +1245,7 @@ pub fn faceless_visuals_impl(state: &AppState, fill: bool) -> Result<VisualsResu
     let duration_us = document.duration_us();
     let mut beats = visuals::gather(document, &root);
     visuals::caption(&mut beats, &words);
-    let hold = visuals::hold_for(&crate::style::of(document), &production.genre);
+    let hold = visuals::hold_for(&crate::preset::of(document), &production.genre);
     let (errors, notes) = visuals::judge(
         &beats,
         &words,

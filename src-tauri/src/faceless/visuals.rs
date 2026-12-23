@@ -14,11 +14,11 @@ use std::path::Path;
 /// The shortest hold a style's pace may ask for.
 const MIN_HOLD_US: u64 = 2_000_000;
 
-/// How long a picture may hold (FCL-14): about twice the average shot of the video the style was
-/// copied from (its playbook's research, RES-8), else the genre's pace ([`super::shots::hold_us`]:
+/// How long a picture may hold (FCL-14): about twice the average shot of the video the preset's
+/// graphics were read from (its playbook's research, RES-8), else the genre's pace ([`super::shots::hold_us`]:
 /// 12 s for the explainer). With where it came from.
-pub fn hold_for(style: &crate::style::Style, genre: &super::genre::Genre) -> (u64, String) {
-    let measured = style.playbook.from.as_deref().and_then(|id| {
+pub fn hold_for(preset: &crate::preset::Preset, genre: &super::genre::Genre) -> (u64, String) {
+    let measured = preset.playbook.from.as_deref().and_then(|id| {
         let found = crate::video_research::load(&crate::video_research::root(), id).ok()?;
         Some((hold_from_spans(&found.shot_spans()?)?, found.title))
     });
@@ -26,8 +26,8 @@ pub fn hold_for(style: &crate::style::Style, genre: &super::genre::Genre) -> (u6
         Some((hold, title)) => (
             hold,
             format!(
-                "twice the average shot of \"{title}\", the style {}'s reference",
-                style.name
+                "twice the average shot of \"{title}\", the preset {}'s reference",
+                preset.name
             ),
         ),
         None => (
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(hold_from_spans(&shots), Some(8_000_000));
         assert_eq!(hold_from_spans(&[(0, 500_000)]), Some(MIN_HOLD_US));
         assert_eq!(hold_from_spans(&[]), None);
-        let app = hold_for(&crate::style::Style::default(), &Genre::default());
+        let app = hold_for(&crate::preset::Preset::default(), &Genre::default());
         assert_eq!(app.0, 12_000_000, "{}", app.1);
         // One 10 s still, then a second graphic to the end.
         let beats = vec![
@@ -729,7 +729,7 @@ mod tests {
             pace: [3.0, 4.0],
             ..Genre::default()
         };
-        let hold = hold_for(&crate::style::Style::default(), &quick);
+        let hold = hold_for(&crate::preset::Preset::default(), &quick);
         assert_eq!(hold.0, 6_000_000);
         let at = words(&[0, 7, 8]);
         let (_, notes) = judge(
