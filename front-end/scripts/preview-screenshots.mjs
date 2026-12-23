@@ -371,8 +371,8 @@ try {
     // Its sound hit numbers (HYP-3): how dense graphic cues and the hype pass's hits get.
     await page.getByRole("slider", { name: "Hits a minute, at most" }).scrollIntoViewIfNeeded();
     await shot("6-style-sound-hits");
-    // Its scene types and motion, editable by hand (STY-2).
-    await page.getByRole("list", { name: "Scene types" }).scrollIntoViewIfNeeded();
+    // Its motion and the few graphics of its own, editable by hand (KIT-15).
+    await page.getByRole("list", { name: "Graphics of its own" }).scrollIntoViewIfNeeded();
     await shot("6-style-kinds");
     await exportButton.click();
     await shot("7-export");
