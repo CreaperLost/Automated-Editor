@@ -13,6 +13,10 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
+- **GRD-1, camera colour.** Edit tab, Inspector, **Style**, down to Camera colour
+  (in Frame): press **Auto**. Judge: on a dull or
+  yellow camera, does your face look natural? On your usual setup it should change little or
+  nothing. **As filmed** takes it off. It changes the style, so other projects with it follow.
 - **SCR-1, your script.** Record a short lesson from a script, saying one line twice and leaving
   one out. Edit tab: **Notes** on the right, then **Script**: paste it there, then transcribe and
   tell your agent "cut this against my script". Judge: did it keep the right take, name the

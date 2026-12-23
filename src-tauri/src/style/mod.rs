@@ -554,6 +554,8 @@ pub struct Grade {
     pub saturation: f32,
     /// -1 (cooler, bluer) to 1 (warmer, more orange).
     pub warmth: f32,
+    /// -1 (greener) to 1 (more magenta).
+    pub tint: f32,
     /// A 3D `.cube` LUT imported into the project (`media_import`), by file name; empty for
     /// none. Applied after the controls above.
     pub lut: String,
@@ -568,6 +570,7 @@ impl Default for Grade {
             contrast: 0.0,
             saturation: 0.0,
             warmth: 0.0,
+            tint: 0.0,
             lut: String::new(),
             lut_amount: 1.0,
         }

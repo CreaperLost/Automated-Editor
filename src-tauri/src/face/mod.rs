@@ -357,7 +357,11 @@ fn detect_and_save(
 
 /// The pieces of a camera stream on disk: a file and where its time 0 is on the asset's clock,
 /// up to where it ends.
-fn pieces(root: &Path, asset: &Asset, stream: &str) -> Result<Vec<(PathBuf, u64, u64)>, String> {
+pub(crate) fn pieces(
+    root: &Path,
+    asset: &Asset,
+    stream: &str,
+) -> Result<Vec<(PathBuf, u64, u64)>, String> {
     Ok(
         match crate::sequence::sources::stream_source(root, asset, stream)? {
             StreamSource::Segments(segments) => segments

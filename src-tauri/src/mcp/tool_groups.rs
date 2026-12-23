@@ -43,6 +43,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "plan",
             "notes",
             "script",
+            "camera_colour",
             "moments",
             "joins",
             "speed",

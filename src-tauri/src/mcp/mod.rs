@@ -12,6 +12,7 @@ pub mod bridge;
 pub mod cli;
 pub mod clients;
 mod clips;
+mod colour;
 mod effects;
 mod faceless;
 pub mod first_steps;

@@ -1250,13 +1250,25 @@ export interface Grade {
   saturation: number;
   /** -1 (cooler) to 1 (warmer). */
   warmth: number;
+  /** -1 (greener) to 1 (more magenta). */
+  tint: number;
   /** A .cube file in the project's LUTs, by name; "" for none. */
   lut: string;
   /** 0 to 1. */
   lutAmount: number;
 }
 
-export const NEUTRAL_GRADE: Grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, lut: "", lutAmount: 1 };
+/** What the camera footage needs, measured (GRD-1). */
+export interface MeasuredColour {
+  exposure: number;
+  contrast: number;
+  warmth: number;
+  tint: number;
+  /** False when too little of the picture is grey to judge the white balance. */
+  balanced: boolean;
+}
+
+export const NEUTRAL_GRADE: Grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
 
 /** What the app and the agent do for one kind of video (src-tauri preset/mod.rs). */
 export interface Preset {
