@@ -1,7 +1,8 @@
 // Preview builds only (`npm run build:preview`): stands in for the desktop app's backend, so
 // the UI runs in a plain browser with a canned project. Not part of the app's build.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { answer, PROJECT_PATH } from "./backend";
+import { emit } from "@tauri-apps/api/event";
+import { answer, PROJECT_PATH, setAgentScene, setPlayhead, type AgentScene } from "./backend";
 import { useProjectStore } from "../stores/projectStore";
 
 mockWindows("main");
@@ -16,6 +17,21 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
+
+// For the screenshots: what the agent does, an event from the app, and where the playhead is.
+Object.assign(window, {
+  __mock: {
+    agent: (scene: AgentScene) => {
+      setAgentScene(scene);
+      return emit("aeroedits-agent-activity");
+    },
+    emit,
+    playhead: (currentTimeUs: number) => {
+      setPlayhead(currentTimeUs);
+      useProjectStore.setState({ currentTimeUs });
+    },
+  },
+});
 
 // The start screen lists the canned project as a recent one.
 useProjectStore.setState({ recentProjects: [PROJECT_PATH] });
