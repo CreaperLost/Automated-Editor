@@ -336,11 +336,10 @@ post alone. FCL-9 owns faceless release-time/source checks. No live upload was p
 
 Built and tested; each needs George's eyes, ears or machine. They do not block other work.
 
-- <a id="snd-8"></a>**SND-8** ([built](architecture.md#snd-8)): **bug** (9 Dec): adding music
-  stops the app's playback for good. 10 Dec: playback now recovers: Play, Pause and Seek start
-  again after an error, and a panic no longer ends the media worker. The cause on his machine was
-  not reproduced (a bar-repeated bed mixes fine in a test). He adds music, presses Play, and if it
-  stops, says what the preview area shows; then he listens to a repeat join.
+- <a id="snd-8"></a>**SND-8** ([built](architecture.md#snd-8)): the bug where adding music stopped
+  the app's playback (9 Dec) is closed: on 23 Dec George added music to the GTA 6 edit in the
+  installed app and playback was fine. Left: he listens to a repeat join (a bed shorter than the
+  video, where it starts again).
 - <a id="snd-5"></a>**SND-5** ([built](architecture.md#snd-5)): each noise model's cleaned audio
   is kept in the project (9 Dec); he checks that switching back is quick.
 - <a id="pub-1"></a>**PUB-1** ([built](architecture.md#pub-1)): the thumbnail photo library and
