@@ -51,6 +51,7 @@ impl Template {
             "flash-cut" => &["gaming", "gta", "transition", "flash", "cut"],
             "energy-burst" => &["gaming", "gta", "transition", "energy", "opener"],
             "scratch-hit" => &["gaming", "gta", "hit", "fail", "scratch"],
+            "arrow" => &["any", "overlay", "arrow", "point"],
             "like" => &["any", "overlay", "like"],
             "subscribe" => &["any", "overlay", "subscribe", "bell"],
             "comment" => &["any", "overlay", "comment"],
@@ -297,6 +298,15 @@ static TEMPLATES: &[Template] = &[
          crash, or on the frame a check-verdict cross lands. Comes in and leaves by itself."
     ),
     template!(
+        "arrow",
+        "Arrow",
+        2500,
+        "Points at a thing in the picture: its tip at `x`, `y` (percent of the frame), along \
+         `angle` (degrees: 0 right, 90 down), in `glow` (red by default), `size` 1 is about a \
+         third of the frame's height. Use it while that thing holds still. Comes in and leaves \
+         by itself."
+    ),
+    template!(
         "bars",
         "Comparison bars",
         6000,
@@ -353,7 +363,7 @@ static TEMPLATES: &[Template] = &[
     template!(
         "subscribe",
         "Subscribe and bell",
-        4000,
+        5000,
         "The channel's name with a subscribe button that is pressed and a bell that rings."
     ),
     template!(

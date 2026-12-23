@@ -24,7 +24,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         shake (amount 0.1-1, `decay` 0-1), flash (`color`), tint (`color` builds to the \
         end, 2 s, red), cam_punch (camera punches in, amount 1.05-1.6), backdrop_flash (the \
         person's background blinks then holds `color`, green): the whole frame under captions, \
-        0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights, `arrow` points at it), music_drop (1 s, back \
+        0.8/0.5/0.25 s by default. freeze (1.5 s; `box` spotlights, `arrow` at it in `color`, `amount` 0 no dim), music_drop (1 s, back \
         with a hit), on a word (`atWord`): bleep, pitch_up (1.2-2x), echo (0.2-0.7). Also list, \
         move (`id`, new `box` at `atUs`), end (`id` at `atUs`), remove (`id`).",
     schema: schema::<EffectsArgs>,
@@ -118,7 +118,7 @@ pub struct EffectsArgs {
     pub id: Option<String>,
     #[serde(default)]
     pub graphic: Option<String>,
-    /// Spotlight, dim: 0.1-0.95 dark; magnify: 1.5-4x; blur, blur_behind: 0-1 coarse.
+    /// Spotlight, dim, freeze: 0.1-0.95 dark; magnify: 1.5-4x; blur, blur_behind: 0-1 coarse.
     #[serde(default)]
     pub amount: Option<f32>,
     #[serde(default)]
@@ -147,6 +147,51 @@ impl EffectsArgs {
             arrow: self.arrow,
         };
         (hype != Hype::default()).then_some(hype)
+    }
+
+    /// Refuses what a `kind` would leave out without a word (FX-7).
+    fn fits(&self, kind: EffectKind) -> Result<(), String> {
+        use EffectKind as K;
+        let boxed = !(kind.behind_graphic()
+            || kind.sound()
+            || matches!(
+                kind,
+                K::Shake | K::Flash | K::Tint | K::CamPunch | K::BackdropFlash
+            ));
+        let snap = kind == K::SnapZoom;
+        let coloured = matches!(kind, K::Flash | K::Tint | K::BackdropFlash)
+            || (kind == K::Freeze && self.arrow);
+        let given = [
+            ("box", self.area.is_some(), boxed),
+            ("graphic", self.graphic.is_some(), kind.behind_graphic()),
+            (
+                "amount",
+                self.amount.is_some(),
+                !matches!(kind, K::Hide | K::BehindPerson | K::MusicDrop | K::Bleep),
+            ),
+            ("face", self.face, snap),
+            ("frames", self.frames.is_some(), snap),
+            ("easeOut", self.ease_out, snap),
+            ("decay", self.decay.is_some(), kind == K::Shake),
+            ("color", self.color.is_some(), coloured),
+            ("arrow", self.arrow, kind == K::Freeze),
+        ];
+        let unused: Vec<&str> = given
+            .iter()
+            .filter(|(_, given, used)| *given && !used)
+            .map(|(name, _, _)| *name)
+            .collect();
+        if !unused.is_empty() {
+            return Err(format!(
+                "A {} does not use `{}`: leave it out",
+                kind.label(),
+                unused.join("`, `")
+            ));
+        }
+        if self.arrow && self.area.is_none() {
+            return Err("`arrow` points at a `box`: give one".into());
+        }
+        Ok(())
     }
 }
 
@@ -196,6 +241,7 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
         Op::Add => {
             let kind: EffectKind = args.kind.ok_or("Give `kind`")?.into();
+            args.fits(kind)?;
             let before = opened(ctx)?;
             if kind.behind_graphic() {
                 let graphic = args
@@ -393,5 +439,32 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 vec![format!("Removed {id}.")],
             )?)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_argument_a_kind_does_not_use_is_refused() {
+        let args = |v: Value| -> EffectsArgs { serde_json::from_value(v).unwrap() };
+        let area = serde_json::json!({ "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2 });
+        let red = args(
+            serde_json::json!({ "box": area, "arrow": true, "color": "#FF0000", "amount": 0 }),
+        );
+        assert!(red.fits(EffectKind::Freeze).is_ok());
+        let plain = args(serde_json::json!({ "box": area, "color": "#FF0000" }));
+        assert!(plain
+            .fits(EffectKind::Freeze)
+            .unwrap_err()
+            .contains("`color`"));
+        assert!(plain.fits(EffectKind::Tint).unwrap_err().contains("`box`"));
+        let aimless = args(serde_json::json!({ "arrow": true }));
+        assert!(aimless
+            .fits(EffectKind::Freeze)
+            .unwrap_err()
+            .contains("`box`"));
+        assert!(args(serde_json::json!({})).fits(EffectKind::Shake).is_ok());
     }
 }

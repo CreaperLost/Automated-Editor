@@ -43,7 +43,7 @@ in them are the CC0 ones named:
 | riser-long.flac | A rising sine sweep under noise, 2.2 s: a build-up before a verdict |
 | glitch.flac | Crushed noise bursts and square chirps: a glitch hit |
 
-Added 22 Dec 2026 for jokes, reactions and storms: each licence was read on its own Freesound page
+Added 22 Dec 2026 for jokes, reactions and storms (the last 18, for verdicts, on 23 Dec): each licence was read on its own Freesound page
 that day (all "Creative Commons 0"), and the files were made the same way, with a 30 Hz low cut:
 
 | File | Source | Author | Original |
@@ -71,6 +71,24 @@ that day (all "Creative Commons 0"), and the files were made the same way, with 
 | glass-break.flac | Freesound 244238 "Glass Smash.wav" | chewiesmissus | https://freesound.org/people/chewiesmissus/sounds/244238/ |
 | metal-clang.flac | Freesound 244983 "ANI Big Pipe Hit" | ani_music | https://freesound.org/people/ani_music/sounds/244983/ |
 | car-crash.flac | Freesound 592388 "Car Crash (with Glass)" | magnuswaker | https://freesound.org/people/magnuswaker/sounds/592388/ |
+| wrong-answer.flac | Freesound 648462 "Wrong Answer" | -Andreas | https://freesound.org/people/-Andreas/sounds/648462/ |
+| wrong-blip.flac | Freesound 650842 "Wrong Answer Buzzer" | -Andreas | https://freesound.org/people/-Andreas/sounds/650842/ |
+| wrong-soft.flac | Freesound 528956 "Wrong Answer / Incorrect / Error" | Beetlemuse | https://freesound.org/people/Beetlemuse/sounds/528956/ |
+| buzzer-long.flac | Freesound 493163 "Buzzer sounds" (first of four) | Breviceps | https://freesound.org/people/Breviceps/sounds/493163/ |
+| buzzer-short.flac | Freesound 331912 "Wrong Buzzer" | KevinVG207 | https://freesound.org/people/KevinVG207/sounds/331912/ |
+| buzzer-deep.flac | Freesound 54047 "buzzer.wav" | guitarguy1985 | https://freesound.org/people/guitarguy1985/sounds/54047/ |
+| right-answer.flac | Freesound 528957 "Correct Answer / That's Right!" | Beetlemuse | https://freesound.org/people/Beetlemuse/sounds/528957/ |
+| right-bell.flac | Freesound 538147 "Correct Bell" | Fupicat | https://freesound.org/people/Fupicat/sounds/538147/ |
+| right-success.flac | Freesound 448274 "SFX-Success!.wav" | HenryRichard | https://freesound.org/people/HenryRichard/sounds/448274/ |
+| right-ding.flac | Freesound 615949 "Ding Effect.wav" | JulesV4 | https://freesound.org/people/JulesV4/sounds/615949/ |
+| right-gameshow.flac | Freesound 644949 "Quiz Gameshow Correct Ding 04.mp3" | craigscottuk | https://freesound.org/people/craigscottuk/sounds/644949/ |
+| right-blip.flac | Freesound 243701 "correct" | ertfelda | https://freesound.org/people/ertfelda/sounds/243701/ |
+| fail-jingle.flac | Freesound 626260 "You failed (game jingle)" | Rolly-SFX | https://freesound.org/people/Rolly-SFX/sounds/626260/ |
+| shock-orchestra.flac | Freesound 559391 "Orchestral Hit" | Rizzard | https://freesound.org/people/Rizzard/sounds/559391/ |
+| win-jingle.flac | Freesound 626259 "You've succeeded (game jingle)" | Rolly-SFX | https://freesound.org/people/Rolly-SFX/sounds/626259/ |
+| win-fanfare.flac | Freesound 677858 "Game Success Fanfare Short" | el_boss | https://freesound.org/people/el_boss/sounds/677858/ |
+| win-tada.flac | Freesound 376318 "TaDa!.wav" | jimhancock | https://freesound.org/people/jimhancock/sounds/376318/ |
+| win-tada-short.flac | Freesound 397355 "Tada Fanfare A" | plasterbrain | https://freesound.org/people/plasterbrain/sounds/397355/ |
 
 Not taken: Mixkit and Pixabay sounds are free without credit, but their licences forbid
 redistributing them as a sound library, which shipping them in the app would be.

@@ -507,14 +507,21 @@ pub(crate) fn border_reach(style: &EditLayout, unit: f32, w: u32, h: u32) -> u32
 
 /// Torn paper's reach out from the camera at the widest border, as a share of its short side.
 const TORN_SHARE: f32 = 0.12;
-/// Torn paper moves like stop motion: this many tears, each held `TEAR_HOLD_US`, in turn.
+/// Torn paper moves like stop motion: this many tears, each held `TEAR_HOLD_US` at its usual
+/// speed, in turn.
 const TEARS: u64 = 4;
 const TEAR_HOLD_US: u64 = 160_000;
+/// The fastest torn paper moves (UI-25): faster is a flicker.
+pub const MAX_TEAR_SPEED: f32 = 4.0;
 
-/// Which tear shows at `edited_us`: from the timeline's clock, so the preview and the export
-/// agree.
-pub fn tear_at(edited_us: u64) -> u32 {
-    (edited_us / TEAR_HOLD_US % TEARS) as u32
+/// Which tear shows at `edited_us` at `speed` times the usual speed (0 holds the first): from
+/// the timeline's clock, so the preview and the export agree.
+pub fn tear_at(edited_us: u64, speed: f32) -> u32 {
+    if !speed.is_finite() || speed <= 0.0 {
+        return 0;
+    }
+    let hold = (TEAR_HOLD_US as f64 / speed.min(MAX_TEAR_SPEED) as f64).round() as u64;
+    (edited_us / hold.max(1) % TEARS) as u32
 }
 
 /// A sheet of paper in `rgb`, `w` by `h`, reaching `inset` pixels out from the camera on it:
@@ -1379,7 +1386,13 @@ impl Scene {
     /// corner of the screen with the most room, sliding in and fading `weight` of the way in.
     /// A picture of its own drawn here, so both compositors draw it as any other layer. Over
     /// the screen and its effects, under the camera: call it right after them.
-    pub fn push_arrow(&mut self, area: [f32; 4], weight: f32, unit: f32) -> Result<(), String> {
+    pub fn push_arrow(
+        &mut self,
+        area: [f32; 4],
+        rgb: [u8; 3],
+        weight: f32,
+        unit: f32,
+    ) -> Result<(), String> {
         let Some((index, [x, y, w, h], _)) = self.screen_area(area) else {
             return Ok(());
         };
@@ -1436,8 +1449,8 @@ impl Scene {
         let (bw, bh) = ((bx1 - bx0) as u32, (by1 - by0) as u32);
         let mut frame = VideoFrame::solid(bw, bh, 0, 0, 0, 0)?;
         let mut data = vec![0u8; (frame.stride * bh) as usize];
-        // Straight alpha BGRA: yellow inside, a dark outline around it.
-        const FILL: [f32; 3] = [10.0, 214.0, 255.0];
+        // Straight alpha BGRA: its colour inside, a dark outline around it.
+        let fill_bgr = [rgb[2] as f32, rgb[1] as f32, rgb[0] as f32];
         const EDGE: [f32; 3] = [17.0, 17.0, 17.0];
         for py in 0..bh {
             for px in 0..bw {
@@ -1450,7 +1463,7 @@ impl Scene {
                 let fill = (0.5 - sd).clamp(0.0, 1.0);
                 let i = (py * frame.stride + px * 4) as usize;
                 for c in 0..3 {
-                    data[i + c] = (EDGE[c] + (FILL[c] - EDGE[c]) * fill).round() as u8;
+                    data[i + c] = (EDGE[c] + (fill_bgr[c] - EDGE[c]) * fill).round() as u8;
                 }
                 data[i + 3] = (alpha * 255.0).round() as u8;
             }
@@ -4255,8 +4268,14 @@ mod tests {
         };
         assert_eq!(tear(0), paper.frame.data);
         // It moves: another tear a moment later, back to the first after all of them.
-        assert_eq!((tear_at(0), tear_at(TEAR_HOLD_US)), (0, 1));
-        assert_eq!(tear_at(TEAR_HOLD_US * TEARS), 0);
+        assert_eq!((tear_at(0, 1.0), tear_at(TEAR_HOLD_US, 1.0)), (0, 1));
+        assert_eq!(tear_at(TEAR_HOLD_US * TEARS, 1.0), 0);
+        // Its hold follows the speed, and still never changes the edge (UI-25).
+        assert_eq!(tear_at(TEAR_HOLD_US, 0.5), 0);
+        assert_eq!(tear_at(TEAR_HOLD_US * 2, 0.5), 1);
+        assert_eq!(tear_at(TEAR_HOLD_US / 2, 2.0), 1);
+        assert!((0..100).all(|i| tear_at(i * 50_000, 0.0) == 0));
+        assert_eq!(tear_at(50_000, 99.0), tear_at(50_000, MAX_TEAR_SPEED));
         assert_ne!(tear(1), tear(0));
         // Each has a picture of its own on the GPU.
         let slot = CameraSlot {
@@ -4997,7 +5016,9 @@ mod tests {
         scene
             .push_screen_effect(EffectKind::Spotlight, area, 0.6, weight, 1.0)
             .unwrap();
-        scene.push_arrow(area, weight, 1.0).unwrap();
+        scene
+            .push_arrow(area, crate::effects::ARROW_YELLOW, weight, 1.0)
+            .unwrap();
         scene
     }
 
@@ -5040,7 +5061,8 @@ mod tests {
         assert!(!yellow(at(&half, x, y)));
         // Nothing when the box isn't on screen.
         let mut off = effects_scene();
-        off.push_arrow([0.0, 0.0, 0.1, 0.1], 1.0, 1.0).unwrap();
+        off.push_arrow([0.0, 0.0, 0.1, 0.1], [255, 0, 0], 1.0, 1.0)
+            .unwrap();
         assert_eq!(off.layers.len(), 1);
     }
 

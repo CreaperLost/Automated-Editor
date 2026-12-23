@@ -137,7 +137,8 @@ Change only when asked: `settings` `area: layout` `webcamAutoHide` and `windowCr
 When a frame shows an API key, token, password, email address or account balance, cover it
 with `effects` (`blur`, or `hide` for anything that must never be readable) over the stretch it
 shows, and tell the user. Music, and sound effects on graphics, only when the user or the preset asks:
-`library` `kind: music` or `kind: sound`.
+`library` `kind: music` or `kind: sound`. To point at a thing, the `arrow` graphic; a freeze frame
+only when asked.
 
 ## Looking at the edit
 

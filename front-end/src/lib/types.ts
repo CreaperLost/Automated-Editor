@@ -1148,6 +1148,8 @@ export interface Style {
       borderWidth: number;
       /** The border's outer edge: straight, or torn paper. */
       borderEdge?: "straight" | "torn";
+      /** How fast torn paper moves: 0 (still) to 4 times its usual speed (1). */
+      borderSpeed?: number;
       shadow: boolean;
       /** Behind the person in the camera, from their matte (FX-1). */
       background?: CameraBackdrop;

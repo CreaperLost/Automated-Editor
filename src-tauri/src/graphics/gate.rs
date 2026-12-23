@@ -2730,7 +2730,13 @@ mod tests {
             let files = vec![("index.html".to_string(), template.html().to_string())];
             for c in static_checks(template.html(), &files, &[]) {
                 // Drawn from the frame's own size, whatever its shape: no block to write.
-                let drawn = ["lightning", "flash-cut", "energy-burst", "scratch-hit"];
+                let drawn = [
+                    "lightning",
+                    "flash-cut",
+                    "energy-burst",
+                    "scratch-hit",
+                    "arrow",
+                ];
                 if c.id == "portrait" && drawn.contains(&template.name) {
                     continue;
                 }
@@ -3407,8 +3413,8 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 .iter()
                 .find(|c| c.id == "platformBars")
                 .unwrap();
-            // These two draw no words: their thin lines read as some.
-            let wordless = matches!(template.name, "lightning" | "scratch-hit");
+            // These draw no words: their lines read as some.
+            let wordless = matches!(template.name, "lightning" | "scratch-hit" | "arrow");
             if bars.status != Status::Pass && !wordless {
                 under_bars.push(format!("{}: {}", template.name, bars.reason));
             }

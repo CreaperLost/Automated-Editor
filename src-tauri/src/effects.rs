@@ -217,13 +217,17 @@ pub struct Hype {
     /// Shake: how fast it dies away, 0 (not at all) to 1 (default 0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decay: Option<f32>,
-    /// Flash: its colour, `#RRGGBB` (default white).
+    /// Flash, tint, background flash, or a freeze's arrow (default yellow): its colour,
+    /// `#RRGGBB`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// Freeze with a box: an arrow points at the box as well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub arrow: bool,
 }
+
+/// A freeze's arrow when it names no colour.
+pub const ARROW_YELLOW: [u8; 3] = [255, 214, 10];
 
 /// One frame of the 30 a second that a snap zoom's `frames` counts.
 pub const SNAP_FRAME_US: u64 = 33_333;
@@ -245,7 +249,9 @@ impl ScreenEffect {
     /// Its strength, defaulted and within range.
     pub fn amount(&self) -> f32 {
         let (default, low, high) = match self.kind {
-            EffectKind::Spotlight | EffectKind::Freeze => (0.6, 0.1, 0.95),
+            EffectKind::Spotlight => (0.6, 0.1, 0.95),
+            // A freeze may leave the rest as bright as it was.
+            EffectKind::Freeze => (0.6, 0.0, 0.95),
             EffectKind::Dim => (0.5, 0.1, 0.95),
             EffectKind::Magnify => (2.0, 1.5, 4.0),
             EffectKind::Blur | EffectKind::BlurBehind => (0.5, 0.0, 1.0),
@@ -293,6 +299,15 @@ impl ScreenEffect {
     /// A freeze frame's arrow pointing at its box (HYP-6).
     pub fn arrow(&self) -> bool {
         self.kind == EffectKind::Freeze && self.hype.as_ref().is_some_and(|h| h.arrow)
+    }
+
+    /// The colour of a freeze's arrow (FX-7).
+    pub fn arrow_rgb(&self) -> [u8; 3] {
+        self.hype
+            .as_ref()
+            .and_then(|h| h.color.as_deref())
+            .and_then(|c| crate::project::layout::parse_hex_rgb(c).ok())
+            .unwrap_or(ARROW_YELLOW)
     }
 
     /// How far in a snap zoom, shake or flash is `elapsed` µs after it starts (0 to 1).
@@ -656,12 +671,20 @@ pub fn checked(document: &EditDocument, mut effect: ScreenEffect) -> Result<Scre
         hype.arrow = false;
         effect.hype = (hype != Hype::default()).then_some(hype);
     } else if effect.kind == EffectKind::Freeze && effect.area != whole() {
-        // A freeze keeps only its arrow, and only with a box to point at.
-        let arrow = effect.hype.take().is_some_and(|h| h.arrow);
-        effect.hype = arrow.then(|| Hype {
-            arrow,
-            ..Hype::default()
-        });
+        // A freeze keeps only its arrow and that arrow's colour, and only with a box to point at.
+        effect.hype = match effect.hype.take().filter(|h| h.arrow) {
+            Some(hype) => {
+                if let Some(color) = &hype.color {
+                    crate::project::layout::parse_hex_rgb(color)?;
+                }
+                Some(Hype {
+                    arrow: true,
+                    color: hype.color,
+                    ..Hype::default()
+                })
+            }
+            None => None,
+        };
     } else {
         effect.hype = None;
     }
@@ -938,6 +961,20 @@ mod tests {
         freeze.hype = arrow.clone();
         let kept = checked(&document, freeze.clone()).unwrap();
         assert!(kept.arrow());
+        assert_eq!(kept.arrow_rgb(), ARROW_YELLOW);
+        // In any colour, with the rest left as bright (FX-7).
+        let mut red = kept.clone();
+        red.amount = Some(0.0);
+        red.hype = Some(Hype {
+            arrow: true,
+            color: Some("#FF0000".into()),
+            ..Hype::default()
+        });
+        let red = checked(&document, red).unwrap();
+        assert_eq!((red.arrow_rgb(), red.amount()), ([255, 0, 0], 0.0));
+        let mut bad = red.clone();
+        bad.hype.as_mut().unwrap().color = Some("reddish".into());
+        assert!(checked(&document, bad).is_err());
         assert_eq!(
             kept.hype,
             Some(Hype {

@@ -21,8 +21,8 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   lag or flash black while you drag? (If you moved panels yourself, that layout is kept.)
 - **SND-13, improved sounds.** In a project made before an update, **Media** → **Sounds**: add the
   wrong buzzer again. Judge: is it the new one, while the old clip still sounds as before?
-- **SND-12, sounds by job.** **Media** → **Sounds**: press **busted**, then **confirmed**, and play
-  each. Judge: which ones are weak and should go?
+- **SND-12, sounds by job.** **Media** → **Sounds**: press **busted**, **confirmed**, **fail**,
+  **win** and **shock**, and play each (18 are new). Judge: which ones are weak and should go?
 - **TAKE-1, said twice.** Ask your agent to look for retakes in the GTA 6 project. It lists pairs
   that say the same thing. Judge: are your four there (0:21, 0:59, 3:30, 4:44), and is any pair
   one that should stay?
@@ -31,6 +31,20 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **MEM-1, memes and B-roll.** Ask your agent to propose reaction clips for the GTA 6 project.
   It should offer 3 to 5 with the time and the words, and place only what you keep. Your own
   clips come first in **Media** → **Memes & B-roll**. Judge: are they on real jokes?
+- **UI-20, the player bar.** Edit tab, under the preview: drag the scrub line, then open the
+  effects button and the quality button. Judge: is what you use most in view, and is it quick?
+- **UI-23, the Agent tab.** **Agent**: one list, what waits for you on top. Judge: does each line
+  tell you what changed without opening it?
+- **UI-24, export and playback.** Press play, then start an export. Judge: does the preview pause
+  where it was?
+- **UI-25, torn paper.** Inspector → **Style** → Frame, with the border on Torn paper: move
+  **Paper movement** from 0 to 4. Judge: is still really still, and is the fastest still nice?
+- **SND-14, sounds on graphics.** In a GTA 6 project ask your agent to add a sticker, a verdict and
+  a red arrow. Judge: does each come with a fitting sound, at a good level under your voice?
+- **SND-15, fewer effects tracks.** Add or move one sound effect in the GTA 6 edit. Judge: the
+  effects sit on fewer tracks and everything sounds as before.
+- **FX-7, the arrow.** **Media** → **Graphics** → Arrow, or tell your agent "add a red arrow
+  pointing at the building". Judge: does it point at the right spot over the moving game?
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?

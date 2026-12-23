@@ -73,6 +73,37 @@ pub struct VideoGraphicPlaced {
     pub length_us: u64,
     /// Where it came from, for the agent ("template key-point", "library hub").
     pub said: String,
+    /// The sound that came with it (SND-14).
+    pub sound: Option<String>,
+}
+
+/// `document` with the sound of graphic `asset_id`, placed at `at_us` ([`crate::graphic_sounds`]).
+/// A graphic never fails for its sound: without one it comes in silent and `check` says so.
+fn with_sound(
+    document: crate::project::revision::EditDocument,
+    root: &std::path::Path,
+    asset_id: &str,
+    template: Option<&str>,
+    variables: &Map<String, Value>,
+    at_us: u64,
+) -> (crate::project::revision::EditDocument, Option<String>) {
+    let html =
+        graphics::read_file(&graphics::folder(root, asset_id), graphics::ENTRY).unwrap_or_default();
+    let result = variables
+        .get("result")
+        .and_then(Value::as_str)
+        .unwrap_or("busted");
+    let sounds = crate::sound_library::dir();
+    match crate::graphic_sounds::with_sound(
+        &document, root, &sounds, template, &html, result, at_us,
+    ) {
+        Ok(Some((next, sound))) => (next, Some(sound)),
+        Ok(None) => (document, None),
+        Err(error) => {
+            eprintln!("no sound for graphic {asset_id}: {error}");
+            (document, None)
+        }
+    }
 }
 
 /// Makes `graphics` (templates or library copies) and places each on the video's timeline,
@@ -143,7 +174,27 @@ pub fn project_graphics_add_impl(
                 name: asset.name,
                 length_us,
                 said,
+                sound: None,
             });
+        }
+        // Once every graphic is on, so one that starts with another shares its sound.
+        for (graphic, placed) in graphics.iter().zip(&mut placed) {
+            let template = match &graphic.from {
+                ShortGraphicFrom::Template { template } if graphic.html.is_none() => {
+                    Some(template.as_str())
+                }
+                _ => None,
+            };
+            let (document, sound) = with_sound(
+                next,
+                &root,
+                &placed.asset_id,
+                template,
+                &graphic.variables,
+                graphic.at_us,
+            );
+            next = document;
+            placed.sound = sound;
         }
         let project = reader.commit_document(expected_revision, next)?;
         Ok::<_, String>((project, placed))
@@ -183,6 +234,7 @@ pub fn project_graphic_create_impl(
         &project_handle,
         expected_revision,
         |root| graphics::create(root, &template, name.as_deref(), &variables),
+        Some((&template, &variables)),
         at_us,
         length_us.unwrap_or(found.length_us),
     )
@@ -206,6 +258,7 @@ pub fn project_graphic_from_library_impl(
         &project_handle,
         expected_revision,
         |root| graphics::create_from_folder(root, &from, None),
+        None,
         at_us,
         length_us.unwrap_or(item.item.length_us),
     )
@@ -354,6 +407,7 @@ fn add_graphic(
     project_handle: &str,
     expected_revision: u64,
     make: impl FnOnce(&std::path::Path) -> Result<crate::sequence::Asset, String>,
+    template: Option<(&str, &Map<String, Value>)>,
     at_us: u64,
     length_us: u64,
 ) -> Result<GraphicCreated, String> {
@@ -372,6 +426,9 @@ fn add_graphic(
     }
     let placed = graphics::place(reader.document(), asset.clone(), at_us, length_us).and_then(
         |(next, clip_id)| {
+            let none = Map::new();
+            let (name, variables) = template.map_or((None, &none), |(t, v)| (Some(t), v));
+            let (next, _) = with_sound(next, reader.root(), &asset.id, name, variables, at_us);
             reader
                 .commit_document(expected_revision, next)
                 .map(|project| (project, clip_id))
@@ -2785,5 +2842,75 @@ pub(crate) mod tests {
         assert!(!folder
             .join("images/drawn-a-robot-reading-a-long-contract.jpg")
             .exists());
+    }
+
+    #[test]
+    fn a_graphic_in_a_gaming_video_brings_its_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let state = &host.state;
+        let set = |preset: &str| {
+            let mut opened = state.opened_project.lock();
+            let reader = opened.as_mut().unwrap();
+            let mut next = reader.document().clone();
+            next.preset = preset.into();
+            let revision = next.revision;
+            reader.commit_document(revision, next).unwrap();
+        };
+        let add = |template: &str, at_us: u64| {
+            let (handle, revision) = {
+                let opened = state.opened_project.lock();
+                let reader = opened.as_ref().unwrap();
+                (
+                    reader.summary.project_handle.clone(),
+                    reader.document().revision,
+                )
+            };
+            let graphic = VideoGraphic {
+                from: ShortGraphicFrom::Template {
+                    template: template.into(),
+                },
+                at_us,
+                length_us: Some(1_000_000),
+                name: None,
+                variables: Map::new(),
+                html: None,
+            };
+            let (_, placed) =
+                project_graphics_add_impl(state, handle, revision, vec![graphic]).unwrap();
+            placed[0].sound.clone()
+        };
+        let effects = || {
+            let opened = state.opened_project.lock();
+            let document = opened.as_ref().unwrap().document();
+            document
+                .sequence
+                .tracks
+                .iter()
+                .filter(|t| crate::sound_library::is_app_track(t))
+                .flat_map(|t| t.clips.iter().map(|c| (c.start_us, c.mix.gain_db)))
+                .collect::<Vec<_>>()
+        };
+        // A tutorial: sounds only when asked.
+        assert_eq!(add("sticker", 200_000), None);
+        assert!(effects().is_empty());
+        set(crate::preset::GTA6);
+        {
+            let opened = state.opened_project.lock();
+            let silent = crate::graphic_sounds::silent(opened.as_ref().unwrap().document());
+            assert_eq!(silent.len(), 1, "{silent:?}");
+        }
+        assert_eq!(add("arrow", 200_000).as_deref(), Some("Short whoosh"));
+        // An effect plays there already.
+        assert_eq!(add("sticker", 300_000), None);
+        let now = effects();
+        assert_eq!(now.len(), 1);
+        assert!(now[0].1 < 0.0);
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        assert!(crate::graphic_sounds::silent(document).is_empty());
     }
 }

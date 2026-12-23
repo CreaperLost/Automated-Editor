@@ -3,7 +3,7 @@
 use super::actions::{applied, opened, patched, plural};
 use super::tools::{clock, params, text, with_reader, Ctx, Output};
 use crate::commands::{self, LayoutChange};
-use crate::layouts::{favourites, Layout, LayoutTrack, Transition};
+use crate::layouts::{favourites, Layout, LayoutSection, LayoutTrack, Transition};
 use crate::project::revision::EditDocument;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -321,6 +321,9 @@ pub fn layouts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     text(run(ctx, args)?)
 }
 
+/// The most picks a dry run lists one by one.
+const MOST_LISTED: usize = 60;
+
 /// Picks the sections of the video or a short and reports them; `apply` false only reports.
 pub fn run_pick(
     ctx: &Ctx,
@@ -355,19 +358,34 @@ pub fn run_pick(
             .count()
     };
     // On the timeline the sections play on: the video's cuts inside them take no time.
-    let total: u64 = with_reader(ctx.state, |reader| {
+    let (total, listed): (u64, Vec<String>) = with_reader(ctx.state, |reader| {
         let timeline = target(reader.document(), short.as_deref())?;
         let mut track = LayoutTrack {
             sections: found.sections.clone(),
             ..LayoutTrack::default()
         };
         track.attach_edited_ranges(|media| timeline.anchor_clock(media));
-        Ok(track
+        let length = |s: &LayoutSection| -> u64 {
+            s.edited_ranges.iter().map(|r| r.end_us - r.start_us).sum()
+        };
+        let listed = track
             .sections
             .iter()
-            .flat_map(|s| &s.edited_ranges)
-            .map(|r| r.end_us - r.start_us)
-            .sum())
+            .filter_map(|s| {
+                let kind = match s.layout.as_ref()? {
+                    Layout::CameraOnly(c) if c.punch_in > 1.0 => "camera, punched in",
+                    Layout::CameraOnly(_) => "camera",
+                    _ => "screen",
+                };
+                let at = s.edited_ranges.first()?.start_us;
+                Some(format!(
+                    "{} {:.1} s {kind}",
+                    clock(at),
+                    length(s) as f64 / 1e6
+                ))
+            })
+            .collect();
+        Ok((track.sections.iter().map(length).sum(), listed))
     })?;
     let mut lines = vec![if found.sections.is_empty() {
         "Nothing to pick: the base layout shows throughout.".to_string()
@@ -382,6 +400,14 @@ pub fn run_pick(
             clock(total)
         )
     }];
+    if !apply && !listed.is_empty() {
+        let more = listed.len().saturating_sub(MOST_LISTED);
+        let mut line = listed[..listed.len() - more].join("; ");
+        if more > 0 {
+            line.push_str(&format!("; and {more} more"));
+        }
+        lines.push(line);
+    }
     if !found.sections.is_empty() {
         lines.push(
             if apply {

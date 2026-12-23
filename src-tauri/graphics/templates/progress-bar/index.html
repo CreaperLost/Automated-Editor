@@ -8,7 +8,7 @@
 <html
   lang="en"
   data-composition-variables='[
-    {"id": "text", "type": "string", "label": "What plays now (blank for only the line)", "default": ""},
+    {"id": "text", "type": "string", "label": "What plays now (a dash for only the line)", "default": "The first part"},
     {"id": "language", "type": "enum", "label": "Language of the ready words", "default": "en", "options": [{"value": "en", "label": "English"}, {"value": "el", "label": "Greek"}]},
     {"id": "at", "type": "enum", "label": "Where", "default": "top", "options": [{"value": "top", "label": "Top"}, {"value": "bottom", "label": "Bottom"}]}
   ]'
@@ -83,7 +83,7 @@
       }
       .track {
         width: 100%;
-        height: 1.1vmin;
+        height: 1.4vmin;
         background: color-mix(in srgb, var(--color-ink) 35%, transparent);
       }
       .fill {
@@ -129,7 +129,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 10;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"text": ["", ""]};
+      const WORDS = {"text": ["The first part", "Το πρώτο μέρος"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {
@@ -148,7 +148,9 @@
       if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
       const m = AeroMotion.timeline();
       const tl = m.tl;
+      if (String(vars.text ?? "").trim() === "-") document.querySelector(".card p").textContent = "";
       tl.fromTo("#fill", { scaleX: 0 }, { scaleX: 1, duration: length, ease: "none", immediateRender: true }, 0);
+      tl.to(".track", { opacity: 0, duration: 0.15, ease: "none" }, length - 0.2);
       m.exit(".card", length - m.n.out / 1000);
       m.done();
     </script>

@@ -100,6 +100,7 @@ pub enum Kind {
     SaidNumberDiffers,
     SaidCountDiffers,
     GraphicLate,
+    GraphicSilent,
     CaptionsRepeatGraphic,
     PictureFlash,
     ZoomTwitch,
@@ -262,6 +263,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     graphic_reading_time(&mut out, root, document);
     graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
+    silent_graphics(&mut out, document);
     said_shown::find(&mut out, root, document, &speech);
     flashes::find(&mut out, root, document);
     directions_heard(&mut out, root, document);
@@ -588,23 +590,37 @@ fn comparable(text: &str) -> String {
         .collect()
 }
 
+/// Whether the words up to here are a finished sentence, so the same words after it were most
+/// likely meant ("It caught fire. It caught fire!", "No? No, only...").
+fn ends_sentence(text: &str) -> bool {
+    let text = text.trim_end_matches(|c: char| c.is_whitespace() || "\"'”’»)".contains(c));
+    // A trailing off ("I was...") is a start given up on, not an end.
+    !text.ends_with("..") && !text.ends_with('…') && text.ends_with(['.', '!', '?', ';', '\u{37e}'])
+}
+
 /// Cuts with the same words on both sides ("every single ‖ single pastry"): the join plays
-/// them twice, usually the leftover of a restart that was trimmed as a pause.
+/// them twice, usually the leftover of a restart that was trimmed as a pause. Said again after a
+/// finished sentence they are left alone (CHK-4).
 fn said_twice(out: &mut Builder, pieces: &[Piece], words: &[(u64, u64, &str)]) {
-    let kept = |p: &Piece| -> Vec<String> {
-        words
+    let kept = |p: &Piece| -> (Vec<String>, bool) {
+        let said: Vec<&str> = words
             .iter()
             .filter(|&&(a, b, _)| (p.source_start..p.source_end).contains(&(a + (b - a) / 2)))
-            .map(|&(_, _, t)| comparable(t))
-            .filter(|t| !t.is_empty())
-            .collect()
+            .map(|&(_, _, t)| t)
+            .filter(|t| !comparable(t).is_empty())
+            .collect();
+        let finished = said.last().is_some_and(|t| ends_sentence(t));
+        (said.into_iter().map(comparable).collect(), finished)
     };
     for pair in pieces.windows(2) {
         let (prev, next) = (&pair[0], &pair[1]);
         if !prev.cut_after {
             continue;
         }
-        let (before, after) = (kept(prev), kept(next));
+        let ((before, finished), (after, _)) = (kept(prev), kept(next));
+        if finished {
+            continue;
+        }
         let longest = (1..=SAID_TWICE_MAX_WORDS.min(before.len()).min(after.len()))
             .rev()
             .find(|&n| before[before.len() - n..] == after[..n]);
@@ -903,6 +919,21 @@ fn pace(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
             ),
         )
         .at(start, stop);
+    }
+}
+
+/// Graphics that come in with no sound where the preset wants one on each (SND-14).
+fn silent_graphics(out: &mut Builder, document: &EditDocument) {
+    for (start, end, name) in crate::graphic_sounds::silent(document) {
+        out.push(
+            Kind::GraphicSilent,
+            Severity::Info,
+            format!("\"{name}\" comes in silent"),
+            "This preset puts a short sound on each graphic: place a fitting one where it \
+             appears (`library`, kind sound), unless the silence is meant."
+                .into(),
+        )
+        .at(start, end);
     }
 }
 
@@ -2410,6 +2441,35 @@ mod tests {
     }
 
     #[test]
+    fn words_said_again_after_a_finished_sentence_are_meant() {
+        // The words before the cut and after it, and whether that is a false start.
+        for (before, after, wrong) in [
+            (["Πήρε", "φωτιά."], ["Πήρε", "φωτιά,"], false),
+            (["So,", "no?"], ["No,", "only"], false),
+            (["Λοιπόν", "όχι;"], ["Όχι,", "μόνο"], false),
+            (["it", "was"], ["it", "was"], true),
+            (["I", "was..."], ["I", "was"], true),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            save_words(
+                dir.path(),
+                &[
+                    (before[0], 1000, 1300),
+                    (before[1], 1300, 1700),
+                    (after[0], 3000, 3400),
+                    (after[1], 3400, 3900),
+                ],
+            );
+            let mut doc = document(10);
+            doc.audio.normalize = true;
+            cut(&mut doc, &[(1800 * MS, 2900 * MS)]);
+            let report = run(dir.path(), &doc, &[]);
+            let found = report.findings.iter().any(|f| f.kind == Kind::SaidTwice);
+            assert_eq!(found, wrong, "{before:?} | {after:?}");
+        }
+    }
+
+    #[test]
     fn the_longest_phrase_said_twice_is_named() {
         let words = [
             (0, 100, "you"),
@@ -2948,5 +3008,62 @@ mod tests {
             "- [warning] 0:00.0-0:05.7 chapter_too_short-0: Chapter \"Intro\" is short. It lasts 5.71 s."
         );
         assert!(finding_line(&finding("Is it short?")).contains("short? It"));
+    }
+
+    /// Reads a copy of a real project (`AEROEDITS_PROBE_PROJECT`, its `project.json` and
+    /// `transcripts`): its words as their own script (SCR-2), words said twice (CHK-4) and its
+    /// effects tracks repacked (SND-15).
+    #[test]
+    #[ignore]
+    fn probe_a_real_edit() {
+        let root = std::path::PathBuf::from(std::env::var_os("AEROEDITS_PROBE_PROJECT").unwrap());
+        let bytes = std::fs::read(root.join("project.json")).unwrap();
+        let doc: EditDocument = serde_json::from_slice(&bytes).unwrap();
+        let heard = heard_in(&speech_transcripts(&root, &doc));
+        let own: Vec<&str> = heard.iter().map(|w| w.text.as_str()).collect();
+        let report = crate::script::compare(&own.join(" "), &heard);
+        let missing = report.lines.iter().filter(|l| l.keep.is_none()).count();
+        let again: usize = report.lines.iter().map(|l| l.again.len()).sum();
+        eprintln!(
+            "{} words, {} lines, {missing} missing, {again} offered as repeats, {} off script",
+            heard.len(),
+            report.lines.len(),
+            report.off_script.len()
+        );
+        for line in report
+            .lines
+            .iter()
+            .filter(|l| l.keep.is_none() || !l.again.is_empty())
+        {
+            eprintln!("  {} ({} again)", line.text, line.again.len());
+        }
+        let verdict = "Ο μύθος δεν ισχύει.";
+        let one = crate::script::compare(verdict, &heard);
+        eprintln!("\"{verdict}\" alone: {} repeats", one.lines[0].again.len());
+        for f in run(&root, &doc, &[]).findings {
+            if f.kind == Kind::SaidTwice {
+                eprintln!("{:?} {} | {}", f.start_us, f.title, f.detail);
+            }
+        }
+        let count = |s: &crate::sequence::Sequence| -> Vec<usize> {
+            s.tracks
+                .iter()
+                .filter(|t| crate::sound_library::is_app_track(t))
+                .map(|t| t.clips.len())
+                .collect()
+        };
+        let clips = |s: &crate::sequence::Sequence| {
+            let mut all: Vec<_> = s.clips().map(|(_, c)| c.clone()).collect();
+            all.sort_by(|a, b| a.id.cmp(&b.id));
+            all
+        };
+        let mut packed = doc.sequence.clone();
+        crate::sound_library::repack(&mut packed, &doc.audio.tracks);
+        eprintln!(
+            "effects tracks {:?} -> {:?}",
+            count(&doc.sequence),
+            count(&packed)
+        );
+        assert_eq!(clips(&packed), clips(&doc.sequence));
     }
 }

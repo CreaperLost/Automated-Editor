@@ -106,6 +106,13 @@
         color: var(--color-on-accent);
         white-space: nowrap;
       }
+      @media (orientation: portrait) {
+        .button {
+          white-space: normal;
+          overflow-wrap: anywhere;
+          min-width: 0;
+        }
+      }
       .swap {
         display: inline-grid;
       }
@@ -185,15 +192,15 @@
       data-start="0"
       data-width="1920"
       data-height="1080"
-      data-duration="4"
+      data-duration="5"
     >
       <div class="place">
-        <div class="card bar"><span class="avatar title" data-initial="channel"></span><div class="names"><p class="title" data-text="channel"></p><p class="text" data-text="detail"></p></div><div class="swap" id="button"><span class="button text strong" data-text="button"></span><span class="button after text strong" id="after" data-text="done"></span></div><svg class="bell" id="bell" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 Q57 8 57 16 Q76 21 76 44 V60 L86 74 V78 H14 V74 L24 60 V44 Q24 21 43 16 Q43 8 50 8 Z M40 83 H60 Q58 93 50 93 Q42 93 40 83 Z" /></svg></div>
+        <div class="card bar"><span class="avatar title" data-initial="channel"></span><div class="names"><p class="title" data-text="channel"></p><p class="text" data-text="detail"></p></div><div class="swap" id="button"><span class="button text strong" id="before" data-text="button"></span><span class="button after text strong" id="after" data-text="done"></span></div><svg class="bell" id="bell" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 Q57 8 57 16 Q76 21 76 44 V60 L86 74 V78 H14 V74 L24 60 V44 Q24 21 43 16 Q43 8 50 8 Z M40 83 H60 Q58 93 50 93 Q42 93 40 83 Z" /></svg></div>
       </div>
     </div>
     <script>
       const root = document.getElementById("root");
-      const length = parseFloat(root.dataset.duration) || 4;
+      const length = parseFloat(root.dataset.duration) || 5;
       const vars = window.__hyperframes?.getVariables?.() || {};
       const WORDS = {"channel": ["Your channel", "Το κανάλι σου"], "detail": ["New videos every week", "Νέα βίντεο κάθε εβδομάδα"], "button": ["Subscribe", "Εγγραφή"], "done": ["Subscribed", "Εγγράφηκες"]};
       const greek = vars.language === "el";
@@ -222,6 +229,7 @@
       m.enter(".card", 0);
       press("#button", tap);
       tl.fromTo("#after", { opacity: 0 }, { opacity: 1, duration: 0.1, immediateRender: true }, tap + 0.12);
+      tl.to("#before", { opacity: 0, duration: 0.06 }, tap + 0.22);
       [16, -14, 10, -7, 0].forEach((turn, i) => tl.to("#bell", { rotation: turn, duration: 0.12 }, tap + 0.4 + i * 0.12));
       m.exit(".card", length - m.n.out / 1000);
       m.done();

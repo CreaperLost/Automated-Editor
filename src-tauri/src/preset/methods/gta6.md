@@ -73,9 +73,11 @@ As the choices' `moments` say. A cut clears the moments, so these come after eve
 Find each myth in the transcript: where it is first said, the test, and every line that settles
 it (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict
 each time ("ούτε αυτός ο μύθος ισχύει"). Look at a frame at each verdict: a stamp never covers
-the player's face. Then `graphic_add` one batch (`plan: true` first, show the board):
+the player's face. Every graphic brings its own sound (the answer names it): add none by hand,
+except where the user wants another. Then `graphic_add` one batch (`plan: true` first, show the
+board):
 1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut):
-   it starts 0.6 s before the cut, a whoosh on the cut.
+   it starts 0.6 s before the cut.
 2. Where the myth is first said: `myth-card` with `label` its number and `title` the myth in
    a short line; `atWord` its first word (its `spoken` words fill themselves).
 3. About 2 s before the settling word: `effects` `tint` until that word (`color` the good
@@ -83,15 +85,14 @@ the player's face. Then `graphic_add` one batch (`plan: true` first, show the bo
 4. On the settling word: `myth-verdict` (`verdict`, `result`, `label` the myth's
    number) over gameplay, or over the camera
    `check-verdict` with an `effects` `backdrop_flash` (green for confirmed, red for busted).
-   A `busted` or `confirmed` sound (`library` `kind: sound`, listed by job) lands 0.2 s after it
-   starts, as the stamp hits: another one for each verdict, unless the user wants the same.
+   Each verdict gets another `busted` or `confirmed` sound (`library` lists them by job).
 5. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
    image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
    4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over
    gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.
 6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
-   video, with `thunder-crack`; `scratch-hit` under a `check-verdict` cross. Never on a title.
+   video; `scratch-hit` under a `check-verdict` cross. Never on a title.
 7. Meme clips and B-roll (`library` `kind: meme`, the user's own first): propose 3 to 5 and
    place only the ones the user keeps. One fits where the words are a joke, a fail, a shock or
    a line that can be taken literally, and the clip says the same thing faster than the

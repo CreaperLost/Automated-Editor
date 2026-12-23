@@ -5526,13 +5526,16 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         .zip(&starts)
         .map(|(g, at)| {
             format!(
-                "Added graphic {} \"{}\" ({}) at {} for {:.1} s, clip {}.",
+                "Added graphic {} \"{}\" ({}) at {} for {:.1} s, clip {}{}.",
                 g.asset_id,
                 g.name,
                 g.said,
                 clock(*at),
                 g.length_us as f64 / 1e6,
-                g.clip_id
+                g.clip_id,
+                g.sound
+                    .as_ref()
+                    .map_or(String::new(), |s| format!(", with the sound \"{s}\""))
             )
         })
         .collect();
