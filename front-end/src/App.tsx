@@ -8,6 +8,10 @@ import { ChevronRight, Clapperboard, Clock, FilePlus2, Film, Folder, FolderOpen,
 import { EditorTopBar } from "./components/navigation/EditorTopBar";
 import { StatusBar } from "./components/navigation/StatusBar";
 import { Button, Notice } from "./components/ui";
+import { followJobs } from "./stores/jobsStore";
+import { useUploadPage } from "./stores/uploadPageStore";
+import type { PublishRelease } from "./lib/types";
+import { useSettingsWindow } from "./stores/settingsWindowStore";
 import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
@@ -24,6 +28,10 @@ const FacelessHome = React.lazy(() =>
 );
 const loadWorkspace = () => import("./components/layout/DockWorkspace");
 const DockWorkspace = React.lazy(() => loadWorkspace().then((m) => ({ default: m.DockWorkspace })));
+/** An agent's upload, waiting for the user (`aeroedits-upload-ask`). */
+type UploadAsk = { projectHandle: string; target: string; file: string; release: PublishRelease };
+
+const PublishDialog = React.lazy(() => import("./components/export/PublishDialog").then((m) => ({ default: m.PublishDialog })));
 const ExportDialog = React.lazy(() => import("./components/export/ExportDialog").then((m) => ({ default: m.ExportDialog })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
@@ -82,6 +90,10 @@ export const App: React.FC = () => {
   const [newProject, setNewProject] = useState<null | { withRecording?: boolean }>(null);
   const [exportDestination, setExportDestination] = useState("");
   const [exportJob, setExportJob] = useState<ExportStatus>();
+  useEffect(followJobs, []);
+  const uploadPage = useUploadPage((s) => s.open);
+  // Accounts is a page of Settings: the upload page waits under it.
+  const accountsOpen = useSettingsWindow((s) => s.page === "accounts");
   // The start screen shows the Faceless page instead of the welcome.
   const [facelessHome, setFacelessHome] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -113,6 +125,22 @@ export const App: React.FC = () => {
     }
     const id = setTimeout(preload, 500);
     return () => clearTimeout(id);
+  }, []);
+
+  // An agent wrote a title or thumbnail, or wants to upload: the pages show it (PUB-4).
+  useEffect(() => {
+    const off = [
+      listenTo("aeroedits-package", () => useUploadPage.setState((s) => ({ changes: s.changes + 1 }))),
+      listenTo<UploadAsk>("aeroedits-upload-ask", (ask) => {
+        const open = useProjectStore.getState().openedProject;
+        if (open?.projectHandle !== ask.projectHandle) return;
+        const label = open.shorts?.find((s) => s.id === ask.target)?.title ?? "Full video";
+        const { show, changes } = useUploadPage.getState();
+        useUploadPage.setState({ changes: changes + 1 });
+        show(ask.projectHandle, { target: ask.target, label, file: ask.file, asked: ask.release });
+      }),
+    ];
+    return () => off.forEach((fn) => fn());
   }, []);
 
   // An agent started an export: follow it here, and show the Export dialog for the video.
@@ -354,6 +382,16 @@ export const App: React.FC = () => {
             onStart={(settings) => void startExport(settings)}
             onCancel={() => void cancelExport()}
             onClose={() => setExportOpen(false)}
+          />
+        </Suspense>
+      )}
+      {project && uploadPage?.projectHandle === project.projectHandle && !accountsOpen && (
+        <Suspense fallback={null}>
+          <PublishDialog
+            key={`${uploadPage.target}:${uploadPage.file}`}
+            {...uploadPage}
+            onClose={() => useUploadPage.getState().close()}
+            onOpenAccounts={() => useSettingsWindow.getState().openSettings("accounts")}
           />
         </Suspense>
       )}

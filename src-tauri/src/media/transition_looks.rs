@@ -12,6 +12,7 @@
 //! Anything else (a camera turning fast, a light in the scene, two cuts close together, a zoom or
 //! a whip) stays unnamed: it is better looked at than guessed.
 use super::transitions::{Kind, Transition};
+use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::Path;
@@ -154,7 +155,7 @@ fn window(program: &Path, path: &Path, from_us: u64, to_us: u64) -> Option<Vec<F
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_tied()
         .ok()?;
     let mut bytes = Vec::new();
     let read = child.stdout.take().expect("piped").read_to_end(&mut bytes);

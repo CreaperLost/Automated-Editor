@@ -37,8 +37,10 @@ const THEME: DockviewTheme = {
   gap: 6,
 };
 
+/// `relative`: text only screen readers get is placed by its nearest positioned parent. Without
+/// one here it was the dock, which then scrolled down to where a long list would end (UI-28).
 const fill = (node: React.ReactNode) => (
-  <div className="h-full w-full min-h-0 min-w-0 overflow-hidden">
+  <div data-panel-body className="relative h-full w-full min-h-0 min-w-0 overflow-hidden">
     <Suspense fallback={null}>{node}</Suspense>
   </div>
 );

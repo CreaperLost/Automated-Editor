@@ -37,6 +37,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
+| `src-tauri/src/jobs.rs`, `tied.rs` | The list of background work every slow task reports to; child programs that end with the app |
 | `src-tauri/src/check.rs`, `check/` | `check`: what is wrong with an edit before export |
 | `src-tauri/src/effects.rs`, `hype.rs`, `moments.rs` | Screen effects; the hype pass; finding jokes, fails and wins |
 | `src-tauri/src/directions.rs`, `notes.rs`, `script.rs` | Spoken directions, timed notes, cutting against a script |

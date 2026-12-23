@@ -16,6 +16,10 @@ function clock(us: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** What the check says when graphics it wants to look at are still being drawn. */
+const stillDrawing = (text: string) => /still rendering/.test(text);
+const DRAWING_RECHECK_MS = 5000;
+
 interface CheckPanelProps {
   /** Shows a moment on the timeline (the dialog closes so it can be seen). Without it, times are only read. */
   onShow?: (timeUs: number) => void;
@@ -56,11 +60,19 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
       .then((next) => current && setReport(next))
       .catch((err) => current && setError(String(err)));
     setFrameFindings(undefined);
-    api
+    let again = 0;
+    const checkFrames = () => api
       .projectCheckFrames(handle, shortId)
-      .then((next) => current && setFrameFindings(next))
+      .then((next) => {
+        if (!current) return;
+        // Graphics still being drawn are checked by themselves once they are (CHK-5).
+        if (next.some((f) => stillDrawing(f.detail))) again = window.setTimeout(checkFrames, DRAWING_RECHECK_MS);
+        else setFrameFindings(next);
+      })
       .catch((err) => {
-        if (current) {
+        if (current && stillDrawing(String(err))) {
+          again = window.setTimeout(checkFrames, DRAWING_RECHECK_MS);
+        } else if (current) {
           setFrameFindings([
             {
               id: "graphic_frames_not_checked-failed",
@@ -72,8 +84,10 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
           ]);
         }
       });
+    void checkFrames();
     return () => {
       current = false;
+      window.clearTimeout(again);
     };
   }, [handle, revision, shortId]);
 
@@ -124,7 +138,7 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
           {report && checkingFrames && (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
-              Checking the graphics&apos; frames…
+              Checking the graphics&apos; frames, each as soon as it is drawn…
             </>
           )}
         </span>

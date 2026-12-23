@@ -463,10 +463,21 @@ pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
         return;
     }
     let (root, asset, stream) = (root.to_path_buf(), asset.clone(), stream.to_string());
+    let task = {
+        let (root, asset, stream) = (root.clone(), asset.clone(), stream.clone());
+        crate::jobs::Task::new(
+            task_key(&path),
+            format!("Cutting you out of the background in {}", asset.name),
+            "For the looks that put something behind you. Done once a recording, then kept.",
+        )
+        .pausable()
+        .again(move || ensure(&root, &asset, &stream, true))
+    };
     std::thread::Builder::new()
         .name("camera-matte".into())
         .spawn(move || {
-            let cancel = AtomicBool::new(false);
+            let task = crate::jobs::start(task);
+            let cancel = task.cancel_flag().clone();
             let result = (|| {
                 let dir = default_model_dir();
                 if !model_present(&dir) {
@@ -478,7 +489,9 @@ pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
                         if let Some(job) = jobs.get_mut(&path) {
                             job.progress = p;
                         }
-                    })
+                    });
+                    task.progress(p, None);
+                    task.stop_point();
                 })?;
                 save_track(&root, &track)
             })();
@@ -488,12 +501,17 @@ pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
                     Job {
                         progress: 1.0,
                         running: false,
-                        error: result.err(),
+                        error: result.clone().err(),
                     },
                 )
             });
+            task.end(&result);
         })
         .ok();
+}
+
+fn task_key(track: &Path) -> String {
+    format!("matte {}", track.display())
 }
 
 /// The longest an export waits for mattes.
@@ -526,7 +544,11 @@ pub fn wait_for_mattes(
         .filter_map(|(asset, stream)| Some((document.asset(&asset)?.clone(), stream)))
         .collect();
     for (asset, stream) in &cameras {
-        ensure(root, asset, stream, false);
+        // Needed now: one that was paused goes on, one stopped or failed starts again.
+        ensure(root, asset, stream, true);
+        if let Ok(path) = track_path(root, &asset.id, stream) {
+            crate::jobs::resume(&task_key(&path));
+        }
     }
     let started = std::time::Instant::now();
     let mut waited = false;

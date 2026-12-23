@@ -838,7 +838,7 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .and_then(|s| s.take.as_ref())
             .map(|t| t.voice.clone())
     });
-    let (key, view, on_short, others) = with_reader(state, |reader| {
+    let (key, view, on_short, others, also_short) = with_reader(state, |reader| {
         let document = &reader.history().current;
         let key = transcribed_stream(reader, stream)?;
         let transcript = store::load_transcript(reader.root(), &key)?
@@ -852,10 +852,21 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     .find(|s| s.id == asked.id)
                     .ok_or_else(|| format!("No short {}", asked.id))?,
             ),
+            // A recording that plays in the video is read there, a take short of it or not
+            // (AGT-9); words in the short are asked for by the short.
+            None if document.transcript_clock(&key)?.total_edited_duration_us() > 0 => None,
             None => document
                 .shorts
                 .iter()
                 .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key)),
+        };
+        let also_short = match short {
+            Some(_) => None,
+            None => document
+                .shorts
+                .iter()
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
+                .map(|s| s.id.clone()),
         };
         let clock = match short {
             Some(short) => {
@@ -868,7 +879,7 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             true => Vec::new(),
             false => super::actions::also_spoken(reader, &key),
         };
-        Ok((key, view, short.map(|s| s.id.clone()), others))
+        Ok((key, view, short.map(|s| s.id.clone()), others, also_short))
     })?;
     let from = args.from_us.unwrap_or(0);
     let to = args.to_us.unwrap_or(u64::MAX);
@@ -892,6 +903,11 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         words.len()
     );
     out.push_str(&pack_lines(&words));
+    if let Some(id) = also_short {
+        out.push_str(&format!(
+            "These are its words in the video; short {id} is made from it too (give `short`).\n"
+        ));
+    }
     if !others.is_empty() {
         out.push_str(&format!(
             "Also said on the timeline, each with its own transcript (give `stream`): {}.\n",

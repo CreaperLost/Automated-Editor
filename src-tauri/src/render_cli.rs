@@ -6,6 +6,7 @@
 use crate::export::{prepare_job, run_export, ExportOwner, ExportSettings};
 use crate::media::EncoderGate;
 use crate::project::ProjectReader;
+use crate::tied::Tied;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -165,7 +166,7 @@ pub fn snapshot(video: &Path, count: u32) -> Result<(Vec<PathBuf>, PathBuf), Str
         let output = std::process::Command::new(ffmpeg)
             .args(["-hide_banner", "-v", "error", "-y"])
             .args(args)
-            .output()
+            .output_tied()
             .map_err(|e| format!("ffmpeg: {e}"))?;
         if output.status.success() {
             Ok(())
@@ -216,7 +217,9 @@ pub fn duration_s(video: &Path) -> Result<f64, String> {
         .args(["-v", "error", "-show_entries", "format=duration"])
         .args(["-of", "default=nw=1:nk=1"])
         .arg(video)
-        .output()
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output_tied()
         .map_err(|e| format!("ffprobe: {e}"))?;
     String::from_utf8_lossy(&output.stdout)
         .trim()

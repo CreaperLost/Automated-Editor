@@ -7,6 +7,7 @@
 //! to one, changing the amount or opening the project again only mixes it back.
 use super::audio::Lane;
 use crate::project::{audio::AudioSettings, pcm::PcmReader, reader::safe_path};
+use crate::tied::Tied;
 use parking_lot::Mutex;
 use std::{
     collections::HashMap,
@@ -106,22 +107,48 @@ pub fn shutdown() {
     }
 }
 
-fn cached(path: &Path, recipe: Recipe, store: Option<&Path>) -> Result<Arc<CleanFile>, String> {
+/// One file with what is done to it, as it is on disk now.
+fn key_of(path: &Path, recipe: Recipe) -> Result<Key, String> {
     let metadata = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    let key = (
+    Ok((
         path.to_path_buf(),
         metadata.len(),
         metadata.modified().ok(),
         recipe,
-    );
+    ))
+}
+
+/// The cleaned copy of `key`, when it is there already.
+fn held(key: &Key) -> Option<Arc<CleanFile>> {
     let mut cache = CACHE.get_or_init(Default::default).lock();
-    if let Some(index) = cache.entries.iter().position(|(k, _)| *k == key) {
+    if let Some(index) = cache.entries.iter().position(|(k, _)| k == key) {
         let entry = cache.entries.remove(index);
         let result = entry.1.clone();
         cache.entries.push(entry);
-        return Ok(result);
+        return Some(result);
     }
-    let clean = Arc::new(clean(path, recipe, store)?);
+    drop(cache);
+    let last = &background().lock().last;
+    last.iter().find(|(k, _)| k == key).map(|(_, f)| f.clone())
+}
+
+/// Between two steps of cleaning a file, told how far it is: true to stop there.
+type Step<'a> = &'a (dyn Fn(f32) -> bool + Sync);
+const STOPPED: &str = "Cleaning up the voice was stopped";
+
+fn cached(key: Key, store: Option<&Path>, step: Step) -> Result<Arc<CleanFile>, String> {
+    // One at a time: a second one wanting the same file finds it made. What is made already is
+    // had without waiting.
+    static WORK: Mutex<()> = Mutex::new(());
+    if let Some(clean) = held(&key) {
+        return Ok(clean);
+    }
+    let _work = WORK.lock();
+    if let Some(clean) = held(&key) {
+        return Ok(clean);
+    }
+    let clean = Arc::new(clean(&key.0, key.3, store, step)?);
+    let mut cache = CACHE.get_or_init(Default::default).lock();
     while !cache.entries.is_empty()
         && cache.entries.iter().map(|(_, f)| f.bytes).sum::<u64>() + clean.bytes > CACHE_BYTES
     {
@@ -169,7 +196,9 @@ fn ffmpeg_wav(
         .args(["-c:a", "pcm_f32le", "-f", "wav"])
         .arg(output)
         .stdin(Stdio::null())
-        .output()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output_tied()
         .map_err(|e| format!("Voice cleanup could not start: {e}"))?;
     if !result.status.success() {
         return Err(format!(
@@ -214,6 +243,7 @@ fn model_output(
     staged: &Path,
     recipe: Recipe,
     store: Option<&Path>,
+    step: Step,
 ) -> Result<Vec<f32>, String> {
     let info = PcmReader::open(staged)?.info().clone();
     let kept = store
@@ -234,9 +264,9 @@ fn model_output(
         }
     }
     let wet = if recipe.deep {
-        deep_filter(staged)?
+        deep_filter(staged, step)?
     } else {
-        neural(staged)?
+        neural(staged, step)?
     };
     if let Some(kept) = kept {
         // Written beside, then moved in, so a stopped write never reads back as whole.
@@ -250,7 +280,15 @@ fn model_output(
     Ok(wet)
 }
 
-fn clean(path: &Path, recipe: Recipe, store: Option<&Path>) -> Result<CleanFile, String> {
+fn clean(
+    path: &Path,
+    recipe: Recipe,
+    store: Option<&Path>,
+    step: Step,
+) -> Result<CleanFile, String> {
+    if step(0.0) {
+        return Err(STOPPED.into());
+    }
     let original = PcmReader::open(path)?.info().clone();
     let output = temp_wav("aeroedits-voice-")?;
     match recipe.neural_tenth_db {
@@ -266,7 +304,7 @@ fn clean(path: &Path, recipe: Recipe, store: Option<&Path>) -> Result<CleanFile,
                     .map_err(|e| e.to_string())?
             };
             let reduction_db = tenths as f32 / 10.0;
-            let removed = model_output(path, &staged, recipe, store)
+            let removed = model_output(path, &staged, recipe, store, step)
                 .and_then(|wet| mix_back(&staged, &wet, &denoised, reduction_db));
             let result = removed.and_then(|()| {
                 if original.sample_rate == NEURAL_RATE {
@@ -328,7 +366,7 @@ fn mix_back(input: &Path, wet: &[f32], output: &Path, reduction_db: f32) -> Resu
 }
 
 /// RNNoise on each channel of 48 kHz `input`: its output, frame for frame.
-fn neural(input: &Path) -> Result<Vec<f32>, String> {
+fn neural(input: &Path, step: Step) -> Result<Vec<f32>, String> {
     use nnnoiseless::DenoiseState;
     const FRAME: usize = DenoiseState::FRAME_SIZE;
     let mut reader = PcmReader::open(input)?;
@@ -350,10 +388,16 @@ fn neural(input: &Path) -> Result<Vec<f32>, String> {
         mono.resize((got.div_ceil(FRAME) + 1) * FRAME, 0.0);
         let mut state = DenoiseState::new();
         let mut denoised = vec![0f32; mono.len()];
-        for (from, to) in mono
+        let count = mono.len() / FRAME;
+        for (i, (from, to)) in mono
             .chunks_exact(FRAME)
             .zip(denoised.chunks_exact_mut(FRAME))
+            .enumerate()
         {
+            // Every second of sound.
+            if i % 100 == 0 && step((c as f32 + i as f32 / count as f32) / channels as f32) {
+                return Err(STOPPED.into());
+            }
             state.process_frame(to, from);
         }
         for i in 0..got {
@@ -370,7 +414,7 @@ const DEEP_WARM_UP_S: usize = 2;
 /// DeepFilterNet3 on each channel of 48 kHz `input`: its output, frame for frame. The file is
 /// cut into one piece per core; each piece warms up on the audio before it, so the joins are
 /// not heard.
-fn deep_filter(input: &Path) -> Result<Vec<f32>, String> {
+fn deep_filter(input: &Path, step: Step) -> Result<Vec<f32>, String> {
     use df::tract::{DfParams, DfTract, RuntimeParams};
     use ndarray_df::Array2;
     let mut reader = PcmReader::open(input)?;
@@ -402,11 +446,15 @@ fn deep_filter(input: &Path) -> Result<Vec<f32>, String> {
                 .map(move |start| (c, start, (start + piece).min(got)))
         })
         .collect();
+    // Not all of the computer: the window and the preview go on beside it.
+    let workers = (cores * 3 / 4).max(1);
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let whole = (got * models).max(1);
+    let worked = std::sync::atomic::AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, usize, Vec<f32>)>> = Mutex::new(Vec::new());
     let failed: Mutex<Option<String>> = Mutex::new(None);
     std::thread::scope(|scope| {
-        for _ in 0..cores.min(pieces.len()) {
+        for _ in 0..workers.min(pieces.len()) {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(&(c, start, end)) = pieces.get(i) else {
@@ -432,7 +480,20 @@ fn deep_filter(input: &Path) -> Result<Vec<f32>, String> {
                     .collect();
                 mono.resize((end - from + delay).div_ceil(hop) * hop, 0.0);
                 let mut wet = vec![0f32; mono.len()];
-                for (noisy, enhanced) in mono.chunks_exact(hop).zip(wet.chunks_exact_mut(hop)) {
+                for (i, (noisy, enhanced)) in mono
+                    .chunks_exact(hop)
+                    .zip(wet.chunks_exact_mut(hop))
+                    .enumerate()
+                {
+                    // Every half second of sound.
+                    if i % 50 == 0 {
+                        let so_far =
+                            worked.fetch_add(50 * hop, std::sync::atomic::Ordering::Relaxed);
+                        if step((so_far as f32 / whole as f32).min(1.0)) {
+                            *failed.lock() = Some(STOPPED.into());
+                            return;
+                        }
+                    }
                     let noisy = Array2::from_shape_vec((1, hop), noisy.to_vec())
                         .expect("one hop of one channel");
                     let mut clean = Array2::<f32>::zeros((1, hop));
@@ -502,13 +563,14 @@ fn write_f32_wav(path: &Path, rate: u32, channels: u16, samples: &[f32]) -> Resu
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-pub fn prepare(
+/// Every sound file `settings` cleans on `lanes`, with what is done to it.
+fn needed(
     root: &Path,
     settings: &AudioSettings,
     lanes: &[Lane],
-) -> Result<CleanFiles, String> {
+) -> Result<Vec<((String, String), Key)>, String> {
     settings.validate()?;
-    let mut files = CleanFiles::new();
+    let mut files: Vec<((String, String), Key)> = Vec::new();
     for lane in lanes {
         let Some(recipe) = Recipe::for_lane(settings, lane) else {
             continue;
@@ -517,22 +579,270 @@ pub fn prepare(
             for segment in clip.segments.iter().filter(|s| {
                 s.available && s.start_us < clip.in_us + clip.len && clip.in_us < s.end_us
             }) {
-                let key = (lane.id.clone(), segment.relative_path.clone());
-                if files.contains_key(&key) {
+                let id = (lane.id.clone(), segment.relative_path.clone());
+                if files.iter().any(|(other, _)| *other == id) {
                     continue;
                 }
                 let path = safe_path(root, &segment.relative_path)?;
-                let clean = cached(&path, recipe, Some(&root.join(MODEL_OUTPUT_DIR)))?;
-                files.insert(key, clean);
+                files.push((id, key_of(&path, recipe)?));
             }
         }
     }
     Ok(files)
 }
 
+/// Cleans every file of `keys`, saying how far it is on `job`, until it is stopped or `gone`.
+fn make(
+    root: &Path,
+    keys: &[Key],
+    job: &crate::jobs::Job,
+    gone: &std::sync::atomic::AtomicBool,
+) -> Result<Held, String> {
+    let store = root.join(MODEL_OUTPUT_DIR);
+    let count = keys.len() as f32;
+    keys.iter()
+        .enumerate()
+        .map(|(i, key)| {
+            let step = |share: f32| {
+                job.progress((i as f32 + share) / count, None);
+                job.stop_point_or(gone)
+            };
+            Ok((key.clone(), cached(key.clone(), Some(&store), &step)?))
+        })
+        .collect()
+}
+
+fn task() -> crate::jobs::Task {
+    crate::jobs::Task::new(
+        "voice",
+        "Cleaning up your voice",
+        "For the noise, voice and mouth-click settings under Audio. Until it is done you hear \
+         the sound as recorded.",
+    )
+    .pausable()
+}
+
+/// The cleaned copies `lanes` play, made now where they are missing: for an export, and
+/// whatever else must have them.
+pub fn prepare(
+    root: &Path,
+    settings: &AudioSettings,
+    lanes: &[Lane],
+) -> Result<CleanFiles, String> {
+    let needed = needed(root, settings, lanes)?;
+    let missing: Vec<Key> = needed
+        .iter()
+        .filter(|(_, key)| held(key).is_none())
+        .map(|(_, key)| key.clone())
+        .collect();
+    let mut made = Held::new();
+    if !missing.is_empty() {
+        // Paused by the user, but needed now.
+        crate::jobs::resume("voice");
+        let job = crate::jobs::start(task());
+        let result = make(root, &missing, &job, &Default::default());
+        made = result?;
+    }
+    let none: Step = &|_| false;
+    needed
+        .into_iter()
+        .map(|(id, key)| {
+            let clean = match made.iter().find(|(k, _)| *k == key) {
+                Some((_, clean)) => clean.clone(),
+                None => cached(key, Some(&root.join(MODEL_OUTPUT_DIR)), none)?,
+            };
+            Ok((id, clean))
+        })
+        .collect()
+}
+
+type Held = Vec<(Key, Arc<CleanFile>)>;
+
+/// Cleaning for the preview (SND-16): a switch shows at once, the sound plays as recorded, and
+/// the cleaned copies are made here, one set of files at a time; the newest wish counts.
+#[derive(Default)]
+struct Background {
+    /// What to clean next.
+    wanted: Option<(PathBuf, Vec<Key>)>,
+    /// What is being cleaned, and the flag that ends it when it is no longer wanted.
+    working: Option<(Vec<Key>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// What failed or was stopped: not tried again until the user says so or wants another.
+    given_up: Option<Vec<Key>>,
+    /// The copies made last, kept while they are wanted however large they are.
+    last: Held,
+}
+
+fn background() -> &'static Mutex<Background> {
+    static BACKGROUND: OnceLock<Mutex<Background>> = OnceLock::new();
+    BACKGROUND.get_or_init(Default::default)
+}
+
+type Listener = Arc<dyn Fn() + Send + Sync>;
+static LISTENER: Mutex<Option<Listener>> = Mutex::new(None);
+
+/// Called when cleaned copies are ready to play, or the user wants them tried again.
+pub fn set_listener(listener: Listener) {
+    *LISTENER.lock() = Some(listener);
+}
+
+fn tell() {
+    let listener = LISTENER.lock().clone();
+    if let Some(listener) = listener {
+        listener();
+    }
+}
+
+/// The cleaned copies that are ready; the others are made in the background, and play as
+/// recorded until then.
+pub fn ready(root: &Path, settings: &AudioSettings, lanes: &[Lane]) -> Result<CleanFiles, String> {
+    let mut files = CleanFiles::new();
+    let mut missing = Vec::new();
+    for (id, key) in needed(root, settings, lanes)? {
+        match held(&key) {
+            Some(clean) => {
+                files.insert(id, clean);
+            }
+            None => missing.push(key),
+        }
+    }
+    want(root, missing);
+    Ok(files)
+}
+
+/// Has `keys` cleaned in the background, in place of what was wanted before.
+fn want(root: &Path, keys: Vec<Key>) {
+    use std::sync::atomic::Ordering;
+    let mut state = background().lock();
+    if state.given_up.as_ref() == Some(&keys) {
+        return;
+    }
+    if let Some((working, stop)) = &state.working {
+        if *working == keys {
+            state.wanted = None;
+            return;
+        }
+        // Another click since: what runs is for a setting that is gone.
+        stop.store(true, Ordering::SeqCst);
+    }
+    state.given_up = None;
+    state.wanted = (!keys.is_empty()).then(|| (root.to_path_buf(), keys));
+    if state.wanted.is_none() || state.working.is_some() {
+        return;
+    }
+    state.working = Some(Default::default());
+    drop(state);
+    let started = std::thread::Builder::new()
+        .name("voice-clean-up".into())
+        .spawn(work_in_background);
+    if started.is_err() {
+        background().lock().working = None;
+    }
+}
+
+fn work_in_background() {
+    use std::sync::atomic::Ordering;
+    loop {
+        let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (root, keys) = {
+            let mut state = background().lock();
+            let Some(next) = state.wanted.take() else {
+                state.working = None;
+                return;
+            };
+            state.working = Some((next.1.clone(), gone.clone()));
+            next
+        };
+        let job = crate::jobs::start(task().again(|| {
+            background().lock().given_up = None;
+            tell();
+        }));
+        let result = make(&root, &keys, &job, &gone);
+        if gone.load(Ordering::SeqCst) {
+            // Not failed: something else is wanted now. What was made in full is kept.
+            continue;
+        }
+        {
+            let mut state = background().lock();
+            match &result {
+                Ok(made) => state.last = made.clone(),
+                Err(_) => state.given_up = Some(keys),
+            }
+        }
+        job.end(&result);
+        if result.is_ok() {
+            tell();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SND-16: five quick clicks clean once, for the last of them; what can't be cleaned says so
+    /// and is not tried over and over.
+    #[test]
+    fn quick_clicks_clean_once_and_a_failure_waits_for_the_user() {
+        use std::time::{Duration, Instant};
+        if super::super::ffmpeg::ffmpeg_path().is_err() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("long.wav");
+        noisy(&path, 48_000, 1, 48_000 * 40);
+        let with = |tenths: u32, deep: bool| {
+            let recipe = Recipe {
+                clicks: None,
+                chain: false,
+                neural_tenth_db: Some(tenths),
+                deep,
+            };
+            key_of(&path, recipe).unwrap()
+        };
+        let done = || {
+            let started = Instant::now();
+            while background().lock().working.is_some() {
+                assert!(started.elapsed() < Duration::from_secs(120));
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let row = || crate::jobs::list().into_iter().find(|j| j.kind == "voice");
+        let asked = Instant::now();
+        for tenths in [100, 110, 120, 130] {
+            want(dir.path(), vec![with(tenths, true)]);
+        }
+        let last = with(200, false);
+        want(dir.path(), vec![last.clone()]);
+        want(dir.path(), vec![last.clone()]);
+        assert!(
+            asked.elapsed() < Duration::from_millis(200),
+            "asking never waits"
+        );
+        done();
+        assert!(held(&last).is_some());
+        for tenths in [100, 110, 120, 130] {
+            assert!(
+                held(&with(tenths, true)).is_none(),
+                "{tenths} was left behind"
+            );
+        }
+        // A file that is no sound.
+        let broken = dir.path().join("broken.wav");
+        std::fs::write(&broken, b"not a sound").unwrap();
+        let key = key_of(&broken, last.3).unwrap();
+        want(dir.path(), vec![key.clone()]);
+        done();
+        let seen = row().unwrap();
+        assert_eq!(seen.state, crate::jobs::State::Failed);
+        assert!(seen.detail.is_some() && seen.can_retry);
+        want(dir.path(), vec![key.clone()]);
+        assert!(
+            background().lock().working.is_none(),
+            "not tried again by itself"
+        );
+        crate::jobs::ask(seen.id, crate::jobs::Ask::Again).unwrap();
+        assert!(background().lock().given_up.is_none());
+    }
 
     /// SND-5: each model's output is kept in the project, so a second model, the first again
     /// and another amount never run a model twice; a changed source file runs it again.
@@ -552,11 +862,11 @@ mod tests {
             deep,
         };
         let kept = |recipe| model_output_path(&store, &path, recipe).unwrap();
-        let light = clean(&path, at(false, 300), Some(&store)).unwrap();
+        let light = clean(&path, at(false, 300), Some(&store), &|_| false).unwrap();
         assert!(kept(at(false, 300)).is_file());
         // The amount is not part of the key: one file for every amount of one model.
         assert_eq!(kept(at(false, 300)), kept(at(false, 120)));
-        let deep = clean(&path, at(true, 300), Some(&store)).unwrap();
+        let deep = clean(&path, at(true, 300), Some(&store), &|_| false).unwrap();
         assert_ne!(kept(at(true, 300)), kept(at(false, 300)));
         assert_eq!(std::fs::read_dir(&store).unwrap().count(), 2);
         // Back to the first model, from its kept output: the same sound.
@@ -564,7 +874,7 @@ mod tests {
             .unwrap()
             .modified()
             .unwrap();
-        let again = clean(&path, at(false, 300), Some(&store)).unwrap();
+        let again = clean(&path, at(false, 300), Some(&store), &|_| false).unwrap();
         assert_eq!(
             std::fs::read(again.path()).unwrap(),
             std::fs::read(light.path()).unwrap()
@@ -578,7 +888,7 @@ mod tests {
             "the model ran again"
         );
         // Another amount mixes the kept output back at that amount: more noise left in.
-        let less = clean(&path, at(false, 60), Some(&store)).unwrap();
+        let less = clean(&path, at(false, 60), Some(&store), &|_| false).unwrap();
         assert!(rms(less.path(), 0.15, 0.35) > rms(light.path(), 0.15, 0.35));
         assert_eq!(std::fs::read_dir(&store).unwrap().count(), 2);
         drop(deep);
@@ -586,7 +896,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         noisy(&path, 44_100, 1, 44_000);
         assert_ne!(kept(at(false, 300)), kept(at(true, 300)));
-        clean(&path, at(false, 300), Some(&store)).unwrap();
+        clean(&path, at(false, 300), Some(&store), &|_| false).unwrap();
         assert_eq!(std::fs::read_dir(&store).unwrap().count(), 3);
     }
 
@@ -611,8 +921,11 @@ mod tests {
             neural_tenth_db: None,
             deep: false,
         };
-        let clean = cached(&path, clicks, None).unwrap();
-        assert!(Arc::ptr_eq(&clean, &cached(&path, clicks, None).unwrap()));
+        let clean = cached(key_of(&path, clicks).unwrap(), None, &|_| false).unwrap();
+        assert!(Arc::ptr_eq(
+            &clean,
+            &cached(key_of(&path, clicks).unwrap(), None, &|_| false).unwrap()
+        ));
         let mut reader = PcmReader::open(clean.path()).unwrap();
         assert_eq!(reader.info().frame_count, 48_123);
         assert_eq!(reader.info().channels, 2);
@@ -626,7 +939,7 @@ mod tests {
             crate::fixtures::generate_pcm16_wav(48_000, 2, &samples[..74]),
         )
         .unwrap();
-        let short = cached(&path, clicks, None).unwrap();
+        let short = cached(key_of(&path, clicks).unwrap(), None, &|_| false).unwrap();
         assert!(!Arc::ptr_eq(&clean, &short));
         assert_eq!(
             PcmReader::open(short.path()).unwrap().info().frame_count,
@@ -699,7 +1012,7 @@ mod tests {
                 neural_tenth_db: Some(300),
                 deep: false,
             };
-            let clean = cached(&path, recipe, None).unwrap();
+            let clean = cached(key_of(&path, recipe).unwrap(), None, &|_| false).unwrap();
             let info = PcmReader::open(clean.path()).unwrap().info().clone();
             assert_eq!(
                 (info.sample_rate, info.channels, info.frame_count),
@@ -762,7 +1075,7 @@ mod tests {
                 neural_tenth_db: Some(300),
                 deep: true,
             };
-            let clean = cached(&path, recipe, None).unwrap();
+            let clean = cached(key_of(&path, recipe).unwrap(), None, &|_| false).unwrap();
             let info = PcmReader::open(clean.path()).unwrap().info().clone();
             assert_eq!(
                 (info.sample_rate, info.channels as u32, info.frame_count),
@@ -851,6 +1164,7 @@ mod tests {
                     deep,
                 },
                 None,
+                &|_| false,
             )
             .unwrap();
             let took = started.elapsed().as_secs_f64();
@@ -885,7 +1199,7 @@ mod tests {
             neural_tenth_db: None,
             deep: false,
         };
-        let clean = cached(&path, chain, None).unwrap();
+        let clean = cached(key_of(&path, chain).unwrap(), None, &|_| false).unwrap();
         assert_eq!(
             PcmReader::open(clean.path()).unwrap().info().frame_count,
             48_000

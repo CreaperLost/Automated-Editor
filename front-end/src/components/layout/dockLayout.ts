@@ -87,7 +87,9 @@ export function workspacePanels(workspace: Workspace): DockPanelId[] {
 
 /** Edit keeps the key layouts were always saved under. */
 function storageKey(workspace: Workspace) {
-  return workspace === "edit" ? "aeroedits.dockLayout.v1" : `aeroedits.dockLayout.${workspace}.v1`;
+  if (workspace === "edit") return "aeroedits.dockLayout.v1";
+  // v2: the preview stands the whole height (UI-27).
+  return `aeroedits.dockLayout.${workspace}.${isShortsWorkspace(workspace) ? "v2" : "v1"}`;
 }
 
 function panel(id: DockPanelId) {
@@ -166,25 +168,43 @@ function addZoom(api: DockviewApi) {
   api.addPanel({ ...panel("zoom"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
 }
 
-/// A window lower than this has the Shorts preview beside the timeline, not over it.
-const LOW_WINDOW_PX = 960;
+/// Where the upright preview of Shorts and Clips stands (UI-27).
+export const SHORTS_LAYOUTS = {
+  tall: { label: "Tall preview", hint: "The short takes the window's whole height on the right; the timeline ends beside it" },
+  over: { label: "Preview over the timeline", hint: "The timeline runs the whole width under a smaller preview" },
+} as const;
+
+export type ShortsLayout = keyof typeof SHORTS_LAYOUTS;
+
+/// The upright preview may be much narrower than a wide one: at Edit's smallest width it would
+/// still be 640 pixels high.
+const SHORTS_PREVIEW_MIN = { minimumWidth: 200, minimumHeight: 160 };
+/// A window lower than this has the list of shorts over the transcript, not beside it.
+const LOW_WINDOW_PX = 860;
 
 /// Shorts: the transcript first, on the left under a short list of the shorts, the preview,
 /// the look on the right (the style, the short's cleanup passes, media and the agent behind
 /// it), the short's timeline below. Only settings of shorts: the video's own (the Inspector)
 /// stay in Edit, but for the style, which shorts wear too.
 ///
-/// In a low window there is no room for an upright picture over the timeline: there the preview
-/// stands the whole height on the right, and the rest is beside it (UI-19).
-function applyShortsLayout(api: DockviewApi) {
+/// `tall`: the preview stands the whole height on the right, and the rest, timeline included, is
+/// beside it. `over`: the preview over a timeline as wide as the window.
+export function applyShortsLayout(api: DockviewApi, layout: ShortsLayout = "tall") {
   api.clear();
-  const low = window.innerHeight < LOW_WINDOW_PX;
-  api.addPanel(panel("preview"));
-  if (low) {
-    api.addPanel({ ...panel("timeline"), position: { referencePanel: "preview", direction: "left" }, initialWidth: window.innerWidth - 380 });
-    api.addPanel({ ...panel("shorts"), position: { referencePanel: "timeline", direction: "above" }, initialHeight: window.innerHeight - 330 });
+  api.addPanel({ ...panel("preview"), ...SHORTS_PREVIEW_MIN });
+  if (layout === "tall") {
+    const low = window.innerHeight < LOW_WINDOW_PX;
+    // The picture's own width at the height left between the bars, never over half the window.
+    const preview = Math.min(window.innerWidth * 0.45, Math.max(300, ((window.innerHeight - 190) * 9) / 16 + 20));
+    api.addPanel({ ...panel("timeline"), position: { referencePanel: "preview", direction: "left" }, initialWidth: Math.round(window.innerWidth - preview) });
+    api.addPanel({ ...panel("shorts"), position: { referencePanel: "timeline", direction: "above" }, initialHeight: window.innerHeight - 370 });
     api.addPanel({ ...panel("shortLook"), position: { referencePanel: "shorts", direction: "right" }, initialWidth: 320 });
-    api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 220 });
+    api.addPanel({
+      ...panel("transcript"),
+      ...(low
+        ? { position: { referencePanel: "shorts", direction: "below" }, initialHeight: 220 }
+        : { position: { referencePanel: "shorts", direction: "right" }, initialWidth: Math.round((window.innerWidth - preview - 320) / 2) }),
+    });
   } else {
     api.addPanel({ ...panel("shorts"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 340 });
     api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 420 });
@@ -193,7 +213,7 @@ function applyShortsLayout(api: DockviewApi) {
   for (const id of ["shortStyle", "jumpCuts", "noises", "media", "agent"] as const) {
     api.addPanel({ ...panel(id), position: { referencePanel: "shortLook", direction: "within" }, inactive: true });
   }
-  if (!low) api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
+  if (layout === "over") api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
   api.getPanel("transcript")?.api.setActive();
   api.getPanel("shortLook")?.api.setActive();
   api.getPanel("preview")?.api.setActive();
@@ -362,6 +382,19 @@ export function applyPresetToWorkspace(preset: LayoutPreset) {
   saveLayout(activeApi);
 }
 
+/// Arranges Shorts or Clips, whichever is showing; it is kept as that tab's own.
+/** The list is of shorts in Shorts and of clips in Clips. */
+export function nameShortsPanel(api: DockviewApi, workspace: Workspace) {
+  api.getPanel("shorts")?.api.setTitle(workspace === "clips" ? "Clips" : "Shorts");
+}
+
+export function applyShortsLayoutToWorkspace(layout: ShortsLayout) {
+  if (!activeApi || !isShortsWorkspace(activeWorkspace)) return;
+  applyShortsLayout(activeApi, layout);
+  nameShortsPanel(activeApi, activeWorkspace);
+  saveLayout(activeApi);
+}
+
 /// A panel to bring to the front once the workspace switching to shows (see `requestPanel`).
 let pendingPanel: DockPanelId | null = null;
 
@@ -400,5 +433,6 @@ export function setWorkspaceSwitcher(switcher: (workspace: Workspace) => void) {
 export function resetWorkspaceLayout() {
   if (!activeApi) return;
   applyWorkspaceDefault(activeApi, activeWorkspace);
+  nameShortsPanel(activeApi, activeWorkspace);
   saveLayout(activeApi);
 }

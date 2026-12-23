@@ -5,6 +5,7 @@ import { packageSaver } from "../../lib/packageSaver";
 import type { Photo, PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { Button, Switch, cn } from "../ui";
+import { AgentMark } from "./AsOnYouTube";
 
 /** What a package still lacks for YouTube, in a few words; empty when it has it all. */
 export function packageGaps(view: PublishPackageView | null): string[] {
@@ -142,7 +143,7 @@ export const PackageEditor: React.FC<{
       <div className="space-y-3 min-w-0">
         <label className="block">
           <span className="flex justify-between text-meta text-studio-400">
-            Title <span className={cn(titleLength > 100 && "text-danger-fg")}>{titleLength}/100</span>
+            <span className="flex items-center gap-2">Title <AgentMark view={view} field="title" /></span> <span className={cn(titleLength > 100 && "text-danger-fg")}>{titleLength}/100</span>
           </span>
           <input
             className={cn(field, "h-8 mt-1")}
@@ -154,7 +155,7 @@ export const PackageEditor: React.FC<{
         </label>
         <label className="block">
           <span className="flex justify-between text-meta text-studio-400">
-            Description <span>{draft.description.length}/5000</span>
+            <span className="flex items-center gap-2">Description <AgentMark view={view} field="description" /></span> <span>{draft.description.length}/5000</span>
           </span>
           <textarea
             className={cn(field, "mt-1 h-36 py-1.5 resize-y")}
@@ -179,7 +180,7 @@ export const PackageEditor: React.FC<{
           </Button>
         )}
         <label className="block">
-          <span className="text-meta text-studio-400">Tags, separated by commas</span>
+          <span className="flex items-center gap-2 text-meta text-studio-400">Tags, separated by commas <AgentMark view={view} field="tags" /></span>
           <input className={cn(field, "h-8 mt-1")} value={tags} disabled={locked} onChange={(e) => change(draft, e.target.value)} />
         </label>
         <div className="space-y-1">
@@ -240,7 +241,7 @@ export const PackageEditor: React.FC<{
       </div>
 
       <div className="space-y-2">
-        <p className="text-meta text-studio-400">Thumbnail</p>
+        <p className="flex items-center gap-2 text-meta text-studio-400">Thumbnail <AgentMark view={view} field="thumbnail" /></p>
         <div className="aspect-video w-full overflow-hidden rounded-control border border-studio-700 bg-studio-950 flex items-center justify-center">
           {view.thumbnailData ? (
             <img src={view.thumbnailData} alt="Thumbnail" className="w-full h-full object-cover" />

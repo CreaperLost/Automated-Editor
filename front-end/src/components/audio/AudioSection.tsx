@@ -7,6 +7,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import { saveTrackMix } from "../../lib/trackMix";
 import { updateAudio } from "../../lib/audioQueue";
+import { isEnded, useJobsStore } from "../../stores/jobsStore";
+import { JobRow } from "../navigation/BackgroundJobs";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { clipName, clipRole, trackLabel } from "../../lib/sequence";
 import {
@@ -282,51 +284,158 @@ const SoundEffectsRow: React.FC<{
   );
 };
 
-/** Cleanup is committed only after a reusable audio copy has been prepared. */
-const MouthClickCleanup: React.FC = () => {
-  const project = useProjectStore((s) => s.openedProject);
-  const enabled = project?.audio?.mouthClicks ?? false;
-  const savedStrength = project?.audio?.mouthClickStrength ?? 35;
-  const [strength, setStrength] = useState(savedStrength);
-  const [busy, setBusy] = useState(false);
+/** One switch of the voice clean-up: its name, and under it what it does and when to use it. */
+const VoiceSwitch: React.FC<{
+  label: string;
+  what: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  children?: React.ReactNode;
+}> = ({ label, what, checked, onChange, children }) => (
+  <div className="space-y-1.5">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="text-label text-studio-200">{label}</p>
+        <p className="text-meta text-studio-400">{what}</p>
+      </div>
+      <Switch checked={checked} onChange={onChange} title={label} />
+    </div>
+    {children}
+  </div>
+);
+
+const NOISE_METHODS = {
+  deepFilter: { label: "Deep", what: "Takes out noise that changes too, such as keys, fans and traffic, and keeps the voice best. The slowest to prepare." },
+  neural: { label: "Light", what: "The same idea, quicker to prepare, a little rougher on the voice." },
+  spectral: { label: "Steady", what: "Only a hiss or hum that never changes. Leaves keys and clicks in." },
+} as const;
+
+const COMPARE_US = 6_000_000;
+
+/** Plays the part at the playhead as recorded, then with the settings, as often as wanted. */
+const CompareVoice: React.FC<{ on: boolean; preparing: boolean }> = ({ on, preparing }) => {
+  const handle = useProjectStore((s) => s.openedProject?.projectHandle);
+  const viewShort = useProjectStore((s) => s.viewShort);
+  const [heard, setHeard] = useState<"before" | "after">("after");
   const [error, setError] = useState<string>();
-  const generation = useRef(0);
-  useEffect(() => { setStrength(savedStrength); }, [savedStrength, project?.projectHandle]);
+  const from = useRef<number | null>(null);
+  // Leaving the panel, or changing project, ends the comparison: the settings play again.
   useEffect(() => {
-    ++generation.current;
-    setBusy(false);
+    setHeard("after");
+    from.current = null;
+    return () => {
+      if (handle) void api.playbackCompare(handle, false, null).catch(() => undefined);
+    };
+  }, [handle]);
+  const play = async (which: "before" | "after") => {
+    const { currentTimeUs, durationUs, isPlaying, playbackShortId, applyPlaybackStatus } = useProjectStore.getState();
+    if (!handle) return;
     setError(undefined);
-    return () => { ++generation.current; };
-  }, [project?.projectHandle]);
-  const save = async (mouthClicks: boolean) => {
-    const current = useProjectStore.getState().openedProject;
-    if (!current || busy) return;
-    const run = ++generation.current;
-    setBusy(true);
-    setError(undefined);
+    // The same part again while it is being compared; a playhead moved elsewhere starts there.
+    const start = from.current;
+    const same = start !== null && currentTimeUs >= start && currentTimeUs <= start + COMPARE_US + 200_000;
+    const begin = same ? start : Math.max(0, Math.min(currentTimeUs, durationUs - COMPARE_US));
+    from.current = begin;
     try {
-      await updateAudio((audio) => ({ ...audio, mouthClicks, mouthClickStrength: strength }));
+      const want = viewShort ?? null;
+      if ((playbackShortId ?? null) !== want) applyPlaybackStatus(await api.playbackFocusShort(handle, want, begin, false));
+      else if (isPlaying) applyPlaybackStatus(await api.playbackPause(handle));
+      applyPlaybackStatus(await api.playbackCompare(handle, which === "before", [begin, begin + COMPARE_US]));
+      setHeard(which);
     } catch (err) {
-      if (run === generation.current) setError(String(err));
-    } finally {
-      if (run === generation.current) setBusy(false);
+      setError(String(err));
     }
   };
-  return <fieldset disabled={busy} className="space-y-2 py-3 border-b border-studio-800" aria-busy={busy}>
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-label text-studio-200">
-        Reduce mouth clicks
-        <Help>Repairs short clicks on tracks marked Speech, keeping timing intact. Turn off to compare with the original. Strong settings can soften consonants.</Help>
-      </span>
-      <Switch checked={enabled} onChange={(value) => void save(value)} title="Reduce mouth clicks on speech tracks" />
+  return (
+    <div className="space-y-1.5 rounded-control bg-studio-850 p-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-meta text-studio-300">Hear 6 seconds from the playhead</p>
+        <div className="flex gap-1">
+          <Button size="sm" variant={heard === "before" ? "primary" : "secondary"} disabled={!on || preparing} onClick={() => void play("before")}>
+            Before
+          </Button>
+          <Button size="sm" variant="secondary" disabled={!on || preparing} onClick={() => void play("after")}>
+            After
+          </Button>
+        </div>
+      </div>
+      {!on && <p className="text-meta text-studio-500">Turn one of the settings above on to compare.</p>}
+      {preparing && <p className="text-meta text-studio-500">Ready to compare once the voice is cleaned up.</p>}
+      {heard === "before" && (
+        <p className="text-meta text-studio-200">
+          The preview plays your voice as recorded.{" "}
+          <button type="button" className="underline hover:text-studio-100" onClick={() => void play("after")}>
+            Back to your settings
+          </button>
+        </p>
+      )}
+      {error && <p className="text-meta text-danger-fg">{error}</p>}
     </div>
-    <MoreSettings>
-      <RangeRow label="Cleanup strength" value={strength} min={1} max={100} unit="%" onChange={setStrength} />
-      {enabled && strength !== savedStrength && <Button variant="secondary" size="sm" onClick={() => void save(true)}>Apply strength</Button>}
-    </MoreSettings>
-    {busy && <p role="status" className="text-meta text-studio-400">Preparing speech audio… Long recordings can take a few minutes.</p>}
-    {error && <Notice tone="danger" onDismiss={() => setError(undefined)}>{error}</Notice>}
-  </fieldset>;
+  );
+};
+
+/** What cleans up the voice (SND-16, SND-17): each switch shows at once, the work goes on in the
+ *  background, and until it is done the voice plays as recorded. */
+const VoiceCleanUp: React.FC<{
+  draft: AudioSettings;
+  update: (patch: Partial<AudioSettings>) => void;
+  noiseOn: boolean;
+  onNoise: (on: boolean) => void;
+}> = ({ draft, update, noiseOn, onNoise }) => {
+  const job = useJobsStore((s) => s.jobs.find((j) => j.kind === "voice"));
+  const method = draft.noiseModel ?? "deepFilter";
+  const strength = draft.mouthClickStrength ?? 35;
+  return (
+    <div className="space-y-3 pb-3 border-b border-studio-800">
+      <p className="text-label font-medium text-studio-100">Clean up your voice</p>
+      <VoiceSwitch
+        label="Remove background noise"
+        what="For fans, keys, hum and room noise behind your voice. Each track also has its own noise button above."
+        checked={noiseOn}
+        onChange={onNoise}
+      >
+        {noiseOn && (
+          <>
+            <Segmented<"deepFilter" | "neural" | "spectral">
+              label="How noise is removed"
+              size="sm"
+              value={method}
+              onChange={(noiseModel) => update({ noiseModel })}
+              options={(Object.keys(NOISE_METHODS) as (keyof typeof NOISE_METHODS)[]).map((value) => ({ value, label: NOISE_METHODS[value].label }))}
+            />
+            <p className="text-meta text-studio-400">{NOISE_METHODS[method].what}</p>
+          </>
+        )}
+      </VoiceSwitch>
+      <VoiceSwitch
+        label="Polish my voice"
+        what="Less low rumble, loud and quiet words closer together, softer s sounds. For a voice that sounds uneven or sharp. It does not remove noise."
+        checked={!!draft.voiceChain}
+        onChange={(voiceChain) => update({ voiceChain })}
+      />
+      <VoiceSwitch
+        label="Remove mouth clicks"
+        what="Repairs the short clicks and smacks inside your speech, without moving any word. High strength can soften t and k."
+        checked={!!draft.mouthClicks}
+        onChange={(mouthClicks) => update({ mouthClicks })}
+      >
+        {draft.mouthClicks && (
+          <MoreSettings>
+            <RangeRow label="Strength" value={strength} min={1} max={100} unit="%" onChange={(mouthClickStrength) => update({ mouthClickStrength })} />
+          </MoreSettings>
+        )}
+      </VoiceSwitch>
+      {job && (
+        <div className="rounded-control border border-studio-700 px-2" role="status">
+          <JobRow job={job} short />
+          <p className="pb-2 text-meta text-studio-400">
+            {isEnded(job) ? "Your voice plays as recorded. The settings stay as you set them." : "Until this is done your voice plays as recorded. You can keep editing."}
+          </p>
+        </div>
+      )}
+      <CompareVoice on={noiseOn || !!draft.voiceChain || !!draft.mouthClicks} preparing={!!job && !isEnded(job)} />
+    </div>
+  );
 };
 
 /** Track mix and audio polish. Saved to the project, so playback and export both use them. */
@@ -339,6 +448,16 @@ export const AudioSection: React.FC = () => {
   const [draft, setDraft] = useState<AudioSettings>(saved);
   const [error, setError] = useState<string>();
   const settingsSave = useDebouncedSave(250);
+  // Noise reduction by track as just clicked, until it is saved: the button lights at once.
+  const [noiseDraft, setNoiseDraft] = useState<Record<string, number | undefined>>({});
+  const noiseSaves = useRef(0);
+  const showNoise = (next: Record<string, number | undefined>) => {
+    noiseSaves.current++;
+    setNoiseDraft((now) => ({ ...now, ...next }));
+  };
+  const savedNoise = () => {
+    if (--noiseSaves.current === 0) setNoiseDraft({});
+  };
 
   // Follow undo/redo and project switches while no edit is pending.
   const savedKey = JSON.stringify(saved);
@@ -369,6 +488,8 @@ export const AudioSection: React.FC = () => {
   };
   // The project-wide switches apply to speech (noise reduction) and background (ducking).
   const denoiseOf = (lane: SoundLane) =>
+    lane.id in noiseDraft ? noiseDraft[lane.id] : savedDenoiseOf(lane);
+  const savedDenoiseOf = (lane: SoundLane) =>
     mix(lane)?.denoiseDb ?? (lane.role === "mic" && draft.noiseReduction ? draft.noiseReductionDb : undefined);
   const duckOf = (lane: SoundLane) =>
     mix(lane)?.duckDb ?? (lane.role === "background" && draft.duckSystemAudio ? draft.duckDb : undefined);
@@ -385,9 +506,25 @@ export const AudioSection: React.FC = () => {
       }
     }
     patches[lane.id] = { ...patches[lane.id], ...patch };
+    if ("denoiseDb" in patch) showNoise({ [lane.id]: patch.denoiseDb });
     void saveTrackMix(patches, migrate ? { noiseReduction: false, duckSystemAudio: false } : undefined)
       .then(() => setError(undefined))
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(String(err)))
+      .finally(savedNoise);
+  };
+
+  /** Noise reduction on every speech track, on or off. */
+  const setNoise = (on: boolean) => {
+    const patches: Record<string, Partial<TrackMix>> = {};
+    for (const lane of lanes) {
+      if (lane.role === "mic") patches[lane.id] = { denoiseDb: on ? (denoiseOf(lane) ?? DEFAULT_DENOISE_DB) : undefined };
+      else if (draft.duckSystemAudio && mix(lane)?.duckDb === undefined) patches[lane.id] = { duckDb: draft.duckDb };
+    }
+    showNoise(Object.fromEntries(lanes.filter((l) => l.role === "mic").map((l) => [l.id, patches[l.id].denoiseDb])));
+    void saveTrackMix(patches, draft.noiseReduction || draft.duckSystemAudio ? { noiseReduction: false, duckSystemAudio: false } : undefined)
+      .then(() => setError(undefined))
+      .catch((err) => setError(String(err)))
+      .finally(savedNoise);
   };
 
   const update = (patch: Partial<AudioSettings>) => {
@@ -456,37 +593,13 @@ export const AudioSection: React.FC = () => {
           />
         </div>
       )}
-      {lanes.some((lane) => lane.role === "mic") && <MouthClickCleanup />}
       {lanes.some((lane) => lane.role === "mic") && (
-        <div className="space-y-2 pb-3 border-b border-studio-800">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-label text-studio-200" title="Cuts rumble under 80 Hz, evens out loud words and softens harsh s sounds on Speech tracks.">
-              Voice chain
-            </span>
-            <Switch
-              checked={!!draft.voiceChain}
-              onChange={(voiceChain) => update({ voiceChain })}
-              title="High-pass, compressor and de-esser on speech"
-            />
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-label text-studio-200">
-              Noise reduction
-              <Help>Deep (DeepFilterNet3) removes noise that changes, like keys and fans, and keeps the voice best. Light (RNNoise) is faster. Steady removes only a constant hiss or hum. Applies where noise reduction is on (the track's noise button).</Help>
-            </span>
-            <Segmented<"deepFilter" | "neural" | "spectral">
-              label="Noise reduction method"
-              size="sm"
-              value={draft.noiseModel ?? "deepFilter"}
-              onChange={(noiseModel) => update({ noiseModel })}
-              options={[
-                { value: "deepFilter", label: "Deep" },
-                { value: "neural", label: "Light" },
-                { value: "spectral", label: "Steady" },
-              ]}
-            />
-          </div>
-        </div>
+        <VoiceCleanUp
+          draft={draft}
+          update={update}
+          noiseOn={lanes.some((lane) => lane.role === "mic" && denoiseOf(lane) !== undefined)}
+          onNoise={(on) => setNoise(on)}
+        />
       )}
       {lanes.some((lane) => lane.track.role === "music" || (openedProject && lane.track.clips.some((c) => clipRole(openedProject, lane.track, c) === "music"))) && (
         <EffectRow

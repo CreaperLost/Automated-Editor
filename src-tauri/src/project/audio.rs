@@ -110,6 +110,21 @@ pub struct TrackMix {
     pub duck_db: Option<f32>,
 }
 
+impl AudioSettings {
+    /// These settings without what cleans up the voice: noise reduction, voice chain and mouth
+    /// clicks off, the rest of the mix as it is (SND-17's "Before").
+    pub fn as_recorded(&self) -> Self {
+        let mut settings = self.clone();
+        settings.noise_reduction = false;
+        settings.voice_chain = false;
+        settings.mouth_clicks = false;
+        for mix in settings.tracks.values_mut() {
+            mix.denoise_db = None;
+        }
+        settings
+    }
+}
+
 impl TrackMix {
     /// Linear gain.
     pub fn gain(&self) -> f64 {

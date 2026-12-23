@@ -3,6 +3,7 @@
 //! alone, where a short sound shows as a jump that the voice and the music otherwise hide.
 //! The model is a one-time download. It is for studying finished videos: George's own
 //! recordings already keep the voice and the game apart.
+use crate::tied::Tied;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -263,9 +264,10 @@ pub fn find(
         .args(["-vn", "-ac", "1", "-ar"])
         .arg(RATE.to_string())
         .args(["-f", "f32le", "-"])
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Couldn't start FFmpeg: {e}"))?;
     let mut out = child.stdout.take().ok_or("FFmpeg gave no output")?;
     let levels = split_levels(&mut out, model, stop);

@@ -275,16 +275,29 @@ pub fn ensure(root: &Path, document: &EditDocument, retry: bool) {
         }
         let root = root.to_path_buf();
         let stream = status.stream.clone();
+        let task = {
+            let (root, document) = (root.clone(), document.clone());
+            crate::jobs::Task::new(
+                format!("face {}", path.display()),
+                format!("Finding your face in {}", asset.name),
+                "So the camera stays framed on it and no graphic covers it.",
+            )
+            .pausable()
+            .again(move || ensure(&root, &document, true))
+        };
         std::thread::Builder::new()
             .name("face-track".into())
             .spawn(move || {
-                let cancel = AtomicBool::new(false);
+                let task = crate::jobs::start(task);
+                let cancel = task.cancel_flag().clone();
                 let result = detect_and_save(&root, &asset, &stream, &cancel, &mut |p| {
                     with_jobs(|jobs| {
                         if let Some(job) = jobs.get_mut(&path) {
                             job.progress = p;
                         }
-                    })
+                    });
+                    task.progress(p, None);
+                    task.stop_point();
                 });
                 with_jobs(|jobs| {
                     jobs.insert(
@@ -292,10 +305,11 @@ pub fn ensure(root: &Path, document: &EditDocument, retry: bool) {
                         Job {
                             progress: 1.0,
                             running: false,
-                            error: result.err(),
+                            error: result.clone().err(),
                         },
                     )
                 });
+                task.end(&result);
             })
             .ok();
     }
@@ -319,6 +333,11 @@ pub fn wait_for_tracks(
         return false;
     }
     ensure(root, document, false);
+    for (asset, stream) in camera_streams(document) {
+        if let Ok(path) = track_path(root, &asset, &stream) {
+            crate::jobs::resume(&format!("face {}", path.display()));
+        }
+    }
     let started = std::time::Instant::now();
     let mut waited = false;
     loop {

@@ -21,8 +21,43 @@ pub fn graphics_runtime_install_impl(
     if INSTALLING.swap(true, Ordering::SeqCst) {
         return Err("The graphics renderer is already being installed".into());
     }
+    let job = crate::jobs::start(
+        crate::jobs::Task::new(
+            "download graphics",
+            "Installing the graphics renderer",
+            "It draws titles, cards and other graphics. Only once.",
+        )
+        .again(|| {
+            let _ = std::thread::Builder::new()
+                .name("graphics-install".into())
+                .spawn(|| graphics_runtime_install_impl(&mut |_| {}));
+        }),
+    );
     CANCEL.store(false, Ordering::SeqCst);
-    let result = runtime::install(&CANCEL, progress);
+    // Cancelled from the list or from the place that asked for it.
+    let done = AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(Ordering::SeqCst) {
+                if job.cancel_flag().load(Ordering::SeqCst) {
+                    CANCEL.store(true, Ordering::SeqCst);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        });
+        let result = runtime::install(&CANCEL, &mut |step| {
+            if let Some(total) = step.bytes_total.filter(|t| *t > 0) {
+                job.progress(step.bytes_done as f32 / total as f32, Some(&step.step));
+            }
+            progress(step);
+        });
+        done.store(true, Ordering::SeqCst);
+        result
+    });
+    if CANCEL.load(Ordering::SeqCst) {
+        job.cancel_flag().store(true, Ordering::SeqCst);
+    }
+    job.end(&result);
     INSTALLING.store(false, Ordering::SeqCst);
     // Renders that failed for want of the renderer can run now.
     render::sources_changed();

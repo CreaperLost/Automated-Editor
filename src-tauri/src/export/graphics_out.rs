@@ -4,6 +4,7 @@
 //! read. Named in timeline order with where each starts; the timeline files of
 //! [`super::handoff`] place them.
 use crate::project::revision::EditDocument;
+use crate::tied::Tied;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -144,7 +145,7 @@ pub fn write(
                 "-an",
             ])
             .arg(&path)
-            .output()
+            .output_tied()
             .map_err(|e| format!("Could not run FFmpeg: {e}"))?;
         if !output.status.success() {
             let _ = std::fs::remove_file(&path);
