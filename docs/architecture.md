@@ -15,9 +15,9 @@ Measured checks and dependency policy: [Verification](verification.md).
   publish commands lack handle binding (GAP-011), and checkpoint save has GAP-029's recheck gap.
 - **Media:** FFmpeg (bundled sidecar; Homebrew's in a macOS build made without it) behind
   `media/ffmpeg.rs`. Compositing in wgpu (`render/composite.wgsl`),
-  with a CPU path kept at parity by tests. One wgpu instance and adapter per process, devices
-  opened one at a time: a second Vulkan instance made while threads start and end deadlocked
-  inside the NVIDIA driver (8 Dec). Validation only with `WGPU_VALIDATION=1`.
+  with a CPU path kept at parity by tests. One wgpu instance, adapter and device per process,
+  shared by every compositor: opening a second one while threads start and end deadlocked
+  inside the NVIDIA driver (instances 8 Dec, devices 23 Dec). Validation only with `WGPU_VALIDATION=1`.
 - **Models in the app:** Parakeet on ONNX Runtime (CUDA / DirectML / CPU; CUDA needs
   the downloadable GPU pack), YuNet face detection, Qwen3.5 4B through llama.cpp on Vulkan
   (`local-llm` feature).
