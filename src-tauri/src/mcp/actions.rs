@@ -1080,6 +1080,9 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                 plan.lines().count()
             ));
         }
+        if let Some(line) = super::script::status_line(reader.root()) {
+            lines.push(line);
+        }
         if let Some(line) = super::notes::status_line(reader.root(), document) {
             lines.push(line);
         }

@@ -59,6 +59,7 @@ fn sentence(tool: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) 
         "plan" => "Reading the plan",
         "notes" if op == "resolve" => "Closing a note",
         "notes" => "Reading your notes",
+        "script" => "Reading the edit against your script",
         "moments" => match op {
             "find" => "Finding the big moments",
             "hype" => "Planning the hype pass",

@@ -104,6 +104,8 @@ pub enum Kind {
     PictureFlash,
     ZoomTwitch,
     DirectionHeard,
+    ScriptLineTwice,
+    ScriptLineMissing,
 }
 
 impl Kind {
@@ -263,6 +265,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     said_shown::find(&mut out, root, document, &speech);
     flashes::find(&mut out, root, document);
     directions_heard(&mut out, root, document);
+    against_script(&mut out, root, &speech);
     pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
@@ -1911,6 +1914,75 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     }
 }
 
+/// The words the edit keeps, in the order they play.
+pub(crate) fn heard_words(root: &Path, document: &EditDocument) -> Vec<crate::script::Heard> {
+    heard_in(&speech_transcripts(root, document))
+}
+
+fn heard_in(speech: &[(Transcript, TimelineMapper)]) -> Vec<crate::script::Heard> {
+    let mut words: Vec<crate::script::Heard> = speech
+        .iter()
+        .flat_map(|(transcript, mapper)| {
+            transcript
+                .words
+                .iter()
+                .filter(|w| w.kind == WordKind::Word)
+                .filter_map(|w| {
+                    let (start_us, end_us) =
+                        mapper.edited_span_of(w.source_start_us, w.source_end_us)?;
+                    Some(crate::script::Heard {
+                        id: w.id.clone(),
+                        text: w.text.trim().to_string(),
+                        start_us,
+                        end_us,
+                    })
+                })
+        })
+        .collect();
+    words.sort_by_key(|w| w.start_us);
+    words
+}
+
+/// The edit against the user's script (SCR-1), when the project has one: lines said twice and
+/// lines not in it.
+fn against_script(out: &mut Builder, root: &Path, speech: &[(Transcript, TimelineMapper)]) {
+    let Ok(Some(script)) = crate::script::load(root) else {
+        return;
+    };
+    let heard = heard_in(speech);
+    if heard.is_empty() {
+        return;
+    }
+    for line in crate::script::compare(&script, &heard).lines {
+        for take in &line.again {
+            out.push(
+                Kind::ScriptLineTwice,
+                Severity::Warning,
+                "A line of the script is said more than once".into(),
+                format!(
+                    "\"{}\" plays again later; keep the last complete take.",
+                    line.text
+                ),
+            )
+            .at(heard[take.from].start_us, heard[take.to].end_us);
+        }
+        if line.keep.is_none_or(|t| !t.complete) {
+            let finding = out.push(
+                Kind::ScriptLineMissing,
+                Severity::Info,
+                "A line of the script is not in the edit".into(),
+                format!(
+                    "\"{}\" was cut, never said, or said in other words.",
+                    line.text
+                ),
+            );
+            if let Some(take) = line.keep {
+                finding.at(heard[take.from].start_us, heard[take.to].end_us);
+            }
+        }
+    }
+}
+
 /// Directions to the editor (DIR-1) whose words are still in the edit. No fix: a sentence that
 /// only happens to start with the word must never go with the others.
 fn directions_heard(out: &mut Builder, root: &Path, document: &EditDocument) {
@@ -2812,6 +2884,41 @@ mod tests {
         notes[0].spoken.as_mut().unwrap().ignored = true;
         assert!(!crate::notes::add_spoken(dir.path(), &doc, &mut notes));
         assert!(crate::notes::placed(notes, &doc).is_empty());
+    }
+
+    #[test]
+    fn the_script_flags_lines_said_twice_and_missing_and_nothing_without_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = document(60);
+        let said = "Open the settings page now. Open the settings page now.";
+        let words: Vec<(&str, u64, u64)> = said
+            .split_whitespace()
+            .enumerate()
+            .map(|(i, w)| (w, 1_000 + i as u64 * 500, 1_400 + i as u64 * 500))
+            .collect();
+        save_words(dir.path(), &words);
+        let of = |kind: Kind| {
+            run(dir.path(), &doc, &[])
+                .findings
+                .into_iter()
+                .filter(|f| f.kind == kind)
+                .collect::<Vec<_>>()
+        };
+        assert!(of(Kind::ScriptLineTwice).is_empty() && of(Kind::ScriptLineMissing).is_empty());
+        crate::script::save(
+            dir.path(),
+            "Open the settings page now. Paste the key here.",
+        )
+        .unwrap();
+        let twice = of(Kind::ScriptLineTwice);
+        assert_eq!(twice.len(), 1);
+        assert_eq!(
+            (twice[0].start_us, twice[0].end_us),
+            (Some(S), Some(3_400 * MS))
+        );
+        let missing = of(Kind::ScriptLineMissing);
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].detail.contains("Paste the key here."));
     }
 
     #[test]

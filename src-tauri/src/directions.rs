@@ -26,7 +26,7 @@ pub struct Direction {
 }
 
 /// Lower case letters and digits only, Greek accents dropped.
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
