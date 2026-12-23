@@ -68,6 +68,8 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
 4. **Fillers and retakes:** `fillers` with `review` left out (the app's review runs when a key
    is set): fillers cut (`kinds: ["filler", "drink"]`, `guard: true`), retakes dry-run first
    (`kinds: ["retake"]`, `apply: false`). Shouting at the game or reacting is not a retake.
+   `fillers` ends with sentences said twice in other words: read each pair, show
+   the user those that mean the same, and cut the one they drop with `propose_cuts`.
    Choices for the retakes: yes / skip.
 5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this
    preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam

@@ -23,6 +23,9 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   wrong buzzer again. Judge: is it the new one, while the old clip still sounds as before?
 - **SND-12, sounds by job.** **Media** → **Sounds**: press **busted**, then **confirmed**, and play
   each. Judge: which ones are weak and should go?
+- **TAKE-1, said twice.** Ask your agent to look for retakes in the GTA 6 project. It lists pairs
+  that say the same thing. Judge: are your four there (0:21, 0:59, 3:30, 4:44), and is any pair
+  one that should stay?
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?

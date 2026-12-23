@@ -46,7 +46,9 @@ recording, which the guard would hold: dry-run gaps and fillers (`apply: false`)
    only proof is in a stretch with no words, say where in the line.
 3. **Fillers and retakes:** `fillers` cut (`kinds: ["filler", "drink"]`),
    retakes dry-run first (`kinds: ["retake"]`, `apply: false`). Shouting at the game is not a
-   retake.
+   retake. `fillers` ends with sentences said twice in other words: read each pair, show
+   the user those that mean the same, and cut the one they drop with `propose_cuts`.
+   Verdicts and their recap stay.
 4. **Camera punch-ins** (only with a camera): `layouts` `op: pick` with `apply: false`, then
    apply. This preset shows the camera while the player talks and the hands rest 2 s, then
    punches in on the face (`pick.paced`, 6 shots a minute), and the game alone while they are

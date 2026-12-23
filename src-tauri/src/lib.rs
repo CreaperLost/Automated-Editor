@@ -57,6 +57,7 @@ pub mod ranges;
 pub mod reframe;
 pub mod render;
 pub mod render_cli;
+pub mod said_twice;
 pub mod script;
 pub mod secrets;
 pub mod self_test;
