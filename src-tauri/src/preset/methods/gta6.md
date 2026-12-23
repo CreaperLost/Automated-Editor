@@ -81,7 +81,8 @@ the player's face. Then `graphic_add` one batch (`plan: true` first, show the bo
 4. On the settling word: `myth-verdict` (`verdict`, `result`, `label` the myth's
    number) over gameplay, or over the camera
    `check-verdict` with an `effects` `backdrop_flash` (green for confirmed, red for busted).
-   The wrong buzzer or right chime lands 0.2 s after it starts, as the stamp hits.
+   A `busted` or `confirmed` sound (`library` `kind: sound`, listed by job) lands 0.2 s after it
+   starts, as the stamp hits: another one for each verdict, unless the user wants the same.
 5. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
    image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
    4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over

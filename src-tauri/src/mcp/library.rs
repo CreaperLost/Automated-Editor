@@ -1581,6 +1581,19 @@ fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             text(lines.join("\n"))
         }
         Op::Use => {
+            if args.query.is_none() {
+                lines.push(
+                    "By job (for the same job twice, take another of its sounds unless the user \
+                     wants one sound throughout):"
+                        .into(),
+                );
+                lines.extend(
+                    crate::sound_library::by_job(&found)
+                        .into_iter()
+                        .filter(|(_, ids)| !ids.is_empty())
+                        .map(|(job, ids)| format!("{job}: {}", ids.join(", "))),
+                );
+            }
             let id = args
                 .name
                 .ok_or("Give the sound's id as `name` (op: list)")?;

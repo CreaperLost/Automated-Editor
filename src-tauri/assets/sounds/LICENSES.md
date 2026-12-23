@@ -38,6 +38,8 @@ in them are the CC0 ones named:
 |---|---|
 | buzzer-wrong.flac | Two low brass-like chords, the second falling, on hit-punch and hit-boom above (22 Dec 2026): a quiz "wrong" |
 | chime-right.flac | Two bell tones, a fifth apart, on hit-soft above (22 Dec 2026): a "right" |
+| buzzer-falling.flac | Two falling square tones, low-passed (20 Dec 2026): the first quiz "wrong" |
+| chime-rising.flac | Two rising sine tones, a fifth apart (20 Dec 2026): the first "right" |
 | riser-long.flac | A rising sine sweep under noise, 2.2 s: a build-up before a verdict |
 | glitch.flac | Crushed noise bursts and square chirps: a glitch hit |
 

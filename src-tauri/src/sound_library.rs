@@ -13,6 +13,17 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// What a sound is for (SND-12): the tags that group the library, in the order they are listed.
+pub const JOBS: [&str; 8] = [
+    "busted",
+    "confirmed",
+    "build-up",
+    "transition",
+    "fail",
+    "win",
+    "shock",
+    "joke",
+];
 /// The name of the track sounds go on when no effects track is free.
 pub const TRACK_NAME: &str = "Sound effects";
 /// A sound effect's length at most: longer is music, not an effect.
@@ -41,7 +52,7 @@ macro_rules! builtin {
 }
 
 /// The starter set; where each came from is in `assets/sounds/LICENSES.md`.
-static BUILTIN: [Builtin; 44] = [
+static BUILTIN: [Builtin; 46] = [
     builtin!(
         "whoosh-soft",
         "Soft whoosh",
@@ -73,14 +84,14 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "riser-short",
         "Short riser",
-        ["riser", "build", "reveal", "tension"],
+        ["riser", "build", "reveal", "tension", "build-up"],
         2697,
         "Freesound 685256 (syntheffects)"
     ),
     builtin!(
         "riser-hit",
         "Riser into a hit",
-        ["riser", "hit", "reveal", "build", "impact"],
+        ["riser", "hit", "reveal", "build", "impact", "build-up"],
         4100,
         "Freesound 511871 (AudioPapkin)"
     ),
@@ -150,7 +161,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "ding",
         "Ding",
-        ["ding", "success", "done", "notification"],
+        ["ding", "success", "done", "notification", "confirmed"],
         539,
         "Kenney Interface Sounds"
     ),
@@ -176,9 +187,23 @@ static BUILTIN: [Builtin; 44] = [
         "Made for AeroEdits, with a Kenney impact"
     ),
     builtin!(
+        "buzzer-falling",
+        "Falling buzzer",
+        ["buzzer", "wrong", "fail", "busted", "verdict"],
+        650,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "chime-rising",
+        "Rising chime",
+        ["chime", "right", "win", "confirmed", "verdict"],
+        800,
+        "Made for AeroEdits"
+    ),
+    builtin!(
         "riser-long",
         "Long riser",
-        ["riser", "build", "tension", "verdict"],
+        ["riser", "build", "tension", "verdict", "build-up"],
         2200,
         "Made for AeroEdits"
     ),
@@ -213,7 +238,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "slide-whistle-down",
         "Slide whistle down",
-        ["joke", "comic", "cartoon", "fall", "whistle"],
+        ["joke", "comic", "cartoon", "fall", "whistle", "fail"],
         1170,
         "Freesound 497093 (v0idation)"
     ),
@@ -262,21 +287,29 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "cash-register",
         "Cash register",
-        ["cash", "money", "register", "sale"],
+        ["cash", "money", "register", "sale", "win"],
         1450,
         "Freesound 184438 (CapsLok)"
     ),
     builtin!(
         "suspense-sting",
         "Dun dun dun",
-        ["joke", "comic", "suspense", "sting", "drama", "orchestra"],
+        [
+            "joke",
+            "comic",
+            "suspense",
+            "sting",
+            "drama",
+            "orchestra",
+            "build-up"
+        ],
         3600,
         "Freesound 668130 (notKlaatu)"
     ),
     builtin!(
         "piano-sting",
         "Piano sting",
-        ["suspense", "sting", "drama", "piano", "reveal"],
+        ["suspense", "sting", "drama", "piano", "reveal", "shock"],
         3200,
         "Freesound 879280 (Qvantor)"
     ),
@@ -304,7 +337,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "thunder-crack",
         "Thunder crack",
-        ["thunder", "lightning", "storm", "strike"],
+        ["thunder", "lightning", "storm", "strike", "shock"],
         2650,
         "Freesound 840628 (loganzsound)"
     ),
@@ -332,7 +365,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "glass-break",
         "Glass break",
-        ["glass", "break", "smash", "shatter"],
+        ["glass", "break", "smash", "shatter", "shock"],
         1330,
         "Freesound 244238 (chewiesmissus)"
     ),
@@ -405,6 +438,17 @@ fn with_peaks(root: &Path, sounds: &mut [Sound]) {
     }
 }
 
+/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
+pub(crate) fn is_app_track(track: &Track) -> bool {
+    track.role == Some(Role::Effects)
+        && [
+            TRACK_NAME,
+            crate::graphic_cues::TRACK_NAME,
+            crate::hype::TRACK_NAME,
+        ]
+        .contains(&track.name.as_str())
+}
+
 /// The library's folder: the app's, or a test run's own.
 pub fn dir() -> PathBuf {
     crate::style::store::config().join("sounds")
@@ -438,17 +482,6 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
             path: built_in
                 .join(format!("{}.flac", b.id))
                 .to_string_lossy()
-/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
-pub(crate) fn is_app_track(track: &Track) -> bool {
-    track.role == Some(Role::Effects)
-        && [
-            TRACK_NAME,
-            crate::graphic_cues::TRACK_NAME,
-            crate::hype::TRACK_NAME,
-        ]
-        .contains(&track.name.as_str())
-}
-
                 .into_owned(),
             built_in: true,
             licence: Licence {
@@ -478,6 +511,20 @@ pub fn search(sounds: Vec<Sound>, query: &str) -> Vec<Sound> {
     own_library::search(sounds, query, |s| {
         format!("{} {} {}", s.id, s.name, s.tags.join(" "))
     })
+}
+
+/// The ids of the sounds for each of [`JOBS`], the user's own first; a sound can have several.
+pub fn by_job(sounds: &[Sound]) -> Vec<(&'static str, Vec<&str>)> {
+    JOBS.iter()
+        .map(|job| {
+            let mut found: Vec<&Sound> = sounds
+                .iter()
+                .filter(|s| s.tags.iter().any(|t| t.eq_ignore_ascii_case(job)))
+                .collect();
+            found.sort_by_key(|s| s.built_in);
+            (*job, found.into_iter().map(|s| s.id.as_str()).collect())
+        })
+        .collect()
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Sound, String> {
@@ -799,6 +846,14 @@ pub fn place_hits(
             }
         }
     }
+    // Nothing placed: no empty track stays behind.
+    document
+        .sequence
+        .tracks
+        .retain(|t| t.id != track_id || !t.clips.is_empty());
+    if document.sequence.track(&track_id).is_none() {
+        return Ok(());
+    }
     document
         .audio
         .tracks
@@ -834,6 +889,28 @@ mod tests {
     }
 
     #[test]
+    fn sounds_are_grouped_by_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sounds = list(dir.path()).unwrap();
+        for (job, ids) in by_job(&sounds) {
+            assert!(ids.len() >= 2, "{job}: {ids:?}");
+        }
+        let mut mine = sounds[0].clone();
+        mine.id = "my-buzzer".into();
+        mine.built_in = false;
+        mine.tags = vec!["Busted".into()];
+        sounds.push(mine);
+        let groups = by_job(&sounds);
+        assert_eq!(
+            groups[0],
+            (
+                "busted",
+                vec!["my-buzzer", "buzzer-wrong", "buzzer-falling"]
+            )
+        );
+    }
+
+    #[test]
     fn built_in_lengths_match_their_files() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -846,14 +923,6 @@ mod tests {
                 diff < 30_000,
                 "{}: {real} vs {}",
                 sound.id,
-    // Nothing placed: no empty track stays behind.
-    document
-        .sequence
-        .tracks
-        .retain(|t| t.id != track_id || !t.clips.is_empty());
-    if document.sequence.track(&track_id).is_none() {
-        return Ok(());
-    }
                 sound.duration_us
             );
         }

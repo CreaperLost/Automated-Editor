@@ -21,6 +21,8 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   lag or flash black while you drag? (If you moved panels yourself, that layout is kept.)
 - **SND-13, improved sounds.** In a project made before an update, **Media** → **Sounds**: add the
   wrong buzzer again. Judge: is it the new one, while the old clip still sounds as before?
+- **SND-12, sounds by job.** **Media** → **Sounds**: press **busted**, then **confirmed**, and play
+  each. Judge: which ones are weak and should go?
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
