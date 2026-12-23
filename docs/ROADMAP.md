@@ -287,8 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### GTA and gaming
 
-- **MEM-2, B-roll from another recording.** Ask your agent to put a moment of the other GTA recording over a line. Does only
-  the game show there?
 - **MEM-3.** Add your free Pexels key (pexels.com/api) in **File** → **Settings** → **Accounts**, then ask for B-roll through the
   whole video. At least 10 that fit, none twice?
 - **LAY-7, layouts.** Ask your agent to pick layouts for a video with none made by hand. Does any shot flash by?
