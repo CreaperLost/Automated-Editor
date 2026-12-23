@@ -39,10 +39,12 @@ jobs:
       # At most 3 productions and 10 MB: git keeps every byte ever committed.
       - name: Saved productions stay small
         run: bash scripts/faceless-fixture.sh check
+      # Set up as in cache-warm.yml: the cache's key holds the variables this sets.
+      - uses: dtolnay/rust-toolchain@1.92.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: linux-test
+          shared-key: linux-all
           save-if: false
       - name: Set up the VM (no desktop shell libraries)
         run: bash scripts/cloud-setup.sh

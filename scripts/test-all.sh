@@ -89,24 +89,28 @@ rust_part() {
   # `--lib`: every test is in the library. Plain `cargo test` compiles the whole crate a second
   # time for a binary and doc tests that hold none.
   step rust "build the Rust tests" cargo test --lib --no-run || return
+  # Run directly: through cargo they would wait for clippy, which holds the build folder.
+  local tests
+  tests="$(cargo test --lib --no-run 2>&1 | sed -n 's/.*Executable.*(\(.*\)).*/\1/p' | tr '\\' / | tail -n 1)"
+  [[ -x "$tests" ]] || { echo "FAIL  Rust tests: no test program found" >>"$out/rust.results"; return; }
   # Built: clippy (its own compile) runs beside the tests, which mostly wait on FFmpeg.
   if cargo clippy --version >/dev/null 2>&1; then
     step clippy "clippy (lib, no warnings)" cargo clippy --lib -- -D warnings &
   else
     skip clippy "clippy" "not installed (rustup component add clippy)"
   fi
-  step rust "Rust tests" cargo test --lib -- --skip smoke::
+  step rust "Rust tests" "$tests" --skip smoke::
   if ((quick)); then
     skip rust "GPU tests" "--quick"
     skip rust "smoke exports" "--quick"
   else
     if have_vulkan || [[ "$(uname -s)" != "Linux" ]]; then
-      step rust "GPU tests (software adapter)" cargo test --lib gpu -- --include-ignored
+      step rust "GPU tests (software adapter)" "$tests" gpu --include-ignored
     else
       skip rust "GPU tests" "no Vulkan driver (apt install mesa-vulkan-drivers)"
     fi
     step rust "smoke: silence cut, mouth noise, loudness, portrait captions -> export -> ffprobe" \
-      cargo test --lib smoke:: -- --nocapture
+      "$tests" smoke:: --nocapture
   fi
   wait
 }

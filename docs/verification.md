@@ -8,6 +8,18 @@ Measured results, procedures and the acceptance runs still missing.
 How to try each check his 9 Dec review asked about. Each needs a project with a screen and camera
 recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
 
+### New in batch A (23 December)
+
+- **GFX-12, your face stays free.** Open the GTA 6 project, make a 9:16 clip of the first 21 s in
+  **Shorts**, and play it. Judge: do the myth cards and the verdict sit over the gameplay, at a good
+  size, and does anything touch your face?
+- **SND-18, louder clips.** Export that clip and play it beside another short on your phone. Judge:
+  is it as loud, and are the sound effects still strong enough?
+- **MEM-2, B-roll.** Ask your agent to put a moment of the other GTA recording over a line as
+  B-roll. Judge: only the game shows there, and your live camera stays.
+- **LAY-7, layouts.** Ask your agent to pick layouts for a video with no layouts made by hand.
+  Judge: does any shot flash by?
+
 ### New on 23 December
 
 George went through the installed build of PR 213 on 23 December. Good: graphics thumbnails, the time
@@ -439,6 +451,33 @@ In the dev app (`AEROEDITS_PREVIEW=webview`, copy of a recording): 30 fps at 720
 720p/60, 23-29 at 1080p/30 and 25-28 at 1080p/60, no errors. After a burst of 13 quick seeks,
 the frame stored was byte for byte the one a lone seek gave, at 8 of 8 times. A real slower
 machine and the Shorts Studio path, which uses the same encoders, are not checked.
+
+### What the checks cost (QUAL-9)
+
+23 Dec, on GitHub's computers. Before is PR 213's last run.
+
+| Check | Before | After |
+|---|---|---|
+| Rust tests (Windows) | 16 min | 3 min for the step |
+| Linux tests | twice: 6 min and inside the cloud check | once, in the cloud check |
+| Every graphic template | 35 min plus set-up | CLOUDGATE |
+| Cloud check (everything) | 6 to 9 min | CLOUDFULL |
+
+- **Most of it was compiling.** `cargo test` built the crate twice, the second time for a binary and
+  doc tests that hold no test: `--lib` builds it once. AeroEdits' own code is built unoptimised for
+  the tests (its dependencies stay optimised): 90 s against 206 from scratch on George's PC, and the
+  tests took as long (240 s against 255).
+- **Each thing runs once a pull request.** `cloud-check.yml` has formatting, the Linux tests, the
+  GPU set, the smoke exports, clippy and the front-end; `ci.yml` has Windows, macOS, the Tauri
+  shell, Parakeet and the UI's screenshots. A documents-only pull request checks its links and stops.
+- **Graphics:** the templates a pull request changes, plus five at random when it changes what they
+  share (George, 23 Dec). All 42 by hand: Actions → Graphics gate → Run workflow. Do that before a
+  release and after a new HyperFrames version.
+- **Faceless renders** run when the faceless code changes, or by hand; the smoke tests export a
+  faceless bed with captions on every pull request that touches Rust.
+- **Dropped:** the smoke exports on Windows (the same pictures and sound as on Linux; the other
+  Windows tests still export through Windows' FFmpeg), the empty binary and doc-test runs, and the
+  second Linux run. One undo test makes 70 steps instead of 100 (the old limit it guards was 64).
 
 ### Builds and the test suite (QUAL-2, QUAL-4, 2 Nov)
 

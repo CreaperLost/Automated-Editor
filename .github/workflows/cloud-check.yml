@@ -47,12 +47,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: front-end/package-lock.json
-      # The cache cache-warm.yml keeps on main, so a pull request's first run starts warm.
+      # The cache cache-warm.yml keeps on main, so a pull request's first run starts warm. Its key
+      # holds the variables this action sets, so both use it; cloud-setup.sh finds Rust there.
+      - uses: dtolnay/rust-toolchain@1.92.0
+        if: contains(steps.parts.outputs.parts, 'rust')
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         if: contains(steps.parts.outputs.parts, 'rust')
         with:
           workspaces: src-tauri
-          shared-key: linux-test
+          shared-key: linux-all
       - name: Set up the VM (scripts/cloud-setup.sh)
         if: steps.parts.outputs.parts != ''
         run: bash scripts/cloud-setup.sh
