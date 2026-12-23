@@ -1385,6 +1385,28 @@ impl CardJob {
         })
     }
 
+    /// Draws the stills into `dir` as `<name>-<n>.jpg`.
+    fn draw(&self, dir: &std::path::Path, name: &str) -> Result<(), String> {
+        let seconds = self.spec.length_us as f64 / 1e6;
+        let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
+            .chain(CARD_ENTRANCE_S)
+            .collect();
+        let pngs = render::stills(&self.spec, &at, &AtomicBool::new(false))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for (n, png) in pngs.iter().enumerate() {
+            image::load_from_memory(png)
+                .map_err(|e| e.to_string())?
+                .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
+                .to_rgb8()
+                .save_with_format(
+                    dir.join(format!("{name}-{n}.jpg")),
+                    image::ImageFormat::Jpeg,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     fn drawn(key: &str) -> bool {
         (0..CARD_MOMENTS).all(|n| cards_dir().join(format!("{key}-{n}.jpg")).is_file())
     }
@@ -1472,25 +1494,7 @@ pub fn graphic_card_impl(
     }
     let job = CardJob::new(&look, &id, library_item)?;
     if !CardJob::drawn(&job.key) {
-        let seconds = job.spec.length_us as f64 / 1e6;
-        let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
-            .chain(CARD_ENTRANCE_S)
-            .collect();
-        let pngs = render::stills(&job.spec, &at, &AtomicBool::new(false))?;
-        let cards = cards_dir();
-        std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
-        for (n, png) in pngs.iter().enumerate() {
-            let small = image::load_from_memory(png)
-                .map_err(|e| e.to_string())?
-                .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
-                .to_rgb8();
-            small
-                .save_with_format(
-                    cards.join(format!("{}-{n}.jpg", job.key)),
-                    image::ImageFormat::Jpeg,
-                )
-                .map_err(|e| e.to_string())?;
-        }
+        job.draw(&cards_dir(), &job.key)?;
     }
     let _ = std::fs::write(&job.last, &job.key);
     read_card(job.key, false)
@@ -2218,6 +2222,68 @@ pub(crate) mod tests {
         )
         .unwrap();
         Some((opened.project_handle, opened.revision))
+    }
+
+    /// The pictures shipped with the app, shown until a card is drawn in the project's look.
+    fn shipped_cards() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../front-end/public/graphic-cards")
+    }
+
+    fn shipped_names() -> Vec<(&'static templates::Template, bool, String)> {
+        templates::all()
+            .iter()
+            .flat_map(|t| {
+                [(false, "wide"), (true, "tall")]
+                    .map(|(tall, shape)| (t, tall, format!("{}-{shape}", t.name)))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_template_ships_its_card_pictures() {
+        for (_, _, name) in shipped_names() {
+            for n in 0..CARD_MOMENTS {
+                let file = shipped_cards().join(format!("{name}-{n}.jpg"));
+                assert!(
+                    file.is_file(),
+                    "{} is missing: run `cargo test --lib draw_shipped_card_pictures -- --ignored`",
+                    file.display()
+                );
+            }
+        }
+    }
+
+    /// Draws the shipped card pictures that are missing (delete a template's to draw it again
+    /// after changing it): the gaming ones in the GTA 6 style, the rest in the App style.
+    #[test]
+    #[ignore = "needs the graphics renderer; writes front-end/public/graphic-cards"]
+    fn draw_shipped_card_pictures() {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let names = shipped_names();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((template, tall, name)) = names.get(i) else {
+                        return;
+                    };
+                    let done = |n| shipped_cards().join(format!("{name}-{n}.jpg")).is_file();
+                    if (0..CARD_MOMENTS).all(done) {
+                        continue;
+                    }
+                    let gta = template.tags().contains(&"gta");
+                    let style = if gta { "GTA 6" } else { "App" };
+                    let look = (
+                        crate::style::store::load(style).unwrap(),
+                        *tall,
+                        crate::style::parts::ColorSet::Light,
+                    );
+                    CardJob::new(&look, template.name, false)
+                        .and_then(|job| job.draw(&shipped_cards(), name))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                });
+            }
+        });
     }
 
     /// UI-12: a template's card is four stills in the project's look, drawn once and then read

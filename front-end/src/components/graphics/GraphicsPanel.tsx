@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, Tag, Trash2, X } from "lucide-react";
 import { Badge, Button, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
@@ -561,6 +561,11 @@ function useCard(
   return cards.get(key) ?? known;
 }
 
+/** A template's pictures shipped with the app (`public/graphic-cards`), in its own look: shown
+ * at once until the card is drawn in the project's look, which takes seconds. */
+const shippedFrames = (template: string, portrait: boolean) =>
+  [0, 1, 2, 3].map((n) => `/graphic-cards/${template}-${portrait ? "tall" : "wide"}-${n}.jpg`);
+
 /** Whether `ref`'s element has been on screen yet. */
 function useSeen(ref: React.RefObject<HTMLElement | null>) {
   const [seen, setSeen] = useState(false);
@@ -636,6 +641,7 @@ const GraphicCardTile: React.FC<{
 }> = ({ id, libraryItem, title, hint, length, handle, look, drawn, ready, portrait, selected, onSelect, canAdd, onAdd, badges, actions }) => {
   const tile = useRef<HTMLDivElement>(null);
   const card = useCard(handle, look, drawn, id, libraryItem, ready, useSeen(tile));
+  const shipped = useMemo(() => (libraryItem ? undefined : shippedFrames(id, portrait)), [id, libraryItem, portrait]);
   return (
     <div
       ref={tile}
@@ -651,7 +657,7 @@ const GraphicCardTile: React.FC<{
         selected ? "bg-accent/15 ring-1 ring-inset ring-accent/60" : "hover:bg-studio-850",
       )}
     >
-      <CardPicture frames={card?.frames} portrait={portrait} label={title} />
+      <CardPicture frames={card?.frames ?? shipped} portrait={portrait} label={title} />
       <div className="min-w-0">
         <div className="truncate text-meta font-medium text-studio-100">{title}</div>
         <div className="flex items-center gap-1 min-w-0 text-meta text-studio-500">
