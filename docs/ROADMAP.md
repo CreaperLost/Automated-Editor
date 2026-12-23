@@ -287,8 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Edit one real video from start to end
 
-- **UI-28 and AGT-6, the agent.** <a id="agt-6"></a>**Agent** tab: ask your agent for something long. Does each line say what was
-  done? Try **Stop** in the card.
 - **SAY-1 and CHK-3, the check.** <a id="chk-3"></a>**Export**, then "Check of the edit". Which notes are wrong?
 - **Playing during an export.** On a test project start an export, then press Play. Does anything stutter?
 
