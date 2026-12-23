@@ -38,7 +38,43 @@ app as templates (search `gta` in Media → Graphics), so nothing is left to sav
 | <a id="ui-24"></a>UI-24 | **An export stops the playback.** George, 23 Dec: "When exporting make sure to stop playback." Starting an export (Export tab, an agent, a delivery) pauses the preview first, in every window, and the playhead stays where it was. Playing again during an export stays possible and must not freeze: the one shared GPU device (PR 202) covers that, so keep its test. Acceptance: a test that starting an export while playing pauses the preview, and the export runs to its end. | S |
 | <a id="snd-15"></a>SND-15 | **As few sound effect tracks as possible.** George, 23 Dec: keep them "as minimum as possible without messing up the edit". The GTA 6 edit had four effects tracks where two are enough: `sound_library::free_track` takes the first free track for each new sound, but nothing tidies up when sounds are removed or replaced. After placing, moving or removing effects, repack the unlocked effects tracks to the fewest that hold every sound (only sounds that overlap need another track), drop the empty ones, and never change a sound's time, length or level; music and tracks the user named, locked or muted stay as they are. It is part of the same undo step. Acceptance: that edit's 53 effects land on two tracks with the same start, length and level each, and the mixed sound is the same. | S-M |
 
-Order: UI-24, SCR-2, UI-22, UI-21, UI-19, UI-23, UI-20, SND-13, SND-15, SND-12, SND-14, TAKE-1, CHK-4, FX-7, OVL-1, MEM-1.
+Order: UI-24, SCR-2, UI-22, UI-21, UI-19, UI-23, UI-20, SND-13, SND-15, SND-12, TAKE-1, CHK-4, AUTO-4 (SND-14 is its piece 2), FX-7, OVL-1, MEM-1.
+
+### <a id="auto-4"></a>AUTO-4: fixed rules move from the prompt into the app (L)
+
+George, 23 Dec: "A lot of stuff we have been making are rule-based or prompt/skill based. We need
+to see which parts can be made in the app deterministically, so we keep token count low, and also
+quality and reliability high." A first look at `gta6.md`, `rules.md` and `graphics.md`: the text
+is not the main cost (the whole GTA 6 method with its rules is 19 KB). The cost is the many calls
+that carry out rules with fixed numbers, and the misses when an agent forgets one.
+
+**The line:** if a rule has a number or a fixed order, it is code. The agent says what a moment
+means; the app works out where, when, how loud and on which track.
+
+| # | Today the agent follows text | The app does it |
+|---|---|---|
+| 1 | Each myth takes a swoosh 0.6 s before the cut, a card on its first word, a red build-up 2 s before the verdict with a riser, the verdict or check mark, a buzzer or chime 0.2 s in, a flash cut, a chapter | One call with the list of myths (number, title, first word, settling word, result): the app places all of it as one undo step, picks the verdict graphic from the layout playing there and keeps it off the face |
+| 2 | A sound on each graphic (SND-14), its level under the voice | The template names its sound (`data-cues` exists); the app adds it with the graphic when the preset wants sounds |
+| 3 | Which track a sound goes on (SND-15) | The app repacks the tracks |
+| 4 | Limits: a sticker every 10 s, 4 to 6 zooms a minute, 1 to 2 memes a minute, never over a card or a verdict | The app spaces them and refuses, or moves, one that breaks a limit |
+| 5 | Filling "nothing changes on screen" and long silent stretches by hand | `check` offers the fix as one batch, from the preset's own moves |
+| 6 | Key-line captions: emphasis word by word; keeping "δεν" on the verdict's line | Marks from the myths and moments already found; a caption line never splits after a "not" |
+| 7 | Music: set the ducking, pick, place, stop on a fail, bring back | One call with the mood |
+| 8 | "Point at this": find a steady moment, place an arrow (FX-7) | From a note's circle: an arrow over the moving picture where the thing holds still. No freeze frames |
+| 9 | Order rules: moments, chapters and graphics after the last cut | The app knows what a cut made stale, and says so or redoes it |
+| 10 | The closing summary of what ran | Written by the app from its own history |
+
+Also: the hype pass may freeze the picture on a shock or a fail (`hype.rs`). George wants no
+freezes in his GTA videos, so freezes become a preset choice, off in GTA 6.
+
+**Stays with the agent:** which lines are a myth, its test and its verdict; what is funny; choosing
+or writing a graphic for an idea; reading George's notes; looking at the frames at the end.
+
+Steps: finish this list for the tutorial, shorts and faceless methods; note calls, tokens and
+misses on one GTA 6 and one tutorial run (EVAL-1); then one piece per PR, 1 first, each deleting
+the text it replaces. Every piece can also be run by hand in the app. Acceptance: fewer calls and
+tokens than the first run, the same or better edit on George's look at it, and a test for each
+rule that moved.
 
 <a id="style-copying"></a>
 ## Then: copying styles from videos
