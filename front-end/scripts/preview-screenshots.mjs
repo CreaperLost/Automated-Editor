@@ -163,7 +163,9 @@ try {
       await page.mouse.move(box.x + box.width / 2, box.y - 30, { steps: 5 });
       await page.mouse.up();
       await page.keyboard.up("Shift");
-      await page.locator("[data-lanes-stack]").click({ button: "right", position: { x: box.x + 10 - (await page.locator("[data-lanes-stack]").boundingBox()).x, y: 4 } });
+      // In the gap above the clip: the top of the lanes can be scrolled under the ruler (UI-21).
+      const row = await clip.boundingBox();
+      await page.mouse.click(row.x + 10, row.y - 3, { button: "right" });
       await page.getByRole("menu", { name: "Range" }).waitFor();
       await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
