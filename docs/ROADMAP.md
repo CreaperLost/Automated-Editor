@@ -40,6 +40,32 @@ screen. STU-10 starts from today's Export page; block 15 then gives it its own.
 Items whose only work left is George's look are in [Checks waiting on George](#checks-waiting-on-george)
 and in the "built" rows.
 
+<a id="macbook-batch"></a>
+## MacBook batch (George, 23 Dec)
+
+For George on the MacBook (M1, 8 GB) while the PC does blocks 1 and 2: little compiling, mostly
+looking, studying and deciding. Take them in this order; each stands alone.
+
+**To start:** `git pull` on `main`, open Claude Code in the repository and say: "Do the MacBook
+batch in docs/ROADMAP.md, one step at a time. Guide me through what I have to click."
+
+| # | What | Who | Done when |
+|---|---|---|---|
+| 1 | **Install and first run** ([MAC-8](mac-roadmap.md#mac-8)). Take the `.dmg` from GitHub → Actions → Package → the newest run on `main` → Artifacts; nothing to compile. Install it as the [README](../README.md#install-on-a-mac) says. Then, in the installed app: start it from Finder, open a video, cut, undo and redo with the keys, save, quit and open it again; add an API key in Settings; add one graphic (it downloads its renderer, about 200 MB); get a video from a link; connect Claude Code and ask it for a small edit; export | George clicks, Claude guides one step at a time | Every step is marked worked or broken in the Mac roadmap; what broke is a row with how to see it again |
+| 2 | **Sound and screens** ([Mac roadmap](mac-roadmap.md#where-the-mac-stands), "Still to prove"). Take headphones off and on while it plays, 10 minutes of playback in sync, a second display if there is one | George | Noted the same way |
+| 3 | **A real Mac recording** ([MAC-13](mac-roadmap.md#mac-13)). Only if AeroShoot runs on the MacBook: record two minutes with clicks and typing, then edit and export it | George records, Claude edits | The export has the right zooms and the sound in sync |
+| 4 | **Study the reference videos** ([STY-2](#sty-2), [RES-2](#res-2), [RES-3](#res-3)). With `video_research`, take Caylus and MrRoflWaffles first, then the long videos for the Aero channel, in the order of the list in STY-2. FoltynGaming is studied already. For each: cuts a minute, hook, captions, colours, letters, movement, which graphics and why each one appears, sounds. On three of them count the cuts by hand against what the tool found (RES-3 wants 10% or closer) | Claude studies; George says what he likes | One page, `docs/style-references.md`: a short part per video, then what they share for gaming shorts and for long AI videos. No copied text or pictures from the videos |
+| 5 | **Pick the first style** ([STY-2](#sty-2)). From that page George says what to keep and what to leave out, for gaming and for the Aero channel | George decides | The choice is written in STY-2; building the graphics waits for it |
+| 6 | **Decisions, by talking**: how the new thumbnails are made ([PUB-3](#pub-3)), how a graphic should play the moment it is added ([GFX-13](#gfx-13)), and whether car radio and in-game songs are cut as dead time ([GAM-2](#gam-2)) | George decides | Each answer is in its row, and the question is gone from [HANDOFF](HANDOFF.md#questions-for-george) |
+
+**Rules, so the two computers don't collide.** Work on a new branch and open one pull request at the
+end. Write only in `docs/`. The PC is changing `src-tauri/`, `scripts/` and `.github/` now, so
+write a bug you find into the Mac roadmap instead of fixing it; Mac fixes come after the PC's pull
+request is merged. In this file change only the rows of this batch. Local models need about 3.5 GB
+of free memory: close other apps first. Nothing is uploaded or exported to a channel without
+George's go. Projects, research notes and keys on the PC are not on the MacBook, and the GTA 6
+recording isn't either.
+
 ## Number one: lighter tests
 
 George, 23 Dec: "give this the #1 priority." Do it before anything below: every other item waits on
