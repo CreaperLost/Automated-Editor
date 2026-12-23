@@ -1,7 +1,7 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
-// Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
+// Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
 //
 //   node scripts/preview-screenshots.mjs [out-dir=preview-screenshots] [build-dir=dist-preview]
@@ -40,11 +40,13 @@ await mkdir(out, { recursive: true });
 const sizes = [
   { name: "phone", viewport: { width: 390, height: 844 } },
   { name: "desktop", viewport: { width: 1440, height: 900 } },
+  { name: "large", viewport: { width: 1920, height: 1080 } },
 ];
 const problems = [];
 const browser = await chromium.launch();
 try {
-  for (const { name, viewport } of sizes) {
+  // The sizes side by side: each in a window of its own.
+  await Promise.all(sizes.map(async ({ name, viewport }) => {
     const page = await browser.newPage({ viewport, deviceScaleFactor: 2 });
     page.on("pageerror", (e) => problems.push(`${name}: page error: ${e.message}`));
     page.on("console", (m) => {
@@ -209,10 +211,14 @@ try {
       }, name);
     };
     // The Zoom panel (UI-11): the mock has two zooms and two suggestions.
-    await openTab("Zoom");
+    const cleanUp = async (name) => {
+      await openTab("Clean up");
+      await page.getByRole("tablist", { name: "Clean up page" }).getByRole("tab", { name }).click();
+    };
+    await cleanUp("Zoom");
     await shot("2-zoom");
     // Jump cuts (UI-10) before and after Find (the mock finds four pauses).
-    await openTab("Jump cuts");
+    await cleanUp("Jump cuts");
     await shot("2-jump-cuts");
     // Its settings popover, kept inside the window though the panel sits at its edge.
     await page.getByRole("button", { name: "More settings and help" }).first().click();
@@ -231,8 +237,17 @@ try {
       ["Joins", "2-joins"],
       ["Search", "2-search"],
     ]) {
-      await openTab(tab);
+      await (["Mouth noises", "Joins"].includes(tab) ? cleanUp(tab) : openTab(tab));
       await shot(step);
+    }
+    // One key fills the window with the panel under the pointer, and puts it back (UI-30).
+    if (name !== "phone") {
+      for (const [selector, step] of [["[data-lanes-stack]", "2-fill-timeline"], ["[data-native-preview-host]", "2-fill-preview"]]) {
+        await page.locator(selector).first().hover({ force: true });
+        await page.keyboard.press("f");
+        await shot(step);
+        await page.keyboard.press("Escape");
+      }
     }
     // Notes for the agent (NOTE-1): the open list, a click showing its circle on the frame, the
     // done ones, then a new note with a box drawn on the picture.
@@ -304,13 +319,30 @@ try {
     const clips = page.getByRole("listbox", { name: "Clips" });
     await clips.waitFor();
     await clips.getByRole("option", { name: /Stunt attempts/ }).click();
-    await openTab("Look");
+    await openTab("Inspector");
+    await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Video" }).click();
     const look = page.getByRole("complementary", { name: "Short settings" });
     await look.getByRole("button", { name: "Apply framing" }).scrollIntoViewIfNeeded();
     await look.getByRole("button", { name: /^Framing/ }).evaluate((el) => el.scrollIntoView({ block: "start" }));
     await shot("4-clips-framing");
     await look.getByRole("button", { name: "Make stacked clip" }).scrollIntoViewIfNeeded();
     await shot("4-clips-replay-stack");
+    // The Export page (UI-32): the open clip alone, then three ticked ones with their list.
+    const exportButton = page.getByRole("button", { name: "Export", exact: true });
+    const step2 = page.getByRole("button", { name: /Upload to YouTube$/ }).first();
+    const back = page.getByRole("button", { name: "Back to editing" });
+    await exportButton.click();
+    await shot("7-export-clip");
+    await step2.click();
+    await shot("7-upload-clip");
+    await back.click();
+    for (const box of await clips.getByRole("checkbox").all()) await box.click({ force: true });
+    await exportButton.click();
+    await shot("7-export-three");
+    await step2.click();
+    await shot("7-upload-three");
+    await back.click();
+    for (const box of await clips.getByRole("checkbox").all()) await box.click({ force: true });
     await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Edit" }).click();
     // The Graphics page of Media (UI-12): template cards drawn in the project's look.
     await openTab("Media");
@@ -342,9 +374,13 @@ try {
     // Its scene types and motion, editable by hand (STY-2).
     await page.getByRole("list", { name: "Scene types" }).scrollIntoViewIfNeeded();
     await shot("6-style-kinds");
-    await page.getByRole("button", { name: /export/i }).first().click();
+    await exportButton.click();
     await shot("7-export");
+    await step2.click();
+    await shot("7-upload");
+    await page.getByRole("button", { name: /Export the file$/ }).first().click();
     // What changed since the last video export (DLV-6).
+    await page.getByText(/Changed since the last video export/).click();
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
     await shot("8-export-changes");
     } catch (error) {
@@ -352,7 +388,7 @@ try {
       await shot("failed");
     }
     await page.close();
-  }
+  }));
 } finally {
   await browser.close();
   server.close();

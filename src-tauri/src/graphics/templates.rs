@@ -79,6 +79,12 @@ impl Template {
         }
     }
 
+    /// Its texts say what they should as they are ("Like", "Send it to a friend"): left alone, they are not
+    /// an example someone forgot to change.
+    pub fn says_what_it_should(&self) -> bool {
+        matches!(self.name, "like" | "comment" | "share")
+    }
+
     /// What it is found by: the kinds of video it was made for, then what it does.
     pub fn tags(&self) -> &'static [&'static str] {
         match self.name {

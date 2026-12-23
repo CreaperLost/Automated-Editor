@@ -1,32 +1,21 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, FolderOpen, Loader2, RotateCw, Trash2, Upload, XCircle } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import type { DeliveryView } from "../../lib/types";
 import { IconButton } from "../ui";
-import { useSettingsWindow } from "../../stores/settingsWindowStore";
 
-const PublishDialog = React.lazy(() => import("./PublishDialog").then((m) => ({ default: m.PublishDialog })));
+export interface Deliveries {
+  rows: DeliveryView[];
+  error?: string;
+  /** Runs `work`, then reads the list again. */
+  run: (work: Promise<unknown>) => void;
+}
 
-/// The project's exports (DLV-2): what waits its turn, what runs, and what went out, each with
-/// the revision it was made from. An output older than the edit, or one that failed, can be made
-/// again from the edit as it is now (beside the old file; it waits if another export runs).
-export const DeliveryList: React.FC<{ projectHandle: string; revision: number; refreshKey?: string }> = ({
-  projectHandle,
-  revision,
-  refreshKey,
-}) => {
+/** The project's exports, read again while one waits or runs. */
+export function useDeliveries(projectHandle: string, revision: number, refreshKey?: string): Deliveries {
   const [rows, setRows] = useState<DeliveryView[]>([]);
   const [error, setError] = useState<string>();
-  const [publishing, setPublishing] = useState<{ target: string; label: string; file: string } | null>(null);
-  // Accounts is a page of Settings; Publish waits under it.
-  const accountsOpen = useSettingsWindow((s) => s.page === "accounts");
-  const openSettings = useSettingsWindow((s) => s.openSettings);
-  // Publish belongs to the project whose export it is: another project closes it (GAP-011).
-  useEffect(() => {
-    setPublishing(null);
-  }, [projectHandle]);
-
   // One request at a time, and only the latest one's answer is shown (GAP-007): a slow list
   // never piles up polls, a load asked for meanwhile runs once after it, and an answer for an
   // earlier project is dropped.
@@ -72,13 +61,25 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
     return () => window.clearInterval(timer);
   }, [active, load]);
 
+  const run = (work: Promise<unknown>) => void work.then(load).catch((err) => setError(String(err)));
+  return { rows, error, run };
+}
+
+/// The project's exports (DLV-2): what waits its turn, what runs, and what went out, each with
+/// the revision it was made from. An output older than the edit, or one that failed, can be made
+/// again from the edit as it is now (beside the old file; it waits if another export runs).
+export const DeliveryList: React.FC<{
+  projectHandle: string;
+  revision: number;
+  deliveries: Deliveries;
+  /** Opens a finished export on the upload step. */
+  onUpload: (row: DeliveryView) => void;
+}> = ({ projectHandle, revision, deliveries: { rows, error, run }, onUpload }) => {
   if (rows.length === 0) return null;
-  const run = (work: Promise<unknown>) =>
-    void work.then(load).catch((err) => setError(String(err)));
   const name = (path?: string) => path?.split(/[\\/]/).pop();
 
   return (
-    <div className="mx-6 mb-6 space-y-1">
+    <div className="space-y-1">
       <div className="text-label font-medium text-studio-200">Exports</div>
       {error && <p className="text-meta text-danger-fg">{error}</p>}
       <ul className="divide-y divide-studio-800 rounded-control border border-studio-800">
@@ -142,14 +143,8 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
                 <IconButton
                   icon={Upload}
                   size="sm"
-                  label="Publish: title, description, thumbnail and upload to YouTube"
-                  onClick={() =>
-                    setPublishing({
-                      target: row.request.shortId ?? "video",
-                      label: row.label,
-                      file: row.outputPath!,
-                    })
-                  }
+                  label="Look it over and upload: the video, thumbnail, title and channel"
+                  onClick={() => onUpload(row)}
                 />
               )}
               {row.state === "completed" && row.outputPath && !row.missing && (
@@ -184,17 +179,6 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
           );
         })}
       </ul>
-      <Suspense fallback={null}>
-        {publishing && !accountsOpen && (
-          <PublishDialog
-            key={projectHandle}
-            projectHandle={projectHandle}
-            {...publishing}
-            onClose={() => setPublishing(null)}
-            onOpenAccounts={() => openSettings("accounts")}
-          />
-        )}
-      </Suspense>
     </div>
   );
 };

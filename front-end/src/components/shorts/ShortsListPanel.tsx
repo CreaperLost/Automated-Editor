@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import { Check, ChevronDown, ChevronUp, ClipboardCheck, Download, FolderOpen, Loader2, Pencil, Plus, Sparkles, Trash2, Video, X } from "lucide-react";
+import { useExportPage } from "../../stores/exportPageStore";
 import { api } from "../../lib/ipc";
 import { focusShortPlayback } from "../../lib/playbackControl";
 import { switchStage, switchStarted } from "../../lib/switchTiming";
 import { soundSources } from "../../lib/sequence";
 import { useProjectStore } from "../../stores/projectStore";
 import {
-  exportShorts,
   findShorts,
   newShort,
   ofKind,
@@ -95,7 +95,6 @@ export const ShortsListPanel: React.FC = () => {
   const takes = kind === "shorts";
   const hasSpeech = soundSources(project).length > 0;
   const toExport = shorts.some((s) => checked.has(s.id)) ? shorts.filter((s) => checked.has(s.id)) : shorts;
-  const exporting = Object.values(exports).some((e) => e.state === "running" || e.state === "waiting");
   const setRenaming = (id: string | null) => useShortsStore.setState({ renaming: id });
   // A Shorts tab with nothing in it opens on what it is for.
   const showTake = takes && (takeOpen || shorts.length === 0);
@@ -113,7 +112,7 @@ export const ShortsListPanel: React.FC = () => {
             <Summary className="flex-1">
               {anyChecked ? `${toExport.length} of ${shorts.length} chosen` : `${shorts.length} ${word}${shorts.length === 1 ? "" : "s"}`}
             </Summary>
-            <Button size="sm" variant="primary" icon={Download} disabled={exporting} onClick={() => void exportShorts(toExport.map((s) => s.id))}>
+            <Button size="sm" variant="primary" icon={Download} disabled={!!busy} onClick={() => useExportPage.getState().show(project.projectHandle, toExport.map((s) => s.id))}>
               Export {anyChecked ? toExport.length : "all"}
             </Button>
           </BottomBar>

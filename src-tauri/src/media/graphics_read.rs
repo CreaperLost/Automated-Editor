@@ -14,6 +14,7 @@
 //! What it misses: graphics that never hold still (a wobbling sticker, a clip in a box), ones
 //! under half a second, small or faint ones, and a still card that lasts exactly its own shot.
 //! Its box can take in a dark patch the graphic touches.
+use crate::tied::Tied;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
@@ -264,7 +265,7 @@ fn decode(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Reading the video could not start: {e}"))?;
     let mut stdout = child.stdout.take().expect("piped");
     let mut frames = Vec::new();

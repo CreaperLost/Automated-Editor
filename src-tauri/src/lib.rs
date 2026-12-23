@@ -33,6 +33,7 @@ pub mod graphics;
 pub mod hype;
 pub mod ids;
 pub mod image_library;
+pub mod jobs;
 pub mod joins;
 pub mod layouts;
 pub mod lively;
@@ -75,6 +76,7 @@ pub mod stock;
 pub mod style;
 pub mod take_short;
 pub mod telemetry;
+pub mod tied;
 pub mod timeline;
 pub mod transcript;
 pub mod under_take;
@@ -749,6 +751,24 @@ async fn publish_thumbnail_generate(
             photos.unwrap_or_default(),
             model,
         )
+    })
+    .await
+}
+
+/// Lets the upload page play `file`, a finished export of this project (PUB-4).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn export_playable(
+    app: tauri::AppHandle,
+    project_handle: String,
+    file: String,
+) -> Result<(), String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        let path = commands::publish::exported_file(&state, &project_handle, &file)?;
+        app.asset_protocol_scope()
+            .allow_file(path)
+            .map_err(|e| e.to_string())
     })
     .await
 }
@@ -1677,6 +1697,17 @@ fn playback_status(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn playback_compare(
+    state: State<'_, AppState>,
+    project_handle: String,
+    as_recorded: bool,
+    range: Option<(u64, u64)>,
+) -> Result<playback::PlaybackStatus, String> {
+    commands::playback_compare_impl(&state, project_handle, as_recorded, range)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn playback_set_speed(
     state: State<'_, AppState>,
     project_handle: String,
@@ -2540,6 +2571,16 @@ impl mcp::Host for McpHost {
         let _ = self.0.emit("aeroedits-notes-updated", ());
     }
 
+    fn package_changed(&self, target: &str) {
+        use tauri::Emitter;
+        let _ = self.0.emit("aeroedits-package", target);
+    }
+
+    fn upload_asked(&self, ask: &commands::publish::UploadAsk) {
+        use tauri::Emitter;
+        let _ = self.0.emit("aeroedits-upload-ask", ask);
+    }
+
     fn show_moment(&self, at_us: u64) {
         use tauri::Emitter;
         // front-end/src/App.tsx: back to the video, the playhead in view.
@@ -3144,6 +3185,24 @@ async fn transcript_download_model(
                 let _ = emitter.emit("transcript-model-progress", progress);
             },
         )
+    })
+    .await
+}
+
+/// What runs in the background (UI-26).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn jobs_list() -> Vec<jobs::JobView> {
+    jobs::list()
+}
+
+/// Pauses, stops or restarts a background task.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn jobs_ask(id: u64, ask: jobs::Ask) -> Result<Vec<jobs::JobView>, String> {
+    blocking(move || {
+        jobs::ask(id, ask)?;
+        Ok(jobs::list())
     })
     .await
 }
@@ -4282,6 +4341,19 @@ pub fn run() {
                 use tauri::Emitter;
                 let _ = handle.emit("aeroedits-graphics-updated", ());
             }));
+            let handle = app.handle().clone();
+            jobs::set_listener(std::sync::Arc::new(move || {
+                use tauri::Emitter;
+                let _ = handle.emit("aeroedits-jobs", jobs::list());
+            }));
+            let handle = app.handle().clone();
+            media::declick::set_listener(std::sync::Arc::new(move || {
+                handle
+                    .state::<commands::AppState>()
+                    .playback
+                    .lock()
+                    .sound_changed();
+            }));
             mcp::start_if_enabled(&transcript::settings::config_dir(), mcp_host(app.handle()));
             Ok(())
         })
@@ -4295,6 +4367,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_project,
+            jobs_list,
+            jobs_ask,
             graphics_runtime_status,
             graphics_runtime_install,
             graphics_runtime_cancel,
@@ -4422,6 +4496,7 @@ pub fn run() {
             playback_play,
             playback_play_range,
             playback_set_speed,
+            playback_compare,
             playback_pause,
             playback_seek,
             preview_attach,
@@ -4558,6 +4633,7 @@ pub fn run() {
             pexels_key_source,
             publish_package,
             publish_package_save,
+            export_playable,
             publish_thumbnail_file,
             publish_thumbnail_frame,
             publish_thumbnail_edit,

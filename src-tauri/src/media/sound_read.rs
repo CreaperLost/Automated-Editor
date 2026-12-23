@@ -3,6 +3,7 @@
 //! sits, whether it ducks while someone speaks, and where short sounds hit. It splits nothing:
 //! levels come from the sound as it is, in 20 ms frames, against when the transcript says
 //! someone speaks. A bed is measured where nobody speaks and in the dips between words.
+use crate::tied::Tied;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -120,9 +121,10 @@ pub fn read(
         .args(["-vn", "-ac", "1", "-ar"])
         .arg(RATE.to_string())
         .args(["-f", "f32le", "-"])
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Couldn't start FFmpeg: {e}"))?;
     let mut out = child.stdout.take().ok_or("FFmpeg gave no output")?;
     let mut levels = Vec::new();

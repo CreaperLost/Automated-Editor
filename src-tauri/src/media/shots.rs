@@ -1,6 +1,7 @@
 //! Shot changes in footage from elsewhere (FTG-7): FFmpeg's `scdet` on a small copy of the
 //! picture. Used for footage boards (one frame per shot) and to tell the agent where shots
 //! start, so B-roll in and out points don't land inside a cut.
+use crate::tied::Tied;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -40,7 +41,8 @@ pub fn detect(path: &Path) -> Result<Vec<u64>, String> {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .output()
+        .stderr(Stdio::piped())
+        .output_tied()
         .map_err(|e| format!("Shot detection could not start: {e}"))?;
     let log = String::from_utf8_lossy(&output.stderr);
     if !output.status.success() {

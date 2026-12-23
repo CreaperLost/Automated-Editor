@@ -6,6 +6,7 @@ import { formatBinding, useHotkeyStore, type HotkeyAction } from "../../stores/h
 import type { ExportStatus } from "../../lib/types";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import { Kbd } from "../ui";
+import { BackgroundJobs } from "./BackgroundJobs";
 
 /** " · 1 short · 2 clips": a take short and a clip of the video are told apart. */
 export function countOf(shorts: { take?: unknown }[]): string {
@@ -56,6 +57,8 @@ export const StatusBar: React.FC<{
         {formatDuration(project.durationUs)} edited · Canvas {aspect}
         {countOf(project.shorts ?? [])}
       </span>
+
+      <BackgroundJobs exportJob={exportJob} onOpenExport={onOpenExport} />
 
       {exportJob && exportJob.state !== "idle" && (
         <span className="flex items-center gap-1.5 min-w-0">

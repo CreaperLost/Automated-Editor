@@ -26,6 +26,7 @@
 //! graphic is not checked twice.
 use super::{render, runtime, Signature, VariableDecl};
 use crate::style::parts::ColorSet;
+use crate::tied::Tied;
 use image::{Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -2647,7 +2648,7 @@ fn run_cli_with(
     }
     runtime::hide_window(&mut command);
     let mut child = command
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not start the graphics renderer: {e}"))?;
     let read = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {

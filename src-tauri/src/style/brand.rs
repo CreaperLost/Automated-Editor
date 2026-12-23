@@ -166,17 +166,13 @@ pub fn stage(style: &Style, motion: &str, stage: &Path) -> Result<(), String> {
     super::parts::stage_motion(stage)
 }
 
-/// The bytes that name a style in a render's hash: its name, settings, parts and files.
+/// The bytes that name a style in a render's hash: what [`stage`] gives the render (fonts, logo,
+/// motion) and nothing else, so a changed caption or sound redraws no graphic (UI-26). Its colours
+/// and sizes are in the render's look, hashed beside this.
 pub fn fingerprint(style: &Style) -> Vec<u8> {
-    let mut out = style.name.as_bytes().to_vec();
-    out.push(0);
-    out.extend(serde_json::to_vec(style).unwrap_or_default());
     let kit = style.kit();
-    out.extend(serde_json::to_vec(&kit.colours).unwrap_or_default());
-    out.extend(serde_json::to_vec(&kit.type_).unwrap_or_default());
-    out.extend(serde_json::to_vec(&kit.motion).unwrap_or_default());
+    let mut out = css(style, &kit).into_bytes();
     out.extend(kit.motion.script.as_deref().unwrap_or("").as_bytes());
-    out.extend(kit.ground.css.as_bytes());
     out.extend(super::parts::MOTION_JS.as_bytes());
     out.extend(super::parts::DEPTH_CSS.as_bytes());
     if let (Some(folder), Some(logo)) = (super::store::folder_of(style), &style.logo) {
@@ -197,6 +193,19 @@ pub fn fingerprint(style: &Style) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// UI-26: only what a graphic shows draws it again.
+    #[test]
+    fn a_caption_or_frame_setting_does_not_change_the_graphics() {
+        let style = Style::default();
+        let mut other = style.clone();
+        other.captions.emphasis_size = 1.6;
+        assert_ne!(other, style);
+        assert_eq!(fingerprint(&other), fingerprint(&style));
+        let mut logo = style.clone();
+        logo.logo = Some("logo.png".into());
+        assert_ne!(fingerprint(&logo), fingerprint(&style));
+    }
 
     #[test]
     fn a_graphic_with_solid_things_gets_the_depth_classes_before_its_own() {

@@ -6,6 +6,7 @@ import { formatBinding, useHotkeyStore } from "../../stores/hotkeyStore";
 import { PLAYBACK_SPEEDS, seekPlayback, setPlaybackSpeed, togglePlayback } from "../../lib/playbackControl";
 import { formatTimeUs } from "../../hooks/useTimeline";
 import { Popover, Segmented, cn } from "../ui";
+import { FillButton } from "./fillWindow";
 import { atFraction, scrubKey } from "./scrub";
 
 /** A bar button that shows its current choice ("1x", "720p"). */
@@ -245,6 +246,7 @@ export const PreviewBar: React.FC<{
         {tools}
         <SpeedButton />
         <PreviewQualityControls notes={notes} />
+        <FillButton panel="preview" />
       </div>
     </div>
   );

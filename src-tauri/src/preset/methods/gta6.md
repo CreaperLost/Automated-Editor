@@ -93,11 +93,18 @@ board):
 6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
    video; `scratch-hit` under a `check-verdict` cross. Never on a title.
-7. Meme clips and B-roll (`library` `kind: meme`, the user's own first): propose 3 to 5 and
-   place only the ones the user keeps. One fits where the words are a joke, a fail, a shock or
-   a line that can be taken literally, and the clip says the same thing faster than the
-   gameplay does. For each: the time, the words said, the clip and what it shows. Fewer when
-   fewer moments are really funny. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
+7. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for
+   every line one fits, none used twice; about one a minute is normal. Two kinds:
+   - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`
+     `kind: meme`, the user's own first; the list marks what this video has already).
+   - A line that names or explains something the gameplay does not show (money, police, a
+     crash, a city, waiting): footage (`source_search` `stock`: two or three plain English
+     words for the picture, the best of the previews). `media_import` `stock` proposes the
+     picks, then `propose_edit` `broll` places them. No Pexels key: say it is free and where
+     to add it, and go on with the reaction clips.
+   Show one list: the time, the words said, the clip and what it shows. Under it, the lines
+   where nothing fits, each with the picture that would: that is what to add to the library
+   next. Place only what the user keeps. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
    carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.
 8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
    on the same moments, 4 to 9 dB under the voice, never two together.

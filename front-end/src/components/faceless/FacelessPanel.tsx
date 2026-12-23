@@ -149,7 +149,7 @@ export const FacelessPanel: React.FC = () => {
       </ol>
       <p className="shrink-0 px-3 py-2 border-t border-studio-800 text-meta text-studio-500">
         Nothing here runs by itself. Ask your agent (Codex, Claude Code) to work on the next stage. Package
-        and Publish are in the Export dialog, for every video.
+        and Publish are on the Export page, for every video.
       </p>
     </section>
   );

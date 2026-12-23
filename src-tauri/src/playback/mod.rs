@@ -135,6 +135,8 @@ pub struct PlaybackOwner {
     speed: f64,
     /// Playing a range (UI-18): it pauses here. A pause or seek forgets it.
     stop_at_us: Option<u64>,
+    /// The voice plays as recorded, to compare with the clean-up settings (SND-17).
+    pub(crate) as_recorded: bool,
 }
 
 impl PlaybackOwner {
@@ -212,6 +214,7 @@ impl PlaybackOwner {
             main_position_us: 0,
             speed: 1.0,
             stop_at_us: None,
+            as_recorded: false,
         }
     }
 
@@ -243,6 +246,7 @@ impl PlaybackOwner {
             main_position_us: 0,
             speed: 1.0,
             stop_at_us: None,
+            as_recorded: false,
         })
     }
 
@@ -458,6 +462,37 @@ impl PlaybackOwner {
                 .unwrap_or_else(|| "Playback error".into()));
         }
         Ok(())
+    }
+
+    /// Sound that was being cleaned up is ready: play it.
+    pub fn sound_changed(&mut self) {
+        if self.state == PlaybackState::Closed {
+            return;
+        }
+        self.advance();
+        // The engine builds its mixer again and, while playing, starts the sound from here.
+        self.audio = None;
+        self.content = next_generation();
+        if self.state == PlaybackState::Playing {
+            self.play_anchor = (!self.needs_audio()).then(|| (Instant::now(), self.position_us));
+        }
+        self.bump_generation();
+    }
+
+    /// Plays the part from `start_us` with the voice as recorded, or as the settings have it.
+    pub fn compare(
+        &mut self,
+        as_recorded: bool,
+        range: Option<(u64, u64)>,
+    ) -> Result<PlaybackStatus, String> {
+        if self.as_recorded != as_recorded {
+            self.as_recorded = as_recorded;
+            self.sound_changed();
+        }
+        match range {
+            Some((start_us, end_us)) => self.play_range(start_us, end_us),
+            None => self.status(),
+        }
     }
 
     fn bump_generation(&mut self) {

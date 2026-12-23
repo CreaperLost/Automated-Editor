@@ -4,6 +4,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useNotesStore } from "../../stores/notesStore";
 import { seekPlayback } from "../../lib/playbackControl";
 import { formatTime } from "../../lib/format";
+import { placeOf } from "../../lib/shortNotes";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import type { NoteView } from "../../lib/types";
 import { Badge, Button, EmptyState, Help, IconButton, List, Panel, Row, RowTime, Segmented, TopBar, useListKeysFor } from "../ui";
 import { ScriptEditor } from "./ScriptEditor";
@@ -23,9 +25,19 @@ export const NotesPanel: React.FC = () => {
   const [shown, setShown] = useState<Shown>("open");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
-  const items = notes.filter((n) => !n.closed === (shown !== "done")).sort(byTime);
-  const show = (note: NoteView) => {
-    if (note.editedUs === null) return;
+  // On a short, a note that plays in it has its time there; the others are the video's.
+  const inShort = !!project?.shortView;
+  const placed = inShort ? notes.map((n) => ({ ...n, inVideo: n.editedUs, editedUs: placeOf(project, n) })) : notes.map((n) => ({ ...n, inVideo: n.editedUs }));
+  const items = placed.filter((n) => !n.closed === (shown !== "done")).sort(byTime);
+  const show = (note: NoteView & { inVideo: number | null }) => {
+    if (note.editedUs === null) {
+      if (note.inVideo === null) return;
+      // Not in this short: the video at that moment, in Edit.
+      useWorkspaceStore.getState().setWorkspace("edit");
+      seekPlayback(note.inVideo);
+      useProjectStore.getState().revealPlayhead();
+      return;
+    }
     seekPlayback(note.editedUs);
     useProjectStore.getState().revealPlayhead();
   };
@@ -78,7 +90,8 @@ export const NotesPanel: React.FC = () => {
       ) : (
         <List label={shown === "open" ? "Open notes" : "Done notes"} keys={keys} hint="Up and down move, Space ticks a note off or opens it again">
           {items.map((note, i) => {
-            const cut = note.editedUs === null;
+            const cut = note.editedUs === null && note.inVideo === null;
+            const elsewhere = !cut && note.editedUs === null;
             const Shape = note.mark?.shape === "box" ? Square : Circle;
             return (
               <Row
@@ -87,8 +100,8 @@ export const NotesPanel: React.FC = () => {
                 dim={cut}
                 onClick={() => editing?.id !== note.id && show(note)}
                 className="py-1.5"
-                title={cut ? "This moment was cut from the video" : undefined}
-                lead={cut ? <span className="w-14 shrink-0"><Badge>cut</Badge></span> : <RowTime>{formatTime(note.editedUs!)}</RowTime>}
+                title={cut ? "This moment was cut from the video" : elsewhere ? `In the video at ${formatTime(note.inVideo!)}: click to go there in Edit` : undefined}
+                lead={cut || elsewhere ? <span className="w-14 shrink-0"><Badge>{cut ? "cut" : "video"}</Badge></span> : <RowTime>{formatTime(note.editedUs!)}</RowTime>}
                 actions={
                   editing?.id === note.id ? undefined : (
                     // Pressing a button is not picking the row.

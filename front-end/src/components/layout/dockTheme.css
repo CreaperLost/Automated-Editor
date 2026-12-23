@@ -98,6 +98,38 @@
   box-shadow: none;
 }
 
+/* The preview and the timeline, alone in their group: no title, a thin strip to drag them by. */
+.dockview-theme-aero .dv-tabs-and-actions-container.dv-single-tab:has([data-bare-tab]) {
+  height: 8px;
+  border-bottom: 0;
+}
+.dockview-theme-aero .dv-single-tab:has([data-bare-tab]) :is(.dv-tabs-container, .dv-scrollable, .dv-tab) {
+  width: 100%;
+  height: 8px;
+  padding: 0;
+}
+.dockview-theme-aero .dv-single-tab .dv-tab:has([data-bare-tab]) {
+  position: relative;
+  background: rgb(var(--studio-900));
+}
+.dockview-theme-aero .dv-single-tab [data-bare-tab] > * {
+  visibility: hidden;
+}
+.dockview-theme-aero .dv-single-tab .dv-tab:has([data-bare-tab])::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 36px;
+  height: 3px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: transparent;
+}
+.dockview-theme-aero .dv-single-tab .dv-tab:has([data-bare-tab]):hover::after {
+  background: rgb(var(--accent-hover));
+}
+
 /* Tabs that run past the edge fade out instead of being cut mid-word. */
 .dockview-theme-aero .dv-tabs-container {
   mask-image: linear-gradient(to right, black calc(100% - 28px), transparent);

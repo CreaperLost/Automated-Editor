@@ -5,6 +5,7 @@
 //!
 //! Pinned on purpose: recheck these three together at each dependency review
 //! (`docs/verification.md#dependency-review`) and bump them only after the gate passes on every bundled template.
+use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -499,7 +500,7 @@ fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
         .stderr(Stdio::piped());
     hide_window(&mut command);
     let output = command
-        .output()
+        .output_tied()
         .map_err(|e| format!("Could not run {}: {e}", tar.display()))?;
     if !output.status.success() {
         return Err(format!(
@@ -546,7 +547,7 @@ fn npm_ci(
         .stderr(Stdio::piped());
     hide_window(&mut command);
     let mut child = command
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not start npm: {e}"))?;
     let mut stderr = child.stderr.take();
     let reader = std::thread::spawn(move || {

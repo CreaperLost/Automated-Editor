@@ -1,3 +1,5 @@
+import { FillButton } from "../layout/fillWindow";
+import { fitRows, rowKind, type FitRow } from "../../lib/laneFit";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftToLine,
@@ -99,6 +101,9 @@ import {
   MIN_TIMELINE_ZOOM,
   NEW_TRACK_ROW_PX,
   RANGE_DRAG_PX,
+  FOLDED_LANE_PX,
+  LANES_PAD_PX,
+  ROW_GAP_PX,
   ResizeGrip,
   SNAP_PX,
   FoldRow,
@@ -1278,6 +1283,19 @@ export const TimelineStudio: React.FC = () => {
   const restoreCut = useRef((_clipId: string) => {});
   restoreCut.current = (clipId) => void edit({ kind: "restoreCuts", clipIds: [clipId] });
 
+  // Rows fit the height by themselves (UI-31), in steps so that dragging a divider does not redraw
+  // the timeline at every pixel.
+  const [roomPx, setRoomPx] = useState(0);
+  useEffect(() => {
+    const element = tracksRef.current;
+    if (!element) return;
+    const measure = () => setRoomPx(Math.floor(element.clientHeight / 8) * 8);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+
   // ---- Lanes on top: captions and zooms ------------------------------------------------------
   const zooms = useZoomLane({
     view,
@@ -1315,6 +1333,24 @@ export const TimelineStudio: React.FC = () => {
     layouts: Math.max(MIN_LANE_PX, 40),
     sfx: MIN_LANE_PX,
   };
+
+  const rowId = (track: SeqTrack) => trackNumber(sequence, track.id);
+  const strips = [captions.header, zooms.header, layoutLane.header, soundEffects.header].filter(Boolean).length;
+  const rows = [...videoTracks, ...audioTracks];
+  const handSized = rows.map(rowId).filter((id) => lanes.byHand(id) !== undefined);
+  const rowHeights = useMemo(() => {
+    const picture = videoTracks.find((t) => t.clips.length > 0);
+    const fit: FitRow[] = rows.map((track) => ({
+      id: rowId(track),
+      kind: rowKind(track, track.clips.slice(0, 1).map((clip) => clipRole(openedProject, track, clip)), track === picture),
+      hand: lanes.byHand(rowId(track)),
+    }));
+    // The ruler, the space over and under the rows, the folded strips and the gaps.
+    const taken = 32 + 2 * LANES_PAD_PX + strips * FOLDED_LANE_PX + (rows.length + strips - 1) * ROW_GAP_PX;
+    return fitRows(fit, roomPx - taken, MIN_LANE_PX);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openedProject, roomPx, strips, lanes.heights]);
+  const heightOf = (track: SeqTrack) => rowHeights.get(rowId(track)) ?? MIN_LANE_PX;
 
   // ---- Keyboard -----------------------------------------------------------------------------
   const actions = useRef<Partial<Record<HotkeyAction, () => void>>>({});
@@ -1955,7 +1991,7 @@ export const TimelineStudio: React.FC = () => {
     const audio = track.kind === "audio";
     const number = trackNumber(sequence, track.id);
     const label = trackLabel(sequence, track);
-    const height = lanes.height(audio ? "lane:audio" : "lane:video");
+    const height = heightOf(track);
     const kindIndex = (audio ? audioTracks : videoTracks).findIndex((t) => t.id === track.id);
     const kindCount = (audio ? audioTracks : videoTracks).length;
     // Video tracks list top track first: "up" draws over more.
@@ -1972,9 +2008,9 @@ export const TimelineStudio: React.FC = () => {
         dim={track.hidden || track.muted}
         grip={
           <ResizeGrip
-            label={audio ? "audio tracks" : "video tracks"}
+            label={number}
             height={height}
-            onResize={(h) => lanes.setHeight(audio ? "lane:audio" : "lane:video", h)}
+            onResize={(h) => lanes.setHeight(number, h)}
           />
         }
         name={
@@ -2137,8 +2173,8 @@ export const TimelineStudio: React.FC = () => {
     },
   };
   // The same thumbnail settings keep their object, so clips stay memoized.
-  const thumbHeightPx = lanes.height("lane:video") - 10;
-  const thumbsFor = (clip: Clip, info: ClipInfo | undefined): ClipBlockProps["thumbs"] => {
+  const thumbsFor = (track: SeqTrack, clip: Clip, info: ClipInfo | undefined): ClipBlockProps["thumbs"] => {
+    const thumbHeightPx = heightOf(track) - 10;
     if (!openedProject || !info || info.graphic || info.missing || thumbHeightPx < MIN_THUMB_LANE_PX) return undefined;
     const asset = assetById(openedProject, clip.asset);
     const aspect = asset && asset.width > 0 && asset.height > 0 ? asset.width / asset.height : 16 / 9;
@@ -2154,7 +2190,7 @@ export const TimelineStudio: React.FC = () => {
   const clipBlock = (track: SeqTrack, trackNo: string, clip: Clip, index: number) => {
     const audio = track.kind === "audio";
     const info = clipInfo.get(clip.id);
-    const thumbs = audio ? undefined : thumbsFor(clip, info);
+    const thumbs = audio ? undefined : thumbsFor(track, clip, info);
     return (
       <ClipBlock
         key={clip.id}
@@ -2215,7 +2251,7 @@ export const TimelineStudio: React.FC = () => {
         key={track.id}
         data-track-row={`track:${track.id}`}
         className={cn("relative rounded-md bg-studio-850/30", (track.hidden || track.muted) && "opacity-50", track.locked && "bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.025)_6px_12px)]")}
-        style={{ height: lanes.height(audio ? "lane:audio" : "lane:video") }}
+        style={{ height: heightOf(track) }}
       >
         {groupDenseClips(inView(track.clips), pxPerUs, (clip) => selected.has(clip.id) || !!clipInfo.get(clip.id)?.missing).map((drawn) =>
           drawn.run ? (
@@ -2361,6 +2397,16 @@ export const TimelineStudio: React.FC = () => {
                 : "No auto-zoom"}
           </Badge>
         )}
+        {handSized.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => lanes.fitAll(handSized)}
+            title="Let the rows you sized by hand fit the height by themselves again"
+          >
+            Fit rows
+          </Button>
+        )}
         <ToolbarDivider />
         <IconButton
           icon={ZoomOut}
@@ -2377,6 +2423,7 @@ export const TimelineStudio: React.FC = () => {
           disabled={!openedProject || timelineZoom >= MAX_TIMELINE_ZOOM}
           onClick={() => zoomTimeline(2)}
         />
+        <FillButton panel="timeline" />
       </div>
 
       {openedProject && (range || editError) && (
@@ -2482,7 +2529,7 @@ export const TimelineStudio: React.FC = () => {
         </div>
         <div className="flex min-h-[calc(100%-2rem)]">
           <div className="w-64 shrink-0 flex flex-col border-r border-studio-800 bg-studio-900">
-            <div className="flex-1 space-y-2 py-2">
+            <div className="flex-1 space-y-1 py-1">
               <FoldRow id="captions" fold={fold} height={helperHeights.captions} label="Captions" tone="caption">{captions.header}</FoldRow>
               <FoldRow id="zooms" fold={fold} height={helperHeights.zooms} label="Zooms" tone="zoom">{zooms.header}</FoldRow>
               <FoldRow id="layouts" fold={fold} height={helperHeights.layouts} label="Layouts" tone="video">{layoutLane.header}</FoldRow>
@@ -2510,7 +2557,7 @@ export const TimelineStudio: React.FC = () => {
                 onPointerMove={onMarqueeMove}
                 onPointerUp={onMarqueeUp}
                 onPointerCancel={onMarqueeUp}
-                className="flex-1 relative cursor-pointer py-2 bg-studio-950/40"
+                className="flex-1 relative cursor-pointer py-1 bg-studio-950/40"
               >
                 {/* Cuts an agent proposes, striped across every track until they are decided */}
                 {agentCuts.map((cut) => (
@@ -2583,7 +2630,7 @@ export const TimelineStudio: React.FC = () => {
                 {dragInsertAt !== null && marker(dragInsertAt, "Insert here")}
                 {insertAtUs !== null && marker(insertAtUs, "Insert here")}
 
-                <div data-lanes-stack className="space-y-2">
+                <div data-lanes-stack className="space-y-1">
                   <FoldRow id="captions" fold={fold} height={helperHeights.captions}>{captions.lane}</FoldRow>
                   <FoldRow id="zooms" fold={fold} height={helperHeights.zooms}>{zooms.lane}</FoldRow>
                   <FoldRow id="layouts" fold={fold} height={helperHeights.layouts}>{layoutLane.lane}</FoldRow>

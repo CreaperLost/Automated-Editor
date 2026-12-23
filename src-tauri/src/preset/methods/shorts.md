@@ -128,7 +128,7 @@ before the call. These are the short's own (undo steps); the take's text stays s
 
 Camera push-ins at jump cuts are off. Only when the user asks for them: `library` (`kind:
 preset`, `op: set`, `set: {"short": {"pushIns": true}}`) turns them on for new shorts; the
-Shorts tab's Look panel ("Push in at jump cuts") for one short.
+Inspector's Video page in the Shorts tab ("Push in at jump cuts") for one short.
 Emphasis is drawn in the style's accent.
 How the words come on (pop by default at 9:16) is the project's style (`library` `kind: style`).
 

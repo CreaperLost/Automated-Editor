@@ -3508,13 +3508,17 @@ fn export_to_temp(
             "Every graphic was rendered already".into(),
         ));
     }
+    note(ExportNote::Stage(
+        "Getting the sound ready (cleaning up the voice)".into(),
+        None,
+    ));
+    let mixer = AudioMixer::new(&captured.root, &captured.document)
+        .map_err(|message| ExportFailure::Io { message })?;
     note(ExportNote::Stage("Writing frames".into(), None));
     note(ExportNote::Line(
         ExportLogLevel::Info,
         format!("Writing {frames} frames"),
     ));
-    let mixer = AudioMixer::new(&captured.root, &captured.document)
-        .map_err(|message| ExportFailure::Io { message })?;
     let (sample_rate, channels) = if mixer.has_audio() {
         (SAMPLE_RATE, CHANNELS)
     } else {

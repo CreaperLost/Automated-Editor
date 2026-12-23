@@ -3,6 +3,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { answer, PROJECT_PATH, setAgentScene, setPlayhead, type AgentScene } from "./backend";
+import clipUrl from "../../../test/fixtures/clip.mp4";
 import { useProjectStore } from "../stores/projectStore";
 
 mockWindows("main");
@@ -17,6 +18,9 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
+
+// Finished exports play the 6 s test clip.
+Object.assign((window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__, { convertFileSrc: () => clipUrl });
 
 // For the screenshots: what the agent does, an event from the app, and where the playhead is.
 Object.assign(window, {

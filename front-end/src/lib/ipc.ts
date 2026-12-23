@@ -1,5 +1,7 @@
 import { useSaveStatusStore } from "../stores/saveStatusStore";
 import {
+  BackgroundJob,
+  JobAsk,
   CheckFinding,
   CheckReport,
   PresetVersion,
@@ -279,6 +281,8 @@ export const api = {
       shortId,
       settings: settings ?? null,
     }),
+  jobsList: () => invokeTauri<BackgroundJob[]>("jobs_list"),
+  jobsAsk: (id: number, ask: JobAsk) => invokeTauri<BackgroundJob[]>("jobs_ask", { id, ask }),
   layoutFavouritesList: () => invokeTauri<FavouriteLayout[]>("layout_favourites_list"),
   layoutFavouriteSave: (name: string, layout: Layout) =>
     invokeTauri<FavouriteLayout[]>("layout_favourite_save", { name, layout }),
@@ -349,6 +353,8 @@ export const api = {
       startUs: Math.max(0, Math.round(startUs)),
       endUs: Math.max(0, Math.round(endUs)),
     }),
+  playbackCompare: (projectHandle: string, asRecorded: boolean, range: [number, number] | null) =>
+    invokeTauri<PlaybackStatus>("playback_compare", { projectHandle, asRecorded, range }),
   playbackPause: (projectHandle: string) =>
     invokeTauri<PlaybackStatus>("playback_pause", { projectHandle }),
   /** Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing. */
@@ -629,6 +635,12 @@ export const api = {
   characterVoices: () => invokeTauri<VoiceChoice[]>("character_voices"),
   pickLookPictures: () => invokeTauri<string[]>("pick_look_pictures"),
   /** Uploads a finished export to YouTube through Zernio. Never public without the user's click. */
+  /** Lets the window play a finished export of this project; answers its address. */
+  exportPlayable: async (projectHandle: string, file: string): Promise<string> => {
+    await invokeTauri<void>("export_playable", { projectHandle, file });
+    const { convertFileSrc } = await import("@tauri-apps/api/core");
+    return convertFileSrc(file);
+  },
   publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
     invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),
   publishRefresh: (projectHandle: string, id: string) =>
@@ -778,7 +790,7 @@ export const api = {
   /** What the project's cleanup passes start from; one undo step. */
   projectCleanupSet: (projectHandle: string, expectedRevision: number, cleanup: CleanupSettings) =>
     invokeTauri<OpenedProject>("project_cleanup_set", { projectHandle, expectedRevision, cleanup }),
-  /** What the project's Export dialog starts with; one undo step. */
+  /** What the project's Export page starts with; one undo step. */
   projectExportSet: (projectHandle: string, expectedRevision: number, exportPreferences: ExportPreferences) =>
     invokeTauri<OpenedProject>("project_export_set", { projectHandle, expectedRevision, export: exportPreferences }),
   /** Every style and, with a project, its style. */

@@ -635,13 +635,17 @@ export const ContextMenu: React.FC<{ at: ContextMenuAt | null; onClose: () => vo
   );
 };
 
-/** Where a popover goes: under its trigger, kept 8 px inside the window (a dock panel at the
+/** Where a popover goes: under its trigger, or over it where the window ends below (the bar at
+ *  the bottom); kept 8 px inside the window (a dock panel at the
  *  window's edge would otherwise cut it off). */
-export function popoverPlace(trigger: { left: number; right: number; bottom: number }, width: number, align: "left" | "right", view: { width: number; height: number }) {
+export function popoverPlace(trigger: { left: number; right: number; top?: number; bottom: number }, width: number, align: "left" | "right", view: { width: number; height: number }) {
   const shown = Math.min(width, view.width - 16);
   const wanted = align === "right" ? trigger.right - shown : trigger.left;
   const left = Math.max(8, Math.min(wanted, view.width - shown - 8));
   const top = trigger.bottom + 6;
+  const above = (trigger.top ?? 0) - 6;
+  if (view.height - top < 160 && above > view.height - top)
+    return { left, bottom: view.height - above, width: shown, maxHeight: Math.min(view.height * 0.7, above - 8) };
   return { left, top, width: shown, maxHeight: Math.max(120, Math.min(view.height * 0.7, view.height - top - 8)) };
 }
 
@@ -704,7 +708,7 @@ export const Popover: React.FC<{
             ref={popRef}
             role="dialog"
             aria-label={label}
-            style={{ width: place?.width ?? width, left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, visibility: place ? "visible" : "hidden" }}
+            style={{ width: place?.width ?? width, left: place?.left ?? 0, top: place?.top ?? (place ? undefined : 0), bottom: place?.bottom, maxHeight: place?.maxHeight, visibility: place ? "visible" : "hidden" }}
             className="fixed z-1000 overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-3"
           >
             {typeof children === "function" ? children(() => setOpen(false)) : children}

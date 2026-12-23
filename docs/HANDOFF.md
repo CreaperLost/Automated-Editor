@@ -132,7 +132,7 @@ Treat as settled; don't ask again.
   `provider: auto` and don't change app settings.
 - Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
   paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
-  the Export dialog for every video. Voice through OpenRouter: "Will",
+  step 2 of the Export page for every video. Voice through OpenRouter: "Will",
   `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
   for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
   search.
@@ -207,8 +207,8 @@ and audio paths, installers and real recordings need their target computer.
 - The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start
   the dev app with `AEROEDITS_MCP_DEV=dev`, its own `WEBVIEW2_USER_DATA_FOLDER` and
   `AEROEDITS_GRAPHICS_RUNTIME=<scratch folder>`. Test on a copy of a recording, never the original.
-- Changing a style setting redraws every graphic that uses it, and an export waits for them
-  ([UI-26](ROADMAP.md#ui-26)).
+- Changing a style's colours, type or motion redraws every graphic that uses it, and an export waits
+  for them ([UI-26](architecture.md#ui-26-built)).
 - Dev build speed: `lto = "off"` and line-table debug info in `[profile.dev]` (22–50 s one-file
   rebuilds); don't bring ThinLTO back. Linking with ONNX ran a 16 GB box out of memory: use
   `CARGO_BUILD_JOBS=1` for `--features parakeet` builds on small VMs.
