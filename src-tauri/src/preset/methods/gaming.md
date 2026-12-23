@@ -96,6 +96,11 @@ Walkthroughs have no captions unless the user asks: if `status` shows them on, `
 The choices' `graphics.apply` decides (default false: skip, and say so in a line). If the user
 wants some, follow the `graphics` rules: few, never over gameplay the viewer must see.
 
+Reaction clips (`library` `kind: meme`, the user's own first): where the player jokes, fails or
+is shocked in a quiet stretch of play, propose 3 to 5 with the time, the words said, the clip
+and what it shows; place only the ones the user keeps, 0.9 to 1.5 s each (`untilUs`). None in a
+walkthrough with nothing funny in it.
+
 ## 7. Chapters (automatic, last edit)
 
 Write the chapters as the rules' Chapters say: one per mission, area, boss or big story beat,

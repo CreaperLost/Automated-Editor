@@ -92,10 +92,12 @@ the player's face. Then `graphic_add` one batch (`plan: true` first, show the bo
 6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
    video, with `thunder-crack`; `scratch-hit` under a `check-verdict` cross. Never on a title.
-7. Meme clips the user added or named (`library` `kind: meme`; not the built-in old films
-   unless they ask), 1 to 2 a minute, 0.9 to 1.5 s (`untilUs`), full frame
-   on a joke, a fail or a line taken literally, the voice carrying on. Never over a card, a
-   verdict or the thing being tested; not where a sticker already is.
+7. Meme clips and B-roll (`library` `kind: meme`, the user's own first): propose 3 to 5 and
+   place only the ones the user keeps. One fits where the words are a joke, a fail, a shock or
+   a line that can be taken literally, and the clip says the same thing faster than the
+   gameplay does. For each: the time, the words said, the clip and what it shows. Fewer when
+   fewer moments are really funny. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
+   carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.
 8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
    on the same moments, 4 to 9 dB under the voice, never two together.
 

@@ -28,6 +28,9 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   one that should stay?
 - **OVL-1, overlays.** **Media** → **Overlays**: point at each of the nine, add a few, and in the
   Inspector try Language and Where. Judge: which stay, and which look weak?
+- **MEM-1, memes and B-roll.** Ask your agent to propose reaction clips for the GTA 6 project.
+  It should offer 3 to 5 with the time and the words, and place only what you keep. Your own
+  clips come first in **Media** → **Memes & B-roll**. Judge: are they on real jokes?
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?

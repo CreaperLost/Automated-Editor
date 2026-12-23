@@ -144,7 +144,7 @@ export const MediaPanel: React.FC = () => {
             { value: "graphics", label: "Graphics", icon: Sparkles },
             { value: "overlays", label: "Overlays", icon: ThumbsUp },
             { value: "sounds", label: "Sounds", icon: AudioLines },
-            { value: "memes", label: "Memes", icon: Laugh },
+            { value: "memes", label: "Memes & B-roll", icon: Laugh },
             { value: "music", label: "Music", icon: Music },
             { value: "images", label: "Images", icon: ImageIcon },
           ]}
