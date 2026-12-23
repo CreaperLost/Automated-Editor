@@ -200,11 +200,11 @@ They differ on captions: one word (FoltynGaming), two or three (MrRoflWaffles), 
 George, 23 December: a style is not tied to a channel, and each one is unique, blending ideas from
 several creators. So a style is named after its look, any channel can wear it, and every blend adds
 something none of the sources has. No blend takes its colours, letters and movement from the same
-creator. Claude's suggestions; George picks, and the choice goes in [STY-2](ROADMAP.md#sty-2).
+creator. The choice is in [STY-2](ROADMAP.md#sty-2).
 
 ### For long explainers
 
-**Workbench (light; Claude's pick).** The whole video happens on one big board.
+**Workbench (light).** The whole video happens on one big board.
 
 | Part | From |
 |---|---|
@@ -224,20 +224,19 @@ creator. Claude's suggestions; George picks, and the choice goes in [STY-2](ROAD
 | One slanted serif word | Jack Roberts |
 | Ours | The glow is the progress: low at the start, higher with each finished step, full on the result |
 
-**Receipts (light or dark).** Every claim is shown, then judged.
+**What George said (23 December).** Both are "super nice".
 
-| Part | From |
-|---|---|
-| The original beside the copy | Goretska AI |
-| Two prices side by side as the hook | Jad M.H |
-| A marker over the words being read | Ben AI |
-| Claim, test, verdict | The gaming shorts |
-| Ours | Each claim ends in a printed slip with its proof and verdict; the slips pile up and are counted at the end |
+- **Workbench** explains things "very nicely in specific moments", but it is mostly a layout. So it is
+  used for moments: the board comes in when there is a map, a comparison or a recap to show, then the
+  normal picture returns. The board and its cards are graphics; where the face sits stays a layout.
+- **Afterglow** is for explaining step by step, and for pointing out words in the captions: the key
+  word in the slanted serif and the glow's colour belongs to its caption look.
+- **Receipts** (a printed slip with a verdict for every claim) is dropped: he does not like it.
 
-Rough samples of all three beside their references, drawn on 23 December, are on the MacBook in the
+Rough samples beside their references, drawn on 23 December, are on the MacBook in the
 research folder's `style-boards`.
 
-All three leave out: several looks in one video, white flashes, and music closer than 13 dB to the
+Both leave out: several looks in one video, white flashes, and music closer than 13 dB to the
 voice. Colours and letters are chosen fresh when the samples are made.
 
 ### For gaming shorts
