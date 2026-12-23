@@ -111,6 +111,62 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Names the script writes with a capital, for the transcriber to spell the same way: runs of
+/// up to three capitalised words. A sentence's first word counts only when it is written so
+/// elsewhere too, or has a capital further in ("HyperFrames"). Words all in capitals are left
+/// out: they are as often stressed words, which captions must not shout.
+pub fn names(script: &str) -> Vec<String> {
+    const MOST: usize = 60;
+    let clean = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .trim_end_matches("'s")
+            .trim_end_matches("’s")
+            .to_string()
+    };
+    let capital = |w: &str| w.chars().next().is_some_and(char::is_uppercase);
+    let inner = |w: &str| w.chars().skip(1).any(char::is_uppercase);
+    let shouted = |w: &str| {
+        w.chars()
+            .filter(|c| c.is_alphabetic())
+            .all(char::is_uppercase)
+    };
+    let sentences = sentences(script);
+    let rows: Vec<Vec<&str>> = sentences
+        .iter()
+        .map(|s| s.split_whitespace().collect())
+        .collect();
+    let later: std::collections::HashSet<String> = rows
+        .iter()
+        .flat_map(|r| r.iter().skip(1))
+        .map(|w| clean(w))
+        .collect();
+    let mut out: Vec<String> = Vec::new();
+    for row in &rows {
+        let mut run: Vec<String> = Vec::new();
+        for (i, raw) in row.iter().enumerate() {
+            let word = clean(raw);
+            let named = (capital(&word) || inner(&word))
+                && !shouted(&word)
+                && !word.contains(['\'', '’'])
+                && !later.contains(&word.to_lowercase())
+                && (i > 0 || inner(&word) || later.contains(&word));
+            if named {
+                run.push(word);
+            }
+            // A comma or full stop after a word ends its name.
+            let ends = !raw.ends_with(|c: char| c.is_alphanumeric());
+            if !named || ends || run.len() == 3 || i + 1 == row.len() {
+                let name = std::mem::take(&mut run).join(" ");
+                let fits = (3..=50).contains(&name.chars().count());
+                if fits && out.len() < MOST && !out.contains(&name) {
+                    out.push(name);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// How many of `line`'s words come in order in `said`, and the last word of `said` used.
 fn in_order(line: &[String], said: &[String]) -> (usize, usize) {
     // best[j]: the longest match ending at or before said[j], for the line so far.
@@ -332,6 +388,18 @@ mod tests {
              Press the big red button.",
         );
         assert_eq!(compare(script, &said).lines[0].again.len(), 1);
+    }
+
+    #[test]
+    fn names_are_spelled_as_the_script_writes_them() {
+        let script = "Today we open Claude Code, then HyperFrames. Then NEVER press Escape's key. \
+             Claude Code is quick. Settings are here, and the settings stay. I'm done with GPT-4.\n\
+             Σήμερα πάμε στο Λος Σάντος.";
+        assert_eq!(
+            names(script),
+            vec!["Claude Code", "HyperFrames", "Escape", "Λος Σάντος"]
+        );
+        assert!(names("").is_empty());
     }
 
     #[test]

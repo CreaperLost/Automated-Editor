@@ -421,6 +421,10 @@ export const api = {
     invokeTauri<JoinsView>("joins_mark", { projectHandle, id, mark, note }),
   joinsFind: (projectHandle: string) => invokeTauri<JoinsView>("joins_find", { projectHandle }),
   joinsClear: (projectHandle: string) => invokeTauri<JoinsView>("joins_clear", { projectHandle }),
+  /** The script the user records from, "" when there is none (Notes panel). */
+  projectScript: (projectHandle: string) => invokeTauri<string>("project_script", { projectHandle }),
+  projectScriptSave: (projectHandle: string, text: string) =>
+    invokeTauri<void>("project_script_save", { projectHandle, text }),
   /** Timed notes for the agent (Notes panel); none of these change the edit. */
   projectNotes: (projectHandle: string) => invokeTauri<NoteView[]>("project_notes", { projectHandle }),
   projectNoteAnchor: (projectHandle: string, editedUs: number) =>

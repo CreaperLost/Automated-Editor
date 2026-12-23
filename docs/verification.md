@@ -14,8 +14,9 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
 - **SCR-1, your script.** Record a short lesson from a script, saying one line twice and leaving
-  one out. Paste the script to your agent and say "cut this against my script". Judge: did it keep
-  the right take, and name the missing line?
+  one out. Edit tab: **Notes** on the right, then **Script**: paste it there, then transcribe and
+  tell your agent "cut this against my script". Judge: did it keep the right take, name the
+  missing line, and are the names from your script spelled right in the captions?
 - **NOTE-1, timed notes.** Edit tab: play, then **Note** under the preview. Drag on the picture,
   type a line, Enter. Click it in the **Notes** tab: the preview goes there and shows the circle.
   Then ask your agent to go through your notes: each moves to Done with what it did.

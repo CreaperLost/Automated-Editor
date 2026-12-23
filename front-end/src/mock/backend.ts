@@ -519,6 +519,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "project_script") return "# Intro\nToday we build an agent that books meetings. [show the app]\n\nFirst you open the settings page. Then paste your key there.";
+  if (cmd === "project_script_save") return null;
   if (cmd === "project_notes" || cmd.startsWith("project_note_")) return noteAnswer(cmd, args);
   if (cmd === "presets") return presets();
   if (cmd === "faceless_list") return structuredClone(FACELESS_LIST);

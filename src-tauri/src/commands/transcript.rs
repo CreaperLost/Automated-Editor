@@ -227,6 +227,18 @@ pub fn transcript_run_impl(
     config.provider = with.provider.unwrap_or(config.provider);
     config.language = with.language.unwrap_or(config.language);
     config.validate()?;
+    // The script's names are spelled its way in this project; the user's own terms come first.
+    // A script that can't be read is no reason not to transcribe.
+    for name in crate::script::load(&ctx.root)
+        .ok()
+        .flatten()
+        .map(|s| crate::script::names(&s))
+        .unwrap_or_default()
+    {
+        if config.keyterms.len() < 100 && !config.keyterms.contains(&name) {
+            config.keyterms.push(name);
+        }
+    }
     let spoken = config.language.fixed();
     let mut output = if config.provider == ProviderKind::Parakeet {
         progress(TranscriptionProgress {

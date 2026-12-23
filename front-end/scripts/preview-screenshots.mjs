@@ -229,6 +229,11 @@ try {
     await page.getByRole("radio", { name: /^Done/ }).click();
     await page.getByRole("listbox", { name: "Done notes" }).waitFor();
     await shot("2-notes-done");
+    // The script the user records from (SCR-1).
+    await page.getByRole("radio", { name: "Script", exact: true }).click();
+    await page.getByRole("textbox", { name: "Your script" }).waitFor();
+    await shot("2-notes-script");
+    await page.getByRole("radio", { name: /^Open/ }).first().click();
     await page.getByRole("radio", { name: /^Open/ }).click();
     await page.getByRole("button", { name: "Note", exact: true }).click();
     const noteForm = page.getByRole("form", { name: "New note" });
