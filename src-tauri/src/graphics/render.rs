@@ -1006,6 +1006,10 @@ pub fn jobs() -> Vec<crate::jobs::JobView> {
                 ..view(
                     match state {
                         State::Paused => format!("Graphics to draw{what}: {}", total - line.done),
+                        // One is drawn at a time, and the other line has it.
+                        _ if running.is_none() && queue.running.is_some() => {
+                            format!("Next, graphics to draw{what}: {}", total - line.done)
+                        }
                         _ => format!("Drawing graphic {} of {total}{what}", line.done + 1),
                     },
                     state,
