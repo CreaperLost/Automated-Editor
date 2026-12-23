@@ -2334,6 +2334,33 @@ export interface JoinsView {
   changed: number;
 }
 
+/** A circle or box on the frame, in shares of it (0 to 1, from the top left). */
+export interface NoteMark {
+  shape: "circle" | "box";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A moment of the media a note is held to. */
+export interface NoteAnchor {
+  media: string;
+  sourceUs: number;
+}
+
+/** A timed note for the agent (`notes.rs`). */
+export interface NoteView extends NoteAnchor {
+  id: string;
+  text: string;
+  mark?: NoteMark;
+  createdAt: string;
+  /** Set once it is dealt with: by an agent (`by`), with what it `did`, or ticked off by the user. */
+  closed?: { by?: string; did?: string; at: string };
+  /** Where it plays now; null when its moment was cut away. */
+  editedUs: number | null;
+}
+
 export interface EditCut {
   startUs: number;
   endUs: number;

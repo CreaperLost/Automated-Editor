@@ -38,6 +38,9 @@ import {
   PlaybackStatus,
   JoinMark,
   JoinsView,
+  NoteAnchor,
+  NoteMark,
+  NoteView,
   Licence,
   SearchResults,
   EditCut,
@@ -418,6 +421,18 @@ export const api = {
     invokeTauri<JoinsView>("joins_mark", { projectHandle, id, mark, note }),
   joinsFind: (projectHandle: string) => invokeTauri<JoinsView>("joins_find", { projectHandle }),
   joinsClear: (projectHandle: string) => invokeTauri<JoinsView>("joins_clear", { projectHandle }),
+  /** Timed notes for the agent (Notes panel); none of these change the edit. */
+  projectNotes: (projectHandle: string) => invokeTauri<NoteView[]>("project_notes", { projectHandle }),
+  projectNoteAnchor: (projectHandle: string, editedUs: number) =>
+    invokeTauri<NoteAnchor>("project_note_anchor", { projectHandle, editedUs }),
+  projectNoteAdd: (projectHandle: string, at: NoteAnchor, text: string, mark: NoteMark | null) =>
+    invokeTauri<NoteView[]>("project_note_add", { projectHandle, at, text, mark }),
+  projectNoteEdit: (projectHandle: string, id: string, text: string) =>
+    invokeTauri<NoteView[]>("project_note_edit", { projectHandle, id, text }),
+  projectNoteClose: (projectHandle: string, id: string, done: boolean) =>
+    invokeTauri<NoteView[]>("project_note_close", { projectHandle, id, done }),
+  projectNoteDelete: (projectHandle: string, id: string) =>
+    invokeTauri<NoteView[]>("project_note_delete", { projectHandle, id }),
   transcriptSettingsGet: () => invokeTauri<TranscriptSettingsView>("transcript_settings_get"),
   transcriptSettingsSet: (settings: TranscriptSettings) =>
     invokeTauri<TranscriptSettingsView>("transcript_settings_set", { settings }),

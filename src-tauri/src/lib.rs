@@ -41,6 +41,7 @@ pub mod meme_library;
 pub mod models;
 pub mod moments;
 pub mod music_library;
+pub mod notes;
 pub mod own_library;
 mod perf;
 pub mod photo_library;
@@ -2009,6 +2010,70 @@ async fn source_search(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn project_notes(
+    state: State<'_, AppState>,
+    project_handle: String,
+) -> Result<Vec<notes::NoteView>, String> {
+    commands::notes::project_notes_impl(&state, project_handle)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_note_anchor(
+    state: State<'_, AppState>,
+    project_handle: String,
+    edited_us: u64,
+) -> Result<notes::Anchor, String> {
+    commands::notes::project_note_anchor_impl(&state, project_handle, edited_us)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_note_add(
+    state: State<'_, AppState>,
+    project_handle: String,
+    at: notes::Anchor,
+    text: String,
+    mark: Option<notes::Mark>,
+) -> Result<Vec<notes::NoteView>, String> {
+    commands::notes::project_note_add_impl(&state, project_handle, at, text, mark)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_note_edit(
+    state: State<'_, AppState>,
+    project_handle: String,
+    id: String,
+    text: String,
+) -> Result<Vec<notes::NoteView>, String> {
+    commands::notes::project_note_edit_impl(&state, project_handle, id, text)
+}
+
+/// The user ticks a note off, or opens it again.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_note_close(
+    state: State<'_, AppState>,
+    project_handle: String,
+    id: String,
+    done: bool,
+) -> Result<Vec<notes::NoteView>, String> {
+    commands::notes::project_note_close_impl(&state, project_handle, id, done, None, None)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_note_delete(
+    state: State<'_, AppState>,
+    project_handle: String,
+    id: String,
+) -> Result<Vec<notes::NoteView>, String> {
+    commands::notes::project_note_delete_impl(&state, project_handle, id)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn joins_list(
     state: State<'_, AppState>,
     project_handle: String,
@@ -2448,6 +2513,11 @@ impl mcp::Host for McpHost {
     fn joins_changed(&self) {
         use tauri::Emitter;
         let _ = self.0.emit("aeroedits-joins-updated", ());
+    }
+
+    fn notes_changed(&self) {
+        use tauri::Emitter;
+        let _ = self.0.emit("aeroedits-notes-updated", ());
     }
 
     fn show_moment(&self, at_us: u64) {
@@ -4345,6 +4415,12 @@ pub fn run() {
             noise_review,
             project_noise_mutes,
             apply_jump_cuts,
+            project_notes,
+            project_note_anchor,
+            project_note_add,
+            project_note_edit,
+            project_note_close,
+            project_note_delete,
             joins_list,
             source_search,
             joins_mark,

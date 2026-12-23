@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import type { EffectArea, EffectAt, EffectKind } from "../../lib/types";
+import { useFittedCanvas } from "./fittedCanvas";
 
 /** What a box drawn now covers by default, from the playhead. */
 const DEFAULT_LENGTH_US = 5_000_000;
@@ -105,7 +106,6 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
   const currentTimeUs = useProjectStore((s) => s.currentTimeUs);
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const ref = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
   const tool = useEffectTool((s) => s.tool);
   const setTool = useEffectTool((s) => s.setTool);
   // The tool is put down when the overlay goes (another workspace, a short on show).
@@ -118,21 +118,7 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
     null,
   );
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // The canvas inside the box, fitted like the preview.
-  const canvas = (() => {
-    if (!size.w || !size.h) return { x: 0, y: 0, w: 0, h: 0 };
-    const w = Math.min(size.w, size.h * aspect);
-    const h = w / aspect;
-    return { x: (size.w - w) / 2, y: (size.h - h) / 2, w, h };
-  })();
+  const canvas = useFittedCanvas(ref, aspect);
 
   // Esc puts the tool down.
   useEffect(() => {

@@ -83,6 +83,13 @@ user **approved**.
 When `status` names a plan, read it first (`plan`) and keep to what it locks. Once the user
 agrees what goes where, save it (`op: write`, later `op: edit`): a row per moment with its word
 ids (`w-12..w-20`), what the viewer sees and why, then what the user locked.
+
+## The user's notes
+
+When `status` names open notes, read them all before anything else (`notes`): each is the user's
+words at a moment, some with a circle or box on the frame. Look at their moments
+(`frame_render`), make all the changes, check once, then close each: `op: resolve` with its `id`
+and `did`, one line on what you changed. Leave open what you didn't do, and say why.
 <!-- steps -->
 
 **Style trial.** When the look is new (a new style, the first short or clip of its kind), dress

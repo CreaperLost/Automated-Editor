@@ -28,6 +28,7 @@ import {
   ClipboardPaste,
   CopyPlus,
   Bookmark,
+  MessageSquarePlus,
   Trash2,
   Unlink,
   Volume2,
@@ -39,6 +40,7 @@ import {
 import { Badge, Button, ContextMenu, IconButton, cn, modalOpen, type ContextMenuAt, type MenuEntry } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { pasteEdit } from "../../lib/clipPaste";
+import { useNotesStore } from "../../stores/notesStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { useTimeline } from "../../hooks/useTimeline";
 import { ClipWaveform, RunWaveform } from "../waveform/ClipWaveform";
@@ -1340,11 +1342,17 @@ export const TimelineStudio: React.FC = () => {
     const first = bindings[action][0];
     return first ? formatBinding(first) : undefined;
   };
-  const rangeEntries = (span: EditedSpan): MenuEntry[] => [
+  /** A note for the agent at `atUs` (NOTE-1): the video's, not a short's. */
+  const noteEntries = (atUs: number): MenuEntry[] =>
+    openedProject?.shortView
+      ? []
+      : [{ label: "Add a note here", icon: MessageSquarePlus, onSelect: () => void useNotesStore.getState().start(atUs) }];
+  const rangeEntries = (span: EditedSpan, atUs: number): MenuEntry[] => [
     { label: "Play range", icon: Play, onSelect: () => void playRange(span.startUs, span.endUs) },
     ...(openedProject?.shortView
       ? []
       : [{ label: "Make a short from it", icon: Smartphone, onSelect: () => void newShortFromRange(span.startUs, span.endUs) }]),
+    ...noteEntries(atUs),
     { kind: "separator" },
     { label: "Clear range", icon: X, hint: shortcut("deselect"), onSelect: () => setRange(null) },
     {
@@ -1360,7 +1368,7 @@ export const TimelineStudio: React.FC = () => {
       disabled: span.startUs <= 0 && span.endUs >= durationUs,
     },
   ];
-  const clipEntries = (clip: Clip, ids: string[]): MenuEntry[] => {
+  const clipEntries = (clip: Clip, ids: string[], atUs: number): MenuEntry[] => {
     const at = nowUs();
     const speed = clipSpeed(clip);
     const sound = soundOf(sequence, ids);
@@ -1394,6 +1402,7 @@ export const TimelineStudio: React.FC = () => {
         disabledReason: "No sound here",
         onSelect: () => void edit({ kind: "setSound", clipIds: sound.ids, muted: !sound.muted }),
       },
+      ...noteEntries(atUs),
       { kind: "separator" },
       {
         label: "Delete",
@@ -1444,6 +1453,7 @@ export const TimelineStudio: React.FC = () => {
             hint: shortcut("marker"),
             onSelect: () => toggleMarker(atUs),
           },
+          ...noteEntries(atUs),
         ];
   /** The menu for what is at `target` and time `atUs`: a zoom, a clip, the range, or an empty track. */
   const menuFor = (target: HTMLElement, atUs: number): Omit<ContextMenuAt, "x" | "y"> | null => {
@@ -1467,9 +1477,9 @@ export const TimelineStudio: React.FC = () => {
         setRange(null);
         setSelectedClipIds(ids);
       }
-      return { label: `${clipName(openedProject, clip)} clip`, entries: clipEntries(clip, ids) };
+      return { label: `${clipName(openedProject, clip)} clip`, entries: clipEntries(clip, ids, atUs) };
     }
-    if (range && range.startUs <= atUs && atUs < range.endUs) return { label: "Range", entries: rangeEntries(range) };
+    if (range && range.startUs <= atUs && atUs < range.endUs) return { label: "Range", entries: rangeEntries(range, atUs) };
     if (track || row === undefined || row === "zooms") {
       const entries = trackEntries(atUs);
       return entries.length ? { label: "Timeline", entries } : null;
@@ -1511,7 +1521,7 @@ export const TimelineStudio: React.FC = () => {
       return;
     }
     const atUs = range ? range.startUs : nowUs();
-    const menu = range ? { label: "Range", entries: rangeEntries(range) } : { label: "Timeline", entries: trackEntries(atUs) };
+    const menu = range ? { label: "Range", entries: rangeEntries(range, atUs) } : { label: "Timeline", entries: trackEntries(atUs) };
     if (menu.entries.length) setContextMenu({ ...menu, x: lanesBox.left + (atUs / spanUs) * lanesBox.width, y: lanesBox.top + 24 });
   };
   const openMenuRef = useRef(openMenuFromKeyboard);

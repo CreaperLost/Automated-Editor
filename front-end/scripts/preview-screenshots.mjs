@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: the start screen, the Faceless tab and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom,
+// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export dialog and its list of
 // changes since the last export.
 //
@@ -218,6 +218,32 @@ try {
       await openTab(tab);
       await shot(step);
     }
+    // Notes for the agent (NOTE-1): the open list, a click showing its circle on the frame, the
+    // done ones, then a new note with a box drawn on the picture.
+    await openTab("Notes");
+    const openNotes = page.getByRole("listbox", { name: "Open notes" });
+    await openNotes.waitFor();
+    await shot("2-notes");
+    await openNotes.getByRole("option", { name: /Blur this name/ }).click();
+    await shot("2-notes-circled");
+    await page.getByRole("radio", { name: /^Done/ }).click();
+    await page.getByRole("listbox", { name: "Done notes" }).waitFor();
+    await shot("2-notes-done");
+    await page.getByRole("radio", { name: /^Open/ }).click();
+    await page.getByRole("button", { name: "Note", exact: true }).click();
+    const noteForm = page.getByRole("form", { name: "New note" });
+    await noteForm.getByRole("radio", { name: "Box" }).click();
+    await noteForm.getByRole("textbox").fill("Make this part bigger");
+    const picture = await page.locator("[data-note-drawing]").boundingBox();
+    await page.mouse.move(picture.x + picture.width * 0.55, picture.y + picture.height * 0.2);
+    await page.mouse.down();
+    await page.mouse.move(picture.x + picture.width * 0.85, picture.y + picture.height * 0.6, { steps: 5 });
+    await page.mouse.up();
+    await noteForm.getByRole("button", { name: "Remove the mark" }).waitFor();
+    await shot("2-note-new");
+    await noteForm.getByRole("button", { name: "Save" }).click();
+    await noteForm.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: /^Go to start/ }).click();
     // An agent at work (AGT-6): a running call with the plan open and the pill in the top bar,
     // then a call with no news for 6 minutes, then a graphic it rewrote.
     await openTab("Agent");

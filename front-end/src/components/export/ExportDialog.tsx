@@ -4,6 +4,7 @@ import { api, PREVIEW_FRAME_HEADER } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import { useProjectStore } from "../../stores/projectStore";
+import { useNotesStore } from "../../stores/notesStore";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { CheckPanel } from "./CheckPanel";
 import { DeliveryList } from "./DeliveryList";
@@ -221,6 +222,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
 
   // Subtitles, transcript, sound and the editors' folder go beside the video, named like it.
   const projectHandle = useProjectStore((s) => s.openedProject?.projectHandle);
+  const shortOnShow = useProjectStore((s) => !!s.openedProject?.shortView);
   const [saving, setSaving] = useState<ExportFileKind>();
   const [saved, setSaved] = useState<{ path?: string; error?: string }>();
   const saveFile = async (kind: ExportFileKind) => {
@@ -507,6 +509,14 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                 seekPlayback(timeUs);
                 onClose();
               }}
+              onNote={
+                shortOnShow
+                  ? undefined
+                  : (timeUs) => {
+                      onClose();
+                      void useNotesStore.getState().start(timeUs);
+                    }
+              }
             />
           )}
           {projectHandle && (

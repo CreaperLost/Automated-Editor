@@ -12,6 +12,7 @@ export const DOCK_PANELS = {
   jumpCuts: { title: "Jump cuts", minimumWidth: 260, minimumHeight: 200 },
   noises: { title: "Mouth noises", minimumWidth: 260, minimumHeight: 200 },
   joins: { title: "Joins", minimumWidth: 260, minimumHeight: 200 },
+  notes: { title: "Notes", minimumWidth: 260, minimumHeight: 160 },
   search: { title: "Search", minimumWidth: 220, minimumHeight: 110 },
   shorts: { title: "Shorts", minimumWidth: 220, minimumHeight: 120 },
   shortLook: { title: "Look", minimumWidth: 240, minimumHeight: 160 },
@@ -72,6 +73,7 @@ const FACELESS_PANELS: readonly DockPanelId[] = [
   "inspector",
   "media",
   "agent",
+  "notes",
 ];
 
 /** The panels `workspace` shows. */
@@ -128,6 +130,12 @@ function withoutGone(layout: unknown): unknown | null {
 function addAgent(api: DockviewApi) {
   api.addPanel({ ...panel("agent"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
   addJoins(api);
+  addNotes(api);
+}
+
+/// The user's notes for the agent sit next to it too.
+function addNotes(api: DockviewApi) {
+  api.addPanel({ ...panel("notes"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
 }
 
 /// The joins the agent hands over to listen to sit next to its proposals.
@@ -188,6 +196,7 @@ function applyFacelessLayout(api: DockviewApi) {
   api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
   api.addPanel({ ...panel("media"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
   api.addPanel({ ...panel("agent"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
+  addNotes(api);
   api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 240 });
   api.getPanel("transcript")?.api.setActive();
   api.getPanel("inspector")?.api.setActive();
@@ -251,6 +260,12 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
       api.fromJSON(layout as Parameters<DockviewApi["fromJSON"]>[0]);
       const ids = new Set(api.panels.map((p) => p.id));
       const wanted = workspacePanels(workspace);
+      // Layouts saved before Notes (NOTE-1) keep their arrangement and gain it; one so old it
+      // has no Agent panel gets both below.
+      if (wanted.includes("notes") && !ids.has("notes") && ids.has("agent") && ids.has("inspector")) {
+        addNotes(api);
+        ids.add("notes");
+      }
       if (isShortsWorkspace(workspace) || workspace === "faceless") {
         if (wanted.every((id) => ids.has(id)) && ids.size === wanted.length) return;
         throw new Error("Workspace layout without its panels");
@@ -269,6 +284,7 @@ export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
         addAgent(api);
         ids.add("agent");
         ids.add("joins");
+        ids.add("notes");
       }
       if (!ids.has("joins") && ids.has("inspector")) {
         addJoins(api);

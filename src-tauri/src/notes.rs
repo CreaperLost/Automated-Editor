@@ -1,0 +1,183 @@
+//! Timed notes for the agent (NOTE-1): the user pauses, writes what is wrong at that moment,
+//! with a circle or a box on the frame when it is about a spot. Kept in the project folder
+//! (`notes.json`), outside the edit's undo history: undoing a cut never loses a note.
+//!
+//! A note is held in the time of the recording (or other media) that played there, like
+//! markers and shorts, so a cut before it moves it with the words; when its own moment is cut
+//! it stays listed, as cut.
+use crate::project::revision::EditDocument;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub const FILE: &str = "notes.json";
+/// The most a note says.
+pub const MAX_CHARS: usize = 1_000;
+/// The most notes a project keeps.
+pub const MAX_NOTES: usize = 500;
+/// The smallest a mark can be, as a share of the frame.
+const MIN_SIDE: f32 = 0.005;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Shape {
+    Circle,
+    Box,
+}
+
+/// A circle or box on the frame, in shares of it (0 to 1, from the top left): the area it
+/// spans, as the video looked when the note was made.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Mark {
+    pub shape: Shape,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Mark {
+    /// The mark kept inside the frame; an error when nothing of it is.
+    pub fn checked(self) -> Result<Self, String> {
+        if ![self.x, self.y, self.w, self.h]
+            .iter()
+            .all(|v| v.is_finite())
+        {
+            return Err("The mark's place isn't a number".into());
+        }
+        let (x0, y0) = (self.x.clamp(0.0, 1.0), self.y.clamp(0.0, 1.0));
+        let (x1, y1) = (
+            (self.x + self.w).clamp(0.0, 1.0),
+            (self.y + self.h).clamp(0.0, 1.0),
+        );
+        if x1 - x0 < MIN_SIDE || y1 - y0 < MIN_SIDE {
+            return Err("The mark is too small, or outside the frame".into());
+        }
+        Ok(Self {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            ..self
+        })
+    }
+}
+
+/// A moment of the media: what a note is held to, whatever is cut around it.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Anchor {
+    /// The asset whose time `source_us` is in.
+    pub media: String,
+    pub source_us: u64,
+}
+
+/// How a note was closed.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Closed {
+    /// The agent's name, or none when the user ticked it off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// What was done about it, in a line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub did: Option<String>,
+    pub at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub id: String,
+    pub text: String,
+    #[serde(flatten)]
+    pub at: Anchor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<Mark>,
+    pub created_at: String,
+    /// Set once it is dealt with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<Closed>,
+}
+
+/// A note with where it plays now.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteView {
+    #[serde(flatten)]
+    pub note: Note,
+    /// Its moment on the edited timeline; none when that was cut away.
+    pub edited_us: Option<u64>,
+}
+
+/// The project's notes, oldest first. A file that can't be read is an error, never an empty
+/// list: the next save would wipe it.
+pub fn load(root: &Path) -> Result<Vec<Note>, String> {
+    match std::fs::read(root.join(FILE)) {
+        Ok(bytes) => {
+            serde_json::from_slice(&bytes).map_err(|e| format!("Could not read {FILE}: {e}"))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("Could not read {FILE}: {e}")),
+    }
+}
+
+pub fn save(root: &Path, notes: &[Note]) -> Result<(), String> {
+    crate::files::save_json(&root.join(FILE), &notes)
+}
+
+/// The media and its moment playing at `edited_us`: the recording where one plays, else the
+/// longest media there (a video, a voice-over, a graphic). The very end counts as its last
+/// moment. `None` where the timeline is empty.
+pub fn anchor(document: &EditDocument, edited_us: u64) -> Option<Anchor> {
+    let at = edited_us.min(document.duration_us().checked_sub(1)?);
+    let mut here: Vec<&crate::sequence::Asset> = document
+        .sequence
+        .clips()
+        .filter(|(_, c)| (c.start_us..c.end_us()).contains(&at))
+        .filter_map(|(_, c)| document.asset(&c.asset))
+        .collect();
+    here.sort_by_key(|a| (!a.is_recording(), std::cmp::Reverse(a.duration_us)));
+    here.iter().find_map(|a| {
+        let source = document.asset_clock(&a.id).edited_to_source_us(at)?;
+        Some(Anchor {
+            media: a.id.clone(),
+            source_us: source,
+        })
+    })
+}
+
+/// `notes` with where each plays in `document`.
+pub fn placed(notes: Vec<Note>, document: &EditDocument) -> Vec<NoteView> {
+    notes
+        .into_iter()
+        .map(|note| NoteView {
+            edited_us: document
+                .asset_clock(&note.at.media)
+                .source_to_edited_us(note.at.source_us),
+            note,
+        })
+        .collect()
+}
+
+/// A note's words as kept: trimmed, not empty, not too long.
+pub fn cleaned(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err("Write what the note is about".into());
+    }
+    if text.chars().count() > MAX_CHARS {
+        return Err(format!("A note is at most {MAX_CHARS} characters"));
+    }
+    Ok(text.into())
+}
+
+/// An id no note has: `n1`, `n2`, ...
+pub fn next_id(notes: &[Note]) -> String {
+    let last = notes
+        .iter()
+        .filter_map(|n| n.id.strip_prefix('n')?.parse::<u64>().ok())
+        .max()
+        .unwrap_or(0);
+    format!("n{}", last + 1)
+}

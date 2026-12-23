@@ -1,6 +1,8 @@
 import React from "react";
 import { NativePreviewHost } from "../canvas/NativePreviewHost";
 import { EffectTools, EffectsOverlay } from "../canvas/EffectsOverlay";
+import { NoteForm, NoteTool, NotesOverlay } from "../canvas/NotesOverlay";
+import { useNotesStore } from "../../stores/notesStore";
 import { GraphicUpdated } from "../canvas/GraphicUpdated";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -66,6 +68,7 @@ export const StagePanel: React.FC = () => {
   const viewShort = useProjectStore((s) => s.viewShort);
   const workspace = useWorkspaceStore((s) => s.workspace);
   const inShorts = workspace === "shorts" || workspace === "clips";
+  const drafting = useNotesStore((s) => !!s.draft);
   const aspectRatio = useSettingsStore((s) => s.canvas.aspectRatio);
 
   if (!project) return null;
@@ -111,17 +114,26 @@ export const StagePanel: React.FC = () => {
           <NoShortsYet clips={workspace === "clips"} canFind={soundSources(project).length > 0} />
         ) : (
           <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsShort ? 9 / 16 : aspectValue(aspectRatio)}>
-            {!showsShort && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
+            {!showsShort && !drafting && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
+            {!showsShort && <NotesOverlay aspect={aspectValue(aspectRatio)} />}
             <GraphicUpdated />
           </NativePreviewHost>
         )}
       </div>
 
+      {!showsShort && !noShorts && <NoteForm />}
       <PreviewBar
         aspect={showsShort ? "9:16" : aspectRatio}
         aspectTitle={showsShort ? "Shorts are vertical: 1080 × 1920" : "The canvas shape (change it in Inspector › Video)"}
         notes={project.diagnostics}
-        tools={!showsShort && !noShorts ? <EffectTools /> : undefined}
+        tools={
+          !showsShort && !noShorts ? (
+            <>
+              {!drafting && <EffectTools />}
+              <NoteTool />
+            </>
+          ) : undefined
+        }
       />
     </div>
   );
