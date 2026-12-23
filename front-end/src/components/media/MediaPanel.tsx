@@ -12,6 +12,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  ThumbsUp,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -116,7 +117,7 @@ const AssetThumbnail: React.FC<{ asset: Asset; clip?: Clip; icon: React.Componen
   );
 };
 
-type MediaPage = "media" | "graphics" | "sounds" | "memes" | "music" | "images";
+type MediaPage = "media" | "graphics" | "overlays" | "sounds" | "memes" | "music" | "images";
 
 const SoundsPage = React.lazy(() => import("./SoundsPage").then((m) => ({ default: m.SoundsPage })));
 const MemesPage = React.lazy(() => import("./MemesPage").then((m) => ({ default: m.MemesPage })));
@@ -141,6 +142,7 @@ export const MediaPanel: React.FC = () => {
           items={[
             { value: "media", label: "Media", icon: Film },
             { value: "graphics", label: "Graphics", icon: Sparkles },
+            { value: "overlays", label: "Overlays", icon: ThumbsUp },
             { value: "sounds", label: "Sounds", icon: AudioLines },
             { value: "memes", label: "Memes", icon: Laugh },
             { value: "music", label: "Music", icon: Music },
@@ -150,8 +152,8 @@ export const MediaPanel: React.FC = () => {
       </div>
       {page === "media" ? (
         <MediaList />
-      ) : page === "graphics" ? (
-        <GraphicsPanel />
+      ) : page === "graphics" || page === "overlays" ? (
+        <GraphicsPanel key={page} overlays={page === "overlays"} />
       ) : (
         <Suspense fallback={null}>
           {page === "sounds" ? <SoundsPage /> : page === "memes" ? <MemesPage /> : page === "music" ? <MusicPage /> : <ImagesPage />}

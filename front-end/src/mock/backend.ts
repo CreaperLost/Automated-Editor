@@ -250,6 +250,8 @@ const TEMPLATES = [
   ["step", "Step", "A numbered step", "tutorial step card"],
   ["headline", "Headline", "A big line over the video", "story news opener text"],
   ["count-up", "Count up", "A number that counts up", "any number"],
+  ["subscribe", "Subscribe and bell", "The channel with a button that is pressed", "any overlay subscribe bell"],
+  ["like", "Like", "A thumb that is pressed", "any overlay like"],
   ["swoosh-title", "Swoosh title wipe", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
 ].map(([name, label, description, tags]) => ({
   name,

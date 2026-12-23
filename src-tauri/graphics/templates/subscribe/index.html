@@ -1,0 +1,230 @@
+<!doctype html>
+<!--
+  Subscribe and bell: an AeroEdits overlay (OVL-1, a HyperFrames composition) for any video. The channel (`channel`) with a button that is pressed, says it is done, and a bell that rings.
+  A blank text takes the ready words of `language` (English or Greek). `at` says where it sits,
+  clear of the captions and of the bars and buttons a platform draws over a short.
+  Every change is on one paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "channel", "type": "string", "label": "Channel name", "default": "Your channel"},
+    {"id": "detail", "type": "string", "label": "Line under the name", "default": "New videos every week"},
+    {"id": "button", "type": "string", "label": "Button", "default": "Subscribe"},
+    {"id": "done", "type": "string", "label": "Button once pressed", "default": "Subscribed"},
+    {"id": "language", "type": "enum", "label": "Language of the ready words", "default": "en", "options": [{"value": "en", "label": "English"}, {"value": "el", "label": "Greek"}]},
+    {"id": "at", "type": "enum", "label": "Where", "default": "left-top", "options": [{"value": "left-top", "label": "Left, top"}, {"value": "right-top", "label": "Right, top"}, {"value": "left-bottom", "label": "Left, bottom"}, {"value": "right-bottom", "label": "Right, bottom"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Subscribe and bell</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-body);
+        color: var(--color-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      p {
+        margin: 0;
+      }
+      .place {
+        position: absolute;
+        max-width: 60vw;
+      }
+      [data-at^="left"] .place {
+        left: 4vw;
+      }
+      [data-at^="right"] .place {
+        right: 4vw;
+      }
+      [data-at$="top"] .place {
+        top: 7vh;
+      }
+      /* Above the captions and the player's bar. */
+      [data-at$="bottom"] .place {
+        bottom: 22vh;
+      }
+      .card {
+        box-sizing: border-box;
+        zoom: 1.35;
+        background: var(--color-surface);
+        border: var(--surface-border);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
+      }
+      .title {
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-heading) * 0.8);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      .text {
+        font-size: calc(var(--type-text) * 0.85);
+        line-height: 1.25;
+        color: var(--color-muted);
+      }
+      .strong {
+        font-weight: 700;
+        color: inherit;
+      }
+      .names .text:empty {
+        display: none;
+      }
+      .bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 2vmin;
+        padding: 1.6vmin 2vmin;
+      }
+      .names {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4vmin;
+        min-width: 0;
+      }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1.2vmin;
+        padding: 1.4vmin 2.2vmin;
+        border-radius: var(--surface-radius-small);
+        background: var(--color-accent);
+        color: var(--color-on-accent);
+        white-space: nowrap;
+      }
+      .swap {
+        display: inline-grid;
+      }
+      .swap > * {
+        grid-area: 1 / 1;
+        text-align: center;
+      }
+      .avatar {
+        position: relative;
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 9vmin;
+        height: 9vmin;
+        border-radius: 50%;
+        background: var(--color-ink);
+        color: var(--color-surface);
+      }
+      .button.after {
+        background: var(--color-line);
+        color: var(--color-ink);
+      }
+      .bell {
+        width: 6vmin;
+        height: 6vmin;
+        fill: var(--color-ink);
+        transform-origin: 50% 10%;
+      }
+      /* A short is narrow: the button and the bell under the name. */
+      @media (orientation: portrait) {
+        .bar {
+          display: grid;
+          grid-template-columns: auto 1fr auto;
+        }
+        .names {
+          grid-column: span 2;
+        }
+        #button {
+          grid-column: span 2;
+        }
+      }
+      /* A short: under the app's top bar, above its caption, left of its buttons. */
+      @media (orientation: portrait) {
+        .place {
+          max-width: 78vw;
+        }
+        [data-at^="left"] .place {
+          left: 6vw;
+        }
+        [data-at^="right"] .place {
+          right: 16vw;
+        }
+        [data-at$="top"] .place {
+          top: 15vh;
+        }
+        [data-at$="bottom"] .place {
+          bottom: 34vh;
+        }
+        .card {
+          zoom: 1.6;
+        }
+      }
+      [data-mode="split"] .place {
+        top: 12vh;
+        bottom: auto;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="4"
+    >
+      <div class="place">
+        <div class="card bar"><span class="avatar title" data-initial="channel"></span><div class="names"><p class="title" data-text="channel"></p><p class="text" data-text="detail"></p></div><div class="swap" id="button"><span class="button text strong" data-text="button"></span><span class="button after text strong" id="after" data-text="done"></span></div><svg class="bell" id="bell" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 8 Q57 8 57 16 Q76 21 76 44 V60 L86 74 V78 H14 V74 L24 60 V44 Q24 21 43 16 Q43 8 50 8 Z M40 83 H60 Q58 93 50 93 Q42 93 40 83 Z" /></svg></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 4;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const WORDS = {"channel": ["Your channel", "Το κανάλι σου"], "detail": ["New videos every week", "Νέα βίντεο κάθε εβδομάδα"], "button": ["Subscribe", "Εγγραφή"], "done": ["Subscribed", "Εγγράφηκες"]};
+      const greek = vars.language === "el";
+      // What was written; with nothing written, or the English ready words, those of `language`.
+      const pick = (id) => {
+        const value = String(vars[id] ?? "").trim();
+        return value && value !== WORDS[id][0] ? value : WORDS[id][greek ? 1 : 0];
+      };
+      document.querySelectorAll("[data-text]").forEach((el) => {
+        el.textContent = pick(el.dataset.text);
+      });
+      document.querySelectorAll("[data-initial]").forEach((el) => {
+        el.textContent = pick(el.dataset.initial).replace(/^@/, "").slice(0, 1).toUpperCase();
+      });
+      const places = ["left-top", "right-top", "left-bottom", "right-bottom"];
+      root.dataset.at = places.includes(vars.at) ? vars.at : "left-top";
+      // Greek capitals carry no accents.
+      if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const tap = Math.min(1.1, length * 0.4);
+      const press = (what, at) => {
+        tl.to(what, { scale: 0.86, duration: 0.1 }, at);
+        tl.to(what, { scale: 1, duration: 0.22, ease: m.n.ease }, at + 0.1);
+      };
+      m.enter(".card", 0);
+      press("#button", tap);
+      tl.fromTo("#after", { opacity: 0 }, { opacity: 1, duration: 0.1, immediateRender: true }, tap + 0.12);
+      [16, -14, 10, -7, 0].forEach((turn, i) => tl.to("#bell", { rotation: turn, duration: 0.12 }, tap + 0.4 + i * 0.12));
+      m.exit(".card", length - m.n.out / 1000);
+      m.done();
+    </script>
+  </body>
+</html>

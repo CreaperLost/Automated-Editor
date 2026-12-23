@@ -65,6 +65,12 @@ something? (A number or a quote may honestly say no.) How many: the preset's cho
 (`graphics.perMinute`, `graphics.fullScreenShare`); give an action the time it needs. Its
 `graphics.placements` (`full`, `overlay`), when set, are the only ones `graphic_add` takes.
 
+Overlays (tag `overlay`: like, subscribe, comment, follow, share, next video, channel name,
+handles, progress bar) go in only when the user or the preset asks, never on your own; where the
+speaker says it ("hit like", "πάτα like") is where one goes: `atWord` that word. `language`
+(`en`, `el`) gives ready words; put the channel's own name and handles in. Set `at` to a corner
+the camera and the screen's key part leave free.
+
 The list below has the bundled templates and the user's library, each library item with when
 to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations
 (`timeline-cut`, `prompt-reply`, `count-up`, `before-after`, `app-click`, `steps-link`, `items-stack`, `device`) have a `cue`: the second into the

@@ -51,6 +51,15 @@ impl Template {
             "flash-cut" => &["gaming", "gta", "transition", "flash", "cut"],
             "energy-burst" => &["gaming", "gta", "transition", "energy", "opener"],
             "scratch-hit" => &["gaming", "gta", "hit", "fail", "scratch"],
+            "like" => &["any", "overlay", "like"],
+            "subscribe" => &["any", "overlay", "subscribe", "bell"],
+            "comment" => &["any", "overlay", "comment"],
+            "follow" => &["any", "overlay", "follow"],
+            "share" => &["any", "overlay", "share"],
+            "next-video" => &["any", "overlay", "next", "ending"],
+            "channel-name" => &["any", "overlay", "name", "lower third"],
+            "socials" => &["any", "overlay", "social", "handles"],
+            "progress-bar" => &["any", "overlay", "progress"],
             _ => &[],
         }
     }
@@ -334,6 +343,60 @@ static TEMPLATES: &[Template] = &[
          phone's when it is portrait, turning to face the viewer by `cue`; kicker, title and \
          caption beside it. `library` `kind: image` `use` sets `picture`. For \"this is the \
          app\", a result on screen (three.js)."
+    ),
+    template!(
+        "like",
+        "Like",
+        3000,
+        "A thumb that is pressed and fills, with a word beside it."
+    ),
+    template!(
+        "subscribe",
+        "Subscribe and bell",
+        4000,
+        "The channel's name with a subscribe button that is pressed and a bell that rings."
+    ),
+    template!(
+        "comment",
+        "Comment",
+        3500,
+        "A speech bubble with a question for the viewers and where to answer it."
+    ),
+    template!(
+        "follow",
+        "Follow",
+        3000,
+        "The profile's handle, its plus pressed into a tick."
+    ),
+    template!(
+        "share",
+        "Share",
+        3000,
+        "An arrow that flies off to a friend, with a word beside it."
+    ),
+    template!(
+        "next-video",
+        "Next video",
+        5000,
+        "What to watch next: its picture, or a play sign, over its title."
+    ),
+    template!(
+        "channel-name",
+        "Channel name",
+        4000,
+        "A lower third with a name and a line under it."
+    ),
+    template!(
+        "socials",
+        "Social handles",
+        6000,
+        "Up to four places to find the channel, each with its handle."
+    ),
+    template!(
+        "progress-bar",
+        "Progress bar",
+        10000,
+        "A thin line that fills over its own length, with what plays now. Make it as long as the part it measures."
     ),
     template!(
         "blank",
