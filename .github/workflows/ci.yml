@@ -187,6 +187,8 @@ jobs:
   # Hosted runners may have no hardware encoder or sound device; nothing here needs either.
   macos:
     name: macOS build and tests
+    # Optional (George, 23 Dec): GitHub often has no free Mac, so this never holds up a merge.
+    continue-on-error: true
     needs: changes
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.front == 'true'
     runs-on: macos-latest

@@ -2,11 +2,12 @@
 
 Start with [HANDOFF](HANDOFF.md) for machine context and standing decisions, then
 [Roadmap](ROADMAP.md) for the next task. Cleaned 7 Dec 2026: finished work moved out of the
-roadmap, fixed bug records cut to an index, historical review snapshots removed.
+roadmap, fixed bug records cut to an index, historical review snapshots removed. 23 Dec 2026: the
+October research captures (`minimax-research/`, `gemini-research/`) and the in-app chat plan removed.
 
 | Document | Owns |
 |---|---|
-| [Handoff](HANDOFF.md) | Current state, machine-only context, cloud access, standing decisions, ideas turned down, questions for George |
+| [Handoff](HANDOFF.md) | Where things stand, standing decisions, ideas turned down, gotchas, machine-only context, questions for George |
 | [Product](product.md) | Purpose, capabilities, settled scope and acceptance principles |
 | [Roadmap](ROADMAP.md) | Work left to do (including the four-part graphics plan, KIT), checks waiting on George, deferred work; IDs stay stable |
 | [Mac roadmap](mac-roadmap.md) | MAC: what is left for the macOS version, from the same codebase |
