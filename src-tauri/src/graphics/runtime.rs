@@ -4,7 +4,7 @@
 //! data folder, like the Parakeet model; nothing on `PATH` is used or changed.
 //!
 //! Pinned on purpose: recheck these three together at each dependency review
-//! (`docs/verification.md#dependency-review`) and bump them only after the gate passes on every bundled template.
+//! (`docs/architecture.md#dependency-review`) and bump them only after the gate passes on every bundled template.
 use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

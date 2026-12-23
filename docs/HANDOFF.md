@@ -16,7 +16,7 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
 - Two YouTube channels: **The Aero** (GTA, in Greek, long videos and shorts) and **Aero** (AI
   education, in English, mainly long videos). Zernio is connected to Aero only; The Aero has to be
   connected before a GTA video can go up. The first private upload worked on 23 December.
-- The Mac version is in `main` ([Mac roadmap](mac-roadmap.md)). George builds the Mac installer
+- The Mac version is in `main` ([what is left](ROADMAP.md#mac)). George builds the Mac installer
   on a Mac and puts it in the GitHub release.
 - Direction after the current notes: [Aero Studio](transition-to-aero-studio.md), one app for
   ideas, recording, live, editing, thumbnails and publishing.
@@ -30,7 +30,7 @@ machine-only context and questions for George. Setup commands: [AGENTS.md](../AG
   would make.
 - One pull request open at a time where possible: keep adding finished items to it. Merge when George
   says so.
-- A check that needs the PC goes to the list in [Verification](verification.md#georges-checks) with
+- A check that needs the PC goes to the list in the [Roadmap](ROADMAP.md#georges-checks) with
   its click path, and work goes on. George does those together on a day at the PC, on one new installer.
 - A new installer: the "Package" workflow builds the Windows and macOS ones on GitHub (Actions →
   Package → Run workflow, on the branch). George builds the Mac installer for releases on a Mac.
@@ -201,7 +201,7 @@ and audio paths, installers and real recordings need their target computer.
   don't reach old ones.
 - Unit tests alone missed agent behaviour (agents call `preset tutorial` before `status`): when
   a change depends on what an agent reads, run a headless agent (`claude -p`) against a dev
-  build. Recipe: [verification.md](verification.md#agent-edit-evaluation-eval-1).
+  build. Recipe: [Architecture](architecture.md#agent-edit-evaluation-eval-1).
 - `aeroedits do <tool>` can't reach tools behind `more`: use `do more --tool X --args '{…}'`.
 - A project gets a new `project` id each time it is opened: read `status` before a change.
 - The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start

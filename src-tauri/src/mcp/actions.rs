@@ -2822,7 +2822,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         FillerReview::OpenRouter => Some(FillerEngine::Cloud),
         FillerReview::Local => Some(FillerEngine::Local),
         // The OpenRouter review first: measured against the local one on 21 Oct 2026 it missed
-        // fewer cuts and made no wrong ones (docs/verification.md#speech-review-evaluation).
+        // fewer cuts and made no wrong ones (docs/architecture.md#speech-review-evaluation).
         FillerReview::Auto if ctx.host.ai_review_ready() => Some(FillerEngine::Cloud),
         FillerReview::Auto if ctx.host.local_review_ready() => Some(FillerEngine::Local),
         FillerReview::Auto | FillerReview::InHouse => None,

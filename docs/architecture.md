@@ -1,9 +1,9 @@
 # Architecture: how AeroEdits is built
 
 Implementation and recorder contracts, reconciled 8 November 2026. These describe code and
-intended invariants; open exceptions are explicit in [gap.md](gap.md).
+intended invariants. What `GAP-…` numbers mean: [Fixed bugs](#fixed-bugs).
 Build and setup: [root README](../README.md). Product constraints: [Product](product.md).
-Measured checks and dependency policy: [Verification](verification.md).
+How to measure, and the dependency policy: [Measuring and maintenance](#measuring-and-maintenance).
 
 ## Stack
 
@@ -171,7 +171,7 @@ fillers/retakes, then graphics and chapters. Reanalyse after edits; stale sugges
   gathered clip only on its first piece), no-footage (take shorts). `paced` (LAY-3) bounds what they give: screen 2–8 s, camera
   2–5 s, a long rest carried on as a 1.4× punch-in 1.5–4 s, and at most `shotsPerMinute`
   shots starting in any minute (opening line, then busy, then rests, then punch-ins). A shot
-  that meets the next may run up to a second past its bound. [Roadmap](ROADMAP.md#lay-3).
+  that meets the next may run up to a second past its bound. Waits for [George's look](ROADMAP.md#lay-3).
   A bubble at one of the nine spots keeps `edge_gap_pct` (3 % of the short side) from the canvas
   edges, measured outside its border, torn paper included; "Anywhere" may touch them.
   A `tall` bubble is a 9:16 card, up to 92 % of the height. Over 60 % at a left or right spot on a
@@ -199,7 +199,7 @@ fillers/retakes, then graphics and chapters. Reanalyse after edits; stale sugges
 ## The agent connection (MCP)
 
 `src-tauri/src/mcp/`. Measurements of real agent edits are in
-[Verification](verification.md#agent-edit-evaluation-eval-1).
+[Agent edit evaluation](#agent-edit-evaluation-eval-1).
 
 The editing contract and approval rules live in [Product](product.md#editing-contract).
 
@@ -387,7 +387,7 @@ Still pictures for graphics, built into the app (`src-tauri/src/image_library.rs
 ## Faceless productions and publishing
 
 FCL-0..6/8 and PUB-1/2 have implementation in this commit. Remaining features and acceptance
-are in [Roadmap](ROADMAP.md#fcl) and [Verification](verification.md#faceless-and-publish-acceptance).
+are in [Roadmap](ROADMAP.md#fcl).
 The Python Explainer repository informed the port; AeroEdits does not run it or its VPS timer.
 
 - **Production** (`faceless/mod.rs`): an ordinary project, usually under
@@ -405,11 +405,11 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   separate controls and ranking movement. Similar events can still split; manual repair exists.
 - **Research network** (`faceless/{evidence,treg}.rs`): explicit requests only. Page fetches
   cap bodies at 3 MB, check each redirect, detect paywall/consent failures and identify the app
-  honestly. Public-address checks are separate from connection resolution (GAP-013), so this
-  is not an enforced DNS-rebinding boundary. Treg can read PDFs, Google News links and
+  honestly. Each hop connects only to the addresses its public check resolved (GAP-013); behind a
+  proxy, the proxy looks hosts up itself. Treg can read PDFs, Google News links and
   script-built pages; refusing sites stay unreadable. Dossier text/quotes are stored locally.
-  Quote presence and numeric digit matching are deterministic checks, not factual entailment
-  or reliable unit/magnitude validation (GAP-026). Research readiness counts facts/origins.
+  Quotes must be present, and numbers match with their sign, unit and magnitude (GAP-026); neither
+  proves that a fact is true. Research readiness counts facts/origins.
 - **Watchlist/demand:** profile-owned X groups with likes floors and YouTube channels;
   TikTok/Instagram creators for shorts. No connected Google/YouTube account in Treg.
   Batched X searches use the prior-search boundary; filters/shortlists precede agent review.
@@ -422,7 +422,7 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   reviews through MCP; the app validates cited facts/analysis, numbers, repeats and length.
   The Faceless methods own the detailed writing/review rules. Long: 5–8 min at 16:9;
   short: 30–58 s at 9:16 with captions. Faceless projects use their respective built-in presets
-  and Broadsheet style. Open blockers hold review. There is no dedicated Script panel yet.
+  and Broadsheet style. Open blockers hold review. The Script view (`ScriptView.tsx`) shows it.
 - **Voice** (`faceless/voice.rs`, `commands/faceless.rs`): OpenRouter TTS per scene on the user's
   key; profile holds model/voice/speed (built-in Will, `elevenlabs/eleven-v4-turbo`, 1.2x).
   Fingerprints avoid repaying unchanged scenes; explicit redo forces a new request. FFmpeg
@@ -430,8 +430,8 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   replaces prior narration in one undo step, then uses app transcription. QA lists misheard
   names/numbers and length problems. A new take moves the graphics placed on the old one with
   their words (start, end and action), lined up on the words both takes say, in one undo step
-  (1 Dec); the voice reply says how many moved. Same-text redo wrongly reuses narration identity
-  (GAP-004); the normal replacement test does not cover it. Acceptance is by listening.
+  (1 Dec); the voice reply says how many moved. Narration is named by its takes' audio, so a
+  redo of the same words that sounds different is a new narration to accept (GAP-004). Acceptance is by listening.
 - **Visuals** (`faceless/visuals.rs`): graphics stay separate timeline assets. `graphic_add`
   `actionWord` resolves the action cue against narration words. Visual checks block uncovered
   time (any empty opening frame, as the narration's lead-in leaves one), note too long without
@@ -460,7 +460,7 @@ chapter insertion, disclosure (default on for new faceless packages), image/expo
 playhead thumbnails, constraints and 160 px preview share one editor in Export and Publish.
 Ordinary upload can omit a thumbnail; a completed faceless package requires tags, and a long
 one a thumbnail too (a short needs none: Shorts show a frame of the video).
-Generated thumbnails are still PUB-1. `lib/packageSaver.ts` saves
+Generated thumbnails: [PUB-1](#pub-1). `lib/packageSaver.ts` saves
 as you type, keeps the last change on closing, and Upload waits for every save (GAP-015/016).
 Commands take the handle of the project they were opened for (GAP-011).
 
@@ -521,8 +521,10 @@ the first free video track above the bottom one (or `OnNewTrack`), in the same b
 - **Exports** (`export/deliveries.rs`, DLV-2): one worker runs the queued exports in order; a
   busy owner refuses an export unless it is queued; every export that ends is recorded in the
   project's `exports.json` with a fingerprint of the document it was made from, so the list
-  compares document content rather than revision alone. External transcript/graphic inputs are
-  not fully captured: GAP-009/018; repeated hashing/history persistence have GAP-007/012.
+  compares document content rather than revision alone. The fingerprint includes the transcript
+  words shown and the graphic files (GAP-009), and is kept between polls while they stay the same
+  (GAP-007). An export reads the transcripts as they were when Export was clicked and fails if a
+  graphic's files change before it ends (GAP-018). The history is written under one lock (GAP-012).
 - **Changes since the last export** (`export/changes.rs`, DLV-6): a finished video export
   keeps its edit in `exported-edit.json.gz` (newest only). The list diffs it with the edit now
   by content, not by walking history steps, so undone steps don't show and every time is in
@@ -654,8 +656,8 @@ narratives as open bugs.
 - `useDebouncedSave` captures both project and short identity. Pending changes flush on a
   short/view switch while the owner is still loaded; they drop when ownership is already
   different. Layout saves serialize with the latest acknowledged revision, coalesce adjacent
-  compatible snapshots and ignore late responses after ownership changes. This contract
-  does not automatically apply to independent audio/package save code (GAP-010/015/016).
+  compatible snapshots and ignore late responses after ownership changes. Audio changes have
+  their own queue (`lib/audioQueue.ts`, GAP-010), packages `lib/packageSaver.ts` (GAP-015/016).
 - `SearchPanel` invalidates in-flight replies even when clearing/shortening a query. UI source
   search snapshots root/document under the lock, searches via `spawn_blocking`, caches
   normalized transcripts with explicit save/delete and file-stamp invalidation, counts all
@@ -703,6 +705,126 @@ narratives as open bugs.
   Use transform-based movement; inspect the actual render and short-duration placements.
 - **Timeouts (QUAL-7):** the agent pipe gives up after 10 s of a busy app; the AI client's test
   server bounds its waits. Do not filter libtest's notice of tests running over 60 s.
+
+<a id="mac"></a>
+## Mac: the same code
+
+- **One media path.** The Mac uses the shared FFmpeg, wgpu and cpal code, as Windows does (22 Dec). Its own
+  Swift decoder, exporter, preview and sound were removed: they could not open WebM, which every graphic is,
+  and new features went only into the shared path. FFmpeg uses VideoToolbox for encoding. Sources up to
+  1600p are decoded on the processor (`hwaccel_for_stream`), because starting a VideoToolbox decoder made a
+  jump take 570 ms instead of 140. A preview that can't be drawn in the window falls back to JPEGs.
+- **The bundle.** FFmpeg is Martin Riedl's 9.1 for Apple Silicon. Build with `scripts/build-macos.sh`, check with
+  `.github/workflows/mac-dmg-check.sh`. The `.dmg` is signed ad hoc, with no Apple account by decision, and joins the draft release.
+- **Models** (words, faces, cut-out, depth, draft voice, sound split) run on the CPU through ONNX Runtime; the
+  local review model runs on Metal and is refused with under about 3.5 GB free.
+- **Measured** on an M1 with 8 GB, 1080p60: export at 1.6 to 1.8 times real time, the app at 335 MB (its FFmpeg
+  1.0 to 1.2 GB), the preview at 60 fps. In an exported 10 minute sync test sound and picture did not drift.
+
+What is left: [Roadmap](ROADMAP.md#mac).
+
+## Measuring and maintenance
+
+Moved here from `verification.md`, closed on 23 Dec 2026. Its older results:
+`git show 7cc6d76:docs/verification.md`. Test on copies of recordings, in a scratch project, and don't touch Rust
+while an agent run or an export is going.
+
+<a id="agent-edit-evaluation-eval-1"></a>
+### Agent edit evaluation (EVAL-1)
+
+Rerun after changes to cost or quality, with the same inputs. Record the build, model, exact prompts, tool
+trace, corrections and cost.
+
+- **Inputs:** copies of `Untitled 22 Oct 2026 2.aero` (7:10 tutorial) and `Untitled 22 Oct 2026 3.aero`
+  (1:40 take on another topic, so its footage must not be mixed in), from `Documents/AeroShootRec`.
+- **App:** a dev build with `AEROEDITS_MCP_DEV=dev` and a fresh project for each run.
+- **Runner:** [run.sh](plans/eval/run.sh), one headless Claude Code turn at a time with only the AeroEdits tools.
+  Set `EVAL_DIR` to a scratch folder holding an `mcp.json` that starts the dev program with `--mcp-stdio`, then
+  `bash <repo>/docs/plans/eval/run.sh T1 <absolute prompt file> [session id]`.
+- **Turns:** T1 edits the tutorial, T2 adds graphics, S1 makes a short from the take; each stops before export.
+- [tokens.py](plans/eval/tokens.py) shows what was read. A resumed session reports its total cost: subtract.
+- **Judge** cleanup, word endings, the right short, one style, readability, graphics that mean something, and
+  corrections. Count questions the preset already answers and pictures read one at a time.
+
+| Run | Calls and cost: T1, T2, S1 |
+|---|---|
+| 4, 24 Oct | 13 $0.191, 5 $0.080, 13 $0.122: together $0.393 |
+| 5, 1 Nov, more work done | 18 $0.237, 13 $0.161, 26 $0.293: together $0.691 |
+| S1 again, 1 Nov | 22 calls, $0.307 |
+
+<a id="speech-review-evaluation"></a>
+### Speech review evaluation
+
+The probe is `ai/review_probe.rs`; the labelled cases are in [plans/review-eval](plans/review-eval/). The English
+cases need the recordings on George's PC; the Greek ones run anywhere. In PowerShell, in `src-tauri`, with the build
+environment of `scripts/build-windows.ps1`:
+
+```powershell
+$env:AEROEDITS_REVIEW_CASE = (Resolve-Path ../docs/plans/review-eval/el-a.json).Path
+$env:AEROEDITS_REVIEW_ENGINES = 'rules,local,cloud'
+cargo test --release --lib --features local-llm review_probe -- --ignored --nocapture
+```
+
+`rules` runs alone; cloud engines cost credits. `AEROEDITS_REVIEW_DUMP=1` prints numbered words for labelling,
+`AEROEDITS_REVIEW_OUT` sets the report folder, `AEROEDITS_REVIEW_CLOUD_MODEL` another model.
+
+| Measured | Missed cuts and wrong cuts |
+|---|---|
+| English A to C, 18 cuts (21 Oct) | rules 11 and 2, local 9 and 12, cloud 5 and 2 |
+| Greek A, 19 cuts (21 Oct) | rules 15 and 0, local 10 and 1, cloud 1 and 0 |
+| Greek A by model, thorough (28 Nov) | `gpt-6-luna` 1 to 2 and 0, `gpt-4.1-mini` 8 to 12 and 0 to 1 |
+| English A to D, 33 cuts (2 Nov) | thorough 5 and 4, fast 2 and 3 |
+
+So the default model is `gpt-6-luna`, cloud fillers are cut directly, and retakes and local suggestions wait for
+a review. The samples are small, and the rules were tuned on these same recordings.
+
+### Speed to compare with
+
+- 11 minute recording, release build (Oct): open 52 ms, find 179 pauses 106 ms, edit 12 ms, seek 65 ms typical;
+  export 2.6 times real time on an RTX 3060, 1.8 with jump cuts. Compare with `src-tauri/src/perf.rs` and
+  `AERO_PROBE=<recording folder>`.
+- 8,000 clips on the timeline: an edit takes about 70 ms, since thin clips draw as one run (PERF-3).
+- The fallback preview keeps `jpeg-encoder` on two threads. libjpeg-turbo is about 2.7 times faster but adds a C
+  library to every build; look again only if a slow machine needs it.
+
+<a id="checks-qual-9"></a>
+### What runs where (QUAL-9)
+
+- `cloud-check.yml`: formatting, Linux tests, GPU set, smoke exports, clippy, front end. `ci.yml`: Windows, macOS, the
+  desktop shell, Parakeet, screenshots. A documents-only pull request checks its links and stops.
+- The graphics gate draws the templates a pull request changes, plus five at random when shared parts change. Run all
+  by hand (Actions → Graphics gate) before a release and after a new HyperFrames version.
+- Faceless renders run when faceless code changes, or by hand. Tests build with `--lib` and unoptimised.
+
+<a id="dependency-review"></a>
+### Dependency review
+
+Every quarter (next February 2027), or sooner for a security notice, a needed feature or a measured gain. Versions live in
+the lockfiles.
+
+| Part | Where, and what goes with it |
+|---|---|
+| Rust, Node | `rust-toolchain.toml`, `.nvmrc`, the workflows: keep them the same |
+| Front end | `front-end/package.json` and its lock |
+| Rust libraries | `src-tauri/Cargo.toml` and its lock |
+| Graphics | `src-tauri/graphics/runtime/package.json`, its lock and `graphics/runtime.rs`; HyperFrames is pinned at 0.8.228, with its Node, Chrome and GSAP |
+| FFmpeg | `src-tauri/scripts/fetch-ffmpeg.mjs`: a pinned month-end BtbN release, never "latest" |
+| Models, GPU pack | the download code and `cuda.rs`: hashes, licences, ONNX Runtime with CUDA |
+
+Read the changelog, update one coupled group on a branch, run the tests, then the GPU, speed and preview-against-export
+checks on real footage. For HyperFrames run the gate on every template; for review models the labelled cases. Check
+licences again, GSAP's too.
+
+Last round, 28 Nov: `Cargo.toml` asks for schemars' `chrono04` itself, since rmcp stopped; undici is held by an npm
+override. Left with no fix released: chrono, paste, proc-macro-error, ttf-parser and zbus are unmaintained, glib 0.18 is
+unsound (Linux shell only). `ort` is still a release candidate ([DEP-4](ROADMAP.md#dep-4)).
+
+<a id="fixed-bugs"></a>
+### Bug numbers (GAP)
+
+Code comments and tests cite `GAP-001` to `GAP-051`. All are fixed, closed or replaced; GAP-032 is a decision: old
+graphic folders are kept. The records: `git show 937cf4f:docs/gap.md`; the one-line list:
+`git show 7cc6d76:docs/gap.md`. A new bug takes the next number, 052, and its work goes in the [Roadmap](ROADMAP.md).
 
 ## Features built since 21 Nov
 
@@ -812,7 +934,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="fx-1"></a>**FX-1:** Cached per-recording camera segmentation for background removal/blur/replacement; composite in wgpu. 21 Nov, first part (`face/matte.rs`): MediaPipe selfie segmentation (Apache-2.0, 450 KB ONNX, downloaded on first use and checked by hash) finds the person 10 times a second of a camera stream in the background (about 11 ms a matte on the CPU), smoothed over time, kept as `mattes/<asset>.<stream>.bin` (256² deflated, about 4 KB a matte) in the asset's own time. 21 Nov, second part: the style's camera `background` (`none`, `blur`, `remove`, `color` with `backgroundColor`; Style panel, Frame, "Behind the person") draws the person over a blurred room, nothing (what is behind the camera shows; its ring and shadow go) or one colour, from the matte at the camera's own time, in the wgpu shader and the CPU path alike (`gpu_cpu_camera_backdrops_within_tolerance`). Mattes start the first time a frame asks for them; an export waits for them.
 - 22 Dec: a layout change within 200 ms of a cut in the video lands on it (`resolve`, `CUT_SNAP_US`), so no frame of the shot next to it flashes in the wrong layout. <a id="lay-5"></a>**LAY-5:** Graphics behind the person. Built 8 Dec: a graphic clip's effect `behindPerson` (Inspector → graphic → "Behind the person"; `effects` `behind_person`) draws it above the camera's room and under its person. The graphic goes in the pass under the captions, then `Scene::person_over` draws the camera layer again over it, sharing its texture, crop, shape, tilt and grade, cut out by the camera's FX-1 matte (backdrop mode 2), with no ring or shadow; preview and export draw it alike (`gpu_cpu_graphic_behind_the_person_within_tolerance`). Mattes start the first time it shows and an export waits for them; until they exist the graphic is drawn over the camera. Works with any layout that shows the camera, `presenter` and a short's full camera included. The graphic check skips the face check for it and flags words where the person stands (`graphic_words_behind_person`). Left: George keeping an STY-2 sample with it on the 25 Oct take.
 - <a id="lay-4"></a>**LAY-4:** Presenter cut-out layout, dependent on FX-1's matte. Built 21 Nov: the `presenter` layout (built-in "Presenter"; `right`, `sizePct` 40–90 of the height, `screen`) stands the camera's person, cut out of their room by the matte, on the bottom edge in front of the screen, with no ring or shadow; a move into or out of it takes the room away gradually. Mattes start the first time it shows and an export waits for them; until they exist the camera shows whole.
-- <a id="dlv-3"></a>**DLV-3:** Standalone alpha graphics, then constrained FCP7 XML/OTIO handoff. Test in the destination editor and report what was flattened. 21 Nov, first part (`export/graphics_out.rs`): `export` `file: graphics` (Export page, Graphics) writes each graphic on a shown track, as the export renders it (its slot, size and frame rate), as a QuickTime ProRes 4444 with alpha into `<name> graphics/`, named in timeline order with where it starts (`02 1m13.00s Section title.mov`). 22 Nov, second part (`export/handoff.rs`), for all three editors (George): `export` `file: editor` (Export page, For editors) writes `<name> for editors/` with the cut as `<name>.fcpxml` (FCPXML 1.9: Final Cut, Resolve) and `<name>.xml` (FCP7 XML: Premiere, Resolve), every clip on its track and time read from its own file (a recording's segment files), the graphics in `Graphics/`, and `Read me.txt` saying what is not carried over (layouts, zooms, crops, captions, sound cleanup and levels). Both files read back right in OpenTimelineIO's adapters. 14 Dec dogfood: a muted clip (not only a muted track) comes in turned off ([GAP-045](gap.md#gap-045)); each file's sound is described with its own channels and sample rate, so a mono microphone is not called stereo ([GAP-046](gap.md#gap-046)). Chapters come in as markers: FCPXML `chapter-marker`s on the storyline's gap, FCP7 XML sequence `marker`s (each where its moment plays in the edit, as in the MP4). In FCP7 XML each file states its own frame rate (29.97 as 30 with NTSC on), while clip times stay in the timeline's. In FCPXML each clip's in point (`start`) sits on its own file's frames, and places and lengths on the timeline's, so Final Cut has nothing to snap when the rates differ. Speed changes are carried, on pictures and their sound alike: FCPXML a two-point linear `timeMap` over the whole file, with the clip's `start` in its retimed time; FCP7 XML a constant Time Remap effect (`speed` in percent, a `graphdict` from the clip's in and out to the file's), with `in`, `out` and `duration` in retimed frames, as Final Cut 7, Premiere and Resolve write them. 14 Dec, a clip's hand-off: on a 9:16 short or clip each picture of another shape fills the frame, centred, as the app's export does (FCPXML `adjust-conform type="fill"`, FCP7 XML a Basic Motion `scale`); on the video a picture of another size is fitted (the editors' own default, and a Basic Motion `scale` for Premiere, which places it at 100%). The read-me says a short's own framing (which part of the screen, the stacked camera) is not carried.
+- <a id="dlv-3"></a>**DLV-3:** Standalone alpha graphics, then constrained FCP7 XML/OTIO handoff. Test in the destination editor and report what was flattened. 21 Nov, first part (`export/graphics_out.rs`): `export` `file: graphics` (Export page, Graphics) writes each graphic on a shown track, as the export renders it (its slot, size and frame rate), as a QuickTime ProRes 4444 with alpha into `<name> graphics/`, named in timeline order with where it starts (`02 1m13.00s Section title.mov`). 22 Nov, second part (`export/handoff.rs`), for all three editors (George): `export` `file: editor` (Export page, For editors) writes `<name> for editors/` with the cut as `<name>.fcpxml` (FCPXML 1.9: Final Cut, Resolve) and `<name>.xml` (FCP7 XML: Premiere, Resolve), every clip on its track and time read from its own file (a recording's segment files), the graphics in `Graphics/`, and `Read me.txt` saying what is not carried over (layouts, zooms, crops, captions, sound cleanup and levels). Both files read back right in OpenTimelineIO's adapters. 14 Dec dogfood: a muted clip (not only a muted track) comes in turned off (GAP-045); each file's sound is described with its own channels and sample rate, so a mono microphone is not called stereo (GAP-046). Chapters come in as markers: FCPXML `chapter-marker`s on the storyline's gap, FCP7 XML sequence `marker`s (each where its moment plays in the edit, as in the MP4). In FCP7 XML each file states its own frame rate (29.97 as 30 with NTSC on), while clip times stay in the timeline's. In FCPXML each clip's in point (`start`) sits on its own file's frames, and places and lengths on the timeline's, so Final Cut has nothing to snap when the rates differ. Speed changes are carried, on pictures and their sound alike: FCPXML a two-point linear `timeMap` over the whole file, with the clip's `start` in its retimed time; FCP7 XML a constant Time Remap effect (`speed` in percent, a `graphdict` from the clip's in and out to the file's), with `in`, `out` and `duration` in retimed frames, as Final Cut 7, Premiere and Resolve write them. 14 Dec, a clip's hand-off: on a 9:16 short or clip each picture of another shape fills the frame, centred, as the app's export does (FCPXML `adjust-conform type="fill"`, FCP7 XML a Basic Motion `scale`); on the video a picture of another size is fitted (the editors' own default, and a Basic Motion `scale` for Premiere, which places it at 100%). The read-me says a short's own framing (which part of the screen, the stacked camera) is not carried.
 - <a id="dlv-5"></a>**DLV-5:** Real 16:9→9:16 reformat preserving UI targets, cursor relationships and reading time. 22 Nov, first part (`reframe.rs`): where a screen fills a part narrower than the recording (a short, a 9:16 video), the view goes where the work is, planned once from the telemetry like a camera operator: still while clicks, the typing caret and where the pointer lands stay well inside it; an eased move (0.3 to 0.7 s) that arrives 0.6 s before a click or typing; at least 1.2 s held after each move to read. Zooms take over from it as they start. On by default (`followAction` in the short's look, Shorts → "Follow the work"). 22 Nov, second part: the whole video as a 9:16 version in one step (Export page, "9:16 version"; `export` `vertical: true`; `shorts::vertical_document`): the same edit, both pictures stacked as in a short where the video shows both, its sections kept, captions on when transcribed, as `<project> (vertical).mp4`, in the list of exports like the others. 29 Nov: the agent sees and checks it before it exports it (`storyboard`, `frame_render` and `check` with `short: "vertical"`; its findings are fixed on the video). 22 Dec: only a 9:16 or square canvas follows the work; side by side on a 16:9 video shows the middle of the screen, both sides cut equally (zooms still aim it).
 - <a id="dlv-6"></a>**DLV-6:** What changed since the last video export, each change at its time in the edit now, so George checks only those spots (idea 1 of the agentnativeinc/v2 review, picked 28 Nov). Built 28 Nov (`export/changes.rs`): a finished video export keeps the edit it was made from (`exported-edit.json.gz`, the newest only; shorts, files and the 9:16 version don't replace it); the list compares it with the edit now: cuts at the moment they closed up with the words they took out, time put back, graphics and images added, removed, moved, resized or changed, layout sections, zooms, screen effects, chapters, muted noises, caption words corrected since (1 Dec: the export keeps the words its captions showed; more than 10 in one sound are one line), then whole-video settings (layout, sound, captions, style, zoom settings, preset, track levels). Export page: "Changed since the last video export", each time moves the playhead there; agent: `export_status` `changes: true`.
 - <a id="snd-5"></a>**SND-5:** Neural noise removal. Built 22 Nov (`media/declick.rs`): Audio → Noise reduction → Neural (`noiseModel: neural`) runs RNNoise (`nnnoiseless`, BSD-3, model built in, about 100× real time on one core) once over each speech file where noise reduction is on, at 48 kHz and back, keeping every frame; mixed back so noise falls by the track's dB at most. Loudness and the other analyses measure the cleaned copy. Kept per model since 9 Dec (George's review): each model's own output, at 48 kHz before it is mixed back, is saved in the project's `cache/noise` (one file per recording, size and time, mouth-click and voice-chain settings, and model; not the amount). Switching models, going back to one, changing the amount or opening the project again reads it and only mixes it back. A changed recording gets a new file; nothing removes old ones but deleting the folder. About 190 kB a second a channel (a 17 min mono microphone: about 200 MB per model).
@@ -861,7 +983,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="snd-12-built"></a>**SND-12:** Sounds by job. Built 23 Dec. Tags group the library by what a sound is for (`sound_library::JOBS`: busted, confirmed, build-up, transition, fail, win, shock, joke). `library` `kind: sound` `op: list` ends with the ids for each job, the user's own first, and tells the agent to take another one the next time; the Sounds page has the jobs as filters. The first buzzer and chime are back as `buzzer-falling` and `chime-rising`. 18 CC0 sounds from Freesound, which George allowed, came the same day (quiz buzzers and chimes, a fail jingle, wins, an orchestra hit; sources in `assets/sounds/LICENSES.md`). Test: `sounds_are_grouped_by_job`.
 - <a id="take-1-built"></a>**TAKE-1:** The same thing said again in other words. Built 23 Dec (`said_twice.rs`). At the end of `fillers` (with retakes on, not on a short), neighbouring sentences on the edited timeline, across recordings, are compared by how their words begin, so Greek endings don't matter. Up to 25 pairs are listed with their times and both texts; the agent judges the meaning, asks the user, and cuts with `propose_cuts`. Nothing is cut by the finding itself. On the first GTA 6 edit it lists 15 pairs in 166 sentences: George's four, and none of the verdicts. Tests in `said_twice.rs`.
 - <a id="ovl-1-built"></a>**OVL-1:** Overlay library. Built 23 Dec. Nine built-in graphics tagged `overlay`: `like`, `subscribe` (button and bell), `comment`, `follow`, `share`, `next-video`, `channel-name`, `socials`, `progress-bar`. They are on the four parts, so they take the project's style. `language` (`en`, `el`) gives ready words where none are written; `at` puts them in a corner that keeps off the captions, the player's bar and a short's buttons. They have their own page, **Media** → **Overlays** (`GraphicsPanel` with `overlays`); user graphics tagged `overlay` show there too. The graphics rules say to use them only when the user or the preset asks, on the word that says it.
-- <a id="mem-1-built"></a>**MEM-1:** Memes and B-roll that get used, first part. Built 23 Dec. The GTA 6 and Gaming methods say when a clip fits and have the agent propose 3 to 5 with the time, the words and what the clip shows; only the kept ones are placed. The user's own clips come first in the library and in the agent's list (marked `mine`), and the page is called Memes & B-roll. What famous clips would need: [Famous clips](famous-clips.md). No clip was added.
+- <a id="mem-1-built"></a>**MEM-1:** Memes and B-roll that get used, first part. Built 23 Dec. The GTA 6 and Gaming methods say when a clip fits and have the agent propose 3 to 5 with the time, the words and what the clip shows; only the kept ones are placed. The user's own clips come first in the library and in the agent's list (marked `mine`), and the page is called Memes & B-roll. What famous clips would need: [Roadmap](ROADMAP.md#mem-1). No clip was added.
 - <a id="ui-20-built"></a>**UI-20:** The player bar. Built 23 Dec (`PreviewBar.tsx`, `scrub.ts`; George picked version C). One line under the preview with a scrub line above it: play, time, Note and speed in view; blur, hide, spotlight and the rest behind one effects button (`EffectsOverlay`), resolution and frame rate with the recorder notes behind one quality button. Every shortcut stays. Nothing is cut off at 360 px. Checked by `previewBar.test.ts` and the `2-bar-*` screenshots.
 - <a id="ui-23-built"></a>**UI-23:** One list in the Agent tab. Built 23 Dec (`lib/agentChange.ts`, `AgentPanel.tsx`). What waits for approval is on top, then what happened, newest first, each with an icon: waiting, accepted, not accepted, taken back. A row is one plain sentence with its time; details open on a click, with no tool names. Checked by `agentChange.test.ts` and the `2-agent-changes` screenshots.
 - <a id="ui-24-built"></a>**UI-24:** An export pauses the preview. Built 23 Dec (`PlaybackEngine::pause_if_playing`, called by the three ways an export starts in `commands/mod.rs`). The playhead stays; playing again during an export stays possible. Checked by `an_export_pauses_the_preview`.
@@ -876,7 +998,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="ui-31-built"></a>**UI-31:** Timeline rows fit the height by themselves. Built 23 Dec (`lib/laneFit.ts`). `fitRows` shares the room: picture and voice most, effects and music less, empty rows least, down to 28 px and then it scrolls. A row sized by hand keeps its size until "Fit rows". Heights follow the panel in 8 px steps, never the playhead.
 - <a id="ui-32-built"></a>**UI-32:** Export is a page in two steps. Built 23 Dec ([drawing](images/export-layout.jpg), `export/ExportPage.tsx`). It covers the editor, which stays mounted under it. Step 1 (`ExportStep.tsx`) makes the file; past exports and money spent fold under it. Step 2 (`UploadStep.tsx`) holds the package, the finished file, the channel and who sees it; it opens at any time and only its button waits for the file. `lib/exportTargets.ts` decides what the page is about: the full video, the open short, or the ticked ones, which alone bring the list with each one's state. An agent's upload opens step 2 and waits for the button.
 - <a id="pub-4-built"></a>**PUB-4:** See everything before an upload. Built 23 Dec. The Export page is about the video or one short or clip, and shows and edits its package at any time; `Package.agent_set` marks what an agent wrote until the user changes it. Every upload goes through one page (step 2 of [UI-32](#ui-32-built), `UploadStep.tsx`): the finished file playing (the `asset` protocol, opened only for this project's exports by `export_playable`), the thumbnail in a YouTube list, text, channel and release. With a window open an agent's `publish` upload only opens that page; without one it uploads as before. `release` takes "private" and "draft" as plain words.
-- <a id="ui-27-built"></a>**UI-27:** Two more Shorts layouts. Built 23 Dec (`SHORTS_LAYOUTS` in `dockLayout.ts`): the preview at the window's full height beside the timeline, or over it at any height; File menu, remembered apart from Edit.
+- <a id="ui-27-built"></a>**UI-27:** Two Shorts layouts, "Tall preview" and "Preview over the timeline", in the File menu. Built 23 Dec, since then part of the one layout ([UI-29](#ui-29-built)).
 - <a id="ui-28-built"></a>**UI-28:** The Agent tab scrolls in one place; each change names its sound, clip or graphic, and a run of the same kind folds into one line. Built 23 Dec (`agentChange.ts`).
 - <a id="chk-5-built"></a>**CHK-5:** Like, Comment and Share overlays are not "example text" (`Template::says_what_it_should`), and the Export page's check looks again by itself while graphics are still being drawn. Built 23 Dec.
 - <a id="agt-9-built"></a>**AGT-9:** `transcript_get` without `short` reads the video's timeline whenever the recording is on it, also when a take short uses it. Built 23 Dec.
@@ -885,7 +1007,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="gfx-12-built"></a>**GFX-12:** A graphic never hides the face. Built 23 Dec (`graphics/clear.rs`, `SceneEvaluator::graphic_move`). In a gaming preset (or with the choices' `graphics.clearFace`), what a graphic draws is measured from its render on a 64×64 grid; when it would cover more than 4% of the face at any moment it plays, the whole graphic is slid, and shrunk down to 35% if it must be, to where the frame is free: off the face first, then off the camera's part and the captions, then near its own size and place. One place for as long as it plays. The glow a verdict puts round the frame stays out of the move. Left alone: full cards, templates that aim or wipe (`AIMED`), graphics given to one part of a short, and ones on for over 30 s. Nothing is rendered again, so the video, a clip in another shape and the export agree; the live preview measures in the background and draws the frame again. The face comes from the cached face track, else the middle of the camera. `check` warns there from 8% of the face (35% elsewhere). Talking-head shorts keep the 22 Nov allowance. Checked by the tests in `clear.rs`; `face_probe` draws a real project's moments.
 - <a id="snd-18-built"></a>**SND-18:** Clips reach their loudness. Built 23 Dec (`media/polish.rs`, `EditLoudness`). One loud effect used to hold the whole clip's level down. The voice's own peaks now set how far the level may go up, an effect louder than that is turned down by itself while it plays, and the level is measured again until it is right (at most 6 rounds). Six stretches of the GTA 6 edit went from -15.2 to -18.4 LUFS to -14.0 to -14.2, peaks -1.1 dB or lower, 0.03% of samples in the limiter. Checked by `one_loud_effect_does_not_hold_a_clip_back` and `loudness_probe`.
 - <a id="mem-2-built"></a>**MEM-2:** B-roll from a recording shows its screen only. Built 23 Dec (`propose_edit` `broll`): the camera comes along only with `camera: true`, and a refusal names the media that have a picture. Checked by `a_recording_as_broll_shows_its_screen_and_not_its_camera`.
-- <a id="qual-9-built"></a>**QUAL-9:** Lighter tests. Built 23 Dec. What runs where, the times before and after, and what was dropped: [Verification](verification.md#what-the-checks-cost-qual-9).
+- <a id="qual-9-built"></a>**QUAL-9:** Lighter tests. Built 23 Dec. [What runs where](#checks-qual-9).
 - <a id="chk-4-built"></a>**CHK-4:** "Said twice" leaves words meant twice alone. Built 23 Dec (`check::ends_sentence`): the same words after a finished sentence (`.`, `!`, `?` or the Greek `;`) are no longer a warning; a start given up on ("I was... I was") still is. Checked by `words_said_again_after_a_finished_sentence_are_meant`.
 - <a id="fx-7-built"></a>**FX-7:** A freeze arrow in any colour, and an arrow graphic. Built 23 Dec. The `arrow` template puts its tip at `x`, `y` along `angle`, in a palette colour (red by default), over the moving picture. A freeze's arrow takes `color` and `amount` 0 leaves the rest as bright. The `effects` tool refuses an argument the kind does not use instead of dropping it (`EffectsArgs::fits`). Checked by `a_freeze_keeps_its_arrow_only_with_a_box`, `an_argument_a_kind_does_not_use_is_refused` and the graphics gate.
 - <a id="snd-14-built"></a>**SND-14:** A sound on every graphic in gaming videos. Built 23 Dec (`graphic_sounds.rs`). When the preset wants it (the choices' `graphics.sounds`, else any preset that keeps game moments), placing a graphic on the video places a fitting sound in the same step, 8 dB down (4 for verdicts and thunder), unless an effect already starts near; each verdict takes the busted or confirmed sound used least so far. A progress bar has none. `check` notes a graphic that comes in silent (`graphic_silent`). Tutorials are unchanged. Not on clips and shorts, and moving or deleting the graphic leaves its sound. Checked by `a_graphic_in_a_gaming_video_brings_its_sound`.
@@ -917,10 +1039,10 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="fx-5"></a>**FX-5:** LUT import/simple grade with preview/export parity. Built 28 Nov (`render/grade.rs`): the style's `frame.camera.grade` (Style panel, Frame, "Camera colour"): exposure (stops), contrast, saturation, warmth and (since 23 Dec) tint, then a 3D `.cube` LUT (imported into the project's `luts/` from the panel or by `media_import`) at an amount. The whole grade is baked once into a 33³ table that the wgpu shader samples as a 3D texture and the CPU path samples the same way (`gpu_cpu_graded_camera_within_tolerance`, with and without a blurred or removed backdrop). Since 22 Dec `frame.screen.grade` ("Screen colour") does the same for the screen picture, its blurs and lenses, and a `blur` background made of it; blurs behind graphics follow whichever picture they blur. Each grade covers the whole video. A backdrop colour, the cursor and shadows are never graded. A missing LUT is left out and the rest still applies.
 - <a id="grd-1-built"></a>**GRD-1, first part:** the camera's colour measured from its own frames. Built 23 Dec (`render/auto_grade.rs`). About 24 small frames over every camera file; white balance from the densest near-grey colour when it covers 8% of the picture (else left alone, so coloured room lights stay), only as far as keeps the face a skin hue; brightness and contrast from the 1st and 98th percentile of luma, held back so the face's lighter parts stay under 0.68 and black stays above nothing. No face found: at most half a stop brighter. **Auto** beside "Camera colour" sets the sliders in the style, which every project with that style shares; the `camera_colour` tool (behind `more`) only answers the values.
 - <a id="loop-1"></a>**LOOP-1:** Use accepted/rejected proposals, restored cuts and redone graphics to propose improvements to methods, styles and templates. User accepts each change; no hidden learning. 21 Nov, first part (`corrections.rs`): `proposals_list` `corrections: true` counts what the user did with the agent's work on a project (cut items accepted and rejected by kind with examples, timeline edits turned down, actions undone, their own steps since: time put back, graphic files, zooms, layouts), and the skill sends a repeated correction to `propose_rule` for the user to accept.
-- <a id="cost-3"></a>**COST-3:** Cheaper narrow reviewers, retained only if EVAL-1 quality holds. 28 Nov: the default AI model is now `gpt-6-luna`, a quarter of `gpt-4.1-mini`'s price. On the portable Greek case it missed 1–2 of 19 cuts with no wrong ones, against 8–12 misses for the old default ([Verification](verification.md#cheaper-review-model-cost-3-28-nov)). It is also the model the English cases were measured with.
+- <a id="cost-3"></a>**COST-3:** Cheaper narrow reviewers, retained only if EVAL-1 quality holds. 28 Nov: the default AI model is now `gpt-6-luna`, a quarter of `gpt-4.1-mini`'s price. On the portable Greek case it missed 1–2 of 19 cuts with no wrong ones, against 8–12 misses for the old default ([measured](#speech-review-evaluation)). It is also the model the English cases were measured with.
 - <a id="ver-1"></a>**VER-1:** Repeat Windows bridge-to-export verification on macOS when macOS work resumes. 28 Nov, the part CI can do: `scripts/bridge-export-check.sh` runs in the macOS CI job (and the same on Linux). An agent's calls go through `aeroedits --mcp-stdio` to `aeroedits serve` over the macOS socket: handshake, tool list, `create` from the smoke recording, `status`, `export` and `export_status`. ffprobe then checks the MP4 (6 s, picture and sound); the file and logs are kept as the `macos-bridge-check` artifact.
 - <a id="pub-1"></a>**PUB-1:** Generated thumbnails. Built 20 Nov (`publish/generate.rs`): Export page "Draw it" and `publish op: thumbnail` with `brief` draw one in the project's style (colours, `thumbnail` rules, references marked `thumbnail`) with an OpenRouter image model (about 7 cents), cut to 16:9 at 1280×720 JPEG, flagged when flat at 160 px. A style's thumbnail look is `Style.thumbnail` (rules) and its references marked `thumbnail`; Broadsheet has rules, no style has example thumbnails yet. Reworked 9 Dec: the photo library (`photo_library.rs`, `<config>/photos/` with `photos.json`: id, file, label) holds the user's own pictures (faces, products, screens); the Export page's "Photos to put in it" adds, picks (at most 4) and removes them, and agents use `library kind: photo` (list/show as a board, save with `file` and `note`, remove) and `publish` `photos`. Picked photos go to the image model first, each named by its label in the prompt ("keep a face exactly theirs"), the style's thumbnail references after them. Every picture prompt (thumbnails and `library` image draw) is first rewritten by the text model in the AI review settings (`generate::Improved`, JSON `{prompt}`, at most 200 words, keeps quoted words and facts); its cost joins the picture's, and the result notes say the prompt sent. With no text model set up, or when it fails, the prompt goes as written and the note says why. 14 Dec: a thumbnail from a frame (of the edit or an export) is drawn at the picture's own size, at most 1920 on its long side, so a short's is 1080×1920 (it was blown up to 1920×3412); one over 2 MB shrinks within 1920×1080, or 1080×1920 when it stands.
-- <a id="gam-1-built"></a>**GAM-1:** Gameplay clip formats. Built 12 Dec. `clips` pieces (and `create`) take edited time (`fromUs`/`toUs`) as well as words, for play with no speech. `op: frame` with `clip` (and `piece`) sets `focusX`/`focusY` (0-1 on the picture) and `zoom` (1-3) on its screen and overlay clips (`ShortLayout.screenClips`, by clip id; it replaces the short's zoom, pan and following there, and applies even where the screen is fitted), to keep a HUD out of 9:16. `op: replay` plays a piece's (or the clip's) last `replayS` again at `speed` with no sound (`shorts::insert_replay`; a still only holds longer). The replay's pictures get new ids and their originals' framing; what follows keeps its ids ([GAP-048](gap.md#gap-048)). A new clip starts with no framing of its own, since framing is by clip id ([GAP-049](gap.md#gap-049)), and `check` does not call a copy played slower repeated footage ([GAP-050](gap.md#gap-050)). `op: stack` makes a clip of two pieces lined up on `alignUs`, for as long as both last: each piece's screen pictures on an overlay track of their own with the new `Fit::Top` / `Fit::Bottom` (each fills its half, cover-cut, framing honoured; `Scene::push_overlay_in`), the top piece's sound (`shorts::stack_sequence`). `graphic_add` with `short` (a clip) places graphics on the clip's own timeline (`project_clip_graphics_add_impl`, via `under_take::put`). New `rank` template (#5 to #1, a bar that fills toward #1); myth tests use `verdict`. The Clips method has the formats (stunt attempts, two at once, myth test, ranking) and never offers a highlight scan. In the Clips tab (13 Dec), a clip's Look panel has Framing (across, down, zoom; Reset), Slow replay (seconds, speed) and Stack with… (a clip or piece for each half, a moment in each to line up) sections; framing and replay work on the whole clip or one piece. They call `project_clip_frame`, `project_clip_replay` and `project_clip_stack`, which share `shorts::frame_clip`, `replay_clip` and `stacked_clip` with the `clips` tool. 14 Dec: `clips` list says, on each clip's own timeline, where it is framed by hand and where a replay plays, and for a stacked clip where its bottom half is in the video.
+- <a id="gam-1-built"></a>**GAM-1:** Gameplay clip formats. Built 12 Dec. `clips` pieces (and `create`) take edited time (`fromUs`/`toUs`) as well as words, for play with no speech. `op: frame` with `clip` (and `piece`) sets `focusX`/`focusY` (0-1 on the picture) and `zoom` (1-3) on its screen and overlay clips (`ShortLayout.screenClips`, by clip id; it replaces the short's zoom, pan and following there, and applies even where the screen is fitted), to keep a HUD out of 9:16. `op: replay` plays a piece's (or the clip's) last `replayS` again at `speed` with no sound (`shorts::insert_replay`; a still only holds longer). The replay's pictures get new ids and their originals' framing; what follows keeps its ids (GAP-048). A new clip starts with no framing of its own, since framing is by clip id (GAP-049), and `check` does not call a copy played slower repeated footage (GAP-050). `op: stack` makes a clip of two pieces lined up on `alignUs`, for as long as both last: each piece's screen pictures on an overlay track of their own with the new `Fit::Top` / `Fit::Bottom` (each fills its half, cover-cut, framing honoured; `Scene::push_overlay_in`), the top piece's sound (`shorts::stack_sequence`). `graphic_add` with `short` (a clip) places graphics on the clip's own timeline (`project_clip_graphics_add_impl`, via `under_take::put`). New `rank` template (#5 to #1, a bar that fills toward #1); myth tests use `verdict`. The Clips method has the formats (stunt attempts, two at once, myth test, ranking) and never offers a highlight scan. In the Clips tab (13 Dec), a clip's Look panel has Framing (across, down, zoom; Reset), Slow replay (seconds, speed) and Stack with… (a clip or piece for each half, a moment in each to line up) sections; framing and replay work on the whole clip or one piece. They call `project_clip_frame`, `project_clip_replay` and `project_clip_stack`, which share `shorts::frame_clip`, `replay_clip` and `stacked_clip` with the `clips` tool. 14 Dec: `clips` list says, on each clip's own timeline, where it is framed by hand and where a replay plays, and for a stacked clip where its bottom half is in the video.
 - <a id="gam-2-built"></a>**GAM-2 (steps 1 and 2):** Keep game moments. Built 12 Dec: `silence` with `protect` (a game or video sound) and `keepGameMoments: true` (default: the cleanup setting `secondaryGuard`, `anySound` unless set to `keepGameMoments`) keeps a silent-mic pause where the game speaks (speech found in the game sound or its transcript, gaps under 1.5 s bridged so a cutscene stays whole) or where action happens: keyboard and mouse bursts from the recording's telemetry (`RecordingActivity::action_bursts`) and game-sound spikes above its own median level (`scan_secondary_game_moments`), both scaled by the cleanup setting `actionSensitivity` (0 to 1, default 0.5). Game sound that can't be read stays protected. What is left is cut only when 4 s or longer, with 300 ms kept before each kept moment. Works for both `mode: silence` and `mode: gaps`; the answer lists kept stretches as "game dialogue" or "action" with their times. Off by default, so silence cutting without it is unchanged. The Jump cuts panel's settings (13 Dec) have a "Keep game moments" switch and an "Action sensitivity" slider, saved as the cleanup settings `secondaryGuard` and `actionSensitivity`; a scan with Two sources sends them, so the second source (the game sound) keeps only its speech and action. 14 Dec: the agent's `scan` names it beside game sound and, with game sound on the timeline, adds the dry run of `silence` keeping game moments, so the first estimate of a gaming edit is the one it will run. Not built: step 3 (screen motion or a short-clip check for car radio vs cutscene).
 - <a id="gam-3-built"></a>**GAM-3:** Gaming preset and mute only me. Built 12 Dec: the built-in `Gaming` preset (story gameplay walkthroughs, `methods/gaming.md`) sets the screen to the whole frame, captions off, hard layout cuts and cleanup `secondaryGuard: keepGameMoments` (GAM-2), and its choices say no zooms, no graphics and chapters; Tutorial is unchanged. The cleanup setting `muteOnly` (Cleanup panel, "Mute me instead of cut"; off by default) makes every cutting pass on the video (silence, gaps, fillers, retakes) mute only the microphones over its ranges (`speech_mutes`, `add_mutes`: one undo step, in each mic's own time) instead of cutting every track; picture, game sound and length stay, and the agent's answer says so. A short's take is still cut. `transcribe` lists words that mix alphabets, or Cyrillic words in mostly Greek or Latin speech (`language::mixed_alphabet_words`), as likely mishearings to fix, never to cut.
 - <a id="gam-6-built"></a>**GAM-6:** What an agent that sees and hears gets. Built 12 Dec. `storyboard` tile lines (and each `board` image line, and `timeline_view`'s answer) add the stretch's clicks, keys and scrolls from the recorder's telemetry, the game sound's level (mean and peak dB, from the waveform of the first Background sound; a short's or clip's on its own timeline since 14 Dec) and what the game says (the first transcribed Background sound, spans joined across gaps under 1.5 s). `timeline_view` `slice: video|sound` renders its range, 20 s at most, as it will export: a 640x360 15 fps MP4 with sound or a WAV, in the "AeroEdits samples" temporary folder (`frames::slice`, sharing the range cut with `sample_clip`). The skill's Looking at the edit and the Gaming method say slices settle only a stretch in doubt, never a whole recording. 14 Dec: a tile line also names the hits starting in it (`hits: shake, pop "NO WAY", snap zoom`: whole-frame effects, freeze frames, sound effects and pop words), so a high-energy edit's storyboard shows where its moments are hit.

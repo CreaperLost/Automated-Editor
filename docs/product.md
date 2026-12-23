@@ -1,7 +1,7 @@
 # Product and direction
 
 Status reconciled 8 November 2026; built does not mean accepted on a real production. [Roadmap](ROADMAP.md) owns unfinished work;
-[Verification](verification.md) distinguishes built behavior from measured results.
+what George still has to try is in its [checks](ROADMAP.md#checks-waiting-on-george).
 
 ## Purpose and success
 
@@ -39,15 +39,13 @@ cost per accepted video, including rendering, corrections and human review.
 Faceless production, research/watchlist/demand, script/review validation, narration, Broadsheet
 style/image library and visual coverage checks are implemented. App-wide packages include
 title, description, tags, disclosure, chapters and image/frame thumbnails; Zernio requests
-private, scheduled or draft uploads with a retry journal. Generated thumbnails, Script/image-
-library panels, faceless sound/automation completion and release checks remain in
+private, scheduled or draft uploads with a retry journal. What is left is in the
 [Roadmap](ROADMAP.md#fcl). Architecture owns the [implementation](architecture.md#faceless-productions-and-publishing).
-No full new-story production or live upload is certified by this documentation pass.
+One full short was made in the cloud on 9 Nov, and the first private upload worked on 23 Dec; no faceless
+video has gone from idea to upload yet.
 
-Known correctness limits (including narration identity, cross-project publishing, autosave,
-linked restores and captions) are in [gap.md](gap.md). Quote/digit checks do not establish
-truth, magnitude or units; sampled graphic checks do not establish continuous clearance or
-phone readability. See [acceptance still required](verification.md#faceless-and-publish-acceptance).
+Quote and number checks do not establish truth; sampled graphic checks do not establish continuous clearance or
+phone readability. See [what is left](ROADMAP.md#fcl).
 
 ## Editing contract
 

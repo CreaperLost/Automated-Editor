@@ -46,7 +46,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |
 | `test/fixtures/` | 6 s screen/voice/clip media (`scripts/make-fixtures.sh` regenerates) |
-| `docs/` | HANDOFF, ROADMAP, product, architecture, verification, Mac, Aero Studio, gap ([index](docs/README.md)) |
+| `docs/` | HANDOFF, ROADMAP (Mac too), product, architecture, Aero Studio, style references ([index](docs/README.md)) |
 
 ## Setup and commands (Ubuntu, confirmed in CI)
 
@@ -121,7 +121,7 @@ show that a pipeline change works; describe what the frames show in the PR.
   open the PR only after function and quality are checked locally; no drive-by refactors.
 - Run `bash scripts/test-all.sh --changed` before finishing,
   and say in the PR what you ran and what passed. CI runs the same on every PR.
-  The macOS job is optional: merge without waiting for it, and note a real failure in the Mac roadmap.
+  The macOS job is optional: merge without waiting for it, and note a real failure in the [Mac roadmap](docs/ROADMAP.md#mac).
 - PR description: **what changed**, **how it was verified** (commands and results, the smoke
   test's summary line), and **what George should check** (the click path to it, and what the frame
   snapshots you looked at show).
