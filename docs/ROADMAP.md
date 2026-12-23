@@ -27,15 +27,16 @@ This table decides what comes next; the sections below hold the details, and the
 | 7 | Better background removal (needs the PC) | [LAY-6](#lay-6) |
 | 8 | More for gaming | [GTA-2](#gta-2), [HYP-1](#hyp-1), [HYP-5](#hyp-5), [HYP-7](#hyp-7), [GAM-1](#gam-1), [GAM-2](#gam-2), [GAM-4](#gam-4) |
 | 9 | Editing extras: camera and voice in sync, versions of a short, websites as B-roll, colour per clip, 3D graphics | [SYNC-1](#sync-1), [VAR-1](#var-1), [WEB-1](#web-1), [GRD-1](#grd-1), [SND-11](#snd-11), [KIT-11](#kit-11) |
-| 10 | Aero Studio, record and live: recorder link, TikTok and Instagram, livestreams | [STU-4](transition-to-aero-studio.md#stu-4), [STU-10](transition-to-aero-studio.md#stu-10), [STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12) |
+| 10 | Aero Studio, recorder link, in today's app | [STU-4](transition-to-aero-studio.md#stu-4) |
 | 11 | Faceless videos: new kinds and characters | [FCL](#fcl), [GEN-1](#gen-1), [GEN-2](#gen-2), [GEN-3](#gen-3), [GEN-4](#gen-4), [GEN-5](#gen-5) |
 | 12 | Later: free local model, AI-made shots, learning from George's edits | [EVAL-3](#eval-3), [GEN-6](#gen-6), [RES-9](#res-9), [LOOP-1](#loop-1) |
 | 13 | Aero Studio, base: home screen and the two channels | [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 14 | Thumbnails and Publish pages. **Talk with George first** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 15 | Ideas and research | [TRK-1](#trk-1), [TRK-2](#trk-2), [TRK-3](#trk-3), [TRK-4](#trk-4), [TRK-5](#trk-5), [TRK-6](#trk-6), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 14 | Aero Studio, TikTok and Instagram, then livestreams | [STU-10](transition-to-aero-studio.md#stu-10), [STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12) |
+| 15 | Thumbnails and Publish pages. **Talk with George first** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 16 | Ideas and research | [TRK-1](#trk-1), [TRK-2](#trk-2), [TRK-3](#trk-3), [TRK-4](#trk-4), [TRK-5](#trk-5), [TRK-6](#trk-6), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 
-Block 10 before 13: the recorder link works from today's app; pages of the new shell (TikTok and
-Instagram, Live) need STU-2 first, so either they get a plain page now or they wait for block 13.
+STU-10 and the live pages come after block 13 (George, 23 Dec), since they sit inside the new home
+screen. STU-10 starts from today's Export page; block 15 then gives it its own.
 Items whose only work left is George's look are in [Checks waiting on George](#checks-waiting-on-george)
 and in the "built" rows.
 
