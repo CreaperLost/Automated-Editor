@@ -414,6 +414,11 @@ CUDA and the local model in 12 minutes: an installer of 137.79 MiB, its binary a
 Rich header, and the binary answered MCP `initialize` and listed 32 tools. That installer was
 not installed or run.
 
+On 23 Dec the same script took about 18 minutes on George's PC: it compiled the app twice (5.5 and
+6 minutes) and packed for 5.5. It now compiles once and packs with zlib: 7 min 58 s, of which 5 min
+13 s compiling and 1 min 42 s packing, for an installer of 248 MiB instead of 191. `-Small` keeps
+the LZMA packing for releases; that option was not run.
+
 Suite: 708 tests and 53 probes before, in 26.6 s on its first run; 710 and 49 after removing
 obsolete ones and adding shared-helper tests, 20.7 s first run, then 17.6 and 17.8 s. No warm
 baseline was taken, so most of that gap may be the first run's scan. The removals were not

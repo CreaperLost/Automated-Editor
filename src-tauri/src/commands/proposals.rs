@@ -65,6 +65,42 @@ pub fn proposals_list_impl(
     Ok(proposals::view(reader, &proposals::load(reader.root())?))
 }
 
+/// The agent's plan as a checklist (AGT-6): the `- [ ]` lines of the project's `plan.md`.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanSteps {
+    pub project_handle: String,
+    pub items: Vec<PlanStep>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanStep {
+    pub text: String,
+    pub done: bool,
+}
+
+pub fn project_plan_steps_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<PlanSteps, String> {
+    let root = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        reader.root().to_path_buf()
+    };
+    let plan = crate::mcp::plan::load(&root)?.unwrap_or_default();
+    let items = crate::mcp::plan::steps(&plan)
+        .into_iter()
+        .map(|(text, done)| PlanStep { text, done })
+        .collect();
+    Ok(PlanSteps {
+        project_handle,
+        items,
+    })
+}
+
 /// Downloads stock batch `batch_id`'s files with `fetch` and imports them with their licences,
 /// one undo step; the batch is then accepted.
 pub(crate) fn accept_stock(
@@ -228,6 +264,26 @@ pub fn proposal_undo_run_impl(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_plans_steps_come_from_the_open_project_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = crate::project::folder::create_project_folder(dir.path(), "P", None).unwrap();
+        let state = AppState::new();
+        let opened =
+            super::super::open_project_impl(&state, folder.to_string_lossy().into()).unwrap();
+        let steps = || project_plan_steps_impl(&state, opened.project_handle.clone());
+        assert!(steps().unwrap().items.is_empty(), "no plan yet");
+        std::fs::write(folder.join("plan.md"), "# Plan\n- [x] Cuts\n- [ ] Zooms\n").unwrap();
+        assert_eq!(
+            serde_json::to_value(steps().unwrap().items).unwrap(),
+            serde_json::json!([
+                { "text": "Cuts", "done": true },
+                { "text": "Zooms", "done": false }
+            ])
+        );
+        assert!(project_plan_steps_impl(&state, "another".into()).is_err());
+    }
 
     /// Windows refuses to replace a read-only file, which stands in for a locked or unwritable
     /// proposals file.

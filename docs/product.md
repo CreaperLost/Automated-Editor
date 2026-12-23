@@ -18,7 +18,8 @@ The Rust port replaces the old unattended Python explainer; there is no timer or
 
 The user's own agent edits through MCP or `aeroedits do`; AeroEdits owns the timeline,
 deterministic editing and rendering. Existing in-app transcription and review models remain.
-There is no in-app chat. Success means accurate, readable, revisable tutorials at a lower
+There is no in-app chat yet; one on the user's ChatGPT plan is planned
+([CHAT](ROADMAP.md#chat)). Success means accurate, readable, revisable tutorials at a lower
 cost per accepted video, including rendering, corrections and human review.
 
 ## What is built
@@ -33,6 +34,7 @@ cost per accepted video, including rendering, corrections and human review.
 | Graphics | Editable HyperFrames compositions, shared style, library reuse, font/reading-time checks, sampled composite checks, in-context sample clips and reversible versions. Templates include timeline cuts, prompt/reply, counters, before/after, app clicks, linked steps and stacks, and two in 3D with three.js (a 3D title, a device showing a picture of the recording; GFX-9). GFX-8 was kept by George on 1 Nov. |
 | Shorts and clips | Shorts start from a separate take, cleaned normally, with chosen footage and graphics beneath it. Clips select ideas from the main video's kept words, including gathered pieces with their own timeline and resync. Captions support emphasis and corrections. |
 | Review and delivery | `check` for the video or a selected short, including graphics over a face or the captions, words under a platform's bars, a template graphic still showing its example text and a graphic that does not match what is said over it (number, count, timing, captions), storyboard and graphic sheets; H.264/AAC video, subtitle/transcript/audio files, optional export queue and delivery history. Default-path repeat exports choose an unused numbered filename (FIX-11); explicit destinations keep their chosen path. |
+| Agent activity | The Agent panel and a pill in the top bar say in plain words what the user's agent is doing and for how long, when a step may be stuck, and how far its plan is; a rewritten graphic is announced over the preview ([AGT-6](architecture.md#agt-6)). |
 | Preset Run | The app runs initial scan/transcription/cleanup steps on request, guarded, with local steps by default and online steps only when allowed for the run. For a faceless production it runs the app-owned steps of its stage (reading the reports, the visuals check, opening sound and music) and never a paid one. It stops where the method asks or the agent takes over; it does not start an agent session. |
 
 Faceless production, research/watchlist/demand, script/review validation, narration, Broadsheet

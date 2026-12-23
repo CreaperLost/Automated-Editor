@@ -7,6 +7,7 @@
 //! no network port is involved, so there is no token to keep. No tool runs scripts or
 //! touches files outside the project. It is off until the user turns it on.
 mod actions;
+mod activity;
 pub mod bridge;
 pub mod cli;
 pub mod clients;
@@ -23,7 +24,7 @@ mod layouts;
 mod library;
 pub(crate) mod look_check;
 mod moments;
-mod plan;
+pub(crate) mod plan;
 mod pop_words;
 mod presets;
 mod propose;
@@ -73,6 +74,8 @@ pub trait Host: Send + Sync + 'static {
     /// The agent moved the user's preview to `_at_us` to show them a moment: the editor
     /// leaves Shorts for the video and brings the playhead into view.
     fn show_moment(&self, _at_us: u64) {}
+    /// The agent rewrote graphic `_id`: the preview says so once it shows it (AGT-6).
+    fn graphic_updated(&self, _id: &str, _name: &str) {}
     /// Accept proposals as they arrive.
     fn autopilot(&self) -> bool {
         false
@@ -115,11 +118,19 @@ fn save_settings(dir: &Path, settings: &McpSettings) -> Result<(), String> {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Activity {
+    /// The running call's id.
+    pub id: u64,
     pub at: String,
+    /// When it ended, in ms since 1970.
+    pub ended_at_ms: u64,
     /// The agent's name for itself, such as `claude-ai` or `codex`.
     pub client: Option<String>,
     pub tool: String,
+    /// What it did, in plain words ([`activity::label`]).
+    pub label: String,
     pub ok: bool,
+    /// The user stopped it, or the agent hung up: not a failure.
+    pub stopped: bool,
     pub millis: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -156,6 +167,13 @@ pub struct Working {
     pub id: u64,
     pub client: Option<String>,
     pub tool: String,
+    /// What it is doing, in plain words ([`activity::label`]).
+    pub label: String,
+    /// When it started, and when it last said how far it got, in ms since 1970.
+    pub started_at_ms: u64,
+    pub news_at_ms: u64,
+    /// It may say nothing for long (rendering, exporting): never shown as stuck.
+    pub may_be_quiet: bool,
     /// 0 to 1, once the call has said.
     pub fraction: Option<f64>,
     pub message: Option<String>,
@@ -171,6 +189,9 @@ impl PartialEq for Working {
             self.id,
             &self.client,
             &self.tool,
+            &self.label,
+            self.started_at_ms,
+            self.news_at_ms,
             self.fraction,
             &self.message,
             self.stopping,
@@ -178,6 +199,9 @@ impl PartialEq for Working {
             other.id,
             &other.client,
             &other.tool,
+            &other.label,
+            other.started_at_ms,
+            other.news_at_ms,
             other.fraction,
             &other.message,
             other.stopping,
@@ -228,10 +252,16 @@ static SERVER: Mutex<Server> = Mutex::new(Server {
     next_call: 0,
 });
 
-fn record(activity: Activity) {
-    let mut server = SERVER.lock();
-    server.activity.push_front(activity);
-    server.activity.truncate(ACTIVITY_KEPT);
+/// Now, in ms since 1970 (what the windows' clocks count in).
+fn now_ms() -> u64 {
+    chrono::Utc::now().timestamp_millis().max(0) as u64
+}
+
+/// The name of graphic `id` in the open project.
+fn graphic_name(state: &AppState, id: &str) -> Option<String> {
+    let opened = state.opened_project.lock();
+    let asset = opened.as_ref()?.document().asset(id)?;
+    asset.is_graphic().then(|| asset.name.clone())
 }
 
 /// The tool a call runs, as the app shows it: `more` calls show the tool behind them, so the
@@ -500,6 +530,8 @@ impl rmcp::ServerHandler for Handler {
         let agent = client.clone().unwrap_or_else(|| "agent".into());
         let stop = Arc::new(tools::Stop::default());
         let shown_name = shown_tool_name(tool.name, &args);
+        // Without a graphic's name until the call runs: looking it up can wait on the project.
+        let label = activity::label(tool.name, &args, &|_| None);
         let call = {
             let mut server = SERVER.lock();
             server.next_call += 1;
@@ -508,6 +540,10 @@ impl rmcp::ServerHandler for Handler {
                 id,
                 client: client.clone(),
                 tool: shown_name.clone(),
+                label: label.clone(),
+                started_at_ms: now_ms(),
+                news_at_ms: now_ms(),
+                may_be_quiet: activity::may_be_quiet(&shown_name),
                 fraction: None,
                 message: None,
                 stopping: false,
@@ -540,12 +576,25 @@ impl rmcp::ServerHandler for Handler {
                 }
             }
         });
+        let blocking_stop = stop.clone();
         let outcome = tokio::task::spawn_blocking(move || {
+            let stop = blocking_stop;
+            let named = activity::label(tool.name, &args, &|id| graphic_name(host.state(), id));
+            let renamed = {
+                let mut server = SERVER.lock();
+                let entry = server.working.iter_mut().find(|w| w.id == call);
+                entry.is_some_and(|w| std::mem::replace(&mut w.label, named.clone()) != named)
+            };
+            if renamed {
+                host.activity_changed();
+            }
+            let rewritten = activity::rewritten_graphic(tool.name, &args);
             let progress_host = host.clone();
             let report = move |fraction: f64, message: &str| {
                 if let Some(entry) = SERVER.lock().working.iter_mut().find(|w| w.id == call) {
                     entry.fraction = Some(fraction);
                     entry.message = Some(message.to_string());
+                    entry.news_at_ms = now_ms();
                 }
                 progress_host.activity_changed();
                 let _ = progress_tx.send((fraction, message.to_string()));
@@ -560,6 +609,11 @@ impl rmcp::ServerHandler for Handler {
             if ctx.proposals_were_changed() {
                 host.proposals_changed();
             }
+            if let (Ok(_), Some(id)) = (&out, rewritten) {
+                if let Some(name) = graphic_name(host.state(), &id) {
+                    host.graphic_updated(&id, &name);
+                }
+            }
             out
         })
         .await
@@ -567,16 +621,26 @@ impl rmcp::ServerHandler for Handler {
         // rmcp cancels the call's token once it answers, too.
         cancelled.abort();
         let _ = forward.await;
-        SERVER.lock().working.retain(|w| w.id != call);
+        {
+            let mut server = SERVER.lock();
+            let entry = server.working.iter().position(|w| w.id == call);
+            let label = entry.map_or(label, |at| server.working.remove(at).label);
+            server.activity.push_front(Activity {
+                id: call,
+                at: chrono::Local::now().format("%H:%M:%S").to_string(),
+                ended_at_ms: now_ms(),
+                client,
+                tool: shown_name,
+                label,
+                ok: outcome.is_ok(),
+                stopped: outcome.is_err() && stop.stopped(),
+                millis: started.elapsed().as_millis() as u64,
+                error: outcome.as_ref().err().cloned(),
+            });
+            server.activity.truncate(ACTIVITY_KEPT);
+        }
+        // After it is listed: the windows read the list when told.
         self.host.activity_changed();
-        record(Activity {
-            at: chrono::Local::now().format("%H:%M:%S").to_string(),
-            client,
-            tool: shown_name,
-            ok: outcome.is_ok(),
-            millis: started.elapsed().as_millis() as u64,
-            error: outcome.as_ref().err().cloned(),
-        });
         let image = |bytes: Vec<u8>, mime: &str| {
             use base64::Engine;
             ContentBlock::image(
@@ -1019,7 +1083,11 @@ mod tests {
         );
         let activity = SERVER.lock().activity.clone();
         assert!(activity.iter().any(|a| a.tool == "transcript_get"
+            && a.label == "Reading the transcript"
             && a.ok
+            && !a.stopped
+            && a.id > 0
+            && a.ended_at_ms > 0
             && a.client.as_deref() == Some("pipe-test")));
 
         running.stop.cancel();
