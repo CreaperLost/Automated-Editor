@@ -8,7 +8,7 @@ Sizes as in the Roadmap: S ≈ two days, M ≈ a week, L > a week.
 
 ## Where the Mac stands
 
-Work is on the local branch `mac-parity`, not pushed. Windows CI has not run on it.
+Merged into `main` on 23 December (PR 188), with the Windows, Linux and macOS checks passing.
 
 | Item | State on 22 December | Still to prove |
 |---|---|---|

@@ -270,6 +270,8 @@ Built and tested; each needs George's eyes, ears or machine. They do not block o
 - How to test, written out for him (9 Dec, [Verification](verification.md#georges-checks)):
   FCL-11, FCL-12, LAY-5, <a id="fx-1"></a>FX-1, <a id="gfx-9"></a>GFX-9, <a id="snd-2"></a>SND-2,
   <a id="lay-3"></a>LAY-3 and <a id="ftg-2"></a>FTG-2. They stay here until he has tried them.
+- New on 23 Dec: DIR-1, NOTE-1, AGT-6, SAY-1, CHK-3, the camera frame and the Mac app, with click
+  paths in the same [list](verification.md#georges-checks).
 - Greek: a longer real Greek recording (EL-B is 13 s), later (George, 9 Dec).
 
 ## Later: a better person cut-out (LAY-6)
