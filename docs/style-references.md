@@ -232,7 +232,17 @@ From George's notes above (23 December). Everything is drawn in our own way, in 
 | A light table that fills in (Joseph) | Missing |
 | The speaker inside a video page, to ask for a like or subscribe (Koussay Alabed) | Missing: `subscribe` is a small overlay |
 | An animated AI chat (Koussay Alabed) | `prompt-reply` |
-| A blurred opening that teases (Joseph) | Missing. George turned down a teaser for GTA videos, so this is for long explainers only |
+| A blurred opening that teases (Joseph) | Missing. Only where it is appropriate (George): long explainers, never the start of a GTA video |
+
+George, 23 December: build all of these, one by one, with the seven found before them:
+
+- **Map of the video**, back at each part with the current one lit (Jad M.H, 4:37).
+- **Marker on a real screen**, on the words being read (Ben AI, 5:24).
+- **This against that**, two pictures side by side (Jad M.H, 0:18).
+- **Crossed out**, for what is no longer needed (Jack Roberts, 0:15).
+- **One in a hundred**, how rare or common a thing is (Jack Roberts, 0:22).
+- **In, tool, out**, what goes in and what comes out (Duncan Rogoff, 0:21).
+- **Controller buttons**, each as it is said (MrRoflWaffles, 0:12).
 
 ### 3D wanted
 
