@@ -99,8 +99,10 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
 - App first: improve the app, exposing each feature as an MCP tool/action as it is built.
 - OpenRouter is the main way for everything in AI (9 Dec). Never mention the ElevenLabs key
   again: no reminders to renew it, no questions about it.
-- MCP only (no built-in chat), via `aeroedits --mcp-stdio` and a per-user pipe/socket; no HTTP
-  mode (it would need a token). HyperFrames only for graphics; GSAP vendored locally.
+- The user's own agent over MCP is the main route, via `aeroedits --mcp-stdio` and a per-user
+  pipe/socket; no HTTP mode (it would need a token). "No built-in chat" was reopened on 23 Dec for
+  one case: a chat on the user's ChatGPT plan, planned and not built ([CHAT](ROADMAP.md#chat)).
+  Elsewhere the rule holds: no chat boxes on other pages. HyperFrames only for graphics; GSAP vendored locally.
 - The app is free and open source; licences must allow commercial use by its users (no
   non-commercial models or assets). Music must never need credit (CC0/public-domain only).
 - Old graphic versions and folders are kept, even when nothing on the timeline uses them: no
