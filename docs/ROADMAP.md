@@ -287,8 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Edit one real video from start to end
 
-- **UI-32, Export.** Press **Export** in **Edit**, then in **Clips** with three ticked. Open **Upload to YouTube**. Does it show all
-  you want to see? Nothing goes up until you press upload.
 - **UI-26, background work.** Open the GTA 6 project and click the line at the bottom left. Pause, go on, cancel, try again.
   Can you say what the app is doing?
 - **UI-28 and AGT-6, the agent.** <a id="agt-6"></a>**Agent** tab: ask your agent for something long. Does each line say what was
