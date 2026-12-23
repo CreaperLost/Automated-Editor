@@ -142,6 +142,60 @@ before), linked computers, team features, and using v2 itself (no native Windows
 | <a id="eval-4"></a>EVAL-4 | **A list of past mistakes, tested again.** Every mistake George reports in an edit can become an entry: what was wrong, where, its cause (our code, what the agent could not see, or the agent's choice) and a check. Mistakes in our code get an ordinary test; the agent's choices get a small headless case beside the EVAL-1 runner. Rerun when a prompt, a tool text or the model changes, and compare with the last run; an entry the current model passes without its rule lets that rule be removed. George approves each entry; nothing is learned on its own ([LOOP-1](#loop-1)). Private recordings and transcripts stay out of the repository. Acceptance: five mistakes from his past feedback are entries; one command runs the free ones and names what got worse; the cost of the paid ones is listed. | S to start |
 | <a id="chk-3"></a>CHK-3 | **Flashes and twitches, in `check`.** Two more notes: the camera or screen showing for under half a second between two full-frame graphics, with a safe fix that holds the first graphic to the second when its length allows; and a zoom out followed within 2 s by a zoom in on nearly the same place (or the reverse within 1 s), where holding the frame reads better. High-energy effects (HYP) placed on purpose are not flagged. Acceptance: a fixture for each is flagged at its time; a one-second return to the camera and a real change of subject are not; the fix is one undo step. | S |
 
+## Next: ChatGPT chat in the app (CHAT)
+
+<a id="chat"></a>
+George, 23 Dec: plan a chat inside AeroEdits that users sign in to with their own ChatGPT plan, so
+nobody has to connect an agent by hand. Connecting your own agent over MCP stays, unchanged, as the
+main route. ChatGPT only for now: Anthropic does not let other apps offer Claude sign-in without
+its approval, and Google's forum staff say no for personal Gemini plans.
+
+**How it works.** The app downloads OpenAI's `codex-app-server` when the user first opens the chat
+and runs it as a child process, talking JSON lines over stdio. Codex runs the model loop and starts
+`aeroedits --mcp-stdio` like any agent, so tools, the skill, proposals, undo and Stop are the ones
+we have. AeroEdits owns sign-in, the chat panel and the saved conversations.
+
+**What was checked on 23 Dec** (read, nothing run yet; the OpenAI pages are a preview and may change):
+
+- OpenAI documents plan usage for
+  [open-source, locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source),
+  [through Codex app-server](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server) too.
+  The app registers itself at the user's first sign-in (`client_id=dynamic_agent_client`); no client
+  secret, and no review step is stated for this case. Paid or hosted apps need OpenAI's approval, so
+  this route ends if AeroEdits is ever sold or hosted.
+- App-server's own `account/login` is not the route: OpenAI recommends the sign-in above.
+- Which plans count is not stated. Plus shares its five-hour limit with the user's other ChatGPT
+  apps; that limit does not apply to Pro.
+- Codex 0.179.0 is Apache-2.0. The Windows x64 app-server is a 96 MB zip, 295 MB unpacked.
+- Not supported on this route: Responses `tool_search`, hosted MCP, image generation, audio and
+  video input. Local MCP servers and images are.
+- The repo is public and `Cargo.toml` says MIT OR Apache-2.0, but there is no licence file.
+
+**Rules.** Nothing runs until the user sends a message. Codex gets our MCP server and no shell,
+file-editing, web or plugin tools. It uses its own `CODEX_HOME` in our app data, never the user's
+`~/.codex`. Tokens never reach a project, a log, the web view or a URL.
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="chat-0"></a>CHAT-0 | **Prove it first, with no UI.** A small throwaway program on George's PC: sign in, start app-server with the `openai_chatgpt_plan` provider, give it our MCP server, ask it to cut the silences in a copy of a project. Answers what the docs leave open: does dynamic registration work for us; do our tools work with `tool_search` off (Codex must not defer them behind it); do `frame_render` images reach the model; which settings really remove the shell and file tools (`features.shell_tool`, `apply_patch_freeform`, read-only sandbox); can the provider's `auth` command supply a fresh token, or must the process restart each hour. Needs George: his ChatGPT sign-in and an OK for the 96 MB download. **Go on only if** the edit lands as one undo step, a request to run a shell command has no tool to do it with, and his plan's usage page shows the use. | S |
+| <a id="chat-1"></a>CHAT-1 | **Sign in with ChatGPT.** `src-tauri/src/chat/auth.rs`: system browser, loopback callback on `127.0.0.1`, PKCE, state and nonce, ID token checked, `chatgpt.tokens.use.direct` in the granted scopes. The refresh token and issued client id go in the OS keychain; the access token (one hour) stays in memory. `secrets.rs` refuses values over 512 characters and Windows caps a credential's size, so long tokens need their own storage path. One refresh at a time, as refresh tokens rotate. Sign out revokes and deletes. Settings › Accounts shows the account, "Manage usage" and Sign out. The first sign-in says that requests use their ChatGPT plan and that the transcript, frames and messages go to OpenAI. Add `LICENSE-MIT` and `LICENSE-APACHE`. Acceptance: tests against a mock server for sign-in, refused scope, wrong state, expired and reused refresh tokens, and sign-out; no token in logs or in any command's answer. | M |
+| <a id="chat-2"></a>CHAT-2 | **The engine.** `src-tauri/src/chat/`: download and SHA-256 check with one pinned version per platform (the pattern in `graphics/runtime.rs`), child process that ends with the app, JSON-line client (`initialize`, `thread/start`, `thread/resume`, `turn/start`, `turn/interrupt`), restart after a crash. The MCP server runs for the chat even when "Allow agents to connect" is off, open to that child only. Our tools run without a prompt, as for other agents; export, publish and the tools in `tools::DESTRUCTIVE` ask in the chat first. One thread per project, resumed on opening; messages are kept in `<project>/agent/chat/`. Commands as `*_impl`, events to the UI, all working against a fake app-server. Acceptance: tests for a normal turn, Stop in the middle of a tool call, a crash, the project changed during a turn, a declined export and a bad download. | M |
+| <a id="chat-3"></a>CHAT-3 | **The Chat panel.** A dock panel beside Agent on the UI-13 kit: streamed answers, one plain line per tool call ("Cutting silences", shared with [AGT-6](#agt-6)), proposals to accept in place with the Agent panel's component, Undo for a run, Stop, New chat, a model menu from the account's own list, and paste or drop an image. Empty state: "Continue with ChatGPT", or "Use your own agent" to the AI agents page. A line by the message box says "Using ChatGPT plan · Manage usage". Plain messages for: plan limit reached (link to usage, never a guessed reset time), plan not eligible, signed out elsewhere, offline, download failed, no project open. Acceptance: type check, unit tests, and `npm run screenshots` of the empty, working, proposal, limit and error states, narrow and wide. | M |
+| <a id="chat-4"></a>CHAT-4 | **A real edit.** The EVAL-1 tutorial driven from the chat, compared with the Codex run in [Verification](verification.md): corrections, time, tokens and share of the plan used. Then one person who has never set up an agent signs in and gets a first cut without help. Update README, Product, Architecture and AGENTS.md, which all say there is no chat. Acceptance: no worse than Codex over MCP; George tries it in the installed app. | S-M |
+
+Order: CHAT-0 decides whether the rest is worth building; then CHAT-1, CHAT-2, CHAT-3, CHAT-4, one
+PR each, behind a hidden setting until CHAT-4 passes. macOS uses the same code with its own
+download.
+
+Claude's calls: ask before export and publish; no shell or web search in the chat; download on
+first use, not in the installer; one conversation per project with New chat; no API-key chat, as
+OpenRouter would bill per use. Left out: Claude and Gemini sign-in, voice input, several chats at
+once, and anything that starts on its own.
+
+Main risks: OpenAI changes or ends the preview (own-agent MCP keeps working); a full edit may use
+up much of a Plus user's five-hour limit (CHAT-4 measures it); app-server's protocol moves fast
+(version pinned, updated on purpose).
+
 ## Next: Research tab (TRK)
 
 <a id="trk"></a>
