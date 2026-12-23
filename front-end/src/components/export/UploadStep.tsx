@@ -126,7 +126,7 @@ export const UploadStep: React.FC<{
   const waits = !file ? "The upload waits for the finished file." : (view?.problem && `${view.problem}.`) || (accounts && !channel ? "Connect a channel first." : undefined);
   return (
     <>
-      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6" aria-label="Upload to YouTube" role="region">
+      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6 max-lg:flex-none max-lg:overflow-visible" aria-label="Upload to YouTube" role="region">
         {asked && !done && (
           <p className="rounded-control border border-accent/40 bg-accent/10 px-4 py-2.5 text-label text-studio-100">
             Your agent wants to upload this. Look it over: nothing goes up until you press the button on the right.
@@ -150,7 +150,7 @@ export const UploadStep: React.FC<{
         )}
       </div>
 
-      <aside aria-label="The finished video" className={cn("shrink-0 flex flex-col border-l border-studio-800", tall ? "w-[36%] max-w-[460px] min-w-[320px]" : "w-[44%] max-w-[640px] min-w-[340px]")}>
+      <aside aria-label="The finished video" className={cn("max-lg:w-full max-lg:max-w-none max-lg:min-w-0 max-lg:border-l-0 max-lg:border-t shrink-0 flex flex-col border-l border-studio-800", tall ? "w-[36%] max-w-[460px] min-w-[320px]" : "w-[44%] max-w-[640px] min-w-[340px]")}>
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           <div className="space-y-1.5">
             {!file ? (

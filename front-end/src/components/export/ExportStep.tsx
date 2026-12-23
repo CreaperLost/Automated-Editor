@@ -275,7 +275,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
   };
   return (
     <>
-      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5" aria-label="Export the file" role="region">
+      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 max-lg:flex-none max-lg:overflow-visible" aria-label="Export the file" role="region">
         <div className="mx-auto max-w-3xl space-y-5">
           <PresetMarks part="export" />
           <fieldset disabled={exporting} className="space-y-5 min-w-0 disabled:opacity-60">
@@ -464,7 +464,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
         </div>
       </div>
 
-      <aside aria-label="What comes out" className="w-[44%] max-w-[640px] min-w-[340px] shrink-0 flex flex-col border-l border-studio-800">
+      <aside aria-label="What comes out" className="max-lg:w-full max-lg:max-w-none max-lg:min-w-0 max-lg:border-l-0 max-lg:border-t w-[44%] max-w-[640px] min-w-[340px] shrink-0 flex flex-col border-l border-studio-800">
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
               <div
                 className="mx-auto max-w-full rounded-control overflow-hidden border border-studio-700 bg-studio-950 flex items-center justify-center"

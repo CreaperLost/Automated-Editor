@@ -578,6 +578,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "pick_project_folder") return PROJECT_PATH;
   // The engine marks the preview available once it has drawn a frame; here one is always ready.
   if (cmd === "playback_seek") playheadUs = Number(args.editedUs ?? 0);
+  if (cmd === "playback_compare") return { ...(answers.playback_status as object), previewAvailable: true, positionUs: playheadUs };
   if (cmd === "playback_status" || cmd === "playback_seek")
     return { ...(answers.playback_status as object), previewAvailable: true, positionUs: playheadUs };
   if (cmd === "mcp_status") return agentStatus();

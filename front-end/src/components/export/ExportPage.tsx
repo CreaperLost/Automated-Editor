@@ -170,7 +170,8 @@ export const ExportPage: React.FC<{
             </span>
           </p>
         </div>
-        <div className="flex-1 min-h-0 flex">
+        {/* In a narrow window the choices stand over the picture instead of beside it. */}
+        <div className="flex-1 min-h-0 flex max-lg:flex-col max-lg:overflow-y-auto">
           {step === 1 ? (
             <ExportStep
               projectHandle={projectHandle}
