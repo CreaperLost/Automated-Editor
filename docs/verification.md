@@ -13,6 +13,9 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **UI-22, graphics thumbnails.** **Media** → **Graphics**, then change the style and open it
   again. Judge: is every built-in graphic there at once, and do the pictures in your style replace
   them quietly?
+- **UI-21, the time ruler.** Edit tab, a project with many tracks: scroll down over the tracks.
+  Judge: does the ruler stay on top, and do scrubbing, Shift+drag and zooming still feel right?
+  Then delete the last clip on a "Sound effects" track: the track goes too.
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?

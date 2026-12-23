@@ -8,7 +8,7 @@
 //! is used in place; the user's own are copied into `sounds/mine` with `mine.json`.
 use crate::own_library;
 use crate::project::revision::EditDocument;
-use crate::sequence::{Asset, Licence, LicenceKind, Role};
+use crate::sequence::{Asset, Licence, LicenceKind, Role, Track};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -438,6 +438,17 @@ pub fn list(root: &Path) -> Result<Vec<Sound>, String> {
             path: built_in
                 .join(format!("{}.flac", b.id))
                 .to_string_lossy()
+/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
+pub(crate) fn is_app_track(track: &Track) -> bool {
+    track.role == Some(Role::Effects)
+        && [
+            TRACK_NAME,
+            crate::graphic_cues::TRACK_NAME,
+            crate::hype::TRACK_NAME,
+        ]
+        .contains(&track.name.as_str())
+}
+
                 .into_owned(),
             built_in: true,
             licence: Licence {
@@ -835,6 +846,14 @@ mod tests {
                 diff < 30_000,
                 "{}: {real} vs {}",
                 sound.id,
+    // Nothing placed: no empty track stays behind.
+    document
+        .sequence
+        .tracks
+        .retain(|t| t.id != track_id || !t.clips.is_empty());
+    if document.sequence.track(&track_id).is_none() {
+        return Ok(());
+    }
                 sound.duration_us
             );
         }
