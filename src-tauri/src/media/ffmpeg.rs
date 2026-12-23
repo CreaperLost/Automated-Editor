@@ -264,6 +264,20 @@ struct ProbeFormat {
     duration: Option<String>,
 }
 
+/// What a see-through video covers: `side` x `side` pictures of its alpha, eight a second.
+pub fn alpha_looks(path: &Path, side: u32) -> Result<Vec<u8>, String> {
+    let (mut cmd, log) = command(ffmpeg_path()?)?;
+    // FFmpeg's own VP9 decoder drops the alpha.
+    cmd.args(["-c:v", "libvpx-vp9", "-i"])
+        .arg(file_arg(path))
+        .args(["-an", "-vf"])
+        .arg(format!(
+            "fps=8,alphaextract,scale={side}:{side}:flags=area,format=gray"
+        ))
+        .args(["-f", "rawvideo", "-"]);
+    run(cmd, log, "Could not read the graphic's render")
+}
+
 fn probe(path: &Path, extra: &[&str]) -> Result<ProbeOutput, String> {
     let (mut cmd, log) = command(ffprobe_path()?)?;
     cmd.args(extra).args(["-of", "json"]).arg(file_arg(path));

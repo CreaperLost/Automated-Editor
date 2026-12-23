@@ -1217,6 +1217,36 @@ impl Scene {
         self.layers.push(layer);
     }
 
+    /// [`Self::push_graphic`] over the whole canvas, slid and shrunk as `moved` says, cut to it.
+    pub fn push_graphic_moved(
+        &mut self,
+        frame: VideoFrame,
+        moved: crate::graphics::clear::Moved,
+        cache_key: Option<u64>,
+    ) {
+        let (w, h) = (self.width as f64, self.height as f64);
+        let (x, y, mw, mh) = moved.area((0.0, 0.0, 1.0, 1.0));
+        let (px, py, pw, ph) = moved.area(moved.part);
+        let (x0, y0) = ((px * w).round().max(0.0), (py * h).round().max(0.0));
+        let x1 = ((px + pw) * w).round().min(w);
+        let y1 = ((py + ph) * h).round().min(h);
+        if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+            return;
+        }
+        let before = self.layers.len();
+        self.push_graphic(frame, (0, 0, self.width, self.height), cache_key);
+        let Some(layer) = self.layers.get_mut(before) else {
+            return;
+        };
+        let (ux, uy, uw, uh) = (layer.uv_x, layer.uv_y, layer.uv_w, layer.uv_h);
+        layer.uv_x = ux + ((x0 / w - x) / mw) as f32 * uw;
+        layer.uv_y = uy + ((y0 / h - y) / mh) as f32 * uh;
+        layer.uv_w = ((x1 - x0) / w / mw) as f32 * uw;
+        layer.uv_h = ((y1 - y0) / h / mh) as f32 * uh;
+        (layer.x, layer.y) = (x0 as u32, y0 as u32);
+        (layer.width, layer.height) = ((x1 - x0) as u32, (y1 - y0) as u32);
+    }
+
     /// Where `area` (x, y, w, h: 0..1 of the screen's picture) is drawn on the canvas, cut to
     /// the screen's rect and rounded out to whole pixels: the screen layer's index, the canvas
     /// rect, and the part of the picture (uv) that rect shows. `None` when none of it shows.

@@ -68,6 +68,11 @@ fn recording_with_voice(dir: &Path, voice: &[u8]) -> PathBuf {
 
 /// A 6 s `.aero` recording of `screen` (320×180, 30 fps) and `voice` as its mic.
 fn recording_of(dir: &Path, screen: &Path, voice: &[u8]) -> PathBuf {
+    recording_with(dir, screen, voice, false)
+}
+
+/// [`recording_of`], with the screen's picture as its camera too when `camera`.
+pub(crate) fn recording_with(dir: &Path, screen: &Path, voice: &[u8], camera: bool) -> PathBuf {
     let mut bundle = TestProject::create(dir, "smoke");
     let root = bundle.root_path().to_path_buf();
     let tracks = [
@@ -88,7 +93,16 @@ fn recording_of(dir: &Path, screen: &Path, voice: &[u8]) -> PathBuf {
             48_000,
         ),
     ];
-    for (id, track_type, codec, fixture, path, timescale) in tracks {
+    let webcam = camera.then_some((
+        "webcam",
+        TrackType::Webcam,
+        "h264",
+        "screen.mp4",
+        "media/webcam/000001.mp4",
+        30,
+    ));
+    for (id, track_type, codec, fixture, path, timescale) in tracks.into_iter().chain(webcam) {
+        std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         if fixture == "voice.wav" {
             std::fs::write(root.join(path), voice).unwrap();
         } else {

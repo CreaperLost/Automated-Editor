@@ -583,7 +583,7 @@ fn tick(
         generation,
         render_us,
         preview.generation,
-        crate::graphics::render::generation(),
+        crate::graphics::render::generation() + crate::graphics::clear::measured(),
     );
     // Decoders start the same real time ahead at any speed.
     let horizon = (PREFETCH_US as f64 * status.speed.max(1.0)) as u64;

@@ -296,6 +296,14 @@ pub struct SceneEvaluator {
     screen_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// Where the camera fills the frame, for the graphics that ease in over it.
     full_camera: std::cell::OnceCell<Vec<(u64, u64)>>,
+    /// Whether graphics are kept off the face (GFX-12), and where each graphic clip goes for
+    /// it, by clip id and the render looked at.
+    clear_face: std::cell::OnceCell<bool>,
+    /// Every frame is the final one, even with a preview's decoders (see [`Self::settled`]).
+    settled: bool,
+    graphic_moves: std::cell::RefCell<
+        std::collections::HashMap<(String, PathBuf), Option<crate::graphics::clear::Moved>>,
+    >,
     /// The graphics renders it plays: the draft, or an export's final ones.
     graphics_quality: crate::graphics::render::Quality,
     /// An export's own copies of the renders it prepared, played in place of the cache's.
@@ -607,6 +615,9 @@ impl SceneEvaluator {
             camera_grade: std::cell::OnceCell::new(),
             screen_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
+            clear_face: std::cell::OnceCell::new(),
+            settled: false,
+            graphic_moves: Default::default(),
             graphics_quality: Default::default(),
             pinned_graphics: Default::default(),
             screen_styles: std::cell::OnceCell::new(),
@@ -655,6 +666,7 @@ impl SceneEvaluator {
         self.document.revision = document.revision;
         self.layouts = std::cell::OnceCell::new();
         self.full_camera = std::cell::OnceCell::new();
+        self.graphic_moves.borrow_mut().clear();
         self.bubble_hidden = std::cell::OnceCell::new();
         self.camera_framing.borrow_mut().clear();
         self.push_ins = std::cell::OnceCell::new();
@@ -665,6 +677,12 @@ impl SceneEvaluator {
     /// pipe (its slowest part), converted by the GPU compositor. Without one, BGRA.
     fn yuv(&self) -> bool {
         self.compositor.is_some()
+    }
+
+    /// Waits for what playback fills in as it goes, so each frame is as the export draws it.
+    pub fn settled(mut self) -> Self {
+        self.settled = true;
+        self
     }
 
     /// Decodes sources no larger or faster than `limit`, for preview.
@@ -1497,6 +1515,10 @@ impl SceneEvaluator {
                 }),
                 _ => None,
             };
+            let moved = match &job {
+                PictureJob::Video(path, _) if !behind_person => self.graphic_move(clip, path),
+                _ => None,
+            };
             let mut frame = match job.run(&self.root, self.decode_limit, false) {
                 Ok(frame) => frame,
                 // A render that will not decode shows nothing rather than stopping playback.
@@ -1520,7 +1542,10 @@ impl SceneEvaluator {
             ) {
                 scene.push_dim(rect, amount)?;
             }
-            scene.push_graphic(frame, rect, key);
+            match moved {
+                Some(moved) => scene.push_graphic_moved(frame, moved, key),
+                None => scene.push_graphic(frame, rect, key),
+            }
             if behind_person {
                 let matte = shown.webcam.and_then(|camera| {
                     let local = camera.local_us(edited_us).unwrap_or(camera.in_us);
@@ -1530,6 +1555,149 @@ impl SceneEvaluator {
             }
         }
         Ok(())
+    }
+
+    /// Where graphic `clip`, played from `render`, goes so it leaves the face free (GFX-12):
+    /// one place for as long as it plays. `None`: where it was made for.
+    fn graphic_move(&self, clip: &Clip, render: &Path) -> Option<crate::graphics::clear::Moved> {
+        use crate::graphics::clear;
+        use crate::shorts::GraphicSlot;
+        // On for longer it is part of the picture (a progress bar), not a moment.
+        const LONGEST_US: u64 = 30_000_000;
+        const LOOK_US: u64 = 400_000;
+        let whole = self.document.short_layout.as_ref().is_none_or(|short| {
+            matches!(
+                crate::shorts::graphic_slot(short, &clip.id),
+                GraphicSlot::Full | GraphicSlot::OverFace
+            )
+        });
+        let wanted = *self
+            .clear_face
+            .get_or_init(|| crate::preset::of(&self.document).clear_face());
+        if !wanted || !whole || clip.duration_us > LONGEST_US {
+            return None;
+        }
+        let key = (clip.id.clone(), render.to_path_buf());
+        if let Some(found) = self.graphic_moves.borrow().get(&key) {
+            return *found;
+        }
+        let source =
+            crate::graphics::read_source(&crate::graphics::folder(&self.root, &clip.asset));
+        let movable = clear::movable(source.ok().and_then(|s| s.template).as_deref());
+        let moved = if movable {
+            // Playback never waits: it moves the graphic once it is measured.
+            let wait = self.settled || !self.decode_limit.interactive;
+            let drawn = clear::drawn(render, wait)?;
+            let looks = (clip.duration_us / LOOK_US).clamp(2, 40);
+            let mut around = clear::Around::default();
+            for i in 0..looks {
+                let at = clip.start_us + (clip.duration_us - 1) * i / (looks - 1);
+                self.look_around(at, &mut around);
+            }
+            clear::place(&drawn, &around)
+        } else {
+            None
+        };
+        self.graphic_moves.borrow_mut().insert(key, moved);
+        moved
+    }
+
+    /// Adds where the face, the camera and the captions are at `edited_us`.
+    fn look_around(&self, edited_us: u64, around: &mut crate::graphics::clear::Around) {
+        use crate::layouts::arrange::{arrange, blend, Canvas, Sources};
+        let (cw, ch) = (self.width as f64, self.height as f64);
+        let shown = self.shown(edited_us);
+        let layouts = self.layouts();
+        let frame = layouts.frame_at(edited_us);
+        let screen_style = shown.screen.map_or(&self.document.layout, |(index, clip)| {
+            self.screen_style(index, clip)
+        });
+        let canvas = Canvas {
+            width: self.width,
+            height: self.height,
+            unit: crate::render::layout_px_unit(self.width, self.height),
+        };
+        let size = |clip: &Clip| {
+            self.document
+                .asset(&clip.asset)
+                .filter(|a| a.width > 0 && a.height > 0 && !a.is_recording())
+                .map_or((1920, 1080), |a| (a.width, a.height))
+        };
+        let sources = Sources {
+            screen: shown.screen.map(|(_, clip)| size(clip)),
+            camera: shown.webcam.map(size),
+        };
+        let to = arrange(frame.to, screen_style, canvas, sources);
+        let parts = blend(
+            &arrange(frame.from, screen_style, canvas, sources),
+            &to,
+            frame.weight,
+        );
+        let add = |areas: &mut Vec<crate::graphics::clear::Area>, area| {
+            if !areas.contains(&area) {
+                areas.push(area);
+            }
+        };
+        if let Some((caption, x, y)) = self.caption_at(edited_us) {
+            let (x, y) = match &self.document.short_layout {
+                Some(short) => (
+                    x as f64,
+                    crate::shorts::caption_y(short.caption_spot, &to, caption.height, self.height)
+                        as f64,
+                ),
+                None => (x as f64, y as f64),
+            };
+            add(
+                &mut around.captions,
+                (
+                    x / cw,
+                    y / ch,
+                    caption.width as f64 / cw,
+                    caption.height as f64 / ch,
+                ),
+            );
+        }
+        let (Some(slot), Some(clip)) = (parts.camera.filter(|c| c.opacity > 0.05), shown.webcam)
+        else {
+            return;
+        };
+        let r = slot.rect;
+        let (rx, ry, rw, rh) = (r.x as f64, r.y as f64, r.w as f64, r.h as f64);
+        let (focus, offset) = self.framing_of(clip);
+        let uv = crate::render::camera_uv(size(clip), &slot, focus, offset);
+        let local = clip.local_us(edited_us).unwrap_or(clip.in_us);
+        let seen = crate::face::cached_track(&self.root, &clip.asset, &clip.stream).and_then(|t| {
+            t.samples
+                .iter()
+                .filter(|s| s.face.is_some())
+                .min_by_key(|s| s.t_us.abs_diff(local))?
+                .face
+        });
+        // In the camera's slot, as shares of it; without a face track, where faces mostly are.
+        let (fx, fy, fw, fh) = seen.map_or((0.25, 0.12, 0.5, 0.6), |f| {
+            let x = (f.x - uv.0) as f64 / uv.2 as f64;
+            let w = f.w as f64 / uv.2 as f64;
+            (
+                if self.document.layout.webcam_mirror {
+                    1.0 - x - w
+                } else {
+                    x
+                },
+                (f.y - uv.1) as f64 / uv.3 as f64,
+                w,
+                f.h as f64 / uv.3 as f64,
+            )
+        });
+        let (x0, y0) = ((rx + fx * rw).max(rx), (ry + fy * rh).max(ry));
+        let x1 = (rx + (fx + fw) * rw).min(rx + rw);
+        let y1 = (ry + (fy + fh) * rh).min(ry + rh);
+        if x1 > x0 && y1 > y0 {
+            add(
+                &mut around.faces,
+                (x0 / cw, y0 / ch, (x1 - x0) / cw, (y1 - y0) / ch),
+            );
+        }
+        add(&mut around.cameras, (rx / cw, ry / ch, rw / cw, rh / ch));
     }
 
     /// The picture job for a graphic clip at `local_us` into it.
@@ -6233,5 +6401,74 @@ mod tests {
         assert!(json.get("pixels").is_none());
         assert!(json.get("samples").is_none());
         assert_eq!(json["state"], "idle");
+    }
+
+    /// Draws a stretch of a project as a vertical clip or as the video, for looking at.
+    /// `AEROEDITS_FACE_PROBE=<copied project>`, `AEROEDITS_FACE_RANGE=0-21`,
+    /// `AEROEDITS_FACE_AT=1.5,4` (seconds into it), `AEROEDITS_FACE_OUT=<folder>`.
+    #[test]
+    #[ignore = "set AEROEDITS_FACE_PROBE to a copied project folder"]
+    fn face_probe() {
+        let var = |name: &str| std::env::var(name).unwrap();
+        let root = PathBuf::from(var("AEROEDITS_FACE_PROBE"));
+        let out = PathBuf::from(var("AEROEDITS_FACE_OUT"));
+        let reader = crate::project::ProjectReader::open(&root).unwrap();
+        let base = reader.document().clone();
+        let range = var("AEROEDITS_FACE_RANGE");
+        let (from, to) = range.split_once('-').unwrap();
+        let us = |s: &str| (s.trim().parse::<f64>().unwrap() * 1e6) as u64;
+        let (from, to) = (us(from), us(to));
+        let portrait = std::env::var("AEROEDITS_FACE_VIDEO").is_err();
+        let document = if portrait {
+            let media = base
+                .sequence
+                .video_tracks()
+                .find_map(|t| t.clip_at(from))
+                .map(|c| (c.asset.clone(), c.local_us(from).unwrap()))
+                .unwrap();
+            let clock = base.asset_clock(&media.0);
+            let end = clock
+                .edited_range_to_source(from, to)
+                .last()
+                .map_or(media.1 + to - from, |r| r.1);
+            let short: crate::shorts::Short = serde_json::from_value(serde_json::json!({
+                "id": "probe", "title": "Probe", "media": media.0,
+                "sourceStartUs": media.1, "sourceEndUs": end
+            }))
+            .unwrap();
+            crate::shorts::short_document(&base, &short, true).unwrap()
+        } else {
+            base
+        };
+        let (w, h) = if portrait { (540, 960) } else { (960, 540) };
+        let missing =
+            crate::graphics::render::specs_for(&root, &document, (w, h), Default::default());
+        println!("PROBE {} graphics", missing.len());
+        for spec in &missing {
+            let state = match crate::graphics::render::lookup(spec) {
+                crate::graphics::render::Lookup::Ready(_) => "ready",
+                crate::graphics::render::Lookup::Stale(..) => "old",
+                crate::graphics::render::Lookup::Pending => "pending",
+            };
+            println!("PROBE {} {}x{} {state}", spec.name, spec.width, spec.height);
+        }
+        let evaluator = scenes(&root, document, w, h);
+        for at in var("AEROEDITS_FACE_AT").split(',').map(us) {
+            let scene = evaluator.scene_at(at).unwrap();
+            let frame = crate::render::Compositor::composite_cpu(&scene).unwrap();
+            let picture = image::RgbImage::from_fn(frame.width, frame.height, |x, y| {
+                let i = (y * frame.stride + x * 4) as usize;
+                image::Rgb([frame.data[i + 2], frame.data[i + 1], frame.data[i]])
+            });
+            let name = format!(
+                "{}-{:07}.png",
+                if portrait { "clip" } else { "video" },
+                at / 1000
+            );
+            picture.save(out.join(name)).unwrap();
+        }
+        for (key, moved) in evaluator.graphic_moves.borrow().iter() {
+            println!("PROBE {} {moved:?}", key.0);
+        }
     }
 }

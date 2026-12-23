@@ -8,6 +8,7 @@
 //! canvas size and length, so the same graphic plays full screen in a 16:9 video and in a 9:16
 //! short. On the timeline a graphic is drawn over everything (captions too) and is never cut
 //! into (see `sequence::edit`).
+pub mod clear;
 pub mod depth;
 pub mod gate;
 pub mod gsap;

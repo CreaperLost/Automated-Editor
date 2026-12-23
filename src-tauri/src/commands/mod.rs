@@ -1624,6 +1624,8 @@ pub fn layouts_find_impl(
         pieces: Vec<(u64, u64)>,
         hand: Vec<crate::layouts::LayoutSection>,
         move_us: u64,
+        /// Where the recording plays in the edit: picks are as long as the cuts leave them.
+        clock: Option<crate::timeline::TimelineMapper>,
         /// Speech from the transcript's words, or the mic to scan for it.
         words: Option<Vec<(u64, u64)>>,
         mic: Option<WaveformTrackContext>,
@@ -1709,7 +1711,14 @@ pub fn layouts_find_impl(
             (true, Some(key)) => Some(sound_context(reader, key, false)?),
             (false, _) => None,
         };
+        let clock = match short.and_then(|id| document.shorts.iter().find(|s| s.id == id)) {
+            Some(short) => {
+                crate::shorts::short_timeline(document, short)?.anchor_clock(Some(&media))
+            }
+            None => document.anchor_clock(Some(&media)),
+        };
         Plan {
+            clock,
             move_us: track.transition_ms as u64 * 1_000,
             hand: track.sections.iter().filter(|s| !s.auto).cloned().collect(),
             settings,
@@ -1764,10 +1773,11 @@ pub fn layouts_find_impl(
         telemetry: &telemetry,
         speech: &speech,
         move_us: plan.move_us,
+        clock: plan.clock.as_ref(),
     });
     // What stays once the sections made by hand take their time (LAY-7), as storing them does.
     let sections = if plan.settings.paced {
-        pick::beside_manual(sections, &plan.hand, &plan.settings)
+        pick::beside_manual(sections, &plan.hand, &plan.settings, plan.clock.as_ref())
     } else {
         sections
     };
