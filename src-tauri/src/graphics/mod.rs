@@ -21,6 +21,7 @@ pub mod runtime;
 pub mod templates;
 pub mod three;
 pub mod versions;
+pub mod window;
 
 use crate::sequence::{Asset, AssetKind, Role, Stream, StreamKind, IMAGE_MAX_US};
 use serde::{Deserialize, Serialize};

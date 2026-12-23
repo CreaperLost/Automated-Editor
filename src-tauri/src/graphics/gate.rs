@@ -3462,6 +3462,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let only = std::env::var("GATE_ONLY").unwrap_or_default();
         // Built-in templates keep their words off a short's platform bars at 9:16.
         let mut under_bars = Vec::new();
+        let mut failed = Vec::new();
         // `GATE_SHARD=2/4` checks its share of them: CI draws them on several computers.
         let shard = std::env::var("GATE_SHARD").unwrap_or_else(|_| "1/1".into());
         let (shard, shards) = shard.split_once('/').unwrap();
@@ -3500,6 +3501,15 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
             let asset =
                 super::super::create(root.path(), template.name, None, &Map::new()).unwrap();
             let dir = super::super::folder(root.path(), &asset.id);
+            // `GATE_LIVE=1` draws the file as it is on disk now, so a fix needs no new build.
+            if std::env::var_os("GATE_LIVE").is_some() {
+                let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("graphics/templates")
+                    .join(template.name)
+                    .join("index.html");
+                let html = std::fs::read(file).unwrap();
+                super::super::write_file(&dir, "index.html", &html).unwrap();
+            }
             let cache = super::super::cache_folder(root.path(), &asset.id);
             let report = run(&dir, &cache, &cancel, &mut quiet).unwrap();
             eprintln!(
@@ -3514,7 +3524,10 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 let to = Path::new(&keep).join(format!("{}.png", template.name));
                 std::fs::copy(report.sheet.as_deref().unwrap(), to).unwrap();
             }
-            assert!(report.passed, "{} fails the gate", template.name);
+            if !report.passed {
+                failed.push(template.name);
+                continue;
+            }
             let bars = report
                 .checks
                 .iter()
@@ -3602,6 +3615,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
             }
         }
         assert!(under_bars.is_empty(), "{}", under_bars.join("\n"));
+        assert!(failed.is_empty(), "{failed:?} fail the gate");
 
         let asset =
             super::super::create(root.path(), "blank", Some("Launch"), &Map::new()).unwrap();

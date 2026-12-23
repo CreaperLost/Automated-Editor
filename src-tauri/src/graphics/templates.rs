@@ -62,6 +62,18 @@ impl Template {
             "channel-name" => "Say who is speaking",
             "socials" => "Say where else to find the channel",
             "progress-bar" => "Show how far along a part is",
+            "levels" => "Show levels or places",
+            "labelled-picture" => "Name the parts of a picture",
+            "video-map" => "Show the video's parts and where we are",
+            "this-or-that" => "Set two things side by side",
+            "pad-buttons" => "Show which controller buttons to press",
+            "proof-around" => "Back a claim with many examples",
+            "profile-card" => "Say who a named person is",
+            "table" => "Compare things by the same questions",
+            "crossed-out" => "Say what is no longer needed",
+            "share-grid" => "Show how rare or common something is",
+            "in-and-out" => "Show what a tool makes from what",
+            "video-page" => "Ask for a like or subscribe inside a video page",
             "blank" => "Start a graphic of your own",
             _ => "",
         }
@@ -111,6 +123,18 @@ impl Template {
             "channel-name" => &["any", "overlay", "name", "lower third"],
             "socials" => &["any", "overlay", "social", "handles"],
             "progress-bar" => &["any", "overlay", "progress"],
+            "levels" => &["tutorial", "explainer", "levels", "ranking", "3d"],
+            "labelled-picture" => &["tutorial", "explainer", "picture", "labels"],
+            "video-map" => &["tutorial", "explainer", "map", "list", "step"],
+            "this-or-that" => &["tutorial", "explainer", "story", "comparison", "picture"],
+            "pad-buttons" => &["gaming", "controller", "buttons", "tutorial"],
+            "proof-around" => &["tutorial", "explainer", "story", "picture", "proof"],
+            "profile-card" => &["story", "explainer", "person", "name", "number"],
+            "table" => &["tutorial", "explainer", "table", "comparison"],
+            "crossed-out" => &["tutorial", "explainer", "story", "list"],
+            "share-grid" => &["tutorial", "explainer", "story", "number", "share"],
+            "in-and-out" => &["tutorial", "explainer", "ai", "picture", "flow"],
+            "video-page" => &["any", "overlay", "like", "subscribe"],
             _ => &[],
         }
     }
@@ -274,7 +298,8 @@ static TEMPLATES: &[Template] = &[
         5000,
         "Gaming: a crumpled paper ball unfolds into a tilted card beside the action, a tab on \
          top (`label`, \"Myth #1\") and the myth (`title`) typed on as it is said (graphic_add \
-         fills `spoken`). Covers part of the frame and comes in by itself. At each myth's \
+         fills `spoken`). `look` strip: number and claim on two lines on top of the game, until \
+         the verdict (shorts). Covers part of the frame and comes in by itself. At each myth's \
          start."
     ),
     template!(
@@ -457,6 +482,102 @@ static TEMPLATES: &[Template] = &[
         "Progress bar",
         10000,
         "A thin line that fills over its own length, with what plays now. Make it as long as the part it measures."
+    ),
+    template!(
+        "levels",
+        "Levels",
+        6000,
+        "Up to four levels as solid 3D blocks, or a podium (`shape`): grey first, each lights \
+         up in turn from `cue`, or only one (`only`). For \"there are three levels\", tiers, \
+         places."
+    ),
+    template!(
+        "labelled-picture",
+        "Labelled picture",
+        6000,
+        "One picture with short labels round it (\"Words: x, y\", percent of the picture), \
+         each joined to its part by a thin line, one by one from `cue`. For \"this part does \
+         that\". `library` `kind: image` `use` sets `picture`."
+    ),
+    template!(
+        "video-map",
+        "Video map",
+        5000,
+        "The parts of the video as cards on a road. `current` 0 lays out the whole list, \
+         early on; back at each part with its number, the one before is ticked and it lights \
+         up on `cue`. The same `parts` each time."
+    ),
+    template!(
+        "this-or-that",
+        "This or that",
+        6000,
+        "Two pictures side by side with a label under each, the second landing on `cue`; \
+         `winner` marks the chosen one at `decide`. For two things that exist together (paid \
+         or free). `library` `use` copies each file in: set `pictureA` and `pictureB` to its \
+         `src`."
+    ),
+    template!(
+        "pad-buttons",
+        "Controller buttons",
+        4000,
+        "Gaming: controller buttons as solid caps over the game, each pressed as it is said \
+         (`times`, seconds split by |). `buttons` like \"hold L2 | R2 | L1 + X | up\", `pad` \
+         playstation or xbox. Covers part of the frame; comes in and leaves by itself."
+    ),
+    template!(
+        "proof-around",
+        "Words with proof around",
+        6000,
+        "A claim in the middle, one word marked (`emphasis`), and three to six real pictures \
+         (`pictures`, their files, one per line) that come out from `cue` and keep moving \
+         slowly round it. For \"it works for all of these\"."
+    ),
+    template!(
+        "profile-card",
+        "Profile card",
+        6000,
+        "The person just named: picture, name, handle, up to three numbers and one line with \
+         words marked (`highlight`, at `mark`). Real values only, from the user or a source; \
+         leave the rest empty."
+    ),
+    template!(
+        "table",
+        "Table that fills in",
+        7000,
+        "A light table whose rows fill in one by one from `cue` as they are explained: \
+         `columns` split by |, `rows` one per line with cells split by |, `highlight` the row \
+         that stays marked."
+    ),
+    template!(
+        "crossed-out",
+        "Crossed out",
+        5000,
+        "Up to five things crossed out one by one from `cue`, then what is left (`keep`) \
+         comes forward. An item is its words, or \"Words: file\" with a picture. For \"you \
+         don't need any of these\"."
+    ),
+    template!(
+        "share-grid",
+        "One in a hundred",
+        5000,
+        "A grid of `total` tiles; on `cue` the `lit` ones light up and the rest go dark, with \
+         \"1 in 100\" beside it. For \"one in a hundred\", \"nine out of ten\"."
+    ),
+    template!(
+        "in-and-out",
+        "In, tool, out",
+        6000,
+        "What goes in slides into the tool on `cue` and the result comes out at `done`: \
+         `pictureIn`, `tool`, `pictureOut` with their words. For \"I give it this and it \
+         makes that\"."
+    ),
+    template!(
+        "video-page",
+        "Video page",
+        5000,
+        "The video itself shrinks into the player of a drawn page, a cursor presses like and \
+         subscribe (`ask`) on `cue`, and it grows back. Put in the channel's own name and the \
+         video's title. Comes in and leaves by itself."
     ),
     template!(
         "blank",

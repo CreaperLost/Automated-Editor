@@ -1706,7 +1706,9 @@ mod tests {
         // 55,850. 22 Dec: `library` `kind: meme` (reaction clips), 55,936; 56,000.
         // 23 Dec (NOTE-1, SCR-1): `more` names `notes` and `script`; 56,100.
         // 23 Dec (FX-7): a freeze's `arrow` in `color`, undimmed; 56,200.
+        // 23 Dec (STY-3): `effects` `marker`, `verdict`, `fail_face`, `clear_in`, and the tall
+        // cards in `layouts`, 56,439; 56,500.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 56_200, "the tool list grew to {size} characters");
+        assert!(size < 56_500, "the tool list grew to {size} characters");
     }
 }

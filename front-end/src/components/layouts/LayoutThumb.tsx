@@ -30,7 +30,8 @@ function boxes(layout: Layout, w: number, h: number): { screen?: Box; camera?: B
     }
     case "bubble": {
       const size = (short * layout.sizePct) / 100;
-            const bw = size;
+      const tall = layout.shape === "tall";
+      const bw = tall ? (size * 9) / 16 : size;
       const bh = layout.shape === "rect" ? (size * 9) / 16 : size;
       const margin = (short * layout.edgeGapPct) / 100;
       const cells: Record<string, [number, number]> = {
@@ -43,6 +44,11 @@ function boxes(layout: Layout, w: number, h: number): { screen?: Box; camera?: B
       const x = col < 0 ? ((w - bw) * layout.customX) / 100 : place(col, w - bw);
       const y = row < 0 ? ((h - bh) * layout.customY) / 100 : place(row, h - bh);
       const r = layout.shape === "circle" ? bw / 2 : layout.shape === "squircle" ? bw * 0.3 : (Math.min(bw, bh) * layout.roundnessPct) / 100;
+      // A big tall card at a side: the screen sits beside it (`beside_card`).
+      if (tall && layout.sizePct > 60 && landscape && !fills(layout.screen) && (col === 0 || col === 2)) {
+        const screen = col === 0 ? fitted(x + bw, 0, w - x - bw, h, false) : fitted(0, 0, x, h, false);
+        return { screen, camera: { x, y, w: bw, h: bh, r } };
+      }
       return { screen: fitted(0, 0, w, h, fills(layout.screen)), camera: { x, y, w: bw, h: bh, r } };
     }
     case "presenter": {

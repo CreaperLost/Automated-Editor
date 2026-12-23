@@ -204,7 +204,34 @@ pub(super) fn myths() -> Vec<GraphicKind> {
         kind("quick verdict", &["check-verdict"], "A myth settled in passing or over the camera, the background flashing behind the person."),
         kind("reaction", &["sticker"], "A joke, fail or shock: a reaction picture or one word, at most one every 10 seconds."),
         kind("cut hit", &["flash-cut", "energy-burst"], "A cut to a new place, its covered moment on the cut (energy-burst on the first frame)."),
+        kind("buttons", &["pad-buttons"], "A how-to: the controller buttons as they are said."),
         kind("big hit", &["lightning", "scratch-hit"], "The biggest hits: a crash or a fall (scratch-hit under a cross)."),
+    ]
+}
+
+/// An explaining video's graphics (the tutorial preset).
+pub(super) fn explains() -> Vec<GraphicKind> {
+    vec![
+        kind("map", &["video-map"], "The parts of the video, said early (`current` 0), then back at the start of each part with its number."),
+        kind("part", &["title", "scene-title"], "A new section, where there is no map."),
+        kind("step", &["step"], "A numbered step."),
+        kind("process", &["steps-link"], "A process told step by step."),
+        kind("in and out", &["in-and-out"], "What a tool is given and what it makes from it."),
+        kind("levels", &["levels"], "Levels, tiers or places."),
+        kind("parts of a picture", &["labelled-picture"], "The parts of one thing explained one by one: a screen, a machine, a plan."),
+        kind("comparison", &["this-or-that"], "Two things set against each other, a way chosen."),
+        kind("table", &["table"], "A few things described by the same questions: price, use, limits."),
+        kind("change", &["before-after"], "One thing in a new state: before and after."),
+        kind("proof", &["proof-around"], "A claim with many real examples of it."),
+        kind("not needed", &["crossed-out"], "Things the viewer can drop."),
+        kind("share", &["share-grid"], "How rare or common something is: one in a hundred."),
+        kind("number", &["count-up"], "One number worth seeing."),
+        kind("person", &["profile-card"], "A person named for the first time, with real values about them."),
+        kind("stack", &["items-stack"], "Things that add up."),
+        kind("chat", &["prompt-reply"], "What the speaker asks an agent or app."),
+        kind("key point", &["key-point"], "A rule worth remembering."),
+        kind("recap", &["recap", "end-card"], "The end: what was covered."),
+        kind("ask", &["video-page"], "The speaker asks for a like or a subscribe, once a video."),
     ]
 }
 
@@ -221,6 +248,9 @@ pub(super) fn story() -> Vec<GraphicKind> {
         kind("sequence", &["steps-link"], "Events in order or a process, each step joined as it is said."),
         kind("stack", &["items-stack"], "Things that add up, landing one on another."),
         kind("change", &["before-after"], "One object in a new state: before and after."),
+        kind("person", &["profile-card"], "A person named for the first time, with real values about them."),
+        kind("two sides", &["this-or-that"], "Two things that exist together, set side by side."),
+        kind("share", &["share-grid"], "How rare or common something is: one in a hundred."),
         kind("picture", &["picture"], "What something looks like: a library illustration, a sourced logo, flag, map or portrait, a screenshot (`file`), or a drawn one (`draw`) only where none fits."),
         kind("consequence", &["key-point"], "The ending: the consequence or the open question, worth repeating."),
     ]

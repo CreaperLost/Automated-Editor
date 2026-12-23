@@ -58,6 +58,9 @@ pub const LAYOUTS: [&str; 3] = ["wide", "tall", "split"];
 
 /// The helper every graphic animated with the verbs loads (`<script src="motion.js">`).
 pub const MOTION_JS: &str = include_str!("../../graphics/motion.js");
+/// Flat things that look solid (blocks, slabs, tiles, light): a graphic that uses one of its
+/// classes gets it in its look.
+pub const DEPTH_CSS: &str = include_str!("../../graphics/depth.css");
 pub const MOTION_FILE: &str = "motion.js";
 /// The script block a render adds with the motion pack's numbers.
 pub const MOTION_ID: &str = "aeroedits-motion";

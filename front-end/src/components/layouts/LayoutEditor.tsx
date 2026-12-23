@@ -5,6 +5,7 @@ import {
   BUBBLE_SIZES,
   BUILT_IN_LAYOUTS,
   DEFAULT_BUBBLE,
+  maxBubblePct,
   type BubbleSpot,
   type Layout,
   type ScreenFit,
@@ -135,7 +136,7 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
           />
         </Field>
         <MoreSettings>
-          <RangeRow label="Exact size" value={layout.sizePct} min={5} max={60} step={0.5} unit="%" onChange={(sizePct) => onChange({ ...layout, sizePct })} />
+          <RangeRow label="Exact size" value={layout.sizePct} min={5} max={maxBubblePct(layout.shape)} step={0.5} unit="%" onChange={(sizePct) => onChange({ ...layout, sizePct })} />
         </MoreSettings>
         <Field label="Shape">
           <Segmented
@@ -143,16 +144,24 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
             size="sm"
             className="w-full"
             value={layout.shape}
-            onChange={(shape) => onChange({ ...layout, shape })}
+            onChange={(shape) =>
+              onChange({
+                ...layout,
+                shape,
+                sizePct: Math.min(layout.sizePct, maxBubblePct(shape)),
+                roundnessPct: shape === "tall" && layout.roundnessPct === 0 ? 7 : layout.roundnessPct,
+              })
+            }
             options={[
               { value: "rect", label: "Rect", title: "The camera's own shape" },
               { value: "square", label: "Square" },
               { value: "circle", label: "Circle" },
               { value: "squircle", label: "Squircle" },
+              { value: "tall", label: "Tall", title: "A tall card round your face; big at a side, the screen moves over beside it" },
             ]}
           />
         </Field>
-        {(layout.shape === "rect" || layout.shape === "square") && (
+        {(layout.shape === "rect" || layout.shape === "square" || layout.shape === "tall") && (
           <MoreSettings>
             <RangeRow label="Roundness" value={layout.roundnessPct} min={0} max={50} unit="%" onChange={(roundnessPct) => onChange({ ...layout, roundnessPct })} />
           </MoreSettings>

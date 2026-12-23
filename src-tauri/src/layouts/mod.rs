@@ -34,6 +34,9 @@ pub const MAX_TRANSITION_MS: u32 = 2_000;
 
 pub const MIN_BUBBLE_PCT: f32 = 5.0;
 pub const MAX_BUBBLE_PCT: f32 = 60.0;
+/// A tall card may stand almost the whole short side; past [`MAX_BUBBLE_PCT`] at a side of a
+/// landscape frame the screen moves over beside it.
+pub const MAX_TALL_PCT: f32 = 92.0;
 /// The bubble's Small, Medium and Large, as a percent of the canvas short side.
 pub const BUBBLE_SIZES: [(&str, f32); 3] = [("small", 20.0), ("medium", 35.0), ("large", 50.0)];
 pub const MAX_ROUNDNESS_PCT: f32 = 50.0;
@@ -94,6 +97,19 @@ pub enum CameraShape {
     Circle,
     #[default]
     Squircle,
+    /// A 9:16 card cut round the face, its corners rounded by `roundnessPct`: big at one side
+    /// (up to 92 %) or in a corner.
+    Tall,
+}
+
+impl CameraShape {
+    /// The largest a bubble of this shape gets, as a percent of the canvas short side.
+    pub fn max_pct(self) -> f32 {
+        match self {
+            CameraShape::Tall => MAX_TALL_PCT,
+            _ => MAX_BUBBLE_PCT,
+        }
+    }
 }
 
 /// How the screen takes its part of the frame.
@@ -130,10 +146,11 @@ pub struct Bubble {
     /// The gap between the bubble (its border included) and the canvas edges at a grid spot, as
     /// a percent of the canvas short side (0 to 20).
     pub edge_gap_pct: f32,
-    /// The bubble's long side, as a percent of the canvas short side (5 to 60).
+    /// The bubble's long side, as a percent of the canvas short side (5 to 60,
+    /// `tall` to 92).
     pub size_pct: f32,
     pub shape: CameraShape,
-    /// Corner radius of a `rect` or `square` bubble, as a percent of its short side (0 to 50).
+    /// Corner radius of a `rect`, `square` or `tall` bubble, as a percent of its short side (0 to 50).
     pub roundness_pct: f32,
     pub screen: ScreenFit,
 }
@@ -249,9 +266,10 @@ impl Layout {
         let in_range = |v: f32, lo: f32, hi: f32| v.is_finite() && (lo..=hi).contains(&v);
         match self {
             Layout::Bubble(b) => {
-                if !in_range(b.size_pct, MIN_BUBBLE_PCT, MAX_BUBBLE_PCT) {
+                let max = b.shape.max_pct();
+                if !in_range(b.size_pct, MIN_BUBBLE_PCT, max) {
                     return Err(format!(
-                        "The bubble is {MIN_BUBBLE_PCT} to {MAX_BUBBLE_PCT} % of the short side"
+                        "The bubble is {MIN_BUBBLE_PCT} to {max} % of the short side"
                     ));
                 }
                 if !in_range(b.edge_gap_pct, 0.0, MAX_EDGE_GAP_PCT) {
@@ -294,6 +312,7 @@ impl Layout {
     /// What it is called in lists: "Camera bubble", "Side by side", ...
     pub fn kind_name(&self) -> &'static str {
         match self {
+            Layout::Bubble(b) if b.shape == CameraShape::Tall => "Tall card",
             Layout::Bubble(_) => "Camera bubble",
             Layout::SideBySide(_) => "Side by side",
             Layout::CameraOnly(c) if c.punch_in > 1.0 => "Punch-in",
@@ -323,6 +342,19 @@ impl Layout {
     }
 }
 
+/// A tall card's roundness: about 3.5 % of the frame's height on the big one.
+const TALL_ROUNDNESS_PCT: f32 = 7.0;
+
+fn tall(spot: BubbleSpot, size_pct: f32) -> Layout {
+    Layout::Bubble(Bubble {
+        spot,
+        size_pct,
+        shape: CameraShape::Tall,
+        roundness_pct: TALL_ROUNDNESS_PCT,
+        ..Bubble::default()
+    })
+}
+
 /// The layouts that are always there, by name.
 pub fn built_ins() -> Vec<(&'static str, Layout)> {
     vec![
@@ -345,6 +377,8 @@ pub fn built_ins() -> Vec<(&'static str, Layout)> {
         ),
         ("Screen only", Layout::ScreenOnly(ScreenOnly::default())),
         ("Presenter", Layout::Presenter(Presenter::default())),
+        ("Tall card", tall(BubbleSpot::Right, MAX_TALL_PCT)),
+        ("Tall card, corner", tall(BubbleSpot::BottomRight, 50.0)),
     ]
 }
 

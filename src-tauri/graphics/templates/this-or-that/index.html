@@ -1,0 +1,305 @@
+<!doctype html>
+<!--
+  This or that: an AeroEdits graphic (a HyperFrames composition), built on `blank`'s parts. Two
+  pictures side by side as thick cards turned a little to each other, a label under each. The
+  first is there from the start, the second lands on `cue`. With `winner` the one that is chosen
+  stays bright with a tick and the other steps back at `decide`. For two things that exist at
+  the same time; for one thing that changed use `before-after`.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "Title", "default": ""},
+    {"id": "pictureA", "type": "string", "label": "First picture (its file in the graphic)", "default": ""},
+    {"id": "labelA", "type": "string", "label": "First label", "default": "The paid way"},
+    {"id": "pictureB", "type": "string", "label": "Second picture (its file in the graphic)", "default": ""},
+    {"id": "labelB", "type": "string", "label": "Second label", "default": "The free way"},
+    {"id": "winner", "type": "enum", "label": "Chosen", "default": "none", "options": [{"value": "none", "label": "None"}, {"value": "a", "label": "The first"}, {"value": "b", "label": "The second"}]},
+    {"id": "cue", "type": "number", "label": "Second lands at (s)", "default": 0.9, "min": 0, "max": 60},
+    {"id": "decide", "type": "number", "label": "Choice shows at (s)", "default": 2, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>This or that</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      .shot {
+        overflow: hidden;
+        background: var(--color-surface);
+      }
+      .shot img,
+      .shot svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .shot .sky {
+        fill: color-mix(in oklab, var(--color-accent) 26%, var(--color-surface));
+      }
+      .shot .sun {
+        fill: var(--color-accent-2);
+      }
+      .shot .far {
+        fill: color-mix(in oklab, var(--color-accent) 58%, var(--color-surface));
+      }
+      .shot .near {
+        fill: var(--color-accent);
+      }
+      .layout { gap: 5vh; }
+      #title:empty { display: none; }
+      .pair { flex: none; position: relative; display: flex; gap: 7vw; perspective: 170vmin; }
+      .side { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4.6vh; }
+      .shot { width: 38vw; height: 47vh; border-radius: var(--surface-radius); }
+      .side .shot { --thick: 1.4vmin; }
+      .name { box-sizing: border-box; max-width: 36vw; font-size: calc(var(--type-text) * 1.5); font-weight: 720; line-height: 1.2; max-height: calc(var(--type-text) * 1.5 * 1.2 * 2); overflow-wrap: break-word; text-align: center; }
+      .versus { position: absolute; left: 50%; top: 23.5vh; width: 11vmin; height: 11vmin; margin: -5.5vmin 0 0 -5.5vmin; display: grid; place-items: center; border-radius: 50%; font-family: var(--type-font-title); font-size: 4.2vmin; font-weight: 800; color: var(--color-on-accent); z-index: 2; }
+      .tick { position: absolute; right: -3vmin; top: -3vmin; width: 10vmin; height: 10vmin; display: grid; place-items: center; border-radius: 50%; --solid: var(--color-good); z-index: 3; }
+      .tick svg { width: 58%; height: 58%; }
+      .tick path { fill: none; stroke: var(--color-surface); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
+      .versus.aero-tile, .tick.aero-tile { border-radius: 50%; }
+      @media (orientation: portrait) {
+        .layout { gap: 3vh; padding-bottom: 5vh; }
+        .pair { flex-direction: column; gap: 5vh; }
+        .side { gap: 2vh; }
+        .shot { width: 76vw; height: 25vh; }
+        .versus { top: 50%; width: 13vmin; height: 13vmin; margin: -6.5vmin 0 0 -6.5vmin; font-size: 5vmin; left: 88%; }
+        .name { max-width: 70vw; font-size: calc(var(--type-text) * 1.7); max-height: calc(var(--type-text) * 1.7 * 1.2 * 2); }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="6"
+    >
+      <div id="card-back" class="aero-light"></div>
+      <div class="layout" id="layout">
+        <h1 class="title" id="title" data-var-text="title"></h1>
+        <div class="pair">
+          <div class="side" id="a"><div class="shot aero-slab"></div><div class="name" data-var-text="labelA">The paid way</div></div>
+          <div class="versus aero-tile" id="versus">vs</div>
+          <div class="side" id="b"><div class="shot aero-slab"></div><div class="name" data-var-text="labelB">The free way</div></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? [...document.querySelectorAll("[data-var-text]")].find((el) => el.dataset.varText === id)?.textContent ?? "").trim();
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        if (vars[el.dataset.varText] != null) el.textContent = String(vars[el.dataset.varText]);
+      });
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const portrait = innerHeight > innerWidth;
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+      // Text a long value would push out of its box gets smaller until it fits: while more
+      // than half a line spills (a line too many), and by width too (`wide`) where the box's
+      // width doesn't follow its text. What spills after that is the letters themselves (a
+      // font whose glyphs reach past tight lines, at any size): the box grows to hold them,
+      // as shrinking would never stop.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+      // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
+      // empty place is seen for what it is.
+      function show(box, file) {
+        const stand = () => {
+          box.innerHTML =
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+        };
+        const name = String(file || "").trim();
+        if (!name) return stand();
+        const img = document.createElement("img");
+        img.alt = "";
+        img.addEventListener("error", stand);
+        img.src = name;
+        box.replaceChildren(img);
+      }
+
+      const title = document.getElementById("title");
+      fit(title);
+      const winner = text("winner");
+      const cue = Math.min(Math.max(num("cue", 0.9), 0.35), Math.max(0.35, length * 0.4));
+      const decide = Math.min(Math.max(num("decide", 2), cue + 0.5), Math.max(cue + 0.5, length * 0.5 - 0.35));
+      m.enter("#title", 0.05);
+      ["a", "b"].forEach((id, i) => {
+        const side = document.getElementById(id);
+        const card = side.querySelector(".shot");
+        const name = side.querySelector(".name");
+        show(card, text(i ? "pictureB" : "pictureA"));
+        fit(name, true);
+        const at = i ? cue : 0.1;
+        const turned = portrait ? 0 : i ? -13 : 13;
+        // Each swings in from its own side and stays turned a little towards the other.
+        tl.fromTo(card, { transformPerspective: innerWidth * 0.9, opacity: 0, rotationY: turned * 4, xPercent: i ? 14 : -14 }, { opacity: 1, rotationY: turned, xPercent: 0, duration: seconds, ease: m.n.ease }, at);
+        m.enter(name, at + 0.18);
+        if (winner !== "a" && winner !== "b") return;
+        if (winner === id) {
+          const tick = make("div", "tick aero-tile");
+          tick.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" stroke-dasharray="1 1" d="M5 12.8l4.6 4.6L19.4 7"/></svg>';
+          side.append(tick);
+          tl.fromTo(tick, { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 0.3, ease: m.n.ease }, decide);
+          tl.fromTo(tick.querySelector("path"), { attr: { "stroke-dashoffset": 1 } }, { attr: { "stroke-dashoffset": 0 }, duration: 0.28, ease: m.n.ease }, decide + 0.08);
+          tl.to(side, { scale: 1.04, duration: 0.35, ease: m.n.ease }, decide);
+        } else {
+          tl.to(side, { scale: 0.92, opacity: 0.42, duration: 0.35, ease: m.n.ease }, decide);
+        }
+      });
+      tl.fromTo("#versus", { opacity: 0, scale: 0.3 }, { opacity: 1, scale: 1, duration: 0.35, ease: m.n.ease }, cue + 0.12);
+      // Full screen: cut in and out unless AeroEdits asks for an ease.
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

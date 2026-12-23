@@ -182,6 +182,7 @@ pub fn builtin() -> Vec<Preset> {
             })),
             short: Map::new(),
             choices: tutorial_choices(),
+            kinds: scenes::explains(),
             method: include_str!("methods/tutorial.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()

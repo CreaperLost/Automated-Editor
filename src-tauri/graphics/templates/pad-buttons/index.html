@@ -1,0 +1,323 @@
+<!doctype html>
+<!--
+  Controller buttons: an AeroEdits graphic (a HyperFrames composition) for how-tos in games. The
+  buttons the viewer has to press, drawn as solid caps in a row over the game, each pressed in
+  as it is said: `times`, one second for each, or evenly from `cue`. PlayStation and Xbox, both
+  from the same names: give the button, not its picture. A plus joins two pressed together ("L1
+  + X"), "hold" in front keeps it down ("hold R2"). Covers part of the frame (data-overlay) and
+  brings itself in and out (data-own-entrance).
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "buttons", "type": "string", "label": "Buttons in order (split by |: X, square, hold R2, L1 + X, up, left stick)", "default": "hold L2 | R2 | square | L1 + X"},
+    {"id": "pad", "type": "enum", "label": "Controller", "default": "playstation", "options": [{"value": "playstation", "label": "PlayStation"}, {"value": "xbox", "label": "Xbox"}]},
+    {"id": "times", "type": "string", "label": "Seconds each is said (split by |)", "default": ""},
+    {"id": "at", "type": "enum", "label": "Where", "default": "low", "options": [{"value": "low", "label": "Low"}, {"value": "middle", "label": "Middle"}, {"value": "high", "label": "High"}]},
+    {"id": "cue", "type": "number", "label": "First at (s), without times", "default": 0.3, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Controller buttons</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      .layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: var(--surface-gap);
+        padding: 0 var(--surface-margin);
+        text-align: center;
+      }
+      [data-align="left"] .layout {
+        align-items: flex-start;
+        text-align: left;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1vmin;
+        padding: 0.7vmin 1.8vmin;
+        border-radius: 99vmin;
+        background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+        color: var(--color-accent);
+        font-size: var(--type-label);
+        font-weight: 600;
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+      }
+      .pill:empty {
+        display: none;
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        max-width: 80vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 3);
+        overflow-wrap: anywhere;
+      }
+      .muted {
+        margin: 0;
+        font-size: var(--type-text);
+        line-height: 1.35;
+        color: var(--color-muted);
+        max-width: 70vw;
+        max-height: calc(var(--type-text) * 1.35 * 2);
+        overflow-wrap: anywhere;
+      }
+      .muted:empty {
+        display: none;
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] .layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6) calc(var(--surface-pad) * 1.8);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+        box-shadow: var(--surface-shadow), 0 2vmin 6vmin color-mix(in srgb, var(--color-ink) 22%, transparent);
+      }
+      [data-mode="over"] .layout > * {
+        zoom: 0.8;
+      }
+      @media (orientation: portrait) {
+        .layout {
+          padding: 0 calc(var(--surface-margin) * 0.8);
+          gap: calc(var(--surface-gap) * 1.2);
+        }
+        .pill {
+          font-size: calc(var(--type-label) * 1.35);
+          padding: 1vmin 2.4vmin;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          font-family: var(--type-font-title);
+          max-width: none;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 4);
+        }
+        .muted {
+          font-size: calc(var(--type-text) * 1.4);
+          max-width: none;
+          max-height: calc(var(--type-text) * 1.4 * 1.35 * 3);
+        }
+      }
+      #layout { position: absolute; left: 4vw; right: 4vw; bottom: 9vh; display: flex; justify-content: center; }
+      #layout[data-at="middle"] { top: 50%; bottom: auto; transform: translateY(-50%); }
+      #layout[data-at="high"] { top: 9vh; bottom: auto; }
+      #row { flex: none; display: flex; align-items: flex-end; justify-content: center; gap: 3vmin; }
+      .press { flex: none; display: flex; flex-direction: column; align-items: center; gap: 1.4vmin; }
+      .caps { display: flex; align-items: center; gap: 1.4vmin; }
+      .word { padding: 0.5vmin 1.8vmin; border-radius: 9vmin; background: var(--color-ink); color: var(--color-ground); font-size: 3.4vmin; font-weight: 750; line-height: 1.3; }
+      .and { font-family: var(--type-font-title); font-size: 7vmin; font-weight: 800; line-height: 1; color: var(--color-ground); -webkit-text-stroke: 1vmin var(--color-ink); paint-order: stroke fill; }
+      .cap { --cap: color-mix(in oklab, var(--color-ink) 14%, var(--color-surface)); position: relative; flex: none; width: 15vmin; height: 15vmin; }
+      .cap.wide { width: 19vmin; height: 12vmin; }
+      .cap .side, .cap .top { position: absolute; inset: 0; border-radius: 50%; }
+      .cap.wide .side, .cap.wide .top { border-radius: 4.6vmin 4.6vmin 2.6vmin 2.6vmin; }
+      .cap .side { transform: translateY(1.7vmin); background: var(--pad-deep); box-shadow: 0 1.4vmin 3vmin color-mix(in srgb, var(--pad-deep) 60%, transparent), 0 0 0 0.5vmin color-mix(in srgb, var(--pad-light) 60%, transparent); }
+      .cap .top { display: grid; place-items: center; background: linear-gradient(165deg, color-mix(in oklab, var(--pad) 76%, white), var(--pad) 52%); box-shadow: inset 0 0.4vmin 0.3vmin color-mix(in srgb, white 34%, transparent); color: var(--pad-light); font-family: var(--type-font-title); font-size: 6.4vmin; font-weight: 800; line-height: 1; }
+      .cap .glow { position: absolute; inset: -1.6vmin; border-radius: 50%; background: radial-gradient(closest-side, var(--own), transparent); }
+      .cap.wide .glow { border-radius: 6vmin; }
+      .cap svg { width: 62%; height: 62%; overflow: visible; }
+      .cap svg * { fill: none; stroke: var(--own); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; }
+      .cap svg .full { fill: var(--own); }
+      .cap svg .rest { fill: color-mix(in oklab, var(--pad-light) 30%, var(--pad)); stroke: none; }
+      .cap svg .ring { stroke: color-mix(in oklab, var(--pad-light) 45%, var(--pad)); stroke-width: 6; }
+      #root { --pad: color-mix(in oklab, var(--color-ink) 88%, var(--color-ground)); --pad-deep: var(--color-ink); --pad-light: var(--color-ground); }
+      @media (orientation: portrait) {
+        #layout { bottom: 24vh; }
+        #layout[data-at="high"] { top: 40vh; }
+        #layout[data-at="middle"] { top: 56%; }
+        .cap { width: 18vmin; height: 18vmin; }
+        .cap.wide { width: 22vmin; height: 14vmin; }
+        .word { font-size: 4vmin; }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="4"
+      data-overlay
+      data-own-entrance
+    >
+      <div id="layout"><div id="row"></div></div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 4;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? [...document.querySelectorAll("[data-var-text]")].find((el) => el.dataset.varText === id)?.textContent ?? "").trim();
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        if (vars[el.dataset.varText] != null) el.textContent = String(vars[el.dataset.varText]);
+      });
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const portrait = innerHeight > innerWidth;
+      root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
+
+      const place = document.getElementById("layout");
+      place.dataset.at = ["middle", "high"].includes(text("at")) ? text("at") : "low";
+      const xbox = text("pad") === "xbox";
+      // Light caps in a dark palette and dark ones in a light one stand on any game: the darker of the
+      // palette's ink and ground is the pad.
+      const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const light = (role) => {
+        probe.fillStyle = getComputedStyle(root).getPropertyValue(role).trim();
+        probe.fillRect(0, 0, 1, 1);
+        const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+        return r * 0.3 + g * 0.6 + b * 0.1;
+      };
+      if (light("--color-ink") > light("--color-ground")) {
+        root.style.setProperty("--pad", "color-mix(in oklab, var(--color-ground) 88%, var(--color-ink))");
+        root.style.setProperty("--pad-deep", "var(--color-ground)");
+        root.style.setProperty("--pad-light", "var(--color-ink)");
+      }
+      const NAMES = {
+        cross: "south", x: xbox ? "west" : "south", a: "south", south: "south",
+        circle: "east", o: "east", b: "east", east: "east",
+        square: "west", west: "west", triangle: "north", y: "north", north: "north",
+        up: "up", down: "down", left: "left", right: "right", "d-pad": "pad", dpad: "pad",
+        l1: "L1", lb: "L1", r1: "R1", rb: "R1", l2: "L2", lt: "L2", r2: "R2", rt: "R2",
+        l3: "L3", ls: "L3", r3: "R3", rs: "R3", "left stick": "stickL", "right stick": "stickR",
+        options: "options", menu: "options", start: "options", share: "share", view: "share", touchpad: "touch",
+      };
+      const SHOULDER = xbox ? { L1: "LB", R1: "RB", L2: "LT", R2: "RT", L3: "LS", R3: "RS" } : {};
+      const OWN = { south: xbox ? "--color-good" : "--color-accent", east: "--color-bad", west: xbox ? "--color-accent" : "--color-accent-2", north: xbox ? "--color-accent-2" : "--color-good" };
+      const SHAPES = {
+        south: '<path d="M24 24 76 76M76 24 24 76"/>', east: '<circle cx="50" cy="50" r="31"/>',
+        west: '<rect x="22" y="22" width="56" height="56" rx="3"/>', north: '<path d="M50 18 84 76H16z"/>',
+      };
+      const LETTERS = { south: "A", east: "B", west: "X", north: "Y" };
+      const ARMS = { up: "M38 6h24v26L50 44 38 32z", right: "M94 38v24H68L56 50l12-12z", down: "M38 94h24V68L50 56 38 68z", left: "M6 38v24h26l12-12-12-12z" };
+      function cap(name) {
+        const key = NAMES[name.toLowerCase()] || name;
+        const el = make("div", "cap");
+        const top = make("div", "top");
+        const own = OWN[key] || "--color-accent";
+        el.style.setProperty("--own", `var(${own})`);
+        if (SHAPES[key] && !xbox) top.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${SHAPES[key]}</svg>`;
+        else if (LETTERS[key]) {
+          top.textContent = LETTERS[key];
+          top.style.color = "var(--own)";
+          top.style.fontSize = "9vmin";
+        } else if (ARMS[key] || key === "pad") {
+          top.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true">${Object.entries(ARMS).map(([arm, d]) => `<path class="${key === "pad" || key === arm ? "full" : "rest"}" style="stroke-width:${key === arm || key === "pad" ? 3 : 0}" d="${d}"/>`).join("")}</svg>`;
+        } else if (key === "stickL" || key === "stickR") {
+          top.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring" cx="50" cy="50" r="46"/></svg>';
+          top.append(Object.assign(make("b", "", key.slice(-1)), { style: "position:absolute" }));
+        } else {
+          if (/^[LR][12]$/.test(key)) el.classList.add("wide");
+          if (/^(options|share|touch)$/.test(key)) {
+            el.classList.add("wide");
+            top.style.fontSize = "3.6vmin";
+          }
+          const words = SHOULDER[key] || (xbox ? { options: "Menu", share: "View" }[key] : { options: "Options", share: "Share", touch: "Touchpad" }[key]) || key;
+          top.textContent = words;
+          if (!/^[LR][123]$/.test(key) && words.length > 3) {
+            el.classList.add("wide");
+            top.style.fontSize = "3.6vmin";
+          }
+        }
+        const glow = make("i", "glow");
+        el.append(glow, make("i", "side"), top);
+        return { el, top, glow };
+      }
+      const row = document.getElementById("row");
+      const presses = lines("buttons", 6).map((line) => {
+        const hold = /^(hold|\u03ba\u03c1\u03ac\u03c4\u03b1|\u03ba\u03c1\u03b1\u03c4\u03ac\u03c2)\s+/i.exec(line);
+        const press = make("div", "press");
+        if (hold) press.append(make("span", "word", hold[1]));
+        const caps = make("div", "caps");
+        const list = line.slice(hold ? hold[0].length : 0).split("+").map((s) => s.trim()).filter(Boolean).map((name, i) => {
+          if (i) caps.append(make("b", "and", "+"));
+          const c = cap(name);
+          caps.append(c.el);
+          return c;
+        });
+        press.append(caps);
+        row.append(press);
+        return { press, list, hold };
+      });
+      // A long combination gets smaller rather than leaving the frame.
+      const wide = row.offsetWidth;
+      const room = innerWidth * 0.92;
+      if (wide > room) row.style.zoom = String(Math.max(0.5, room / wide));
+      const times = lines("times", 6).map(parseFloat);
+      const cue = Math.min(Math.max(num("cue", 0.3), 0.1), Math.max(0.1, length * 0.4));
+      const every = presses.length > 1 ? Math.max(0.12, (length * 0.5 - 0.3 - cue) / (presses.length - 1)) : 0;
+      const end = Math.max(0.5, length - 0.3);
+      const deep = Math.min(innerWidth, innerHeight) * 0.014;
+      presses.forEach(({ press, list, hold }, i) => {
+        const said = Number.isFinite(times[i]) ? times[i] : cue + every * i;
+        const at = Math.min(Math.max(0.05, said), Math.max(0.05, end - 0.5));
+        tl.fromTo(press, { opacity: 0, scale: 0.5 }, { opacity: 1, scale: 1, duration: 0.2, ease: m.n.ease }, at);
+        list.forEach(({ top, glow }) => {
+          tl.set(glow, { opacity: 0 }, 0);
+          tl.to(top, { y: deep, duration: 0.08, ease: m.n.easeIn }, at + 0.2).to(glow, { opacity: 0.8, duration: 0.08 }, at + 0.2);
+          if (!hold) tl.to(top, { y: 0, duration: 0.18, ease: m.n.ease }, at + 0.34).to(glow, { opacity: 0.22, duration: 0.3 }, at + 0.34);
+        });
+      });
+      tl.to(row, { opacity: 0, scale: 0.94, duration: 0.24, ease: m.n.easeIn }, end);
+
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

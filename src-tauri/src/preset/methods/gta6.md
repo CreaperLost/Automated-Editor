@@ -105,6 +105,12 @@ board):
 Dark night gameplay is brightened only when the user asks: the style's
 `frame.screen.grade.exposure`, in stops (0.5 to 1); it changes the whole video.
 
+In a 9:16 short: `captionMaxWords` 1 and `captionSpot` `seam` (one word, on the line between face
+and game). The `myth-card` with `look` `strip` over the screen's part, from the first word to the
+settling one (`untilUs`). `effects` `verdict` on the settling word (red `#E5262E` for busted), no
+stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fills the frame
+(`layouts`, the screen only) for 1 to 3 s, then the split returns. A how-to's buttons: `pad-buttons`.
+
 ## 7. Captions and music (automatic)
 
 - Captions are on, at most 5 words a line, centred, the word being said in gold: nothing to

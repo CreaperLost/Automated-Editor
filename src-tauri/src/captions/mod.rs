@@ -177,6 +177,10 @@ pub struct CaptionSettings {
     /// on-accent colour.
     #[serde(skip)]
     pub emphasis_pill: bool,
+    /// Where the camera fills the frame, the picture behind the words softly blurred and
+    /// darkened, and the words kept off the face.
+    #[serde(skip)]
+    pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words take a line of their own
     /// at this multiple of the caption's size (1 to 2.2), the words around them lines at 1.
     #[serde(skip, default = "default_one")]
@@ -225,6 +229,7 @@ impl Default for CaptionSettings {
             emphasis_color: String::new(),
             emphasis_size: 1.0,
             emphasis_pill: false,
+            soft_shade: false,
             stack_size: 1.0,
             weight: 0,
             outline: true,
@@ -950,6 +955,79 @@ pub fn clear_of_camera(
         return (x, ny.round() as u32);
     }
     (x, y)
+}
+
+/// A box on the canvas, pixels: x, y, w, h.
+type Boxed = (f32, f32, f32, f32);
+
+/// Where a caption of `w` x `h` meant for `(x, y)` goes on a camera that fills the frame, and
+/// the part of the picture to shade behind it: never on `face`. Below the face when it fits
+/// there, else beside it, else above it.
+pub fn off_the_face(
+    (x, y): (u32, u32),
+    (w, h): (u32, u32),
+    (canvas_w, canvas_h): (u32, u32),
+    face: Boxed,
+) -> ((u32, u32), (u32, u32, u32, u32)) {
+    let (cw, ch) = (canvas_w as f32, canvas_h as f32);
+    let (wf, hf) = (w as f32, h as f32);
+    let gap = ch * 0.025;
+    let edge = ch * 0.04;
+    let (left, top) = (face.0.max(0.0), face.1.max(0.0));
+    let (right, bottom) = ((face.0 + face.2).min(cw), (face.1 + face.3).min(ch));
+    let shade = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let (x0, y0) = (x0.max(0.0).round(), y0.max(0.0).round());
+        let (x1, y1) = (x1.min(cw).round(), y1.min(ch).round());
+        (x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32)
+    };
+    // Below: as low as it was meant, or just under the chin.
+    let low = (y as f32).max(bottom + gap);
+    if low + hf <= ch - edge {
+        let from = (low - ch * 0.22).max(bottom);
+        return ((x, low.round() as u32), shade(0.0, from, cw, ch));
+    }
+    // Beside: the wider side.
+    let (room_left, room_right) = (left - gap - edge, cw - edge - right - gap);
+    let (at, room) = if room_left >= room_right {
+        (edge, room_left)
+    } else {
+        (right + gap, room_right)
+    };
+    if room >= wf {
+        let nx = at + (room - wf) / 2.0;
+        let ny = (y as f32).min(ch - edge - hf);
+        let (from, to) = if room_left >= room_right {
+            (0.0, left)
+        } else {
+            (right, cw)
+        };
+        return (
+            (nx.round() as u32, ny.round() as u32),
+            shade(from, ny - ch * 0.25, to, ch),
+        );
+    }
+    let high = (top - gap - hf).max(0.0);
+    (
+        (x, high.round() as u32),
+        shade(0.0, 0.0, cw, (high + hf + ch * 0.1).min(top.max(high + hf))),
+    )
+}
+
+/// How far in the shade behind the words is at `edited_us`, 0 to 1: it comes and goes over a
+/// quarter of a second, and stays while one caption follows another.
+pub fn shade_weight(cues: &[CaptionCue], index: usize, edited_us: u64) -> f32 {
+    const FADE_US: f32 = 250_000.0;
+    const NEXT_US: u64 = 60_000;
+    let cue = &cues[index];
+    let follows = index > 0 && cues[index - 1].end_us + NEXT_US >= cue.start_us;
+    let goes_on = cues
+        .get(index + 1)
+        .is_some_and(|next| cue.end_us + NEXT_US >= next.start_us);
+    let since = edited_us.saturating_sub(cue.start_us) as f32 / FADE_US;
+    let until = cue.end_us.saturating_sub(edited_us) as f32 / FADE_US;
+    let a = if follows { 1.0 } else { since };
+    let b = if goes_on { 1.0 } else { until };
+    a.min(b).clamp(0.0, 1.0)
 }
 
 fn cue_from(words: Vec<CueWord>) -> CaptionCue {
@@ -3087,6 +3165,44 @@ mod tests {
         assert_eq!((states[1].active, states[3].active), (0.0, 0.0));
         let edge = word_states(&cue, CaptionStyle::Highlight, &look, 470_000);
         assert!(edge[2].active > 0.0 && edge[2].active < 1.0);
+    }
+
+    #[test]
+    fn a_key_line_stays_off_the_face_and_its_shade_too() {
+        let canvas = (1920, 1080);
+        let apart = |(x, y): (u32, u32), (w, h): (u32, u32), f: Boxed| {
+            x as f32 >= f.0 + f.2
+                || (x + w) as f32 <= f.0
+                || y as f32 >= f.1 + f.3
+                || (y + h) as f32 <= f.1
+        };
+        // Room under the chin, a face low in the frame (a short line, a long one).
+        for (size, face, wanted) in [
+            ((900, 90), (760.0, 150.0, 400.0, 500.0), (510, 900)),
+            ((600, 90), (760.0, 300.0, 460.0, 680.0), (80, 900)),
+            ((1400, 90), (760.0, 300.0, 460.0, 680.0), (260, 183)),
+        ] {
+            let meant = ((canvas.0 - size.0) / 2, 900);
+            let (at, shade) = off_the_face(meant, size, canvas, face);
+            assert!(
+                at.0.abs_diff(wanted.0) < 25 && at.1.abs_diff(wanted.1) < 5,
+                "{at:?}"
+            );
+            assert!(apart(at, size, face), "{at:?}");
+            assert!(
+                apart((shade.0, shade.1), (shade.2, shade.3), face),
+                "{shade:?}"
+            );
+            // The words lie inside the shade.
+            assert!(
+                shade.0 <= at.0 && shade.0 + shade.2 >= at.0 + size.0,
+                "{shade:?}"
+            );
+            assert!(
+                shade.1 <= at.1 && shade.1 + shade.3 >= at.1 + size.1,
+                "{shade:?}"
+            );
+        }
     }
 
     #[test]

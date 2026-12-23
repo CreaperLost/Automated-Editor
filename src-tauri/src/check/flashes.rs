@@ -38,6 +38,9 @@ fn effect_ranges(document: &EditDocument) -> Vec<(u64, u64)> {
                     | EffectKind::Tint
                     | EffectKind::CamPunch
                     | EffectKind::BackdropFlash
+                    | EffectKind::Verdict
+                    | EffectKind::FailFace
+                    | EffectKind::ClearIn
             )
         })
         .filter_map(|e| {

@@ -156,7 +156,7 @@ export type BubbleSpot =
   | "bottom"
   | "bottomRight"
   | "custom";
-export type CameraShape = "rect" | "square" | "circle" | "squircle";
+export type CameraShape = "rect" | "square" | "circle" | "squircle" | "tall";
 /** Fit: the whole screen letterboxed; fill: cut to its part, following zooms; auto: fit on landscape, fill on portrait. */
 export type ScreenFit = "auto" | "fit" | "fill";
 
@@ -168,10 +168,10 @@ export interface BubbleLayout {
   customY: number;
   /** Gap from the frame's edges at a grid spot, border included: 0 to 20 % of the short side. */
   edgeGapPct: number;
-  /** Long side, 5 to 60 % of the canvas short side. */
+  /** Long side, 5 to 60 % of the canvas short side (a tall card to 92). */
   sizePct: number;
   shape: CameraShape;
-  /** Corner radius of a rect or square bubble, 0 to 50 % of its short side. */
+  /** Corner radius of a rect, square or tall bubble, 0 to 50 % of its short side. */
   roundnessPct: number;
   screen: ScreenFit;
 }
@@ -303,7 +303,12 @@ export const BUILT_IN_LAYOUTS: { name: string; layout: Layout }[] = [
   { name: "Punch-in", layout: { kind: "cameraOnly", sizePct: 100, punchIn: 1.4 } },
   { name: "Screen only", layout: { kind: "screenOnly", screen: "auto" } },
   { name: "Presenter", layout: { kind: "presenter", right: true, sizePct: 60, screen: "auto" } },
+  { name: "Tall card", layout: { ...DEFAULT_BUBBLE, spot: "right", sizePct: 92, shape: "tall", roundnessPct: 7 } },
+  { name: "Tall card, corner", layout: { ...DEFAULT_BUBBLE, spot: "bottomRight", sizePct: 50, shape: "tall", roundnessPct: 7 } },
 ];
+
+/** The largest a bubble of `shape` gets. Mirrors `CameraShape::max_pct`. */
+export const maxBubblePct = (shape: CameraShape) => (shape === "tall" ? 92 : 60);
 
 export const DEFAULT_PICK_SETTINGS: PickSettings = {
   rest: true,
@@ -333,7 +338,7 @@ export const DEFAULT_LAYOUT_TRACK: LayoutTrack = {
 export function layoutKindName(layout: Layout): string {
   switch (layout.kind) {
     case "bubble":
-      return "Camera bubble";
+      return layout.shape === "tall" ? "Tall card" : "Camera bubble";
     case "sideBySide":
       return "Side by side";
     case "cameraOnly":
@@ -819,7 +824,11 @@ export type EffectKind =
   | "echo"
   | "tint"
   | "camPunch"
-  | "backdropFlash";
+  | "backdropFlash"
+  | "marker"
+  | "verdict"
+  | "failFace"
+  | "clearIn";
 
 /** A snap zoom's, shake's or flash's own settings (HYP-2), or a freeze's arrow (HYP-6). */
 export interface EffectHype {
@@ -1123,6 +1132,8 @@ export interface Style {
     emphasisSize: number;
     /** A pill in the emphasis colour behind the emphasis word. */
     emphasisPill: boolean;
+    /** On a full-frame camera: a soft dark blur behind the words, which stay off the face. */
+    softShade?: boolean;
     /** Above 1, the emphasis words take a line of their own this many times the caption's size (1 to 2.2). */
     stackSize: number;
     textColor: string;

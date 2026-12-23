@@ -241,6 +241,9 @@ pub struct CaptionsLook {
     pub emphasis_size: f32,
     /// A pill in the emphasis colour behind the emphasis word.
     pub emphasis_pill: bool,
+    /// Where the camera fills the frame, the picture behind the words softly blurred and
+    /// darkened, and the words kept off the face.
+    pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words get a line of their own
     /// at this multiple of the caption's size (1 to 2.2); 1 is off.
     pub stack_size: f32,
@@ -422,6 +425,7 @@ impl Default for CaptionsLook {
             emphasis_color: String::new(),
             emphasis_size: 1.0,
             emphasis_pill: false,
+            soft_shade: false,
             stack_size: 1.0,
             text_color: "#FFFFFF".into(),
             outline: true,
@@ -1056,6 +1060,7 @@ pub fn dress_captions(
     captions.emphasis_color = look.emphasis_color.clone();
     captions.emphasis_size = look.emphasis_size;
     captions.emphasis_pill = look.emphasis_pill;
+    captions.soft_shade = look.soft_shade;
     captions.stack_size = look.stack_size;
     captions.text_color = look.text_color.clone();
     captions.outline = look.outline;

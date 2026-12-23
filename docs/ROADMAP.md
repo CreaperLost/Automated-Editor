@@ -197,6 +197,7 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 De
 
 | ID | Left to do | Size |
 |---|---|---|
+| <a id="sty-3"></a>STY-3 | The graphics, tall card, key line and effects from the reference videos ([built](architecture.md#sty-3-built)). Left: the graphics gate on the twelve new graphics (only `myth-card` has passed), their shipped card pictures (`every_template_ships_its_card_pictures` fails until then), a rerun of the tests after the last fixes; then George judges how they move and says which to change. | S |
 | <a id="kit-6"></a>KIT-6 | The agent builds from parts ([built](architecture.md#kit-6)). Left: the EVAL-1 runs (tutorial no worse on corrections and cost; one short in a non-App style uses the style's graphics for at least 80% of its graphics). | S-M |
 | <a id="kit-8"></a>KIT-8 | Intake into parts ([built](architecture.md#kit-8)). Left: a run on a folder of HTML graphics George picks (every graphic passes or is listed with its reason). | S |
 | <a id="kit-9"></a>KIT-9 | Look check at the start of every video ([built](architecture.md#kit-9)). Left: the EVAL-1 run showing the agent asks it once per run. | S |

@@ -109,6 +109,23 @@ pub(crate) fn inject_style(html: &str, id: &str, css: &str) -> String {
     }
 }
 
+/// `html` with the depth classes (`depth.css`) before its own styles, which may then set them
+/// their own way, when it uses one.
+fn inject_depth(html: &str) -> String {
+    const CLASSES: [&str; 6] = ["stage", "solid", "slab", "tile", "tilt", "light"];
+    if !CLASSES.iter().any(|c| html.contains(&format!("aero-{c}"))) {
+        return html.to_string();
+    }
+    let block = format!(
+        "<style id=\"aeroedits-depth\">\n{}</style>\n",
+        super::parts::DEPTH_CSS.replace("\r\n", "\n")
+    );
+    match html.find("<style").or_else(|| html.find("</head>")) {
+        Some(at) => format!("{}{block}{}", &html[..at], &html[at..]),
+        None => format!("{block}{html}"),
+    }
+}
+
 /// The type part's font files, by name in its folder.
 fn font_files(kit: &Kit) -> impl Iterator<Item = &String> {
     let f = &kit.type_.fonts;
@@ -142,6 +159,7 @@ pub fn stage(style: &Style, motion: &str, stage: &Path) -> Result<(), String> {
     }
     let entry = stage.join(crate::graphics::ENTRY);
     let html = std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
+    let html = inject_depth(&html);
     let html = inject_css(&html, &css(style, &kit));
     let html = super::parts::inject_motion(&html, motion);
     std::fs::write(&entry, html).map_err(|e| e.to_string())?;
@@ -160,6 +178,7 @@ pub fn fingerprint(style: &Style) -> Vec<u8> {
     out.extend(kit.motion.script.as_deref().unwrap_or("").as_bytes());
     out.extend(kit.ground.css.as_bytes());
     out.extend(super::parts::MOTION_JS.as_bytes());
+    out.extend(super::parts::DEPTH_CSS.as_bytes());
     if let (Some(folder), Some(logo)) = (super::store::folder_of(style), &style.logo) {
         out.extend_from_slice(logo.as_bytes());
         out.push(0);
@@ -178,6 +197,14 @@ pub fn fingerprint(style: &Style) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_graphic_with_solid_things_gets_the_depth_classes_before_its_own() {
+        let html = "<head><style>.aero-solid{}</style></head><div class=\"aero-solid\">";
+        let out = inject_depth(html);
+        assert!(out.find("aeroedits-depth").unwrap() < out.find(".aero-solid{}").unwrap());
+        assert_eq!(inject_depth("<head></head><p>flat"), "<head></head><p>flat");
+    }
 
     #[test]
     fn the_block_sets_fonts_and_the_logo_and_goes_last_in_the_head() {
