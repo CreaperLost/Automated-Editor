@@ -30,7 +30,8 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **SAY-1 and CHK-3, new notes in the check.** **Export** at the top right → "Check of the edit":
   graphics that don't match what you say, the picture flashing between two graphics, zooms out
   and straight back in. Judge: which notes are wrong?
-- **Camera in the GTA 6 video.** At 0:31.7, 0:57.1, 1:42.1 and 4:14.6 your camera should stay on.
+- **Export while the preview plays.** On a test project, start an export and press Play. Judge:
+  does anything freeze or stutter?
 - **Camera frame.** Inspector → Style → Frame: camera border off and on, "Torn paper", thickness
   and colour. Judge: does the torn edge move at a good speed?
 - **MAC, the installed app.** On a Mac, open the `.dmg` from Finder, edit and export a real
