@@ -2734,6 +2734,21 @@ mod tests {
         assert!(!kinds(&place(10 * S)).contains(&Kind::GraphicReadingTime));
     }
 
+    /// CHK-5: "Like" is what the Like overlay should say, not an example left behind.
+    #[test]
+    fn a_like_overlay_left_as_it_is_is_no_example_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |template: &str| {
+            let asset =
+                crate::graphics::create(dir.path(), template, None, &Default::default()).unwrap();
+            template_example_left(&crate::graphics::folder(dir.path(), &asset.id))
+        };
+        for template in ["like", "comment", "share"] {
+            assert_eq!(made(template), None, "{template}");
+        }
+        assert!(made("key-point").is_some());
+    }
+
     #[test]
     fn a_template_graphic_left_with_its_example_text_is_flagged() {
         let dir = tempfile::tempdir().unwrap();

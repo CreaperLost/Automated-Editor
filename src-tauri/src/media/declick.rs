@@ -446,13 +446,15 @@ fn deep_filter(input: &Path, step: Step) -> Result<Vec<f32>, String> {
                 .map(move |start| (c, start, (start + piece).min(got)))
         })
         .collect();
+    // Not all of the computer: the window and the preview go on beside it.
+    let workers = (cores * 3 / 4).max(1);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let whole = (got * models).max(1);
     let worked = std::sync::atomic::AtomicUsize::new(0);
     let done: Mutex<Vec<(usize, usize, Vec<f32>)>> = Mutex::new(Vec::new());
     let failed: Mutex<Option<String>> = Mutex::new(None);
     std::thread::scope(|scope| {
-        for _ in 0..cores.min(pieces.len()) {
+        for _ in 0..workers.min(pieces.len()) {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(&(c, start, end)) = pieces.get(i) else {

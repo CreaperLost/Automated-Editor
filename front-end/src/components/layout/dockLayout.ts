@@ -383,9 +383,15 @@ export function applyPresetToWorkspace(preset: LayoutPreset) {
 }
 
 /// Arranges Shorts or Clips, whichever is showing; it is kept as that tab's own.
+/** The list is of shorts in Shorts and of clips in Clips. */
+export function nameShortsPanel(api: DockviewApi, workspace: Workspace) {
+  api.getPanel("shorts")?.api.setTitle(workspace === "clips" ? "Clips" : "Shorts");
+}
+
 export function applyShortsLayoutToWorkspace(layout: ShortsLayout) {
   if (!activeApi || !isShortsWorkspace(activeWorkspace)) return;
   applyShortsLayout(activeApi, layout);
+  nameShortsPanel(activeApi, activeWorkspace);
   saveLayout(activeApi);
 }
 
@@ -427,5 +433,6 @@ export function setWorkspaceSwitcher(switcher: (workspace: Workspace) => void) {
 export function resetWorkspaceLayout() {
   if (!activeApi) return;
   applyWorkspaceDefault(activeApi, activeWorkspace);
+  nameShortsPanel(activeApi, activeWorkspace);
   saveLayout(activeApi);
 }

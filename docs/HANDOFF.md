@@ -203,8 +203,8 @@ and audio paths, installers and real recordings need their target computer.
 - The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start
   the dev app with `AEROEDITS_MCP_DEV=dev`, its own `WEBVIEW2_USER_DATA_FOLDER` and
   `AEROEDITS_GRAPHICS_RUNTIME=<scratch folder>`. Test on a copy of a recording, never the original.
-- Changing a style setting redraws every graphic that uses it, and an export waits for them
-  ([UI-26](ROADMAP.md#ui-26)).
+- Changing a style's colours, type or motion redraws every graphic that uses it, and an export waits
+  for them ([UI-26](architecture.md#ui-26-built)).
 - Dev build speed: `lto = "off"` and line-table debug info in `[profile.dev]` (22–50 s one-file
   rebuilds); don't bring ThinLTO back. Linking with ONNX ran a 16 GB box out of memory: use
   `CARGO_BUILD_JOBS=1` for `--features parakeet` builds on small VMs.

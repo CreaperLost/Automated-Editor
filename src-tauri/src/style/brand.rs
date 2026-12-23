@@ -175,6 +175,19 @@ pub fn fingerprint(style: &Style) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    /// UI-26: only what a graphic shows draws it again.
+    #[test]
+    fn a_caption_or_frame_setting_does_not_change_the_graphics() {
+        let style = Style::default();
+        let mut other = style.clone();
+        other.captions.emphasis_size = 1.6;
+        assert_ne!(other, style);
+        assert_eq!(fingerprint(&other), fingerprint(&style));
+        let mut logo = style.clone();
+        logo.logo = Some("logo.png".into());
+        assert_ne!(fingerprint(&logo), fingerprint(&style));
+    }
+
     #[test]
     fn the_block_sets_fonts_and_the_logo_and_goes_last_in_the_head() {
         let mut style = Style::default();

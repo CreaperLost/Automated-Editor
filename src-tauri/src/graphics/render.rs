@@ -832,6 +832,15 @@ fn enqueue(spec: &Spec, hash: &str, want: Want) {
             urgent,
         },
     );
+    // One made ahead for an export gives way to what the preview waits for, and starts over
+    // after it.
+    if !export
+        && queue.running.as_ref().is_some_and(|(_, _, _, e)| *e)
+        && !queue.stop.load(Ordering::SeqCst)
+    {
+        queue.requeue = true;
+        queue.stop.store(true, Ordering::SeqCst);
+    }
     if !queue.worker {
         queue.worker = true;
         std::thread::Builder::new()

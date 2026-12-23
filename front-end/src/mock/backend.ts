@@ -372,7 +372,7 @@ function project(): unknown {
 
 /** What the agent is doing (AGT-6), picked by the screenshots through `window.__mock.agent`:
  * nothing, a call running, or that call with one that stopped sending news. */
-export type AgentScene = "off" | "running" | "stalled";
+export type AgentScene = "off" | "running" | "stalled" | "busy";
 let agentScene: AgentScene = "off";
 export const setAgentScene = (scene: AgentScene) => {
   agentScene = scene;
@@ -429,6 +429,13 @@ function proposals(): unknown {
   return {
     ...(answers.proposals_list as object),
     batches: [
+      // A long run (UI-28): 60 lines, many of a kind.
+      ...(agentScene === "busy"
+        ? Array.from({ length: 60 }, (_, i) => {
+            const said = i % 12 < 7 ? `Placed pop at 1:${20 + (i % 12)}.00 as clip clip-${i} (media m-1).` : i % 12 < 10 ? `Added graphic "Key point" at 2:${10 + (i % 50)}.` : `Zoomed in at 3:${10 + (i % 40)}`;
+            return { ...batch, id: `p-busy-${i}`, kind: "action", action: i % 12 < 7 ? "library" : i % 12 < 10 ? "graphic_add" : "zooms", status: "accepted", createdAt: at(41 + i), decidedAt: at(41 + i), reason: said, summary: [said] };
+          })
+        : []),
       { ...batch, id: "p-5", kind: "action", action: "effects", status: "accepted", createdAt: at(4), decidedAt: at(4), canUndo: true, appliedRevision: 5,
         reason: "Added freeze fx-3, 0:02.0-0:03.5 on what the recording shows there.",
         summary: ["Added freeze fx-3, 0:02.0-0:03.5 on what the recording shows there.", "Revision 5; `undo` takes it back."] },

@@ -448,6 +448,16 @@ export const AudioSection: React.FC = () => {
   const [draft, setDraft] = useState<AudioSettings>(saved);
   const [error, setError] = useState<string>();
   const settingsSave = useDebouncedSave(250);
+  // Noise reduction by track as just clicked, until it is saved: the button lights at once.
+  const [noiseDraft, setNoiseDraft] = useState<Record<string, number | undefined>>({});
+  const noiseSaves = useRef(0);
+  const showNoise = (next: Record<string, number | undefined>) => {
+    noiseSaves.current++;
+    setNoiseDraft((now) => ({ ...now, ...next }));
+  };
+  const savedNoise = () => {
+    if (--noiseSaves.current === 0) setNoiseDraft({});
+  };
 
   // Follow undo/redo and project switches while no edit is pending.
   const savedKey = JSON.stringify(saved);
@@ -478,6 +488,8 @@ export const AudioSection: React.FC = () => {
   };
   // The project-wide switches apply to speech (noise reduction) and background (ducking).
   const denoiseOf = (lane: SoundLane) =>
+    lane.id in noiseDraft ? noiseDraft[lane.id] : savedDenoiseOf(lane);
+  const savedDenoiseOf = (lane: SoundLane) =>
     mix(lane)?.denoiseDb ?? (lane.role === "mic" && draft.noiseReduction ? draft.noiseReductionDb : undefined);
   const duckOf = (lane: SoundLane) =>
     mix(lane)?.duckDb ?? (lane.role === "background" && draft.duckSystemAudio ? draft.duckDb : undefined);
@@ -494,9 +506,11 @@ export const AudioSection: React.FC = () => {
       }
     }
     patches[lane.id] = { ...patches[lane.id], ...patch };
+    if ("denoiseDb" in patch) showNoise({ [lane.id]: patch.denoiseDb });
     void saveTrackMix(patches, migrate ? { noiseReduction: false, duckSystemAudio: false } : undefined)
       .then(() => setError(undefined))
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(String(err)))
+      .finally(savedNoise);
   };
 
   /** Noise reduction on every speech track, on or off. */
@@ -506,9 +520,11 @@ export const AudioSection: React.FC = () => {
       if (lane.role === "mic") patches[lane.id] = { denoiseDb: on ? (denoiseOf(lane) ?? DEFAULT_DENOISE_DB) : undefined };
       else if (draft.duckSystemAudio && mix(lane)?.duckDb === undefined) patches[lane.id] = { duckDb: draft.duckDb };
     }
+    showNoise(Object.fromEntries(lanes.filter((l) => l.role === "mic").map((l) => [l.id, patches[l.id].denoiseDb])));
     void saveTrackMix(patches, draft.noiseReduction || draft.duckSystemAudio ? { noiseReduction: false, duckSystemAudio: false } : undefined)
       .then(() => setError(undefined))
-      .catch((err) => setError(String(err)));
+      .catch((err) => setError(String(err)))
+      .finally(savedNoise);
   };
 
   const update = (patch: Partial<AudioSettings>) => {
