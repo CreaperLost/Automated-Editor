@@ -25,20 +25,17 @@ import { useSaveStatusStore } from "../../stores/saveStatusStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useFacelessStore } from "../../stores/facelessStore";
 import { useHotkeyStore, formatBinding } from "../../stores/hotkeyStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { useUiMode } from "../../stores/uiModeStore";
 import { api } from "../../lib/ipc";
 import { ExportStatus } from "../../lib/types";
 import { FILE_MANAGER, redoProject, undoProject } from "../../lib/projectActions";
 import {
   LAYOUT_PRESETS,
-  SHORTS_LAYOUTS,
-  applyShortsLayoutToWorkspace,
-  type ShortsLayout,
-  WORKSPACES,
+  layoutPresets,
+  videoShape,
   applyPresetToWorkspace,
-  isShortsWorkspace,
   resetWorkspaceLayout,
-  type LayoutPreset,
 } from "../layout/dockLayout";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { AgentPill } from "../agent/AgentActivity";
@@ -88,6 +85,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   );
   const workspace = useWorkspaceStore((s) => s.workspace);
   const setWorkspace = useWorkspaceStore((s) => s.setWorkspace);
+  const shape = useSettingsStore((s) => videoShape(workspace, s.canvas.aspectRatio));
   // Faceless is a tab only for a faceless production.
   const faceless = useFacelessStore((s) => s.production);
   const bindings = useHotkeyStore((s) => s.bindings);
@@ -130,25 +128,17 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
     },
     { label: "Close project", icon: X, onSelect: onCloseProject, disabled: !project || busy },
     { kind: "separator" },
-    { kind: "heading", label: `Layout · ${WORKSPACES[workspace].label}` },
-    // Shorts and Clips have two of their own (UI-27), Faceless one: only Reset applies there.
-    ...(isShortsWorkspace(workspace) ? (Object.keys(SHORTS_LAYOUTS) as ShortsLayout[]) : []).map(
-      (layout): MenuEntry => ({
-        label: SHORTS_LAYOUTS[layout].label,
-        icon: LayoutGrid,
-        onSelect: () => applyShortsLayoutToWorkspace(layout),
-        disabled: !project,
-      }),
-    ),
-    ...(isShortsWorkspace(workspace) || workspace === "faceless" ? [] : (Object.keys(LAYOUT_PRESETS) as LayoutPreset[])).map(
+    { kind: "heading", label: shape === "tall" ? "Layout for tall videos" : "Layout for wide videos" },
+    ...layoutPresets(shape).map(
       (preset): MenuEntry => ({
         label: LAYOUT_PRESETS[preset].label,
+        hint: LAYOUT_PRESETS[preset].hint,
         icon: LayoutGrid,
         onSelect: () => applyPresetToWorkspace(preset),
         disabled: !project,
       }),
     ),
-    { label: "Reset this workspace", icon: RotateCcw, onSelect: resetWorkspaceLayout, disabled: !project },
+    { label: "Reset the layout", icon: RotateCcw, onSelect: resetWorkspaceLayout, disabled: !project },
     { kind: "separator" },
     {
       label: "Advanced settings",

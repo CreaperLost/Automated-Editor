@@ -40,8 +40,8 @@ const segmented = (active: boolean) =>
       : "text-studio-400 hover:text-studio-100 hover:bg-studio-800"
   }`;
 
-/// The picked short's look: its layouts, camera framing, graphic places, background and
-/// captions. Changes show in the preview at once.
+/// The picked short's Video page in the Inspector: its layouts, camera framing, graphic places and
+/// screen. Changes show in the preview at once.
 export const ShortLookPanel: React.FC = () => {
   const project = useProjectStore((s) => s.openedProject);
   const selected = useSelectedShort();
@@ -50,7 +50,6 @@ export const ShortLookPanel: React.FC = () => {
   const kind = useShortsStore((s) => s.kind);
   const shortsCount = project?.shorts?.length ?? 0;
   if (!project) return null;
-  const ownMarks = Object.values(selected?.captionMarks ?? {}).reduce((n, marks) => n + Object.keys(marks).length, 0);
 
   const layout = fullLayout(draft ?? selected?.layout);
   // The store shows the picked short's own timeline once its view has arrived.
@@ -77,7 +76,7 @@ export const ShortLookPanel: React.FC = () => {
   return (
     <>
       {selected && (
-        <aside className="h-full overflow-y-auto text-label" aria-label="Short settings">
+        <aside className="text-label" aria-label="Short settings">
           {ownEdit && (
             <div className="p-4 border-b border-studio-800">
               <div className="space-y-2 rounded-control border border-suggest/40 bg-suggest/10 p-3">
@@ -234,77 +233,9 @@ export const ShortLookPanel: React.FC = () => {
           )}
 
           <p className="px-3 py-2 text-meta text-studio-500 leading-relaxed border-b border-studio-800">
-            The background and how captions look at 9:16 are the project&apos;s style (the Inspector&apos;s Style page,
+            The background and how captions look at 9:16 are the project&apos;s style (the Style page,
             &ldquo;At 9:16&rdquo;).
           </p>
-
-          <InspectorSection
-            id="short-captions"
-            title="Captions"
-            icon={Captions}
-            help="Colours come from the editor's Captions settings, the font and accent from the brand kit. On the short's caption track, splits, joins, hidden words and emphasis are this short's own; text fixes reach the video too."
-            extra={<Switch checked={layout.captions} onChange={(captions) => changeLayout({ captions })} title="Show captions in this short" />}
-          >
-            {layout.captions && (
-              <div className="flex gap-0.5 bg-studio-900 border border-studio-700 rounded-control p-0.5">
-                {(
-                  [
-                    ["seam", "Between"],
-                    ["screen", "On screen"],
-                    ["camera", "On camera"],
-                  ] as const
-                ).map(([spot, label]) => (
-                  <button key={spot} type="button" aria-pressed={layout.captionSpot === spot} onClick={() => changeLayout({ captionSpot: spot })} className={segmented(layout.captionSpot === spot)}>
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {layout.captions && (
-              <div className="space-y-2">
-                <label className="block space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-label text-studio-400">Words at once</span>
-                    <span className="font-mono text-meta tabular-nums text-studio-200">{layout.captionMaxWords || "editor's"}</span>
-                  </div>
-                  <input type="range" aria-label="Words per caption" min={0} max={12} step={1} value={layout.captionMaxWords} onChange={(e) => changeLayout({ captionMaxWords: Number(e.target.value) })} className="w-full" />
-                </label>
-                <div className="space-y-1">
-                  <span className="text-label text-studio-400">Lines</span>
-                  <div className="flex gap-0.5 bg-studio-900 border border-studio-700 rounded-control p-0.5">
-                    {[1, 2, 3].map((lines) => (
-                      <button key={lines} type="button" aria-pressed={layout.captionLines === lines} onClick={() => changeLayout({ captionLines: lines })} className={segmented(layout.captionLines === lines)}>
-                        {lines}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <label className="block space-y-1">
-                  <div className="flex justify-between">
-                    <span className="text-label text-studio-400">Text size</span>
-                    <span className="font-mono text-meta tabular-nums text-studio-200">{layout.captionSizePct ? `${layout.captionSizePct.toFixed(1)}%` : "editor's"}</span>
-                  </div>
-                  <input type="range" aria-label="Caption size" min={0} max={15} step={0.5} value={layout.captionSizePct} onChange={(e) => { const v = Number(e.target.value); changeLayout({ captionSizePct: v > 0 && v < 2 ? 2 : v }); }} className="w-full" />
-                </label>
-              </div>
-            )}
-            {ownMarks > 0 && selected && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-meta text-studio-300">
-                  {ownMarks === 1 ? "1 word is" : `${ownMarks} words are`} shown differently from the video
-                </span>
-                <button
-                  type="button"
-                  disabled={!!busy}
-                  onClick={() => dropShortCaptionMarks(selected.id)}
-                  title="Drop this short's own caption breaks, hidden words and emphasis"
-                  className="h-7 px-2 rounded-control bg-studio-800 border border-studio-700 text-label hover:bg-studio-700 disabled:opacity-40"
-                >
-                  Use the video's
-                </button>
-              </div>
-            )}
-          </InspectorSection>
 
           <div className="flex flex-col gap-2 p-4">
             <button
@@ -328,5 +259,87 @@ export const ShortLookPanel: React.FC = () => {
       )}
       {!selected && <p className="p-4 text-studio-500">{kind === "clips" ? "Pick or make a clip to change its look." : "Pick or make a short to change its look."}</p>}
     </>
+  );
+};
+
+/// The picked short's Captions page in the Inspector.
+export const ShortCaptions: React.FC = () => {
+  const selected = useSelectedShort();
+  const draft = useShortsStore((s) => s.draft);
+  const busy = useShortsStore((s) => s.busy);
+  const kind = useShortsStore((s) => s.kind);
+  if (!selected) return <p className="p-4 text-label text-studio-500">{kind === "clips" ? "Pick or make a clip to change its captions." : "Pick or make a short to change its captions."}</p>;
+  const layout = fullLayout(draft ?? selected.layout);
+  const ownMarks = Object.values(selected.captionMarks ?? {}).reduce((n, marks) => n + Object.keys(marks).length, 0);
+  return (
+    <div className="text-label">
+      <InspectorSection
+        id="short-captions"
+        title="Captions"
+        icon={Captions}
+        help="Colours come from the editor's Captions settings, the font and accent from the brand kit. On the short's caption track, splits, joins, hidden words and emphasis are this short's own; text fixes reach the video too."
+        extra={<Switch checked={layout.captions} onChange={(captions) => changeLayout({ captions })} title="Show captions in this short" />}
+      >
+        {layout.captions && (
+          <div className="flex gap-0.5 bg-studio-900 border border-studio-700 rounded-control p-0.5">
+            {(
+              [
+                ["seam", "Between"],
+                ["screen", "On screen"],
+                ["camera", "On camera"],
+              ] as const
+            ).map(([spot, label]) => (
+              <button key={spot} type="button" aria-pressed={layout.captionSpot === spot} onClick={() => changeLayout({ captionSpot: spot })} className={segmented(layout.captionSpot === spot)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {layout.captions && (
+          <div className="space-y-2">
+            <label className="block space-y-1">
+              <div className="flex justify-between">
+                <span className="text-label text-studio-400">Words at once</span>
+                <span className="font-mono text-meta tabular-nums text-studio-200">{layout.captionMaxWords || "editor's"}</span>
+              </div>
+              <input type="range" aria-label="Words per caption" min={0} max={12} step={1} value={layout.captionMaxWords} onChange={(e) => changeLayout({ captionMaxWords: Number(e.target.value) })} className="w-full" />
+            </label>
+            <div className="space-y-1">
+              <span className="text-label text-studio-400">Lines</span>
+              <div className="flex gap-0.5 bg-studio-900 border border-studio-700 rounded-control p-0.5">
+                {[1, 2, 3].map((lines) => (
+                  <button key={lines} type="button" aria-pressed={layout.captionLines === lines} onClick={() => changeLayout({ captionLines: lines })} className={segmented(layout.captionLines === lines)}>
+                    {lines}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="block space-y-1">
+              <div className="flex justify-between">
+                <span className="text-label text-studio-400">Text size</span>
+                <span className="font-mono text-meta tabular-nums text-studio-200">{layout.captionSizePct ? `${layout.captionSizePct.toFixed(1)}%` : "editor's"}</span>
+              </div>
+              <input type="range" aria-label="Caption size" min={0} max={15} step={0.5} value={layout.captionSizePct} onChange={(e) => { const v = Number(e.target.value); changeLayout({ captionSizePct: v > 0 && v < 2 ? 2 : v }); }} className="w-full" />
+            </label>
+          </div>
+        )}
+        {ownMarks > 0 && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-meta text-studio-300">
+              {ownMarks === 1 ? "1 word is" : `${ownMarks} words are`} shown differently from the video
+            </span>
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() => dropShortCaptionMarks(selected.id)}
+              title="Drop this short's own caption breaks, hidden words and emphasis"
+              className="h-7 px-2 rounded-control bg-studio-800 border border-studio-700 text-label hover:bg-studio-700 disabled:opacity-40"
+            >
+              Use the video's
+            </button>
+          </div>
+        )}
+      </InspectorSection>
+    </div>
   );
 };

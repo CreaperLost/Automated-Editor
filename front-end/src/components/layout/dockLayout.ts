@@ -1,374 +1,323 @@
 import type { DockviewApi } from "dockview-react";
+import { isCleanupPage, useCleanupPage, type CleanupPage } from "../../stores/cleanupStore";
 
-/// The editor's dockable panels. Every one a workspace uses is always open somewhere in it.
+/// The editor's dockable panels (UI-29). The same ones, in the same places, in every screen;
+/// only what the video is made of (the first tabs on the left) differs.
 export const DOCK_PANELS = {
-  preview: { title: "Preview", minimumWidth: 360, minimumHeight: 220 },
-  transcript: { title: "Transcript", minimumWidth: 260, minimumHeight: 110 },
-  inspector: { title: "Inspector", minimumWidth: 240, minimumHeight: 200 },
-  media: { title: "Media", minimumWidth: 220, minimumHeight: 110 },
-  zoom: { title: "Zoom", minimumWidth: 220, minimumHeight: 160 },
-  chapters: { title: "Chapters", minimumWidth: 220, minimumHeight: 110 },
-  agent: { title: "Agent", minimumWidth: 260, minimumHeight: 160 },
-  jumpCuts: { title: "Jump cuts", minimumWidth: 260, minimumHeight: 200 },
-  noises: { title: "Mouth noises", minimumWidth: 260, minimumHeight: 200 },
-  joins: { title: "Joins", minimumWidth: 260, minimumHeight: 200 },
-  notes: { title: "Notes", minimumWidth: 260, minimumHeight: 160 },
-  search: { title: "Search", minimumWidth: 220, minimumHeight: 110 },
+  preview: { title: "Preview", minimumWidth: 200, minimumHeight: 160 },
   shorts: { title: "Shorts", minimumWidth: 220, minimumHeight: 120 },
-  shortLook: { title: "Look", minimumWidth: 240, minimumHeight: 160 },
-  shortStyle: { title: "Style", minimumWidth: 240, minimumHeight: 160 },
-  faceless: { title: "Production", minimumWidth: 260, minimumHeight: 200 },
+  faceless: { title: "Steps", minimumWidth: 220, minimumHeight: 120 },
+  transcript: { title: "Transcript", minimumWidth: 220, minimumHeight: 110 },
+  chapters: { title: "Chapters", minimumWidth: 220, minimumHeight: 110 },
+  search: { title: "Search", minimumWidth: 220, minimumHeight: 110 },
+  inspector: { title: "Inspector", minimumWidth: 240, minimumHeight: 160 },
+  media: { title: "Media", minimumWidth: 220, minimumHeight: 110 },
+  agent: { title: "Agent", minimumWidth: 240, minimumHeight: 160 },
+  notes: { title: "Notes", minimumWidth: 240, minimumHeight: 160 },
+  cleanup: { title: "Clean up", minimumWidth: 240, minimumHeight: 160 },
   timeline: { title: "Timeline", minimumWidth: 360, minimumHeight: 140 },
 } as const;
 
 export type DockPanelId = keyof typeof DOCK_PANELS;
 
-export const LAYOUT_PRESETS = {
-  editing: { label: "Editing", hint: "Preview and transcript, inspector on the right, timeline below" },
-  transcript: { label: "Transcript", hint: "Tall transcript on the left for editing by text" },
-  review: { label: "Review", hint: "Large preview; inspector and transcript share the right column" },
-} as const;
+/** What the video is made of, and the tools: the two tab groups, each in its order. */
+const LEFT: readonly DockPanelId[] = ["shorts", "faceless", "transcript", "chapters", "search"];
+const TOOLS: readonly DockPanelId[] = ["inspector", "media", "agent", "notes", "cleanup"];
 
-export type LayoutPreset = keyof typeof LAYOUT_PRESETS;
+/** Panels without a title bar: a thin strip to drag them by instead (`dockTheme.css`). */
+export const BARE_PANELS: readonly DockPanelId[] = ["preview", "timeline"];
 
-/**
- * Workspaces in the editor window. Each keeps its own panel arrangement; switching swaps
- * them. In Shorts the shared panels (preview, timeline, inspector) show the selected short.
- */
+/** The screens of the editor window. */
 export const WORKSPACES = {
-  edit: { label: "Edit", preset: "editing" as LayoutPreset },
-  shorts: { label: "Shorts", preset: null },
-  clips: { label: "Clips", preset: null },
-  faceless: { label: "Faceless", preset: null },
+  edit: { label: "Edit" },
+  shorts: { label: "Shorts" },
+  clips: { label: "Clips" },
+  faceless: { label: "Faceless" },
 } as const;
 
 export type Workspace = keyof typeof WORKSPACES;
 
-/** Shorts (made from a take) and Clips (cut from the video) share their panels and arrangement. */
+/** Shorts (made from a take) and Clips (cut from the video) share their panels. */
 export function isShortsWorkspace(workspace: Workspace): workspace is "shorts" | "clips" {
   return workspace === "shorts" || workspace === "clips";
 }
 
-/** The panels only Shorts has, and the editor's panels Shorts has too. */
-const SHORTS_ONLY: readonly DockPanelId[] = ["shorts", "shortLook", "shortStyle"];
-const SHORTS_PANELS: readonly DockPanelId[] = [
-  ...SHORTS_ONLY,
-  "preview",
-  "timeline",
-  "transcript",
-  "jumpCuts",
-  "noises",
-  "media",
-  "agent",
-];
-
-/** Faceless (a video made from a topic): its production beside the editor's panels. */
-const FACELESS_PANELS: readonly DockPanelId[] = [
-  "faceless",
-  "preview",
-  "timeline",
-  "transcript",
-  "chapters",
-  "search",
-  "inspector",
-  "media",
-  "agent",
-  "notes",
-];
-
 /** The panels `workspace` shows. */
 export function workspacePanels(workspace: Workspace): DockPanelId[] {
-  const all = Object.keys(DOCK_PANELS) as DockPanelId[];
-  if (workspace === "faceless") return [...FACELESS_PANELS];
-  return isShortsWorkspace(workspace)
-    ? [...SHORTS_PANELS]
-    : all.filter((id) => !SHORTS_ONLY.includes(id) && id !== "faceless");
+  const shorts = isShortsWorkspace(workspace);
+  return (Object.keys(DOCK_PANELS) as DockPanelId[]).filter((id) => {
+    if (id === "shorts") return shorts;
+    if (id === "faceless") return workspace === "faceless";
+    return id !== "chapters" || !shorts;
+  });
 }
 
-/** Edit keeps the key layouts were always saved under. */
-function storageKey(workspace: Workspace) {
-  if (workspace === "edit") return "aeroedits.dockLayout.v1";
-  // v2: the preview stands the whole height (UI-27).
-  return `aeroedits.dockLayout.${workspace}.${isShortsWorkspace(workspace) ? "v2" : "v1"}`;
+/**
+ * The shape of the video on show: it alone decides where the preview goes. Wide: the timeline
+ * runs under everything. Tall: the preview has the whole height on the right.
+ */
+export type VideoShape = "wide" | "tall";
+
+export function videoShape(workspace: Workspace, aspectRatio: string): VideoShape {
+  return isShortsWorkspace(workspace) || aspectRatio === "9:16" ? "tall" : "wide";
 }
+
+/** The arrangements in the File menu, by the shape they are for; the first is the default. */
+export const LAYOUT_PRESETS = {
+  editing: { shape: "wide", label: "Editing", hint: "Transcript, tools and preview over a full-width timeline" },
+  transcript: { shape: "wide", label: "Transcript", hint: "The transcript stands the whole height on the left, for editing by text" },
+  review: { shape: "wide", label: "Review", hint: "A large preview; every tab in one column on the right" },
+  tall: { shape: "tall", label: "Tall preview", hint: "The video has the window's whole height on the right; the timeline ends beside it" },
+  over: { shape: "tall", label: "Preview over the timeline", hint: "The timeline runs the whole width under a smaller preview" },
+} as const;
+
+export type LayoutPreset = keyof typeof LAYOUT_PRESETS;
+
+export function layoutPresets(shape: VideoShape): LayoutPreset[] {
+  return (Object.keys(LAYOUT_PRESETS) as LayoutPreset[]).filter((id) => LAYOUT_PRESETS[id].shape === shape);
+}
+
+/** How much of the height the timeline gets. */
+const TIMELINE_SHARE = 0.49;
+/** What the preview panel has around its picture: the bar under it, the strip over it, margins. */
+const PREVIEW_CHROME = { width: 14, height: 74 };
+/** The five tools' tabs fit in this. */
+const TOOLS_PX = 412;
+const LEFT_PX = 300;
+/** The title bar and the status bar over and under the dock. */
+const WINDOW_BARS_PX = 92;
 
 function panel(id: DockPanelId) {
   const { title, minimumWidth, minimumHeight } = DOCK_PANELS[id];
   return { id, component: id, title, minimumWidth, minimumHeight };
 }
 
-/// The media bin (with the sound, music and image libraries as its pages), the zoom panel and
-/// the agent's proposals share the inspector's tab group, behind it.
-function addMedia(api: DockviewApi) {
-  api.addPanel({ ...panel("media"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  addZoom(api);
-  addAgent(api);
+/// The panels of `ids` that `workspace` has, as one tab group at `position`, the first in front.
+function addGroup(api: DockviewApi, workspace: Workspace, ids: readonly DockPanelId[], place: object) {
+  const [first, ...rest] = ids.filter((id) => workspacePanels(workspace).includes(id));
+  api.addPanel({ ...panel(first), ...place });
+  for (const id of rest) api.addPanel({ ...panel(id), position: { referencePanel: first, direction: "within" }, inactive: true });
+  return first;
 }
 
-/// Panels that were once their own and are now pages of another (UI-9: Sounds, Music and
-/// Images under Media). A saved layout opens without them.
-const GONE = ["sounds", "music", "images"];
-
-/// `layout` (dockview's JSON) without the panels in GONE; null when a group would be left empty.
-function withoutGone(layout: unknown): unknown | null {
-  const json = layout as { panels?: Record<string, unknown>; grid?: { root?: unknown } };
-  let emptied = false;
-  const walk = (node: unknown) => {
-    const n = node as { type?: string; data?: unknown };
-    if (n?.type === "branch" && Array.isArray(n.data)) n.data.forEach(walk);
-    if (n?.type === "leaf" && n.data && typeof n.data === "object") {
-      const group = n.data as { views?: string[]; activeView?: string };
-      if (!Array.isArray(group.views)) return;
-      group.views = group.views.filter((id) => !GONE.includes(id));
-      if (group.views.length === 0) emptied = true;
-      if (group.activeView && GONE.includes(group.activeView)) group.activeView = group.views[0];
-    }
-  };
-  walk(json.grid?.root);
-  for (const id of GONE) delete json.panels?.[id];
-  return emptied ? null : json;
-}
-
-function addAgent(api: DockviewApi) {
-  api.addPanel({ ...panel("agent"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  addJoins(api);
-  addNotes(api);
-}
-
-/// The user's notes for the agent sit next to it too.
-function addNotes(api: DockviewApi) {
-  api.addPanel({ ...panel("notes"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-}
-
-/// The joins the agent hands over to listen to sit next to its proposals.
-function addJoins(api: DockviewApi) {
-  api.addPanel({ ...panel("joins"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-}
-
-/// The cleanup passes share the inspector's tab group too. In the Transcript layout they are its
-/// first tabs (never hidden in the tab overflow) and Jump cuts is in front.
-function addCleanup(api: DockviewApi, inFront = false) {
-  const at = (index: number) => (inFront ? { index } : {});
-  api.addPanel({ ...panel("jumpCuts"), position: { referencePanel: "inspector", direction: "within", ...at(0) }, inactive: !inFront });
-  api.addPanel({ ...panel("noises"), position: { referencePanel: "inspector", direction: "within", ...at(1) }, inactive: true });
-}
-
-/// Chapters sit behind the transcript they are made from.
-function addChapters(api: DockviewApi) {
-  api.addPanel({ ...panel("chapters"), position: { referencePanel: "transcript", direction: "within" }, inactive: true });
-  addSearch(api);
-}
-
-/// Searching every transcript sits behind the transcript too.
-function addSearch(api: DockviewApi) {
-  api.addPanel({ ...panel("search"), position: { referencePanel: "transcript", direction: "within" }, inactive: true });
-}
-
-function addZoom(api: DockviewApi) {
-  api.addPanel({ ...panel("zoom"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-}
-
-/// Where the upright preview of Shorts and Clips stands (UI-27).
-export const SHORTS_LAYOUTS = {
-  tall: { label: "Tall preview", hint: "The short takes the window's whole height on the right; the timeline ends beside it" },
-  over: { label: "Preview over the timeline", hint: "The timeline runs the whole width under a smaller preview" },
-} as const;
-
-export type ShortsLayout = keyof typeof SHORTS_LAYOUTS;
-
-/// The upright preview may be much narrower than a wide one: at Edit's smallest width it would
-/// still be 640 pixels high.
-const SHORTS_PREVIEW_MIN = { minimumWidth: 200, minimumHeight: 160 };
-/// A window lower than this has the list of shorts over the transcript, not beside it.
-const LOW_WINDOW_PX = 860;
-
-/// Shorts: the transcript first, on the left under a short list of the shorts, the preview,
-/// the look on the right (the style, the short's cleanup passes, media and the agent behind
-/// it), the short's timeline below. Only settings of shorts: the video's own (the Inspector)
-/// stay in Edit, but for the style, which shorts wear too.
-///
-/// `tall`: the preview stands the whole height on the right, and the rest, timeline included, is
-/// beside it. `over`: the preview over a timeline as wide as the window.
-export function applyShortsLayout(api: DockviewApi, layout: ShortsLayout = "tall") {
+/// Replaces the current layout with `preset`, with the panels of `workspace`.
+export function applyPreset(api: DockviewApi, preset: LayoutPreset, workspace: Workspace) {
   api.clear();
-  api.addPanel({ ...panel("preview"), ...SHORTS_PREVIEW_MIN });
-  if (layout === "tall") {
-    const low = window.innerHeight < LOW_WINDOW_PX;
-    // The picture's own width at the height left between the bars, never over half the window.
-    const preview = Math.min(window.innerWidth * 0.45, Math.max(300, ((window.innerHeight - 190) * 9) / 16 + 20));
-    api.addPanel({ ...panel("timeline"), position: { referencePanel: "preview", direction: "left" }, initialWidth: Math.round(window.innerWidth - preview) });
-    api.addPanel({ ...panel("shorts"), position: { referencePanel: "timeline", direction: "above" }, initialHeight: window.innerHeight - 370 });
-    api.addPanel({ ...panel("shortLook"), position: { referencePanel: "shorts", direction: "right" }, initialWidth: 320 });
-    api.addPanel({
-      ...panel("transcript"),
-      ...(low
-        ? { position: { referencePanel: "shorts", direction: "below" }, initialHeight: 220 }
-        : { position: { referencePanel: "shorts", direction: "right" }, initialWidth: Math.round((window.innerWidth - preview - 320) / 2) }),
-    });
-  } else {
-    api.addPanel({ ...panel("shorts"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 340 });
-    api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 420 });
-    api.addPanel({ ...panel("shortLook"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
-  }
-  for (const id of ["shortStyle", "jumpCuts", "noises", "media", "agent"] as const) {
-    api.addPanel({ ...panel(id), position: { referencePanel: "shortLook", direction: "within" }, inactive: true });
-  }
-  if (layout === "over") api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
-  api.getPanel("transcript")?.api.setActive();
-  api.getPanel("shortLook")?.api.setActive();
-  api.getPanel("preview")?.api.setActive();
-}
-
-/// Faceless: the production's stages on the left over the narration's transcript, the preview,
-/// the inspector on the right (media, libraries and the agent behind it), the timeline below.
-function applyFacelessLayout(api: DockviewApi) {
-  api.clear();
+  const width = api.width || window.innerWidth;
+  const height = api.height || window.innerHeight - WINDOW_BARS_PX;
+  const timeline = Math.round(height * TIMELINE_SHARE);
+  /** The preview's width that shows a picture of `aspect` whole at `panelHeight`. */
+  const previewWidth = (panelHeight: number, aspect: number, most: number) =>
+    Math.round(Math.min(most, (panelHeight - PREVIEW_CHROME.height) * aspect + PREVIEW_CHROME.width));
   api.addPanel(panel("preview"));
-  api.addPanel({ ...panel("faceless"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 360 });
-  api.addPanel({ ...panel("transcript"), position: { referencePanel: "faceless", direction: "below" }, initialHeight: 300 });
-  addChapters(api);
-  api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
-  api.addPanel({ ...panel("media"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  api.addPanel({ ...panel("agent"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-  addNotes(api);
-  api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 240 });
-  api.getPanel("transcript")?.api.setActive();
-  api.getPanel("inspector")?.api.setActive();
-  api.getPanel("faceless")?.api.setActive();
-  api.getPanel("preview")?.api.setActive();
-}
-
-/// Puts `workspace` in its own default arrangement.
-function applyWorkspaceDefault(api: DockviewApi, workspace: Workspace) {
-  const { preset } = WORKSPACES[workspace];
-  if (preset) applyPreset(api, preset);
-  else if (workspace === "faceless") applyFacelessLayout(api);
-  else applyShortsLayout(api);
-}
-
-/// Replaces the current layout with `preset`.
-export function applyPreset(api: DockviewApi, preset: LayoutPreset) {
-  api.clear();
+  const beside = (direction: "left" | "right" | "below", initial: object) => ({ position: { referencePanel: "preview", direction }, ...initial });
   switch (preset) {
-    case "transcript": {
-      api.addPanel(panel("preview"));
-      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 420 });
-      addChapters(api);
-      api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 340 });
-      addMedia(api);
-      addCleanup(api, true);
-      api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
+    case "tall": {
+      const preview = previewWidth(height, 9 / 16, width * 0.45);
+      const rest = width - preview;
+      api.addPanel({ ...panel("timeline"), ...beside("left", { initialWidth: rest }) });
+      const left = addGroup(api, workspace, LEFT, { position: { referencePanel: "timeline", direction: "above" }, initialHeight: height - timeline });
+      addGroup(api, workspace, TOOLS, { position: { referencePanel: left, direction: "right" }, initialWidth: Math.max(Math.min(TOOLS_PX, rest * 0.6), Math.round(rest * 0.54)) });
       break;
     }
     case "review": {
-      api.addPanel(panel("preview"));
-      api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 340 });
-      api.addPanel({ ...panel("transcript"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
-      addChapters(api);
-      addMedia(api);
-      addCleanup(api);
-      api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 220 });
+      const column = Math.max(TOOLS_PX, Math.round(width * 0.3));
+      const tools = addGroup(api, workspace, TOOLS, beside("right", { initialWidth: column }));
+      for (const id of LEFT) {
+        if (workspacePanels(workspace).includes(id)) api.addPanel({ ...panel(id), position: { referencePanel: tools, direction: "within" }, inactive: true });
+      }
+      api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: Math.round(height * 0.35) });
+      break;
+    }
+    case "transcript": {
+      const left = Math.max(LEFT_PX, Math.round(width * 0.3));
+      api.addPanel({ ...panel("timeline"), ...beside("below", { initialHeight: timeline }) });
+      addGroup(api, workspace, LEFT, { position: { direction: "left" }, initialWidth: left });
+      addGroup(api, workspace, TOOLS, beside("left", { initialWidth: Math.min(TOOLS_PX, (width - left) / 2) }));
       break;
     }
     default: {
-      api.addPanel(panel("preview"));
-      api.addPanel({ ...panel("inspector"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
-      addMedia(api);
-      addCleanup(api);
-      api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
-      api.addPanel({ ...panel("transcript"), position: { referencePanel: "preview", direction: "below" }, initialHeight: 150 });
-      addChapters(api);
+      const preview = previewWidth(height - timeline, preset === "over" ? 9 / 16 : 16 / 9, width - LEFT_PX - TOOLS_PX);
+      const rest = width - preview;
+      const tools = Math.max(TOOLS_PX, Math.round(rest * 0.52));
+      addGroup(api, workspace, TOOLS, beside("left", { initialWidth: rest }));
+      addGroup(api, workspace, LEFT, { position: { referencePanel: "inspector", direction: "left" }, initialWidth: rest - tools });
+      api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: timeline });
     }
   }
+  nameShortsPanel(api, workspace);
   api.getPanel("preview")?.api.setActive();
 }
 
-/// Restores the workspace's saved layout. Falls back to its preset when nothing usable is
-/// stored, including a stored layout that lost one of the panels.
-export function restoreLayout(api: DockviewApi, workspace: Workspace = "edit") {
-  try {
-    const stored = window.localStorage.getItem(storageKey(workspace));
-    if (stored) {
-      const layout = withoutGone(JSON.parse(stored));
-      if (!layout) throw new Error("A saved group held only panels that are pages now");
-      api.fromJSON(layout as Parameters<DockviewApi["fromJSON"]>[0]);
-      const ids = new Set(api.panels.map((p) => p.id));
-      const wanted = workspacePanels(workspace);
-      // Layouts saved before Notes (NOTE-1) keep their arrangement and gain it; one so old it
-      // has no Agent panel gets both below.
-      if (wanted.includes("notes") && !ids.has("notes") && ids.has("agent") && ids.has("inspector")) {
-        addNotes(api);
-        ids.add("notes");
-      }
-      if (isShortsWorkspace(workspace) || workspace === "faceless") {
-        if (wanted.every((id) => ids.has(id)) && ids.size === wanted.length) return;
-        throw new Error("Workspace layout without its panels");
-      }
-      // Layouts saved before the media bin existed keep their arrangement and gain it.
-      if (!ids.has("media") && ids.has("inspector")) {
-        addMedia(api);
-        ids.add("media");
-        ids.add("zoom");
-      }
-      if (!ids.has("zoom") && ids.has("inspector")) {
-        addZoom(api);
-        ids.add("zoom");
-      }
-      if (!ids.has("agent") && ids.has("inspector")) {
-        addAgent(api);
-        ids.add("agent");
-        ids.add("joins");
-        ids.add("notes");
-      }
-      if (!ids.has("joins") && ids.has("inspector")) {
-        addJoins(api);
-        ids.add("joins");
-      }
-      if (!ids.has("chapters") && ids.has("transcript")) {
-        addChapters(api);
-        ids.add("chapters");
-        ids.add("search");
-      }
-      if (!ids.has("search") && ids.has("transcript")) {
-        addSearch(api);
-        ids.add("search");
-      }
-      // Layouts from before Jump cuts and Mouth noises were panels (they were a dialog).
-      if (!ids.has("jumpCuts") && !ids.has("noises") && ids.has("inspector")) {
-        addCleanup(api);
-        ids.add("jumpCuts");
-        ids.add("noises");
-      }
-      if (wanted.every((id) => ids.has(id)) && !SHORTS_ONLY.some((id) => ids.has(id)) && !ids.has("faceless")) return;
-    }
-  } catch {
-    // Unreadable storage or an old layout format (one with a panel gone, such as Images, now
-    // a page of Media): start from the default.
-  }
-  applyWorkspaceDefault(api, workspace);
+// ---- Keeping the user's arrangement ------------------------------------------------------------
+
+/** dockview's JSON, as far as it is read here. */
+interface LeafNode { type: "leaf"; size?: number; data: { id?: string; views: string[]; activeView?: string } }
+interface BranchNode { type: "branch"; size?: number; data: GridNode[] }
+type GridNode = LeafNode | BranchNode;
+export interface DockJson {
+  grid: { root: GridNode; [key: string]: unknown };
+  panels: Record<string, Record<string, unknown>>;
+  activeGroup?: string;
 }
 
-export function saveLayout(api: DockviewApi, workspace: Workspace = activeWorkspace) {
+/**
+ * One arrangement for each shape, whatever the screen: `last` is the screen it was last changed
+ * in. A panel that screen lacks (the list of shorts, in Edit) keeps its place in the
+ * arrangement of the screen that has it.
+ */
+interface Saved {
+  last: Workspace;
+  screens: Partial<Record<Workspace, DockJson>>;
+}
+
+const storageKey = (shape: VideoShape) => `aeroedits.dockLayout.${shape}.v3`;
+/** Where arrangements were kept before all screens shared one. */
+const OLD_KEYS = ["edit.v1", "shorts.v1", "shorts.v2", "clips.v1", "clips.v2", "faceless.v1"].map((k) =>
+  k === "edit.v1" ? "aeroedits.dockLayout.v1" : `aeroedits.dockLayout.${k}`,
+);
+
+const leaves = (node: GridNode): LeafNode[] => (node.type === "leaf" ? [node] : node.data.flatMap(leaves));
+
+/** `node` with only the panels in `keep`; what a group left empty held goes to its neighbour. */
+function pruned(node: GridNode, keep: readonly string[]): GridNode | null {
+  if (node.type === "leaf") {
+    const views = node.data.views.filter((id) => keep.includes(id));
+    if (views.length === 0) return null;
+    const activeView = node.data.activeView && views.includes(node.data.activeView) ? node.data.activeView : views[0];
+    return { ...node, data: { ...node.data, views, activeView } };
+  }
+  const data: GridNode[] = [];
+  let spare = 0;
+  for (const child of node.data) {
+    const kept = pruned(child, keep);
+    if (!kept) {
+      const before = data[data.length - 1];
+      if (before) before.size = (before.size ?? 0) + (child.size ?? 0);
+      else spare += child.size ?? 0;
+      continue;
+    }
+    data.push({ ...kept, size: (kept.size ?? 0) + spare });
+    spare = 0;
+  }
+  return data.length > 0 ? { ...node, data } : null;
+}
+
+/**
+ * The saved arrangement `json` for a screen with the panels `wanted`: panels it lacks (another
+ * screen's, or gone from the app) leave it, and one it does not know yet (new in this version,
+ * or the screen's own) joins its tab group: where `own`, the screen's arrangement, had it, else
+ * the group it is in by default. Everything else stays. Null when nothing usable is left.
+ */
+export function fittedLayout(json: DockJson, wanted: readonly DockPanelId[], own?: DockJson): DockJson | null {
+  const root = pruned(json.grid.root, wanted);
+  if (!root) return null;
+  const groups = leaves(root);
+  for (const id of wanted) {
+    if (groups.some((g) => g.data.views.includes(id))) continue;
+    const mates = own ? (leaves(own.grid.root).find((g) => g.data.views.includes(id))?.data.views ?? []) : [];
+    const usual = LEFT.includes(id) ? LEFT : TOOLS.includes(id) ? TOOLS : [];
+    const group = [...mates, ...usual].map((mate) => groups.find((g) => g.data.views.includes(mate))).find(Boolean);
+    if (!group) return null;
+    const order = Object.keys(DOCK_PANELS);
+    const at = group.data.views.findIndex((v) => order.indexOf(v) > order.indexOf(id));
+    group.data.views.splice(at < 0 ? group.data.views.length : at, 0, id);
+    // The screen's own list opens in front.
+    if (id === "shorts" || id === "faceless") group.data.activeView = id;
+  }
+  const panels: DockJson["panels"] = {};
+  // The window's own tab, as every saved panel names it.
+  const tabComponent = Object.values(json.panels)[0]?.tabComponent;
+  for (const id of wanted) {
+    const { title, minimumWidth, minimumHeight } = DOCK_PANELS[id];
+    panels[id] = { ...json.panels[id], id, contentComponent: id, title, minimumWidth, minimumHeight };
+    if (tabComponent) panels[id].tabComponent = tabComponent;
+  }
+  const activeGroup = groups.some((g) => g.data.id === json.activeGroup) ? json.activeGroup : groups[0].data.id;
+  return { ...json, grid: { ...json.grid, root }, panels, activeGroup };
+}
+
+/** How the panels both screens have are grouped, to tell whether one arrangement moved on. */
+function grouping(json: DockJson, shared: readonly string[]) {
+  return JSON.stringify(leaves(json.grid.root).map((g) => g.data.views.filter((id) => shared.includes(id)).sort()).filter((g) => g.length > 0));
+}
+
+function loadSaved(shape: VideoShape): Saved | null {
   try {
-    window.localStorage.setItem(storageKey(workspace), JSON.stringify(api.toJSON()));
+    const saved = JSON.parse(window.localStorage.getItem(storageKey(shape)) ?? "null") as Saved | null;
+    return saved?.last && saved.screens?.[saved.last] ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The arrangement to show `workspace` in, from what was saved for `shape`. */
+export function savedLayout(workspace: Workspace, shape: VideoShape): DockJson | null {
+  const saved = loadSaved(shape);
+  if (!saved) return null;
+  const wanted = workspacePanels(workspace);
+  const latest = saved.screens[saved.last]!;
+  // Clips and Shorts are one screen here.
+  const own = saved.screens[workspace] ?? (isShortsWorkspace(workspace) ? (saved.screens.shorts ?? saved.screens.clips) : undefined);
+  if (own && own !== latest) {
+    // A panel only this screen has, standing alone: a tab of another group would lose its place.
+    const others = Object.keys(latest.panels);
+    const alone = leaves(own.grid.root).some((g) => g.data.views.every((id) => !others.includes(id)));
+    const shared = wanted.filter((id) => others.includes(id));
+    if (alone && grouping(own, shared) === grouping(latest, shared)) return fittedLayout(own, wanted);
+  }
+  return fittedLayout(latest, wanted, own);
+}
+
+/// Shows `workspace` in the arrangement kept for `shape`, or the default one.
+export function restoreLayout(api: DockviewApi, workspace: Workspace, shape: VideoShape) {
+  try {
+    for (const key of OLD_KEYS) window.localStorage.removeItem(key);
+    const layout = savedLayout(workspace, shape);
+    if (layout) {
+      api.fromJSON(layout as unknown as Parameters<DockviewApi["fromJSON"]>[0]);
+      const ids = new Set(api.panels.map((p) => p.id));
+      if (workspacePanels(workspace).every((id) => ids.has(id))) {
+        nameShortsPanel(api, workspace);
+        return;
+      }
+    }
+  } catch {
+    // Unreadable storage or a layout dockview can't read: start from the default.
+  }
+  applyPreset(api, layoutPresets(shape)[0], workspace);
+}
+
+export function saveLayout(api: DockviewApi, workspace: Workspace = activeWorkspace, shape: VideoShape = activeShape) {
+  // A panel filling the window (UI-30) is not an arrangement.
+  if (api.hasMaximizedGroup()) return;
+  try {
+    const screens = loadSaved(shape)?.screens ?? {};
+    // Shorts and Clips have the same panels: one entry.
+    if (isShortsWorkspace(workspace)) delete screens[workspace === "shorts" ? "clips" : "shorts"];
+    const saved: Saved = { last: workspace, screens: { ...screens, [workspace]: api.toJSON() as unknown as DockJson } };
+    window.localStorage.setItem(storageKey(shape), JSON.stringify(saved));
   } catch {
     // Not remembering the layout is harmless.
   }
 }
 
-/// The mounted workspace, so the layout menu can apply presets.
+// ---- The dock on show --------------------------------------------------------------------------
+
 let activeApi: DockviewApi | null = null;
 let activeWorkspace: Workspace = "edit";
+let activeShape: VideoShape = "wide";
 
-/// Which workspace's layout is showing (saves go under its name).
-export function setActiveWorkspace(workspace: Workspace) {
+/// Which screen and shape the dock shows (saves go under them).
+export function setActiveWorkspace(workspace: Workspace, shape: VideoShape) {
   activeWorkspace = workspace;
+  activeShape = shape;
 }
 
 export function setActiveDockApi(api: DockviewApi | null) {
   activeApi = api;
   // Development only: lets the browser preview arrange panels from the console.
-  if (import.meta.env.DEV) (window as unknown as { __aeroDock?: DockviewApi | null }).__aeroDock = api;
+  if (import.meta.env?.DEV) (window as unknown as { __aeroDock?: DockviewApi | null }).__aeroDock = api;
 }
 
 /// The dock showing now, if any.
@@ -377,62 +326,59 @@ export function activeDock(): DockviewApi | null {
 }
 
 export function applyPresetToWorkspace(preset: LayoutPreset) {
-  if (!activeApi || isShortsWorkspace(activeWorkspace)) return;
-  applyPreset(activeApi, preset);
+  if (!activeApi || LAYOUT_PRESETS[preset].shape !== activeShape) return;
+  activeApi.exitMaximizedGroup();
+  applyPreset(activeApi, preset, activeWorkspace);
   saveLayout(activeApi);
 }
 
-/// Arranges Shorts or Clips, whichever is showing; it is kept as that tab's own.
 /** The list is of shorts in Shorts and of clips in Clips. */
 export function nameShortsPanel(api: DockviewApi, workspace: Workspace) {
   api.getPanel("shorts")?.api.setTitle(workspace === "clips" ? "Clips" : "Shorts");
 }
 
-export function applyShortsLayoutToWorkspace(layout: ShortsLayout) {
-  if (!activeApi || !isShortsWorkspace(activeWorkspace)) return;
-  applyShortsLayout(activeApi, layout);
-  nameShortsPanel(activeApi, activeWorkspace);
-  saveLayout(activeApi);
+/// Puts the arrangement back to the default for the shape on show.
+export function resetWorkspaceLayout() {
+  applyPresetToWorkspace(layoutPresets(activeShape)[0]);
 }
 
 /// A panel to bring to the front once the workspace switching to shows (see `requestPanel`).
 let pendingPanel: DockPanelId | null = null;
 
-/// Brings panel `id` to the front where it is; a panel this workspace lacks in the one made
-/// for it (shorts in Shorts, the rest in Edit).
-export function requestPanel(id: DockPanelId) {
-  // Where it is, else the workspace made for it.
-  const target: Workspace = workspacePanels(activeWorkspace).includes(id)
-    ? activeWorkspace
-    : SHORTS_ONLY.includes(id)
-      ? "shorts"
-      : "edit";
+function bringForward(api: DockviewApi, id: DockPanelId) {
+  const wanted = api.getPanel(id);
+  // Another panel fills the window: the one asked for would stay hidden.
+  if (wanted && api.hasMaximizedGroup() && !wanted.api.isMaximized()) api.exitMaximizedGroup();
+  wanted?.api.setActive();
+}
+
+/// Brings a panel, or a page of Clean up, to the front; a panel this screen lacks in the one made
+/// for it (the list of shorts in Shorts, the rest in Edit).
+export function requestPanel(ask: DockPanelId | CleanupPage) {
+  if (isCleanupPage(ask)) useCleanupPage.getState().setPage(ask);
+  const id: DockPanelId = isCleanupPage(ask) ? "cleanup" : ask;
+  // Joins and zooms are the video's.
+  const videoOnly = (ask === "joins" || ask === "zoom") && isShortsWorkspace(activeWorkspace);
+  const here = workspacePanels(activeWorkspace).includes(id) && !videoOnly;
+  const target: Workspace = here ? activeWorkspace : id === "shorts" ? "shorts" : "edit";
   if (target !== activeWorkspace) {
     pendingPanel = id;
     switchWorkspace?.(target);
     return;
   }
-  activeApi?.getPanel(id)?.api.setActive();
+  if (activeApi) bringForward(activeApi, id);
 }
 
-/// The panel asked for while the workspace switched, once (`DockWorkspace` shows it).
-export function takePendingPanel(): DockPanelId | null {
+/// The panel `requestPanel` asked for while the workspace switched, in front now.
+export function showPendingPanel(api: DockviewApi) {
   const id = pendingPanel;
   pendingPanel = null;
-  return id;
+  if (id) bringForward(api, id);
 }
 
 /// How `requestPanel` switches workspace (the workspace store registers it, so this file needs
-/// no store).
+/// not import it).
 let switchWorkspace: ((workspace: Workspace) => void) | null = null;
 export function setWorkspaceSwitcher(switcher: (workspace: Workspace) => void) {
   switchWorkspace = switcher;
-}
-
-/// Puts the current workspace back to its own default arrangement.
-export function resetWorkspaceLayout() {
-  if (!activeApi) return;
-  applyWorkspaceDefault(activeApi, activeWorkspace);
-  nameShortsPanel(activeApi, activeWorkspace);
-  saveLayout(activeApi);
 }

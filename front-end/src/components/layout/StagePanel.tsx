@@ -134,14 +134,14 @@ export const StagePanel: React.FC = () => {
         )}
       </div>
 
-      {!showsShort && !noShorts && <NoteForm />}
+      {!noShorts && <NoteForm />}
       <PreviewBar
         notes={project.diagnostics}
         tools={
-          !showsShort && !noShorts ? (
+          !noShorts ? (
             <>
               <NoteTool />
-              {!drafting && <EffectTools />}
+              {!showsShort && !drafting && <EffectTools />}
             </>
           ) : undefined
         }

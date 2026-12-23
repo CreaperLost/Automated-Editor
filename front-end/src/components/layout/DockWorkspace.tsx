@@ -17,16 +17,19 @@ import { StagePanel } from "./StagePanel";
 import { useShortsWorkspace } from "../shorts/useShortsWorkspace";
 import { useProjectStore } from "../../stores/projectStore";
 import {
+  BARE_PANELS,
   isShortsWorkspace,
   requestPanel,
   restoreLayout,
   saveLayout,
   setActiveDockApi,
   setActiveWorkspace,
-  takePendingPanel,
+  showPendingPanel,
+  videoShape,
   type DockPanelId,
 } from "./dockLayout";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
+import { useSettingsStore } from "../../stores/settingsStore";
 import { listenTo } from "../../lib/windowSync";
 import type { DockviewApi } from "dockview-react";
 
@@ -48,15 +51,10 @@ const fill = (node: React.ReactNode) => (
 // The Edit layout's own panels (preview, transcript, timeline, inspector) come with the editor;
 // the rest load the first time they are shown.
 const MediaPanel = React.lazy(() => import("../media/MediaPanel").then((m) => ({ default: m.MediaPanel })));
-const ZoomPanel = React.lazy(() => import("../zoom/ZoomPanel").then((m) => ({ default: m.ZoomPanel })));
 const ChaptersPanel = React.lazy(() => import("../chapters/ChaptersPanel").then((m) => ({ default: m.ChaptersPanel })));
 const AgentPanel = React.lazy(() => import("../agent/AgentPanel").then((m) => ({ default: m.AgentPanel })));
-const JumpCutsPanel = React.lazy(() => import("../cleanup/JumpCutsPanel").then((m) => ({ default: m.JumpCutsPanel })));
-const NoisesPanel = React.lazy(() => import("../cleanup/NoisesPanel").then((m) => ({ default: m.NoisesPanel })));
 const ShortsListPanel = React.lazy(() => import("../shorts/ShortsListPanel").then((m) => ({ default: m.ShortsListPanel })));
-const ShortLookPanel = React.lazy(() => import("../shorts/ShortLookPanel").then((m) => ({ default: m.ShortLookPanel })));
-const StylePanel = React.lazy(() => import("../style/StylePanel").then((m) => ({ default: m.StylePanel })));
-const JoinsPanel = React.lazy(() => import("../review/JoinsPanel").then((m) => ({ default: m.JoinsPanel })));
+const CleanupPanel = React.lazy(() => import("../cleanup/CleanupPanel").then((m) => ({ default: m.CleanupPanel })));
 const NotesPanel = React.lazy(() => import("../review/NotesPanel").then((m) => ({ default: m.NotesPanel })));
 const SearchPanel = React.lazy(() => import("../review/SearchPanel").then((m) => ({ default: m.SearchPanel })));
 const FacelessPanel = React.lazy(() => import("../faceless/FacelessPanel").then((m) => ({ default: m.FacelessPanel })));
@@ -66,18 +64,13 @@ const COMPONENTS: Record<DockPanelId, React.FunctionComponent<IDockviewPanelProp
   transcript: () => fill(<TranscriptPanel />),
   inspector: () => fill(<InspectorPanel />),
   media: () => fill(<MediaPanel />),
-  zoom: () => fill(<ZoomPanel />),
   chapters: () => fill(<ChaptersPanel />),
   agent: () => fill(<AgentPanel />),
-  jumpCuts: () => fill(<JumpCutsPanel />),
-  noises: () => fill(<NoisesPanel />),
-  joins: () => fill(<JoinsPanel />),
+  cleanup: () => fill(<CleanupPanel />),
   notes: () => fill(<NotesPanel />),
   search: () => fill(<SearchPanel />),
   timeline: () => fill(<Timeline />),
   shorts: () => fill(<ShortsListPanel />),
-  shortLook: () => fill(<ShortLookPanel />),
-  shortStyle: () => fill(<div className="h-full overflow-y-auto"><StylePanel /></div>),
   faceless: () => fill(<FacelessPanel />),
 };
 
@@ -98,23 +91,27 @@ function Timeline() {
   );
 }
 
-/// The panel `requestPanel` asked for while switching workspace, in front now.
-function showPending(api: DockviewApi) {
-  const id = takePendingPanel();
-  if (id) api.getPanel(id)?.api.setActive();
-}
-
 /// Panels stay open: there is no close button, so none can be lost.
-const Tab: React.FC<IDockviewPanelHeaderProps> = (props) => <DockviewDefaultTab {...props} hideClose />;
+/// The preview and the timeline have no title bar: alone in their group, a thin strip to drag.
+const Tab: React.FC<IDockviewPanelHeaderProps> = (props) => {
+  if (!BARE_PANELS.includes(props.api.id as DockPanelId)) return <DockviewDefaultTab {...props} hideClose />;
+  return (
+    <div data-bare-tab className="h-full" title={`${props.api.title}: drag to move this panel`}>
+      <DockviewDefaultTab {...props} hideClose />
+    </div>
+  );
+};
 
 /// The editor workspace. Drag a panel's tab onto another panel's edge to dock it there, or
 /// onto its middle to share a tab group; drag the gaps between panels to resize them.
 export const DockWorkspace: React.FC = () => {
   const workspace = useWorkspaceStore((s) => s.workspace);
   useShortsWorkspace(isShortsWorkspace(workspace) ? workspace : null);
+  // The shape of the video decides where the preview goes (UI-29).
+  const shape = useSettingsStore((s) => videoShape(workspace, s.canvas.aspectRatio));
   const apiRef = useRef<DockviewApi | null>(null);
-  // The workspace whose layout is showing, and a pending save of it.
-  const shown = useRef(workspace);
+  // The screen and shape whose layout is showing, and a pending save of it.
+  const shown = useRef({ workspace, shape });
   const saveTimer = useRef(0);
 
   // Registered again when the effect runs again (React 19's StrictMode runs it twice in
@@ -139,38 +136,38 @@ export const DockWorkspace: React.FC = () => {
     return () => unlisteners.forEach((fn) => fn());
   }, []);
 
-  // Switching workspace: keep this one's arrangement, then show the other's.
+  // Switching screen or shape: keep this one's arrangement, then show the other's.
   useEffect(() => {
     const api = apiRef.current;
-    if (!api || shown.current === workspace) return;
+    const was = shown.current;
+    if (!api || (was.workspace === workspace && was.shape === shape)) return;
     window.clearTimeout(saveTimer.current);
-    saveLayout(api, shown.current);
-    shown.current = workspace;
-    setActiveWorkspace(workspace);
-    restoreLayout(api, workspace);
-    showPending(api);
-  }, [workspace]);
+    api.exitMaximizedGroup();
+    saveLayout(api, was.workspace, was.shape);
+    shown.current = { workspace, shape };
+    setActiveWorkspace(workspace, shape);
+    restoreLayout(api, workspace, shape);
+    showPendingPanel(api);
+  }, [workspace, shape]);
 
   // The Agent tab says how many batches wait, so a new one is noticed without taking focus.
   const waiting = useAgentStore((s) => s.proposals?.batches.filter((b) => b.status === "pending").length ?? 0);
   const [ready, setReady] = useState(false);
   useEffect(() => {
     apiRef.current?.getPanel("agent")?.api.setTitle(waiting > 0 ? `Agent (${waiting})` : "Agent");
-    // One list panel, named after the tab it is in.
-    apiRef.current?.getPanel("shorts")?.api.setTitle(workspace === "clips" ? "Clips" : "Shorts");
-  }, [waiting, ready, workspace]);
+  }, [waiting, ready, workspace, shape]);
 
   const onReady = (event: DockviewReadyEvent) => {
     apiRef.current = event.api;
-    setActiveWorkspace(shown.current);
-    restoreLayout(event.api, shown.current);
-    showPending(event.api);
+    setActiveWorkspace(shown.current.workspace, shown.current.shape);
+    restoreLayout(event.api, shown.current.workspace, shown.current.shape);
+    showPendingPanel(event.api);
     setActiveDockApi(event.api);
     setReady(true);
     event.api.onDidLayoutChange(() => {
       window.clearTimeout(saveTimer.current);
       const target = shown.current;
-      saveTimer.current = window.setTimeout(() => saveLayout(event.api, target), 250);
+      saveTimer.current = window.setTimeout(() => saveLayout(event.api, target.workspace, target.shape), 250);
     });
   };
 

@@ -58,7 +58,7 @@ export const NoteForm: React.FC = () => {
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-meta tabular-nums text-studio-200">Note at {formatTime(draft.atUs)}</span>
-        <Segmented
+        {!draft.short && <Segmented
           size="sm"
           label="Mark shape"
           value={draft.shape}
@@ -67,13 +67,13 @@ export const NoteForm: React.FC = () => {
             { value: "circle", label: <Circle className="w-3.5 h-3.5" aria-label="Circle" />, title: "Circle" },
             { value: "box", label: <Square className="w-3.5 h-3.5" aria-label="Box" />, title: "Box" },
           ]}
-        />
+        />}
         {draft.mark && <IconButton icon={Eraser} size="sm" label="Remove the mark" onClick={() => change({ mark: null })} />}
         {away ? (
           <button type="button" className="text-meta text-accent-fg hover:underline" onClick={() => seekPlayback(draft.atUs)}>
             Back to its moment
           </button>
-        ) : (
+        ) : draft.short ? null : (
           <span className="text-meta text-studio-500">{draft.mark ? "Drag again to redraw it" : "Drag on the picture to mark a spot (optional)"}</span>
         )}
       </div>
