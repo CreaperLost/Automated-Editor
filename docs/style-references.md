@@ -29,6 +29,9 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** almost none. The verdict is the graphic: the word turns green and the whole
   frame gets a green tint, because the answer is what the viewer waited for.
 - **Sound:** a bed all the way, about 11 dB under the voice.
+- **George says** (23 Dec): likes the black and white (0:36), the one-word captions, everything
+  turning green when a myth is confirmed (0:19) and red when it is not (0:35), and the zoom on the
+  face for particular moments (0:36 to 0:38).
 
 ### Caylus
 
@@ -43,6 +46,8 @@ All three are 9:16 and split: face in the top third, game in the lower two third
   so anyone who joins late knows what is going on. A green or red stamp then gives the verdict.
 - **Movement:** full-frame game at the peak. It ends on the scare, with no goodbye.
 - **Sound:** bed about 13 dB under the voice, dropping further when he speaks.
+- **George says** (23 Dec): nice that two lines state what each myth is about (0:18). Our own
+  graphics are better, so only the idea is taken.
 
 ### MrRoflWaffles
 
@@ -56,6 +61,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
   to repeat them.
 - **Movement:** full frame for each explosion.
 - **Sound:** bed about 11 dB under the voice. Ends by asking for a follow.
+- **George says** (23 Dec): zooming into the game at times is good.
 
 ## Long AI videos
 
@@ -72,6 +78,9 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** a row of step icons when he lists a process; before and after side by side;
   a marker over the words he reads on a real screen; an address in a pill when he names a site.
 - **Sound:** music only in places, about 30% of the opening.
+- **George says** (23 Dec): the webcam's shape is nice and has to be added to the layouts: a tall
+  rounded card, 27% of the width and 92% of the height (1:08), then 9:16 in the corner, half the
+  height (5:24). Likes the background and the soft, curvy icons used to explain.
 
 ### Duncan Rogoff
 
@@ -86,6 +95,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** one row of jobs is shown early and comes back as the map of the video, with
   the current one lit; an arrow from input to result.
 - **Sound:** bed about 17 dB under the voice.
+- **George says** (23 Dec): similar to Ben AI, a bit brighter.
 
 ### Joseph
 
@@ -104,6 +114,10 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** a selection frame with corner handles marks what he is talking about; labels
   with thin lines name the parts of a picture; a sheet fills in row by row as he explains it.
 - **Sound:** bed about 13 dB under the voice.
+- **George says** (23 Dec): similar to the two above. Loves the text near the face for an important
+  line (0:46), the words in the middle with pictures moving around them as proof (8:47), and the
+  blurred opening that teases (0:01). Likes a picture with a few words and thin arrows (3:27), the
+  light tables that give structure (12:35) and the Instagram profile of the person he names (0:08).
 
 ### Koussay Alabed
 
@@ -116,6 +130,9 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** glass tiles on a curved path show the whole process, one tile at a time;
   chapter cards at each part.
 - **Sound:** bed about 10 dB under the voice, the loudest here; low whooshes and rising sounds.
+- **George says** (23 Dec): amazing. Loves seeing him inside a YouTube page (0:41), the many
+  animated Claude chats that show what to do (8:32), and examples with words and lines around them
+  (1:53).
 
 ### Chase AI
 
@@ -128,6 +145,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** a step bar on top shows where you are; the questions he will answer are
   listed with the step that answers each; real screens carry labels as proof.
 - **Sound:** a very quiet bed, about 31 dB under the voice.
+- **George says** (23 Dec): does all of that in a similar way.
 
 ### Jack Roberts
 
@@ -141,6 +159,9 @@ All three are 9:16 and split: face in the top third, game in the lower two third
   many red ones for "one in a hundred"; a podium for three levels; a thin progress strip. Clay, pixel
   and paper scenes add variety but no single look.
 - **Sound:** bed about 21 dB under the voice.
+- **George says** (23 Dec): one of his favourites. All the graphics are clean and colourful, and flat
+  things are made to look 3D (the blocks at 0:52, the tilted card at 0:28). He "really" wants that.
+  See [3D](#3d-wanted).
 
 ### Goretska AI
 
@@ -153,6 +174,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
   results; white pills as labels; a gold path of the parts that returns between them.
 - **Movement:** screen recordings are zoomed almost all the time.
 - **Sound:** bed about 23 dB under the voice, off and on over 73% of the first 90 s.
+- **George says** (23 Dec): similar to the others.
 
 ### Jad M.H
 
@@ -167,6 +189,7 @@ All three are 9:16 and split: face in the top third, game in the lower two third
 - **Graphics and why:** a list of four things early on, which returns with the current one lit; real
   footage of the device when he talks about it.
 - **Sound:** bed about 17 dB under the voice.
+- **George says** (23 Dec): similar to the others.
 
 ## What they share
 
@@ -194,6 +217,32 @@ They differ on captions: one word (FoltynGaming), two or three (MrRoflWaffles), 
 7. Something changes every 5 to 10 s, more often by a zoom than by a cut.
 8. A quiet bed, mostly 13 to 23 dB under the voice.
 9. Full captions are rare: only key lines are written out.
+
+## What to take from them
+
+From George's notes above (23 December). Everything is drawn in our own way, in any style.
+
+| Wanted | In the app now |
+|---|---|
+| Tall rounded webcam card, big or in the corner (Ben AI) | Missing: a bubble is the camera's own shape, square, circle or squircle, 60% of the short side at most |
+| A key line beside or under the face (Joseph) | Captions on key lines; not yet with the blurred, darkened lower part |
+| Words in the middle, pictures moving around them (Joseph) | Missing |
+| A picture with a few words and thin arrows (Joseph, Koussay Alabed) | Missing: `arrow` points, but carries no words |
+| A profile of the person being named (Joseph) | Missing: `follow` and `socials` are for the user's own channel |
+| A light table that fills in (Joseph) | Missing |
+| The speaker inside a video page, to ask for a like or subscribe (Koussay Alabed) | Missing: `subscribe` is a small overlay |
+| An animated AI chat (Koussay Alabed) | `prompt-reply` |
+| A blurred opening that teases (Joseph) | Missing. George turned down a teaser for GTA videos, so this is for long explainers only |
+
+### 3D wanted
+
+Two different things, to be talked through with George later:
+
+1. **Flat things that look 3D:** thickness, shadow, tilt, soft light. Ordinary graphics can do this.
+2. **Real 3D, fast and cheap, with models loaded or made when needed.** The app already draws three.js
+   ([GFX-9](architecture.md#gfx-9)) in two graphics, `scene-title` and `device`. More 3D graphics and a
+   free model library are planned in [KIT-11](ROADMAP.md#kit-11), which waited for a reference that
+   needs it: Jack Roberts is that reference. Making models on demand is not in it yet.
 
 ## Suggested styles: our own blends
 
@@ -247,9 +296,10 @@ myth videos. In a 9:16 short they would add:
 | Now | In a 9:16 short |
 |---|---|
 | Captions of 4 to 5 words | One word at a time, on the line between face and game (FoltynGaming) |
-| The myth card opens, then leaves | The myth's number and claim stay on top of the game until the verdict (Caylus) |
+| The myth card opens, then leaves | Our card, with the number and the claim on two lines, stays on top of the game until the verdict (Caylus) |
 | Camera punch-ins | The game fills the frame at the peak, then the split returns (all three) |
 | A sound and scratch marks on a fail | The face too: full frame, black and white, slow push in (FoltynGaming) |
+| The verdict is a stamp, or a check or cross | The picture and the caption's word turn green or red with it (FoltynGaming) |
 | No buttons | Controller buttons as they are said, for how-tos (MrRoflWaffles) |
 
 ## The hand count (RES-3)

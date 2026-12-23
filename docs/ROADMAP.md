@@ -176,6 +176,8 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 De
   **Gaming needs no new style:** `GTA 6` ([GTA-1](architecture.md#gta-1-built)) already covers the long 16:9 myth videos. What the
   shorts add to it is listed on that page. **Long explainers get two new styles** (George, 23 Dec):
   [Workbench and Afterglow](style-references.md#suggested-styles-our-own-blends). Receipts is dropped.
+  **His likes per video** (23 Dec) and [what to take from them](style-references.md#what-to-take-from-them) are on that page:
+  a tall webcam card, new graphics, and 3D, which is talked through later.
   Aero is mainly long, shorts maybe later; The Aero (GTA) makes both. Candidates (7 Dec,
 [skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
 (talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
