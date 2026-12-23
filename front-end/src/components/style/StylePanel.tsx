@@ -169,6 +169,9 @@ export const StylePanel: React.FC = () => {
   const [notice, setNotice] = useState<string>();
   const [draft, setDraft] = useState<{ name: string; style: Style }>();
   const [renaming, setRenaming] = useState<string>();
+  const [measuring, setMeasuring] = useState(false);
+  const [colourNote, setColourNote] = useState<string>();
+  const latest = useRef<{ change: (next: (style: Style) => Style) => void; name: string } | null>(null);
   const [fromReferences, setFromReferences] = useState(false);
   const [stills, setStills] = useState<LookStill[]>();
   const [previewing, setPreviewing] = useState(false);
@@ -367,6 +370,34 @@ export const StylePanel: React.FC = () => {
       setError(String(err));
     }
   };
+  // Auto (GRD-1): the camera's sliders set from its own frames. Whatever else was changed while
+  // it measured stays, so it is written through the panel's latest state.
+  latest.current = { change, name: draft.name };
+  const autoColour = async () => {
+    if (!handle) return;
+    const name = draft.name;
+    setMeasuring(true);
+    setColourNote(undefined);
+    try {
+      const { balanced, ...found } = await api.cameraColour(handle);
+      if (latest.current?.name !== name) return;
+      latest.current.change((was) => ({
+        ...was,
+        frame: { ...was.frame, camera: { ...was.frame.camera, grade: { ...NEUTRAL_GRADE, ...was.frame.camera.grade, ...found } } },
+      }));
+      setColourNote(
+        !balanced
+          ? "Nothing in the picture is clearly grey, so warmth and tint are left alone."
+          : Object.values(found).some(Boolean)
+            ? "Set from your footage. Move any slider to taste."
+            : "Your camera needs no correction.",
+      );
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setMeasuring(false);
+    }
+  };
   // The screen's or camera's colour (FX-5): the controls, then a .cube LUT on top.
   const gradeRows = (of: "screen" | "camera") => {
     const grade = gradeOf(of);
@@ -374,11 +405,20 @@ export const StylePanel: React.FC = () => {
     const name = of === "screen" ? "Screen" : "Camera";
     return (
     <>
-      <p className="text-label text-studio-300 pt-1">{name} colour</p>
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <p className="text-label text-studio-300">{name} colour</p>
+        {of === "camera" && (
+          <Button size="sm" variant="secondary" onClick={() => void autoColour()} disabled={!handle || measuring} title="Fix brightness and white balance from your camera footage">
+            {measuring ? "Measuring…" : "Auto"}
+          </Button>
+        )}
+      </div>
+      {of === "camera" && colourNote && <p role="status" className="text-meta text-studio-400">{colourNote}</p>}
       <RangeRow label="Brightness (stops)" value={grade.exposure} min={-2} max={2} step={0.1} unit="" onChange={(exposure) => setGrade({ exposure })} />
       <RangeRow label="Contrast" value={grade.contrast} min={-1} max={1} step={0.05} unit="" onChange={(contrast) => setGrade({ contrast })} />
       <RangeRow label="Saturation" value={grade.saturation} min={-1} max={1} step={0.05} unit="" onChange={(saturation) => setGrade({ saturation })} />
       <RangeRow label="Warmth" value={grade.warmth} min={-1} max={1} step={0.05} unit="" onChange={(warmth) => setGrade({ warmth })} />
+      <RangeRow label="Tint (green to magenta)" value={grade.tint} min={-1} max={1} step={0.05} unit="" onChange={(tint) => setGrade({ tint })} />
       <label className="flex items-center justify-between gap-2 text-label text-studio-400">
         <span>LUT</span>
         <select
@@ -402,7 +442,7 @@ export const StylePanel: React.FC = () => {
       {grade.lut && (
         <RangeRow label="LUT amount" value={Math.round(grade.lutAmount * 100)} min={0} max={100} unit="%" onChange={(v) => setGrade({ lutAmount: v / 100 })} />
       )}
-      {(grade.exposure || grade.contrast || grade.saturation || grade.warmth || grade.lut) ? (
+      {(grade.exposure || grade.contrast || grade.saturation || grade.warmth || grade.tint || grade.lut) ? (
         <Button size="sm" variant="ghost" onClick={() => setGrade(NEUTRAL_GRADE)}>
           As filmed
         </Button>

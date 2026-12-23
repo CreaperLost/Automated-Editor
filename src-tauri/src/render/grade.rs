@@ -134,7 +134,7 @@ fn trilinear(n: usize, base: [usize; 3], f: [f32; 3], at: impl Fn(usize) -> [f32
     out
 }
 
-fn to_linear(v: f32) -> f32 {
+pub(super) fn to_linear(v: f32) -> f32 {
     if v <= 0.04045 {
         v / 12.92
     } else {
@@ -142,7 +142,7 @@ fn to_linear(v: f32) -> f32 {
     }
 }
 
-fn to_srgb(v: f32) -> f32 {
+pub(super) fn to_srgb(v: f32) -> f32 {
     let v = v.max(0.0);
     if v <= 0.003_130_8 {
         v * 12.92
@@ -151,24 +151,29 @@ fn to_srgb(v: f32) -> f32 {
     }
 }
 
+/// How much of a channel's light a full step of warmth or tint moves.
+pub(super) const BALANCE: f32 = 0.2;
+
 /// Whether `grade` changes nothing (no table needed).
 pub fn is_neutral(grade: &Grade) -> bool {
     grade.exposure == 0.0
         && grade.contrast == 0.0
         && grade.saturation == 0.0
         && grade.warmth == 0.0
+        && grade.tint == 0.0
         && (grade.lut.is_empty() || grade.lut_amount <= 0.0)
 }
 
-/// What `grade` does to one colour (RGB, 0 to 1, as displayed): exposure and warmth on light,
+/// What `grade` does to one colour (RGB, 0 to 1, as displayed): exposure, warmth and tint on light,
 /// contrast about mid grey, saturation about Rec. 709 luma, then the LUT, `lutAmount` of the
 /// way.
 pub fn apply(grade: &Grade, cube: Option<&Cube>, rgb: [f32; 3]) -> [f32; 3] {
     let gain = 2f32.powf(grade.exposure.clamp(-2.0, 2.0));
-    let warmth = grade.warmth.clamp(-1.0, 1.0) * 0.2;
+    let warmth = grade.warmth.clamp(-1.0, 1.0) * BALANCE;
+    let tint = grade.tint.clamp(-1.0, 1.0) * BALANCE;
     let mut c = rgb.map(to_linear);
     c[0] *= gain * (1.0 + warmth);
-    c[1] *= gain;
+    c[1] *= gain * (1.0 - tint);
     c[2] *= gain * (1.0 - warmth);
     let mut c = c.map(|v| to_srgb(v).min(1.0));
     let contrast = 1.0 + grade.contrast.clamp(-1.0, 1.0);

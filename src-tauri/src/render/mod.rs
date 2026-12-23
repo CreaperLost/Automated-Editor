@@ -10,6 +10,7 @@ use std::io::Read;
 use std::path::Path;
 use wgpu::util::DeviceExt;
 
+pub mod auto_grade;
 pub mod grade;
 pub mod present;
 #[cfg(target_os = "macos")]
@@ -5058,6 +5059,7 @@ mod tests {
         let look = crate::style::Grade {
             exposure: 0.5,
             warmth: 0.6,
+            tint: 0.4,
             contrast: 0.2,
             saturation: 0.3,
             lut: "swap.cube".into(),

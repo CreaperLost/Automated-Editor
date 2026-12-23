@@ -94,6 +94,23 @@ pub fn lut_import_impl(
     Ok(name)
 }
 
+/// What the open project's camera footage needs to look right (GRD-1). Changes nothing. Slow
+/// (it reads frames through every camera file), so no lock is held meanwhile.
+pub fn camera_colour_impl(
+    state: &AppState,
+    project_handle: Option<String>,
+) -> Result<crate::render::auto_grade::Measured, String> {
+    let (root, document) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        if let Some(handle) = &project_handle {
+            require_handle(reader, handle)?;
+        }
+        (reader.root().to_path_buf(), reader.document().clone())
+    };
+    crate::render::auto_grade::measure_camera(&root, &document)
+}
+
 /// Redraws the open project after a style it may use changed: the preview and every graphic.
 fn restyled(state: &AppState) {
     let opened = state.opened_project.lock();

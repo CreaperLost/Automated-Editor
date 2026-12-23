@@ -49,6 +49,7 @@ import {
   SequenceEdit,
   PreviewViewport,
   PreviewHitMode,
+  MeasuredColour,
   MediaInteropStatus,
   MediaParityReport,
   ExportFileKind,
@@ -655,6 +656,8 @@ export const api = {
     invokeTauri<string | null>("pick_export_destination", { projectHandle: projectHandle ?? null }),
   pickWallpaperSource: () => invokeTauri<string | null>("pick_wallpaper_source"),
   pickLutSource: () => invokeTauri<string | null>("pick_lut_source"),
+  /** Measures what the camera footage needs; changes nothing. Takes a few seconds. */
+  cameraColour: (projectHandle: string) => invokeTauri<MeasuredColour>("camera_colour", { projectHandle }),
   /** Copies a .cube LUT into the open project; answers its name there. */
   lutImport: (projectHandle: string, path: string) => invokeTauri<string>("lut_import", { projectHandle, path }),
   pickMediaFiles: () => invokeTauri<string[]>("pick_media_files"),

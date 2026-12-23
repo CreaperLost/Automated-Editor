@@ -1054,6 +1054,47 @@ fn smoke_brighter_screen() {
     eprintln!("smoke: screen a stop brighter, mean level {before:.0} -> {after:.0}");
 }
 
+/// GRD-1: the camera's colour is measured from the project's own files, and a project with no
+/// camera says so.
+#[test]
+fn smoke_camera_colour_is_measured() {
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, _) = open(dir.path(), &recording);
+    let handle = Some(opened.project_handle.clone());
+    let mut document = state
+        .opened_project
+        .lock()
+        .as_ref()
+        .unwrap()
+        .document()
+        .clone();
+    for stream in document.assets.iter_mut().flat_map(|a| &mut a.streams) {
+        if stream.role == crate::sequence::Role::Webcam {
+            stream.role = crate::sequence::Role::Screen;
+        }
+    }
+    let none = crate::render::auto_grade::measure_camera(&folder, &document);
+    assert_eq!(none.unwrap_err(), "This project has no camera footage");
+    // The screen's file, read as if it were the camera's.
+    for stream in document.assets.iter_mut().flat_map(|a| &mut a.streams) {
+        if stream.role == crate::sequence::Role::Screen {
+            stream.role = crate::sequence::Role::Webcam;
+        }
+    }
+    let found = crate::render::auto_grade::measure_camera(&folder, &document).unwrap();
+    // No face in it, so never more than half a stop brighter.
+    assert!((-0.5..=0.5).contains(&found.exposure), "{found:?}");
+    assert!((0.0..=0.3).contains(&found.contrast), "{found:?}");
+    assert!(crate::commands::style::camera_colour_impl(&state, Some("other".into())).is_err());
+    let _ = crate::commands::style::camera_colour_impl(&state, handle);
+    eprintln!("smoke: camera colour measured {found:?}");
+}
+
 /// HYP-6: a freeze frame with a spotlight and an arrow (1.0-2.6 s), a pitched word (0.5-0.9 s), an echoed
 /// word (1.7-2.0 s, its repeats in the pause), a music drop (2.8-3.6 s, back in with a hit)
 /// and a bleep (4.2-4.6 s), over a 330 Hz bed under the 440 Hz voice. The sound is checked

@@ -225,6 +225,7 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::plan::TOOLS.iter())
             .chain(super::notes::TOOLS.iter())
             .chain(super::script::TOOLS.iter())
+            .chain(super::colour::TOOLS.iter())
             .chain(super::faceless::TOOLS.iter())
             .chain(super::publish::TOOLS.iter())
             .chain(super::video_research::TOOLS.iter())
@@ -275,6 +276,8 @@ pub const MORE: &[&str] = &[
     "notes",
     // SCR-1 (23 Dec): `status` names the script.
     "script",
+    // GRD-1 (23 Dec): the style is what it is set on.
+    "camera_colour",
     // FCL-0 (7 Nov): faceless videos, not part of a tutorial edit.
     "faceless",
     "faceless_research",
@@ -479,6 +482,7 @@ static TOOLS: [ToolDef; 14] = [
             directly. plan (the edit's plan, kept in the project: read it first when \
             `status` names one). notes (the user's timed notes: read them first). \
             script (the user's script: takes to cut, lines missing). \
+            camera_colour (what colour correction the camera needs). \
             Shorts (made from a take, the Shorts tab): media_import (bring the take's \
             files in), short_from_take (make one), short_footage (the video's footage, B-roll \
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \

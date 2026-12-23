@@ -3510,6 +3510,19 @@ fn preset_remove(state: State<'_, AppState>, name: String) -> Result<(), String>
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn camera_colour(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<render::auto_grade::Measured, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::style::camera_colour_impl(&app.state::<AppState>(), Some(project_handle))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 async fn lut_import(
     app: tauri::AppHandle,
     project_handle: String,
@@ -4308,6 +4321,7 @@ pub fn run() {
             project_cleanup_set,
             project_export_set,
             styles,
+            camera_colour,
             lut_import,
             pick_lut_source,
             style_save,
