@@ -143,6 +143,13 @@ George: [Research tab](research-tab.md). Order: TRK-1, TRK-2, TRK-6, TRK-3, TRK-
 | <a id="trk-6"></a>TRK-6 | **MCP access.** Ops on `video_research` (`profiles`, `refresh`, `channels`, `dashboard`, `formats`, `suggest`, `idea`), one short skill section. Acceptance: `the_tool_list_stays_small`; a headless run asked "what GTA 6 video next?" cites real videos; cost listed. | S |
 | <a id="trk-7"></a>TRK-7 | **More profiles.** Stickman documentaries, mini-drama stories, automations; faceless niches start a faceless production ([GEN](#gen)). None for now: a niche is added with its channels when George wants it. | S each |
 
+## Next: Aero Studio (STU)
+
+One app for ideas, recording, streaming, editing, thumbnails and publishing, for several channels
+and formats (George, 23 Dec). The plan, steps
+and open decisions are in [Transition to Aero Studio](transition-to-aero-studio.md); it takes in
+the Research tab above as its Ideas section. Planned, not started.
+
 ## Next: FCL faceless videos
 
 <a id="fcl"></a>
