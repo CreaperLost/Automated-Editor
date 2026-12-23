@@ -136,14 +136,12 @@ export const StagePanel: React.FC = () => {
 
       {!showsShort && !noShorts && <NoteForm />}
       <PreviewBar
-        aspect={showsShort ? "9:16" : aspectRatio}
-        aspectTitle={showsShort ? "Shorts are vertical: 1080 × 1920" : "The canvas shape (change it in Inspector › Video)"}
         notes={project.diagnostics}
         tools={
           !showsShort && !noShorts ? (
             <>
-              {!drafting && <EffectTools />}
               <NoteTool />
+              {!drafting && <EffectTools />}
             </>
           ) : undefined
         }

@@ -142,6 +142,12 @@ try {
     await shot("2-character-voices-filtered");
     await page.getByRole("button", { name: "All characters" }).click();
     await page.keyboard.press("Escape");
+    // The bar under the preview (UI-20): the effects and the quality behind a button each.
+    for (const [button, step] of [[/^Screen effects/, "2-bar-effects"], [/^Preview quality/, "2-bar-quality"], [/^Playback speed/, "2-bar-speed"]]) {
+      await page.getByRole("button", { name: button }).click();
+      await shot(step);
+      await page.keyboard.press("Escape");
+    }
     // The timeline's right-click menu (UI-18) on a clip, then on a range (Shift+drag on the ruler).
     // Scrolled into view first: Playwright's own scroll would land after the menu opens and close it.
     const rightClick = async (target) => {
@@ -250,10 +256,13 @@ try {
     await shot("2-note-new");
     await noteForm.getByRole("button", { name: "Save" }).click();
     await noteForm.waitFor({ state: "detached" });
-    await page.getByRole("button", { name: /^Go to start/ }).click();
+    await page.getByRole("slider", { name: "Place in the video" }).press("Home");
     // An agent at work (AGT-6): a running call with the plan open and the pill in the top bar,
     // then a call with no news for 6 minutes, then a graphic it rewrote.
     await openTab("Agent");
+    // One list of its changes (UI-23), with a decided one opened.
+    await page.getByRole("button", { name: /Added a freeze at 0:02/ }).click();
+    await shot("2-agent-changes");
     const agent = (scene) => page.evaluate((s) => window.__mock.agent(s), scene);
     await agent("running");
     await page.getByRole("status", { name: "What the agent is doing" }).getByText("Cutting silences").waitFor();

@@ -62,22 +62,12 @@ const StopButton: React.FC<{ call: McpWorking; onError: (message: string) => voi
     </Button>
   );
 
-/** A step's sentence; a click shows the tool behind it. */
-const StepName: React.FC<{ label: string; tool: string; className?: string }> = ({ label, tool, className }) => {
-  const [shown, setShown] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={() => setShown(!shown)}
-      title={shown ? undefined : "Show the tool's name"}
-      aria-expanded={shown}
-      className={cn("min-w-0 flex-1 truncate text-left hover:text-white", className)}
-    >
-      {label}
-      {shown && <span className="ml-1.5 font-mono text-studio-500">{tool}</span>}
-    </button>
-  );
-};
+/** A step's sentence, cut short with the whole of it on hover. */
+const StepName: React.FC<{ label: string; className?: string }> = ({ label, className }) => (
+  <span title={label} className={cn("min-w-0 flex-1 truncate", className)}>
+    {label}
+  </span>
+);
 
 /** The top of the Agent panel: one sentence with a clock, then each running call and, folded,
  *  the last finished ones. */
@@ -97,7 +87,7 @@ export const AgentStatus: React.FC<{ onError: (message: string) => void }> = ({ 
           <div className="flex items-center gap-2 text-label">
             <Icon className={cn("h-4 w-4 shrink-0", look.tone, line.state === "working" && "animate-spin")} aria-hidden />
             {alone && line.state === "working" ? (
-              <StepName label={line.text} tool={alone.tool} className="font-medium text-studio-100" />
+              <StepName label={line.text} className="font-medium text-studio-100" />
             ) : (
               <p className="min-w-0 flex-1 font-medium text-studio-100 line-clamp-3" title={line.text}>
                 {line.text}
@@ -117,7 +107,7 @@ export const AgentStatus: React.FC<{ onError: (message: string) => void }> = ({ 
               {working.map((call) => (
                 <li key={call.id}>
                   <div className="flex items-center gap-2 text-meta">
-                    <StepName label={call.label} tool={call.tool} className="text-studio-200" />
+                    <StepName label={call.label} className="text-studio-200" />
                     <span className="font-mono tabular-nums text-studio-400">{elapsed(now - call.startedAtMs)}</span>
                     <StopButton call={call} onError={onError} />
                   </div>
@@ -135,7 +125,7 @@ export const AgentStatus: React.FC<{ onError: (message: string) => void }> = ({ 
             {activity.slice(0, 20).map((step) => (
               <li key={step.id} className="flex items-center gap-2 text-meta">
                 <span className="w-9 shrink-0 font-mono text-studio-500">{step.at.slice(0, 5)}</span>
-                <StepName label={step.label} tool={step.tool} className={step.ok ? "text-studio-200" : "text-danger-fg"} />
+                <StepName label={step.label} className={step.ok ? "text-studio-200" : "text-danger-fg"} />
                 <span className="shrink-0 font-mono tabular-nums text-studio-500" title={step.error}>
                   {step.stopped ? "stopped" : step.ok ? elapsed(step.millis) : "failed"}
                 </span>

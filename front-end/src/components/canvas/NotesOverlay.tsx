@@ -18,20 +18,14 @@ export const NoteTool: React.FC = () => {
   const drafting = useNotesStore((s) => !!s.draft);
   const start = useNotesStore((s) => s.start);
   return (
-    <button
-      type="button"
-      title="Pause and write a note for the agent at this moment"
-      aria-pressed={drafting}
+    <IconButton
+      icon={MessageSquarePlus}
+      size="sm"
+      label="Note: pause and write one for the agent at this moment"
+      active={drafting}
       disabled={drafting}
       onClick={() => void start()}
-      className={cn(
-        "flex items-center gap-1 h-7 px-1.5 rounded-control text-meta transition-colors",
-        drafting ? "bg-accent text-white" : "text-studio-400 hover:text-studio-100 hover:bg-studio-800",
-      )}
-    >
-      <MessageSquarePlus className="w-3.5 h-3.5" />
-      <span>Note</span>
-    </button>
+    />
   );
 };
 
