@@ -42,6 +42,7 @@ const GROUPS: &[(&str, &[&str])] = &[
             "proposal_withdraw",
             "plan",
             "notes",
+            "script",
             "moments",
             "joins",
             "speed",

@@ -91,6 +91,10 @@ words at a moment, some with a circle or box on the frame. Look at their moments
 (`frame_render`), make all the changes, check once, then close each: `op: resolve` with its `id`
 and `did`, one line on what you changed. Leave open what you didn't do, and say why.
 
+When the user recorded from a script, save it (`script` with `text`) before the cuts. After
+transcribing, cut the takes it lists (`propose_cuts`) in place of the retake pass, tell the user
+which lines were never said, and leave what was said outside it.
+
 A note marked "said aloud" is a direction the user gave while recording ("editor, zoom in here").
 Do it without asking again, unless it is unclear. After transcribing, before the other cuts: cut
 its words (the range it gives), then do what it asks at that place. Before you finish, list them
