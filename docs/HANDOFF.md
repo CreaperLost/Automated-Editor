@@ -101,7 +101,9 @@ Treat as settled; don't ask again.
   graphics are equals. No Accept card for graphics: apply as one undo step. References belong to
   the style, not the preset.
 - Styles are our own (23 Dec): each blends ideas from several creators and adds something new, never
-  a copy of one. A style is not tied to a channel: any channel can use any style.
+  a copy of one. A style is not tied to a channel: any channel can use any style. A style is only the
+  look; the preset says which graphics a genre uses and when ([KIT-15](ROADMAP.md#kit-15)). No
+  graphics are joined because they look alike: each is unique to George ([KIT-14](ROADMAP.md#kit-14)).
 - Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows as a
   playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
