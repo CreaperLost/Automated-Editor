@@ -2166,6 +2166,13 @@ fn apply_check_fix(
                 .collect();
             project_chapters_set_impl(state, handle, revision, chapters)
         }
+        Fix::HoldClip { clip_id, end_us } => project_sequence_edit_impl(
+            state,
+            handle,
+            revision,
+            crate::check::flashes::hold_edit(clip_id, end_us),
+            None,
+        ),
         Fix::Normalize { target_lufs } => {
             let mut audio = current()?.audio;
             audio.normalize = true;

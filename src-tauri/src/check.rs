@@ -11,6 +11,7 @@ use crate::transcript::{store, Transcript, WordKind};
 use serde::Serialize;
 use std::path::Path;
 
+pub(crate) mod flashes;
 mod said_shown;
 
 /// A gap in the picture shorter than this (a frame at 30 fps) never reaches a frame.
@@ -24,7 +25,7 @@ const FRAGMENT_NO_WORDS_MAX_US: u64 = 120_000;
 const CLIPPED_REMOVED_MIN_US: u64 = 200_000;
 const CLIPPED_SHARE: f64 = 0.3;
 /// A zoom on screen for less than this flashes.
-const ZOOM_MIN_US: u64 = 800_000;
+const ZOOM_MIN_US: u64 = 1_000_000;
 /// YouTube shows chapters only when there are at least 3, each at least 10 s.
 const MIN_CHAPTERS: usize = 3;
 const CHAPTER_MIN_US: u64 = 10_000_000;
@@ -100,6 +101,8 @@ pub enum Kind {
     SaidCountDiffers,
     GraphicLate,
     CaptionsRepeatGraphic,
+    PictureFlash,
+    ZoomTwitch,
 }
 
 impl Kind {
@@ -130,6 +133,11 @@ pub enum Fix {
     },
     Normalize {
         target_lufs: f32,
+    },
+    /// Plays this clip on until `end_us`; nothing else moves.
+    HoldClip {
+        clip_id: String,
+        end_us: u64,
     },
 }
 
@@ -252,6 +260,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
     said_shown::find(&mut out, root, document, &speech);
+    flashes::find(&mut out, root, document);
     pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
