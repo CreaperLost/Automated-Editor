@@ -1578,9 +1578,6 @@ fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                     s.tags.join(",")
                 )
             }));
-            text(lines.join("\n"))
-        }
-        Op::Use => {
             if args.query.is_none() {
                 lines.push(
                     "By job (for the same job twice, take another of its sounds unless the user \
@@ -1594,6 +1591,9 @@ fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                         .map(|(job, ids)| format!("{job}: {}", ids.join(", "))),
                 );
             }
+            text(lines.join("\n"))
+        }
+        Op::Use => {
             let id = args
                 .name
                 .ok_or("Give the sound's id as `name` (op: list)")?;
