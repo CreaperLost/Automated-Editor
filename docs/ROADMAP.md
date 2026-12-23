@@ -287,7 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Sound
 
-- **SND-18, louder clips.** Export a clip and play it beside another short on your phone. As loud, with strong effects?
 - <a id="snd-8"></a>**SND-8:** music shorter than the video. Do you hear where it starts again?
 - <a id="snd-2"></a>**SND-2, sounds on a tutorial's graphics.** **Media** → **Sounds**: tell your agent which sound for coming on,
   inside and going off, then "add sound cues to the graphics". Do they help or distract?
