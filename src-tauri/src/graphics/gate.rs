@@ -2519,11 +2519,23 @@ pub fn snapshot(
         "--describe".into(),
         "false".into(),
     ];
-    let (ok, stdout, stderr) = run_cli(paths, args, cancel)?;
+    let (ok, stdout, stderr) = run_cli_with(paths, args, still_env(stage), cancel)?;
     if ok {
         Ok(())
     } else {
         Err(tail(&stderr, &stdout))
+    }
+}
+
+/// Stills of a flat graphic are drawn without the graphics card (UI-22): the renderer otherwise
+/// starts a browser first just to see whether it can use one, about 2 s of every run. A 3D
+/// graphic keeps the choice, since it draws far faster on the card.
+fn still_env(stage: &Path) -> &'static [(&'static str, &'static str)] {
+    let html = std::fs::read_to_string(stage.join(super::ENTRY)).unwrap_or_default();
+    if html.contains(super::three::MODULE) || html.contains("webgl") {
+        &[]
+    } else {
+        &[("PRODUCER_BROWSER_GPU_MODE", "software")]
     }
 }
 
@@ -2532,7 +2544,17 @@ fn run_cli(
     args: Vec<OsString>,
     cancel: &AtomicBool,
 ) -> Result<(bool, String, String), String> {
+    run_cli_with(paths, args, &[], cancel)
+}
+
+fn run_cli_with(
+    paths: &runtime::RuntimePaths,
+    args: Vec<OsString>,
+    env: &[(&str, &str)],
+    cancel: &AtomicBool,
+) -> Result<(bool, String, String), String> {
     let mut command = Command::new(&paths.node);
+    command.envs(env.iter().copied());
     command
         .arg(&paths.cli)
         .args(args)
@@ -2685,6 +2707,21 @@ mod tests {
 
     fn decls(json: Value) -> Vec<VariableDecl> {
         serde_json::from_value(json).unwrap()
+    }
+
+    #[test]
+    fn only_flat_stills_skip_the_graphics_card() {
+        let stage = tempfile::tempdir().unwrap();
+        for template in super::super::templates::all() {
+            std::fs::write(stage.path().join(super::super::ENTRY), template.html()).unwrap();
+            let threed = ["scene-title", "device", "picture"].contains(&template.name);
+            assert_eq!(
+                still_env(stage.path()).is_empty(),
+                threed,
+                "{}",
+                template.name
+            );
+        }
     }
 
     #[test]
@@ -3026,7 +3063,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         );
         // A graphic without three.js gets no such check.
         assert_eq!(status("<script>requestAnimationFrame(loop)</script>"), None);
-        for name in ["scene-title", "device"] {
+        for name in ["scene-title", "device", "picture"] {
             let html = super::super::templates::find(name).unwrap().html();
             assert_eq!(status(html), Some(Status::Pass), "{name}");
         }
