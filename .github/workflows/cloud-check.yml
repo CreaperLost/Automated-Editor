@@ -2,7 +2,9 @@ name: Cloud check
 
 # Proves that a fresh Ubuntu VM set up only by scripts/cloud-setup.sh passes
 # scripts/test-all.sh: the exact path a Claude Code cloud session follows (see AGENTS.md).
-# ci.yml keeps its narrower, path-filtered jobs (Windows, macOS, Tauri shell, Parakeet).
+# The one place the Linux tests run; ci.yml has Windows, macOS, the Tauri shell, Parakeet and the
+# UI's screenshots. A pull request runs the parts it touches (`test-all.sh --changed`): one with
+# only documents checks their links and stops.
 # Only on pull requests: a push to a branch with an open PR ran everything twice. Before the PR,
 # the session runs scripts/test-all.sh itself, or starts this from the Actions tab.
 on:
@@ -27,30 +29,45 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
+      # Two commits: the pull request merged into main, and main itself to compare with.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: What the change touches
+        id: parts
+        run: |
+          mode=""
+          [ "${{ github.event_name }}" = pull_request ] && mode="--changed HEAD^1"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "parts=$(bash scripts/test-all.sh $mode --list)" | tee -a "$GITHUB_OUTPUT"
       # Node from .nvmrc with the npm cache; cloud-setup.sh then finds the right version.
       - uses: actions/setup-node@v4
+        if: steps.parts.outputs.parts != ''
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: front-end/package-lock.json
+      # The cache cache-warm.yml keeps on main, so a pull request's first run starts warm.
       - uses: Swatinem/rust-cache@v2
+        if: contains(steps.parts.outputs.parts, 'rust')
         with:
           workspaces: src-tauri
-          shared-key: linux-cloud-check
+          shared-key: linux-test
       - name: Set up the VM (scripts/cloud-setup.sh)
+        if: steps.parts.outputs.parts != ''
         run: bash scripts/cloud-setup.sh
       - name: Check the environment (scripts/check-env.sh --quick)
+        if: steps.parts.outputs.parts != ''
         run: bash scripts/check-env.sh --quick
-      - name: Run every check (scripts/test-all.sh)
-        run: bash scripts/test-all.sh
+      - name: Run the checks (scripts/test-all.sh)
+        run: bash scripts/test-all.sh ${{ steps.parts.outputs.mode }}
         env:
           AEROEDITS_REQUIRE_FFMPEG: "1"
           AEROEDITS_REQUIRE_GPU: "1"
           AEROEDITS_SMOKE_OUT: ${{ runner.temp }}/smoke/smoke.mp4
           AEROEDITS_SMOKE_DIR: ${{ runner.temp }}/smoke
       - name: Frame snapshots of the smoke exports
-        if: always()
+        if: always() && contains(steps.parts.outputs.parts, 'rust')
         run: |
           for video in "$RUNNER_TEMP"/smoke/*.mp4; do
             [ -f "$video" ] || continue
@@ -58,7 +75,7 @@ jobs:
             bash scripts/snapshot-frames.sh "$video" 6 "$RUNNER_TEMP/smoke/$name-snapshots"
           done
       - name: Upload the smoke export and its frames
-        if: always()
+        if: always() && contains(steps.parts.outputs.parts, 'rust')
         uses: actions/upload-artifact@v4
         with:
           name: smoke-output

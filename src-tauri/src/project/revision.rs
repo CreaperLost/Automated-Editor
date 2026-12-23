@@ -2355,22 +2355,24 @@ mod tests {
 
     #[test]
     fn more_steps_than_the_old_stack_come_back_after_reopening() {
+        // The old stack kept 64.
+        const STEPS: u64 = 70;
         let dir = tempdir().unwrap();
         let mut history = EditHistory::new(doc(10 * S));
-        for revision in 0..100 {
+        for revision in 0..STEPS {
             history
                 .ripple_cuts(revision, &[(0, 10_000)], dir.path())
                 .unwrap();
         }
-        assert_eq!(history.current.duration_us(), 9 * S);
+        assert_eq!(history.current.duration_us(), 10 * S - STEPS * 10_000);
         drop(history);
         let (mut history, _) = reopen(dir.path());
-        assert_eq!(history.steps().undo_len(), 100);
-        for revision in 100..200 {
+        assert_eq!(history.steps().undo_len(), STEPS as usize);
+        for revision in STEPS..2 * STEPS {
             history.undo(revision, dir.path()).unwrap();
         }
         assert_eq!(history.current.duration_us(), 10 * S);
-        assert!(history.undo(200, dir.path()).is_err());
+        assert!(history.undo(2 * STEPS, dir.path()).is_err());
     }
 
     #[test]
