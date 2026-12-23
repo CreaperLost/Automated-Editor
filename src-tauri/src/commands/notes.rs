@@ -185,8 +185,8 @@ mod tests {
             shape: Shape::Circle,
             x: 0.5,
             y: 0.25,
-            w: 0.1,
-            h: 0.2,
+            w: 0.125,
+            h: 0.25,
         };
         add_at(&state, &handle, 4 * S, " Too fast ", Some(mark)).unwrap();
         // A cut before it moves it.
