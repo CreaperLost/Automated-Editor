@@ -19,6 +19,7 @@ pub mod commands;
 pub mod corrections;
 pub mod cuda;
 pub mod cursor;
+pub mod directions;
 pub mod dsp;
 pub mod effects;
 pub mod export;

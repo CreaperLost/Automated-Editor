@@ -90,6 +90,11 @@ When `status` names open notes, read them all before anything else (`notes`): ea
 words at a moment, some with a circle or box on the frame. Look at their moments
 (`frame_render`), make all the changes, check once, then close each: `op: resolve` with its `id`
 and `did`, one line on what you changed. Leave open what you didn't do, and say why.
+
+A note marked "said aloud" is a direction the user gave while recording ("editor, zoom in here").
+Do it without asking again, unless it is unclear. After transcribing, before the other cuts: cut
+its words (the range it gives), then do what it asks at that place. Before you finish, list them
+again: each done, or left open with why.
 <!-- steps -->
 
 **Style trial.** When the look is new (a new style, the first short or clip of its kind), dress

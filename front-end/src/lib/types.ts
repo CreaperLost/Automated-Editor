@@ -2357,6 +2357,10 @@ export interface NoteView extends NoteAnchor {
   createdAt: string;
   /** Set once it is dealt with: by an agent (`by`), with what it `did`, or ticked off by the user. */
   closed?: { by?: string; did?: string; at: string };
+  /** Said while recording ("editor, zoom in here"), not written in the app. */
+  spoken?: { endUs: number };
+  /** Where a spoken note's words are still heard in the edit. */
+  heard?: [number, number];
   /** Where it plays now; null when its moment was cut away. */
   editedUs: number | null;
 }

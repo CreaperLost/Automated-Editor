@@ -9,7 +9,8 @@ use serde_json::Value;
 pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "notes",
     description: "The user's notes for you, each at a moment of the video, some with a circle \
-        or box on the frame. `op`: `list` (the default) gives the open ones, `all` the done \
+        or box on the frame, some said while recording (cut those words, then do what they \
+        ask). `op`: `list` (the default) gives the open ones, `all` the done \
         ones too; `resolve` with `id` and `did` (one line: what you changed) closes one. Look \
         at a note's moment with `frame_render`.",
     schema: schema::<NotesArgs>,
@@ -94,21 +95,33 @@ fn line(view: &NoteView) -> String {
             pct(m.y + m.h)
         )
     });
+    let said = match (&note.spoken, view.heard) {
+        (None, _) => String::new(),
+        (Some(_), Some((a, b))) => format!(", said aloud: cut its words {a}-{b}"),
+        (Some(_), None) => ", said aloud, its words are cut".into(),
+    };
     let done = note.closed.as_ref().map_or(String::new(), |c| {
         format!(" [done: {}]", c.did.as_deref().unwrap_or("by the user"))
     });
     format!(
-        "{} {at}{mark}: {}{done}",
+        "{} {at}{mark}{said}: {}{done}",
         note.id,
         note.text.replace('\n', " ")
     )
 }
 
 /// The line `status` gives when notes wait for the agent.
-pub(super) fn status_line(root: &std::path::Path) -> Option<String> {
+pub(super) fn status_line(
+    root: &std::path::Path,
+    document: &crate::project::revision::EditDocument,
+) -> Option<String> {
     match crate::notes::load(root) {
-        Ok(list) => {
-            let open = list.iter().filter(|n| n.closed.is_none()).count();
+        Ok(mut list) => {
+            crate::notes::add_spoken(root, document, &mut list);
+            let open = crate::notes::placed(list, document)
+                .iter()
+                .filter(|n| n.note.closed.is_none())
+                .count();
             (open > 0).then(|| {
                 format!(
                     "Notes: {open} open from the user; read them first (`more` `tool: notes`) \
