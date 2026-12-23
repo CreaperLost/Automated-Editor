@@ -13,6 +13,12 @@ larger, the window fills the screen; Home has larger steps with icons and five s
 in place of the grey lines; Thumbnails has a delete button on each photo and drawing, not on the
 phone's videos; Publish also has each app's own caption and the list of videos with their views.
 
+**The pictures set the look, not the features** (George's worry, 23 Dec: the screens "don't have
+most of the needed functionality"). Nothing AeroEdits does today is dropped because a picture
+leaves it out. Before a screen is built, list everything today's screen can do and say where each
+goes in the new one: in view, in a menu, or in a panel that opens. George sees that list first.
+What has no place in the picture gets one in the same style.
+
 ## What it is
 
 One app with a channel switcher, a home screen and six sections:
