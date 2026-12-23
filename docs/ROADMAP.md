@@ -114,7 +114,13 @@ their runs on George's references and the leftovers below.
 
 The first style copied (KIT-10's first run), in the four-part shape: a palette, a type and
 surface, a motion pack, `design.md`, and 8–12 graphics across its kinds. Waits for George to name
-or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7 Dec,
+or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 Dec** (edit style, not content; notes in the research folder as each is studied):
+  gaming shorts [FoltynGaming](https://www.youtube.com/shorts/fuQq96Gmniw) (**best**, studied),
+  [Caylus](https://www.youtube.com/shorts/o8o3eoRo3wc), [MrRoflWaffles](https://www.youtube.com/shorts/-K0vhcDYr9g);
+  the Aero (AI) channel, long: [Ben AI](https://youtu.be/tHhlKXpJEHE), [Duncan Rogoff](https://youtu.be/52beXO-k4lA),
+  [Joseph](https://youtu.be/TxiP5B4TzTU), [Koussay Alabed](https://youtu.be/GKk_LBuHvHs), [Chase AI](https://youtu.be/EYzW3slyG24),
+  [Jack Roberts](https://youtu.be/F1Ou8TWfa_8), [Goretska AI](https://youtu.be/8-iWyt-L20U), [Jad M.H](https://youtu.be/DT1e-Fo5SIU).
+  Aero is mainly long, shorts maybe later; The Aero (GTA) makes both. Candidates (7 Dec,
 [skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
 (talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
 (captions with one coloured word, a card or B-roll every few seconds). George picks.
@@ -308,7 +314,8 @@ George: [Research tab](research-tab.md). Order: TRK-1, TRK-2, TRK-6, TRK-3, TRK-
 One app for ideas, recording, streaming, editing, thumbnails and publishing, for several channels
 and formats (George, 23 Dec). The plan, steps
 and open decisions are in [Transition to Aero Studio](transition-to-aero-studio.md); it takes in
-the Research tab above as its Ideas section. Planned, not started.
+the Research tab above as its Ideas section. George, 23 Dec: the name and the mockup are OK.
+Planned, not started: building waits for his word.
 
 ## Next: FCL faceless videos
 
