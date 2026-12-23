@@ -2,8 +2,9 @@ name: Graphics gate
 
 # Every bundled HyperFrames template through the real gate (Node + HyperFrames + headless
 # Chrome, the runtime the app downloads), on a PR that changes how they are drawn, or by hand.
-# A PR that only changes templates draws those; one that changes what they share draws all of
-# them, on four computers (one took 35 min). The contact sheets (16:9, 9:16, long text, split
+# A PR draws the templates it changes, and five at random when it changes what they share
+# (scripts/gate-templates.sh). By hand it draws every template, on four computers (one took
+# 35 min): do that before a release and after a new HyperFrames version. The contact sheets (16:9, 9:16, long text, split
 # part) are uploaded as `graphics-gate-sheets-<n>`.
 on:
   pull_request:
@@ -43,14 +44,14 @@ jobs:
           fetch-depth: 2
       - id: pick
         run: |
-          names=all
-          [ "${{ github.event_name }}" = pull_request ] && names="$(bash scripts/gate-templates.sh HEAD^1)"
-          if [ "$names" = all ]; then
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            names="$(bash scripts/gate-templates.sh HEAD^1)"
+            echo "only=${names:-none}" >> "$GITHUB_OUTPUT"
+            echo 'shards=["1/1"]' >> "$GITHUB_OUTPUT"
+          else
+            names=all
             echo "only=" >> "$GITHUB_OUTPUT"
             echo 'shards=["1/4","2/4","3/4","4/4"]' >> "$GITHUB_OUTPUT"
-          else
-            echo "only=$names" >> "$GITHUB_OUTPUT"
-            echo 'shards=["1/1"]' >> "$GITHUB_OUTPUT"
           fi
           echo "Draws: $names" >> "$GITHUB_STEP_SUMMARY"
 
