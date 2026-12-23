@@ -1489,12 +1489,37 @@ fn problems(style: &crate::style::Style) -> Vec<String> {
     out
 }
 
+/// Where in the open video each media file plays first, by its path: a clip seen twice is a joke
+/// told twice (MEM-3).
+fn played_at(ctx: &Ctx) -> std::collections::HashMap<String, u64> {
+    let opened = ctx.state.opened_project.lock();
+    opened
+        .as_ref()
+        .map(|r| first_plays(r.document()))
+        .unwrap_or_default()
+}
+
+fn first_plays(
+    document: &crate::project::revision::EditDocument,
+) -> std::collections::HashMap<String, u64> {
+    let mut found = std::collections::HashMap::new();
+    for clip in document.sequence.tracks.iter().flat_map(|t| &t.clips) {
+        let Some(asset) = document.assets.iter().find(|a| a.id == clip.asset) else {
+            continue;
+        };
+        let at = found.entry(asset.path.clone()).or_insert(clip.start_us);
+        *at = clip.start_us.min(*at);
+    }
+    found
+}
+
 /// `kind: meme`: the reaction clips; `use` lays one over the frame.
 fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
     use crate::commands::memes;
     match args.op {
         Op::List => {
             let found = memes::meme_library_list_impl(args.query.clone())?;
+            let played = played_at(ctx);
             let mut lines = vec![format!(
                 "{} (id, length, tags: what it shows; the user's own first, marked mine; * needs \
                  credit or unknown licence: not without the user's word):",
@@ -1514,6 +1539,12 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 );
                 if !m.built_in {
                     line.push_str(" (mine)");
+                }
+                if let Some(at) = played.get(&m.path) {
+                    line.push_str(&format!(
+                        " (IN THIS VIDEO at {}: take another)",
+                        super::tools::clock(*at)
+                    ));
                 }
                 if !m.shows.is_empty() {
                     line.push_str(&format!(": {} {}", m.shows, m.when_to_use));
@@ -1537,6 +1568,10 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 None => None,
             };
             let before = opened(ctx)?;
+            let played = played_at(ctx);
+            let twice = crate::meme_library::find(&crate::meme_library::dir(), &id)
+                .ok()
+                .and_then(|m| played.get(&m.path).copied());
             let placed = memes::project_meme_place_impl(
                 ctx.state,
                 before.handle.clone(),
@@ -1546,12 +1581,18 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 length,
                 None,
             )?;
-            let line = format!(
+            let mut line = format!(
                 "Placed {id} at {} as clip {} (media {}), over the whole frame.",
                 super::tools::clock(at),
                 placed.clip_id,
                 placed.asset_id
             );
+            if let Some(first) = twice {
+                line.push_str(&format!(
+                    " It already plays at {}: use another clip unless the user wants it twice.",
+                    super::tools::clock(first)
+                ));
+            }
             text(applied(ctx, "library", &before, vec![line])?)
         }
         _ => Err("Meme clips take `op`: list or use".into()),
@@ -1790,6 +1831,26 @@ mod tests {
             Some(Output::Text(text)) => text,
             _ => panic!("expected text"),
         }
+    }
+
+    /// MEM-3: a clip already in the video is named with the first time it plays.
+    #[test]
+    fn a_clip_in_the_video_is_known_by_where_it_first_plays() {
+        let mut document = crate::project::revision::EditDocument::from_recording(
+            crate::sequence::tests::recording("rec", 2_000_000, &[]),
+        )
+        .unwrap();
+        for track in &mut document.sequence.tracks {
+            let mut again = track.clips.clone();
+            track.clips.iter_mut().for_each(|c| c.start_us += 4_000_000);
+            again.iter_mut().for_each(|c| c.start_us += 9_000_000);
+            // The later one first: the order they were added in does not matter.
+            again.append(&mut track.clips);
+            track.clips = again;
+        }
+        let played = first_plays(&document);
+        assert!(!played.is_empty());
+        assert!(played.values().all(|at| *at == 4_000_000), "{played:?}");
     }
 
     /// Dogfood: a picture the agent made itself (`source: ""`) was told `check` asks for its

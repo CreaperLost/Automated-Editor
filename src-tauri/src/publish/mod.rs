@@ -46,6 +46,41 @@ pub struct Package {
     /// YouTube category, 28 is Science & Technology, 27 Education.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
+    /// The fields as an agent set them (`title`, `description`, `tags`, `aiDisclosure`,
+    /// `thumbnail`): the user sees which, until they change one (PUB-4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_set: Vec<String>,
+}
+
+/// The fields of `new` that differ from `old`, named as in [`Package::agent_set`].
+pub fn changed_fields(old: &Package, new: &Package) -> Vec<&'static str> {
+    [
+        ("title", old.title != new.title),
+        ("description", old.description != new.description),
+        ("tags", old.tags != new.tags),
+        ("aiDisclosure", old.ai_disclosure != new.ai_disclosure),
+    ]
+    .into_iter()
+    .filter_map(|(name, changed)| changed.then_some(name))
+    .collect()
+}
+
+/// Marks `fields` of `target`'s package as set by an agent, or as the user's own again.
+pub fn mark_fields(root: &Path, target: &str, fields: &[&str], agent: bool) -> Result<(), String> {
+    let mut all = read_packages(root)?;
+    let Some(package) = all.get_mut(target) else {
+        return Ok(());
+    };
+    let before = package.agent_set.clone();
+    package.agent_set.retain(|f| !fields.contains(&f.as_str()));
+    if agent {
+        let named = fields.iter().map(|f| f.to_string());
+        package.agent_set.extend(named);
+    }
+    if package.agent_set == before {
+        return Ok(());
+    }
+    crate::files::save_json(&dir(root).join(PACKAGES), &all)
 }
 
 /// Why a package can't be uploaded as it is, or `None`.
@@ -159,7 +194,12 @@ pub fn save_package(root: &Path, target: &str, mut package: Package) -> Result<P
         .filter(|t| !t.is_empty())
         .collect();
     let mut all = read_packages(root)?;
-    package.thumbnail = all.get(target).and_then(|p| p.thumbnail.clone());
+    let saved = all.get(target).cloned().unwrap_or_default();
+    package.thumbnail = saved.thumbnail.clone();
+    // What changes is the caller's own now; an agent's change is marked after it.
+    let changed = changed_fields(&saved, &package);
+    package.agent_set = saved.agent_set;
+    package.agent_set.retain(|f| !changed.contains(&f.as_str()));
     all.insert(target.into(), package.clone());
     crate::files::save_json(&dir(root).join(PACKAGES), &all)?;
     Ok(package)
@@ -291,6 +331,9 @@ pub fn thumbnail_path(root: &Path, package: &Package) -> Option<PathBuf> {
 pub struct Settings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// The channel's name when it was last read, to say it without asking Zernio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
 }

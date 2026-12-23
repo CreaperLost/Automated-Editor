@@ -8,6 +8,38 @@ Measured results, procedures and the acceptance runs still missing.
 How to try each check his 9 Dec review asked about. Each needs a project with a screen and camera
 recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
 
+<a id="new-in-batch-b"></a>
+### New in the layout build
+
+- **UI-29, one layout.** Edit one real video from start to end. Move a panel, close the app, open it.
+  Judge: is anything harder to reach than before, and did your change stay?
+- **UI-30, fill the window.** Point at the timeline and press **F**, then **F** again; the same over the
+  preview while it plays. Judge: does the picture play on, and is everything back as it was?
+- **UI-31, rows that fit.** Open a video with many tracks. Judge: can you read every row without scrolling?
+- **UI-32, Export.** Press **Export** in Edit, then in Clips with three ticked. Open **Upload to YouTube**.
+  Judge: does the page show all you want to see? (Nothing goes up until you press the upload button.)
+
+### New in batch B (23 December)
+
+- **UI-26, background work.** Open the GTA 6 project and click the line at the bottom left
+  ("Drawing graphic 3 of 40"). Pause one job, go on, cancel it, try it again. Judge: can you say
+  from that list what the app is doing?
+- **SND-16, audio switches.** **Inspector** → **Audio**: switch "Polish my voice" on and off, or pick
+  another noise method. Judge: does it light at once, and does the bottom bar show the clean-up?
+- **SND-17, voice help.** In the same place, once the clean-up is done, play **Before** and **After**.
+  Judge: do you know what each of the three does, and do you hear the difference?
+- **PUB-4, before an upload.** In **Clips**, open Clip 1 → **Export** → **Upload to YouTube**. Change its title and
+  export it. Judge: does the page show all you want to see? (Close it: nothing goes up
+  until you press Upload.)
+- **UI-27, Shorts layouts.** In **Shorts**: **File** → **Layout for tall videos**, and try each. Judge: which one do you keep, and does the divider go small enough?
+- **UI-28, Agent tab.** After an agent run, look at the **Agent** tab. Judge: one scroll bar, and
+  does each line say what was added?
+- **FIX-12, updating.** Install this build over the old one while the app is open or just closed. Judge:
+  does the FFmpeg message stay away?
+- **MEM-3, B-roll.** Add your free Pexels key (pexels.com/api) in **File** → **Settings** →
+  **Accounts**, then ask your agent to go through the whole GTA 6 video for B-roll. Judge: at least 10
+  that fit, and none twice?
+
 ### New in batch A (23 December)
 
 - **GFX-12, your face stays free.** Open the GTA 6 project, make a 9:16 clip of the first 21 s in
@@ -25,7 +57,7 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 George went through the installed build of PR 213 on 23 December. Good: graphics thumbnails, the time
 ruler, the player bar, export pausing playback, the Agent tab, torn paper speed, all nine overlays, the
 sounds by job (keep all) and the arrow. The preview's shape is good in Edit; Shorts is
-[UI-27](ROADMAP.md#ui-27). Still to look at:
+[UI-27](architecture.md#ui-27-built). Still to look at:
 
 - **UI-19, the preview's shape.** Switch between **Edit** and **Shorts**, drag the dividers beside
   the preview, and open and close a side panel. Judge: are there black bars, and does the picture

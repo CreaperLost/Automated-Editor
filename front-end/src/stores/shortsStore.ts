@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { api } from "../lib/ipc";
 import { GAP_PRESETS } from "../lib/jumpCutConfig";
 import { clipEnd, clipSourceAt, soundSources } from "../lib/sequence";
-import type { ExportStatus, Footage, GraphicSlot, OpenedProject, Short, ShortGraphicFrom, ShortLayout } from "../lib/types";
+import type { ExportSettings, ExportStatus, Footage, GraphicSlot, OpenedProject, Short, ShortGraphicFrom, ShortLayout } from "../lib/types";
 import { useProjectStore } from "./projectStore";
 import { errorMessage } from "../lib/format";
 
@@ -451,7 +451,10 @@ export function applyLookToAll(layout: ShortLayout) {
   );
 }
 
-export async function exportShorts(ids: string[]) {
+/** A short's settings where none are chosen: 1080x1920 (the backend turns the size upright). */
+const SHORT_EXPORT: ExportSettings = { videoCodec: "h264", audioCodec: "aac", width: 1920, height: 1080, fps: 30, quality: "high", bitrateKbps: null };
+
+export async function exportShorts(ids: string[], settings: ExportSettings = SHORT_EXPORT) {
   const current = useProjectStore.getState().openedProject;
   if (!current || ids.length === 0) return;
   set({ exports: Object.fromEntries(ids.map((id) => [id, { state: "waiting", progress: 0 } as ExportRow])) });
@@ -462,16 +465,7 @@ export async function exportShorts(ids: string[]) {
       const status = await api.projectShortExport(
         current.projectHandle,
         id,
-        {
-          videoCodec: "h264",
-          audioCodec: "aac",
-          // A standard size: the backend turns it into 1080x1920 for the 9:16 canvas.
-          width: 1920,
-          height: 1080,
-          fps: 30,
-          quality: "high",
-          bitrateKbps: null,
-        },
+        settings,
         true,
       );
       started.push({ id, status });

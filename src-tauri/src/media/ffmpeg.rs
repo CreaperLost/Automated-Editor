@@ -3,6 +3,7 @@
 use super::{
     validate_dim, ColorInfo, PixelFormat, RateControl, VideoFrame, VideoQuality, MAX_FRAME_DIM,
 };
+use crate::tied::Tied;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -179,7 +180,7 @@ fn failure(what: &str, log: &mut File) -> String {
 fn run(mut cmd: Command, mut log: File, what: &str) -> Result<Vec<u8>, String> {
     let output = cmd
         .stdout(Stdio::piped())
-        .output()
+        .output_tied()
         .map_err(|e| format!("{what}: could not start FFmpeg: {e}"))?;
     if output.status.success() {
         Ok(output.stdout)
@@ -521,7 +522,7 @@ fn sample_packed(
         ])
         .stdout(Stdio::piped());
     let mut child = cmd
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not start FFmpeg: {e}"))?;
     let mut stdout = child.stdout.take().ok_or("FFmpeg gave no output")?;
     let mut frame = vec![0u8; w as usize * h as usize * 3];
@@ -636,7 +637,7 @@ fn run_watched(
     limits: Limits,
 ) -> Result<(), String> {
     let mut child = cmd
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("{what}: could not start FFmpeg: {e}"))?;
     let started = std::time::Instant::now();
     let stop = |child: &mut Child, why: String| {
@@ -1076,7 +1077,7 @@ impl FrameStream {
             .args(["-f", "rawvideo", "pipe:1"])
             .stdout(Stdio::piped());
         let mut child = cmd
-            .spawn()
+            .spawn_tied()
             .map_err(|e| format!("Could not start the FFmpeg decoder: {e}"))?;
         let stdout = child
             .stdout
@@ -1550,7 +1551,7 @@ pub fn thumbnail_jpeg(path: &Path, time_us: u64, height: u32) -> Result<Vec<u8>,
         .args(["-q:v", "6", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
         .stdout(Stdio::piped());
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("FFmpeg did not start: {e}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         return Err(failure("No thumbnail", &mut log));
@@ -1571,7 +1572,7 @@ pub fn frame_jpeg(path: &Path, time_us: u64, width: u32) -> Result<Vec<u8>, Stri
         .args(["-q:v", "2", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
         .stdout(Stdio::piped());
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("FFmpeg did not start: {e}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         return Err(failure("No frame", &mut log));
@@ -1592,7 +1593,7 @@ pub fn still_jpeg(path: &Path, long_side: u32) -> Result<Vec<u8>, String> {
         .args(["-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
         .stdout(Stdio::piped());
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("FFmpeg did not start: {e}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         return Err(failure("Could not read the image", &mut log));
@@ -1610,7 +1611,7 @@ pub fn still_png(path: &Path, height: u32) -> Result<Vec<u8>, String> {
         .args(["-f", "image2pipe", "-c:v", "png", "pipe:1"])
         .stdout(Stdio::piped());
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("FFmpeg did not start: {e}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         return Err(failure("Could not read the image", &mut log));
@@ -1642,7 +1643,7 @@ pub fn board_jpeg(
         .args(["-q:v", "4", "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1"])
         .stdout(Stdio::piped());
     let output = cmd
-        .output()
+        .output_tied()
         .map_err(|e| format!("FFmpeg did not start: {e}"))?;
     if !output.status.success() || output.stdout.is_empty() {
         return Err(failure("Could not read the clip", &mut log));
@@ -2175,7 +2176,7 @@ impl FfmpegExport {
             None
         };
         let mut child = cmd
-            .spawn()
+            .spawn_tied()
             .map_err(|e| format!("Could not start the FFmpeg encoder: {e}"))?;
         let stdin = child.stdin.take().map(BufWriter::new);
         Ok(Self {

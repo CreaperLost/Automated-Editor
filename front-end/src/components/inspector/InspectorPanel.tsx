@@ -14,6 +14,8 @@ import { AudioSection } from "../audio/AudioSection";
 import { CaptionsSection } from "../captions/CaptionsSection";
 import { StylePanel } from "../style/StylePanel";
 import { PresetMarks } from "../presets/PresetMarks";
+import { ShortCaptions, ShortLookPanel } from "../shorts/ShortLookPanel";
+import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { Button, Field, Help, Notice, Segmented, Switch, Tabs, cn } from "../ui";
 import { ScreenCrop, layoutFromSettings } from "../../lib/types";
 
@@ -47,8 +49,11 @@ export const InspectorPanel: React.FC = () => {
   openedRef.current = openedProject;
   const [persistError, setPersistError] = useState<string>();
 
+  // In Shorts and Clips the pages are about the short or clip picked (UI-29).
+  const inShorts = useWorkspaceStore((s) => s.workspace === "shorts" || s.workspace === "clips");
+
   // The Clip page exists while a clip is selected; selecting one opens it.
-  const clipSelected = !!selectedClipId && (openedProject?.sequence.tracks ?? []).some((t) =>
+  const clipSelected = !inShorts && !!selectedClipId && (openedProject?.sequence.tracks ?? []).some((t) =>
     t.clips.some((c) => c.id === selectedClipId),
   );
   const [chosenTab, setChosenTab] = useState<InspectorTab>(loadTab);
@@ -134,7 +139,7 @@ export const InspectorPanel: React.FC = () => {
           onChange={chooseTab}
           items={[
             ...(clipSelected ? [{ value: "clip" as const, label: "Clip", title: "The selected clip on a track" }] : []),
-            { value: "video", label: "Video", title: "Screen, background and camera" },
+            { value: "video", label: "Video", title: inShorts ? "Its layouts, camera, graphics and screen" : "Screen, background and camera" },
             { value: "audio", label: "Audio", title: "Volume, noise reduction and ducking" },
             { value: "captions", label: "Captions", title: "Where captions sit and how many words they hold" },
             { value: "style", label: "Style", title: "How graphics, captions and the frame look" },
@@ -156,7 +161,8 @@ export const InspectorPanel: React.FC = () => {
           </>
         )}
 
-        {tab === "video" && (
+        {tab === "video" && inShorts && <ShortLookPanel />}
+        {tab === "video" && !inShorts && (
           <>
             <InspectorSection
               id="screen"
@@ -349,8 +355,13 @@ export const InspectorPanel: React.FC = () => {
           </>
         )}
 
+        {inShorts && (tab === "audio" || tab === "style") && (
+          <p className="px-4 pt-3 text-meta text-studio-400">
+            {tab === "audio" ? "The sound settings are the whole video's: a change here is heard in the video too." : "The style is the whole video's: a change here shows in the video too."}
+          </p>
+        )}
         {tab === "audio" && <AudioSection />}
-        {tab === "captions" && <CaptionsSection />}
+        {tab === "captions" && (inShorts ? <ShortCaptions /> : <CaptionsSection />)}
         {tab === "style" && <StylePanel />}
       </div>
     </div>

@@ -7,6 +7,7 @@
 //! from that background, caption pixels are instead light letters with a dark outline around
 //! them, or the outline: captions over moving footage nearly always have one.
 use crate::style::measure::{self, Swatch};
+use crate::tied::Tied;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -105,7 +106,7 @@ pub fn read(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Reading the video could not start: {e}"))?;
     let mut stdout = child.stdout.take().expect("piped");
     let mut frames = Vec::new();

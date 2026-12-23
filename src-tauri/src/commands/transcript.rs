@@ -222,6 +222,18 @@ pub fn transcript_run_impl(
 ) -> Result<TranscriptRunResult, String> {
     let _run = RunGuard::start(transcripts, format!("transcribing {track_id}"))?;
     let ctx = audio_track(state, &project_handle, &track_id)?;
+    let job = crate::jobs::start(
+        crate::jobs::Task::new(
+            "transcribe",
+            "Writing down what is said",
+            "For the transcript, the captions and cutting by words.",
+        )
+        .cancelled_by(transcripts.cancel.clone()),
+    );
+    let progress = &mut |p: TranscriptionProgress| {
+        job.progress(p.fraction as f32, Some(&p.message));
+        progress(p);
+    };
     let dir = config_dir();
     let mut config = settings::load_settings(&dir);
     config.provider = with.provider.unwrap_or(config.provider);
@@ -665,8 +677,19 @@ pub fn transcript_download_model_impl(
         other => return Err(format!("Unknown model {other}")),
     };
     let _run = RunGuard::start(transcripts, what.into())?;
+    let job = crate::jobs::start(
+        crate::jobs::Task::new(
+            "download model",
+            format!("{}{}", what[..1].to_uppercase(), &what[1..]),
+            "Once; it stays on this computer.",
+        )
+        .cancelled_by(transcripts.cancel.clone()),
+    );
     let dir = config_dir();
-    let mut report = |bytes_done, bytes_total| {
+    let mut report = |bytes_done: u64, bytes_total: Option<u64>| {
+        if let Some(total) = bytes_total.filter(|t| *t > 0) {
+            job.progress((bytes_done as f64 / total as f64) as f32, None);
+        }
         progress(ModelDownloadProgress {
             bytes_done,
             bytes_total,

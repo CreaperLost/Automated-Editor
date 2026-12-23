@@ -2,6 +2,7 @@
 //! what only the file shows (its true peak and loudness, long stretches with no sound, black
 //! picture, a picture that holds still with no sound, and fast flashing), so a problem the
 //! person can't see or hear is still named. The edit's own check (`crate::check`) runs before.
+use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
@@ -156,7 +157,7 @@ pub fn measure(path: &Path, cancel: &AtomicBool) -> Result<Measured, String> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not run FFmpeg: {e}"))?;
     let mut stderr = child.stderr.take().expect("piped");
     let log = std::thread::spawn(move || {

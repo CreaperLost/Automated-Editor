@@ -8,6 +8,12 @@ import { ChevronRight, Clapperboard, Clock, FilePlus2, Film, Folder, FolderOpen,
 import { EditorTopBar } from "./components/navigation/EditorTopBar";
 import { StatusBar } from "./components/navigation/StatusBar";
 import { Button, Notice } from "./components/ui";
+import { followJobs } from "./stores/jobsStore";
+import { useExportPage } from "./stores/exportPageStore";
+import { useShortsStore } from "./stores/shortsStore";
+import { exportTargets } from "./lib/exportTargets";
+import { ofKind, pickShort } from "./stores/shortsStore";
+import type { PublishRelease } from "./lib/types";
 import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
@@ -24,7 +30,10 @@ const FacelessHome = React.lazy(() =>
 );
 const loadWorkspace = () => import("./components/layout/DockWorkspace");
 const DockWorkspace = React.lazy(() => loadWorkspace().then((m) => ({ default: m.DockWorkspace })));
-const ExportDialog = React.lazy(() => import("./components/export/ExportDialog").then((m) => ({ default: m.ExportDialog })));
+/** An agent's upload, waiting for the user (`aeroedits-upload-ask`). */
+type UploadAsk = { projectHandle: string; target: string; file: string; release: PublishRelease };
+
+const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
 );
@@ -77,11 +86,19 @@ export const App: React.FC = () => {
 
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
   // The new-project dialog, opened on "edit a recording" or "start empty" (null: closed).
   const [newProject, setNewProject] = useState<null | { withRecording?: boolean }>(null);
   const [exportDestination, setExportDestination] = useState("");
   const [exportJob, setExportJob] = useState<ExportStatus>();
+  useEffect(followJobs, []);
+  // The Export page, in place of the editor (UI-32); it belongs to the project it was opened for.
+  const exportPage = useExportPage((s) => (s.open && s.open.projectHandle === project?.projectHandle ? s.open : null));
+  const openExport = () => {
+    if (!project) return;
+    const { checked, selectedId, kind } = useShortsStore.getState();
+    const shown = (project.shorts ?? []).filter((s) => ofKind(s, kind)).map((s) => s.id);
+    useExportPage.getState().show(project.projectHandle, exportTargets(useWorkspaceStore.getState().workspace, shown, checked, pickShort(project.shorts, selectedId, kind)?.id));
+  };
   // The start screen shows the Faceless page instead of the welcome.
   const [facelessHome, setFacelessHome] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -115,11 +132,24 @@ export const App: React.FC = () => {
     return () => clearTimeout(id);
   }, []);
 
-  // An agent started an export: follow it here, and show the Export dialog for the video.
+  // An agent wrote a title or thumbnail, or wants to upload: the pages show it (PUB-4).
+  useEffect(() => {
+    const off = [
+      listenTo("aeroedits-package", () => useExportPage.setState((s) => ({ changes: s.changes + 1 }))),
+      listenTo<UploadAsk>("aeroedits-upload-ask", ({ projectHandle, ...asked }) => {
+        if (useProjectStore.getState().openedProject?.projectHandle === projectHandle) useExportPage.getState().ask(projectHandle, asked);
+      }),
+    ];
+    return () => off.forEach((fn) => fn());
+  }, []);
+
+  // An agent started an export: follow it here, and show the Export page for the video.
   useEffect(() => {
     return listenTo<{ status: ExportStatus; short: boolean }>("aeroedits-agent-export", (payload) => {
       setExportJob(payload.status);
-      if (!payload.short) setExportOpen(true);
+      const open = useProjectStore.getState().openedProject;
+      const page = useExportPage.getState();
+      if (!payload.short && open && page.open?.projectHandle !== open.projectHandle) page.show(open.projectHandle, ["video"]);
     });
   }, []);
 
@@ -269,7 +299,7 @@ export const App: React.FC = () => {
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-studio-950 text-studio-100 select-none">
       <EditorTopBar
-        onOpenExport={() => setExportOpen(true)}
+        onOpenExport={openExport}
         exportJob={exportJob}
         busy={busy}
         onOpenFolder={handleOpenFolder}
@@ -293,11 +323,27 @@ export const App: React.FC = () => {
 
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
         {project ? (
-          <div className="flex-1 min-h-0 overflow-hidden p-1.5">
-            <Suspense fallback={null}>
-              <DockWorkspace />
-            </Suspense>
-          </div>
+          <>
+            {/* The editor stays as it was under the Export page, out of reach. */}
+            <div className="flex-1 min-h-0 overflow-hidden p-1.5" inert={!!exportPage}>
+              <Suspense fallback={null}>
+                <DockWorkspace />
+              </Suspense>
+            </div>
+            {exportPage && (
+              <Suspense fallback={null}>
+                <ExportPage
+                  page={exportPage}
+                  aspectRatio={canvas.aspectRatio}
+                  destination={exportDestination || defaultExportPath || ""}
+                  exportJob={exportJob}
+                  onChooseDestination={() => void chooseExportDestination()}
+                  onStart={(settings, queue) => void startExport(settings, queue)}
+                  onCancel={() => void cancelExport()}
+                />
+              </Suspense>
+            )}
+          </>
         ) : facelessHome ? (
           <Suspense fallback={null}>
             <FacelessHome
@@ -325,7 +371,7 @@ export const App: React.FC = () => {
 
       <StatusBar
         exportJob={exportJob}
-        onOpenExport={() => setExportOpen(true)}
+        onOpenExport={openExport}
         onShowExport={(output) => void showInFileManager(output)}
       />
 
@@ -343,20 +389,6 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      {project && exportOpen && (
-        <Suspense fallback={null}>
-          <ExportDialog
-            aspectRatio={canvas.aspectRatio}
-            editedDurationUs={project.durationUs}
-            destination={exportDestination || defaultExportPath || ""}
-            exportJob={exportJob}
-            onChooseDestination={() => void chooseExportDestination()}
-            onStart={(settings) => void startExport(settings)}
-            onCancel={() => void cancelExport()}
-            onClose={() => setExportOpen(false)}
-          />
-        </Suspense>
-      )}
     </div>
   );
 };

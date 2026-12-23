@@ -100,6 +100,10 @@ Treat as settled; don't ask again.
   "app-like" library style. Graphics are never chopped by cuts. Text cards and demonstration
   graphics are equals. No Accept card for graphics: apply as one undo step. References belong to
   the style, not the preset.
+- Styles are our own (23 Dec): each blends ideas from several creators and adds something new, never
+  a copy of one. A style is not tied to a channel: any channel can use any style. A style is only the
+  look; the preset says which graphics a genre uses and when ([KIT-15](ROADMAP.md#kit-15)). No
+  graphics are joined because they look alike: each is unique to George ([KIT-14](ROADMAP.md#kit-14)).
 - Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows as a
   playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
@@ -128,7 +132,7 @@ Treat as settled; don't ask again.
   `provider: auto` and don't change app settings.
 - Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
   paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
-  the Export dialog for every video. Voice through OpenRouter: "Will",
+  step 2 of the Export page for every video. Voice through OpenRouter: "Will",
   `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
   for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
   search.
@@ -203,8 +207,8 @@ and audio paths, installers and real recordings need their target computer.
 - The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start
   the dev app with `AEROEDITS_MCP_DEV=dev`, its own `WEBVIEW2_USER_DATA_FOLDER` and
   `AEROEDITS_GRAPHICS_RUNTIME=<scratch folder>`. Test on a copy of a recording, never the original.
-- Changing a style setting redraws every graphic that uses it, and an export waits for them
-  ([UI-26](ROADMAP.md#ui-26)).
+- Changing a style's colours, type or motion redraws every graphic that uses it, and an export waits
+  for them ([UI-26](architecture.md#ui-26-built)).
 - Dev build speed: `lto = "off"` and line-table debug info in `[profile.dev]` (22–50 s one-file
   rebuilds); don't bring ThinLTO back. Linking with ONNX ran a 16 GB box out of memory: use
   `CARGO_BUILD_JOBS=1` for `--features parakeet` builds on small VMs.
@@ -216,8 +220,4 @@ None of these blocks other work.
 
 1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
    page.
-2. **[PUB-3](ROADMAP.md#pub-3):** how the new way of making thumbnails should work.
-3. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
-4. **A `.aero` recording made on a Mac** for [MAC-13](mac-roadmap.md#mac-13).
-5. **[GAM-2](ROADMAP.md#gam-2):** whether car radio and in-game songs are cut as dead time unless
-   George talks over them.
+2. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.

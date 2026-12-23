@@ -128,6 +128,9 @@ pub struct Channel {
     pub id: String,
     pub name: String,
     pub active: bool,
+    /// Its picture's address, when Zernio gives one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 pub struct Client<'a> {
@@ -190,6 +193,11 @@ impl Client<'_> {
                         .unwrap_or("YouTube channel")
                         .to_string(),
                     active: a["isActive"].as_bool().unwrap_or(true),
+                    picture: ["profilePicture", "profileImage", "avatar"]
+                        .iter()
+                        .find_map(|k| a[*k].as_str())
+                        .filter(|url| url.starts_with("https://"))
+                        .map(str::to_string),
                 })
             })
             .collect())

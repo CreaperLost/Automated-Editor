@@ -9,6 +9,7 @@
 //! Commons" flag) becomes the media's licence; anything else is `unknown` with the link as its
 //! source, so `check` asks about it before a monetised upload.
 use crate::sequence::{Licence, LicenceKind};
+use crate::tied::Tied;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -285,7 +286,7 @@ pub(crate) fn run(
         .stderr(Stdio::piped());
     crate::graphics::runtime::hide_window(&mut command);
     let mut child = command
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not start yt-dlp ({}): {e}", program.display()))?;
     let mut stderr = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {

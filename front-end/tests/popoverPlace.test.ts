@@ -23,3 +23,10 @@ test("a popover low in the window scrolls inside what is left", () => {
   assert.equal(popoverPlace({ left: 100, right: 130, bottom: 800 }, 300, "left", view).maxHeight, 120);
   assert.equal(popoverPlace({ left: 100, right: 130, bottom: 600 }, 300, "left", view).maxHeight, 286);
 });
+
+test("a popover from the bar at the bottom opens upwards, inside the window", () => {
+  const place = popoverPlace({ left: 200, right: 420, top: 836, bottom: 852 }, 420, "left", { width: 1280, height: 860 });
+  assert.equal(place.top, undefined);
+  assert.equal(place.bottom, 860 - 836 + 6);
+  assert.ok(place.maxHeight <= 830);
+});

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { AlertTriangle, Bot, Check, Clapperboard, Clock, Minus, Play, Scissors, Settings2, Undo2, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Bot, Check, ChevronDown, Clapperboard, Clock, Minus, Play, Scissors, Settings2, Undo2, X, type LucideIcon } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import type { ProposalBatch, ProposalItem, ProposalOutcome } from "../../lib/types";
@@ -9,10 +9,10 @@ import { selectShort } from "../../stores/shortsStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { formatTimeUs } from "../../hooks/useTimeline";
 import { Badge, Button, EmptyState, Help, IconButton, Notice, Switch, TopBar, cn } from "../ui";
-import { STATE_WORD, changeState, changeText, detailLines, inOrder, type ChangeState } from "../../lib/agentChange";
+import { STATE_WORD, changeState, changeText, detailLines, inOrder, inRuns, type ChangeState } from "../../lib/agentChange";
 import { errorMessage } from "../../lib/format";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
-import { AgentStatus, PlanChecklist } from "./AgentActivity";
+import { AgentStatus, AgentSteps, PlanChecklist } from "./AgentActivity";
 
 const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", retake: "Retake", drink: "Drink", cut: "Cut" };
 /** Lines of an edit batch's diff shown before "Show all". */
@@ -169,7 +169,7 @@ const BatchCard: React.FC<{
       </div>
 
       {batch.items.length > 0 && (
-        <ul className="border-t border-studio-800 divide-y divide-studio-800/60 max-h-72 overflow-y-auto">
+        <ul className="border-t border-studio-800 divide-y divide-studio-800/60">
           {batch.items.map((item) => (
             <ItemRow
               key={item.id}
@@ -192,7 +192,13 @@ const BatchCard: React.FC<{
       )}
 
       {(waiting || (opened && batch.canUndo)) && (
-        <div className="flex items-center gap-2 px-3 py-2 border-t border-studio-800">
+        <div
+          className={cn(
+            "flex items-center gap-2 px-3 py-2 border-t border-studio-800",
+            // Under a long list of cuts the buttons stay in view.
+            waiting && "sticky bottom-0 rounded-b-control bg-studio-850",
+          )}
+        >
           {waiting && !batch.stale && (
             <Button
               size="sm"
@@ -238,6 +244,32 @@ const BatchCard: React.FC<{
   );
 };
 
+/** Several changes of one kind in a row, as one line that opens. */
+const RunCard: React.FC<{ text: string; batches: ProposalBatch[]; children: React.ReactNode }> = ({ text, batches, children }) => {
+  const [opened, setOpened] = useState(false);
+  const state = changeState(batches[0]);
+  const { icon: StateIcon, tone } = STATE_LOOK[state];
+  return (
+    <li className="rounded-control border border-studio-800">
+      <button
+        type="button"
+        aria-expanded={opened}
+        onClick={() => setOpened(!opened)}
+        className="w-full flex items-start gap-2.5 px-2.5 py-2 text-left rounded-control hover:bg-studio-800/60"
+      >
+        <span title={STATE_WORD[state]} className={cn("mt-px h-5 w-5 shrink-0 inline-flex items-center justify-center rounded-full", tone)}>
+          <StateIcon className="h-3 w-3" aria-hidden />
+          <span className="sr-only">{STATE_WORD[state]}: </span>
+        </span>
+        <span className={cn("min-w-0 flex-1 text-body wrap-break-word", state === "accepted" ? "text-studio-100" : "text-studio-400")}>{text}</span>
+        <span className="mt-0.5 shrink-0 text-meta text-studio-500">{since(batches[0].decidedAt ?? batches[0].createdAt)}</span>
+        <ChevronDown className={cn("mt-1 h-3.5 w-3.5 shrink-0 text-studio-500 transition-transform", opened && "rotate-180")} aria-hidden />
+      </button>
+      {opened && <ul className="space-y-1.5 px-2 pb-2">{children}</ul>}
+    </li>
+  );
+};
+
 /// What connected agents propose: batches of cuts and timeline edits with their reasons, to
 /// accept (one undo step each), reject or undo. Not a chat: the agent is talked to in its own app.
 export const AgentPanel: React.FC = () => {
@@ -253,7 +285,7 @@ export const AgentPanel: React.FC = () => {
   const [notice, setNotice] = useState<string | null>(null);
 
   const batches = proposals?.batches ?? [];
-  const shown = useMemo(() => inOrder(batches), [batches]);
+  const runs = useMemo(() => inRuns(inOrder(batches)), [batches]);
 
   const run = async (work: () => Promise<ProposalOutcome | void>, done: string) => {
     setBusy(true);
@@ -360,10 +392,12 @@ export const AgentPanel: React.FC = () => {
         <Notice tone="suggest">Autopilot is on: proposals are applied as they arrive.</Notice>
       )}
       <AgentStatus onError={setError} />
-      <PlanChecklist />
 
+      <div data-agent-list className="relative flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+      <AgentSteps />
+      <PlanChecklist />
       {openedProject && lastRun && (
-        <div className="shrink-0 mx-3 mt-2.5 rounded-control border border-studio-800 bg-studio-850 px-2.5 py-2">
+        <div className="rounded-control border border-studio-800 bg-studio-850 px-2.5 py-2">
           <div className="flex items-center gap-2">
             <div className="min-w-0 text-meta">
               <p className="text-studio-200 truncate" title={lastRun.agent}>
@@ -396,12 +430,12 @@ export const AgentPanel: React.FC = () => {
         </div>
       )}
 
-      <ul className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2.5">
+      <ul className="space-y-2.5">
         {!openedProject ? (
           <li>
             <EmptyState className="m-0">Open a project to see what agents propose.</EmptyState>
           </li>
-        ) : shown.length === 0 ? (
+        ) : runs.length === 0 ? (
           <li>
             {!status?.enabled ? (
               <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => openSettings("agents") }}>
@@ -418,11 +452,15 @@ export const AgentPanel: React.FC = () => {
             )}
           </li>
         ) : (
-          shown.map((batch) => (
-            <BatchCard key={batch.id} batch={batch} busy={busy} onAccept={accept} onReject={reject} onUndo={undo} />
-          ))
+          runs.map((run) => {
+            const cards = run.batches.map((batch) => (
+              <BatchCard key={batch.id} batch={batch} busy={busy} onAccept={accept} onReject={reject} onUndo={undo} />
+            ));
+            return run.text === null ? cards : <RunCard key={run.batches[run.batches.length - 1].id} text={run.text} batches={run.batches}>{cards}</RunCard>;
+          })
         )}
       </ul>
+      </div>
     </div>
   );
 };

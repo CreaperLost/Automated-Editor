@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { workspacePanels } from "../src/components/layout/dockLayout";
 import { api } from "../src/lib/ipc";
 import type { NoteView, OpenedProject } from "../src/lib/types";
+import { placeOf } from "../src/lib/shortNotes";
 import { useProjectStore } from "../src/stores/projectStore";
 import { startNotesSync, useNotesStore } from "../src/stores/notesStore";
 
@@ -13,9 +14,8 @@ const note = (id: string, editedUs: number | null = 1_000_000): NoteView => ({ i
 const settle = () => new Promise((done) => setTimeout(done, 5));
 const open = (p: OpenedProject) => useProjectStore.setState({ openedProject: p, isPlaying: false, currentTimeUs: 2_000_000 });
 
-test("Notes is a panel of Edit and Faceless, not of Shorts or Clips", () => {
-  assert.ok(workspacePanels("edit").includes("notes") && workspacePanels("faceless").includes("notes"));
-  assert.ok(!workspacePanels("shorts").includes("notes") && !workspacePanels("clips").includes("notes"));
+test("Notes is a panel of every screen", () => {
+  for (const workspace of ["edit", "shorts", "clips", "faceless"] as const) assert.ok(workspacePanels(workspace).includes("notes"));
 });
 
 test("a note is held to the moment it was started at, and kept when saving fails", async () => {
@@ -44,7 +44,7 @@ test("a note is held to the moment it was started at, and kept when saving fails
   assert.equal(useNotesStore.getState().notes.length, 1);
 });
 
-test("no note starts while a short is on show", async () => {
+test("no note starts on a short where nothing plays", async () => {
   open(project("a", 1, "s1"));
   await useNotesStore.getState().start();
   assert.equal(useNotesStore.getState().draft, null);
@@ -73,4 +73,27 @@ test("notes are read again at each revision and leave with their project", async
   await settle();
   assert.deepEqual(useNotesStore.getState().notes.map((n) => n.id), ["b"]);
   stop();
+});
+
+test("a note on a short is held to the recording under it, and says which short", async () => {
+  const clip = { id: "c", asset: "rec", stream: "v", startUs: 0, inUs: 30_000_000, durationUs: 8_000_000, speed: 2 };
+  const short = {
+    ...project("s", 1, "s1"),
+    assets: [{ id: "rec", kind: "recording", durationUs: 90_000_000, streams: [] }],
+    sequence: { tracks: [{ id: "t", kind: "video", clips: [clip] }], magnetic: true },
+    shorts: [{ id: "s1", title: "Crash" }],
+  } as unknown as OpenedProject;
+  open(short);
+  const added: unknown[][] = [];
+  api.projectNoteAdd = async (...args) => {
+    added.push(args);
+    return [];
+  };
+  await useNotesStore.getState().start();
+  useNotesStore.getState().change({ text: "Slower" });
+  await useNotesStore.getState().save();
+  assert.deepEqual(added[0][1], { media: "rec", sourceUs: 34_000_000 });
+  assert.match(String(added[0][2]), /^Clip "Crash" at 0?0:02.*: Slower$/);
+  assert.equal(placeOf(short, { media: "rec", sourceUs: 34_000_000 }), 2_000_000);
+  assert.equal(placeOf(short, { media: "rec", sourceUs: 60_000_000 }), null);
 });

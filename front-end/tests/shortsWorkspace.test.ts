@@ -14,17 +14,12 @@ const project = (revision: number, shorts: Short[], shortView?: string): OpenedP
   shorts, shortView,
 });
 
-test("Shorts has its own panels and the editor's workspaces don't show them", () => {
+test("Shorts has the editor's panels with its list, and no chapters", () => {
   const shorts = workspacePanels("shorts");
-  assert.ok(shorts.includes("shorts") && shorts.includes("shortLook") && shorts.includes("preview") && shorts.includes("timeline"));
-  // A take short is cleaned in Shorts: its transcript and the cleanup passes are there too.
-  assert.ok(shorts.includes("jumpCuts") && shorts.includes("noises") && shorts.includes("transcript"));
-  assert.ok(!shorts.includes("zoom") && !shorts.includes("chapters"));
-  for (const workspace of ["edit", "cleanup"] as const) {
-    const panels = workspacePanels(workspace);
-    assert.ok(!panels.includes("shorts") && !panels.includes("shortLook"));
-    assert.ok(panels.includes("jumpCuts") && panels.includes("transcript"));
-  }
+  for (const id of ["shorts", "preview", "timeline", "transcript", "search", "inspector", "media", "agent", "notes", "cleanup"] as const) assert.ok(shorts.includes(id), id);
+  assert.ok(!shorts.includes("chapters") && !shorts.includes("faceless"));
+  const edit = workspacePanels("edit");
+  assert.ok(!edit.includes("shorts") && !edit.includes("faceless") && edit.includes("chapters") && edit.includes("cleanup"));
 });
 
 test("Clips shows the same panels as Shorts", () => {

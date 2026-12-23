@@ -1604,6 +1604,9 @@ fn graphic_words(dir: &Path) -> (usize, String) {
 fn template_example_left(dir: &Path) -> Option<Vec<String>> {
     let source = crate::graphics::read_source(dir).ok()?;
     let template = crate::graphics::templates::find(source.template.as_deref()?).ok()?;
+    if template.says_what_it_should() {
+        return None;
+    }
     let examples: Vec<_> = crate::graphics::parse_declarations(template.html())
         .ok()?
         .into_iter()
@@ -2729,6 +2732,21 @@ mod tests {
         assert_eq!(hint.severity, Severity::Info);
         assert!(hint.detail.contains("2.00 s"), "{}", hint.detail);
         assert!(!kinds(&place(10 * S)).contains(&Kind::GraphicReadingTime));
+    }
+
+    /// CHK-5: "Like" is what the Like overlay should say, not an example left behind.
+    #[test]
+    fn a_like_overlay_left_as_it_is_is_no_example_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |template: &str| {
+            let asset =
+                crate::graphics::create(dir.path(), template, None, &Default::default()).unwrap();
+            template_example_left(&crate::graphics::folder(dir.path(), &asset.id))
+        };
+        for template in ["like", "comment", "share"] {
+            assert_eq!(made(template), None, "{template}");
+        }
+        assert!(made("key-point").is_some());
     }
 
     #[test]

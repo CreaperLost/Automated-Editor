@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { api } from "../lib/ipc";
-import { errorMessage } from "../lib/format";
+import { errorMessage, formatTime } from "../lib/format";
 import type { NoteAnchor, NoteMark, NoteView } from "../lib/types";
 import { useProjectStore } from "./projectStore";
 import { listenTo } from "../lib/windowSync";
+import { momentOf } from "../lib/shortNotes";
 import { requestPanel } from "../components/layout/dockLayout";
 
 /** The note being written: held to what played when it was started, whatever is cut meanwhile. */
@@ -14,6 +15,8 @@ export interface NoteDraft {
   shape: NoteMark["shape"];
   mark: NoteMark | null;
   text: string;
+  /** Written on a short or clip: its name and the time in it, told to the agent with the note. */
+  short?: string;
 }
 
 interface NotesStore {
@@ -62,18 +65,20 @@ export const useNotesStore = create<NotesStore>((set, get) => {
     error: null,
     start: async (atUs) => {
       const { openedProject, isPlaying, applyPlaybackStatus } = useProjectStore.getState();
-      // Notes are the video's: a short on show has its own time.
-      if (!openedProject || openedProject.shortView) return;
+      if (!openedProject) return;
       const handle = openedProject.projectHandle;
       try {
         if (isPlaying) applyPlaybackStatus(await api.playbackPause(handle));
         if (atUs !== undefined) applyPlaybackStatus(await api.playbackSeek(handle, Math.round(atUs)));
         const moment = Math.round(atUs ?? useProjectStore.getState().currentTimeUs);
-        const at = await api.projectNoteAnchor(handle, moment);
+        // A short on show has its own time: the note is held to the recording under it.
+        const short = openedProject.shorts?.find((s) => s.id === openedProject.shortView);
+        const at = openedProject.shortView ? momentOf(openedProject, moment) : await api.projectNoteAnchor(handle, moment);
+        if (!at) throw new Error("Nothing plays there to note");
         if (openHandle() !== handle) return;
         // Started again elsewhere, a note keeps its words; its mark was of the other picture.
         const had = get().draft;
-        set({ draft: { atUs: moment, at, shape: had?.shape ?? "circle", mark: null, text: had?.text ?? "" }, error: null });
+        set({ draft: { atUs: moment, at, shape: had?.shape ?? "circle", mark: null, text: had?.text ?? "", short: short && `${short.take ? "Short" : "Clip"} "${short.title}" at ${formatTime(moment)}` }, error: null });
         requestPanel("preview");
       } catch (err) {
         set({ error: errorMessage(err) });
@@ -88,7 +93,7 @@ export const useNotesStore = create<NotesStore>((set, get) => {
       const { draft } = get();
       if (!draft?.text.trim()) return;
       // Kept until it is saved, so a failure loses no words.
-      const saved = await show((handle) => api.projectNoteAdd(handle, draft.at, draft.text, draft.mark));
+      const saved = await show((handle) => api.projectNoteAdd(handle, draft.at, draft.short ? `${draft.short}: ${draft.text}` : draft.text, draft.mark));
       if (saved && get().draft?.at === draft.at) set({ draft: null });
     },
     refresh: async () => void (await show((handle) => api.projectNotes(handle))),

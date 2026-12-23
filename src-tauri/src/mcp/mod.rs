@@ -81,6 +81,10 @@ pub trait Host: Send + Sync + 'static {
     fn show_moment(&self, _at_us: u64) {}
     /// The agent rewrote graphic `_id`: the preview says so once it shows it (AGT-6).
     fn graphic_updated(&self, _id: &str, _name: &str) {}
+    /// The agent wrote `_target`'s title, description, tags or thumbnail: the Export page shows it.
+    fn package_changed(&self, _target: &str) {}
+    /// The agent wants to upload: the page to look it over opens (PUB-4).
+    fn upload_asked(&self, _ask: &crate::commands::publish::UploadAsk) {}
     /// Accept proposals as they arrive.
     fn autopilot(&self) -> bool {
         false

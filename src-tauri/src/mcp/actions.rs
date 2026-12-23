@@ -759,6 +759,10 @@ fn status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Err(error) => return Err(error),
     };
     let mut out = project;
+    let background = crate::jobs::lines();
+    if !background.is_empty() {
+        out = format!("{out}\nIn the background: {}.", background.join("; "));
+    }
     if args.spend {
         let root = with_reader(ctx.state, |reader| Ok(reader.root().to_path_buf()))?;
         out = format!(
@@ -8932,6 +8936,13 @@ mod tests {
         // Named by its title, the short's words are its voice's on its own timeline.
         let words = call(&ctx, "transcript_get", json!({ "short": "take" })).unwrap();
         assert!(words.contains("on short take-"), "{words}");
+        // AGT-9: by its stream alone, a recording the video plays is read on the video.
+        let words = call(&ctx, "transcript_get", json!({ "stream": key })).unwrap();
+        assert!(!words.contains("on short take-"), "{words}");
+        assert!(
+            words.contains("its words in the video; short take-"),
+            "{words}"
+        );
         let done = call(&ctx, "fillers", json!({ "short": "Take" })).unwrap();
         assert!(done.contains("Cut them all from short"), "{done}");
         assert!(done.contains(": length "), "the short's own length: {done}");

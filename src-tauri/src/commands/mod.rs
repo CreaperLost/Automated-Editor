@@ -1247,8 +1247,14 @@ pub fn project_waveform_overview_impl(
         require_handle(reader, &project_handle)?;
         sound_context(reader, &track_id, false)?
     };
+    let _shown = crate::jobs::start(crate::jobs::Task::new(
+        format!("waveform {track_id}"),
+        "Drawing the sound waves",
+        "The timeline shows them on each sound.",
+    ));
     crate::project::waveform::waveform_overview(&ctx, &|| {
-        state.waveform_epoch.load(Ordering::SeqCst) != epoch
+        _shown.cancel_flag().load(Ordering::SeqCst)
+            || state.waveform_epoch.load(Ordering::SeqCst) != epoch
     })
 }
 
@@ -1515,27 +1521,8 @@ pub fn project_audio_update_impl(
     audio: crate::project::AudioSettings,
 ) -> Result<OpenedProject, String> {
     audio.validate()?;
-    // Prepare outside the project/command locks, then let the revision check fence the
-    // commit. A failed repair never saves an enabled effect that cannot be played.
-    let prepared = if audio.mouth_clicks || audio.voice_chain || audio.noise_model.is_model() {
-        let (root, document) = {
-            let opened = state.opened_project.lock();
-            let reader = opened.as_ref().ok_or("No opened project")?;
-            require_handle(reader, &project_handle)?;
-            if reader.document().revision != expected_revision {
-                return Err("Stale edit revision".into());
-            }
-            (reader.root().to_path_buf(), reader.document().clone())
-        };
-        Some(crate::media::declick::prepare(
-            &root,
-            &audio,
-            &crate::media::audio::lanes(&root, &document),
-        )?)
-    } else {
-        None
-    };
-    let _prepared = prepared;
+    // Saved at once; the preview has the sound cleaned in the background (SND-16,
+    // `declick::ready`) and an export waits for it.
     mutate_opened(state, project_handle, |reader| {
         reader.update_audio(expected_revision, audio)
     })
@@ -3273,6 +3260,17 @@ pub fn playback_play_range_impl(
 ) -> Result<PlaybackStatus, String> {
     let mut playback = playback_of(state, &project_handle)?;
     playback.play_range(start_us, end_us)
+}
+
+/// Plays `range` with the voice as recorded, or as the settings have it (SND-17).
+pub fn playback_compare_impl(
+    state: &AppState,
+    project_handle: String,
+    as_recorded: bool,
+    range: Option<(u64, u64)>,
+) -> Result<PlaybackStatus, String> {
+    let mut playback = playback_of(state, &project_handle)?;
+    playback.compare(as_recorded, range)
 }
 
 /// Plays at `speed` (1, 1.25, 1.5 or 2), carrying on if it is playing.
