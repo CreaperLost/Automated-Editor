@@ -120,7 +120,8 @@ Treat as settled; don't ask again.
   full stops; the game's own subtitles don't matter.
 - The channels George compares with are FoltynGaming, W1ndz and Caylus. Style changes taken from them
   are proposed first.
-- Captions: off in long-form, on in shorts; never under a full-frame graphic.
+- Captions: off in long-form, on in shorts; never under a full-frame graphic. Gaming looks
+  (24 Dec): GTA 6 keeps "Word colour" in orange with a thick outline, Gaming keeps Pop.
 - Blur, remove and Presenter are not used in George's videos until [LAY-6](ROADMAP.md#lay-6).
 - Zooms glide on the edited timeline. History up to 2 GB per project, no step cap; a checkpoint
   before every agent run.
