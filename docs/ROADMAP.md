@@ -285,10 +285,6 @@ on the beat. What stays out is in [Product](product.md#out-of-scope).
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-### Edit one real video from start to end
-
-- **Playing during an export.** On a test project start an export, then press Play. Does anything stutter?
-
 ### Sound
 
 - **SND-16 and SND-17, voice.** **Inspector** → **Audio**: switch "Polish my voice" on and off, pick another noise method,
