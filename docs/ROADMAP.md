@@ -185,6 +185,7 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 De
   the Aero (AI) channel, long: [Ben AI](https://youtu.be/tHhlKXpJEHE), [Duncan Rogoff](https://youtu.be/52beXO-k4lA),
   [Joseph](https://youtu.be/TxiP5B4TzTU), [Koussay Alabed](https://youtu.be/GKk_LBuHvHs), [Chase AI](https://youtu.be/EYzW3slyG24),
   [Jack Roberts](https://youtu.be/F1Ou8TWfa_8), [Goretska AI](https://youtu.be/8-iWyt-L20U), [Jad M.H](https://youtu.be/DT1e-Fo5SIU).
+  All eleven are studied: [Style references](style-references.md), with a suggested first style for each channel.
   Aero is mainly long, shorts maybe later; The Aero (GTA) makes both. Candidates (7 Dec,
 [skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
 (talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
@@ -211,7 +212,7 @@ or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 De
 | <a id="kit-12"></a>KIT-12 | Picture board of proposed graphics ([built](architecture.md#kit-12)). Left: the EVAL-1 run showing the agent proposes with the board. | S |
 | <a id="kit-11"></a>KIT-11 | **3D in the four parts.** 3D graphics take materials from the palette's roles, a 3D finish from type and surface (clay, glass, metal, flat-shaded) and camera moves from the `turn` verb, so they swap like any graphic; the matrix gate covers them. Four to six more 3D graphics: a hero object, cards orbiting, floating icons, an isometric diagram, a globe. Objects from a small CC0 model library (Poly Haven, Kenney, Quaternius; licence kept per model) or built in code. Acceptance: each passes KIT-2 on software GL; George judges one in a real video. Only when a reference needs it; wait for George's GFX-9 verdict first. | M/L |
 | <a id="res-2"></a>RES-2 | Edit like a researched video ([built](architecture.md#res-2), several videos at once and graphics timing measured). Left: a run on real videos George picks, which also checks the graphics estimate. | M |
-| <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). Left: the hand count on 3 real videos, within 10%. | S |
+| <a id="res-3"></a>RES-3 | Cut and transition finding ([built](architecture.md#res-3)). The hand count was done on the three gaming shorts, 23 Dec: **not within 10%**, 33 of 43 cuts found and 7 that are not cuts ([the count](style-references.md#the-hand-count-res-3)). Left: find jump cuts inside one scene and the change from split to full frame, don't count flickering game lights, and read one-word captions as one word. Acceptance: the same three within 10%. | S-M |
 | <a id="res-10"></a>RES-10 | Fast transitions by name ([built](architecture.md#res-10)). Left: whips and zooms by name, once a reference uses them. | S |
 | <a id="res-11"></a>RES-11 | Graphics timeline ([built](architecture.md#res-11)). Left: graphics that keep moving, and fewer false plain patches. | M |
 | <a id="res-7"></a>RES-7 | Music and effects under the voice ([built](architecture.md#res-7)). Left: a new song as loud as the old one, from a split music track. | S |

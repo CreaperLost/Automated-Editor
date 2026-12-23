@@ -219,6 +219,5 @@ None of these blocks other work.
    page.
 2. **[PUB-3](ROADMAP.md#pub-3):** how the new way of making thumbnails should work.
 3. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
-4. **A `.aero` recording made on a Mac** for [MAC-13](mac-roadmap.md#mac-13).
-5. **[GAM-2](ROADMAP.md#gam-2):** whether car radio and in-game songs are cut as dead time unless
+4. **[GAM-2](ROADMAP.md#gam-2):** whether car radio and in-game songs are cut as dead time unless
    George talks over them.
