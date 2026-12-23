@@ -287,8 +287,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### GTA and gaming
 
-- **GFX-12, your face stays free.** Make a 9:16 clip of the first 21 s of the GTA 6 edit in **Shorts**. Do the cards sit
-  over the game at a good size, off your face?
 - **MEM-2, B-roll from another recording.** Ask your agent to put a moment of the other GTA recording over a line. Does only
   the game show there?
 - **MEM-3.** Add your free Pexels key (pexels.com/api) in **File** → **Settings** → **Accounts**, then ask for B-roll through the
