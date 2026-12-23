@@ -202,7 +202,7 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 [characters](architecture.md#gen-2-built) and [shot makers](architecture.md#gen-3-built), is built.
 **Waits for George:** one reference video of the first kind.
 
-- <a id="gen-2"></a>**GEN-2:** a line's emotion reaches only voices that take instructions; Eleven v4 Turbo reads it plainly (S).
+- <a id="gen-2"></a>**GEN-2:** a line's emotion reaches a character's Inworld voice only; the narrator and Eleven voices read it plainly (S).
 - <a id="gen-3"></a>**GEN-3, shot makers (L).** `stickman` (drawn, free), `scene3d` (three.js, CC0 models) and `aivideo` (paid, price
   first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes.
 - <a id="gen-4"></a>**GEN-4 (M):** a kind drafted from a reference video, with a pace within 20% of it.
@@ -257,18 +257,9 @@ George's Mac look wrong.
 
 - <a id="ovl-1"></a>**OVL-1:** outside gaming presets, overlays don't move clear of the camera by themselves
   ([GFX-12](architecture.md#gfx-12-built) does it in gaming).
-- <a id="gen-7"></a>**GEN-7:** the 11 OpenAI voices for characters use `openai/gpt-4o-mini-tts`, which OpenRouter no longer lists
-  (checked 23 Dec), so a character with one can't be voiced. Pick another speech model that takes
-  instructions, or remove them. George is comparing models now (S).
 - <a id="snd-14"></a>**SND-14:** sounds on graphics in shorts and clips; a sound that follows its graphic when that moves.
-- <a id="ui-17"></a>**UI-17:** a "default style" switch, once it is settled what default means beside the preset's own.
-- <a id="dir-1"></a>**DIR-1:** a place in the preset's page to change the spoken word "editor", only if wanted.
-- <a id="gam-6"></a>**GAM-6:** sound or video sent to an in-app AI pass, only if one needs it.
-- <a id="dep-2"></a>**DEP-2:** the next [dependency review](architecture.md#dependency-review) is February 2027, or sooner for a security notice.
-- <a id="dep-4"></a>**DEP-4:** `ort` 2.0 and parakeet-rs 0.4 when `ort` leaves release candidates (S-M).
 - Not tested in the app, so not known to be wrong: unsaved changes while closing or switching projects,
   memory over a long session, thumbnails on a very dense timeline, previous/next cut after switching projects.
-- In AeroShoot's own repository: exact segment ends (O03) and a 10 ms gap in system audio at them (O04).
 
 ## Later
 
@@ -278,6 +269,8 @@ George's Mac look wrong.
 - <a id="res-9"></a>**RES-9:** read an edit made by hand (Premiere, Final Cut or OTIO file) for exact cuts, sound and music levels (S-M).
 - <a id="loop-1"></a>**LOOP-1:** learn from corrections [across projects](architecture.md#loop-1), and suggest style and template
   changes. George accepts each one (L).
+- <a id="dep-2"></a>**DEP-2:** the next [dependency review](architecture.md#dependency-review) is February 2027, or sooner for a security notice.
+- <a id="dep-4"></a>**DEP-4:** `ort` 2.0 and parakeet-rs 0.4 when `ort` leaves release candidates (S-M).
 - <a id="ftg-5"></a>**FTG-5:** import a word transcript made elsewhere, only if trivially small.
 
 <a id="unscheduled-capabilities"></a>

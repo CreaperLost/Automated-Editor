@@ -132,8 +132,8 @@ Treat as settled; don't ask again.
   `provider: auto` and don't change app settings.
 - Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
   paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
-  step 2 of the Export page for every video. Voice through OpenRouter: "Will",
-  `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
+  step 2 of the Export page for every video. Voice through OpenRouter: Mark on
+  `inworld/inworld-tts-2-flash` (24 Dec, was Will on Eleven v4 Turbo), 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
   for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
   search.
 
@@ -142,7 +142,7 @@ Treat as settled; don't ask again.
 - A chat inside the app, with any provider.
 - Word/forced alignment ("alignment is trash"); a notes lane / "Ask AI about this" (timed notes
   with a circle came back as [NOTE-1](ROADMAP.md#note-1)); a motion preview or MP4 with sound for
-  the agent (exception: 5-20 s tie-breaker slices, [GAM-6](ROADMAP.md#gam-6)).
+  the agent, or sound and video sent to an in-app AI pass (GAM-6, dropped 24 Dec).
 - Learning from corrections (unless strictly data-driven and user-approved: LOOP-1), watch
   folders and batch runs, automatic on-screen secret hiding.
 - OBS/MKV import or facecam detection for gaming (the recordings come from AeroShoot).
@@ -151,6 +151,7 @@ Treat as settled; don't ask again.
   pacing heat strip. Multi-angle editing: "multi-camera" means layout keys.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
+- A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).
 - Screen OCR (too heavy); selling features on caption accuracy.
 - A demonstration-only graphics default; per-preset references.
