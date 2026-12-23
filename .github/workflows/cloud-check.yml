@@ -3,12 +3,10 @@ name: Cloud check
 # Proves that a fresh Ubuntu VM set up only by scripts/cloud-setup.sh passes
 # scripts/test-all.sh: the exact path a Claude Code cloud session follows (see AGENTS.md).
 # ci.yml keeps its narrower, path-filtered jobs (Windows, macOS, Tauri shell, Parakeet).
-# Also on pushes to claude/** branches, so a cloud session's work is checked before its PR
-# exists (and its PR's run reuses the warm cache).
+# Only on pull requests: a push to a branch with an open PR ran everything twice. Before the PR,
+# the session runs scripts/test-all.sh itself, or starts this from the Actions tab.
 on:
   pull_request:
-  push:
-    branches: ["claude/**"]
   workflow_dispatch:
 
 concurrency:

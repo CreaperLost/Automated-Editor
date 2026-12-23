@@ -18,8 +18,7 @@ The Rust port replaces the old unattended Python explainer; there is no timer or
 
 The user's own agent edits through MCP or `aeroedits do`; AeroEdits owns the timeline,
 deterministic editing and rendering. Existing in-app transcription and review models remain.
-There is no in-app chat yet; one on the user's ChatGPT plan is planned
-([CHAT](ROADMAP.md#chat)). Success means accurate, readable, revisable tutorials at a lower
+There is no in-app chat, by decision (23 Dec). Success means accurate, readable, revisable tutorials at a lower
 cost per accepted video, including rendering, corrections and human review.
 
 ## What is built

@@ -1,176 +1,196 @@
-# Handoff for cloud sessions
+# Handoff
 
-Updated 10 December 2026. The original PC handoff recorded George's move to phone-driven
-Claude Code cloud sessions and GitHub-app review; he cannot watch video or click the editor
-there. This document owns machine-only context, standing decisions and questions for George.
-Setup commands: [AGENTS.md](../AGENTS.md) and [README](../README.md#development).
-Implementation: [Architecture](architecture.md). Work: [Roadmap](ROADMAP.md).
+Updated 23 December 2026. This document owns standing decisions, ideas never to pitch again,
+machine-only context and questions for George. Setup commands: [AGENTS.md](../AGENTS.md) and
+[README](../README.md#development). Implementation: [Architecture](architecture.md). Work:
+[Roadmap](ROADMAP.md).
 
-## Current inspected state
+## Where things stand
 
-- No bug is open: every GAP finding is fixed, closed or decided ([index](gap.md)).
-- Most features since 21 Nov are built and wait for George to judge them on real recordings
-  ([Roadmap → Checks waiting on George](ROADMAP.md#checks-waiting-on-george)).
-  [FCL/PUB acceptance](verification.md#faceless-and-publish-acceptance) still needs a real
-  voice run and the first private upload.
-- Next: [STY-2 / KIT-5](ROADMAP.md#sty-2), the first style copied, once George names or drops
-  his shorts references (`Desktop\Youtube\Shorts` is empty); then the Scarlet pages (UI-15..17)
-  and the leftovers listed in the [Roadmap](ROADMAP.md).
+- From 23 December 2026, for about six months, most development happens from George's phone in
+  Claude Code cloud sessions. The Windows PC, with the installed app and the real recordings, is used
+  now and then. The first full edit (GTA 6 myths, 5:26, two recordings) was a test: "overall the
+  video feels good". The notes from it are in the [Roadmap](ROADMAP.md#gta6-findings), right after the
+  number one item, [lighter tests](ROADMAP.md#qual-9).
+- George went through everything built so far on 23 December. What is still unproven is under
+  [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
+- Two YouTube channels: **The Aero** (GTA, in Greek, long videos and shorts) and **Aero** (AI
+  education, in English, mainly long videos). Zernio is connected to Aero only; The Aero has to be
+  connected before a GTA video can go up. The first private upload worked on 23 December.
+- The Mac version is in `main` ([Mac roadmap](mac-roadmap.md)). George builds the Mac installer
+  on a Mac and puts it in the GitHub release.
+- Direction after the current notes: [Aero Studio](transition-to-aero-studio.md), one app for
+  ideas, recording, live, editing, thumbnails and publishing.
 
-## Cloud setup and access
+## Working from the phone
 
-Run `bash scripts/cloud-setup.sh`, then `bash scripts/check-env.sh`, then the touched checks
-or `bash scripts/test-all.sh`. The scripts and CI workflows are authoritative. A GUI is not
-available in a headless session; use the library smoke export and frame snapshots.
-`aeroedits do`/`--mcp-stdio` connect to a running app, or to `aeroedits serve` (the same tools
-with no window, for a cloud session driving a whole edit or faceless production; with
-`--autopilot` it accepts proposals as they arrive, since nobody can accept them there); `aeroedits
-render <project> --out x.mp4 --frames 6` exports a saved project with no app running (CL-8).
-Run both with `NO_PROXY=localhost,127.0.0.1` in the cloud VM (see AGENTS.md). Finished renders
-for George go to the project files folder, not to GitHub: the repository is public.
+- George reads the session's messages and the pull request in the GitHub app, and answers in a line
+  or two. The app can't be opened there, so show a visible change as pictures sent into the chat:
+  UI screenshots (`npm run screenshots`, phone and desktop) and frames of a rendered video.
+- Decide what you can and list it under "Choices I made". One question at a time, with the choice you
+  would make.
+- One pull request open at a time where possible: keep adding finished items to it. Merge when George
+  says so.
+- A check that needs the PC goes to the list in [Verification](verification.md#georges-checks) with
+  its click path, and work goes on. George does those together on a day at the PC, on one new installer.
+- A new installer: the "Package" workflow builds the Windows and macOS ones on GitHub (Actions →
+  Package → Run workflow, on the branch). George builds the Mac installer for releases on a Mac.
 
-No API key is needed to build/test; unit tests keep using mocks. **Keys for cloud sessions
-(George, 8 Nov):** `OPENROUTER_API_KEY` (the main one), `TREG_API_KEY` and `ZERNIO_API_KEY` are
-set in the cloud environment, so sessions may make small live calls when a task needs a real
-check (transcription, review, voice, story search). Keep them few and cheap, say in the PR what
-was called and roughly what it cost, and never upload or publish through Zernio unless George
-asks for that upload. Variable names and scratch overrides are in [.env.example](../.env.example);
-it is a template, not a complete inventory of probe variables.
+### What the cloud can finish
 
-For a new cloud environment, configure its setup command as `bash scripts/cloud-setup.sh`
-and connect this repository to the code-session provider. Required setup downloads include
-Ubuntu apt mirrors, Rust/crates registries, npm and GitHub release/codeload hosts; package
-registries alone may not cover apt/toolchain/sidecar setup. Optional runtime downloads use
-`huggingface.co` and its model/CDN hosts, `nodejs.org`, `storage.googleapis.com`,
-`files.freemusicarchive.org`, and NVIDIA for the Windows CUDA pack. This is an access checklist,
-not a claim those hosts were tested or newly allowed. Never install into George's WSL distro
-as an unrequested substitute for a fresh VM.
+| Can be finished and checked in the cloud | Needs the PC, or George |
+|---|---|
+| App logic, `check`, agent tools and texts, presets, faceless, publishing with mocks | Real recordings and the GTA 6 project |
+| Graphics, overlays, captions, layouts: rendered and looked at as frames | Speed on a real graphics card, NVENC, CUDA models ([LAY-6](ROADMAP.md#lay-6)) |
+| UI pages, as screenshots with canned answers ([Aero Studio](transition-to-aero-studio.md) screens too) | The preview in the window, playback, dragging, the installed app |
+| Loudness and timing, by measuring | Whether it sounds or moves well |
+| Uploads with a mock server | A real upload, only on George's word |
 
-Linux GUI builds need WebKitGTK/GTK libraries plus built `front-end/dist`. Local LLM Linux
-setup is not established; Parakeet compilation does not prove a downloaded model runs.
-NVENC/CUDA/DirectML, native window/audio paths, installers, the macOS app and real recordings
-still need their target environment. Smoke can use lavapipe and libx264 in CI.
+When an item was found on the GTA 6 edit, make the same case from `test/fixtures/` (a webcam and a
+screen, short shots, quiet voice) and test that; the real edit is a later check on the PC.
 
-The old handoff recorded pushing the WIP and local-only branches and a clean secrets scan;
-no new history-wide secret scan, push, branch deletion or PR action occurred here. The obsolete
-cloud-prep PR-body file was removed after retaining its setup, evidence and questions here and
-in Verification. Use Git history for its original wording.
+## Standing decisions
 
-## Only on the old machine
-
-Locations recorded by the earlier 8 Nov handoff; availability and backups were not checked
-again here. Recreate what matters in scratch. None is needed for the core fixture tests.
-
-| What | Where | Why not pushed |
-|---|---|---|
-| Real recordings (EVAL-1 tutorial 22 Oct, takes 25 Oct, 16 Oct test, 11 Oct, 29 Oct) | `C:\Users\George\Documents\AeroShootRec\*.aero` | Private, large media |
-| Projects and review renders (GFX-8 rerun shorts, etc.) | `C:\Users\George\Documents\AeroEdits\`, `Documents\AeroEdits reviews\` | Large media |
-| App data: saved styles ("My library"), presets, looks, mcp.json, faceless stories, made list, watchlist, history | `%APPDATA%\AeroEdits\` | Per-user state, partly private |
-| API keys: OpenRouter, Zernio (channel Aero), Treg | Windows Credential Manager, service "AeroEdits" | Secrets; re-enter in a new machine or cloud env |
-| Claude Code memory notes (the source of the decisions below) | `~/.claude/projects/C--Users-George-Desktop-Automated-Editor/memory/` | Machine config; durable parts copied here |
-| UI revamp mockups (style references, not specs) | `output/ui-review/` (7.4 MB) | Git-ignored images |
-| GSAP before/after demo, caption frames, quality comparisons | `output/gsap-demo`, `output/quality`, `output/*.png` | Git-ignored images |
-| Installer builds | `output/installer/` (103 MB) | Build output |
-| Bundled FFmpeg sidecars | `src-tauri/binaries/` | Fetched by `fetch-ffmpeg.mjs` |
-| Old Python explainer pipeline (ported into FCL) | `C:\Users\George\Desktop\Explainer-Video-Automation` | Separate repo/folder; check it is on GitHub |
-| Re-voice lab clips | `Documents\AeroVoiceLab\review_clips` | Paused research, media |
-| Eval runner scripts (`eval3/`, `eval4/`, `gfx8-rerun/`) | Old session scratch folders | Temp; recipe in [verification.md](verification.md#agent-edit-evaluation-eval-1) |
-
-## Standing decisions and preferences
-
-Carried over from the PC's memory notes. Treat as settled; don't re-ask.
+Treat as settled; don't ask again.
 
 **How George works**
-- He is an AI engineer: go technical on agents, protocols, tool design and cost.
-- He hates scrolling and cognitive overload: short answers, short agent text, said once.
-- "Your call" means decide and record it as Claude's call. When he says "do all of them", do
-  them and list the choices made without him ("my unasked choices") for review.
-- Human in the loop: no autonomous loops, nothing starts on its own (no timers, folder watches,
-  unattended modes). Every step starts from his click or his agent's call.
-- Run `cargo fmt --check` and fix before every commit touching Rust.
+- An AI engineer: go technical on agents, protocols, tool design and cost.
+- Short answers, no scrolling, plain words. In the app too: the people using it are not
+  programmers.
+- "Your call" means decide and record it as Claude's call. After "do all of them", do them and
+  list the choices made without George.
+- Nothing starts on its own: no timers, folder watches or unattended modes. Every step starts from
+  a click or an agent's call.
+- Notes given while testing go into the Roadmap; they are not fixed on the spot unless asked.
+- Several items per build and per PR, and a PR opens only after its function and quality were
+  checked locally (23 Dec). A check for George comes with the click path to it.
+- Never export or upload a video without George's go.
 
 **Product direction**
-- agentnativeinc/v2 review (28 Nov): George picked idea 1 only, the list of changes since the
-  last export (DLV-6, built). 12 Dec: idea 2 (his words saved with agent runs) is back as
-  [AGT-7](ROADMAP.md#agt-7). Ideas 3-4 (signed self-update, credential check before upload) are
-  not picked: don't build them unasked.
-- Milestones: long-form tutorials → tutorial shorts → gaming shorts and videos (21 Oct).
-  Faceless explainers (FCL) and publishing (PUB) were added 7 Nov and were the active work.
-- App first: improve the app, exposing each feature as an MCP tool/action as it is built.
-- OpenRouter is the main way for everything in AI (9 Dec). Never mention the ElevenLabs key
-  again: no reminders to renew it, no questions about it.
-- The user's own agent over MCP is the main route, via `aeroedits --mcp-stdio` and a per-user
-  pipe/socket; no HTTP mode (it would need a token). "No built-in chat" was reopened on 23 Dec for
-  one case: a chat on the user's ChatGPT plan, planned and not built ([CHAT](ROADMAP.md#chat)).
-  Elsewhere the rule holds: no chat boxes on other pages. HyperFrames only for graphics; GSAP vendored locally.
-- The app is free and open source; licences must allow commercial use by its users (no
-  non-commercial models or assets). Music must never need credit (CC0/public-domain only).
-- Old graphic versions and folders are kept, even when nothing on the timeline uses them: no
-  automatic cleanup (9 Nov, GAP-032).
-- Graphic text must be at least 2.8% of the screen's short side, Apple's 11 pt minimum on a
-  phone (9 Nov, GAP-030; George asked for the published minimum).
-- Never migrate or stay compatible with old project files.
-- Four saved things, one rule: Style (looks), Preset (what the app/agent does for a kind of
-  video, incl. method and rules), Layout (where things sit), Project (only this video's changes).
-- A choice the preset holds runs as set; the agent never asks about it. Layouts and webcam are
-  raised by the agent only when the user brings them up. Exception (7 Dec): the preset, style
-  and colour set (light or dark) are asked at the start of every video, with a look board, even
-  when saved ([KIT-9](ROADMAP.md#kit-9)).
-- Agent correctness (right tools, right arguments, right workflow) beats token savings
-  (24 Oct); cost still matters ("99% of the quality for 10% of the price").
-- Graphics: one look for every graphic in a video (GFX-5, "very important"); default look is his
-  light "app-like" library style (white, #1D1D1F text, #0071E3 accent, rounded cards, hairlines).
-  Graphics are never chopped by cuts. Text cards and demonstration graphics are equals. No Accept
-  card for graphics: apply as one undo step. References belong to the style, not the preset.
-  Sounds on graphics only when asked.
-- Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows (its job
-  and what in the words calls for it) as a playbook; saved graphics are examples under each
-  reason, not the starting point ([KIT-13](architecture.md#kit-13)). Proposed graphics are shown as a
-  picture board before they are added, not only a table ([KIT-12](ROADMAP.md#kit-12)). A style
-  copied or suggested for a video goes on the project before its first graphic.
-- Shorts vs clips are different products: `shorts` = made from a fresh take, `clips` = cut from
-  the long video; never one word for both. Finding clips only adds.
+- Milestones: long-form tutorials, tutorial shorts, then gaming; faceless explainers (FCL) and
+  publishing (PUB) were added on 7 Nov. Copying styles from videos has top priority among the
+  larger plans (7 Dec).
+- App first: improve the app, exposing each feature as an MCP tool or action as it is built.
+- Rules with a fixed number or order go into the app's code, not into prompts (23 Dec). The review
+  of the whole agent side ([AUTO-4](ROADMAP.md#auto-4)) is discussed with George before anything of
+  it is built.
+- **No chat inside the app.** A chat on the user's ChatGPT plan was planned and dropped the same
+  day (23 Dec). The user's own agent over MCP is the way, through `aeroedits --mcp-stdio` and a
+  per-user pipe or socket; no HTTP mode.
+- OpenRouter for everything in AI (9 Dec). Never mention the ElevenLabs key: no reminders, no
+  questions.
+- HyperFrames only for graphics; GSAP vendored locally.
+- Free and open source; licences must allow commercial use by its users (no non-commercial models
+  or assets). Music must never need credit (CC0 or public domain only).
+- Never migrate or stay compatible with old project files. Old graphic versions and folders are
+  kept, even when nothing uses them (GAP-032).
+- Four saved things, one rule: Style (looks), Preset (what the app and agent do for a kind of
+  video, with method and rules), Layout (where things sit), Project (only this video's changes).
+- A choice the preset holds runs as set; the agent never asks about it, and raises layouts and
+  webcam only when the user does. Exception (7 Dec): preset, style and colour set are asked at the
+  start of every video, with a look board ([KIT-9](ROADMAP.md#kit-9)).
+- Agent correctness (right tool, right arguments, right workflow) beats token savings; cost still
+  matters ("99% of the quality for 10% of the price").
+- agentnativeinc/v2 review: signed self-update and a credential check before upload are not
+  picked; don't build them unasked.
+
+**Picture and sound**
+- **The face is never hidden** (23 Dec). Graphics go over the gameplay or the screen, in 16:9 and
+  9:16 ([GFX-12](ROADMAP.md#gfx-12)).
+- One look for every graphic in a video (GFX-5, "very important"); the default is the light
+  "app-like" library style. Graphics are never chopped by cuts. Text cards and demonstration
+  graphics are equals. No Accept card for graphics: apply as one undo step. References belong to
+  the style, not the preset.
+- Copying graphics (8 Dec): reasons first. A copied style keeps why each graphic shows as a
+  playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
+  Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
+  copied for a video goes on the project before its first graphic.
+- Graphic text is at least 2.8% of the screen's short side (GAP-030).
+- Sounds on graphics: in tutorials only when asked; in GTA and gaming videos add fitting ones
+  unasked (23 Dec). New sounds are added beside old ones, for variety. As few effect tracks as
+  possible. Effects "you feel but don't notice".
+- GTA and gaming (the `GTA 6` preset holds these): cut by the speech, not the game sound; layouts
+  rotate, side by side shows the game centred; no cropping of the game; the camera stays bottom left,
+  3% from the edges. A verdict graphic each time a myth is settled. Quick zooms, flash cuts, music,
+  jokes with a sound, real memes people know. No frozen pictures: an arrow goes over the moving
+  picture. No teaser at the start. Captions only on key lines, 4 or 5 words, centred, no commas or
+  full stops; the game's own subtitles don't matter.
+- The channels George compares with are FoltynGaming, W1ndz and Caylus. Style changes taken from them
+  are proposed first.
 - Captions: off in long-form, on in shorts; never under a full-frame graphic.
-- Language: Auto (default) / English / Greek; Greek is online only. Agents transcribe
-  `provider: auto` and don't change app settings. Online review fillers are cut automatically.
-- Faceless (7–8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
-  paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload,
-  package and upload in the Export dialog for every video. Python ported to Rust. Voice through
-  OpenRouter with voice "Will", `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not
-  Bluesky/Threads), TikTok + Instagram for shorts, no connected Google/YouTube accounts in Treg,
-  searches only on click, $0.10 guard per search.
-- Zooms glide on the edited timeline; history up to 2 GB per project, no step cap; a checkpoint
+- Blur, remove and Presenter are not used in George's videos until [LAY-6](ROADMAP.md#lay-6).
+- Zooms glide on the edited timeline. History up to 2 GB per project, no step cap; a checkpoint
   before every agent run.
+
+**Shorts, language, faceless**
+- `shorts` = made from a fresh take, `clips` = cut from the long video; never one word for both.
+  Finding clips only adds.
+- Language: Auto (default), English, Greek; Greek is online only. Agents transcribe
+  `provider: auto` and don't change app settings.
+- Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
+  paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
+  the Export dialog for every video. Voice through OpenRouter: "Will",
+  `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
+  for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
+  search.
 
 ## Ideas George turned down: never re-pitch
 
+- A chat inside the app, with any provider.
 - Word/forced alignment ("alignment is trash"); a notes lane / "Ask AI about this" (timed notes
-  with a circle came back 12 Dec as [NOTE-1](ROADMAP.md#note-1)); a motion preview or MP4 with sound for the agent (11 Dec exception: short 5–20 s tie-breaker
-  slices for Antigravity/Gemini under [GAM-6](ROADMAP.md#gam-6), not full-video agent review).
-- Learning from his corrections (unless strictly data-driven and user-approved: LOOP-1), watch
+  with a circle came back as [NOTE-1](ROADMAP.md#note-1)); a motion preview or MP4 with sound for
+  the agent (exception: 5-20 s tie-breaker slices, [GAM-6](ROADMAP.md#gam-6)).
+- Learning from corrections (unless strictly data-driven and user-approved: LOOP-1), watch
   folders and batch runs, automatic on-screen secret hiding.
-- OBS/MKV import or facecam detection for gaming (he records with AeroShoot).
+- OBS/MKV import or facecam detection for gaming (the recordings come from AeroShoot).
 - Bad-take hotkey via keys.jsonl, logging UI Automation element names, speed ramps instead of
   cuts, gaming highlight finder, recording pickup lines in-app, previewing cuts with handles,
-  pacing heat strip, webcam colour correction.
+  pacing heat strip. Multi-angle editing: "multi-camera" means layout keys.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
-- Turning down mouth noises that touch words (his words: never mention again).
-- Screen OCR (too heavy); selling features on caption accuracy (he doesn't care much).
+- Turning down mouth noises that touch words (never mention again).
+- Screen OCR (too heavy); selling features on caption accuracy.
 - A demonstration-only graphics default; per-preset references.
-- Re-voicing/dubbing his voice: paused 18 Oct, open models not good enough (accent, lip sync).
-- Local Greek ASR (until a good model exists).
+- Re-voicing/dubbing: paused 18 Oct, open models not good enough (accent, lip sync).
+- Local Greek ASR (until a good model exists). An Apple Developer account, signing or notarizing.
+
+## Cloud setup
+
+Run `bash scripts/cloud-setup.sh`, then `bash scripts/check-env.sh`, then the touched checks or
+`bash scripts/test-all.sh`. There is no GUI: use the smoke export and frame snapshots, or
+`aeroedits serve` with `aeroedits do`, and `aeroedits render <project> --out x.mp4 --frames 6`
+(with `NO_PROXY=localhost,127.0.0.1`, see AGENTS.md). Finished renders for George go to the
+project files folder, not to GitHub: the repository is public.
+
+Unit tests need no key. `OPENROUTER_API_KEY` (the main one), `TREG_API_KEY` and `ZERNIO_API_KEY`
+are set in the cloud environment for small live checks: few, cheap, and named in the PR with their
+cost. Names and scratch overrides are in [.env.example](../.env.example).
+
+Setup downloads from the Ubuntu mirrors, Rust, crates, npm and GitHub release hosts. Optional
+runtimes use `huggingface.co` and its hosts, `nodejs.org`, `storage.googleapis.com`,
+`files.freemusicarchive.org` and NVIDIA (the Windows CUDA pack). NVENC/CUDA/DirectML, native window
+and audio paths, installers and real recordings need their target computer.
+
+## Only on George's computer
+
+| What | Where |
+|---|---|
+| Real recordings (private, large) | `C:\Users\George\Documents\AeroShootRec\*.aero` |
+| Projects and review renders | `Documents\AeroEdits\`, `Documents\AeroEdits reviews\` |
+| App data: saved styles, presets, looks, research, faceless stories, history | `%APPDATA%\AeroEdits\` |
+| API keys: OpenRouter, Zernio, Treg | Windows Credential Manager, service "AeroEdits" |
+| Claude Code memory notes (their durable parts are here) | `~/.claude/projects/C--Users-George-Desktop-Automated-Editor/memory/` |
+| Aero Studio screens one by one and their image prompts (all 8 in one picture are [in the repo](images/aero-studio-look.jpg)); UI mockups (style, not specs) | `output/aero-studio-mockup/`, `output/ui-review/` |
+| Latest Windows installer | `output/installer/` |
+| Old Python explainer pipeline (ported into FCL) | `Desktop\Explainer-Video-Automation` |
+| Re-voice lab clips (paused) | `Documents\AeroVoiceLab\review_clips` |
 
 ## Engineering gotchas learned the hard way
 
-- `cargo fmt`, `sed -i` and Python rewrites turn CRLF files into LF on the Windows checkout;
-  harmless with autocrlf but noisy. Heredocs in Git Bash ate backslashes (pipe names) and Rust
-  escapes. Not an issue on Linux; use the Edit tool for Rust strings with escapes anyway.
+- `cargo fmt`, `sed -i` and Python rewrites turn CRLF files into LF on the Windows checkout.
+  Heredocs in Git Bash eat backslashes and Rust escapes: use an edit tool for those.
 - Parakeet words swallow pauses: run `transcript::pauses::tighten_loose_words` before trusting
   word timings as guards or boundaries.
-- Never subscribe big React components to `currentTimeUs`; heavy Tauri commands must be
-  `async` + `spawn_blocking`; the window thread must never wait on our locks (a preview deadlock
-  was fixed this way, see architecture "Threads and locks").
 - HyperFrames: a measured box needs `flex: none` (the root has no height when scripts run);
   don't tween `left`/`top`; variables apply after the script; the gate renders at 1.5 s and
   2.25 s of a 3 s placement, so everything must show by then; no `'` in single-quoted variable
@@ -180,46 +200,25 @@ Carried over from the PC's memory notes. Treat as settled; don't re-ask.
   a change depends on what an agent reads, run a headless agent (`claude -p`) against a dev
   build. Recipe: [verification.md](verification.md#agent-edit-evaluation-eval-1).
 - `aeroedits do <tool>` can't reach tools behind `more`: use `do more --tool X --args '{…}'`.
-- The old Codex client needed per-tool write approval during editing runs. Treat this as a
-  dated client observation, not a promise about every client; keep the user's authorization.
+- A project gets a new `project` id each time it is opened: read `status` before a change.
+- The dev and the installed app share `%APPDATA%\AeroEdits`. Beside a running installed app, start
+  the dev app with `AEROEDITS_MCP_DEV=dev`, its own `WEBVIEW2_USER_DATA_FOLDER` and
+  `AEROEDITS_GRAPHICS_RUNTIME=<scratch folder>`. Test on a copy of a recording, never the original.
+- Changing a style setting redraws every graphic that uses it, and an export waits for them
+  ([UI-26](ROADMAP.md#ui-26)).
 - Dev build speed: `lto = "off"` and line-table debug info in `[profile.dev]` (22–50 s one-file
   rebuilds); don't bring ThinLTO back. Linking with ONNX ran a 16 GB box out of memory: use
   `CARGO_BUILD_JOBS=1` for `--features parakeet` builds on small VMs.
 - archive.org licence fields are often wrong; check the artist's own page before shipping music.
 
-## Proposal: preview builds of the front end
-
-Built (CL-10, 9 Nov): `npm run build:preview` runs the UI on canned answers, and CI uploads phone
-and desktop screenshots as `ui-screenshots`. Left: hosting a preview per PR, George's call
-(question 6): **Cloudflare Pages** (free, a preview URL per branch, needs an account and an API
-token as a repo secret) or **GitHub Pages** via an Actions artifact (no new account, one URL, no
-per-PR previews). No accounts were created.
-
 ## Questions for George
 
-These do not block documentation maintenance or unrelated mocked fixes.
+None of these blocks other work.
 
-1. **Priority:** answered 7 Dec: [copying styles from videos](ROADMAP.md#style-copying) first,
-   STY-2 as its first run (KIT-5), then the rest of KIT, the 7 Dec skills ideas and the remaining
-   faceless work. Does the long-form → shorts → gaming order still hold after faceless?
-2. **Integration branch:** after fixes, should the recorded `AI-Automation` work merge into
-   main or stay on that branch? Check current PR state before acting; this run did not publish.
-3. **Acceptance environment:** can George use a Windows/macOS machine later for listening,
-   native UI/installer/GPU checks, a real-script voice run and the first private upload?
-   Meanwhile, continue independently with mocks and clearly scoped fixture evidence.
-4. **Private inputs:** are the tutorial/take recordings and projects backed up somewhere an
-   authorized session can fetch? The private media was not inspected in this run.
-5. **Cloud access:** keys are settled (OpenRouter mainly, Treg, Zernio). Still open: a spending
-   limit per session, and whether model/runtime hosts (huggingface.co, nodejs.org,
-   storage.googleapis.com) are allowed.
-6. **Preview delivery:** choose Cloudflare Pages, GitHub Pages, or CI screenshot artifacts
-   only (CL-10). Accounts/secrets are needed only for the chosen hosting path.
-7. **Pending creative/setup checks:** supply STY-2 references (over-face settled 22 Nov: captions may cover the mouth),
-   and a longer real Greek recording later. His 9 Dec review answered the rest: see
-   [Checks waiting on George](ROADMAP.md#checks-waiting-on-george).
-8. **Gaming walkthroughs ([GAM-2](ROADMAP.md#gam-2)):** name a real fullscreen gameplay recording
-   to verify Step 1 (whether AeroShoot captures keys/mouse in fullscreen), and confirm whether car
-   radio / in-game vocal music should be cut as dead time unless you talk over it.
-
-Old branch cleanup is optional repository administration, not a blocker.
-No branches should be deleted merely because the old handoff listed them.
+1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
+   page.
+2. **[PUB-3](ROADMAP.md#pub-3):** how the new way of making thumbnails should work.
+3. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
+4. **A `.aero` recording made on a Mac** for [MAC-13](mac-roadmap.md#mac-13).
+5. **[GAM-2](ROADMAP.md#gam-2):** whether car radio and in-game songs are cut as dead time unless
+   George talks over them.
