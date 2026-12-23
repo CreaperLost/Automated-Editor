@@ -11,8 +11,8 @@ the app's passes over MCP or `aeroedits do`, and the user approves.
 The owner, George, works mostly from a phone through Claude Code cloud sessions until about June
 2027, and only now and then at the Windows PC where the app is installed. Read
 [docs/HANDOFF.md](docs/HANDOFF.md) first (how to work with George from the phone, standing decisions,
-ideas never to re-pitch, gotchas), then pick work from [docs/ROADMAP.md](docs/ROADMAP.md), first
-section first, starting with what [the cloud can finish](docs/HANDOFF.md#what-the-cloud-can-finish).
+ideas never to re-pitch, gotchas), then pick work from [docs/ROADMAP.md](docs/ROADMAP.md) in
+the order of the table at its top, starting with what [the cloud can finish](docs/HANDOFF.md#what-the-cloud-can-finish).
 
 ## Editing a video with the `aeroedits` tools
 

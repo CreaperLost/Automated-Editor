@@ -11,6 +11,34 @@ For implementation PRs, run the touched checks and `scripts/test-all.sh` where s
 paid services. George's priority questions are in [HANDOFF](HANDOFF.md#questions-for-george).
 Sizes: S ≈ two days, M ≈ a week, L > a week.
 
+## The order (George, 23 Dec)
+
+This table decides what comes next; the sections below hold the details, and their own "Then",
+"Next" and "Later" no longer say when. Take the first block that is not done.
+
+| # | Block | Items |
+|---|---|---|
+| 1 | Lighter tests | [QUAL-9](#qual-9) |
+| 2 | GTA fixes from George: face never covered, louder clips, B-roll shows only the screen | [GFX-12](#gfx-12), [SND-18](#snd-18), [MEM-2](#mem-2) |
+| 3 | Clear to the user: see all before an upload, background work in one list, quick audio switches, voice chain explained | [PUB-4](#pub-4), [UI-26](#ui-26), [SND-16](#snd-16), [SND-17](#snd-17) |
+| 4 | Reliable agent, fewer tokens. **Talk with George first** | [AUTO-4](#auto-4) |
+| 5 | Copy styles from videos, FoltynGaming first | [STY-2 / KIT-5](#sty-2), [KIT-6](#kit-6), [KIT-8](#kit-8), [KIT-9](#kit-9), [KIT-12](#kit-12), [RES-2](#res-2), [RES-3](#res-3), [RES-7](#res-7), [RES-10](#res-10), [RES-11](#res-11), [RES-12](#res-12) |
+| 6 | Agent quality: hear the edit, second reviewer, past mistakes, runs as versions | [HEAR-1](#hear-1), [AGT-8](#agt-8), [EVAL-4](#eval-4), [AGT-7](#agt-7), [EVAL-2](#eval-2), [COST-6](#cost-6), [GFX-11](#gfx-11) |
+| 7 | Better background removal (needs the PC) | [LAY-6](#lay-6) |
+| 8 | More for gaming | [GTA-2](#gta-2), [HYP-1](#hyp-1), [HYP-5](#hyp-5), [HYP-7](#hyp-7), [GAM-1](#gam-1), [GAM-2](#gam-2), [GAM-4](#gam-4) |
+| 9 | Editing extras: camera and voice in sync, versions of a short, websites as B-roll, colour per clip, 3D graphics | [SYNC-1](#sync-1), [VAR-1](#var-1), [WEB-1](#web-1), [GRD-1](#grd-1), [SND-11](#snd-11), [KIT-11](#kit-11) |
+| 10 | Aero Studio, record and live: recorder link, TikTok and Instagram, livestreams | [STU-4](transition-to-aero-studio.md#stu-4), [STU-10](transition-to-aero-studio.md#stu-10), [STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12) |
+| 11 | Faceless videos: new kinds and characters | [FCL](#fcl), [GEN-1](#gen-1), [GEN-2](#gen-2), [GEN-3](#gen-3), [GEN-4](#gen-4), [GEN-5](#gen-5) |
+| 12 | Later: free local model, AI-made shots, learning from George's edits | [EVAL-3](#eval-3), [GEN-6](#gen-6), [RES-9](#res-9), [LOOP-1](#loop-1) |
+| 13 | Aero Studio, base: home screen and the two channels | [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 14 | Thumbnails and Publish pages. **Talk with George first** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 15 | Ideas and research | [TRK-1](#trk-1), [TRK-2](#trk-2), [TRK-3](#trk-3), [TRK-4](#trk-4), [TRK-5](#trk-5), [TRK-6](#trk-6), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+
+Block 10 before 13: the recorder link works from today's app; pages of the new shell (TikTok and
+Instagram, Live) need STU-2 first, so either they get a plain page now or they wait for block 13.
+Items whose only work left is George's look are in [Checks waiting on George](#checks-waiting-on-george)
+and in the "built" rows.
+
 ## Number one: lighter tests
 
 George, 23 Dec: "give this the #1 priority." Do it before anything below: every other item waits on
@@ -57,7 +85,7 @@ app as templates (search `gta` in Media → Graphics), so nothing is left to sav
 | <a id="snd-15"></a>SND-15 | **As few sound effect tracks as possible.** George, 23 Dec: keep them "as minimum as possible without messing up the edit". The GTA 6 edit had four effects tracks where two are enough: `sound_library::free_track` takes the first free track for each new sound, but nothing tidies up when sounds are removed or replaced. After placing, moving or removing effects, repack the unlocked effects tracks to the fewest that hold every sound (only sounds that overlap need another track), drop the empty ones, and never change a sound's time, length or level; music and tracks the user named, locked or muted stay as they are. It is part of the same undo step. Acceptance: that edit's 53 effects land on two tracks with the same start, length and level each, and the mixed sound is the same. | S-M |
 | <a id="pub-3"></a>PUB-3 | **A new way to make thumbnails.** George, 23 Dec: "We will make a new way for thumbnails." The design is his to discuss first. What the test of today's screen (Export, `PackageEditor.tsx`) showed, to keep: (1) a thumbnail can be replaced but never removed, in the app or by an agent; (2) "Choose an image…" makes the picture the thumbnail at once, and he used it by mistake to add his face as a reference; (3) the right button, "Add photo…", sits lower down and stays grey until the photo has a description, without saying so. Whatever comes next: references and the finished thumbnail are clearly apart, and any choice can be undone or removed. The GTA 6 project still holds his photo as its thumbnail: replace it before an upload. | M |
 
-Order: UI-24, UI-26 (SND-16 with it), SCR-2, LAY-6 (after his verdict on the comparison clips), UI-22, UI-21, UI-19, UI-23, UI-20, SND-13, SND-15, SND-12, TAKE-1, SND-14, CHK-4, LAY-7, GFX-12, PUB-4, SND-18, MEM-2, SND-17, FX-7, UI-25, OVL-1, MEM-1. AUTO-4 and PUB-3 wait for the talk with George.
+Order: see [the table at the top](#the-order-george-23-dec).
 
 ### <a id="auto-4"></a>AUTO-4: the whole AI side, reviewed for tokens and reliability (L)
 
