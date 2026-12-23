@@ -319,6 +319,7 @@ const CLIPS = [
     lengthUs: 5_000_000,
   },
   { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
+  { id: "clip-2", title: "One more try", sourceStartUs: 0, sourceEndUs: 3_000_000, layout: CLIP_LAYOUT, lengthUs: 3_000_000, editedStartUs: 0, editedEndUs: 3_000_000 },
 ];
 
 /** A graphic on its own Graphics track and a layout section, so the timeline's right-click menus
@@ -571,6 +572,7 @@ function packageOf(target: string, next?: object) {
 
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
+  if (cmd === "short_preview_frame") return fetch(frameUrl).then((r) => r.arrayBuffer());
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
   if (cmd === "project_clip_thumbnails") return thumbnails((args.timesUs as number[]) ?? []);
   if (cmd === "pick_project_folder") return PROJECT_PATH;

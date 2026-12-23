@@ -33,11 +33,11 @@ export const ChangesSinceExport: React.FC<{
   if (!view || view.noneYet) return null;
   const when = view.finishedAt ? ` (${view.finishedAt})` : "";
   if (view.changes.length === 0) {
-    return <p className="mx-6 mb-6 text-meta text-studio-500">Nothing changed since the last video export{when}.</p>;
+    return <p className="text-meta text-studio-500">Nothing changed since the last video export{when}.</p>;
   }
   const count = view.changes.length + view.more;
   return (
-    <details open className="mx-6 mb-6 rounded-control border border-studio-800 bg-studio-850 px-4 py-2.5 text-label">
+    <details className="rounded-control border border-studio-800 bg-studio-850 px-4 py-2.5 text-label">
       <summary className="cursor-pointer text-studio-200">
         <History className="inline w-4 h-4 mr-1 -mt-0.5 text-studio-400" />
         Changed since the last video export{when}: {count} {count === 1 ? "change" : "changes"}

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Download, Film, FolderOpen, ListPlus, X, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Download, Film, FolderOpen, ListPlus, Upload, XCircle } from "lucide-react";
 import { api, PREVIEW_FRAME_HEADER } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import { FILE_MANAGER } from "../../lib/projectActions";
@@ -7,14 +7,15 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useNotesStore } from "../../stores/notesStore";
 import { useDebouncedSave } from "../../hooks/useDebouncedSave";
 import { CheckPanel } from "./CheckPanel";
-import { DeliveryList } from "./DeliveryList";
+import { DeliveryList, type Deliveries } from "./DeliveryList";
+import { activeExport, finishedFile } from "../../lib/exportTargets";
+import { exportShorts, useShortsStore } from "../../stores/shortsStore";
 import { ChangesSinceExport } from "./ChangesSinceExport";
 import { SpendSummary } from "./SpendSummary";
-import { PackageCard } from "./PackageCard";
-import { useUploadPage } from "../../stores/uploadPageStore";
 import { ExportLog } from "./ExportLog";
-import { Button, IconButton, Segmented, cn, DialogBackdrop } from "../ui";
+import { Button, Segmented, cn } from "../ui";
 import type {
+  DeliveryView,
   ExportFileKind,
   ExportPreferences,
   ExportQuality,
@@ -25,7 +26,6 @@ import type {
 } from "../../lib/types";
 import { PresetMarks } from "../presets/PresetMarks";
 import { useUiMode } from "../../stores/uiModeStore";
-import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 /** Base 16:9 sizes; the backend fits them to the canvas aspect ratio. */
 const RESOLUTIONS = [
@@ -49,7 +49,6 @@ const OTHER_FILES: { kind: ExportFileKind; label: string; hint: string }[] = [
   { kind: "wav", label: "Audio", hint: "The sound alone, as a WAV file" },
   { kind: "editor", label: "For editors", hint: "The cut as timeline files for Premiere, Resolve or Final Cut, with each graphic as a see-through MOV" },
 ];
-const NO_SHORTS: Short[] = [];
 const MIN_MBPS = 1;
 const MAX_MBPS = 200;
 
@@ -95,27 +94,45 @@ function formatBytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
 
-interface ExportDialogProps {
+export interface ExportStepProps {
+  projectHandle: string;
+  /** The short or clip the page is about; none is the full video. */
+  short?: Short;
+  /** Everything Export was clicked for. */
+  targets: string[];
   aspectRatio: string;
   editedDurationUs: number;
   destination: string;
   exportJob?: ExportStatus;
+  deliveries: Deliveries;
   onChooseDestination: () => void;
   /** `queue`: wait behind the export running instead of being refused. */
   onStart: (settings: ExportSettings, queue?: boolean) => void;
   onCancel: () => void;
+  /** Back to editing, where a moment can be seen. */
   onClose: () => void;
+  onUpload: (row?: DeliveryView) => void;
+  /** A subtitle file and the like was saved: the list of exports has it. */
+  onSaved: () => void;
 }
 
-export const ExportDialog: React.FC<ExportDialogProps> = ({
+/// Step 1 of the Export page (UI-32): the file. The choices in the middle; on the right what comes
+/// out, the check of the edit, and the button.
+export const ExportStep: React.FC<ExportStepProps> = ({
+  projectHandle,
+  short,
+  targets,
   aspectRatio,
   editedDurationUs,
   destination,
   exportJob,
+  deliveries,
   onChooseDestination,
   onStart,
   onCancel,
   onClose,
+  onUpload,
+  onSaved,
 }) => {
   const [preferences, setPreferences] = useState<ExportPreferences>(
     () => useProjectStore.getState().openedProject?.export ?? DEFAULT_PREFERENCES,
@@ -143,12 +160,6 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
       ? Math.min(1, exportJob.progressNumerator / exportJob.progressDenominator)
       : 0;
 
-  // The upload page lies over this one: Escape closes it first.
-  const uploadPageOpen = useUploadPage((s) => !!s.open);
-  useEscapeKey(() => {
-    if (!uploadPageOpen) onClose();
-  });
-
   const chosenSettings = (): ExportSettings => ({
     videoCodec: "h264",
     audioCodec: "aac",
@@ -158,35 +169,30 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     quality: custom ? "high" : (preferences.quality as ExportQuality),
     bitrateKbps: custom ? Math.round(preferences.mbps * 1000) : null,
   });
-  // Which video this page is about: the whole edit, or one short or clip (PUB-4).
-  const shorts = useProjectStore((s) => s.openedProject?.shorts) ?? NO_SHORTS;
-  const [picked, setPicked] = useState(() => useProjectStore.getState().openedProject?.shortView ?? "video");
-  const short = shorts.find((s) => s.id === picked);
   const target = short ? short.id : "video";
-  const [started, setStarted] = useState<string>();
+  const several = targets.length > 1;
+  const active = activeExport(deliveries.rows, target);
+  const finished = finishedFile(deliveries.rows, target);
   const [startError, setStartError] = useState<string>();
-  const start = (queue = false) => {
+  // Between the press and the list knowing about it, a second press would export them twice.
+  const waiting = useShortsStore((s) => targets.some((id) => s.exports[id]?.state === "waiting" || s.exports[id]?.state === "running"));
+  const start = (queue = false, ids = targets) => {
     if (custom && !mbpsValid) return;
     setStartError(undefined);
-    if (short) {
-      const handle = useProjectStore.getState().openedProject?.projectHandle;
-      // Its progress shows in the list of exports below and in the bar at the bottom.
-      if (handle)
-        void api
-          .projectShortExport(handle, short.id, chosenSettings(), queue || exporting)
-          .then((status) => {
-            if (status.state === "failed") setStartError(status.failure?.message ?? "The export did not start");
-            else setStarted(status.jobId);
-          })
-          .catch((err) => setStartError(String(err)));
-      return;
+    // Each short's progress shows in the list on the left and in the exports below.
+    const shortIds = ids.filter((id) => id !== "video");
+    if (ids.includes("video")) onStart(chosenSettings(), queue || several);
+    if (shortIds.length > 0) {
+      void exportShorts(shortIds, chosenSettings()).then(() => {
+        const failed = Object.values(useShortsStore.getState().exports).find((e) => e.state === "failed");
+        if (failed) setStartError(failed.message ?? "The export failed");
+      });
     }
-    onStart(chosenSettings(), queue);
   };
   // The whole video at 9:16, queued behind any export running: it shows in the list of exports.
   const [vertical, setVertical] = useState<{ queued?: boolean; error?: string }>();
   const startVertical = async () => {
-    if (!projectHandle || (custom && !mbpsValid)) return;
+    if (custom && !mbpsValid) return;
     try {
       await api.projectVerticalExport(projectHandle, chosenSettings(), true);
       setVertical({ queued: true });
@@ -208,10 +214,9 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     let url: string | undefined;
     let current = true;
     setThumbnail(undefined);
-    const handle = useProjectStore.getState().openedProject?.projectHandle;
     const picture =
-      short && handle
-        ? api.shortPreviewFrame(handle, short.id, short.layout, 0)
+      short
+        ? api.shortPreviewFrame(projectHandle, short.id, short.layout, 0)
         : api.previewFrame(0, 0).then((buffer) => (buffer.byteLength <= PREVIEW_FRAME_HEADER ? null : buffer.slice(PREVIEW_FRAME_HEADER)));
     void picture
       .then((jpeg) => {
@@ -228,24 +233,31 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   }, [target]);
 
   // Subtitles, transcript, sound and the editors' folder go beside the video, named like it.
-  const projectHandle = useProjectStore((s) => s.openedProject?.projectHandle);
   const shortOnShow = useProjectStore((s) => !!s.openedProject?.shortView);
   const [saving, setSaving] = useState<ExportFileKind>();
   const [saved, setSaved] = useState<{ path?: string; error?: string }>();
   const saveFile = async (kind: ExportFileKind) => {
-    if (!projectHandle) return;
     setSaving(kind);
     setSaved(undefined);
     try {
       const stem = destination?.replace(/\.[^./\\]*$/, "");
-      const beside = stem ? (kind === "editor" ? `${stem} for editors` : `${stem}.${kind}`) : null;
-      setSaved({ path: await api.exportFile(projectHandle, kind, null, beside) });
+      // A short's files are named after it, beside the project.
+      const beside = stem && !short ? (kind === "editor" ? `${stem} for editors` : `${stem}.${kind}`) : null;
+      setSaved({ path: await api.exportFile(projectHandle, kind, short?.id ?? null, beside) });
+      onSaved();
     } catch (err) {
       setSaved({ error: String(err) });
     } finally {
       setSaving(undefined);
     }
   };
+
+  // Open by itself while something waits or runs.
+  const busyList = deliveries.rows.some((r) => r.state === "queued" || r.state === "running");
+  const [pastOpen, setPastOpen] = useState(false);
+  useEffect(() => {
+    if (busyList) setPastOpen(true);
+  }, [busyList]);
 
   const field = (label: string, control: React.ReactNode, hint?: React.ReactNode) => (
     <div className="space-y-1.5">
@@ -255,63 +267,18 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
     </div>
   );
 
+  const canStart = !(custom && !mbpsValid);
+  const showsIt = (useProjectStore((s) => s.openedProject?.shortView) ?? "video") === target;
+  const goTo = (timeUs: number) => {
+    seekPlayback(timeUs);
+    onClose();
+  };
   return (
-    <DialogBackdrop onClose={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="export-dialog-title"
-        className="w-full max-w-3xl bg-studio-900 border border-studio-700 rounded-panel shadow-dialog overflow-hidden flex flex-col max-h-[90vh]"
-      >
-        <div className="px-6 py-4 border-b border-studio-800 flex items-start justify-between gap-4">
-          <div>
-            <h2 id="export-dialog-title" className="text-heading text-studio-100">
-              Export video
-            </h2>
-            <p className="text-label text-studio-400">{short ? "An MP4 file of this short or clip" : "An MP4 file of the whole edit"}</p>
-          </div>
-          {shorts.length > 0 && (
-            <label className="ml-auto flex min-w-0 items-center gap-2 text-label text-studio-300">
-              This page is about
-              <select className="ui-field max-w-64 min-w-0" value={target} onChange={(e) => { setPicked(e.target.value); setStarted(undefined); setStartError(undefined); }} aria-label="Which video">
-                <option value="video">Full video</option>
-                {shorts.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.take ? "Short" : "Clip"}: {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <IconButton icon={X} label="Close (Esc)" onClick={onClose} />
-        </div>
-
-        <div className="flex-1 min-h-0 overflow-y-auto">
-          <div className="grid gap-6 p-6 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            {/* What comes out */}
-            <div className="space-y-3">
-              <div
-                className="w-full rounded-control overflow-hidden border border-studio-700 bg-studio-950 flex items-center justify-center"
-                style={{ aspectRatio: `${outWidth} / ${outHeight}`, maxHeight: 320 }}
-              >
-                {thumbnail ? (
-                  <img src={thumbnail} alt={short ? `${short.title}: its first frame` : "The video at the playhead"} className="w-full h-full object-contain" />
-                ) : (
-                  <Film className="w-8 h-8 text-studio-600" aria-hidden />
-                )}
-              </div>
-              <div className="space-y-0.5">
-                <p className="text-body font-medium text-studio-100 tabular-nums">
-                  {length} · {outWidth} × {outHeight} · {preferences.fps} fps
-                </p>
-                <p className="text-label text-studio-400">MP4 · H.264 video · AAC audio · {shape} canvas</p>
-              </div>
-            </div>
-
-            {/* The choices, beside the picture */}
-            <div className="space-y-3 min-w-0">
-            <PresetMarks part="export" />
-            <fieldset disabled={exporting} className="space-y-5 min-w-0 disabled:opacity-60">
+    <>
+      <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5" aria-label="Export the file" role="region">
+        <div className="mx-auto max-w-3xl space-y-5">
+          <PresetMarks part="export" />
+          <fieldset disabled={exporting} className="space-y-5 min-w-0 disabled:opacity-60">
               {field(
                 "Quality",
                 <div role="radiogroup" aria-label="Export quality" className="grid grid-cols-3 gap-2">
@@ -350,6 +317,71 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                   </Button>
                 </div>,
               )}
+            {/* Subtitles and the like can be saved while a video exports. */}
+          </fieldset>
+              {field(
+                "Also save",
+                <div className="flex flex-wrap gap-2">
+                  {OTHER_FILES.map((file) => (
+                    <Button
+                      key={file.kind}
+                      size="sm"
+                      variant="secondary"
+                      title={file.hint}
+                      disabled={saving !== undefined}
+                      onClick={() => void saveFile(file.kind)}
+                    >
+                      {saving === file.kind ? "Saving…" : file.label}
+                    </Button>
+                  ))}
+                  {!short && <Button
+                    size="sm"
+                    variant="secondary"
+                    title="The whole video at 9:16: stacked as a short, the screen following the clicks and typing"
+                    disabled={vertical?.queued}
+                    onClick={() => void startVertical()}
+                  >
+                    {vertical?.queued ? "9:16 queued" : "9:16 version"}
+                  </Button>}
+                </div>,
+                vertical?.error ? (
+                  <span role="alert" className="text-danger-fg">
+                    {vertical.error}
+                  </span>
+                ) : saved?.error ? (
+                  <span role="alert" className="text-danger-fg">
+                    {saved.error}
+                  </span>
+                ) : saved?.path ? (
+                  <span className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0 truncate font-mono select-text" title={saved.path}>
+                      Saved {saved.path}
+                    </span>
+                    <button type="button" className="shrink-0 underline hover:text-studio-200" onClick={() => void api.showInFinder(saved.path!)}>
+                      Show
+                    </button>
+                  </span>
+                ) : (
+                  "Subtitles and the transcript follow the cuts, as the captions do. Graphics go in a folder, named by where each starts. Saved beside the video."
+                ),
+              )}
+          {!short && (
+            <ChangesSinceExport
+              projectHandle={projectHandle}
+              revision={revision}
+              refreshKey={`${exportJob?.jobId}:${exportJob?.state}`}
+              onShow={goTo}
+              onNote={
+                shortOnShow
+                  ? undefined
+                  : (timeUs) => {
+                      onClose();
+                      void useNotesStore.getState().start(timeUs);
+                    }
+              }
+            />
+          )}
+          <fieldset disabled={exporting} className="space-y-5 min-w-0 disabled:opacity-60">
               <button
                 type="button"
                 aria-expanded={advanced}
@@ -417,79 +449,42 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                   )}
                 </label>
               )}
-              {field(
-                "Other files",
-                <div className="flex flex-wrap gap-2">
-                  {OTHER_FILES.map((file) => (
-                    <Button
-                      key={file.kind}
-                      size="sm"
-                      variant="secondary"
-                      title={file.hint}
-                      disabled={saving !== undefined}
-                      onClick={() => void saveFile(file.kind)}
-                    >
-                      {saving === file.kind ? "Saving…" : file.label}
-                    </Button>
-                  ))}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    title="The whole video at 9:16: stacked as a short, the screen following the clicks and typing"
-                    disabled={vertical?.queued}
-                    onClick={() => void startVertical()}
-                  >
-                    {vertical?.queued ? "9:16 queued" : "9:16 version"}
-                  </Button>
-                </div>,
-                vertical?.error ? (
-                  <span role="alert" className="text-danger-fg">
-                    {vertical.error}
-                  </span>
-                ) : saved?.error ? (
-                  <span role="alert" className="text-danger-fg">
-                    {saved.error}
-                  </span>
-                ) : saved?.path ? (
-                  <span className="flex items-center gap-2">
-                    <span className="flex-1 min-w-0 truncate font-mono select-text" title={saved.path}>
-                      Saved {saved.path}
-                    </span>
-                    <button type="button" className="shrink-0 underline hover:text-studio-200" onClick={() => void api.showInFinder(saved.path!)}>
-                      Show
-                    </button>
-                  </span>
-                ) : (
-                  "Subtitles and the transcript follow the cuts, as the captions do. Graphics go in a folder, named by where each starts. Saved beside the video."
-                ),
-              )}
               </div>
               )}
-            </fieldset>
+          </fieldset>
+          <details className="rounded-control border border-studio-800 px-4 py-2.5 text-label" open={pastOpen} onToggle={(e) => setPastOpen(e.currentTarget.open)}>
+            <summary className="cursor-pointer text-studio-200">
+              {deliveries.rows.length > 0 ? `Exports of this project (${deliveries.rows.length}) and money spent` : "Money spent on this video"}
+            </summary>
+            <div className="mt-3 space-y-3">
+              <DeliveryList projectHandle={projectHandle} revision={revision} deliveries={deliveries} onUpload={onUpload} />
+              <SpendSummary projectHandle={projectHandle} refreshKey={`${revision}:${exportJob?.state}`} />
             </div>
-          </div>
+          </details>
+        </div>
+      </div>
 
-          {projectHandle && (
-            <PackageCard
-              projectHandle={projectHandle}
-              target={target}
-              label={short ? short.title : "Full video"}
-              refreshKey={`${revision}:${exportJob?.jobId}:${exportJob?.state}`}
-            />
-          )}
-
-          <div className="px-6 pb-6">
-            <CheckPanel
-              disabled={exporting}
-              onShow={(timeUs) => {
-                seekPlayback(timeUs);
-                onClose();
-              }}
-            />
-          </div>
-
-          {exportJob && exportJob.state !== "idle" && (
-            <div className="mx-6 mb-6 space-y-2 rounded-control border border-studio-800 bg-studio-850 p-4">
+      <aside aria-label="What comes out" className="w-[44%] max-w-[640px] min-w-[340px] shrink-0 flex flex-col border-l border-studio-800">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+              <div
+                className="mx-auto max-w-full rounded-control overflow-hidden border border-studio-700 bg-studio-950 flex items-center justify-center"
+                style={{ aspectRatio: `${outWidth} / ${outHeight}`, ...(outHeight > outWidth ? { height: "48vh" } : { width: "100%", maxHeight: "48vh" }) }}
+              >
+                {thumbnail ? (
+                  <img src={thumbnail} alt={short ? `${short.title}: its first frame` : "The video at the playhead"} className="w-full h-full object-contain" />
+                ) : (
+                  <Film className="w-8 h-8 text-studio-600" aria-hidden />
+                )}
+              </div>
+              <div className="space-y-0.5">
+                <p className="text-body font-medium text-studio-100 tabular-nums">
+                  {length} · {outWidth} × {outHeight} · {preferences.fps} fps
+                </p>
+                <p className="text-label text-studio-400">MP4 · H.264 video · AAC audio · {shape} canvas</p>
+              </div>
+          <CheckPanel key={target} shortId={short?.id} disabled={exporting} onShow={showsIt ? goTo : undefined} />
+          {!short && exportJob && exportJob.state !== "idle" && (
+            <div className="space-y-2 rounded-control border border-studio-800 bg-studio-850 p-4">
               <div className="flex items-center justify-between text-label">
                 <span className="flex items-center gap-2 font-medium capitalize text-studio-100">
                   {exportJob.state === "completed" && <CheckCircle2 className="w-4 h-4 text-success" />}
@@ -527,69 +522,49 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
               <ExportLog lines={exportJob.log ?? []} failed={exportJob.state === "failed"} />
             </div>
           )}
-          {projectHandle && (
-            <ChangesSinceExport
-              projectHandle={projectHandle}
-              revision={revision}
-              refreshKey={`${exportJob?.jobId}:${exportJob?.state}`}
-              onShow={(timeUs) => {
-                seekPlayback(timeUs);
-                onClose();
-              }}
-              onNote={
-                shortOnShow
-                  ? undefined
-                  : (timeUs) => {
-                      onClose();
-                      void useNotesStore.getState().start(timeUs);
-                    }
-              }
-            />
-          )}
-          {projectHandle && (
-            <DeliveryList projectHandle={projectHandle} revision={revision} refreshKey={`${exportJob?.jobId}:${exportJob?.state}:${saved?.path}:${started}`} />
-          )}
-          {projectHandle && (
-            <div className="px-6 pb-6">
-              <SpendSummary projectHandle={projectHandle} refreshKey={`${revision}:${exportJob?.state}`} />
+          {short && active && (
+            <div className="space-y-2 rounded-control border border-studio-800 bg-studio-850 p-4" role="status">
+              <p className="text-label text-studio-100">{active.state === "running" ? `Exporting ${Math.round(active.progress * 100)}%` : "Waiting its turn"}</p>
+              <div className="h-1.5 rounded-full bg-studio-800 overflow-hidden">
+                <div className="h-full bg-accent-hover transition-[width]" style={{ width: `${active.progress * 100}%` }} />
+              </div>
             </div>
           )}
         </div>
-
-        <div className="px-6 py-4 border-t border-studio-800 flex items-center justify-end gap-2">
+        <div className="shrink-0 border-t border-studio-800 p-4 space-y-2">
           {startError && (
-            <p role="alert" className="mr-auto min-w-0 truncate text-label text-danger-fg" title={startError}>
+            <p role="alert" className="text-label text-danger-fg">
               {startError}
             </p>
           )}
-          {started && !startError && <p className="mr-auto text-label text-studio-300">Exporting: see the list of exports above.</p>}
-          {exporting ? (
-            <>
-              <Button variant="danger" icon={XCircle} onClick={onCancel}>
+          {finished && !finished.older && !active && (
+            <Button variant="secondary" className="w-full" icon={Upload} onClick={() => onUpload()}>
+              Next: upload to YouTube
+            </Button>
+          )}
+          {active || (!short && exporting) ? (
+            <div className="flex gap-2">
+              <Button variant="danger" className="flex-1" icon={XCircle} onClick={() => (short && active ? deliveries.run(api.exportCancel(active.jobId)) : onCancel())}>
                 Cancel export
               </Button>
               <Button
                 variant="secondary"
+                className="flex-1"
                 icon={ListPlus}
-                disabled={custom && !mbpsValid}
+                disabled={!canStart}
                 title="Export with these settings after the one running, from the edit as it is now"
-                onClick={() => start(true)}
+                onClick={() => start(true, [target])}
               >
                 Add to queue
               </Button>
-            </>
+            </div>
           ) : (
-            <>
-              <Button variant="ghost" onClick={onClose}>
-                Close
-              </Button>
-              <Button variant="primary" size="lg" icon={Download} disabled={custom && !mbpsValid} onClick={() => start()}>
-                {short ? (short.take ? "Export this short" : "Export this clip") : "Export video"}
-              </Button>
-            </>
+            <Button variant="primary" size="lg" className="w-full" icon={Download} disabled={!canStart || waiting} onClick={() => start(exporting)}>
+              {several ? `Export ${targets.length} videos` : short ? (short.take ? "Export this short" : "Export this clip") : "Export video"}
+            </Button>
           )}
         </div>
-      </div>
-    </DialogBackdrop>
+      </aside>
+    </>
   );
 };

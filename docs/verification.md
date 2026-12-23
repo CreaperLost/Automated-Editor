@@ -9,6 +9,16 @@ How to try each check his 9 Dec review asked about. Each needs a project with a 
 recording unless it says otherwise; "ask your agent" means Claude Code or Codex with the app open.
 
 <a id="new-in-batch-b"></a>
+### New in the layout build
+
+- **UI-29, one layout.** Edit one real video from start to end. Move a panel, close the app, open it.
+  Judge: is anything harder to reach than before, and did your change stay?
+- **UI-30, fill the window.** Point at the timeline and press **F**, then **F** again; the same over the
+  preview while it plays. Judge: does the picture play on, and is everything back as it was?
+- **UI-31, rows that fit.** Open a video with many tracks. Judge: can you read every row without scrolling?
+- **UI-32, Export.** Press **Export** in Edit, then in Clips with three ticked. Open **Upload to YouTube**.
+  Judge: does the page show all you want to see? (Nothing goes up until you press the upload button.)
+
 ### New in batch B (23 December)
 
 - **UI-26, background work.** Open the GTA 6 project and click the line at the bottom left
@@ -18,11 +28,10 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
   another noise method. Judge: does it light at once, and does the bottom bar show the clean-up?
 - **SND-17, voice help.** In the same place, once the clean-up is done, play **Before** and **After**.
   Judge: do you know what each of the three does, and do you hear the difference?
-- **PUB-4, before an upload.** **Export** → "This page is about" → Clip 1. Change its title, export it,
-  then **Look it over and upload…**. Judge: does the page show all you want to see? (Close it: nothing goes up
+- **PUB-4, before an upload.** In **Clips**, open Clip 1 → **Export** → **Upload to YouTube**. Change its title and
+  export it. Judge: does the page show all you want to see? (Close it: nothing goes up
   until you press Upload.)
-- **UI-27, Shorts layouts.** In **Shorts**: **File** → **Tall preview**, then **Preview over the
-  timeline**. Judge: which one do you keep, and does the divider go small enough?
+- **UI-27, Shorts layouts.** In **Shorts**: **File** → **Layout for tall videos**, and try each. Judge: which one do you keep, and does the divider go small enough?
 - **UI-28, Agent tab.** After an agent run, look at the **Agent** tab. Judge: one scroll bar, and
   does each line say what was added?
 - **FIX-12, updating.** Install this build over the old one while the app is open or just closed. Judge:

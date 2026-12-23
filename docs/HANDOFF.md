@@ -132,7 +132,7 @@ Treat as settled; don't ask again.
   `provider: auto` and don't change app settings.
 - Faceless (7-8 Nov): writing, reviews and storyboard run in the user's agent; the app calls only
   paid media models with the user's keys. Separate graphics on the timeline. Zernio for upload, in
-  the Export dialog for every video. Voice through OpenRouter: "Will",
+  step 2 of the Export page for every video. Voice through OpenRouter: "Will",
   `elevenlabs/eleven-v4-turbo`, 1.2x atempo. X + Reddit (not Bluesky/Threads), TikTok + Instagram
   for shorts, no connected Google/YouTube accounts in Treg, searches only on click, $0.10 guard per
   search.

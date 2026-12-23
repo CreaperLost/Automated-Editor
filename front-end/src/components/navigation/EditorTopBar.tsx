@@ -1,6 +1,7 @@
 import React, { Suspense, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  ArrowLeft,
   AlertCircle,
   Bot,
   Check,
@@ -37,6 +38,7 @@ import {
   applyPresetToWorkspace,
   resetWorkspaceLayout,
 } from "../layout/dockLayout";
+import { useExportPage } from "../../stores/exportPageStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { AgentPill } from "../agent/AgentActivity";
 import { PresetMenu } from "../presets/PresetMenu";
@@ -88,6 +90,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   const shape = useSettingsStore((s) => videoShape(workspace, s.canvas.aspectRatio));
   // Faceless is a tab only for a faceless production.
   const faceless = useFacelessStore((s) => s.production);
+  const exportPage = useExportPage((s) => !!s.open && s.open.projectHandle === project?.projectHandle);
   const bindings = useHotkeyStore((s) => s.bindings);
   const advancedSettings = useUiMode((s) => s.advanced);
   const setAdvancedSettings = useUiMode((s) => s.setAdvanced);
@@ -209,7 +212,10 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
             label="Workspace"
             className="self-stretch"
             value={workspace}
-            onChange={setWorkspace}
+            onChange={(next) => {
+              useExportPage.getState().close();
+              setWorkspace(next);
+            }}
             items={[
               { value: "edit", label: "Edit", title: "Edit the video on the timeline" },
               { value: "shorts", label: "Shorts", title: "Shorts from a take: your camera and voice, with footage and graphics from this video under it" },
@@ -233,6 +239,11 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
         {project ? (
           <>
             <AgentPill />
+            {exportPage ? (
+              <Button variant="secondary" icon={ArrowLeft} onClick={() => useExportPage.getState().close()} title="The editor, as you left it (Esc)">
+                Back to editing
+              </Button>
+            ) : (
             <Button
               variant="primary"
               icon={exporting ? Loader2 : Download}
@@ -243,6 +254,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
             >
               {exporting ? `Exporting ${exportPercent}%` : "Export"}
             </Button>
+            )}
           </>
         ) : (
           <>

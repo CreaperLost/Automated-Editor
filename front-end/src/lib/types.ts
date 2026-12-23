@@ -1707,7 +1707,7 @@ export interface CleanupSettings {
   muteOnly: boolean;
 }
 
-/** What the Export dialog starts with. */
+/** What the Export page starts with. */
 export interface ExportPreferences {
   resolution: string;
   fps: number;
@@ -3173,14 +3173,3 @@ export interface BackgroundJob {
 }
 
 export type JobAsk = "pause" | "resume" | "cancel" | "again" | "dismiss";
-
-/** What the upload page opens on: a finished export, and the release an agent asked for. */
-export interface UploadPageTarget {
-  target: string;
-  label: string;
-  file: string;
-  durationUs?: number;
-  older?: boolean;
-  /** An agent asks for this upload; it waits for the user's Upload. */
-  asked?: PublishRelease;
-}

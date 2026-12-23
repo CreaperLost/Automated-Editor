@@ -790,7 +790,7 @@ export const api = {
   /** What the project's cleanup passes start from; one undo step. */
   projectCleanupSet: (projectHandle: string, expectedRevision: number, cleanup: CleanupSettings) =>
     invokeTauri<OpenedProject>("project_cleanup_set", { projectHandle, expectedRevision, cleanup }),
-  /** What the project's Export dialog starts with; one undo step. */
+  /** What the project's Export page starts with; one undo step. */
   projectExportSet: (projectHandle: string, expectedRevision: number, exportPreferences: ExportPreferences) =>
     invokeTauri<OpenedProject>("project_export_set", { projectHandle, expectedRevision, export: exportPreferences }),
   /** Every style and, with a project, its style. */
