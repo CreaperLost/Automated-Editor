@@ -12,12 +12,10 @@ export const MIN_TIMELINE_ZOOM = 1;
 export const MAX_TIMELINE_ZOOM = 64;
 
 /** Lane heights by kind of lane, remembered on this machine. */
-const LANE_HEIGHT_KEY = "aeroedits.laneHeights.v2";
+const LANE_HEIGHT_KEY = "aeroedits.laneHeights.v3";
 export const MIN_LANE_PX = 28;
 export const MAX_LANE_PX = 240;
 export const LANE_DEFAULTS = {
-  "lane:video": 52,
-  "lane:audio": 52,
   "lane:zooms": 36,
   "lane:captions": 44,
 } as const;
@@ -37,7 +35,7 @@ export const TRACK_TONE = {
   zoom: "bg-zoom",
 } as const;
 
-function loadLaneHeights(): Partial<Record<LaneKind, number>> {
+function loadLaneHeights(): Record<string, number> {
   try {
     const stored = JSON.parse(window.localStorage.getItem(LANE_HEIGHT_KEY) ?? "null");
     if (stored && typeof stored === "object") return stored;
@@ -47,26 +45,39 @@ function loadLaneHeights(): Partial<Record<LaneKind, number>> {
   return {};
 }
 
-/** Lane heights per kind of lane, resizable and remembered. */
+/**
+ * The heights the user gave rows by hand, remembered: a track's by its number ("V1"), a lane's by
+ * its kind. A row without one fits by itself (`lib/laneFit.ts`).
+ */
 export function useLaneHeights() {
   const [heights, setHeights] = useState(loadLaneHeights);
+  const save = (next: Record<string, number>) => {
+    try {
+      window.localStorage.setItem(LANE_HEIGHT_KEY, JSON.stringify(next));
+    } catch {
+      // Not remembering the height is harmless.
+    }
+    return next;
+  };
   const height = (kind: LaneKind) => heights[kind] ?? LANE_DEFAULTS[kind];
-  const setHeight = (kind: LaneKind, value: number | null) =>
+  const byHand = (row: string): number | undefined => heights[row];
+  const setHeight = (row: string, value: number | null) =>
     setHeights((current) => {
       const next = { ...current };
-      if (value === null) delete next[kind];
-      else next[kind] = Math.round(Math.max(MIN_LANE_PX, Math.min(MAX_LANE_PX, value)));
-      try {
-        window.localStorage.setItem(LANE_HEIGHT_KEY, JSON.stringify(next));
-      } catch {
-        // Not remembering the height is harmless.
-      }
-      return next;
+      if (value === null) delete next[row];
+      else next[row] = Math.round(Math.max(MIN_LANE_PX, Math.min(MAX_LANE_PX, value)));
+      return save(next);
     });
-  return { height, setHeight };
+  /** Forgets the hand-given heights of `rows`. */
+  const fitAll = (rows: string[]) => setHeights((current) => save(Object.fromEntries(Object.entries(current).filter(([row]) => !rows.includes(row)))));
+  return { heights, height, byHand, setHeight, fitAll };
 }
 
-/** The grip under a lane header: drag to resize every lane of its kind, double-click to reset. */
+/** Between two rows of the timeline (`space-y-1`), and over the first and under the last (`py-1`). */
+export const ROW_GAP_PX = 4;
+export const LANES_PAD_PX = 4;
+
+/** The grip under a lane header: drag to resize the row, double-click to let it fit by itself again. */
 export const ResizeGrip: React.FC<{
   label: string;
   height: number;
@@ -78,7 +89,7 @@ export const ResizeGrip: React.FC<{
       role="separator"
       aria-orientation="horizontal"
       aria-label={`Resize ${label}`}
-      title="Drag to resize, double-click to reset"
+      title="Drag to resize; double-click to let it fit by itself"
       className="absolute left-0 right-0 -bottom-1.5 h-3 z-10 cursor-ns-resize group flex items-center justify-center"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -129,9 +140,10 @@ export const HeaderRow: React.FC<{
     <span className={cn("absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r", TRACK_TONE[tone])} aria-hidden />
     {grip}
     <Icon className={cn("w-4 h-4 shrink-0", dim ? "text-studio-600" : "text-studio-400")} aria-hidden />
-    <div className={cn("min-w-0 flex-1", height >= 40 ? "leading-tight" : "flex items-baseline gap-2")}>
+    <div className={cn("min-w-0 flex-1", height >= 40 && "leading-tight")}>
       <div className={cn("text-label font-medium truncate", dim ? "text-studio-500" : "text-studio-100")}>{name}</div>
-      {meta && <div className="text-meta text-studio-500 truncate">{meta}</div>}
+      {/* A low row has room for the name only. */}
+      {meta && height >= 40 && <div className="text-meta text-studio-500 truncate">{meta}</div>}
     </div>
     {actions && <div className="flex items-center gap-0.5 shrink-0">{actions}</div>}
   </div>
