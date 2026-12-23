@@ -234,6 +234,9 @@ creator. Claude's suggestions; George picks, and the choice goes in [STY-2](ROAD
 | Claim, test, verdict | The gaming shorts |
 | Ours | Each claim ends in a printed slip with its proof and verdict; the slips pile up and are counted at the end |
 
+Rough samples of all three beside their references, drawn on 23 December, are on the MacBook in the
+research folder's `style-boards`.
+
 All three leave out: several looks in one video, white flashes, and music closer than 13 dB to the
 voice. Colours and letters are chosen fresh when the samples are made.
 
