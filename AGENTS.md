@@ -116,6 +116,7 @@ show that a pipeline change works; describe what the frames show in the PR.
   open the PR only after function and quality are checked locally; no drive-by refactors.
 - Run `bash scripts/test-all.sh` (or at least the parts your change touches) before finishing,
   and say in the PR what you ran and what passed. CI runs the same on every PR.
+  The macOS job is optional: merge without waiting for it, and note a real failure in the Mac roadmap.
 - PR description: **what changed**, **how it was verified** (commands and results, the smoke
   test's summary line), and **what George should check** (the click path to it, and what the frame
   snapshots you looked at show).
