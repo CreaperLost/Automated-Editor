@@ -6,8 +6,9 @@ import { seekPlayback } from "../../lib/playbackControl";
 import { formatTime } from "../../lib/format";
 import type { NoteView } from "../../lib/types";
 import { Badge, Button, EmptyState, Help, IconButton, List, Panel, Row, RowTime, Segmented, TopBar, useListKeysFor } from "../ui";
+import { ScriptEditor } from "./ScriptEditor";
 
-type Shown = "open" | "done";
+type Shown = "open" | "done" | "script";
 
 /** By their place in the video now, the cut ones last. */
 const byTime = (a: NoteView, b: NoteView) => (a.editedUs ?? Infinity) - (b.editedUs ?? Infinity) || 0;
@@ -22,7 +23,7 @@ export const NotesPanel: React.FC = () => {
   const [shown, setShown] = useState<Shown>("open");
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
 
-  const items = notes.filter((n) => !n.closed === (shown === "open")).sort(byTime);
+  const items = notes.filter((n) => !n.closed === (shown !== "done")).sort(byTime);
   const show = (note: NoteView) => {
     if (note.editedUs === null) return;
     seekPlayback(note.editedUs);
@@ -60,13 +61,16 @@ export const NotesPanel: React.FC = () => {
             options={[
               { value: "open", label: `Open ${open}` },
               { value: "done", label: `Done ${notes.length - open}` },
+              { value: "script", label: "Script" },
             ]}
           />
         </TopBar>
       }
     >
       {error && <p role="alert" className="px-3 py-2 text-label text-danger-fg">{error}</p>}
-      {items.length === 0 ? (
+      {shown === "script" ? (
+        <ScriptEditor key={project.projectHandle} projectHandle={project.projectHandle} />
+      ) : items.length === 0 ? (
         <EmptyState>
           {shown === "open" ? "No open notes." : "No notes are done yet."}
           <Help>Pause where something is wrong and add a note, with a circle on the picture if it helps. Or say it while you record: “Editor, zoom in here”. Then ask your agent to go through your notes.</Help>

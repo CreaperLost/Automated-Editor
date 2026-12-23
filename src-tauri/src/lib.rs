@@ -2012,6 +2012,22 @@ async fn source_search(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn project_script(state: State<'_, AppState>, project_handle: String) -> Result<String, String> {
+    commands::notes::project_script_impl(&state, project_handle)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn project_script_save(
+    state: State<'_, AppState>,
+    project_handle: String,
+    text: String,
+) -> Result<(), String> {
+    commands::notes::project_script_save_impl(&state, project_handle, text)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn project_notes(
     state: State<'_, AppState>,
     project_handle: String,
@@ -4417,6 +4433,8 @@ pub fn run() {
             noise_review,
             project_noise_mutes,
             apply_jump_cuts,
+            project_script,
+            project_script_save,
             project_notes,
             project_note_anchor,
             project_note_add,

@@ -22,6 +22,26 @@ fn with_notes(
     Ok(notes::placed(list, reader.document()))
 }
 
+/// The user's script (SCR-1), "" when there is none.
+pub fn project_script_impl(state: &AppState, project_handle: String) -> Result<String, String> {
+    let opened = state.opened_project.lock();
+    let reader = opened.as_ref().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    Ok(crate::script::load(reader.root())?.unwrap_or_default())
+}
+
+pub fn project_script_save_impl(
+    state: &AppState,
+    project_handle: String,
+    text: String,
+) -> Result<(), String> {
+    let _guard = state.command_lock.lock();
+    let opened = state.opened_project.lock();
+    let reader = opened.as_ref().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    crate::script::save(reader.root(), &text)
+}
+
 fn find<'n>(list: &'n mut [Note], id: &str) -> Result<&'n mut Note, String> {
     list.iter_mut()
         .find(|n| n.id == id)
@@ -246,6 +266,14 @@ mod tests {
         // A deleted note's id is not given again while a later one is there.
         assert_eq!(add("Three").unwrap()[1].note.id, "n3");
         assert!(project_notes_impl(&state, "other".into()).is_err());
+        // The script is kept the same way, and only in the project it was written for.
+        assert_eq!(project_script_impl(&state, handle.clone()).unwrap(), "");
+        project_script_save_impl(&state, handle.clone(), "Open the page.".into()).unwrap();
+        assert_eq!(
+            project_script_impl(&state, handle.clone()).unwrap(),
+            "Open the page."
+        );
+        assert!(project_script_save_impl(&state, "other".into(), "No".into()).is_err());
     }
 
     #[test]
