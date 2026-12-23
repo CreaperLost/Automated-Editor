@@ -14,6 +14,8 @@ pub const FILE: &str = "notes.json";
 pub const MAX_CHARS: usize = 1_000;
 /// The most notes a project keeps.
 pub const MAX_NOTES: usize = 500;
+/// Less of a cut direction than this left over is not heard as words.
+const HEARD_MIN_US: u64 = 150_000;
 /// The smallest a mark can be, as a share of the frame.
 const MIN_SIDE: f32 = 0.005;
 
@@ -95,9 +97,22 @@ pub struct Note {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<Mark>,
     pub created_at: String,
+    /// Set when the user said it while recording ([`crate::directions`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<Spoken>,
     /// Set once it is dealt with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closed: Option<Closed>,
+}
+
+/// The words of a spoken direction, from the note's moment to `end_us` of the same media.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Spoken {
+    pub end_us: u64,
+    /// The user deleted it: kept, so it is not found again, and never shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignored: bool,
 }
 
 /// A note with where it plays now.
@@ -106,8 +121,48 @@ pub struct Note {
 pub struct NoteView {
     #[serde(flatten)]
     pub note: Note,
-    /// Its moment on the edited timeline; none when that was cut away.
+    /// Its moment on the edited timeline; none when that was cut away. A spoken direction
+    /// whose words were cut stays at the place they were.
     pub edited_us: Option<u64>,
+    /// Where the words of a spoken direction are still heard in the edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heard: Option<(u64, u64)>,
+}
+
+/// How far after a cut direction the next kept moment can be and still be its place.
+const PLACE_MAX_US: u64 = 15_000_000;
+
+/// Adds the directions said in the recordings that have no note yet; whether it added any.
+pub fn add_spoken(root: &Path, document: &EditDocument, notes: &mut Vec<Note>) -> bool {
+    let mut added = false;
+    for d in crate::directions::find(root, document) {
+        let known = notes.iter().any(|n| {
+            n.at.media == d.media
+                && n.spoken
+                    .as_ref()
+                    .is_some_and(|s| n.at.source_us < d.end_us && d.start_us < s.end_us)
+        });
+        if known || notes.len() >= MAX_NOTES {
+            continue;
+        }
+        notes.push(Note {
+            id: next_id(notes),
+            text: d.text.chars().take(MAX_CHARS).collect(),
+            at: Anchor {
+                media: d.media,
+                source_us: d.start_us,
+            },
+            mark: None,
+            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            spoken: Some(Spoken {
+                end_us: d.end_us,
+                ignored: false,
+            }),
+            closed: None,
+        });
+        added = true;
+    }
+    added
 }
 
 /// The project's notes, oldest first. A file that can't be read is an error, never an empty
@@ -151,11 +206,34 @@ pub fn anchor(document: &EditDocument, edited_us: u64) -> Option<Anchor> {
 pub fn placed(notes: Vec<Note>, document: &EditDocument) -> Vec<NoteView> {
     notes
         .into_iter()
-        .map(|note| NoteView {
-            edited_us: document
-                .asset_clock(&note.at.media)
-                .source_to_edited_us(note.at.source_us),
-            note,
+        .filter(|note| !note.spoken.as_ref().is_some_and(|s| s.ignored))
+        .map(|note| {
+            let clock = document.asset_clock(&note.at.media);
+            let from = note.at.source_us;
+            let mut edited_us = clock.source_to_edited_us(from);
+            let mut heard = None;
+            if let Some(spoken) = &note.spoken {
+                heard = clock
+                    .source_range_to_edited(from, spoken.end_us)
+                    .into_iter()
+                    .filter(|(a, b)| b - a >= HEARD_MIN_US)
+                    .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+                edited_us = edited_us.or_else(|| {
+                    clock
+                        .intervals()
+                        .iter()
+                        .map(|i| i.start_us.max(from))
+                        .filter(|&at| at - from <= PLACE_MAX_US)
+                        .filter_map(|at| Some((at, clock.source_to_edited_us(at)?)))
+                        .min()
+                        .map(|(_, edited)| edited)
+                });
+            }
+            NoteView {
+                edited_us,
+                heard,
+                note,
+            }
         })
         .collect()
 }

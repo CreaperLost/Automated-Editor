@@ -69,7 +69,7 @@ export const NotesPanel: React.FC = () => {
       {items.length === 0 ? (
         <EmptyState>
           {shown === "open" ? "No open notes." : "No notes are done yet."}
-          <Help>Pause where something is wrong and add a note, with a circle on the picture if it helps. Then ask your agent to go through your notes.</Help>
+          <Help>Pause where something is wrong and add a note, with a circle on the picture if it helps. Or say it while you record: “Editor, zoom in here”. Then ask your agent to go through your notes.</Help>
         </EmptyState>
       ) : (
         <List label={shown === "open" ? "Open notes" : "Done notes"} keys={keys} hint="Up and down move, Space ticks a note off or opens it again">
@@ -122,6 +122,11 @@ export const NotesPanel: React.FC = () => {
                       {note.mark && <Shape className="inline w-3 h-3 mr-1 -mt-0.5 text-suggest-fg" aria-label={`With a ${note.mark.shape} on the picture`} />}
                       {note.text}
                     </p>
+                    {note.spoken && (
+                      <p className="text-meta text-studio-400">
+                        {note.heard ? "You said this while recording. The words are still in the video." : "You said this while recording. The words are cut."}
+                      </p>
+                    )}
                     {note.closed && (
                       <p className="whitespace-normal break-words text-meta text-studio-400">
                         {note.closed.by ?? "You"}: {note.closed.did ?? "marked done"}

@@ -15,7 +15,8 @@ fn with_notes(
     let reader = opened.as_ref().ok_or("No opened project")?;
     require_handle(reader, project_handle)?;
     let mut list = notes::load(reader.root())?;
-    if change(&mut list, reader.document())? {
+    let spoken = notes::add_spoken(reader.root(), reader.document(), &mut list);
+    if change(&mut list, reader.document())? || spoken {
         notes::save(reader.root(), &list)?;
     }
     Ok(notes::placed(list, reader.document()))
@@ -79,6 +80,7 @@ pub fn project_note_add_impl(
             at,
             mark,
             created_at: now(),
+            spoken: None,
             closed: None,
         });
         Ok(true)
@@ -135,8 +137,11 @@ pub fn project_note_delete_impl(
     id: String,
 ) -> Result<Vec<NoteView>, String> {
     with_notes(state, &project_handle, |list, _| {
-        find(list, &id)?;
-        list.retain(|n| n.id != id);
+        // A spoken direction stays on file, unseen: its words would only be found again.
+        match &mut find(list, &id)?.spoken {
+            Some(spoken) => spoken.ignored = true,
+            None => list.retain(|n| n.id != id),
+        }
         Ok(true)
     })
 }

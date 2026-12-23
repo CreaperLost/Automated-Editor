@@ -1080,7 +1080,7 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                 plan.lines().count()
             ));
         }
-        if let Some(line) = super::notes::status_line(reader.root()) {
+        if let Some(line) = super::notes::status_line(reader.root(), document) {
             lines.push(line);
         }
         let faces = crate::face::status(reader.root(), document);

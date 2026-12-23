@@ -103,6 +103,7 @@ pub enum Kind {
     CaptionsRepeatGraphic,
     PictureFlash,
     ZoomTwitch,
+    DirectionHeard,
 }
 
 impl Kind {
@@ -261,6 +262,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     graphic_text_size(&mut out, root, document);
     said_shown::find(&mut out, root, document, &speech);
     flashes::find(&mut out, root, document);
+    directions_heard(&mut out, root, document);
     pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
@@ -1909,6 +1911,29 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     }
 }
 
+/// Directions to the editor (DIR-1) whose words are still in the edit. No fix: a sentence that
+/// only happens to start with the word must never go with the others.
+fn directions_heard(out: &mut Builder, root: &Path, document: &EditDocument) {
+    let mut notes = crate::notes::load(root).unwrap_or_default();
+    crate::notes::add_spoken(root, document, &mut notes);
+    for view in crate::notes::placed(notes, document) {
+        let Some((start, end)) = view.heard else {
+            continue;
+        };
+        out.push(
+            Kind::DirectionHeard,
+            Severity::Warning,
+            "A direction to the editor is still heard".into(),
+            format!(
+                "\"{}\" was said to the editor. Cut these words, or delete its note when it is \
+                 part of the video.",
+                view.note.text
+            ),
+        )
+        .at(start, end);
+    }
+}
+
 /// The report as text, for agents and the CLI: one line per finding with its id.
 pub fn report_text(report: &CheckReport) -> String {
     if report.findings.is_empty() {
@@ -2747,6 +2772,46 @@ mod tests {
             ["Quoted Sans", "Other One"]
         );
         assert!(wanted_families("<p>no fonts</p>").is_empty());
+    }
+
+    #[test]
+    fn a_direction_still_heard_is_flagged_until_its_words_are_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = document(60);
+        save_words(
+            dir.path(),
+            &[
+                ("Hello.", 5_000, 6_000),
+                ("Editor,", 10_000, 10_400),
+                ("zoom", 10_500, 10_900),
+                ("in.", 11_000, 11_400),
+                ("Next.", 12_000, 13_000),
+            ],
+        );
+        let heard = |doc: &EditDocument| {
+            run(dir.path(), doc, &[])
+                .findings
+                .into_iter()
+                .find(|f| f.kind == Kind::DirectionHeard)
+        };
+        let found = heard(&doc).expect("said and not cut");
+        assert_eq!(
+            (found.start_us, found.end_us),
+            (Some(10 * S), Some(11 * S + 400 * MS))
+        );
+        assert!(found.fix.is_none() && found.detail.contains("zoom in."));
+        cut(&mut doc, &[(10 * S, 11 * S + 400 * MS)]);
+        assert!(heard(&doc).is_none());
+        // Its note stays at the place the words were, still open.
+        let mut notes = Vec::new();
+        assert!(crate::notes::add_spoken(dir.path(), &doc, &mut notes));
+        assert!(!crate::notes::add_spoken(dir.path(), &doc, &mut notes));
+        let views = crate::notes::placed(notes.clone(), &doc);
+        assert_eq!((views[0].edited_us, views[0].heard), (Some(10 * S), None));
+        // Deleted by the user: gone, and not found again.
+        notes[0].spoken.as_mut().unwrap().ignored = true;
+        assert!(!crate::notes::add_spoken(dir.path(), &doc, &mut notes));
+        assert!(crate::notes::placed(notes, &doc).is_empty());
     }
 
     #[test]
