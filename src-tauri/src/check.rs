@@ -11,6 +11,8 @@ use crate::transcript::{store, Transcript, WordKind};
 use serde::Serialize;
 use std::path::Path;
 
+mod said_shown;
+
 /// A gap in the picture shorter than this (a frame at 30 fps) never reaches a frame.
 const BLACK_MIN_US: u64 = 34_000;
 /// A piece of the edit between two cuts shorter than this, with no word in it, is a blip.
@@ -94,6 +96,10 @@ pub enum Kind {
     GraphicFramesNotChecked,
     NothingChanges,
     QuietGameplay,
+    SaidNumberDiffers,
+    SaidCountDiffers,
+    GraphicLate,
+    CaptionsRepeatGraphic,
 }
 
 impl Kind {
@@ -245,6 +251,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     graphic_reading_time(&mut out, root, document);
     graphic_sample_text(&mut out, root, document);
     graphic_text_size(&mut out, root, document);
+    said_shown::find(&mut out, root, document, &speech);
     pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
@@ -1528,25 +1535,23 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
 /// Words a viewer reads in a second.
 const READ_WORDS_PER_S: f64 = 3.0;
 
-/// The words a graphic puts on screen: its text variables (as set, else their defaults) and
+/// How many words a graphic puts on screen, and the words: its text variables (as set, else their defaults) and
 /// any text written into its composition.
-fn graphic_words(dir: &Path) -> usize {
+fn graphic_words(dir: &Path) -> (usize, String) {
     let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).unwrap_or_default();
     let set = crate::graphics::read_source(dir)
         .map(|s| s.variables)
         .unwrap_or_default();
-    let words = |text: &str| text.split_whitespace().count();
-    let variables: usize = crate::graphics::parse_declarations(&html)
+    let mut texts: Vec<String> = crate::graphics::parse_declarations(&html)
         .unwrap_or_default()
         .iter()
         .filter(|d| d.kind == "string")
-        .filter_map(|d| set.get(&d.id).unwrap_or(&d.default).as_str().map(words))
-        .sum();
-    let fixed: usize = crate::graphics::gate::fixed_text(&html)
-        .iter()
-        .map(|t| words(t))
-        .sum();
-    variables + fixed
+        .filter_map(|d| set.get(&d.id).unwrap_or(&d.default).as_str())
+        .map(String::from)
+        .collect();
+    texts.extend(crate::graphics::gate::fixed_text(&html));
+    let all = texts.join(" ");
+    (all.split_whitespace().count(), all)
 }
 
 /// The texts a graphic made from a template shows, when every one is still that template's
@@ -1614,7 +1619,7 @@ fn graphic_reading_time(out: &mut Builder, root: &Path, document: &EditDocument)
         let Some(asset) = document.asset(&clip.asset).filter(|a| a.is_graphic()) else {
             continue;
         };
-        let words = graphic_words(&crate::graphics::folder(root, &asset.id));
+        let (words, text) = graphic_words(&crate::graphics::folder(root, &asset.id));
         let needs_us = (words as f64 / READ_WORDS_PER_S * 1e6) as u64;
         if words == 0 || needs_us <= clip.duration_us {
             continue;
@@ -1624,8 +1629,9 @@ fn graphic_reading_time(out: &mut Builder, root: &Path, document: &EditDocument)
             Severity::Info,
             format!("\"{}\" may be too short to read", asset.name),
             format!(
-                "It shows {words} words for {}; reading them takes about {}. Lengthen it, \
-                 cut words, or keep it if it is read at a glance.",
+                "It shows {words} words (\"{}\") for {}; reading them takes about {}. \
+                 Lengthen it, cut words, or keep it if it is read at a glance.",
+                said_shown::shorten(&text),
                 seconds(clip.duration_us),
                 seconds(needs_us)
             ),
@@ -1988,10 +1994,10 @@ mod tests {
     use crate::transcript::{test_word, ProviderKind};
     use crate::zoom::EditedRange;
 
-    const S: u64 = 1_000_000;
+    pub(super) const S: u64 = 1_000_000;
     const MS: u64 = 1_000;
 
-    fn document(seconds: u64) -> EditDocument {
+    pub(super) fn document(seconds: u64) -> EditDocument {
         EditDocument::from_recording(crate::sequence::tests::recording("rec", seconds * S, &[]))
             .unwrap()
     }
@@ -2010,7 +2016,7 @@ mod tests {
                 .0;
     }
 
-    fn save_words(root: &Path, words: &[(&str, u64, u64)]) {
+    pub(super) fn save_words(root: &Path, words: &[(&str, u64, u64)]) {
         let mut words: Vec<_> = words.iter().map(|(t, s, e)| test_word(t, *s, *e)).collect();
         for (i, w) in words.iter_mut().enumerate() {
             w.id = format!("w-{i}");
@@ -2525,7 +2531,7 @@ mod tests {
         );
         let asset =
             crate::graphics::create(dir.path(), "key-point", Some("Rule"), &variables).unwrap();
-        let words = graphic_words(&crate::graphics::folder(dir.path(), &asset.id));
+        let (words, _) = graphic_words(&crate::graphics::folder(dir.path(), &asset.id));
         assert!(words >= 22, "{words}");
         let place = |length_us: u64| {
             let mut doc = document(60);
