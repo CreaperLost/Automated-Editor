@@ -8,6 +8,7 @@ use crate::project::EditLayout;
 use bytemuck::{Pod, Zeroable};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wgpu::util::DeviceExt;
 
 pub mod auto_grade;
@@ -1763,12 +1764,15 @@ impl Compositor {
         // One Vulkan instance and adapter for the whole process. Making an instance loads
         // the NVIDIA driver's DLLs under its own lock, while its DllMain takes that lock for
         // every thread that starts or ends: a second instance made while threads come and go
-        // (parallel tests, exports beside the preview) deadlocked the process. Devices open
-        // one at a time; validation only with `WGPU_VALIDATION=1`.
+        // (parallel tests, exports beside the preview) deadlocked the process. Opening a
+        // device loads DLLs under that lock too, so there is one device as well, shared by
+        // every compositor and never closed; one the GPU dropped is opened again. Validation
+        // only with `WGPU_VALIDATION=1`.
         static GPU: std::sync::OnceLock<Result<(wgpu::Instance, wgpu::Adapter), String>> =
             std::sync::OnceLock::new();
-        static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+        type Opened = (wgpu::Device, wgpu::Queue, std::sync::Arc<AtomicBool>);
+        static DEVICE: std::sync::Mutex<Option<Opened>> = std::sync::Mutex::new(None);
+        let mut opened = DEVICE.lock().unwrap_or_else(|e| e.into_inner());
         let (instance, adapter) = GPU
             .get_or_init(|| {
                 let mut instance_desc = wgpu::InstanceDescriptor::from_env_or_default();
@@ -1785,13 +1789,25 @@ impl Compositor {
             })
             .clone()?;
         let adapter_name = adapter.get_info().name;
-        let desc = wgpu::DeviceDescriptor {
-            label: Some("aeroedits-compositor"),
-            ..Default::default()
+        let (device, queue) = match &*opened {
+            Some((device, queue, lost)) if !lost.load(Ordering::Relaxed) => {
+                (device.clone(), queue.clone())
+            }
+            _ => {
+                let desc = wgpu::DeviceDescriptor {
+                    label: Some("aeroedits-compositor"),
+                    ..Default::default()
+                };
+                let (device, queue) = pollster::block_on(adapter.request_device(&desc))
+                    .map_err(|e| format!("Failed to open the compositor device: {e}"))?;
+                let lost = std::sync::Arc::new(AtomicBool::new(false));
+                let flag = lost.clone();
+                device.set_device_lost_callback(move |_, _| flag.store(true, Ordering::Relaxed));
+                *opened = Some((device.clone(), queue.clone(), lost));
+                (device, queue)
+            }
         };
-        let (device, queue) = pollster::block_on(adapter.request_device(&desc))
-            .map_err(|e| format!("Failed to open the compositor device: {e}"))?;
-        drop(opening);
+        drop(opened);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("aeroedits-composite"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -2714,11 +2730,15 @@ impl Compositor {
                 (&cached.staging, padded, w * 4, h)
             }
         };
-        self.queue.submit(Some(encoder.finish()));
+        let submitted = self.queue.submit(Some(encoder.finish()));
         let slice = staging.slice(..);
         slice.map_async(wgpu::MapMode::Read, |_| ());
         self.device
-            .poll(wgpu::PollType::wait_indefinitely())
+            // This frame only: the device may be drawing another compositor's meanwhile.
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submitted),
+                timeout: None,
+            })
             .map_err(|e| format!("Compositor readback poll failed: {e}"))?;
         let data = slice.get_mapped_range();
         let mut packed = Vec::with_capacity(row_bytes as usize * rows as usize);
@@ -4653,6 +4673,45 @@ mod tests {
 
     /// Textures are kept between frames: a new screen picture, a new canvas size and a new
     /// background key must all show up, and an unchanged key may skip the upload.
+    /// The preview beside an export: two compositors at once each get their own frames, and
+    /// how long a 1080p frame takes each (printed).
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter; run with --ignored on a machine that has one"
+    )]
+    fn gpu_two_compositors_at_once_keep_their_own_frames() {
+        let run = |level: u8, frames: u32| {
+            let compositor = Compositor::new().unwrap();
+            let scene = |shade: u8| Scene {
+                width: 1920,
+                height: 1080,
+                background: [0.0, 0.0, 0.0, 1.0],
+                layers: vec![Layer::placed(
+                    VideoFrame::solid(1920, 1080, shade, shade, shade, 255).unwrap(),
+                    0,
+                    0,
+                    1920,
+                    1080,
+                )],
+            };
+            let scenes = [scene(level), scene(level + 20)];
+            let started = std::time::Instant::now();
+            for i in 0..frames as usize {
+                let frame = compositor.composite(&scenes[i % 2]).unwrap();
+                let middle = frame.data[(540 * frame.stride + 960 * 4) as usize];
+                assert!(middle.abs_diff(level + 20 * (i % 2) as u8) <= 2);
+            }
+            started.elapsed().as_secs_f64() * 1000.0 / f64::from(frames)
+        };
+        let alone = run(40, 30);
+        let both = std::thread::scope(|s| {
+            let other = s.spawn(|| run(150, 30));
+            (run(40, 30), other.join().unwrap())
+        });
+        eprintln!("1080p frame: {alone:.1} ms alone, {both:.1?} ms two at once");
+    }
+
     #[test]
     #[cfg_attr(
         not(target_os = "macos"),
