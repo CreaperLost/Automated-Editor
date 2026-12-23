@@ -123,7 +123,7 @@ jobs:
       # `--lib`: every test is in the library; plain `cargo test` compiles the crate twice. The
       # smoke exports run on Linux: they test the pictures and the sound, which are the same
       # here, and the other tests here export through Windows' FFmpeg.
-      - run: cargo test --lib -- --skip smoke::
+      - run: "cargo test --lib -- --skip smoke::"
         env:
           # As scripts/test-all.sh: compiles in less than half the time.
           CARGO_PROFILE_DEV_OPT_LEVEL: "0"
