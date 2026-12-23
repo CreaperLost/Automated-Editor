@@ -16,6 +16,9 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **UI-21, the time ruler.** Edit tab, a project with many tracks: scroll down over the tracks.
   Judge: does the ruler stay on top, and do scrubbing, Shift+drag and zooming still feel right?
   Then delete the last clip on a "Sound effects" track: the track goes too.
+- **UI-19, the preview's shape.** Switch between **Edit** and **Shorts**, drag the dividers beside
+  the preview, and open and close a side panel. Judge: are there black bars, and does the picture
+  lag or flash black while you drag? (If you moved panels yourself, that layout is kept.)
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
