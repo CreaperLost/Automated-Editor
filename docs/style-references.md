@@ -2,7 +2,9 @@
 
 What George's reference videos do, for the first real style ([STY-2](ROADMAP.md#sty-2)). Studied
 23 December 2026 with `video_research` on the MacBook: measured shots and sound, and frames looked
-at by eye. Style only: nothing from the videos is copied here, and no graphic may copy one.
+at by eye. Style only: nothing from the videos is copied here, and no graphic may copy one. The videos and
+frame boards stay on the MacBook, in the app's research folder (`boards` in each video's folder),
+because this repository is public.
 
 **How to read the numbers.** "Changes a minute" is what the tool measured over the whole video. The
 tool misses some cuts ([hand count](#the-hand-count-res-3)), so gaming numbers by eye are given too.
@@ -197,13 +199,20 @@ They differ on captions: one word (FoltynGaming), two or three (MrRoflWaffles), 
 
 Claude's suggestions. George picks, and the choice goes in [STY-2](ROADMAP.md#sty-2).
 
-**Gaming (The Aero).** FoltynGaming as the base: split, one-word captions on the line between face
-and game, green and red verdicts, full frame at the peak, black and white face on a fail. From
-Caylus the myth's number and claim at the top of the game. From MrRoflWaffles the buttons, only for
-how-tos. Leave out: running captions while a verdict or explosion is on screen, and any other colour
-for true and false.
+**Gaming (The Aero, his GTA channel).** No new style: the `GTA 6` style and preset
+([GTA-1](architecture.md#gta-1-built)) were built on 20 December from this kind of channel, for long
+16:9 myth videos. They have the myth card, the verdict stamp, the red and green, the hits and
+captions of up to 5 words with the spoken word in gold. The shorts would add:
 
-**Long AI videos (Aero).** Joseph as the base: light paper with a faint grid, plain dark sans, one
+| Now | In a 9:16 short |
+|---|---|
+| Captions of 4 to 5 words | One word at a time, on the line between face and game |
+| The myth card opens, then leaves | The myth's number and claim stay on top of the game until the verdict |
+| Camera punch-ins | The game fills the frame at the peak, then the split returns |
+| A sound and scratch marks on a fail | The face too: full frame, black and white, slow push in |
+| No buttons | Controller buttons as they are said, for how-tos |
+
+**Long AI videos (Aero, his AI channel).** The app has no style for it yet. Joseph as the base: light paper with a faint grid, plain dark sans, one
 accent colour, words out of a blur, selection frames and labels on real things. From Duncan Rogoff
 the map that returns with the current step lit. From Ben AI how the face moves from full to card to
 corner. Leave out: many looks in one video (Jack Roberts), white flashes (Jad M.H), and a loud bed

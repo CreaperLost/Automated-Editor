@@ -217,7 +217,4 @@ None of these blocks other work.
 
 1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
    page.
-2. **[PUB-3](ROADMAP.md#pub-3):** how the new way of making thumbnails should work.
-3. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
-4. **[GAM-2](ROADMAP.md#gam-2):** whether car radio and in-game songs are cut as dead time unless
-   George talks over them.
+2. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
