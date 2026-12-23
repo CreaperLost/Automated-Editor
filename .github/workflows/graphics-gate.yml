@@ -1,13 +1,22 @@
 name: Graphics gate
 
 # Every bundled HyperFrames template through the real gate (Node + HyperFrames + headless
-# Chrome, the runtime the app downloads), on a PR that changes graphics, or by hand. The
-# contact sheets (16:9, 9:16, long text, split part) are uploaded as `graphics-gate-sheets`.
+# Chrome, the runtime the app downloads), on a PR that changes how they are drawn, or by hand.
+# A PR draws the templates it changes, and five at random when it changes what they share
+# (scripts/gate-templates.sh). By hand it draws every template, on four computers (one took
+# 35 min): do that before a release and after a new HyperFrames version. The contact sheets (16:9, 9:16, long text, split
+# part) are uploaded as `graphics-gate-sheets-<n>`.
 on:
   pull_request:
     paths:
       - src-tauri/graphics/**
       - src-tauri/src/graphics/**
+      # These keep, move or list graphics and draw none (scripts/gate-templates.sh too).
+      - "!src-tauri/src/graphics/clear.rs"
+      - "!src-tauri/src/graphics/library.rs"
+      - "!src-tauri/src/graphics/restyle.rs"
+      - "!src-tauri/src/graphics/versions.rs"
+      - scripts/gate-templates.sh
       - .github/workflows/graphics-gate.yml
   workflow_dispatch:
 
@@ -23,16 +32,46 @@ env:
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
+  pick:
+    name: Templates to draw
+    runs-on: ubuntu-24.04
+    outputs:
+      only: ${{ steps.pick.outputs.only }}
+      shards: ${{ steps.pick.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then
+            names="$(bash scripts/gate-templates.sh HEAD^1)"
+            echo "only=${names:-none}" >> "$GITHUB_OUTPUT"
+            echo 'shards=["1/1"]' >> "$GITHUB_OUTPUT"
+          else
+            names=all
+            echo "only=" >> "$GITHUB_OUTPUT"
+            echo 'shards=["1/4","2/4","3/4","4/4"]' >> "$GITHUB_OUTPUT"
+          fi
+          echo "Draws: $names" >> "$GITHUB_STEP_SUMMARY"
+
   gate:
-    name: graphics_gate_real (every template)
+    name: graphics_gate_real
+    needs: pick
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.pick.outputs.shards) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Set up as in cache-warm.yml: the cache's key holds the variables this sets.
+      - uses: dtolnay/rust-toolchain@1.92.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: linux-cloud-check
+          shared-key: linux-all
           save-if: false
       - name: Set up the VM (no desktop shell libraries)
         run: bash scripts/cloud-setup.sh
@@ -40,25 +79,29 @@ jobs:
           AEROEDITS_SKIP_TAURI_DEPS: "1"
       # About 200 MB; its versions are pinned in runtime.rs.
       - name: Cache the graphics runtime
+        id: runtime
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/graphics-runtime
           key: graphics-runtime-${{ runner.os }}-${{ hashFiles('src-tauri/src/graphics/runtime.rs', 'src-tauri/graphics/runtime/package-lock.json') }}
       - name: Install the runtime (once per version)
+        if: steps.runtime.outputs.cache-hit != 'true'
         working-directory: src-tauri
         run: cargo test --lib graphics_runtime_installs -- --ignored --nocapture
         env:
           AEROEDITS_GRAPHICS_RUNTIME: ${{ runner.temp }}/graphics-runtime
-      - name: Gate every template
+      - name: Gate the templates
         working-directory: src-tauri
         run: cargo test --lib graphics_gate_real -- --ignored --nocapture
         env:
           AEROEDITS_GRAPHICS_RUNTIME: ${{ runner.temp }}/graphics-runtime
           GATE_SHEETS: ${{ runner.temp }}/sheets
+          GATE_ONLY: ${{ needs.pick.outputs.only }}
+          GATE_SHARD: ${{ matrix.shard }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: graphics-gate-sheets
+          name: graphics-gate-sheets-${{ strategy.job-index }}
           path: ${{ runner.temp }}/sheets/
           if-no-files-found: ignore
           retention-days: 14

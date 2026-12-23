@@ -3405,8 +3405,37 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         let only = std::env::var("GATE_ONLY").unwrap_or_default();
         // Built-in templates keep their words off a short's platform bars at 9:16.
         let mut under_bars = Vec::new();
+        // `GATE_SHARD=2/4` checks its share of them: CI draws them on several computers.
+        let shard = std::env::var("GATE_SHARD").unwrap_or_else(|_| "1/1".into());
+        let (shard, shards) = shard.split_once('/').unwrap();
+        let (shard, shards): (usize, usize) = (shard.parse().unwrap(), shards.parse().unwrap());
+        assert!((1..=shards).contains(&shard), "GATE_SHARD is <n>/<of>");
+        // Spread by how long each takes (23 Dec), longest first, to whichever has least.
+        let mut left = vec![0; shards];
+        let mut mine = std::collections::HashSet::new();
+        let cost = |name: &str| match name {
+            "device" => 18,
+            "scene-title" => 4,
+            "picture" => 3,
+            "count-up" => 2,
+            _ => 1,
+        };
+        let mut names: Vec<&str> = super::super::templates::all()
+            .iter()
+            .map(|t| t.name)
+            .filter(|n| *n != "blank")
+            .collect();
+        names.sort_by_key(|n| std::cmp::Reverse(cost(n)));
+        for name in names {
+            let least = (0..shards).min_by_key(|&i| left[i]).unwrap();
+            left[least] += cost(name);
+            if least + 1 == shard {
+                mine.insert(name);
+            }
+        }
         for template in super::super::templates::all() {
             if template.name == "blank"
+                || !mine.contains(template.name)
                 || (!only.is_empty() && !only.split(',').any(|n| n.trim() == template.name))
             {
                 continue;

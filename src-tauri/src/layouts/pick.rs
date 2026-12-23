@@ -13,6 +13,7 @@
 //! ([`super::LayoutTrack::replace_auto`]).
 use super::{merge, subtract, CameraOnly, Layout, LayoutSection, ScreenOnly};
 use crate::telemetry::{CanonicalKind, TelemetryStream};
+use crate::timeline::TimelineMapper;
 use serde::{Deserialize, Serialize};
 
 /// Longest mouse rest the rest rule can wait for.
@@ -163,6 +164,50 @@ pub struct PickInput<'a> {
     pub speech: &'a [(u64, u64)],
     /// How long a move takes, so the screen is back before a click.
     pub move_us: u64,
+    /// Where the recording plays in the edit: a pick's length is what the cuts leave of it.
+    /// `None`: nothing was cut.
+    pub clock: Option<&'a TimelineMapper>,
+}
+
+/// How long source ranges show once the edit's cuts are taken out.
+#[derive(Clone, Copy)]
+struct Shown<'a>(Option<&'a TimelineMapper>);
+
+impl Shown<'_> {
+    fn len(&self, a: u64, b: u64) -> u64 {
+        match self.0 {
+            Some(clock) => clock
+                .source_range_to_edited(a, b)
+                .iter()
+                .map(|(s, e)| e - s)
+                .sum(),
+            None => b.saturating_sub(a),
+        }
+    }
+
+    /// The source moment, `b` at most, by which `max` of `a..b` has shown.
+    fn end_after(&self, a: u64, b: u64, max: u64) -> u64 {
+        if self.0.is_none() || self.len(a, b) <= max {
+            return if self.0.is_none() { b.min(a + max) } else { b };
+        }
+        let (mut low, mut high) = (a, b);
+        while high - low > 1_000 {
+            let mid = low + (high - low) / 2;
+            if self.len(a, mid) <= max {
+                low = mid;
+            } else {
+                high = mid;
+            }
+        }
+        low
+    }
+
+    /// When a shot over `a..b` starts, for counting shots a minute.
+    fn start(&self, a: u64, b: u64) -> u64 {
+        self.0
+            .and_then(|clock| clock.source_range_to_edited(a, b).first().map(|r| r.0))
+            .unwrap_or(a)
+    }
 }
 
 /// Auto sections for `input` under `settings`.
@@ -172,6 +217,9 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
         return Vec::new();
     }
     let clip = |(a, b): (u64, u64)| (a.max(start), b.min(end));
+    // A stretch the cuts leave almost nothing of would flash by (LAY-7).
+    let shown = Shown(input.clock);
+    let long_enough = |&&(a, b): &&(u64, u64)| shown.len(a, b) >= MIN_PICK_US;
     let screen: Vec<(u64, u64)> = if settings.busy {
         busy_ranges(input.telemetry, start, end)
             .into_iter()
@@ -227,13 +275,13 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
         punch_in: 1.0,
     });
     let mut picked: Vec<(u64, u64, Layout, &str)> = Vec::new();
-    for &(a, b) in screen.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
+    for &(a, b) in screen.iter().filter(long_enough) {
         picked.push((a, b, Layout::ScreenOnly(ScreenOnly::default()), "busy"));
     }
-    for &(a, b) in quiet.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
+    for &(a, b) in quiet.iter().filter(long_enough) {
         picked.push((a, b, Layout::ScreenOnly(ScreenOnly::default()), "quiet"));
     }
-    for &(a, b) in camera.iter().filter(|(a, b)| b - a >= MIN_PICK_US) {
+    for &(a, b) in camera.iter().filter(long_enough) {
         let rule = if settings.hook && a == start {
             "hook"
         } else {
@@ -242,7 +290,7 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
         picked.push((a, b, camera_layout.clone(), rule));
     }
     if settings.paced {
-        picked = paced(picked, settings, start);
+        picked = paced(picked, settings, start, shown);
     }
     picked.sort_by_key(|p| p.0);
     // A moment of the base between a camera and a screen pick would only flicker: they meet.
@@ -316,7 +364,9 @@ pub fn beside_manual(
     picked: Vec<LayoutSection>,
     hand: &[LayoutSection],
     settings: &PickSettings,
+    clock: Option<&TimelineMapper>,
 ) -> Vec<LayoutSection> {
+    let shown = Shown(clock);
     let limit = settings.shots_per_minute.max(1) as usize;
     let mut kept: Vec<LayoutSection> = Vec::new();
     for shot in picked {
@@ -325,20 +375,20 @@ pub fn beside_manual(
             .filter(|m| m.media == shot.media)
             .map(|m| (m.source_start_us, m.source_end_us))
             .collect();
-        let mut starts: Vec<u64> = theirs.iter().map(|m| m.0).collect();
+        let mut starts: Vec<u64> = theirs.iter().map(|m| shown.start(m.0, m.1)).collect();
         starts.extend(
             kept.iter()
                 .filter(|k| k.media == shot.media)
-                .map(|k| k.source_start_us),
+                .map(|k| shown.start(k.source_start_us, k.source_end_us)),
         );
         // The longest part left: two parts of one shot around a section are two flashes more.
         let Some((a, b)) = subtract(&[(shot.source_start_us, shot.source_end_us)], &theirs)
             .into_iter()
-            .max_by_key(|(a, b)| (b - a, std::cmp::Reverse(*a)))
+            .max_by_key(|&(a, b)| (shown.len(a, b), std::cmp::Reverse(a)))
         else {
             continue;
         };
-        if b - a < PACED_LEFT_US {
+        if shown.len(a, b) < PACED_LEFT_US {
             continue;
         }
         let follows = kept
@@ -348,9 +398,10 @@ pub fn beside_manual(
             continue;
         }
         // The busiest minute with this shot in it starts at one of the shots.
-        starts.push(a);
+        let at = shown.start(a, b);
+        starts.push(at);
         let crowded = starts.iter().any(|&w| {
-            (w..w + MINUTE_US).contains(&a)
+            (w..w + MINUTE_US).contains(&at)
                 && starts
                     .iter()
                     .filter(|&&x| (w..w + MINUTE_US).contains(&x))
@@ -374,10 +425,16 @@ type Shot<'a> = (u64, u64, Layout, &'a str);
 
 /// The picks held to bounded shots and few a minute (see the module's note). A shot too short
 /// for its kind is dropped; a punch-in goes only with the camera shot it follows.
-fn paced<'a>(picked: Vec<Shot<'a>>, settings: &PickSettings, start: u64) -> Vec<Shot<'a>> {
+fn paced<'a>(
+    picked: Vec<Shot<'a>>,
+    settings: &PickSettings,
+    start: u64,
+    shown: Shown<'_>,
+) -> Vec<Shot<'a>> {
     let held = |(a, b): (u64, u64), (min, max): (u64, u64)| {
-        let b = b.min(a + max);
-        (b - a >= min).then_some((a, b))
+        let b = shown.end_after(a, b, max);
+        // Found to the millisecond.
+        (shown.len(a, b) + 1_000 >= min).then_some((a, b))
     };
     // Candidates by priority (0 first); a punch-in names the camera shot it follows.
     let mut candidates: Vec<(u8, Shot<'a>, Option<usize>)> = Vec::new();
@@ -422,7 +479,7 @@ fn paced<'a>(picked: Vec<Shot<'a>>, settings: &PickSettings, start: u64) -> Vec<
         if candidates[i].2.is_some_and(|parent| !kept[parent]) {
             continue;
         }
-        let t = candidates[i].1 .0;
+        let t = shown.start(candidates[i].1 .0, candidates[i].1 .1);
         let mut with: Vec<u64> = starts.iter().copied().chain([t]).collect();
         with.sort_unstable();
         // The busiest minute starts at one of the shots.
@@ -724,6 +781,7 @@ mod tests {
                 telemetry: &telemetry,
                 speech: &speech,
                 move_us: 0,
+                clock: None,
             },
             &PickSettings::for_short(),
         );
@@ -765,6 +823,7 @@ mod tests {
                 telemetry: &telemetry,
                 speech: &speech,
                 move_us: MOVE,
+                clock: None,
             },
         );
         let hooks: Vec<u64> = picked
@@ -794,6 +853,7 @@ mod tests {
                 telemetry: &telemetry,
                 speech: &[(0, 60 * S)],
                 move_us: MOVE,
+                clock: None,
             },
             &settings,
         );
@@ -824,6 +884,7 @@ mod tests {
                 telemetry: &telemetry,
                 speech: &[(0, 10 * S), (12 * S, 20 * S), (40 * S, 45 * S)],
                 move_us: MOVE,
+                clock: None,
             },
             &settings,
         );
@@ -873,6 +934,7 @@ mod tests {
             telemetry: &telemetry,
             speech: &[(0, 60 * S)],
             move_us: 0,
+            clock: None,
         };
         let picked = pick(&input, &settings);
         let shots: Vec<(u64, u64, &str)> = picked
@@ -971,7 +1033,7 @@ mod tests {
             // Its camera shot was dropped.
             section(75_000, 78_000, Some("punch-in")),
         ];
-        let kept: Vec<(u64, u64)> = beside_manual(picked.clone(), &hand, &settings)
+        let kept: Vec<(u64, u64)> = beside_manual(picked.clone(), &hand, &settings, None)
             .iter()
             .map(|s| (s.source_start_us / MS, s.source_end_us / MS))
             .collect();
@@ -991,6 +1053,71 @@ mod tests {
             section(0, 4_000, Some("rest")),
             section(4_000, 7_000, Some("punch-in")),
         ];
-        assert_eq!(beside_manual(shots, &[], &settings).len(), 2);
+        assert_eq!(beside_manual(shots, &[], &settings, None).len(), 2);
+    }
+
+    #[test]
+    fn picks_are_as_long_as_the_cuts_leave_them() {
+        use crate::timeline::SourceInterval;
+        // Six quiet stretches of 5 s between talk; the cuts leave 0.1 s of each but the last.
+        let speech: Vec<(u64, u64)> = (0..7).map(|i| (i * 15 * S, i * 15 * S + 10 * S)).collect();
+        let mut kept = Vec::new();
+        for i in 0..6u64 {
+            let (talk, quiet) = (i * 15 * S, i * 15 * S + 10 * S);
+            if i == 5 {
+                kept.push((talk, quiet + 5 * S));
+            } else {
+                kept.push((talk, quiet + 100 * MS));
+            }
+        }
+        kept.push((90 * S, 100 * S));
+        let clock = TimelineMapper::new(
+            kept.iter()
+                .enumerate()
+                .map(|(i, &(a, b))| SourceInterval::new(format!("k{i}"), a, b))
+                .collect(),
+        );
+        let telemetry = stream(Vec::new());
+        let settings = PickSettings {
+            rest: false,
+            quiet: true,
+            paced: true,
+            shots_per_minute: 10,
+            ..PickSettings::default()
+        };
+        let picks = |clock: Option<&TimelineMapper>| {
+            pick(
+                &PickInput {
+                    start_us: 0,
+                    end_us: 100 * S,
+                    media: None,
+                    telemetry: &telemetry,
+                    speech: &speech,
+                    move_us: 0,
+                    clock,
+                },
+                &settings,
+            )
+        };
+        assert_eq!(picks(None).len(), 6, "uncut, each quiet stretch is a shot");
+        let picked = picks(Some(&clock));
+        let shots: Vec<(u64, u64)> = picked
+            .iter()
+            .map(|s| (s.source_start_us, s.source_end_us))
+            .collect();
+        assert_eq!(shots, vec![(85 * S, 90 * S)], "the others would flash by");
+        // Beside a section made by hand, what is left counts as it shows too.
+        let whole = vec![LayoutSection {
+            source_start_us: 10 * S,
+            source_end_us: 15 * S,
+            ..picked[0].clone()
+        }];
+        assert!(beside_manual(whole.clone(), &[], &settings, Some(&clock)).is_empty());
+        assert_eq!(beside_manual(whole, &[], &settings, None).len(), 1);
+        // A shot is held as long as it shows, not as long as it was recorded.
+        let shown = Shown(Some(&clock));
+        let end = shown.end_after(0, 90 * S, 12 * S);
+        assert!((shown.len(0, end) as i64 - 12 * S as i64).abs() <= 1_000);
+        assert!(end > 15 * S, "past the cut");
     }
 }

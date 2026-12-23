@@ -3,8 +3,8 @@ name: Warm CI caches
 # GitHub only shares caches saved on main with every PR; a cache saved inside
 # one PR is invisible to the next. This builds dependencies on main (no tests)
 # whenever they change, so each new PR's first CI run starts warm.
-# Keys must match ci.yml: same shared-key, env and apt package lists
-# (the Tauri jobs install from apt directly and have no apt cache).
+# Keys must match the jobs that use them: same shared-key and env. `linux-all` serves
+# cloud-check.yml, graphics-gate.yml and faceless-render.yml.
 on:
   push:
     branches: [main]
@@ -14,6 +14,8 @@ on:
       - src-tauri/build.rs
       - front-end/package-lock.json
       - .github/workflows/**
+      - src-tauri/src/graphics/runtime.rs
+      - src-tauri/graphics/runtime/package-lock.json
   workflow_dispatch:
 
 concurrency:
@@ -36,15 +38,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: linux-test
-      - uses: awalsh128/cache-apt-pkgs-action@v1
+          shared-key: linux-all
+      - run: cargo test --lib --no-run
+      # The dependencies of the clippy step.
+      - run: cargo clippy --lib
+      # The graphics runtime (about 200 MB; its versions are pinned in runtime.rs).
+      - uses: actions/cache@v4
+        id: runtime
         with:
-          packages: mesa-vulkan-drivers libvulkan1
-          version: 1
-      - run: cargo test --no-run
+          path: ${{ runner.temp }}/graphics-runtime
+          key: graphics-runtime-${{ runner.os }}-${{ hashFiles('src-tauri/src/graphics/runtime.rs', 'src-tauri/graphics/runtime/package-lock.json') }}
+      - if: steps.runtime.outputs.cache-hit != 'true'
+        run: cargo test --lib graphics_runtime_installs -- --ignored --nocapture
+        env:
+          AEROEDITS_GRAPHICS_RUNTIME: ${{ runner.temp }}/graphics-runtime
 
   linux-parakeet:
     runs-on: ubuntu-24.04
@@ -72,7 +84,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: windows-test
-      - run: cargo test --no-run
+      - run: cargo test --lib --no-run
 
   linux-tauri:
     runs-on: ubuntu-24.04
@@ -115,7 +127,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: macos-test
-      - run: cargo test --no-run
+      - run: cargo test --lib --no-run
       # The dependencies of ci.yml's clippy step. An empty page stands in for the front-end
       # build, which tauri::generate_context! only needs to exist.
       - run: |

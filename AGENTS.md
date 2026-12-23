@@ -52,13 +52,15 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 ```bash
 bash scripts/cloud-setup.sh      # apt deps, Rust from rust-toolchain.toml, Node 22, npm ci, cargo fetch
 bash scripts/check-env.sh        # tool versions + builds the core + renders the smoke export
-bash scripts/test-all.sh         # everything below; --quick skips the GPU set and front-end build
+bash scripts/test-all.sh --changed          # before a PR: every check the change touches
+bash scripts/test-all.sh --changed --quick  # while working: no exports, GPU set or front-end build
+bash scripts/test-all.sh         # everything below
 ```
 
 | Check | Command |
 |---|---|
 | Rust format (gate) | `cd src-tauri && cargo fmt --check` (run `cargo fmt` before every commit touching Rust) |
-| Rust tests | `cd src-tauri && cargo test` (~1,400 tests; media tests need FFmpeg) |
+| Rust tests | `cd src-tauri && cargo test --lib` (~1,400 tests; media tests need FFmpeg) |
 | GPU compositor/export tests | `cd src-tauri && cargo test --lib gpu -- --include-ignored` (software Vulkan via `mesa-vulkan-drivers`) |
 | Smoke test | `cd src-tauri && AEROEDITS_SMOKE_OUT=/tmp/smoke.mp4 AEROEDITS_SMOKE_DIR=/tmp/smoke cargo test --lib smoke -- --nocapture` (the other smoke exports go to the folder) |
 | Look at an output | `bash scripts/snapshot-frames.sh /tmp/smoke.mp4 6` then Read the PNGs / `contact-sheet.png` |
@@ -111,10 +113,12 @@ show that a pipeline change works; describe what the frames show in the PR.
   (screenshots, frames); a CI artifact is a zip and hard to open on a phone.
 - Anything the next session must know goes into the repository (HANDOFF for decisions, ROADMAP for
   work, ARCHITECTURE for what was built). Memory notes on George's PC don't exist in the cloud.
-- If a PR is open for the current work, add to its branch; otherwise start a new branch. Never push to `main`, never force-push, never
+- Work in batches: 2 or 3 heavy features on one branch, then one PR. Once a PR is open only fixes for
+  it go in; new notes and features go to the next batch, on a new branch. At most one PR open and one
+  batch in progress (George, 23 Dec). Never push to `main`, never force-push, never
   rewrite history. Group several finished roadmap items per build and per PR, one commit each, and
   open the PR only after function and quality are checked locally; no drive-by refactors.
-- Run `bash scripts/test-all.sh` (or at least the parts your change touches) before finishing,
+- Run `bash scripts/test-all.sh --changed` before finishing,
   and say in the PR what you ran and what passed. CI runs the same on every PR.
   The macOS job is optional: merge without waiting for it, and note a real failure in the Mac roadmap.
 - PR description: **what changed**, **how it was verified** (commands and results, the smoke

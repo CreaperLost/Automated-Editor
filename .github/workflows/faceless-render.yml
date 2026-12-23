@@ -2,20 +2,17 @@ name: Faceless renders
 
 # Renders every saved faceless production in test/productions/ to a 1080x1920 MP4 with the
 # current code (narration, graphics through the real HyperFrames runtime, captions, export),
-# so a change to export, graphics or styles shows up in a real short. No paid calls: the
-# narration and research are saved with the production. The MP4s and their stills are
+# so a change shows up in a real short. No paid calls: the
+# narration and research are saved with the production. On a PR that changes the faceless
+# pipeline itself, or by hand: the smoke tests export a faceless bed with captions on every PR,
+# and graphics-gate.yml draws the graphics. The MP4s and their stills are
 # uploaded as `faceless-shorts`. This repository is public, so the artifact is too.
 on:
   pull_request:
     paths:
-      - src-tauri/src/export/**
-      - src-tauri/src/render/**
-      - src-tauri/src/graphics/**
-      - src-tauri/src/style/**
-      - src-tauri/src/media/**
+      - src-tauri/src/faceless/**
+      - src-tauri/src/commands/faceless.rs
       - src-tauri/src/render_cli.rs
-      - src-tauri/graphics/**
-      - src-tauri/assets/fonts/**
       - test/productions/**
       - scripts/faceless-fixture.sh
       - .github/workflows/faceless-render.yml
@@ -42,21 +39,25 @@ jobs:
       # At most 3 productions and 10 MB: git keeps every byte ever committed.
       - name: Saved productions stay small
         run: bash scripts/faceless-fixture.sh check
+      # Set up as in cache-warm.yml: the cache's key holds the variables this sets.
+      - uses: dtolnay/rust-toolchain@1.92.0
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: linux-cloud-check
+          shared-key: linux-all
           save-if: false
       - name: Set up the VM (no desktop shell libraries)
         run: bash scripts/cloud-setup.sh
         env:
           AEROEDITS_SKIP_TAURI_DEPS: "1"
       - name: Cache the graphics runtime
+        id: runtime
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/graphics-runtime
           key: graphics-runtime-${{ runner.os }}-${{ hashFiles('src-tauri/src/graphics/runtime.rs', 'src-tauri/graphics/runtime/package-lock.json') }}
       - name: Install the runtime (once per version)
+        if: steps.runtime.outputs.cache-hit != 'true'
         working-directory: src-tauri
         run: cargo test --lib graphics_runtime_installs -- --ignored --nocapture
         env:
