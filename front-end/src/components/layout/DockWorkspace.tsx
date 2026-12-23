@@ -28,6 +28,7 @@ import {
   videoShape,
   type DockPanelId,
 } from "./dockLayout";
+import { FillAction, useFillKey } from "./fillWindow";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { listenTo } from "../../lib/windowSync";
@@ -114,6 +115,8 @@ export const DockWorkspace: React.FC = () => {
   const shown = useRef({ workspace, shape });
   const saveTimer = useRef(0);
 
+  useFillKey(() => apiRef.current);
+
   // Registered again when the effect runs again (React 19's StrictMode runs it twice in
   // development, after the dock is ready), cleared when the workspace goes.
   useEffect(() => {
@@ -159,10 +162,10 @@ export const DockWorkspace: React.FC = () => {
 
   const onReady = (event: DockviewReadyEvent) => {
     apiRef.current = event.api;
+    setActiveDockApi(event.api);
     setActiveWorkspace(shown.current.workspace, shown.current.shape);
     restoreLayout(event.api, shown.current.workspace, shown.current.shape);
     showPendingPanel(event.api);
-    setActiveDockApi(event.api);
     setReady(true);
     event.api.onDidLayoutChange(() => {
       window.clearTimeout(saveTimer.current);
@@ -177,6 +180,7 @@ export const DockWorkspace: React.FC = () => {
       theme={THEME}
       components={COMPONENTS}
       defaultTabComponent={Tab}
+      rightHeaderActionsComponent={FillAction}
       disableFloatingGroups
       onReady={onReady}
     />

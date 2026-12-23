@@ -7,6 +7,8 @@ import {
   resetWorkspaceLayout, videoShape, workspacePanels, type DockJson, type DockPanelId, type Workspace,
 } from "../src/components/layout/dockLayout";
 
+import { panelUnder, toggleFill } from "../src/components/layout/fillWindow";
+
 const store = new Map<string, string>();
 Object.defineProperty(dom, "localStorage", { configurable: true, value: {
   getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k),
@@ -116,4 +118,24 @@ test("Reset puts the default back, and a broken save falls back to it", () => {
   assert.equal(savedLayout("edit", "wide"), null);
   assert.equal(start("edit", "wide").panels.length, workspacePanels("edit").length);
   assert.ok(Object.keys(DOCK_PANELS).length > 0);
+});
+
+test("filling the window with a panel and back leaves the layout as it was, and is never saved", () => {
+  store.clear();
+  const api = start("edit", "wide");
+  api.getPanel("inspector")!.group.api.setSize({ width: 480 });
+  saveLayout(api);
+  const before = JSON.stringify(api.toJSON().grid);
+  const saved = store.get("aeroedits.dockLayout.wide.v3");
+  const body = api.getPanel("timeline")!.group.element.querySelector(".dv-content-container")!;
+  assert.equal(panelUnder(api, body), "timeline");
+  const kept = api.getPanel("transcript");
+  toggleFill(api, "timeline");
+  assert.ok(api.hasMaximizedGroup() && api.getPanel("timeline")!.group.api.height >= 800);
+  saveLayout(api);
+  assert.equal(store.get("aeroedits.dockLayout.wide.v3"), saved);
+  toggleFill(api, "preview");
+  assert.ok(!api.hasMaximizedGroup());
+  assert.equal(JSON.stringify(api.toJSON().grid), before);
+  assert.equal(api.getPanel("transcript"), kept);
 });

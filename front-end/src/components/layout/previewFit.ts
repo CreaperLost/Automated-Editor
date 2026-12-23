@@ -89,7 +89,8 @@ export function keepPreviewShape(dock: () => DockviewApi | null, box: HTMLElemen
   };
   const fit = () => {
     frame = 0;
-    if (!box.isConnected || key() === settled) return;
+    // A panel fills the window (UI-30): the sizes under it stay as they were.
+    if (!box.isConnected || dock()?.hasMaximizedGroup() || key() === settled) return;
     if (drag) {
       // The dragged divider belongs to the pointer: only the other side follows.
       resize(drag);

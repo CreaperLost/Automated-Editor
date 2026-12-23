@@ -37,6 +37,7 @@ export type HotkeyAction =
   | "nextEdit"
   | "zoomIn"
   | "zoomOut"
+  | "fillWindow"
   | "goToStart"
   | "goToEnd";
 
@@ -79,6 +80,7 @@ export const HOTKEY_ACTIONS: { action: HotkeyAction; label: string; group: strin
   { action: "deselect", label: "Clear range and selection", group: "Selection", defaults: ["Escape"] },
   { action: "zoomIn", label: "Zoom timeline in", group: "View", defaults: ["Equal", "Shift+Equal", "NumpadAdd"] },
   { action: "zoomOut", label: "Zoom timeline out", group: "View", defaults: ["Minus", "NumpadSubtract"] },
+  { action: "fillWindow", label: "Fill the window with the panel under the pointer; again (or Esc) puts it back", group: "View", defaults: ["KeyF"] },
 ];
 
 const STORAGE_KEY = "aeroedits.hotkeys.v1";
