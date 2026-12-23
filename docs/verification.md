@@ -458,10 +458,10 @@ machine and the Shorts Studio path, which uses the same encoders, are not checke
 
 | Check | Before | After |
 |---|---|---|
-| Rust tests (Windows) | 16 min | 3 min for the step |
+| Rust tests (Windows) | 16 min for the tests | 3 min; the whole job 4 |
 | Linux tests | twice: 6 min and inside the cloud check | once, in the cloud check |
-| Every graphic template | 35 min plus set-up | CLOUDGATE |
-| Cloud check (everything) | 6 to 9 min | CLOUDFULL |
+| Every graphic template | 35 min plus set-up | 17 to 21 min, by hand only, each computer starting with no cache |
+| Cloud check (everything) | 13 min with no cache, 6 to 9 with one | 4.5 min with the shared cache, 15 with none |
 
 - **Most of it was compiling.** `cargo test` built the crate twice, the second time for a binary and
   doc tests that hold no test: `--lib` builds it once. AeroEdits' own code is built unoptimised for
