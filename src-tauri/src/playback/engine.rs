@@ -418,15 +418,20 @@ fn tick(
                 reader.history().current.clone(),
             )
         };
+        crate::graphics::render::request_shorts(&root, &document);
         // The short in focus plays as its own vertical video.
         let document = state
             .playback
             .lock()
             .playable_document(&document)
             .map_err(error)?;
+        let mut document = document;
+        if state.playback.lock().as_recorded {
+            document.audio = document.audio.as_recorded();
+        }
         let lease = crate::project::reader::acquire_read_lease(&root).map_err(error)?;
         crate::media::profile("rebuild: document", rebuild_started);
-        let mixer = AudioMixer::new(&root, &document).map_err(error)?;
+        let mixer = AudioMixer::new_live(&root, &document).map_err(error)?;
         crate::media::profile("rebuild: mixer", rebuild_started);
         // The edit changed: the graphics' export renders are made in the background now, so an
         // export finds them ready.

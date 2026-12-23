@@ -69,72 +69,75 @@ const StepName: React.FC<{ label: string; className?: string }> = ({ label, clas
   </span>
 );
 
-/** The top of the Agent panel: one sentence with a clock, then each running call and, folded,
- *  the last finished ones. */
+/** The top of the Agent panel: one sentence with a clock, then each running call. It stays put
+ *  while the list under it scrolls. */
 export const AgentStatus: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const { line, now } = useAgentLine();
   const working = useAgentStore((s) => s.status?.working) ?? [];
-  const activity = useAgentStore((s) => s.status?.activity) ?? [];
-  if (!line && activity.length === 0) return null;
-  const look = line && LOOK[line.state];
-  const Icon = look?.icon;
+  if (!line) return null;
+  const look = LOOK[line.state];
+  const Icon = look.icon;
   // One call is the sentence itself: only its progress goes under it.
   const alone = working.length === 1 ? working[0] : null;
   return (
     <div className="shrink-0 px-3 pt-2.5">
-      {line && look && Icon && (
-        <section role="status" aria-label="What the agent is doing" className={cn("rounded-control border px-2.5 py-2", look.card)}>
-          <div className="flex items-center gap-2 text-label">
-            <Icon className={cn("h-4 w-4 shrink-0", look.tone, line.state === "working" && "animate-spin")} aria-hidden />
-            {alone && line.state === "working" ? (
-              <StepName label={line.text} className="font-medium text-studio-100" />
-            ) : (
-              <p className="min-w-0 flex-1 font-medium text-studio-100 line-clamp-3" title={line.text}>
-                {line.text}
-              </p>
-            )}
-            {line.clock && <span className="shrink-0 font-mono text-meta tabular-nums text-studio-400">{line.clock}</span>}
-            {alone && <StopButton call={alone} onError={onError} />}
-          </div>
-          {alone && <Progress call={alone} />}
-          {alone && line.state === "stalled" && (
-            <p className="mt-1 text-meta text-studio-400">
-              {alone.label} · {elapsed(now - alone.startedAtMs)}
+      <section role="status" aria-label="What the agent is doing" className={cn("rounded-control border px-2.5 py-2", look.card)}>
+        <div className="flex items-center gap-2 text-label">
+          <Icon className={cn("h-4 w-4 shrink-0", look.tone, line.state === "working" && "animate-spin")} aria-hidden />
+          {alone && line.state === "working" ? (
+            <StepName label={line.text} className="font-medium text-studio-100" />
+          ) : (
+            <p className="min-w-0 flex-1 font-medium text-studio-100 line-clamp-3" title={line.text}>
+              {line.text}
             </p>
           )}
-          {working.length > 1 && (
-            <ul className="mt-1.5 space-y-1.5" aria-label="Running now">
-              {working.map((call) => (
-                <li key={call.id}>
-                  <div className="flex items-center gap-2 text-meta">
-                    <StepName label={call.label} className="text-studio-200" />
-                    <span className="font-mono tabular-nums text-studio-400">{elapsed(now - call.startedAtMs)}</span>
-                    <StopButton call={call} onError={onError} />
-                  </div>
-                  {isStalled(call, now) && <p className="text-meta text-danger-fg">{stallText(call, now)}</p>}
-                  <Progress call={call} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-      {activity.length > 0 && (
-        <Fold title="Last steps" value={activity[0].label} className="border-t-0">
-          <ul className="max-h-40 space-y-0.5 overflow-y-auto pb-2" aria-label="Last steps">
-            {activity.slice(0, 20).map((step) => (
-              <li key={step.id} className="flex items-center gap-2 text-meta">
-                <span className="w-9 shrink-0 font-mono text-studio-500">{step.at.slice(0, 5)}</span>
-                <StepName label={step.label} className={step.ok ? "text-studio-200" : "text-danger-fg"} />
-                <span className="shrink-0 font-mono tabular-nums text-studio-500" title={step.error}>
-                  {step.stopped ? "stopped" : step.ok ? elapsed(step.millis) : "failed"}
-                </span>
+          {line.clock && <span className="shrink-0 font-mono text-meta tabular-nums text-studio-400">{line.clock}</span>}
+          {alone && <StopButton call={alone} onError={onError} />}
+        </div>
+        {alone && <Progress call={alone} />}
+        {alone && line.state === "stalled" && (
+          <p className="mt-1 text-meta text-studio-400">
+            {alone.label} · {elapsed(now - alone.startedAtMs)}
+          </p>
+        )}
+        {working.length > 1 && (
+          <ul className="mt-1.5 space-y-1.5" aria-label="Running now">
+            {working.map((call) => (
+              <li key={call.id}>
+                <div className="flex items-center gap-2 text-meta">
+                  <StepName label={call.label} className="text-studio-200" />
+                  <span className="font-mono tabular-nums text-studio-400">{elapsed(now - call.startedAtMs)}</span>
+                  <StopButton call={call} onError={onError} />
+                </div>
+                {isStalled(call, now) && <p className="text-meta text-danger-fg">{stallText(call, now)}</p>}
+                <Progress call={call} />
               </li>
             ))}
           </ul>
-        </Fold>
-      )}
+        )}
+      </section>
     </div>
+  );
+};
+
+/** The last finished steps, folded; part of the panel's one scrolling list. */
+export const AgentSteps: React.FC = () => {
+  const activity = useAgentStore((s) => s.status?.activity) ?? [];
+  if (activity.length === 0) return null;
+  return (
+    <Fold title="Last steps" value={activity[0].label} className="border-t-0">
+      <ul className="space-y-0.5 pb-2" aria-label="Last steps">
+        {activity.slice(0, 20).map((step) => (
+          <li key={step.id} className="flex items-center gap-2 text-meta">
+            <span className="w-9 shrink-0 font-mono text-studio-500">{step.at.slice(0, 5)}</span>
+            <StepName label={step.label} className={step.ok ? "text-studio-200" : "text-danger-fg"} />
+            <span className="shrink-0 font-mono tabular-nums text-studio-500" title={step.error}>
+              {step.stopped ? "stopped" : step.ok ? elapsed(step.millis) : "failed"}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Fold>
   );
 };
 
@@ -180,7 +183,7 @@ export const PlanChecklist: React.FC = () => {
   const done = plan.items.filter((i) => i.done).length;
   const next = plan.items.find((i) => !i.done);
   return (
-    <div className="shrink-0 px-3">
+    <div>
       <Fold
         title={
           <>
@@ -190,7 +193,7 @@ export const PlanChecklist: React.FC = () => {
         value={next?.text ?? "All done"}
         className="border-t-0"
       >
-        <ul className="max-h-48 space-y-1 overflow-y-auto pb-2" aria-label="The agent's plan">
+        <ul className="space-y-1 pb-2" aria-label="The agent's plan">
           {plan.items.map((item, i) => (
             <li key={i} className={cn("flex items-start gap-2 text-meta", item.done ? "text-studio-500" : "text-studio-200")}>
               {item.done ? (

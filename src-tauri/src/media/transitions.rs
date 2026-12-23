@@ -13,6 +13,7 @@
 //! The same pass gives the change curve RES-5 shows: how much the picture changes every half
 //! second.
 use super::motion;
+use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::Path;
@@ -158,7 +159,7 @@ pub fn measure(path: &Path, stop: &dyn Fn() -> bool) -> Result<Measured, String>
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Reading the video could not start: {e}"))?;
     let mut stderr = child.stderr.take().expect("piped");
     let errors = std::thread::spawn(move || {

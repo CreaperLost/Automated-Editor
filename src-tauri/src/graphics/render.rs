@@ -9,6 +9,7 @@
 //! there, the last render for that canvas plays (or a placeholder). WebM VP9 keeps the page's
 //! transparency, so a template can fade its card in and out over the full-screen camera.
 use super::runtime;
+use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -305,7 +306,8 @@ impl Spec {
         if greek {
             hasher.update(b"lang el\0");
         }
-        // The style, so changing it (or picking another) renders it again.
+        // What the style gives a render (fonts, logo, motion), so changing that renders it again
+        // and changing its captions or sounds doesn't.
         hasher.update(b"style\0");
         hasher.update(crate::style::brand::fingerprint(&self.style()));
         // The look, so changing it renders every graphic again; and how it shows.
@@ -443,6 +445,34 @@ struct Job {
     /// Made ahead for an export ([`request_export`]): waits behind every preview render, and
     /// renders with fewer Chrome workers.
     export: bool,
+    /// On screen now, or just added: before the others of its kind.
+    urgent: bool,
+}
+
+/// How soon a render is wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Want {
+    /// The preview is showing it.
+    Now,
+    /// The preview will play it.
+    Soon,
+    /// An export will need it.
+    Export,
+}
+
+/// One kind of background render as the list of tasks shows it (UI-26): `[0]` the preview's,
+/// `[1]` those made ahead for an export.
+#[derive(Default)]
+struct Line {
+    paused: bool,
+    /// Finished since the kind last had nothing to do: "graphic 3 of 7".
+    done: usize,
+    /// When this run of work began, for the time left; none after a pause.
+    since: Option<std::time::Instant>,
+    /// Renders the user stopped, by target: not asked for again until they say so.
+    stopped: HashSet<PathBuf>,
+    /// What failed or was stopped was put away.
+    dismissed: bool,
 }
 
 /// Chrome workers a render made ahead for an export uses (HyperFrames picks 4 or so itself):
@@ -462,6 +492,14 @@ struct Queue {
     /// Renders [`ensure`] is making on its own thread, by target; the worker leaves them alone.
     elsewhere: HashSet<PathBuf>,
     worker: bool,
+    lines: [Line; 2],
+    /// Stops the render running now; `requeue`: it was paused, and goes back in line.
+    stop: std::sync::Arc<AtomicBool>,
+    requeue: bool,
+    /// The name of the graphic being rendered.
+    running_name: String,
+    /// Where its render goes.
+    running_target: Option<PathBuf>,
 }
 
 type Hashes = HashMap<Spec, Result<String, String>>;
@@ -474,8 +512,6 @@ struct Renderer {
     listener: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// Hashes worked out at a generation, by spec.
     hashes: Mutex<(u64, Hashes)>,
-    /// Set while the app closes or a test wants the worker to stop.
-    cancel: AtomicBool,
 }
 
 fn renderer() -> &'static Renderer {
@@ -486,7 +522,6 @@ fn renderer() -> &'static Renderer {
         generation: AtomicU64::new(1),
         listener: Mutex::new(None),
         hashes: Mutex::new((0, HashMap::new())),
-        cancel: AtomicBool::new(false),
     })
 }
 
@@ -523,6 +558,8 @@ pub fn sources_changed() {
         let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
         queue.failed.clear();
         queue.errors.clear();
+        // Changed since the user stopped it: drawn again. An export's own renders stay stopped.
+        queue.lines[0].stopped.clear();
     }
     r.generation.fetch_add(1, Ordering::SeqCst);
     notify();
@@ -608,6 +645,10 @@ fn overlay_of(dir: &Path) -> bool {
 
 /// What plays for `spec`, asking for its render when there is none (without waiting).
 pub fn lookup(spec: &Spec) -> Lookup {
+    lookup_as(spec, Want::Now)
+}
+
+fn lookup_as(spec: &Spec, want: Want) -> Lookup {
     let Ok(hash) = hash_of(spec) else {
         return Lookup::Pending;
     };
@@ -615,7 +656,7 @@ pub fn lookup(spec: &Spec) -> Lookup {
     if path.is_file() {
         return Lookup::Ready(path);
     }
-    request(spec, &hash);
+    enqueue(spec, &hash, want);
     match latest_cached(spec) {
         Some((path, length)) => Lookup::Stale(path, length),
         None => Lookup::Pending,
@@ -630,7 +671,7 @@ pub fn request_all(root: &Path, document: &crate::project::revision::EditDocumen
         return;
     };
     for spec in specs_for(root, document, canvas, Quality::Draft) {
-        lookup(&spec);
+        lookup_as(&spec, Want::Soon);
     }
 }
 
@@ -647,9 +688,43 @@ pub fn request_export(root: &Path, document: &crate::project::revision::EditDocu
             continue;
         };
         if !spec.cache.join(spec.file_name(&hash)).is_file() {
-            enqueue(&spec, &hash, true);
+            enqueue(&spec, &hash, Want::Export);
         }
     }
+}
+
+/// [`request_export`] for every short and clip of `document` at its upright size, so making one
+/// has its graphics drawn before it is exported (UI-26). Asked once for each state of them.
+pub fn request_shorts(root: &Path, document: &crate::project::revision::EditDocument) {
+    static ASKED: Mutex<Option<(PathBuf, u64)>> = Mutex::new(None);
+    if document.shorts.is_empty() {
+        return;
+    }
+    let state = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        let words =
+            serde_json::to_string(&(&document.shorts, &document.sequence, &document.assets));
+        words.unwrap_or_default().hash(&mut hasher);
+        (root.to_path_buf(), hasher.finish())
+    };
+    {
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.as_ref() == Some(&state) {
+            return;
+        }
+        *asked = Some(state);
+    }
+    let (root, document) = (root.to_path_buf(), document.clone());
+    let _ = std::thread::Builder::new()
+        .name("shorts-graphics".into())
+        .spawn(move || {
+            for short in &document.shorts {
+                if let Ok(own) = crate::shorts::short_document(&document, short, true) {
+                    request_export(&root, &own);
+                }
+            }
+        });
 }
 
 /// [`latest`], found once per generation (a render finishing or a source changing bumps it):
@@ -708,32 +783,29 @@ fn latest(spec: &Spec) -> Option<(PathBuf, u64)> {
     })
 }
 
-fn request(spec: &Spec, hash: &str) {
-    enqueue(spec, hash, false);
-}
-
-/// Puts `job` in line: last if made ahead for an export, else after the preview's renders and
-/// before those.
+/// Puts `job` in line: what the preview shows now, then what it will play, then what is made
+/// ahead for an export; in the order asked for within each.
 fn place(waiting: &mut VecDeque<Job>, job: Job) {
-    let at = match job.export {
-        true => waiting.len(),
-        false => waiting
-            .iter()
-            .position(|j| j.export)
-            .unwrap_or(waiting.len()),
-    };
+    let rank = |j: &Job| (j.export, !j.urgent);
+    let at = waiting
+        .iter()
+        .position(|j| rank(j) > rank(&job))
+        .unwrap_or(waiting.len());
     waiting.insert(at, job);
 }
 
-/// Queues `spec`'s render: a preview's after the other preview renders and before every one
-/// made ahead for an export (`export`), which go last.
-fn enqueue(spec: &Spec, hash: &str, export: bool) {
+/// Queues `spec`'s render behind what is wanted as soon ([`place`]).
+fn enqueue(spec: &Spec, hash: &str, want: Want) {
+    let (export, urgent) = (want == Want::Export, want == Want::Now);
     let r = renderer();
     let name = spec.file_name(hash);
     let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
     let same = |j: &Job| j.spec.asset_id == spec.asset_id && j.spec.file_name(&j.hash) == name;
     // Two graphics from the same template and values share a name, but each has its own cache.
     if queue.failed.contains_key(&name)
+        || queue.lines[export as usize]
+            .stopped
+            .contains(&spec.cache.join(&name))
         || queue.elsewhere.contains(&spec.cache.join(&name))
         || queue
             .running
@@ -741,7 +813,10 @@ fn enqueue(spec: &Spec, hash: &str, export: bool) {
             .is_some_and(|(id, n, _, _)| *id == spec.asset_id && *n == name)
         // Waiting already, and no sooner wanted: a preview asking for one made ahead for an
         // export (the same render, at a 1080p export) moves it up.
-        || queue.waiting.iter().any(|j| same(j) && (export || !j.export))
+        || queue
+            .waiting
+            .iter()
+            .any(|j| same(j) && (export || (!j.export && (j.urgent || !urgent))))
     {
         return;
     }
@@ -754,6 +829,7 @@ fn enqueue(spec: &Spec, hash: &str, export: bool) {
             spec: spec.clone(),
             hash: hash.to_string(),
             export,
+            urgent,
         },
     );
     if !queue.worker {
@@ -769,10 +845,14 @@ fn enqueue(spec: &Spec, hash: &str, export: bool) {
 fn work() {
     let r = renderer();
     loop {
-        let job = {
+        let (job, stop) = {
             let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                if let Some(job) = queue.waiting.pop_front() {
+                let next = queue
+                    .waiting
+                    .iter()
+                    .position(|j| !queue.lines[j.export as usize].paused);
+                if let Some(job) = next.and_then(|at| queue.waiting.remove(at)) {
                     // Made (or being made) by an export or graphic_render since it was asked for.
                     let target = job.spec.cache.join(job.spec.file_name(&job.hash));
                     if queue.elsewhere.contains(&target) || target.is_file() {
@@ -784,7 +864,15 @@ fn work() {
                         0.0,
                         job.export,
                     ));
-                    break job;
+                    queue.running_name = job.spec.name.clone();
+                    queue.running_target = Some(target);
+                    queue.stop = Default::default();
+                    queue.requeue = false;
+                    let line = &mut queue.lines[job.export as usize];
+                    if line.done == 0 {
+                        line.since = Some(std::time::Instant::now());
+                    }
+                    break (job, queue.stop.clone());
                 }
                 queue = r.wake.wait(queue).unwrap_or_else(|e| e.into_inner());
             }
@@ -796,7 +884,7 @@ fn work() {
             workers: job.export.then_some(EXPORT_AHEAD_WORKERS),
             low_priority: true,
         };
-        let result = render_now(&job.spec, &name, &r.cancel, limits, &mut |event| {
+        let result = render_now(&job.spec, &name, &stop, limits, &mut |event| {
             let Event::Progress(fraction) = event else {
                 return;
             };
@@ -806,11 +894,31 @@ fn work() {
             }
             drop(queue);
             notify();
+            crate::jobs::tell_progress();
         });
         {
             let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
             queue.running = None;
+            let kind = job.export as usize;
             match result {
+                // Paused or stopped by the user, not failed.
+                Err(_) if stop.load(Ordering::SeqCst) => {
+                    if std::mem::take(&mut queue.requeue) {
+                        let at = queue
+                            .waiting
+                            .iter()
+                            .position(|j| j.export == job.export)
+                            .unwrap_or(match job.export {
+                                true => queue.waiting.len(),
+                                false => 0,
+                            });
+                        queue.waiting.insert(at, job);
+                    }
+                    drop(queue);
+                    crate::jobs::tell();
+                    notify();
+                    continue;
+                }
                 Ok(()) => {
                     queue.errors.remove(&job.spec.asset_id);
                 }
@@ -819,14 +927,167 @@ fn work() {
                     // The export says itself when its render fails; the editor shows the preview's.
                     if !job.export {
                         queue.errors.insert(job.spec.asset_id.clone(), error);
+                        queue.lines[kind].dismissed = false;
                     }
                 }
+            }
+            queue.lines[kind].done += 1;
+            if !queue.waiting.iter().any(|j| j.export == job.export) {
+                queue.lines[kind].done = 0;
+                queue.lines[kind].since = None;
             }
         }
         r.generation.fetch_add(1, Ordering::SeqCst);
         r.wake.notify_all();
         notify();
+        crate::jobs::tell();
     }
+}
+
+/// The background renders as the list of tasks shows them: one line for the preview's, one for
+/// those made ahead for an export.
+pub fn jobs() -> Vec<crate::jobs::JobView> {
+    use crate::jobs::{JobView, State, EXPORT_GRAPHICS_ID, GRAPHICS_ID};
+    let queue = renderer().queue.lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = Vec::new();
+    for (kind, export) in [(0, false), (1, true)] {
+        let line = &queue.lines[kind];
+        let waiting = queue.waiting.iter().filter(|j| j.export == export).count();
+        let running = queue
+            .running
+            .as_ref()
+            .filter(|(_, _, _, e)| *e == export)
+            .map(|(_, _, progress, _)| *progress);
+        let view = |title: String, state: State| JobView {
+            id: if export {
+                EXPORT_GRAPHICS_ID
+            } else {
+                GRAPHICS_ID
+            },
+            title,
+            kind: "graphics".into(),
+            why: match export {
+                true => "Drawn ahead at the export's size, so an export starts sooner.",
+                false => "So the preview plays them. Until then a placeholder shows.",
+            }
+            .into(),
+            state,
+            fraction: None,
+            detail: None,
+            left_s: None,
+            can_pause: false,
+            can_retry: false,
+        };
+        let what = if export { " for the export" } else { "" };
+        if waiting > 0 || running.is_some() {
+            let total = line.done + waiting + running.is_some() as usize;
+            let fraction = (line.done as f64 + running.unwrap_or(0.0)) / total as f64;
+            let state = match line.paused {
+                true => State::Paused,
+                false => State::Running,
+            };
+            out.push(JobView {
+                fraction: Some(fraction as f32),
+                detail: running.map(|_| queue.running_name.clone()),
+                left_s: line
+                    .since
+                    .filter(|_| state == State::Running)
+                    .and_then(|at| crate::jobs::left_s(fraction as f32, at.elapsed())),
+                can_pause: true,
+                ..view(
+                    match state {
+                        State::Paused => format!("Graphics to draw{what}: {}", total - line.done),
+                        _ => format!("Drawing graphic {} of {total}{what}", line.done + 1),
+                    },
+                    state,
+                )
+            });
+            continue;
+        }
+        if line.dismissed {
+            continue;
+        }
+        let failed = if export { 0 } else { queue.errors.len() };
+        let (n, state) = match (failed, line.stopped.len()) {
+            (0, 0) => continue,
+            (0, n) => (n, State::Stopped),
+            (n, _) => (n, State::Failed),
+        };
+        out.push(JobView {
+            detail: queue
+                .errors
+                .values()
+                .next()
+                .filter(|_| state == State::Failed)
+                .cloned(),
+            can_retry: true,
+            ..view(
+                format!(
+                    "{n} graphic{}{what} not drawn",
+                    if n == 1 { "" } else { "s" }
+                ),
+                state,
+            )
+        });
+    }
+    out
+}
+
+/// What the user does with the background renders: the preview's, or the `export`'s.
+pub fn ask(export: bool, what: crate::jobs::Ask) {
+    use crate::jobs::Ask;
+    let r = renderer();
+    {
+        let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let kind = export as usize;
+        let running = queue
+            .running
+            .as_ref()
+            .is_some_and(|(_, _, _, e)| *e == export);
+        match what {
+            Ask::Pause => {
+                queue.lines[kind].paused = true;
+                queue.lines[kind].since = None;
+                // Chrome can't be held half way: this one starts over when it goes on.
+                if running {
+                    queue.requeue = true;
+                    queue.stop.store(true, Ordering::SeqCst);
+                }
+            }
+            Ask::Resume => queue.lines[kind].paused = false,
+            Ask::Cancel => {
+                let (gone, kept): (VecDeque<Job>, VecDeque<Job>) =
+                    std::mem::take(&mut queue.waiting)
+                        .into_iter()
+                        .partition(|j| j.export == export);
+                queue.waiting = kept;
+                let mut targets: Vec<PathBuf> = gone
+                    .iter()
+                    .map(|j| j.spec.cache.join(j.spec.file_name(&j.hash)))
+                    .collect();
+                if running {
+                    queue.requeue = false;
+                    queue.stop.store(true, Ordering::SeqCst);
+                    targets.extend(queue.running_target.clone());
+                }
+                let line = &mut queue.lines[kind];
+                line.stopped.extend(targets);
+                (line.paused, line.dismissed, line.done, line.since) = (false, false, 0, None);
+            }
+            Ask::Again => {
+                queue.lines[kind].stopped.clear();
+                if !export {
+                    queue.failed.clear();
+                    queue.errors.clear();
+                }
+            }
+            Ask::Dismiss => queue.lines[kind].dismissed = true,
+        }
+    }
+    // Looked up again, so what was let go is asked for.
+    r.generation.fetch_add(1, Ordering::SeqCst);
+    r.wake.notify_all();
+    notify();
 }
 
 pub fn state_of(asset_id: &str) -> RenderState {
@@ -849,6 +1110,19 @@ pub fn state_of(asset_id: &str) -> RenderState {
         return RenderState {
             state: "queued".into(),
             ..Default::default()
+        };
+    }
+    if queue.lines[0]
+        .stopped
+        .iter()
+        .any(|t| t.parent().and_then(Path::file_name) == Some(std::ffi::OsStr::new(asset_id)))
+    {
+        return RenderState {
+            state: "failed".into(),
+            progress: 0.0,
+            error: Some(
+                "You stopped it. Start it again in the background list, bottom left.".into(),
+            ),
         };
     }
     if let Some(error) = queue.errors.get(asset_id) {
@@ -915,7 +1189,7 @@ pub fn ensure(
             return Err("Export cancelled".into());
         }
         let label = format!(
-            "Rendering graphic {} of {count}: \"{}\"",
+            "Drawing graphic {} of {count}: \"{}\"",
             index + 1,
             spec.name
         );
@@ -1479,7 +1753,7 @@ fn run_hyperframes(
         .stderr(Stdio::piped());
     runtime::hide_window_at(&mut command, limits.low_priority);
     let mut child = command
-        .spawn()
+        .spawn_tied()
         .map_err(|e| format!("Could not start the graphics renderer: {e}"))?;
     let stderr = child.stderr.take();
     let errors = std::thread::spawn(move || {
@@ -1613,7 +1887,7 @@ fn lint_staged(paths: &runtime::RuntimePaths, dir: &Path, work: &Path) -> Result
         .stderr(Stdio::piped());
     runtime::hide_window(&mut command);
     let output = command
-        .output()
+        .output_tied()
         .map_err(|e| format!("Could not run the graphics linter: {e}"))?;
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));
@@ -1918,18 +2192,67 @@ mod tests {
     #[test]
     fn renders_made_ahead_for_an_export_wait_behind_the_previews() {
         let dir = tempfile::tempdir().unwrap();
-        let job = |hash: &str, export| Job {
+        let job = |hash: &str, export, urgent| Job {
             spec: spec(dir.path(), dir.path(), 4_000_000),
             hash: hash.into(),
             export,
+            urgent,
         };
         let mut waiting = VecDeque::new();
-        place(&mut waiting, job("export-a", true));
-        place(&mut waiting, job("preview-a", false));
-        place(&mut waiting, job("export-b", true));
-        place(&mut waiting, job("preview-b", false));
+        place(&mut waiting, job("export-a", true, false));
+        place(&mut waiting, job("preview-a", false, false));
+        place(&mut waiting, job("export-b", true, false));
+        place(&mut waiting, job("preview-b", false, false));
         let order: Vec<&str> = waiting.iter().map(|j| j.hash.as_str()).collect();
         assert_eq!(order, ["preview-a", "preview-b", "export-a", "export-b"]);
+        // What the preview shows now, or was just added, goes before the rest (UI-26).
+        place(&mut waiting, job("now-a", false, true));
+        place(&mut waiting, job("now-b", false, true));
+        let order: Vec<&str> = waiting.iter().map(|j| j.hash.as_str()).collect();
+        assert_eq!(order[..3], ["now-a", "now-b", "preview-a"]);
+    }
+
+    #[test]
+    fn background_renders_pause_stop_and_start_again_from_the_list() {
+        use crate::jobs::{Ask, JobView, State, EXPORT_GRAPHICS_ID};
+        let dir = tempfile::tempdir().unwrap();
+        let line =
+            || -> Option<JobView> { jobs().into_iter().find(|j| j.id == EXPORT_GRAPHICS_ID) };
+        let waiting = || {
+            let queue = renderer().queue.lock().unwrap();
+            queue
+                .waiting
+                .iter()
+                .filter(|j| j.spec.cache == dir.path())
+                .count()
+        };
+        // Paused first, so nothing here is ever rendered.
+        ask(true, Ask::Pause);
+        let one = spec(dir.path(), dir.path(), 4_000_000);
+        let two = spec(dir.path(), dir.path(), 5_000_000);
+        enqueue(&one, "aa", Want::Export);
+        enqueue(&two, "bb", Want::Export);
+        let seen = line().unwrap();
+        assert_eq!(seen.state, State::Paused);
+        assert_eq!(seen.title, "Graphics to draw for the export: 2");
+        assert!(seen.can_pause);
+        // Stopped: gone from the line, and an edit's own asking doesn't bring them back.
+        ask(true, Ask::Cancel);
+        ask(true, Ask::Pause);
+        assert_eq!(waiting(), 0);
+        enqueue(&one, "aa", Want::Export);
+        assert_eq!(waiting(), 0);
+        let seen = line().unwrap();
+        assert_eq!((seen.state, seen.can_retry), (State::Stopped, true));
+        assert_eq!(seen.title, "2 graphics for the export not drawn");
+        // Until the user says so.
+        ask(true, Ask::Again);
+        enqueue(&one, "aa", Want::Export);
+        assert_eq!(waiting(), 1);
+        ask(true, Ask::Cancel);
+        ask(true, Ask::Dismiss);
+        assert!(line().is_none());
+        ask(true, Ask::Again);
     }
 
     #[test]
@@ -2141,7 +2464,7 @@ mod tests {
                 .any(|j| j.spec.asset_id == "claimed")
         };
         let held = claim(&a.file_name(&hash), &target, &AtomicBool::new(false));
-        request(&a, &hash);
+        enqueue(&a, &hash, Want::Soon);
         assert!(
             !queued(),
             "the preview's ask waits for graphic_render's render"

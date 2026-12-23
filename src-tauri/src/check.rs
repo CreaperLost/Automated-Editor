@@ -1604,6 +1604,9 @@ fn graphic_words(dir: &Path) -> (usize, String) {
 fn template_example_left(dir: &Path) -> Option<Vec<String>> {
     let source = crate::graphics::read_source(dir).ok()?;
     let template = crate::graphics::templates::find(source.template.as_deref()?).ok()?;
+    if template.says_what_it_should() {
+        return None;
+    }
     let examples: Vec<_> = crate::graphics::parse_declarations(template.html())
         .ok()?
         .into_iter()

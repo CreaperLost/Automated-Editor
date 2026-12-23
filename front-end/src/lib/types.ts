@@ -1719,7 +1719,7 @@ export interface ExportPreferences {
 export interface PublishAccounts {
   connected: boolean;
   keySource?: string;
-  channels: { id: string; name: string; active: boolean }[];
+  channels: { id: string; name: string; active: boolean; picture?: string }[];
   channel?: string;
   error?: string;
   dashboard: string;
@@ -1733,6 +1733,8 @@ export interface PublishPackage {
   thumbnail?: string;
   aiDisclosure: boolean;
   categoryId?: string;
+  /** The fields as an agent set them: title, description, tags, aiDisclosure or thumbnail. */
+  agentSet?: string[];
 }
 
 export type PublishRelease = { kind: "private" } | { kind: "scheduled"; at: string } | { kind: "draft" };
@@ -3152,3 +3154,33 @@ export interface AiSettingsView {
 
 /** What is drawn behind the person in the camera. */
 export type CameraBackdrop = "none" | "blur" | "remove" | "color";
+
+/** A task that runs in the background (UI-26, `jobs.rs`). */
+export interface BackgroundJob {
+  id: number;
+  /** voice, matte, face, transcribe, download or graphics. */
+  kind: string;
+  title: string;
+  why: string;
+  state: "running" | "paused" | "stopping" | "failed" | "stopped";
+  /** 0 to 1, once known. */
+  fraction?: number;
+  /** What it is on now, or why it failed. */
+  detail?: string;
+  leftS?: number;
+  canPause: boolean;
+  canRetry: boolean;
+}
+
+export type JobAsk = "pause" | "resume" | "cancel" | "again" | "dismiss";
+
+/** What the upload page opens on: a finished export, and the release an agent asked for. */
+export interface UploadPageTarget {
+  target: string;
+  label: string;
+  file: string;
+  durationUs?: number;
+  older?: boolean;
+  /** An agent asks for this upload; it waits for the user's Upload. */
+  asked?: PublishRelease;
+}

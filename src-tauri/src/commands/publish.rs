@@ -94,6 +94,13 @@ pub fn publish_accounts_impl() -> Accounts {
         .is_some_and(|id| channels.iter().any(|c| &c.id == id));
     if !known && active.len() == 1 && error.is_none() {
         settings.channel = Some(active[0].id.clone());
+    }
+    let name = channels
+        .iter()
+        .find(|c| Some(&c.id) == settings.channel.as_ref())
+        .map(|c| c.name.clone());
+    if error.is_none() && (name != settings.channel_name || !known) {
+        settings.channel_name = name;
         let _ = publish::save_settings(&config(), &settings);
     }
     Accounts {
@@ -114,6 +121,7 @@ pub fn publish_set_key_impl(key: String) -> Result<Accounts, String> {
 pub fn publish_set_channel_impl(channel: String) -> Result<(), String> {
     let mut settings = publish::settings(&config());
     settings.channel = Some(channel);
+    settings.channel_name = None;
     publish::save_settings(&config(), &settings)
 }
 
@@ -219,6 +227,87 @@ pub fn publish_package_save_impl(
     Ok(view_with_chapters(state, project_handle, &root, &target))
 }
 
+/// Marks what an agent just set (PUB-4): `fields` of `target`'s package.
+pub fn publish_mark_agent_impl(
+    state: &AppState,
+    project_handle: &str,
+    target: &str,
+    fields: &[&str],
+) -> Result<(), String> {
+    with_root(state, project_handle, |root| {
+        publish::mark_fields(root, target, fields, true)
+    })
+}
+
+/// The channel uploads go to, by the name read last; `ask` Zernio when it is not known.
+pub fn upload_channel(ask: bool) -> Option<String> {
+    let settings = publish::settings(&config());
+    settings.channel?;
+    Some(settings.channel_name.unwrap_or_else(|| {
+        if !ask {
+            return "the channel picked in Accounts".into();
+        }
+        let accounts = publish_accounts_impl();
+        let id = accounts.channel.as_ref();
+        accounts
+            .channels
+            .iter()
+            .find(|c| Some(&c.id) == id)
+            .map_or("the channel picked in Accounts".into(), |c| c.name.clone())
+    }))
+}
+
+/// An agent's upload, for the user to look over and start (PUB-4).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadAsk {
+    pub project_handle: String,
+    pub target: String,
+    pub file: String,
+    pub release: Release,
+}
+
+/// Checks an agent's upload as far as it can be without sending anything.
+pub fn upload_ask(
+    state: &AppState,
+    project_handle: &str,
+    target: String,
+    file: String,
+    release: Release,
+) -> Result<UploadAsk, String> {
+    if !Path::new(&file).is_file() {
+        return Err(format!("{file} is not there: export the video first"));
+    }
+    let view = publish_package_impl(state, project_handle, target.clone())?;
+    if let Some(problem) = view.problem {
+        return Err(problem);
+    }
+    if let Release::Scheduled { at } = &release {
+        if *at <= chrono::Utc::now() {
+            return Err("That time has passed: schedule a later one".into());
+        }
+    }
+    Ok(UploadAsk {
+        project_handle: project_handle.into(),
+        target,
+        file,
+        release,
+    })
+}
+
+/// `file`, when it is a finished export of the open project: what the upload page may play.
+pub fn exported_file(
+    state: &AppState,
+    project_handle: &str,
+    file: &str,
+) -> Result<PathBuf, String> {
+    let ours = super::export_deliveries_impl(state, project_handle.into())?
+        .iter()
+        .any(|d| d.delivery.output_path.as_deref() == Some(file));
+    ours.then(|| PathBuf::from(file))
+        .ok_or_else(|| "That file is not an export of this project".into())
+}
+
 /// Saves `bytes` as project `handle`'s thumbnail for `target`, if it is still the open project.
 fn save_thumbnail(
     state: &AppState,
@@ -228,6 +317,7 @@ fn save_thumbnail(
 ) -> Result<PackageView, String> {
     let root = with_root(state, handle, |root| {
         publish::set_thumbnail(root, target, bytes)?;
+        publish::mark_fields(root, target, &["thumbnail"], false)?;
         crate::faceless::sync_package(root)?;
         Ok(root.to_path_buf())
     })?;

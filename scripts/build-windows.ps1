@@ -65,7 +65,7 @@ try {
     Invoke-Checked 'cargo' @('tauri', 'build', '--ci', '--no-bundle', '--features', $features, '--config', 'tauri.ffmpeg.conf.json')
     $config = Get-Content -Raw 'tauri.ffmpeg.conf.json' | ConvertFrom-Json
     $compression = if ($Small) { 'lzma' } else { 'zlib' }
-    $config.bundle | Add-Member -NotePropertyName 'windows' -NotePropertyValue @{ nsis = @{ compression = $compression } }
+    $config.bundle | Add-Member -NotePropertyName 'windows' -NotePropertyValue @{ nsis = @{ compression = $compression; installerHooks = (Resolve-Path 'windows/hooks.nsh').Path } }
     if ($Transcription -eq 'cuda') {
         # Tauri copies resources into the target folder, so they are bundled from a copy of
         # their own.

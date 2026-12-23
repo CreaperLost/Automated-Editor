@@ -16,7 +16,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         cents on OpenRouter; `photos`: `library` photo ids put in it); `keywords` with `seed` (the subject): what people search around \
         it, monthly volume and trend (Treg, about 2 cents), for the title's wording and tags; \
         `upload` with `file` (a finished export) and `release`, only when the user says so, \
-        with the release they named; `uploads` reads their status again.",
+        with the release they named: a page opens with everything and it goes up when the user \
+        presses Upload there; `uploads` reads the status again.",
     schema: schema::<PublishArgs>,
     read_only: false,
     run: publish,
@@ -60,12 +61,40 @@ pub struct PublishArgs {
     pub brief: Option<String>,
     #[serde(default)]
     pub photos: Vec<String>,
-    /// upload: private, scheduled (with `at`) or draft.
+    /// upload: "private", "draft", or {"kind": "scheduled", "at": time}.
     #[serde(default)]
-    pub release: Option<Release>,
+    #[schemars(with = "Value")]
+    pub release: Option<ReleaseArg>,
     /// keywords: the word or phrase to start from.
     #[serde(default)]
     pub seed: Option<String>,
+}
+
+/// A release by its plain name, or with its time.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub enum ReleaseArg {
+    Named(String),
+    Full(Release),
+}
+
+impl ReleaseArg {
+    fn release(self) -> Result<Release, String> {
+        match self {
+            Self::Full(release) => Ok(release),
+            Self::Named(name) => match name.trim().to_ascii_lowercase().as_str() {
+                "private" => Ok(Release::Private),
+                "draft" => Ok(Release::Draft),
+                "scheduled" => Err(
+                    "Give the time too: {\"kind\": \"scheduled\", \"at\": \"2027-01-05T17:00:00Z\"}"
+                        .into(),
+                ),
+                other => Err(format!(
+                    "`release` is private, scheduled or draft, not \"{other}\""
+                )),
+            },
+        }
+    }
 }
 
 /// `set`'s package: only the fields given change (the thumbnail has its own `op`).
@@ -164,6 +193,10 @@ fn describe(view: &pc::PackageView) -> String {
     out
 }
 
+fn channel(ask: bool) -> String {
+    pc::upload_channel(ask).unwrap_or("no channel yet (File, Settings, Accounts)".into())
+}
+
 fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: PublishArgs = params(args)?;
     let target = args.target.unwrap_or_else(|| "video".into());
@@ -173,14 +206,19 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         _ => pc::open_handle(ctx.state)?,
     };
     match args.op {
-        PublishOp::Read => text(describe_full(&pc::publish_package_impl(
-            ctx.state, handle, target,
-        )?)),
+        PublishOp::Read => text(format!(
+            "{}\nUploads go to: {}.",
+            describe_full(&pc::publish_package_impl(ctx.state, handle, target)?),
+            channel(false)
+        )),
         PublishOp::Set => {
             let change = args.package.ok_or("Give `package`")?;
             let now = pc::publish_package_impl(ctx.state, handle, target.clone())?.package;
-            let package = change.apply(now);
+            let package = change.apply(now.clone());
+            let changed = crate::publish::changed_fields(&now, &package);
             let view = pc::publish_package_save_impl(ctx.state, handle, target, package)?;
+            pc::publish_mark_agent_impl(ctx.state, handle, &view.target, &changed)?;
+            ctx.host.package_changed(&view.target);
             text(format!("Saved. {}", describe(&view)))
         }
         PublishOp::Thumbnail if args.brief.is_some() => {
@@ -192,6 +230,8 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 args.photos,
                 None,
             )?;
+            pc::publish_mark_agent_impl(ctx.state, handle, &made.view.target, &["thumbnail"])?;
+            ctx.host.package_changed(&made.view.target);
             let mut out = format!(
                 "Thumbnail drawn by {}{}. {}",
                 made.model,
@@ -229,19 +269,34 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     )?,
                 )?,
             };
+            pc::publish_mark_agent_impl(ctx.state, handle, &view.target, &["thumbnail"])?;
+            ctx.host.package_changed(&view.target);
             text(format!("Thumbnail set. {}", describe(&view)))
         }
         PublishOp::Upload => {
             let file = args.file.ok_or("Give `file`: the finished export")?;
             let release = args
                 .release
-                .ok_or("Give `release`: the one the user named")?;
+                .ok_or("Give `release`: the one the user named")?
+                .release()?;
+            // With a window the user sees it all once more and starts it themself (PUB-4).
+            if ctx.host.has_window() {
+                let ask = pc::upload_ask(ctx.state, handle, target, file, release)?;
+                ctx.host.upload_asked(&ask);
+                return text(format!(
+                    "Not uploaded yet. The page with the finished video, thumbnail, title, \
+                     description and channel ({}) is open in the app: tell the user to look it \
+                     over and press Upload. `uploads` says when it is up.",
+                    channel(true)
+                ));
+            }
             let upload =
                 pc::publish_upload_impl(ctx.state, handle, target, file, release, &|step| {
                     ctx.progress(0.5, step)
                 })?;
             text(format!(
-                "Uploaded: {}{}{}. AI label and the ads setting can be checked in YouTube Studio.",
+                "Uploaded to {}: {}{}{}. AI label and the ads setting can be checked in YouTube Studio.",
+                channel(true),
                 upload.status,
                 upload
                     .visibility
@@ -327,6 +382,67 @@ mod tests {
         let read = call(&ctx, json!({}));
         assert!(read.contains("\nDescription:\nHow to start."), "{read}");
         assert!(publish(&ctx, json!({ "op": "set", "package": { "titel": "x" } })).is_err());
+    }
+
+    /// PUB-4: what an agent set is marked until the user changes it, and an upload it asks for
+    /// opens the page instead of going up. "private" is a release by its plain name.
+    #[test]
+    fn an_agents_words_are_marked_and_its_upload_waits_for_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "test", false);
+        let handle = pc::open_handle(ctx.state).unwrap();
+        let marks = || {
+            pc::publish_package_impl(ctx.state, &handle, "video".into())
+                .unwrap()
+                .package
+                .agent_set
+        };
+        call(
+            &ctx,
+            json!({ "op": "set", "package": { "title": "By the agent", "tags": ["gta"] } }),
+        );
+        assert_eq!(marks(), ["title", "tags"]);
+        // The user's own change takes the mark off that field alone, even with an old draft.
+        let mut mine = pc::publish_package_impl(ctx.state, &handle, "video".into())
+            .unwrap()
+            .package;
+        mine.title = "By me".into();
+        mine.description = "What it covers".into();
+        mine.agent_set = vec!["title".into(), "description".into()];
+        pc::publish_package_save_impl(ctx.state, &handle, "video".into(), mine).unwrap();
+        assert_eq!(marks(), ["tags"]);
+        // The upload.
+        let file = dir.path().join("out.mp4");
+        let ask = |release: Value| {
+            publish(
+                &ctx,
+                json!({ "op": "upload", "file": file.to_string_lossy(), "release": release }),
+            )
+        };
+        assert!(ask(json!("private"))
+            .unwrap_err()
+            .contains("export the video first"));
+        std::fs::write(&file, b"a video").unwrap();
+        assert!(ask(json!("public"))
+            .unwrap_err()
+            .contains("private, scheduled or draft"));
+        assert!(ask(json!("scheduled"))
+            .unwrap_err()
+            .contains("Give the time"));
+        assert!(
+            ask(json!({ "kind": "scheduled", "at": "2020-01-01T00:00:00Z" }))
+                .unwrap_err()
+                .contains("passed")
+        );
+        for release in [json!("private"), json!({ "kind": "private" })] {
+            let Output::Text(said) = ask(release).unwrap().remove(0) else {
+                panic!("not text")
+            };
+            assert!(said.starts_with("Not uploaded yet."), "{said}");
+        }
+        let view = pc::publish_package_impl(ctx.state, &handle, "video".into()).unwrap();
+        assert!(view.uploads.is_empty(), "nothing was sent");
     }
 
     #[test]

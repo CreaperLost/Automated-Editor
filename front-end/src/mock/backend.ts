@@ -530,6 +530,38 @@ function noteAnswer(cmd: string, args: Record<string, unknown>): unknown {
   return structuredClone(notes);
 }
 
+/** What runs in the background (UI-26): two at work, one paused, one that failed. */
+let jobs: Array<Record<string, unknown>> = [
+  { id: 1, kind: "matte", title: "Blurring your background", why: "You are cut out of the camera picture so what is behind you can be blurred.", state: "running", fraction: 0.62, leftS: 64, canPause: true, canRetry: false },
+  { id: 2, kind: "voice", title: "Cleaning up your voice", why: "For the noise, voice and mouth-click settings under Audio. Until it is done you hear the sound as recorded.", state: "paused", fraction: 0.3, canPause: true, canRetry: false },
+  { id: 3, kind: "graphics", title: "Drawing graphic 3 of 7", why: "The preview shows a graphic once it is drawn.", state: "running", fraction: 0.35, detail: "Key point", leftS: 42, canPause: true, canRetry: false },
+  { id: 4, kind: "transcribe", title: "Transcribing Voice 2", why: "The words are used for cuts, captions and chapters.", state: "failed", detail: "No connection to OpenRouter", canPause: false, canRetry: true },
+];
+
+function jobsAsk(id: number, ask: string) {
+  if (ask === "cancel" || ask === "dismiss") jobs = jobs.filter((j) => j.id !== id);
+  const state = { pause: "paused", resume: "running", again: "running" }[ask];
+  if (state) jobs = jobs.map((j) => (j.id === id ? { ...j, state, detail: undefined } : j));
+  return structuredClone(jobs);
+}
+
+/** Each video's YouTube package; the full video's was written by an agent. */
+const packages: Record<string, Record<string, unknown>> = {
+  video: {
+    title: "I tested 5 GTA 6 myths so you don't have to",
+    description: "Five things people say about GTA 6, tried one by one.\n\n0:00 Intro\n0:42 Myth 1\n2:10 Myth 2",
+    tags: ["gta 6", "gta 6 myths", "the aero"],
+    aiDisclosure: false,
+    agentSet: ["title", "description", "tags"],
+  },
+};
+
+function packageOf(target: string, next?: object) {
+  if (next) packages[target] = { ...(next as Record<string, unknown>), agentSet: [] };
+  const p = packages[target] ?? { title: "", description: "", tags: [], aiDisclosure: false };
+  return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads: [] };
+}
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
@@ -543,6 +575,10 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "export_playable") return null;
+  if (cmd === "jobs_list") return structuredClone(jobs);
+  if (cmd === "jobs_ask") return jobsAsk(Number(args.id), String(args.ask));
+  if (cmd === "publish_package" || cmd === "publish_package_save") return packageOf(String(args.target), args.package as object | undefined);
   if (cmd === "camera_colour") return { exposure: 0.4, contrast: 0.12, warmth: -0.35, tint: 0.1, balanced: true };
   if (cmd === "project_script") return "# Intro\nToday we build an agent that books meetings. [show the app]\n\nFirst you open the settings page. Then paste your key there.";
   if (cmd === "project_script_save") return null;
@@ -598,8 +634,8 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
-  // Settings › Accounts: no upload account connected, no Treg or Pexels key.
-  if (cmd === "publish_accounts") return { connected: false, channels: [], dashboard: "https://zernio.com/dashboard" };
+  // Settings › Accounts: one channel connected, no Treg or Pexels key.
+  if (cmd === "publish_accounts") return { connected: true, channel: "c1", channels: [{ id: "c1", name: "The Aero", active: true }], dashboard: "https://zernio.com/dashboard" };
   if (cmd === "treg_key_source" || cmd === "pexels_key_source") return null;
   if (name === "proposals_list") return proposals();
   if (name in answers) return structuredClone(answers[name]);

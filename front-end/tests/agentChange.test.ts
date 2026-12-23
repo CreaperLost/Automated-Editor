@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STATE_WORD, changeState, changeText, detailLines, inOrder } from "../src/lib/agentChange";
+import { STATE_WORD, changeState, changeText, detailLines, inOrder, inRuns } from "../src/lib/agentChange";
 import type { ProposalBatch, ProposalItem } from "../src/lib/types";
 
 const batch = (over: Partial<ProposalBatch>): ProposalBatch => ({
@@ -74,4 +74,27 @@ test("each state has its own word, and what waits comes first", () => {
   ];
   assert.deepEqual(inOrder(all).map((b) => b.id), ["c", "e", "a", "b", "d"]);
   assert.equal(new Set(all.map((b) => STATE_WORD[changeState(b)])).size, 5);
+});
+
+test("a sound or clip is named, and a run of one kind is one line that opens (UI-28)", () => {
+  const sound = (id: string, name: string, at: string) =>
+    batch({ id, action: "library", summary: [`Placed ${name} at ${at} as clip c-1 (media a-2).`, "Revision 9; `undo` takes it back."] });
+  assert.equal(changeText(sound("a", "pop", "1:48.20")), "Added the sound Pop at 1:48");
+  assert.equal(
+    changeText(batch({ action: "library", summary: ["Placed mind-blown at 0:05.00 as clip c-1 (media a-2), over the whole frame."] })),
+    "Added the clip Mind blown at 0:05",
+  );
+  const listed = [
+    sound("a", "pop", "1:55.00"),
+    sound("b", "whoosh-fast", "1:30.00"),
+    sound("c", "pop", "1:21.00"),
+    batch({ id: "d", action: "graphic_add", summary: ['Added "Key point" at 0:41.2.'] }),
+    batch({ id: "e", action: "silence", summary: ["Cut 14 pauses."] }),
+    sound("f", "pop", "0:10.00"),
+    { ...sound("g", "pop", "0:09.00"), status: "undone" as const },
+    sound("h", "pop", "0:08.00"),
+  ];
+  const runs = inRuns(listed);
+  assert.deepEqual(runs.map((r) => r.text), ["Added 3 sounds, 1:21 to 1:55", null, null, null, null, null]);
+  assert.deepEqual(runs.flatMap((r) => r.batches.map((b) => b.id)), listed.map((b) => b.id));
 });

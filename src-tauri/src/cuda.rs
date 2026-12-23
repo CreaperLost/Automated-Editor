@@ -7,6 +7,7 @@
 //!
 //! NVIDIA's licences allow shipping these runtime libraries with an application; the
 //! download is the same thing, done on the user's machine.
+use crate::tied::Tied;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -188,7 +189,7 @@ fn unpack_dlls(archive: &Path, into: &Path) -> Result<(), String> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let output = command
-        .output()
+        .output_tied()
         .map_err(|e| format!("Could not run {}: {e}", tar.display()))?;
     if !output.status.success() {
         return Err(format!(

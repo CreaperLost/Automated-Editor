@@ -361,9 +361,27 @@ fn ceil_frame(us: u64) -> u64 {
 }
 impl AudioMixer {
     pub fn new(root: &Path, document: &EditDocument) -> Result<Self, String> {
+        Self::with(root, document, super::declick::prepare)
+    }
+
+    /// For the preview: sound still being cleaned up plays as recorded, and the cleaning goes on
+    /// in the background (SND-16).
+    pub fn new_live(root: &Path, document: &EditDocument) -> Result<Self, String> {
+        Self::with(root, document, super::declick::ready)
+    }
+
+    fn with(
+        root: &Path,
+        document: &EditDocument,
+        clean: fn(
+            &Path,
+            &crate::project::AudioSettings,
+            &[Lane],
+        ) -> Result<super::declick::CleanFiles, String>,
+    ) -> Result<Self, String> {
         let duration = document.duration_us();
         let mut lanes = lanes(root, document);
-        let clean_files = super::declick::prepare(root, &document.audio, &lanes)?;
+        let clean_files = clean(root, &document.audio, &lanes)?;
         // The sound effects lane ducks under speech like background sound.
         let effects = crate::sound_effects::SoundEffectsLane::new(document);
         let mut audio = std::borrow::Cow::Borrowed(&document.audio);

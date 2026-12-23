@@ -148,17 +148,13 @@ pub fn stage(style: &Style, motion: &str, stage: &Path) -> Result<(), String> {
     super::parts::stage_motion(stage)
 }
 
-/// The bytes that name a style in a render's hash: its name, settings, parts and files.
+/// The bytes that name a style in a render's hash: what [`stage`] gives the render (fonts, logo,
+/// motion) and nothing else, so a changed caption or sound redraws no graphic (UI-26). Its colours
+/// and sizes are in the render's look, hashed beside this.
 pub fn fingerprint(style: &Style) -> Vec<u8> {
-    let mut out = style.name.as_bytes().to_vec();
-    out.push(0);
-    out.extend(serde_json::to_vec(style).unwrap_or_default());
     let kit = style.kit();
-    out.extend(serde_json::to_vec(&kit.colours).unwrap_or_default());
-    out.extend(serde_json::to_vec(&kit.type_).unwrap_or_default());
-    out.extend(serde_json::to_vec(&kit.motion).unwrap_or_default());
+    let mut out = css(style, &kit).into_bytes();
     out.extend(kit.motion.script.as_deref().unwrap_or("").as_bytes());
-    out.extend(kit.ground.css.as_bytes());
     out.extend(super::parts::MOTION_JS.as_bytes());
     if let (Some(folder), Some(logo)) = (super::store::folder_of(style), &style.logo) {
         out.extend_from_slice(logo.as_bytes());

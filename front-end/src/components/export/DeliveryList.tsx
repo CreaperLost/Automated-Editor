@@ -1,12 +1,10 @@
-import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, FolderOpen, Loader2, RotateCw, Trash2, Upload, XCircle } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import type { DeliveryView } from "../../lib/types";
 import { IconButton } from "../ui";
-import { useSettingsWindow } from "../../stores/settingsWindowStore";
-
-const PublishDialog = React.lazy(() => import("./PublishDialog").then((m) => ({ default: m.PublishDialog })));
+import { useUploadPage } from "../../stores/uploadPageStore";
 
 /// The project's exports (DLV-2): what waits its turn, what runs, and what went out, each with
 /// the revision it was made from. An output older than the edit, or one that failed, can be made
@@ -18,14 +16,7 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
 }) => {
   const [rows, setRows] = useState<DeliveryView[]>([]);
   const [error, setError] = useState<string>();
-  const [publishing, setPublishing] = useState<{ target: string; label: string; file: string } | null>(null);
-  // Accounts is a page of Settings; Publish waits under it.
-  const accountsOpen = useSettingsWindow((s) => s.page === "accounts");
-  const openSettings = useSettingsWindow((s) => s.openSettings);
-  // Publish belongs to the project whose export it is: another project closes it (GAP-011).
-  useEffect(() => {
-    setPublishing(null);
-  }, [projectHandle]);
+  const showUploadPage = useUploadPage((s) => s.show);
 
   // One request at a time, and only the latest one's answer is shown (GAP-007): a slow list
   // never piles up polls, a load asked for meanwhile runs once after it, and an answer for an
@@ -142,12 +133,13 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
                 <IconButton
                   icon={Upload}
                   size="sm"
-                  label="Publish: title, description, thumbnail and upload to YouTube"
+                  label="Look it over and upload: the video, thumbnail, title and channel"
                   onClick={() =>
-                    setPublishing({
+                    showUploadPage(projectHandle, {
                       target: row.request.shortId ?? "video",
                       label: row.label,
                       file: row.outputPath!,
+                      older: row.older,
                     })
                   }
                 />
@@ -184,17 +176,6 @@ export const DeliveryList: React.FC<{ projectHandle: string; revision: number; r
           );
         })}
       </ul>
-      <Suspense fallback={null}>
-        {publishing && !accountsOpen && (
-          <PublishDialog
-            key={projectHandle}
-            projectHandle={projectHandle}
-            {...publishing}
-            onClose={() => setPublishing(null)}
-            onOpenAccounts={() => openSettings("accounts")}
-          />
-        )}
-      </Suspense>
     </div>
   );
 };

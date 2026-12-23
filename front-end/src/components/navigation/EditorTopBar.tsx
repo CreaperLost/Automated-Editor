@@ -31,6 +31,9 @@ import { ExportStatus } from "../../lib/types";
 import { FILE_MANAGER, redoProject, undoProject } from "../../lib/projectActions";
 import {
   LAYOUT_PRESETS,
+  SHORTS_LAYOUTS,
+  applyShortsLayoutToWorkspace,
+  type ShortsLayout,
   WORKSPACES,
   applyPresetToWorkspace,
   isShortsWorkspace,
@@ -128,7 +131,15 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
     { label: "Close project", icon: X, onSelect: onCloseProject, disabled: !project || busy },
     { kind: "separator" },
     { kind: "heading", label: `Layout · ${WORKSPACES[workspace].label}` },
-    // Shorts and Faceless have one arrangement of their own: only Reset applies there.
+    // Shorts and Clips have two of their own (UI-27), Faceless one: only Reset applies there.
+    ...(isShortsWorkspace(workspace) ? (Object.keys(SHORTS_LAYOUTS) as ShortsLayout[]) : []).map(
+      (layout): MenuEntry => ({
+        label: SHORTS_LAYOUTS[layout].label,
+        icon: LayoutGrid,
+        onSelect: () => applyShortsLayoutToWorkspace(layout),
+        disabled: !project,
+      }),
+    ),
     ...(isShortsWorkspace(workspace) || workspace === "faceless" ? [] : (Object.keys(LAYOUT_PRESETS) as LayoutPreset[])).map(
       (preset): MenuEntry => ({
         label: LAYOUT_PRESETS[preset].label,
