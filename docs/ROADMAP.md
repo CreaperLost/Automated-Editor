@@ -288,7 +288,7 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 ### GTA and gaming
 
 - **MEM-3.** Add your free Pexels key (pexels.com/api) in **File** → **Settings** → **Accounts**, then ask for B-roll through the
-  whole video. At least 10 that fit, none twice?
+  whole video. At least 10 that fit, none twice? Waits: George could not get a key on 24 Dec.
 - **LAY-7, layouts.** Ask your agent to pick layouts for a video with none made by hand. Does any shot flash by?
 - <a id="kit-15"></a>**KIT-15.** Use the GTA 6 preset with another style. Does it still look right?
 - <a id="gam-4"></a>**GAM-4.** Pick which [caption looks](architecture.md#gam-4-built) the gaming presets should wear.
