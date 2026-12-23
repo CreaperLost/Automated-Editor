@@ -1705,7 +1705,8 @@ mod tests {
         // 20 Dec (GTA-1): `effects` `tint`, `cam_punch` and `backdrop_flash`, about 55,780;
         // 55,850. 22 Dec: `library` `kind: meme` (reaction clips), 55,936; 56,000.
         // 23 Dec (NOTE-1, SCR-1): `more` names `notes` and `script`; 56,100.
+        // 23 Dec (FX-7): a freeze's `arrow` in `color`, undimmed; 56,200.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 56_100, "the tool list grew to {size} characters");
+        assert!(size < 56_200, "the tool list grew to {size} characters");
     }
 }

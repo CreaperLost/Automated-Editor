@@ -13,6 +13,7 @@ October research captures (`minimax-research/`, `gemini-research/`) and the in-a
 | [Mac roadmap](mac-roadmap.md) | MAC: what is left for the macOS version, from the same codebase |
 | [Architecture](architecture.md) | Current implementation, invariants, recorder contracts, features built since 21 Nov |
 | [Verification](verification.md) | Measured results, procedures and acceptance still missing |
+| [Famous clips](famous-clips.md) | What using clips people know would need, clip by clip (MEM-1) |
 | [Fixed bugs](gap.md) | One line per GAP ID, so code comments that cite one still resolve |
 | [Research tab](research-tab.md) | TRK: tracking channels per niche (GTA 6 first), data sources, design, steps, channel list and first read; data in [gaming-research/](gaming-research/) |
 | [Transition to Aero Studio](transition-to-aero-studio.md) | STU: one app for ideas, recording, live, editing, thumbnails and publishing, for several channels: sections, steps, order, open decisions |

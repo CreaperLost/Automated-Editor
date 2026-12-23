@@ -373,6 +373,17 @@ impl PlaybackOwner {
         self.play()
     }
 
+    /// Pauses what plays, where it is; anything else stays as it was. For work that needs the
+    /// computer (an export, UI-24): playing again afterwards is the user's choice.
+    pub fn pause_if_playing(&mut self) {
+        self.advance();
+        if self.state == PlaybackState::Playing {
+            if let Err(error) = self.pause() {
+                eprintln!("could not pause the preview: {error}");
+            }
+        }
+    }
+
     pub fn pause(&mut self) -> Result<PlaybackStatus, String> {
         self.recover();
         self.ensure_open()?;

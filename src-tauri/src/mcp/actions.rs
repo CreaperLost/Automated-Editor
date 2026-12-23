@@ -2733,6 +2733,49 @@ fn fillers(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     text(run_fillers(ctx, params(args)?)?)
 }
 
+/// The most pairs of [`said_twice`] listed at once.
+const MAX_SAID_TWICE: usize = 25;
+
+/// Neighbouring sentences that may say the same thing, both texts and times, for a decision.
+fn said_twice(heard: &[crate::script::Heard]) -> Option<String> {
+    use crate::said_twice::{find, text};
+    let pairs = find(heard);
+    if pairs.is_empty() {
+        return None;
+    }
+    let mut out = format!(
+        "{} of sentences may say the same thing twice; none is cut. Read each: when the two \
+         mean the same, show the user both texts and ask which goes, then cut it with \
+         `propose_cuts`. A new step, a verdict or a recap stays.",
+        plural(pairs.len(), "neighbouring pair")
+    );
+    for &(a, b) in pairs.iter().take(MAX_SAID_TWICE) {
+        let side = |s| {
+            let crate::said_twice::Sentence { from, to } = s;
+            format!(
+                "[{}-{}] \"{}\"",
+                heard[from].start_us,
+                heard[to].end_us,
+                text(heard, s)
+            )
+        };
+        out.push_str(&format!(
+            "\n- {} {} / {} {}",
+            clock(heard[a.from].start_us),
+            side(a),
+            clock(heard[b.from].start_us),
+            side(b)
+        ));
+    }
+    if pairs.len() > MAX_SAID_TWICE {
+        out.push_str(&format!(
+            "\n- and {} more: decide these first, then run it again.",
+            pairs.len() - MAX_SAID_TWICE
+        ));
+    }
+    Some(out)
+}
+
 fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     let before = opened(ctx)?;
     let named = args.stream.is_some() || args.short.is_some();
@@ -2992,6 +3035,16 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         if !removed.is_empty() {
             lines.push(format!("Removed {}.", commands::blips_text(&removed)));
         }
+    }
+    // Takes said again in other words (TAKE-1), as the edit plays now. For the video: a short's
+    // take has its own review.
+    if cut_on.is_none() && kinds.contains(&TranscriptSuggestionKind::Retake) {
+        lines.extend(with_reader(ctx.state, |reader| {
+            Ok(said_twice(&crate::check::heard_words(
+                reader.root(),
+                reader.document(),
+            )))
+        })?);
     }
     applied(ctx, "fillers", &before, lines)
 }
@@ -5473,13 +5526,16 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         .zip(&starts)
         .map(|(g, at)| {
             format!(
-                "Added graphic {} \"{}\" ({}) at {} for {:.1} s, clip {}.",
+                "Added graphic {} \"{}\" ({}) at {} for {:.1} s, clip {}{}.",
                 g.asset_id,
                 g.name,
                 g.said,
                 clock(*at),
                 g.length_us as f64 / 1e6,
-                g.clip_id
+                g.clip_id,
+                g.sound
+                    .as_ref()
+                    .map_or(String::new(), |s| format!(", with the sound \"{s}\""))
             )
         })
         .collect();

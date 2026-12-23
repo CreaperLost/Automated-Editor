@@ -648,7 +648,8 @@ export function popoverPlace(trigger: { left: number; right: number; bottom: num
 /** Settings that are not used every time, behind a button: outside click and Escape close it. */
 export const Popover: React.FC<{
   trigger: (props: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => React.ReactNode;
-  children: React.ReactNode;
+  /** A function gets `close`, for choices that end the visit. */
+  children: React.ReactNode | ((close: () => void) => React.ReactNode);
   label: string;
   align?: "left" | "right";
   width?: number;
@@ -706,7 +707,7 @@ export const Popover: React.FC<{
             style={{ width: place?.width ?? width, left: place?.left ?? 0, top: place?.top ?? 0, maxHeight: place?.maxHeight, visibility: place ? "visible" : "hidden" }}
             className="fixed z-1000 overflow-y-auto rounded-panel border border-studio-700 bg-studio-850 shadow-popover p-3"
           >
-            {children}
+            {typeof children === "function" ? children(() => setOpen(false)) : children}
           </div>,
           document.body,
         )}

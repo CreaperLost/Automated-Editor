@@ -272,6 +272,7 @@ pub fn apply_reserving<'t>(
     let outcome = editor.apply(edit)?;
     let mut next = editor.seq;
     tidy(&mut next);
+    drop_emptied_effects_tracks(sequence, &mut next);
     validate_sequence(&next, assets)?;
     if next == *sequence {
         return Err(unchanged(edit).into());
@@ -422,6 +423,17 @@ fn tidy(sequence: &mut Sequence) {
             }
         }
     }
+}
+
+/// Takes away the sound effects tracks the app added (UI-21) that this edit left empty, so an
+/// edit doesn't gather tracks. One the user renamed, locked or added stays.
+fn drop_emptied_effects_tracks(before: &Sequence, after: &mut Sequence) {
+    after.tracks.retain(|track| {
+        !track.clips.is_empty()
+            || track.locked
+            || !crate::sound_library::is_app_track(track)
+            || before.track(&track.id).is_none_or(|t| t.clips.is_empty())
+    });
 }
 
 /// The links given to right pieces while splitting: by old link and where it was split.
@@ -1825,6 +1837,51 @@ mod tests {
         );
         let id = clip_on(&seq, "V3", 5 * S);
         (assets, seq, id)
+    }
+
+    #[test]
+    fn a_sound_effects_track_the_app_added_goes_once_empty() {
+        let (assets, mut seq) = rec_project();
+        let sound = seq
+            .tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .and_then(|t| t.clips.first())
+            .unwrap()
+            .clone();
+        let mut add = |id: &str, name: &str, filled: bool| {
+            let mut track = Track::new(id.into(), TrackKind::Audio);
+            track.name = name.into();
+            track.role = Some(crate::sequence::Role::Effects);
+            if filled {
+                track.clips.push(crate::sequence::Clip {
+                    id: format!("{id}-clip"),
+                    link: None,
+                    ..sound.clone()
+                });
+            }
+            seq.tracks.push(track);
+        };
+        add("app", crate::sound_library::TRACK_NAME, true);
+        add("cues", crate::graphic_cues::TRACK_NAME, true);
+        add("mine", "My hits", true);
+        add("empty", crate::hype::TRACK_NAME, false);
+        let has = |seq: &Sequence, id: &str| seq.track(id).is_some();
+        let delete = |seq: &Sequence, ids: &[&str]| {
+            run(
+                seq,
+                &assets,
+                SequenceEdit::Delete {
+                    clip_ids: ids.iter().map(|id| id.to_string()).collect(),
+                    ripple: Some(false),
+                },
+            )
+        };
+        let after = delete(&seq, &["app-clip", "mine-clip"]);
+        assert!(!has(&after, "app"), "the app's own track goes");
+        assert!(has(&after, "cues"), "one with clips stays");
+        assert!(has(&after, "mine"), "one the user named stays");
+        assert!(has(&after, "empty"), "one that was empty before stays");
     }
 
     #[test]

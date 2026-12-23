@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { NativePreviewHost } from "../canvas/NativePreviewHost";
 import { EffectTools, EffectsOverlay } from "../canvas/EffectsOverlay";
 import { NoteForm, NoteTool, NotesOverlay } from "../canvas/NotesOverlay";
@@ -9,6 +9,8 @@ import { useSettingsStore } from "../../stores/settingsStore";
 import { api } from "../../lib/ipc";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { PreviewBar } from "./PreviewBar";
+import { activeDock } from "./dockLayout";
+import { keepPreviewShape } from "./previewFit";
 import { Plus, Scissors, Sparkles, Video } from "lucide-react";
 import { findShorts, newShort, useShortsStore } from "../../stores/shortsStore";
 import { soundSources } from "../../lib/sequence";
@@ -71,11 +73,22 @@ export const StagePanel: React.FC = () => {
   const drafting = useNotesStore((s) => !!s.draft);
   const aspectRatio = useSettingsStore((s) => s.canvas.aspectRatio);
 
+  // The panel takes the shape of what it shows (UI-19).
+  const showsAspect = project?.shortView ? 9 / 16 : aspectValue(aspectRatio);
+  const aspectRef = useRef(showsAspect);
+  aspectRef.current = showsAspect;
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const hasPicture = !!project && !(inShorts && !(project.shorts ?? []).some((s) => (workspace === "shorts") === !!s.take));
+  useEffect(() => {
+    const box = stageRef.current?.querySelector<HTMLElement>("[data-native-preview-host]");
+    return box ? keepPreviewShape(activeDock, box, () => aspectRef.current) : undefined;
+  }, [hasPicture, project?.projectHandle, showsAspect]);
+
   if (!project) return null;
   const playingShort = project.shorts?.find((short) => short.id === playbackShortId);
   const showsShort = !!project.shortView;
   // Shorts with none made yet: nothing to show but the way to make one.
-  const noShorts = inShorts && !(project.shorts ?? []).some((s) => (workspace === "shorts") === !!s.take);
+  const noShorts = !hasPicture;
 
   return (
     <div className="h-full flex flex-col min-w-0 min-h-0 overflow-hidden bg-studio-900">
@@ -109,11 +122,11 @@ export const StagePanel: React.FC = () => {
         </p>
       )}
 
-      <div className="flex-1 min-h-0 overflow-hidden m-1.5 rounded-control bg-studio-950 flex items-center justify-center">
+      <div ref={stageRef} className="flex-1 min-h-0 overflow-hidden m-1.5 rounded-control bg-studio-950 flex items-center justify-center">
         {noShorts ? (
           <NoShortsYet clips={workspace === "clips"} canFind={soundSources(project).length > 0} />
         ) : (
-          <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsShort ? 9 / 16 : aspectValue(aspectRatio)}>
+          <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsAspect}>
             {!showsShort && !drafting && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
             {!showsShort && <NotesOverlay aspect={aspectValue(aspectRatio)} />}
             <GraphicUpdated />
@@ -123,14 +136,12 @@ export const StagePanel: React.FC = () => {
 
       {!showsShort && !noShorts && <NoteForm />}
       <PreviewBar
-        aspect={showsShort ? "9:16" : aspectRatio}
-        aspectTitle={showsShort ? "Shorts are vertical: 1080 × 1920" : "The canvas shape (change it in Inspector › Video)"}
         notes={project.diagnostics}
         tools={
           !showsShort && !noShorts ? (
             <>
-              {!drafting && <EffectTools />}
               <NoteTool />
+              {!drafting && <EffectTools />}
             </>
           ) : undefined
         }

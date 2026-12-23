@@ -8,11 +8,22 @@
 //! is used in place; the user's own are copied into `sounds/mine` with `mine.json`.
 use crate::own_library;
 use crate::project::revision::EditDocument;
-use crate::sequence::{Asset, Licence, LicenceKind, Role};
+use crate::sequence::{Asset, Licence, LicenceKind, Role, Track};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// What a sound is for (SND-12): the tags that group the library, in the order they are listed.
+pub const JOBS: [&str; 8] = [
+    "busted",
+    "confirmed",
+    "build-up",
+    "transition",
+    "fail",
+    "win",
+    "shock",
+    "joke",
+];
 /// The name of the track sounds go on when no effects track is free.
 pub const TRACK_NAME: &str = "Sound effects";
 /// A sound effect's length at most: longer is music, not an effect.
@@ -41,7 +52,7 @@ macro_rules! builtin {
 }
 
 /// The starter set; where each came from is in `assets/sounds/LICENSES.md`.
-static BUILTIN: [Builtin; 44] = [
+static BUILTIN: [Builtin; 64] = [
     builtin!(
         "whoosh-soft",
         "Soft whoosh",
@@ -73,14 +84,14 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "riser-short",
         "Short riser",
-        ["riser", "build", "reveal", "tension"],
+        ["riser", "build", "reveal", "tension", "build-up"],
         2697,
         "Freesound 685256 (syntheffects)"
     ),
     builtin!(
         "riser-hit",
         "Riser into a hit",
-        ["riser", "hit", "reveal", "build", "impact"],
+        ["riser", "hit", "reveal", "build", "impact", "build-up"],
         4100,
         "Freesound 511871 (AudioPapkin)"
     ),
@@ -150,7 +161,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "ding",
         "Ding",
-        ["ding", "success", "done", "notification"],
+        ["ding", "success", "done", "notification", "confirmed"],
         539,
         "Kenney Interface Sounds"
     ),
@@ -176,9 +187,149 @@ static BUILTIN: [Builtin; 44] = [
         "Made for AeroEdits, with a Kenney impact"
     ),
     builtin!(
+        "buzzer-falling",
+        "Falling buzzer",
+        ["buzzer", "wrong", "fail", "busted", "verdict"],
+        650,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "chime-rising",
+        "Rising chime",
+        ["chime", "right", "win", "confirmed", "verdict"],
+        800,
+        "Made for AeroEdits"
+    ),
+    builtin!(
+        "wrong-answer",
+        "Wrong answer",
+        ["buzzer", "wrong", "busted", "verdict", "quiz"],
+        1048,
+        "-Andreas (Freesound 648462)"
+    ),
+    builtin!(
+        "wrong-blip",
+        "Wrong blip",
+        ["wrong", "busted", "verdict", "short"],
+        279,
+        "-Andreas (Freesound 650842)"
+    ),
+    builtin!(
+        "wrong-soft",
+        "Soft wrong",
+        ["wrong", "busted", "verdict", "soft"],
+        588,
+        "Beetlemuse (Freesound 528956)"
+    ),
+    builtin!(
+        "buzzer-long",
+        "Rough buzzer",
+        ["buzzer", "wrong", "busted", "verdict"],
+        580,
+        "Breviceps (Freesound 493163)"
+    ),
+    builtin!(
+        "buzzer-short",
+        "Short buzzer",
+        ["buzzer", "wrong", "busted", "verdict", "short"],
+        494,
+        "KevinVG207 (Freesound 331912)"
+    ),
+    builtin!(
+        "buzzer-deep",
+        "Deep buzzer",
+        ["buzzer", "wrong", "busted", "verdict"],
+        1919,
+        "guitarguy1985 (Freesound 54047)"
+    ),
+    builtin!(
+        "right-answer",
+        "Right answer",
+        ["chime", "right", "confirmed", "verdict", "quiz"],
+        470,
+        "Beetlemuse (Freesound 528957)"
+    ),
+    builtin!(
+        "right-bell",
+        "Right bell",
+        ["bell", "right", "confirmed", "verdict"],
+        1547,
+        "Fupicat (Freesound 538147)"
+    ),
+    builtin!(
+        "right-success",
+        "Success chime",
+        ["chime", "right", "confirmed", "verdict", "success"],
+        1200,
+        "HenryRichard (Freesound 448274)"
+    ),
+    builtin!(
+        "right-ding",
+        "Ding",
+        ["ding", "right", "confirmed", "verdict"],
+        593,
+        "JulesV4 (Freesound 615949)"
+    ),
+    builtin!(
+        "right-gameshow",
+        "Game show ding",
+        ["ding", "right", "confirmed", "verdict", "quiz"],
+        1231,
+        "craigscottuk (Freesound 644949)"
+    ),
+    builtin!(
+        "right-blip",
+        "Right blip",
+        ["right", "confirmed", "verdict", "short"],
+        308,
+        "ertfelda (Freesound 243701)"
+    ),
+    builtin!(
+        "fail-jingle",
+        "Failed jingle",
+        ["fail", "lose", "jingle", "game"],
+        2581,
+        "Rolly-SFX (Freesound 626260)"
+    ),
+    builtin!(
+        "shock-orchestra",
+        "Orchestra hit",
+        ["shock", "hit", "orchestra", "drama"],
+        3857,
+        "Rizzard (Freesound 559391)"
+    ),
+    builtin!(
+        "win-jingle",
+        "Success jingle",
+        ["win", "success", "jingle", "game"],
+        3724,
+        "Rolly-SFX (Freesound 626259)"
+    ),
+    builtin!(
+        "win-fanfare",
+        "Fanfare",
+        ["win", "success", "fanfare", "game"],
+        2141,
+        "el_boss (Freesound 677858)"
+    ),
+    builtin!(
+        "win-tada",
+        "Ta-da",
+        ["win", "success", "tada", "fanfare"],
+        3828,
+        "jimhancock (Freesound 376318)"
+    ),
+    builtin!(
+        "win-tada-short",
+        "Short ta-da",
+        ["win", "success", "tada", "short"],
+        1413,
+        "plasterbrain (Freesound 397355)"
+    ),
+    builtin!(
         "riser-long",
         "Long riser",
-        ["riser", "build", "tension", "verdict"],
+        ["riser", "build", "tension", "verdict", "build-up"],
         2200,
         "Made for AeroEdits"
     ),
@@ -213,7 +364,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "slide-whistle-down",
         "Slide whistle down",
-        ["joke", "comic", "cartoon", "fall", "whistle"],
+        ["joke", "comic", "cartoon", "fall", "whistle", "fail"],
         1170,
         "Freesound 497093 (v0idation)"
     ),
@@ -262,21 +413,29 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "cash-register",
         "Cash register",
-        ["cash", "money", "register", "sale"],
+        ["cash", "money", "register", "sale", "win"],
         1450,
         "Freesound 184438 (CapsLok)"
     ),
     builtin!(
         "suspense-sting",
         "Dun dun dun",
-        ["joke", "comic", "suspense", "sting", "drama", "orchestra"],
+        [
+            "joke",
+            "comic",
+            "suspense",
+            "sting",
+            "drama",
+            "orchestra",
+            "build-up"
+        ],
         3600,
         "Freesound 668130 (notKlaatu)"
     ),
     builtin!(
         "piano-sting",
         "Piano sting",
-        ["suspense", "sting", "drama", "piano", "reveal"],
+        ["suspense", "sting", "drama", "piano", "reveal", "shock"],
         3200,
         "Freesound 879280 (Qvantor)"
     ),
@@ -304,7 +463,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "thunder-crack",
         "Thunder crack",
-        ["thunder", "lightning", "storm", "strike"],
+        ["thunder", "lightning", "storm", "strike", "shock"],
         2650,
         "Freesound 840628 (loganzsound)"
     ),
@@ -332,7 +491,7 @@ static BUILTIN: [Builtin; 44] = [
     builtin!(
         "glass-break",
         "Glass break",
-        ["glass", "break", "smash", "shatter"],
+        ["glass", "break", "smash", "shatter", "shock"],
         1330,
         "Freesound 244238 (chewiesmissus)"
     ),
@@ -405,6 +564,123 @@ fn with_peaks(root: &Path, sounds: &mut [Sound]) {
     }
 }
 
+/// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
+pub(crate) fn is_app_track(track: &Track) -> bool {
+    track.role == Some(Role::Effects)
+        && [
+            TRACK_NAME,
+            crate::graphic_cues::TRACK_NAME,
+            crate::hype::TRACK_NAME,
+        ]
+        .contains(&track.name.as_str())
+}
+
+/// Puts the sounds on the app's own effects tracks on as few of them as hold them all (SND-15)
+/// and drops the tracks left empty. A sound keeps its start, length and level: only tracks with
+/// the same name, settings and mix (`mixes`, by track id) share, two sounds meet on a track only
+/// where they already did, and a locked or muted track stays as it is. Answers whether anything
+/// moved; with no track to save nothing does, so a sound put on another track by hand stays.
+pub fn repack(
+    sequence: &mut crate::sequence::Sequence,
+    mixes: &std::collections::BTreeMap<String, crate::project::audio::TrackMix>,
+) -> bool {
+    let mix = |id: &str| mixes.get(id).cloned().unwrap_or_default();
+    let open: Vec<usize> = (0..sequence.tracks.len())
+        .filter(|&i| {
+            let t = &sequence.tracks[i];
+            is_app_track(t) && !t.locked && !t.muted && !t.clips.is_empty()
+        })
+        .collect();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for i in open {
+        let track = &sequence.tracks[i];
+        let same = |g: &&mut Vec<usize>| {
+            let first = &sequence.tracks[g[0]];
+            first.name == track.name && mix(&first.id) == mix(&track.id)
+        };
+        match groups.iter_mut().find(same) {
+            Some(group) => group.push(i),
+            None => groups.push(vec![i]),
+        }
+    }
+    let mut emptied: Vec<String> = Vec::new();
+    for group in groups.into_iter().filter(|g| g.len() > 1) {
+        // Each sound with the track it is on and whether it carries on from the one before.
+        let mut sounds: Vec<(crate::sequence::Clip, usize, bool)> = Vec::new();
+        for (n, &i) in group.iter().enumerate() {
+            let clips = &sequence.tracks[i].clips;
+            for (k, clip) in clips.iter().enumerate() {
+                let meets = k > 0 && clips[k - 1].end_us() == clip.start_us;
+                sounds.push((clip.clone(), n, meets));
+            }
+        }
+        // By start; of two starting together the one that carries on first, so its place is free.
+        sounds.sort_by_key(|(c, n, meets)| (c.start_us, !meets, *n));
+        // The new tracks: which old one each takes the place of, and its sounds.
+        let mut packed: Vec<(usize, Vec<(crate::sequence::Clip, usize)>)> = Vec::new();
+        for (clip, home, meets) in sounds {
+            let free = |(_, on): &(usize, Vec<(crate::sequence::Clip, usize)>)| {
+                on.last().is_none_or(|(last, from)| {
+                    last.end_us() < clip.start_us
+                        || (meets && last.end_us() == clip.start_us && *from == home)
+                })
+            };
+            let carries_on = |(_, on): &(usize, Vec<(crate::sequence::Clip, usize)>)| {
+                on.last()
+                    .is_some_and(|(last, from)| last.end_us() == clip.start_us && *from == home)
+            };
+            let place = meets
+                .then(|| packed.iter().position(carries_on))
+                .flatten()
+                .or_else(|| packed.iter().position(|p| p.0 == home && free(p)))
+                .or_else(|| packed.iter().position(free));
+            match place {
+                Some(p) => packed[p].1.push((clip, home)),
+                None => {
+                    let used = |n: usize| packed.iter().any(|p| p.0 == n);
+                    let slot = if used(home) {
+                        (0..group.len()).find(|&n| !used(n))
+                    } else {
+                        Some(home)
+                    };
+                    match slot {
+                        Some(slot) => packed.push((slot, vec![(clip, home)])),
+                        // Can't be: the sounds fit the tracks they came from.
+                        None => return false,
+                    }
+                }
+            }
+        }
+        if packed.len() >= group.len() {
+            continue;
+        }
+        for (n, &i) in group.iter().enumerate() {
+            let clips = packed.iter().find(|p| p.0 == n).map(|p| &p.1);
+            let track = &mut sequence.tracks[i];
+            track.clips = clips
+                .map(|on| on.iter().map(|(c, _)| c.clone()).collect())
+                .unwrap_or_default();
+            if track.clips.is_empty() {
+                emptied.push(track.id.clone());
+            }
+        }
+    }
+    sequence.tracks.retain(|t| !emptied.contains(&t.id));
+    !emptied.is_empty()
+}
+
+/// Whether the sounds on the app's own effects tracks differ between `a` and `b`.
+pub fn effects_changed(a: &crate::sequence::Sequence, b: &crate::sequence::Sequence) -> bool {
+    let of = |s: &crate::sequence::Sequence| -> Vec<Track> {
+        s.tracks
+            .iter()
+            .filter(|t| is_app_track(t))
+            .cloned()
+            .collect()
+    };
+    of(a) != of(b)
+}
+
 /// The library's folder: the app's, or a test run's own.
 pub fn dir() -> PathBuf {
     crate::style::store::config().join("sounds")
@@ -467,6 +743,20 @@ pub fn search(sounds: Vec<Sound>, query: &str) -> Vec<Sound> {
     own_library::search(sounds, query, |s| {
         format!("{} {} {}", s.id, s.name, s.tags.join(" "))
     })
+}
+
+/// The ids of the sounds for each of [`JOBS`], the user's own first; a sound can have several.
+pub fn by_job(sounds: &[Sound]) -> Vec<(&'static str, Vec<&str>)> {
+    JOBS.iter()
+        .map(|job| {
+            let mut found: Vec<&Sound> = sounds
+                .iter()
+                .filter(|s| s.tags.iter().any(|t| t.eq_ignore_ascii_case(job)))
+                .collect();
+            found.sort_by_key(|s| s.built_in);
+            (*job, found.into_iter().map(|s| s.id.as_str()).collect())
+        })
+        .collect()
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Sound, String> {
@@ -788,6 +1078,14 @@ pub fn place_hits(
             }
         }
     }
+    // Nothing placed: no empty track stays behind.
+    document
+        .sequence
+        .tracks
+        .retain(|t| t.id != track_id || !t.clips.is_empty());
+    if document.sequence.track(&track_id).is_none() {
+        return Ok(());
+    }
     document
         .audio
         .tracks
@@ -807,7 +1105,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let sounds = list(dir.path()).unwrap();
         assert_eq!(sounds.len(), BUILTIN.len());
-        assert!((40..=50).contains(&sounds.len()));
+        assert!((60..=70).contains(&sounds.len()));
         for sound in &sounds {
             assert!(Path::new(&sound.path).is_file(), "{}", sound.path);
             assert_eq!(sound.licence.kind, LicenceKind::Cc0);
@@ -820,6 +1118,28 @@ mod tests {
         }
         assert_eq!(search(sounds.clone(), "riser hit").len(), 1);
         assert_eq!(search(sounds, "").len(), BUILTIN.len());
+    }
+
+    #[test]
+    fn sounds_are_grouped_by_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut sounds = list(dir.path()).unwrap();
+        for (job, ids) in by_job(&sounds) {
+            let least = if matches!(job, "busted" | "confirmed") {
+                5
+            } else {
+                2
+            };
+            assert!(ids.len() >= least, "{job}: {ids:?}");
+        }
+        let mut mine = sounds[0].clone();
+        mine.id = "my-buzzer".into();
+        mine.built_in = false;
+        mine.tags = vec!["Busted".into()];
+        sounds.push(mine);
+        let groups = by_job(&sounds);
+        assert_eq!(groups[0].0, "busted");
+        assert_eq!(groups[0].1[..2], ["my-buzzer", "buzzer-wrong"]);
     }
 
     #[test]
@@ -891,5 +1211,79 @@ mod tests {
             again.licence
         )
         .is_err());
+    }
+
+    #[test]
+    fn effects_are_packed_on_the_fewest_tracks_unchanged() {
+        use crate::project::audio::TrackMix;
+        use crate::sequence::{Clip, Sequence, TrackKind};
+        const S: u64 = 1_000_000;
+        let clip = |id: &str, start: u64, length: u64| Clip {
+            id: id.into(),
+            asset: "a-1".into(),
+            start_us: start,
+            duration_us: length,
+            stream: "audio".into(),
+            in_us: 0,
+            link: None,
+            fit: Default::default(),
+            speed: 1.0,
+            mix: Default::default(),
+        };
+        let track = |id: &str, name: &str, clips: Vec<Clip>| {
+            let mut t = Track::new(id.into(), TrackKind::Audio);
+            t.name = name.into();
+            t.role = Some(Role::Effects);
+            t.clips = clips;
+            t
+        };
+        let mut loud = clip("c4", 9 * S, S);
+        loud.mix.gain_db = -6.0;
+        let before = Sequence {
+            tracks: vec![
+                track(
+                    "t1",
+                    TRACK_NAME,
+                    vec![clip("c1", 0, 2 * S), clip("c2", 2 * S, S)],
+                ),
+                track("t2", TRACK_NAME, vec![clip("c3", S, S)]),
+                track("t3", TRACK_NAME, vec![loud]),
+                // Meets c4's end: on one track the mixer would fade them into each other.
+                track("t4", TRACK_NAME, vec![clip("c5", 10 * S, S)]),
+                track("t5", "My hits", vec![clip("c6", 20 * S, S)]),
+            ],
+            ..Sequence::default()
+        };
+        let sounds = |s: &Sequence| {
+            let mut all: Vec<Clip> = s.clips().map(|(_, c)| c.clone()).collect();
+            all.sort_by(|a, b| a.id.cmp(&b.id));
+            all
+        };
+        let mut packed = before.clone();
+        assert!(repack(&mut packed, &Default::default()));
+        let ids: Vec<&str> = packed.tracks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(ids, ["t1", "t2", "t5"]);
+        assert_eq!(sounds(&packed), sounds(&before));
+        for t in &packed.tracks {
+            assert!(t.clips.windows(2).all(|w| w[0].end_us() <= w[1].start_us));
+            let of = |id: &str| t.clips.iter().any(|c| c.id == id);
+            assert!(!(of("c4") && of("c5")));
+            assert_eq!(of("c1"), of("c2"), "a cut in one sound stays on its track");
+        }
+        // Nothing left to save: nothing moves.
+        assert!(!repack(&mut packed.clone(), &Default::default()));
+        // A track with a volume of its own, a locked and a muted one keep their sounds.
+        let mut mixes = std::collections::BTreeMap::new();
+        mixes.insert(
+            "t3".to_string(),
+            TrackMix {
+                volume_db: -3.0,
+                ..TrackMix::default()
+            },
+        );
+        let mut kept = before.clone();
+        kept.tracks[1].locked = true;
+        kept.tracks[3].muted = true;
+        assert!(!repack(&mut kept, &mixes));
     }
 }

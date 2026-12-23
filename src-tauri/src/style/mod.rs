@@ -522,6 +522,8 @@ pub struct CameraLook {
     /// The border's outer edge: `straight`, or `torn` (a sheet of paper torn round the
     /// camera, wider than the border width says).
     pub border_edge: BorderEdge,
+    /// How fast torn paper moves: 0 (still) to 4 times its usual speed (1).
+    pub border_speed: f32,
     pub shadow: bool,
     /// Behind the person in the camera (FX-1): `none`, `blur`, `remove` (what is behind the
     /// camera shows through) or `color` (`backgroundColor`).
@@ -682,6 +684,7 @@ impl Default for CameraLook {
             border_color: "#6366F1".into(),
             border_width: MAX_BORDER_WIDTH,
             border_edge: BorderEdge::Straight,
+            border_speed: 1.0,
             shadow: true,
             background: CameraBackdrop::None,
             background_color: "#1F2937".into(),
@@ -1255,6 +1258,7 @@ pub fn dress_with(document: &mut EditDocument, style: &Style) {
     layout.webcam_border_color = frame.camera.border_color.clone();
     layout.webcam_border_width = frame.camera.border_width;
     layout.webcam_border_edge = frame.camera.border_edge;
+    layout.webcam_border_speed = frame.camera.border_speed;
     layout.webcam_shadow = frame.camera.shadow;
     layout.webcam_backdrop = frame.camera.background;
     layout.webcam_backdrop_color = frame.camera.background_color.clone();

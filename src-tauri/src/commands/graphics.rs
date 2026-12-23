@@ -73,6 +73,37 @@ pub struct VideoGraphicPlaced {
     pub length_us: u64,
     /// Where it came from, for the agent ("template key-point", "library hub").
     pub said: String,
+    /// The sound that came with it (SND-14).
+    pub sound: Option<String>,
+}
+
+/// `document` with the sound of graphic `asset_id`, placed at `at_us` ([`crate::graphic_sounds`]).
+/// A graphic never fails for its sound: without one it comes in silent and `check` says so.
+fn with_sound(
+    document: crate::project::revision::EditDocument,
+    root: &std::path::Path,
+    asset_id: &str,
+    template: Option<&str>,
+    variables: &Map<String, Value>,
+    at_us: u64,
+) -> (crate::project::revision::EditDocument, Option<String>) {
+    let html =
+        graphics::read_file(&graphics::folder(root, asset_id), graphics::ENTRY).unwrap_or_default();
+    let result = variables
+        .get("result")
+        .and_then(Value::as_str)
+        .unwrap_or("busted");
+    let sounds = crate::sound_library::dir();
+    match crate::graphic_sounds::with_sound(
+        &document, root, &sounds, template, &html, result, at_us,
+    ) {
+        Ok(Some((next, sound))) => (next, Some(sound)),
+        Ok(None) => (document, None),
+        Err(error) => {
+            eprintln!("no sound for graphic {asset_id}: {error}");
+            (document, None)
+        }
+    }
 }
 
 /// Makes `graphics` (templates or library copies) and places each on the video's timeline,
@@ -143,7 +174,27 @@ pub fn project_graphics_add_impl(
                 name: asset.name,
                 length_us,
                 said,
+                sound: None,
             });
+        }
+        // Once every graphic is on, so one that starts with another shares its sound.
+        for (graphic, placed) in graphics.iter().zip(&mut placed) {
+            let template = match &graphic.from {
+                ShortGraphicFrom::Template { template } if graphic.html.is_none() => {
+                    Some(template.as_str())
+                }
+                _ => None,
+            };
+            let (document, sound) = with_sound(
+                next,
+                &root,
+                &placed.asset_id,
+                template,
+                &graphic.variables,
+                graphic.at_us,
+            );
+            next = document;
+            placed.sound = sound;
         }
         let project = reader.commit_document(expected_revision, next)?;
         Ok::<_, String>((project, placed))
@@ -183,6 +234,7 @@ pub fn project_graphic_create_impl(
         &project_handle,
         expected_revision,
         |root| graphics::create(root, &template, name.as_deref(), &variables),
+        Some((&template, &variables)),
         at_us,
         length_us.unwrap_or(found.length_us),
     )
@@ -206,6 +258,7 @@ pub fn project_graphic_from_library_impl(
         &project_handle,
         expected_revision,
         |root| graphics::create_from_folder(root, &from, None),
+        None,
         at_us,
         length_us.unwrap_or(item.item.length_us),
     )
@@ -354,6 +407,7 @@ fn add_graphic(
     project_handle: &str,
     expected_revision: u64,
     make: impl FnOnce(&std::path::Path) -> Result<crate::sequence::Asset, String>,
+    template: Option<(&str, &Map<String, Value>)>,
     at_us: u64,
     length_us: u64,
 ) -> Result<GraphicCreated, String> {
@@ -372,6 +426,9 @@ fn add_graphic(
     }
     let placed = graphics::place(reader.document(), asset.clone(), at_us, length_us).and_then(
         |(next, clip_id)| {
+            let none = Map::new();
+            let (name, variables) = template.map_or((None, &none), |(t, v)| (Some(t), v));
+            let (next, _) = with_sound(next, reader.root(), &asset.id, name, variables, at_us);
             reader
                 .commit_document(expected_revision, next)
                 .map(|project| (project, clip_id))
@@ -1385,6 +1442,28 @@ impl CardJob {
         })
     }
 
+    /// Draws the stills into `dir` as `<name>-<n>.jpg`.
+    fn draw(&self, dir: &std::path::Path, name: &str) -> Result<(), String> {
+        let seconds = self.spec.length_us as f64 / 1e6;
+        let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
+            .chain(CARD_ENTRANCE_S)
+            .collect();
+        let pngs = render::stills(&self.spec, &at, &AtomicBool::new(false))?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        for (n, png) in pngs.iter().enumerate() {
+            image::load_from_memory(png)
+                .map_err(|e| e.to_string())?
+                .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
+                .to_rgb8()
+                .save_with_format(
+                    dir.join(format!("{name}-{n}.jpg")),
+                    image::ImageFormat::Jpeg,
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     fn drawn(key: &str) -> bool {
         (0..CARD_MOMENTS).all(|n| cards_dir().join(format!("{key}-{n}.jpg")).is_file())
     }
@@ -1472,25 +1551,7 @@ pub fn graphic_card_impl(
     }
     let job = CardJob::new(&look, &id, library_item)?;
     if !CardJob::drawn(&job.key) {
-        let seconds = job.spec.length_us as f64 / 1e6;
-        let at: Vec<f64> = std::iter::once(CARD_FULLEST * seconds)
-            .chain(CARD_ENTRANCE_S)
-            .collect();
-        let pngs = render::stills(&job.spec, &at, &AtomicBool::new(false))?;
-        let cards = cards_dir();
-        std::fs::create_dir_all(&cards).map_err(|e| format!("{}: {e}", cards.display()))?;
-        for (n, png) in pngs.iter().enumerate() {
-            let small = image::load_from_memory(png)
-                .map_err(|e| e.to_string())?
-                .thumbnail(CARD_WIDTH, CARD_WIDTH * 2)
-                .to_rgb8();
-            small
-                .save_with_format(
-                    cards.join(format!("{}-{n}.jpg", job.key)),
-                    image::ImageFormat::Jpeg,
-                )
-                .map_err(|e| e.to_string())?;
-        }
+        job.draw(&cards_dir(), &job.key)?;
     }
     let _ = std::fs::write(&job.last, &job.key);
     read_card(job.key, false)
@@ -2220,6 +2281,68 @@ pub(crate) mod tests {
         Some((opened.project_handle, opened.revision))
     }
 
+    /// The pictures shipped with the app, shown until a card is drawn in the project's look.
+    fn shipped_cards() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../front-end/public/graphic-cards")
+    }
+
+    fn shipped_names() -> Vec<(&'static templates::Template, bool, String)> {
+        templates::all()
+            .iter()
+            .flat_map(|t| {
+                [(false, "wide"), (true, "tall")]
+                    .map(|(tall, shape)| (t, tall, format!("{}-{shape}", t.name)))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_template_ships_its_card_pictures() {
+        for (_, _, name) in shipped_names() {
+            for n in 0..CARD_MOMENTS {
+                let file = shipped_cards().join(format!("{name}-{n}.jpg"));
+                assert!(
+                    file.is_file(),
+                    "{} is missing: run `cargo test --lib draw_shipped_card_pictures -- --ignored`",
+                    file.display()
+                );
+            }
+        }
+    }
+
+    /// Draws the shipped card pictures that are missing (delete a template's to draw it again
+    /// after changing it): the gaming ones in the GTA 6 style, the rest in the App style.
+    #[test]
+    #[ignore = "needs the graphics renderer; writes front-end/public/graphic-cards"]
+    fn draw_shipped_card_pictures() {
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let names = shipped_names();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some((template, tall, name)) = names.get(i) else {
+                        return;
+                    };
+                    let done = |n| shipped_cards().join(format!("{name}-{n}.jpg")).is_file();
+                    if (0..CARD_MOMENTS).all(done) {
+                        continue;
+                    }
+                    let gta = template.tags().contains(&"gta");
+                    let style = if gta { "GTA 6" } else { "App" };
+                    let look = (
+                        crate::style::store::load(style).unwrap(),
+                        *tall,
+                        crate::style::parts::ColorSet::Light,
+                    );
+                    CardJob::new(&look, template.name, false)
+                        .and_then(|job| job.draw(&shipped_cards(), name))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                });
+            }
+        });
+    }
+
     /// UI-12: a template's card is four stills in the project's look, drawn once and then read
     /// from the cache under the same key.
     #[test]
@@ -2719,5 +2842,75 @@ pub(crate) mod tests {
         assert!(!folder
             .join("images/drawn-a-robot-reading-a-long-contract.jpg")
             .exists());
+    }
+
+    #[test]
+    fn a_graphic_in_a_gaming_video_brings_its_sound() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let state = &host.state;
+        let set = |preset: &str| {
+            let mut opened = state.opened_project.lock();
+            let reader = opened.as_mut().unwrap();
+            let mut next = reader.document().clone();
+            next.preset = preset.into();
+            let revision = next.revision;
+            reader.commit_document(revision, next).unwrap();
+        };
+        let add = |template: &str, at_us: u64| {
+            let (handle, revision) = {
+                let opened = state.opened_project.lock();
+                let reader = opened.as_ref().unwrap();
+                (
+                    reader.summary.project_handle.clone(),
+                    reader.document().revision,
+                )
+            };
+            let graphic = VideoGraphic {
+                from: ShortGraphicFrom::Template {
+                    template: template.into(),
+                },
+                at_us,
+                length_us: Some(1_000_000),
+                name: None,
+                variables: Map::new(),
+                html: None,
+            };
+            let (_, placed) =
+                project_graphics_add_impl(state, handle, revision, vec![graphic]).unwrap();
+            placed[0].sound.clone()
+        };
+        let effects = || {
+            let opened = state.opened_project.lock();
+            let document = opened.as_ref().unwrap().document();
+            document
+                .sequence
+                .tracks
+                .iter()
+                .filter(|t| crate::sound_library::is_app_track(t))
+                .flat_map(|t| t.clips.iter().map(|c| (c.start_us, c.mix.gain_db)))
+                .collect::<Vec<_>>()
+        };
+        // A tutorial: sounds only when asked.
+        assert_eq!(add("sticker", 200_000), None);
+        assert!(effects().is_empty());
+        set(crate::preset::GTA6);
+        {
+            let opened = state.opened_project.lock();
+            let silent = crate::graphic_sounds::silent(opened.as_ref().unwrap().document());
+            assert_eq!(silent.len(), 1, "{silent:?}");
+        }
+        assert_eq!(add("arrow", 200_000).as_deref(), Some("Short whoosh"));
+        // An effect plays there already.
+        assert_eq!(add("sticker", 300_000), None);
+        let now = effects();
+        assert_eq!(now.len(), 1);
+        assert!(now[0].1 < 0.0);
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        assert!(crate::graphic_sounds::silent(document).is_empty());
     }
 }

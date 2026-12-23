@@ -166,20 +166,34 @@ function addZoom(api: DockviewApi) {
   api.addPanel({ ...panel("zoom"), position: { referencePanel: "inspector", direction: "within" }, inactive: true });
 }
 
+/// A window lower than this has the Shorts preview beside the timeline, not over it.
+const LOW_WINDOW_PX = 960;
+
 /// Shorts: the transcript first, on the left under a short list of the shorts, the preview,
 /// the look on the right (the style, the short's cleanup passes, media and the agent behind
 /// it), the short's timeline below. Only settings of shorts: the video's own (the Inspector)
 /// stay in Edit, but for the style, which shorts wear too.
+///
+/// In a low window there is no room for an upright picture over the timeline: there the preview
+/// stands the whole height on the right, and the rest is beside it (UI-19).
 function applyShortsLayout(api: DockviewApi) {
   api.clear();
+  const low = window.innerHeight < LOW_WINDOW_PX;
   api.addPanel(panel("preview"));
-  api.addPanel({ ...panel("shorts"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 340 });
-  api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 420 });
-  api.addPanel({ ...panel("shortLook"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
+  if (low) {
+    api.addPanel({ ...panel("timeline"), position: { referencePanel: "preview", direction: "left" }, initialWidth: window.innerWidth - 380 });
+    api.addPanel({ ...panel("shorts"), position: { referencePanel: "timeline", direction: "above" }, initialHeight: window.innerHeight - 330 });
+    api.addPanel({ ...panel("shortLook"), position: { referencePanel: "shorts", direction: "right" }, initialWidth: 320 });
+    api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 220 });
+  } else {
+    api.addPanel({ ...panel("shorts"), position: { referencePanel: "preview", direction: "left" }, initialWidth: 340 });
+    api.addPanel({ ...panel("transcript"), position: { referencePanel: "shorts", direction: "below" }, initialHeight: 420 });
+    api.addPanel({ ...panel("shortLook"), position: { referencePanel: "preview", direction: "right" }, initialWidth: 320 });
+  }
   for (const id of ["shortStyle", "jumpCuts", "noises", "media", "agent"] as const) {
     api.addPanel({ ...panel(id), position: { referencePanel: "shortLook", direction: "within" }, inactive: true });
   }
-  api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
+  if (!low) api.addPanel({ ...panel("timeline"), position: { direction: "below" }, initialHeight: 260 });
   api.getPanel("transcript")?.api.setActive();
   api.getPanel("shortLook")?.api.setActive();
   api.getPanel("preview")?.api.setActive();
@@ -335,6 +349,11 @@ export function setActiveDockApi(api: DockviewApi | null) {
   activeApi = api;
   // Development only: lets the browser preview arrange panels from the console.
   if (import.meta.env.DEV) (window as unknown as { __aeroDock?: DockviewApi | null }).__aeroDock = api;
+}
+
+/// The dock showing now, if any.
+export function activeDock(): DockviewApi | null {
+  return activeApi;
 }
 
 export function applyPresetToWorkspace(preset: LayoutPreset) {

@@ -1,0 +1,161 @@
+<!doctype html>
+<!--
+  Progress bar: an AeroEdits overlay (OVL-1, a HyperFrames composition) for any video. A thin line along the top or bottom that fills over the graphic’s length, with what plays now (`text`) above it.
+  A blank text takes the ready words of `language` (English or Greek). `at` says where it sits,
+  clear of the captions and of the bars and buttons a platform draws over a short.
+  Every change is on one paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "text", "type": "string", "label": "What plays now (a dash for only the line)", "default": "The first part"},
+    {"id": "language", "type": "enum", "label": "Language of the ready words", "default": "en", "options": [{"value": "en", "label": "English"}, {"value": "el", "label": "Greek"}]},
+    {"id": "at", "type": "enum", "label": "Where", "default": "top", "options": [{"value": "top", "label": "Top"}, {"value": "bottom", "label": "Bottom"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Progress bar</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-body);
+        color: var(--color-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      p {
+        margin: 0;
+      }
+      .place {
+        position: absolute;
+      }
+      .card {
+        box-sizing: border-box;
+        zoom: 1.35;
+        background: var(--color-surface);
+        border: var(--surface-border);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
+      }
+      .title {
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-heading) * 0.8);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      .text {
+        font-size: calc(var(--type-text) * 0.85);
+        line-height: 1.25;
+        color: var(--color-muted);
+      }
+      .strong {
+        font-weight: 700;
+        color: inherit;
+      }
+      .names .text:empty {
+        display: none;
+      }
+      .place {
+        left: 0;
+        right: 0;
+        top: 0;
+        bottom: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1.4vmin;
+      }
+      [data-at="bottom"] .place {
+        top: auto;
+        bottom: 0;
+        flex-direction: column-reverse;
+      }
+      .track {
+        width: 100%;
+        height: 1.8vmin;
+        background: color-mix(in srgb, var(--color-ink) 35%, transparent);
+      }
+      .fill {
+        height: 100%;
+        background: var(--color-accent);
+        transform-origin: 0 50%;
+      }
+      .card {
+        margin-left: 3vmin;
+        padding: 1vmin 2vmin;
+      }
+      .card:has(p:empty) {
+        display: none;
+      }
+      @media (orientation: portrait) {
+        .place {
+          top: 11vh;
+        }
+        [data-at="bottom"] .place {
+          bottom: 24vh;
+        }
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-measures-time
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="10"
+    >
+      <div class="place">
+        <div class="track"><div class="fill" id="fill"></div></div><div class="card"><p class="text strong" data-text="text"></p></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 10;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const WORDS = {"text": ["The first part", "Το πρώτο μέρος"]};
+      const greek = vars.language === "el";
+      // What was written; with nothing written, or the English ready words, those of `language`.
+      const pick = (id) => {
+        const value = String(vars[id] ?? "").trim();
+        return value && value !== WORDS[id][0] ? value : WORDS[id][greek ? 1 : 0];
+      };
+      document.querySelectorAll("[data-text]").forEach((el) => {
+        el.textContent = pick(el.dataset.text);
+      });
+      document.querySelectorAll("[data-initial]").forEach((el) => {
+        el.textContent = pick(el.dataset.initial).replace(/^@/, "").slice(0, 1).toUpperCase();
+      });
+      const places = ["top", "bottom"];
+      root.dataset.at = places.includes(vars.at) ? vars.at : "top";
+      // Greek capitals carry no accents.
+      if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      if (String(vars.text ?? "").trim() === "-") document.querySelector(".card p").textContent = "";
+      m.enter(".card", 0);
+      tl.fromTo(".track", { opacity: 0 }, { opacity: 1, duration: 0.15, ease: "none", immediateRender: true }, 0);
+      tl.fromTo("#fill", { scaleX: 0 }, { scaleX: 1, duration: length, ease: "none", immediateRender: true }, 0);
+      tl.to(".track", { opacity: 0, duration: 0.15, ease: "none" }, length - 0.2);
+      m.exit(".card", length - m.n.out / 1000);
+      m.done();
+    </script>
+  </body>
+</html>

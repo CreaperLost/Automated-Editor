@@ -689,6 +689,46 @@ mod tests {
         );
     }
 
+    /// Starting an export pauses the preview where it is, and the export runs to its end (UI-24).
+    #[test]
+    fn an_export_pauses_the_preview() {
+        use crate::export::ExportState;
+        use crate::playback::PlaybackState;
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let state = &host.state;
+        let handle = {
+            let opened = state.opened_project.lock();
+            opened.as_ref().unwrap().summary.project_handle.clone()
+        };
+        state.playback.lock().play().unwrap();
+        let settings = crate::export::ExportSettings {
+            width: 320,
+            height: 180,
+            ..Default::default()
+        };
+        let mut status = export_start_impl(state, handle, settings, false).unwrap();
+        let paused = state.playback.lock().status().unwrap();
+        assert_eq!(paused.state, PlaybackState::Paused);
+        let started = std::time::Instant::now();
+        while !matches!(
+            status.state,
+            ExportState::Completed | ExportState::Failed | ExportState::Cancelled
+        ) {
+            assert!(started.elapsed().as_secs() < 120, "the export hangs");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            status = state.export.lock().status();
+        }
+        assert_eq!(status.state, ExportState::Completed, "{:?}", status.failure);
+        assert_eq!(
+            state.playback.lock().status().unwrap().position_us,
+            paused.position_us
+        );
+    }
+
     #[test]
     fn captions_take_a_chosen_sound_by_its_stream_key() {
         if !crate::media::ffmpeg::available() {
@@ -1582,6 +1622,7 @@ pub fn layouts_find_impl(
         range: (u64, u64),
         /// The stretches to pick in: a gathered clip's pieces, else the range.
         pieces: Vec<(u64, u64)>,
+        hand: Vec<crate::layouts::LayoutSection>,
         move_us: u64,
         /// Speech from the transcript's words, or the mic to scan for it.
         words: Option<Vec<(u64, u64)>>,
@@ -1670,6 +1711,7 @@ pub fn layouts_find_impl(
         };
         Plan {
             move_us: track.transition_ms as u64 * 1_000,
+            hand: track.sections.iter().filter(|s| !s.auto).cloned().collect(),
             settings,
             media,
             folder: std::path::PathBuf::from(&asset.path),
@@ -1723,6 +1765,12 @@ pub fn layouts_find_impl(
         speech: &speech,
         move_us: plan.move_us,
     });
+    // What stays once the sections made by hand take their time (LAY-7), as storing them does.
+    let sections = if plan.settings.paced {
+        pick::beside_manual(sections, &plan.hand, &plan.settings)
+    } else {
+        sections
+    };
     Ok(LayoutsFound {
         sections,
         settings: plan.settings,
@@ -2598,6 +2646,7 @@ pub fn project_short_export_impl(
         })
         .ok_or("Too many exports of this short already exist")?;
     let gate = Arc::clone(&state.encoder_gate);
+    state.playback.lock().pause_if_playing();
     let mut owner = state.export.lock();
     let request = crate::export::deliveries::Request {
         short_id: Some(short_id),
@@ -2647,6 +2696,7 @@ pub fn project_vertical_export_impl(
         })
         .ok_or("Too many 9:16 exports of this video already exist")?;
     let gate = Arc::clone(&state.encoder_gate);
+    state.playback.lock().pause_if_playing();
     let mut owner = state.export.lock();
     let request = crate::export::deliveries::Request {
         short_id: None,
@@ -3362,6 +3412,7 @@ pub fn export_start_impl(
         }
     }
     let gate = Arc::clone(&state.encoder_gate);
+    state.playback.lock().pause_if_playing();
     let mut owner = state.export.lock();
     let request = crate::export::deliveries::Request {
         short_id: None,

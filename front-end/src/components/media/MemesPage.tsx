@@ -8,7 +8,7 @@ import { api } from "../../lib/ipc";
 import type { LibraryMeme } from "../../lib/types";
 
 /** The moods offered as quick filters, in this order. */
-const QUICK_TAGS = ["laugh", "shock", "facepalm", "confused", "explosion", "win"];
+const QUICK_TAGS = ["laugh", "shock", "facepalm", "confused", "explosion", "win", "b-roll"];
 
 /** A clip's picture: fetched once it is on screen, played while the pointer is over it. */
 const MemePicture: React.FC<{ meme: LibraryMeme }> = ({ meme }) => {
@@ -47,7 +47,7 @@ const MemePicture: React.FC<{ meme: LibraryMeme }> = ({ meme }) => {
   );
 };
 
-/// The meme clips library: short silent reaction clips from public domain films and the user's
+/// Memes and B-roll (MEM-1), the user's own first: short silent reaction clips from public domain films and the user's
 /// own, by mood. Point at one to see it move; + lays it over the whole picture at the playhead,
 /// on a track of its own (one undo step).
 export const MemesPage: React.FC = () => {

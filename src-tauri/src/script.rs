@@ -12,6 +12,10 @@ const COMPLETE: f64 = 0.75;
 const STARTED_WORDS: usize = 3;
 /// Lines under this many words count only when said word for word.
 const SHORT_LINE: usize = 3;
+/// The most other words between two takes of a line ("sorry, once more").
+const RETAKE_GAP: usize = 8;
+/// A line this short is said again only right beside the line before or after it.
+const SHORT_REPEAT: usize = 4;
 /// Fewer words than this outside the script are not worth naming.
 const OFF_SCRIPT_WORDS: usize = 6;
 
@@ -188,7 +192,146 @@ fn in_order(line: &[String], said: &[String]) -> (usize, usize) {
     (most, last.saturating_sub(1))
 }
 
-/// `script` against the words `heard`.
+/// Whether the words (as `plain` writes them, so "don't" is "dont") say "not": such a line is
+/// another line than the same without it.
+fn negated(words: &[String]) -> bool {
+    const NOT: [&str; 22] = [
+        "δεν", "δε", "μη", "μην", "not", "never", "cannot", "dont", "doesnt", "didnt", "isnt",
+        "arent", "wasnt", "werent", "cant", "couldnt", "wont", "wouldnt", "shouldnt", "havent",
+        "hasnt", "hadnt",
+    ];
+    words.iter().any(|w| NOT.contains(&w.as_str()))
+}
+
+/// A complete take a line may have, with how well it matches (its words said, less a little
+/// for every word that is not the line's).
+#[derive(Clone, Copy)]
+struct Match {
+    take: Take,
+    score: f64,
+}
+
+/// Every place `line` is said in full, best first.
+fn complete_takes(line: &[String], said: &[String]) -> Vec<Match> {
+    let mut found = Vec::new();
+    let needed = if line.len() < SHORT_LINE {
+        1.0
+    } else {
+        COMPLETE
+    };
+    let not = negated(line);
+    for from in 0..said.len() {
+        if !line.iter().take(2).any(|w| *w == said[from]) {
+            continue;
+        }
+        let until = (from + line.len() + line.len() / 2 + 2).min(said.len());
+        let (words, last) = in_order(line, &said[from..until]);
+        if (words as f64) < needed * line.len() as f64 || negated(&said[from..=from + last]) != not
+        {
+            continue;
+        }
+        found.push(Match {
+            take: Take {
+                from,
+                to: from + last,
+                complete: true,
+            },
+            // Of equal matches the tightest wins: a take is not its false start and it.
+            score: words as f64 - (last + 1 - words.min(last + 1)) as f64 * 0.01,
+        });
+    }
+    found.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then(a.take.from.cmp(&b.take.from))
+    });
+    found
+}
+
+/// One take a line at most, in the script's order, matching the most words in all; of equal
+/// ones, the take right after the line before it.
+fn follow_order(matches: &[Vec<Match>], words: usize) -> Vec<Option<Take>> {
+    /// A chain of takes: its score, and its last link.
+    type Chain = (f64, Option<usize>);
+    let better = |a: Chain, b: Chain| if b.0 > a.0 { b } else { a };
+    // Links: the line, its take, and the link before it.
+    let mut links: Vec<(usize, Take, Option<usize>)> = Vec::new();
+    // The best chain ending right at a word, and (a Fenwick tree) at or before it.
+    let mut at: Vec<Chain> = vec![(0.0, None); words + 1];
+    let mut tree: Vec<Chain> = vec![(0.0, None); words + 2];
+    for (line, takes) in matches.iter().enumerate() {
+        let mut added = Vec::with_capacity(takes.len());
+        for m in takes {
+            let from = m.take.from;
+            let mut before: Chain = (0.0, None);
+            let mut i = from + 1;
+            while i > 0 {
+                before = better(before, tree[i]);
+                i &= i - 1;
+            }
+            for near in &at[from.saturating_sub(RETAKE_GAP)..=from] {
+                if near.1.is_some() {
+                    before = better(before, (near.0 + 0.1, near.1));
+                }
+            }
+            links.push((line, m.take, before.1));
+            added.push((m.take.to + 1, (before.0 + m.score, Some(links.len() - 1))));
+        }
+        // Only after the whole line: its takes never follow each other.
+        for (end, chain) in added {
+            at[end] = better(at[end], chain);
+            let mut i = end + 1;
+            while i < tree.len() {
+                tree[i] = better(tree[i], chain);
+                i += i & i.wrapping_neg();
+            }
+        }
+    }
+    let mut kept = vec![None; matches.len()];
+    let best = at.iter().copied().fold((0.0, None), better);
+    let mut link = best.1;
+    while let Some(i) = link {
+        let (line, take, before) = links[i];
+        kept[line] = Some(take);
+        link = before;
+    }
+    kept
+}
+
+/// The line's first words, then something else, in `from..to` where nothing is taken yet.
+fn started_takes(
+    line: &[String],
+    said: &[String],
+    taken: &[bool],
+    from: usize,
+    to: usize,
+) -> Vec<Take> {
+    let mut found = Vec::new();
+    if line.len() <= STARTED_WORDS {
+        return found;
+    }
+    let mut at = from;
+    while at + STARTED_WORDS <= to {
+        let same = line
+            .iter()
+            .zip(&said[at..to])
+            .zip(&taken[at..to])
+            .take_while(|((a, b), taken)| a == b && !**taken)
+            .count();
+        if same >= STARTED_WORDS {
+            found.push(Take {
+                from: at,
+                to: at + same - 1,
+                complete: false,
+            });
+        }
+        at += if same >= STARTED_WORDS { same } else { 1 };
+    }
+    found
+}
+
+/// `script` against the words `heard`, in the script's order: the takes of a line sit next to
+/// each other, before the next line is said. The same words elsewhere are not a take of it.
 pub fn compare(script: &str, heard: &[Heard]) -> Report {
     let said: Vec<String> = heard.iter().map(|w| plain(&w.text)).collect();
     let lines: Vec<(String, Vec<String>)> = sentences(script)
@@ -197,94 +340,107 @@ pub fn compare(script: &str, heard: &[Heard]) -> Report {
             let words = tokens(&s);
             (s, words)
         })
+        .filter(|(_, words)| !words.is_empty())
         .collect();
+    let matches: Vec<Vec<Match>> = lines
+        .iter()
+        .map(|(_, line)| complete_takes(line, &said))
+        .collect();
+    let mut kept = follow_order(&matches, said.len());
     let mut taken = vec![false; said.len()];
-    let mut takes: Vec<Vec<Take>> = vec![Vec::new(); lines.len()];
-
-    // Complete takes, the closest matches first, each word in one take only.
-    let mut found: Vec<(f64, usize, Take)> = Vec::new();
-    for (l, (_, line)) in lines.iter().enumerate() {
-        // The same line again in the script is found once, for its first copy.
-        if lines[..l].iter().any(|(_, other)| other == line) {
-            continue;
-        }
-        for from in 0..said.len() {
-            if !line.iter().take(2).any(|w| *w == said[from]) {
-                continue;
-            }
-            let until = (from + line.len() + line.len() / 2 + 2).min(said.len());
-            let (words, last) = in_order(line, &said[from..until]);
-            let share = words as f64 / line.len() as f64;
-            let needed = if line.len() < SHORT_LINE {
-                1.0
-            } else {
-                COMPLETE
-            };
-            if share >= needed {
-                // Of equal matches the tightest wins: a take is not its false start and it.
-                let score = share - (last + 1) as f64 / (line.len() as f64 * 1000.0);
-                let take = Take {
-                    from,
-                    to: from + last,
-                    complete: true,
-                };
-                found.push((score, l, take));
-            }
-        }
+    for take in kept.iter().flatten() {
+        taken[take.from..=take.to].fill(true);
     }
-    found.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.2.from.cmp(&b.2.from)));
-    for (_, l, take) in found {
-        if taken[take.from..=take.to].iter().all(|t| !t) {
-            taken[take.from..=take.to].fill(true);
-            takes[l].push(take);
-        }
+    // The room of each line: from the line kept before it to the one kept after it.
+    let mut rooms = vec![(0, said.len()); lines.len()];
+    let mut edge = 0;
+    for (l, take) in kept.iter().enumerate() {
+        rooms[l].0 = edge;
+        edge = take.map_or(edge, |t| t.to + 1);
     }
-
-    // Unfinished ones in what is left: the line's first words, then something else.
-    for (l, (_, line)) in lines.iter().enumerate() {
-        if line.len() < STARTED_WORDS + 1 {
-            continue;
-        }
-        let mut from = 0;
-        while from + STARTED_WORDS <= said.len() {
-            let same = line
-                .iter()
-                .zip(&said[from..])
-                .zip(&taken[from..])
-                .take_while(|((a, b), taken)| a == b && !**taken)
-                .count();
-            if same >= STARTED_WORDS {
-                taken[from..from + same].fill(true);
-                takes[l].push(Take {
-                    from,
-                    to: from + same - 1,
-                    complete: false,
-                });
-                from += same;
-            } else {
-                from += 1;
+    edge = said.len();
+    for (l, take) in kept.iter().enumerate().rev() {
+        rooms[l].1 = edge;
+        edge = take.map_or(edge, |t| t.from);
+    }
+    // A line said out of its order was said all the same (a short one could be any other).
+    for l in 0..lines.len() {
+        if kept[l].is_none() && lines[l].1.len() > SHORT_REPEAT {
+            let free = |t: &Take| taken[t.from..=t.to].iter().all(|t| !t);
+            if let Some(m) = matches[l].iter().find(|m| free(&m.take)) {
+                taken[m.take.from..=m.take.to].fill(true);
+                kept[l] = Some(m.take);
             }
         }
     }
 
     let mut report = Report::default();
     for (l, (text, line)) in lines.iter().enumerate() {
-        let first = lines.iter().position(|(_, other)| other == line) == Some(l);
-        let copies = lines.iter().filter(|(_, other)| other == line).count();
-        if !first {
-            continue;
+        let (from, to) = rooms[l];
+        // Everything in its room that is a take of it, complete or not.
+        let mut mine = taken.clone();
+        let mut all: Vec<Take> = kept[l].into_iter().collect();
+        for m in &matches[l] {
+            let t = m.take;
+            if t.from >= from && t.to < to && mine[t.from..=t.to].iter().all(|t| !t) {
+                mine[t.from..=t.to].fill(true);
+                all.push(t);
+            }
         }
-        let mut all = std::mem::take(&mut takes[l]);
+        all.extend(started_takes(line, &said, &mine, from, to));
         all.sort_by_key(|t| t.from);
-        let kept: Vec<Take> = {
-            let complete: Vec<Take> = all.iter().filter(|t| t.complete).copied().collect();
-            let from = if complete.is_empty() { &all } else { &complete };
-            from.iter().rev().take(copies).copied().collect()
+        // Next to the one kept (with none, next to the last start), a few words apart at most.
+        let anchor = match kept[l] {
+            Some(take) => all.iter().position(|t| *t == take),
+            None => all.len().checked_sub(1),
         };
+        let Some(anchor) = anchor else {
+            report.lines.push(Line {
+                text: text.clone(),
+                keep: None,
+                again: Vec::new(),
+            });
+            continue;
+        };
+        let near = |a: &Take, b: &Take| b.from - a.to - 1 <= RETAKE_GAP;
+        let mut first = anchor;
+        while first > 0 && near(&all[first - 1], &all[first]) {
+            first -= 1;
+        }
+        let mut last = anchor;
+        while last + 1 < all.len() && near(&all[last], &all[last + 1]) {
+            last += 1;
+        }
+        let mut group = all[first..=last].to_vec();
+        // A few words are said again for many reasons: a take only beside a line next to it.
+        if line.len() <= SHORT_REPEAT && lines.len() > 1 {
+            let before = l > 0
+                && kept[l - 1].is_some_and(|t| {
+                    t.to < group[0].from && group[0].from - t.to - 1 <= RETAKE_GAP
+                });
+            let end = group[group.len() - 1].to;
+            let after = kept
+                .get(l + 1)
+                .copied()
+                .flatten()
+                .is_some_and(|t| t.from > end && t.from - end - 1 <= RETAKE_GAP);
+            if !before && !after {
+                group = vec![all[anchor]];
+            }
+        }
+        for t in &group {
+            taken[t.from..=t.to].fill(true);
+        }
+        let keep = group
+            .iter()
+            .rev()
+            .find(|t| t.complete)
+            .or(group.last())
+            .copied();
         report.lines.push(Line {
             text: text.clone(),
-            keep: kept.first().copied(),
-            again: all.into_iter().filter(|t| !kept.contains(t)).collect(),
+            keep,
+            again: group.into_iter().filter(|t| Some(*t) != keep).collect(),
         });
     }
     let mut from = 0;
@@ -380,14 +536,70 @@ mod tests {
         let said =
             heard("Press the big red button. Wait a second for it. Press the big red button.");
         let report = compare(script, &said);
-        assert_eq!(report.lines.len(), 2);
-        assert!(report.lines.iter().all(|l| l.again.is_empty()));
+        assert_eq!(report.lines.len(), 3);
+        assert!(report
+            .lines
+            .iter()
+            .all(|l| l.keep.is_some() && l.again.is_empty()));
         // Said three times, one goes.
         let said = heard(
             "Press the big red button. Press the big red button. Wait a second for it. \
              Press the big red button.",
         );
         assert_eq!(compare(script, &said).lines[0].again.len(), 1);
+    }
+
+    #[test]
+    fn an_edit_read_against_its_own_words_offers_nothing() {
+        // Four verdicts, two of them the same, and a hook that comes back.
+        let script = "Σήμερα σπάμε μύθους στο GTA. Ο μύθος ισχύει. Πάμε στον επόμενο μύθο. \
+             Ο μύθος δεν ισχύει. Πάμε στον επόμενο μύθο. Λένε ότι το αμάξι πετάει πάνω από τη \
+             γέφυρα. Ο μύθος δεν ισχύει. Όχι. Ο μύθος ισχύει. Σήμερα σπάμε μύθους στο GTA.";
+        let report = compare(script, &heard(script));
+        assert_eq!(report.lines.len(), 10);
+        for line in &report.lines {
+            assert!(
+                line.keep.is_some_and(|t| t.complete),
+                "{} is missing",
+                line.text
+            );
+            assert!(line.again.is_empty(), "{} is offered as a cut", line.text);
+        }
+        assert!(report.off_script.is_empty());
+    }
+
+    #[test]
+    fn a_short_line_is_not_its_opposite_nor_every_place_it_is_said() {
+        let script = "Σήμερα σπάμε μύθους στο GTA. Ο μύθος δεν ισχύει. Γράψτε μου στα σχόλια.";
+        let filler = "και μετά πήγαμε με το αμάξι πάνω από τη μεγάλη γέφυρα στην πόλη.";
+        let said = heard(&format!(
+            "Σήμερα σπάμε μύθους στο GTA. {filler} Ο μύθος ισχύει. {filler} Ο μύθος δεν ισχύει. \
+             {filler} Ο μύθος δεν ισχύει. {filler} Γράψτε μου στα σχόλια."
+        ));
+        let report = compare(script, &said);
+        assert!(report.lines.iter().all(|l| l.again.is_empty()));
+        let verdict = words(&said, report.lines[1].keep.unwrap());
+        assert_eq!(verdict, "Ο μύθος δεν ισχύει.");
+        let only = heard("Σήμερα σπάμε μύθους στο GTA. Ο μύθος ισχύει. Γράψτε μου στα σχόλια.");
+        assert!(compare(script, &only).lines[1].keep.is_none());
+        let english = compare(
+            "It does work here now.",
+            &heard("It doesn't work here now."),
+        );
+        assert!(english.lines[0].keep.is_none());
+    }
+
+    #[test]
+    fn a_greek_line_said_twice_in_a_row_and_one_left_out_are_found() {
+        let script = "Σήμερα σπάμε πέντε μύθους. Ο μύθος ισχύει. Πάμε στο επόμενο σπίτι τώρα.";
+        let said = heard(
+            "Σήμερα σπάμε πέντε, σόρι, Σήμερα σπάμε πέντε μύθους. Ο μύθος ισχύει. Ο μύθος ισχύει.",
+        );
+        let report = compare(script, &said);
+        assert_eq!(report.lines[0].again.len(), 1);
+        assert_eq!(report.lines[1].again.len(), 1);
+        assert_eq!(report.lines[1].keep.unwrap().to, said.len() - 1);
+        assert!(report.lines[2].keep.is_none());
     }
 
     #[test]

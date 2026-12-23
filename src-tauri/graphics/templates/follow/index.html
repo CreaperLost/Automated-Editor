@@ -1,0 +1,221 @@
+<!doctype html>
+<!--
+  Follow: an AeroEdits overlay (OVL-1, a HyperFrames composition) for any video. A profile (`handle`) whose plus is pressed and turns into a tick.
+  A blank text takes the ready words of `language` (English or Greek). `at` says where it sits,
+  clear of the captions and of the bars and buttons a platform draws over a short.
+  Every change is on one paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "handle", "type": "string", "label": "Handle", "default": "@yourchannel"},
+    {"id": "text", "type": "string", "label": "Words", "default": "Follow for more"},
+    {"id": "language", "type": "enum", "label": "Language of the ready words", "default": "en", "options": [{"value": "en", "label": "English"}, {"value": "el", "label": "Greek"}]},
+    {"id": "at", "type": "enum", "label": "Where", "default": "left-top", "options": [{"value": "left-top", "label": "Left, top"}, {"value": "right-top", "label": "Right, top"}, {"value": "left-bottom", "label": "Left, bottom"}, {"value": "right-bottom", "label": "Right, bottom"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Follow</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-body);
+        color: var(--color-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      p {
+        margin: 0;
+      }
+      .place {
+        position: absolute;
+        max-width: 60vw;
+      }
+      [data-at^="left"] .place {
+        left: 4vw;
+      }
+      [data-at^="right"] .place {
+        right: 4vw;
+      }
+      [data-at$="top"] .place {
+        top: 7vh;
+      }
+      /* Above the captions and the player's bar. */
+      [data-at$="bottom"] .place {
+        bottom: 22vh;
+      }
+      .card {
+        box-sizing: border-box;
+        zoom: 1.35;
+        background: var(--color-surface);
+        border: var(--surface-border);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
+      }
+      .title {
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-heading) * 0.8);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      .text {
+        font-size: calc(var(--type-text) * 0.85);
+        line-height: 1.25;
+        color: var(--color-muted);
+      }
+      .strong {
+        font-weight: 700;
+        color: inherit;
+      }
+      .names .text:empty {
+        display: none;
+      }
+      .bar {
+        display: inline-flex;
+        align-items: center;
+        gap: 2vmin;
+        padding: 1.6vmin 2vmin;
+      }
+      .names {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4vmin;
+        min-width: 0;
+      }
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1.2vmin;
+        padding: 1.4vmin 2.2vmin;
+        border-radius: var(--surface-radius-small);
+        background: var(--color-accent);
+        color: var(--color-on-accent);
+        white-space: nowrap;
+      }
+      .swap {
+        display: inline-grid;
+      }
+      .swap > * {
+        grid-area: 1 / 1;
+        text-align: center;
+      }
+      .avatar {
+        position: relative;
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 9vmin;
+        height: 9vmin;
+        border-radius: 50%;
+        background: var(--color-ink);
+        color: var(--color-surface);
+      }
+      .badge {
+        position: absolute;
+        right: -1.4vmin;
+        bottom: -0.8vmin;
+        width: 4.4vmin;
+        height: 4.4vmin;
+        border-radius: 50%;
+        background: var(--color-accent);
+      }
+      .badge path {
+        fill: none;
+        stroke: var(--color-on-accent);
+        stroke-width: 12;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      /* A short: under the app's top bar, above its caption, left of its buttons. */
+      @media (orientation: portrait) {
+        .place {
+          max-width: 78vw;
+        }
+        [data-at^="left"] .place {
+          left: 6vw;
+        }
+        [data-at^="right"] .place {
+          right: 16vw;
+        }
+        [data-at$="top"] .place {
+          top: 15vh;
+        }
+        [data-at$="bottom"] .place {
+          bottom: 34vh;
+        }
+        .card {
+          zoom: 1.6;
+        }
+      }
+      [data-mode="split"] .place {
+        top: 12vh;
+        bottom: auto;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="3"
+    >
+      <div class="place">
+        <div class="card bar"><span class="avatar title"><span data-initial="handle"></span><svg class="badge" id="badge" viewBox="0 0 100 100" aria-hidden="true"><path id="plus" d="M50 26 V74 M26 50 H74" /><path id="tick" d="M28 52 L44 68 L73 34" /></svg></span><div class="names"><p class="title" data-text="handle"></p><p class="text" data-text="text"></p></div></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 3;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const WORDS = {"handle": ["@yourchannel", "@tokanalisou"], "text": ["Follow for more", "Ακολούθησε για περισσότερα"]};
+      const greek = vars.language === "el";
+      // What was written; with nothing written, or the English ready words, those of `language`.
+      const pick = (id) => {
+        const value = String(vars[id] ?? "").trim();
+        return value && value !== WORDS[id][0] ? value : WORDS[id][greek ? 1 : 0];
+      };
+      document.querySelectorAll("[data-text]").forEach((el) => {
+        el.textContent = pick(el.dataset.text);
+      });
+      document.querySelectorAll("[data-initial]").forEach((el) => {
+        el.textContent = pick(el.dataset.initial).replace(/^@/, "").slice(0, 1).toUpperCase();
+      });
+      const places = ["left-top", "right-top", "left-bottom", "right-bottom"];
+      root.dataset.at = places.includes(vars.at) ? vars.at : "left-top";
+      // Greek capitals carry no accents.
+      if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const tap = Math.min(1.1, length * 0.4);
+      const press = (what, at) => {
+        tl.to(what, { scale: 0.86, duration: 0.1 }, at);
+        tl.to(what, { scale: 1, duration: 0.22, ease: m.n.ease }, at + 0.1);
+      };
+      m.enter(".card", 0);
+      press("#badge", tap);
+      tl.to("#plus", { opacity: 0, duration: 0.08 }, tap + 0.1);
+      tl.fromTo("#tick", { opacity: 0 }, { opacity: 1, duration: 0.08, immediateRender: true }, tap + 0.14);
+      m.exit(".card", length - m.n.out / 1000);
+      m.done();
+    </script>
+  </body>
+</html>

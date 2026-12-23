@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, Tag, Trash2, X } from "lucide-react";
 import { Badge, Button, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
@@ -22,7 +22,7 @@ const MB = 1024 * 1024;
 /// Motion graphics: the templates and library graphics as a grid of cards drawn in the project's
 /// look (UI-12), the graphics in the project with how their renders are going, and the renderer
 /// itself (downloaded on first use).
-export const GraphicsPanel: React.FC = () => {
+export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = false }) => {
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
   const setSelectedClipIds = useProjectStore((s) => s.setSelectedClipIds);
@@ -145,13 +145,16 @@ export const GraphicsPanel: React.FC = () => {
     const text = [...texts, ...tags].join(" ").toLowerCase();
     return (!tag || tags.includes(tag)) && search.toLowerCase().split(/\s+/).every((word) => text.includes(word));
   };
-  const everyTemplate = templates.filter((t) => t.name !== "blank");
+  // Overlays (like, subscribe, handles…) have a page of their own (OVL-1).
+  const here = (item: { tags: string[] }) => item.tags.includes("overlay") === overlays;
+  const everyTemplate = templates.filter((t) => t.name !== "blank" && here(t));
+  const mine = library.filter(here);
   const shown = everyTemplate.filter((t) => wanted([t.name, t.label, t.description], t.tags));
-  const shownLibrary = library.filter((i) => wanted([i.name, i.label, i.useWhen], i.tags));
+  const shownLibrary = mine.filter((i) => wanted([i.name, i.label, i.useWhen], i.tags));
   // The tags of what the All / Built-in / Mine choice shows, the most used first.
   const counts = new Map<string, number>();
-  for (const t of [...(filter !== "mine" ? everyTemplate : []), ...(filter !== "builtin" ? library : [])])
-    for (const name of t.tags) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const t of [...(filter !== "mine" ? everyTemplate : []), ...(filter !== "builtin" ? mine : [])])
+    for (const name of t.tags) if (name !== "overlay") counts.set(name, (counts.get(name) ?? 0) + 1);
   const tags = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
   const shownTags = allTags ? tags : tags.filter((t, i) => i < 8 || t === tag);
   const portrait = openedProject?.layout?.aspectRatio === "9:16";
@@ -206,7 +209,7 @@ export const GraphicsPanel: React.FC = () => {
 
       <section className="space-y-1.5">
         <div className="flex items-center gap-2 px-1">
-          <h3 className="flex-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Graphics</h3>
+          <h3 className="flex-1 text-meta font-semibold uppercase tracking-wide text-studio-500">{overlays ? "Overlays" : "Graphics"}</h3>
           <Segmented<"all" | "builtin" | "mine">
             label="Which graphics"
             size="sm"
@@ -293,7 +296,7 @@ export const GraphicsPanel: React.FC = () => {
           (filter === "mine" ? 0 : shown.length) + (filter === "builtin" ? 0 : shownLibrary.length) === 0 && (
             <p className="px-1 text-meta text-studio-500">No graphic matches. Clear the search or the tag.</p>
           )}
-        {filter === "mine" && library.length === 0 && (
+        {filter === "mine" && mine.length === 0 && (
           <p className="px-1 text-meta text-studio-500 leading-relaxed">
             Graphics you save from a project (Inspector, Save to library) show here, to use in any project.
           </p>
@@ -561,6 +564,11 @@ function useCard(
   return cards.get(key) ?? known;
 }
 
+/** A template's pictures shipped with the app (`public/graphic-cards`), in its own look: shown
+ * at once until the card is drawn in the project's look, which takes seconds. */
+const shippedFrames = (template: string, portrait: boolean) =>
+  [0, 1, 2, 3].map((n) => `/graphic-cards/${template}-${portrait ? "tall" : "wide"}-${n}.jpg`);
+
 /** Whether `ref`'s element has been on screen yet. */
 function useSeen(ref: React.RefObject<HTMLElement | null>) {
   const [seen, setSeen] = useState(false);
@@ -636,6 +644,7 @@ const GraphicCardTile: React.FC<{
 }> = ({ id, libraryItem, title, hint, length, handle, look, drawn, ready, portrait, selected, onSelect, canAdd, onAdd, badges, actions }) => {
   const tile = useRef<HTMLDivElement>(null);
   const card = useCard(handle, look, drawn, id, libraryItem, ready, useSeen(tile));
+  const shipped = useMemo(() => (libraryItem ? undefined : shippedFrames(id, portrait)), [id, libraryItem, portrait]);
   return (
     <div
       ref={tile}
@@ -651,7 +660,7 @@ const GraphicCardTile: React.FC<{
         selected ? "bg-accent/15 ring-1 ring-inset ring-accent/60" : "hover:bg-studio-850",
       )}
     >
-      <CardPicture frames={card?.frames} portrait={portrait} label={title} />
+      <CardPicture frames={card?.frames ?? shipped} portrait={portrait} label={title} />
       <div className="min-w-0">
         <div className="truncate text-meta font-medium text-studio-100">{title}</div>
         <div className="flex items-center gap-1 min-w-0 text-meta text-studio-500">

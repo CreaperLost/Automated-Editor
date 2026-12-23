@@ -690,6 +690,10 @@ impl EditHistory {
         self.check(expected_revision)?;
         next.schema_version = EDIT_SCHEMA_VERSION;
         crate::shorts::give_own_timelines(&mut next);
+        // As few effects tracks as hold the sounds, once an edit touched them (SND-15).
+        if crate::sound_library::effects_changed(&self.current.sequence, &next.sequence) {
+            crate::sound_library::repack(&mut next.sequence, &next.audio.tracks);
+        }
         next.validate()?;
         if next.short_layout.is_some() {
             return Err("A project's own edit cannot use a short's split layout".into());

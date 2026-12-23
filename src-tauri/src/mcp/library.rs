@@ -1496,8 +1496,8 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
         Op::List => {
             let found = memes::meme_library_list_impl(args.query.clone())?;
             let mut lines = vec![format!(
-                "{} (id, length, tags: what it shows; * needs credit or unknown licence: not \
-                 without the user's word):",
+                "{} (id, length, tags: what it shows; the user's own first, marked mine; * needs \
+                 credit or unknown licence: not without the user's word):",
                 plural(found.len(), "meme clip")
             )];
             lines.extend(found.iter().map(|m| {
@@ -1512,6 +1512,9 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                     m.duration_us as f64 / 1e6,
                     m.tags.join(",")
                 );
+                if !m.built_in {
+                    line.push_str(" (mine)");
+                }
                 if !m.shows.is_empty() {
                     line.push_str(&format!(": {} {}", m.shows, m.when_to_use));
                 }
@@ -1578,6 +1581,19 @@ fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                     s.tags.join(",")
                 )
             }));
+            if args.query.is_none() {
+                lines.push(
+                    "By job (for the same job twice, take another of its sounds unless the user \
+                     wants one sound throughout):"
+                        .into(),
+                );
+                lines.extend(
+                    crate::sound_library::by_job(&found)
+                        .into_iter()
+                        .filter(|(_, ids)| !ids.is_empty())
+                        .map(|(job, ids)| format!("{job}: {}", ids.join(", "))),
+                );
+            }
             text(lines.join("\n"))
         }
         Op::Use => {

@@ -1152,15 +1152,18 @@ impl SceneEvaluator {
             }
             if let Some((_, _, Some((spot, weight)))) = &freeze {
                 let a = spot.area;
-                scene.push_screen_effect(
-                    crate::effects::EffectKind::Spotlight,
-                    [a.x, a.y, a.w, a.h],
-                    spot.amount(),
-                    *weight,
-                    unit,
-                )?;
+                // At 0 the rest stays as bright as it was (FX-7).
+                if spot.amount() > 0.0 {
+                    scene.push_screen_effect(
+                        crate::effects::EffectKind::Spotlight,
+                        [a.x, a.y, a.w, a.h],
+                        spot.amount(),
+                        *weight,
+                        unit,
+                    )?;
+                }
                 if spot.arrow() {
-                    scene.push_arrow([a.x, a.y, a.w, a.h], *weight, unit)?;
+                    scene.push_arrow([a.x, a.y, a.w, a.h], spot.arrow_rgb(), *weight, unit)?;
                 }
             }
             let grade = self.screen_grade.get_or_init(|| {
@@ -1197,7 +1200,7 @@ impl SceneEvaluator {
             };
             let uv =
                 crate::render::camera_uv((picture.width, picture.height), &slot, focus, offset);
-            let tear = crate::render::tear_at(edited_us);
+            let tear = crate::render::tear_at(edited_us, style.webcam_border_speed);
             scene.push_camera(picture, &slot, uv, style, unit, tear)?;
             let grade = self.camera_grade.get_or_init(|| {
                 crate::render::grade::project_table(&self.root, &style.webcam_grade)
