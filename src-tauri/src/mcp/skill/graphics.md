@@ -50,8 +50,9 @@ Its kinds are scene types: a job and the trigger in the words that calls for it.
 transcript and mark where each trigger fires first, then pick: add each by `kind` (`graphic_add`
 gives the kind's graphic; fill its variables), follow its motion and look rules. Write a new
 graphic only when no kind's graphic shows the moment, from the kind's examples, on the roles
-and verbs; give it the `kind` still. The plan compares itself with the style's playbook. Its sound only when the user asks for sounds on graphics (or
-the preset's rules or choices do): never add them unasked. Then mark the moments a sound fits
+and verbs; give it the `kind` still. The plan compares itself with the style's playbook. In a gaming
+preset (the choices' `graphics.sounds`) each graphic brings its own sound: add none. Elsewhere
+sounds only when the user or the preset asks. Then mark the moments a sound fits
 with `data-cues="0.4:pop 1.2:hit"` on the root (seconds in, a role of the style's sound) and
 place them with `library` `kind: sound` `op: cues`. A style without them has only its look. When
 the user wants a new look from references (images, clips, graphics they like), start with
@@ -64,6 +65,12 @@ right. Neither is the default. Ask of each: with the text removed, does the anim
 something? (A number or a quote may honestly say no.) How many: the preset's choices
 (`graphics.perMinute`, `graphics.fullScreenShare`); give an action the time it needs. Its
 `graphics.placements` (`full`, `overlay`), when set, are the only ones `graphic_add` takes.
+
+Overlays (tag `overlay`: like, subscribe, comment, follow, share, next video, channel name,
+handles, progress bar) go in only when the user or the preset asks, never on your own; where the
+speaker says it ("hit like", "πάτα like") is where one goes: `atWord` that word. `language`
+(`en`, `el`) gives ready words; put the channel's own name and handles in. Set `at` to a corner
+the camera and the screen's key part leave free.
 
 The list below has the bundled templates and the user's library, each library item with when
 to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations

@@ -11,8 +11,97 @@ For implementation PRs, run the touched checks and `scripts/test-all.sh` where s
 paid services. George's priority questions are in [HANDOFF](HANDOFF.md#questions-for-george).
 Sizes: S ≈ two days, M ≈ a week, L > a week.
 
+<a id="gta6-findings"></a>
+## First: what the first full GTA 6 edit showed (23 Dec)
+
+George watched the whole edit (two recordings, 5:26, GTA 6 preset) on 23 Dec: "overall the video
+feels good", and the new sounds are good. There is no third part: the project was the test. These
+are his notes, before the older work below. The nine GTA graphics made for it are already in the
+app as templates (search `gta` in Media → Graphics), so nothing is left to save.
+
+| ID | Work and acceptance | Size |
+|---|---|---|
+| <a id="ui-19"></a>UI-19 | **The preview keeps the picture's shape.** Built: [Architecture](architecture.md#ui-19-built). Left: the window preview on Windows checked by eye for lag or a black flash, and the bars of 1:1, 4:3 and 9:16 projects in Edit on a small window. | S |
+| <a id="ui-20"></a>UI-20 | **The player bar.** Built: [Architecture](architecture.md#ui-20-built). Left: George looks at it in the real app. | S |
+| <a id="snd-12"></a>SND-12 | **Many sounds for one job.** Built: [Architecture](architecture.md#snd-12-built): eight sounds for busted and eight or more for confirmed. Left: George listens and drops the weak ones. Goes with [SND-11](#snd-11). | S |
+| <a id="take-1"></a>TAKE-1 | **Repeated takes in other words.** Built: [Architecture](architecture.md#take-1-built). Left: George confirms the four pairs on the first GTA 6 edit (0:21/0:22, 0:59/1:03, 3:30/3:32, 4:44/4:46). | S |
+| <a id="ovl-1"></a>OVL-1 | **Overlay library.** Nine are built: [Architecture](architecture.md#ovl-1-built). Left: George picks which stay; placing them clear of the camera by itself (`at` is chosen by the agent or the user now). | S |
+| <a id="mem-1"></a>MEM-1 | **Memes and B-roll that get used.** The methods say when a clip fits and the agent proposes 3 to 5: [Architecture](architecture.md#mem-1-built). Left: try it on the first GTA 6 edit (George keeps most of them); clips people know, once George picks from the [rights notes](famous-clips.md). | S-M |
+| <a id="lay-7"></a>LAY-7 | **Short shots beside shots made by hand.** Built: [Architecture](architecture.md#lay-7-built). Left: a dry run on the first GTA 6 edit. | S |
+| <a id="fx-7"></a>FX-7 | **An arrow in any colour.** Built: [Architecture](architecture.md#fx-7-built). Left: from a circled note, find where the thing holds still and place the arrow there (AUTO-4, row 8). | S |
+| <a id="ui-23"></a>UI-23 | **One simple list in the Agent tab.** Built: [Architecture](architecture.md#ui-23-built). Left: George looks at it in the real app. | S |
+| <a id="snd-14"></a>SND-14 | **A fitting sound on every graphic in gaming videos.** Built: [Architecture](architecture.md#snd-14-built). Left: George judges the choice of sounds and their level; clips and shorts; a sound that follows its graphic when it moves. | S |
+| <a id="mem-2"></a>MEM-2 | **B-roll from a recording takes only its screen.** Tested 23 Dec with `propose_edit` `broll` over a spoken line: it landed on the right word, for the right length, with the voice kept. But from a recording the app places every picture (`propose.rs`, all `StreamKind::Picture` streams), so the camera of another moment covers the live one and the lips no longer match the voice. For a recording place the screen only; the camera only when asked. Also `library` has no way to list what can be B-roll: `propose_edit` should name the clips with a picture when it refuses one without. Acceptance: a test with a recording as B-roll adds one clip, and the frame shows the live camera over it. | S |
+| <a id="gfx-12"></a>GFX-12 | **A graphic never hides his face.** George, 23 Dec, on the test clip: "the graphics go over my face while they should be over the gameplay part because face is really important, should never be hidden." In the 21 s vertical clip the myth cards (Μύθος 1 and 2) lay over the camera half and covered him from the forehead to the chest while he was talking; in the 16:9 video the same cards sit beside him. When a graphic changes shape (9:16, or a new layout), the app moves it over the gameplay, using the layout's boxes and the found face (`faces`), and makes it smaller if it doesn't fit; over the camera alone it goes below the chin. Done by the app, not by a rule in a prompt. Also for stickers and for captions on the line between the two. The check says when a graphic covers a face by more than a sliver. It replaces the 22 Nov allowance (captions and low panels over the mouth) for gaming; talking-head shorts keep it until he says otherwise. Acceptance: on that clip no frame has a graphic on his face, in the clip and in the 16:9 video. | M |
+| <a id="pub-4"></a>PUB-4 | **See everything before it goes up.** George, 23 Dec, while a clip was exported and its title set by the agent: "We need to be able to see this in the UI of the application because the user might want to preview something, make sure something is correct." The Export page showed only the full video's empty fields; the clip's title, description and thumbnail were behind a small arrow in the list further down, and only after the export. Wanted: the Export page says which video it is about, with a switch between the video and each clip or short; every video's title, description, tags and thumbnail can be read and changed there before, during and after its export; what an agent sets appears at once and is marked as set by the agent. Before an upload, one page shows the finished file playing, the thumbnail as YouTube shows it, title, description, the channel by name with its picture, and private or scheduled; the same page opens for an agent's upload and waits for his OK. The channel's name is on the Export page (it is only in File → Settings → Accounts: he found his AI channel connected, not the GTA one, only because we asked). After it: the link to YouTube Studio. The agent's side: `publish` names the channel and takes `release` as plain "private" too (it refused it and wanted `{"kind":"private"}`). Fits STU's Publish screen. | M |
+| <a id="snd-18"></a>SND-18 | **Clips come out too quiet.** The test clip measured -18.1 LUFS against the target of -14 (peak -2.9 dB); the file check said so, but only after the export. Find what holds it back in a clip (the full video's level, the voice chain, the limiter) and reach the target; nothing is louder than -1 dB. Acceptance: that clip and one more export at -14 ± 1. | S |
+| <a id="snd-16"></a>SND-16 | **Audio switches answer at once and show their progress.** George, 23 Dec, on the noise button: "can't click the wand. it never gets clicked." It was clicked: `project_audio_update_impl` cleans every speech file before it saves, so on 19 minutes of voice the wand took about 50 s and the voice chain over a minute to light up, with nothing on screen, and each further click queued another run. Save the setting at once and light the button; clean in the background with a progress line and a Cancel, playing the uncleaned sound until it is ready; start with the part under the playhead; a newer click replaces a waiting one. An export waits for it and says so. The same for noise method, amount, voice chain and mouth clicks. Acceptance: a click shows within 0.2 s on a long recording, five quick clicks run the work once, and a failed clean-up says so and leaves the sound as recorded. | M |
+| <a id="ui-26"></a>UI-26 | **One list of everything the app does in the background.** George, 23 Dec: "We need a way to show to users that some stuff are done in the background like blurring. They can cancel those or pause them for later. Or see progress done. We need to be explainable." He chose Blur behind the person and saw nothing: the app was cutting him out of 21 minutes of camera (`face/matte.rs` knows its progress and nobody shows it) while graphics rendered beside it. The bar at the bottom of the window shows one line ("Blurring your background, 62%, about 1 min left"); a click opens the list: each job in plain words with why it runs, its progress, time left, and Pause, Resume and Cancel; paused and failed ones stay, with Try again. In it: cut-outs, noise and voice clean-up (SND-16), graphics, thumbnails and waveforms, transcription, model downloads, video research, exports. The place that waits for a job says so too (the preview: "Blur is being prepared"). One jobs store in Rust that every slow task reports to, not one event each; paused work goes on where it stopped, also after a restart. The part under the playhead goes first, so an effect can be judged in seconds; a long job leaves the preview smooth. Two causes of long waits, seen the same day: saving any style field, the camera's background too, draws every graphic again (about 40 here, one at a time, over 10 minutes), though nothing in them changes: a graphic renders again only when a value it uses changed; and a graphic the user just added waits behind all of them: what the user added or is looking at goes first. An export that first has to draw graphics says so: a 21 s vertical clip sat at "Exporting, 0%" for 5 minutes (computer busy) while its graphics were drawn again in portrait, one at a time, about 100 s each. Show "Drawing graphic 3 of 7", count it in the progress, and draw a clip's portrait graphics when the clip is made, two at once where the computer allows. Agents see the same list in `status`. Acceptance: every task over 2 s is in the list; pause, resume and cancel are tested for the cut-out, graphics and noise; George can say from the screen alone what the app is doing. | L |
+| <a id="snd-17"></a>SND-17 | **Voice chain explained in plain words.** George, 23 Dec: "What voice chain does?" and "We need more explanatory information about voice chain." Give it a plain name (such as "Polish my voice"), a line under the switch on what it does (less rumble, even loudness, softer s sounds) and when to use it, that it does not remove noise, and a before / after button on the part at the playhead. The same treatment for noise reduction's Deep, Light and Steady, and mouth clicks. Acceptance: George can say what each does from the screen alone. | S-M |
+| <a id="ui-25"></a>UI-25 | **Speed of the torn paper's movement.** Built: [Architecture](architecture.md#ui-25-built). Left: George tries the slider. | S |
+| <a id="snd-15"></a>SND-15 | **As few sound effect tracks as possible.** Built: [Architecture](architecture.md#snd-15-built). On a copy of the GTA 6 edit four tracks became two with every sound unchanged. Left: George hears that the edit sounds as before. | S |
+| <a id="pub-3"></a>PUB-3 | **A new way to make thumbnails.** George, 23 Dec: "We will make a new way for thumbnails." The design is his to discuss first. What the test of today's screen (Export, `PackageEditor.tsx`) showed, to keep: (1) a thumbnail can be replaced but never removed, in the app or by an agent; (2) "Choose an image…" makes the picture the thumbnail at once, and he used it by mistake to add his face as a reference; (3) the right button, "Add photo…", sits lower down and stays grey until the photo has a description, without saying so. Whatever comes next: references and the finished thumbnail are clearly apart, and any choice can be undone or removed. The GTA 6 project still holds his photo as its thumbnail: replace it before an upload. | M |
+
+Order: UI-26 (SND-16 with it), LAY-6 (after his verdict on the comparison clips), GFX-12, PUB-4, SND-18, MEM-2, SND-17, then what is left of the built ones. AUTO-4 and PUB-3 wait for the talk with George.
+
+### <a id="auto-4"></a>AUTO-4: the whole AI side, reviewed for tokens and reliability (L)
+
+**Do not build this yet: George wants to discuss it first.** 23 Dec: "The token/reliability part
+must be deep, into all of AI agent side. We need to discuss it. We need to do it right."
+
+**Before the talk, a review (reading and measuring only)** of everything an AI does in or with the app:
+
+1. The agent's text: skill, rules, graphics rules, every preset's method, tool descriptions, server instructions.
+2. The tools: which calls every edit makes, which are always made together, which answers are long, which get refused and retried, what needs `more`.
+3. The app's own AI calls: filler and retake review, moments, chapters, shorts and clips, video research, packaging, the faceless pipeline.
+4. Looking: frames, boards and transcripts read, how many and how large.
+5. Misses: what agents forgot or got wrong in the EVAL-1 runs, the GTA 6 edit and George's corrections.
+6. Clients: Claude Code, Codex, and later the ChatGPT chat (CHAT-0) and free local models (EVAL-3).
+
+For each: what it costs (calls, tokens), how often it goes wrong, and one of three answers: code
+in the app, a smaller AI call with a checked answer, or the agent's judgement. No numbers are
+guessed: they come from recorded runs, or are marked as missing.
+
+**For the talk, one page:** the costliest and least reliable parts, a proposal for each, and what
+George decides: how much the app does without asking, which quality he won't trade for tokens,
+the order, and how we prove it (which videos are rerun, what counts as better).
+
+**First input for the review: fixed rules move from the prompt into the app**
+
+George, 23 Dec: "A lot of stuff we have been making are rule-based or prompt/skill based. We need
+to see which parts can be made in the app deterministically, so we keep token count low, and also
+quality and reliability high." A first look at `gta6.md`, `rules.md` and `graphics.md`: the text
+is not the main cost (the whole GTA 6 method with its rules is 19 KB). The cost is the many calls
+that carry out rules with fixed numbers, and the misses when an agent forgets one.
+
+**The line:** if a rule has a number or a fixed order, it is code. The agent says what a moment
+means; the app works out where, when, how loud and on which track.
+
+| # | Today the agent follows text | The app does it |
+|---|---|---|
+| 1 | Each myth takes a swoosh 0.6 s before the cut, a card on its first word, a red build-up 2 s before the verdict with a riser, the verdict or check mark, a buzzer or chime 0.2 s in, a flash cut, a chapter | One call with the list of myths (number, title, first word, settling word, result): the app places all of it as one undo step, picks the verdict graphic from the layout playing there and keeps it off the face |
+| 2 | A sound on each graphic (SND-14), its level under the voice | The template names its sound (`data-cues` exists); the app adds it with the graphic when the preset wants sounds |
+| 3 | Which track a sound goes on (SND-15) | The app repacks the tracks |
+| 4 | Limits: a sticker every 10 s, 4 to 6 zooms a minute, 1 to 2 memes a minute, never over a card or a verdict | The app spaces them and refuses, or moves, one that breaks a limit |
+| 5 | Filling "nothing changes on screen" and long silent stretches by hand | `check` offers the fix as one batch, from the preset's own moves |
+| 6 | Key-line captions: emphasis word by word; keeping "δεν" on the verdict's line | Marks from the myths and moments already found; a caption line never splits after a "not" |
+| 7 | Music: set the ducking, pick, place, stop on a fail, bring back | One call with the mood |
+| 8 | "Point at this": find a steady moment, place an arrow (FX-7) | From a note's circle: an arrow over the moving picture where the thing holds still. No freeze frames |
+| 9 | Order rules: moments, chapters and graphics after the last cut | The app knows what a cut made stale, and says so or redoes it |
+| 10 | The closing summary of what ran | Written by the app from its own history |
+
+Also: the hype pass may freeze the picture on a shock or a fail (`hype.rs`). George wants no
+freezes in his GTA videos, so freezes become a preset choice, off in GTA 6.
+
+**Stays with the agent:** which lines are a myth, its test and its verdict; what is funny; choosing
+or writing a graphic for an idea; reading George's notes; looking at the frames at the end.
+
+After the talk: one piece per PR in the order agreed, each deleting the text it replaces. Every piece can also be run by hand in the app. Acceptance: fewer calls and
+tokens than the first run, the same or better edit on George's look at it, and a test for each
+rule that moved.
+
 <a id="style-copying"></a>
-## First: copying styles from videos
+## Then: copying styles from videos
 
 George, 7 Dec: perfecting copying the style of videos he gives comes first. The tools are built
 (see [Architecture](architecture.md#kit-1) for the four-part graphics design). What is left is
@@ -23,7 +112,13 @@ their runs on George's references and the leftovers below.
 
 The first style copied (KIT-10's first run), in the four-part shape: a palette, a type and
 surface, a motion pack, `design.md`, and 8–12 graphics across its kinds. Waits for George to name
-or drop his shorts references (`Desktop\Youtube\Shorts` is empty). Candidates (7 Dec,
+or drop his shorts references (`Desktop\Youtube\Shorts` is empty). **Named 23 Dec** (edit style, not content; notes in the research folder as each is studied):
+  gaming shorts [FoltynGaming](https://www.youtube.com/shorts/fuQq96Gmniw) (**best**, studied),
+  [Caylus](https://www.youtube.com/shorts/o8o3eoRo3wc), [MrRoflWaffles](https://www.youtube.com/shorts/-K0vhcDYr9g);
+  the Aero (AI) channel, long: [Ben AI](https://youtu.be/tHhlKXpJEHE), [Duncan Rogoff](https://youtu.be/52beXO-k4lA),
+  [Joseph](https://youtu.be/TxiP5B4TzTU), [Koussay Alabed](https://youtu.be/GKk_LBuHvHs), [Chase AI](https://youtu.be/EYzW3slyG24),
+  [Jack Roberts](https://youtu.be/F1Ou8TWfa_8), [Goretska AI](https://youtu.be/8-iWyt-L20U), [Jad M.H](https://youtu.be/DT1e-Fo5SIU).
+  Aero is mainly long, shorts maybe later; The Aero (GTA) makes both. Candidates (7 Dec,
 [skills for videos](skills-for-videos.md)): Lightbox, Eclipse and Motion Graphics V3
 (talking-head shorts with words, shapes and clips behind the person), Graphite and Skylight
 (captions with one coloured word, a card or B-roll every few seconds). George picks.
@@ -217,7 +312,8 @@ George: [Research tab](research-tab.md). Order: TRK-1, TRK-2, TRK-6, TRK-3, TRK-
 One app for ideas, recording, streaming, editing, thumbnails and publishing, for several channels
 and formats (George, 23 Dec). The plan, steps
 and open decisions are in [Transition to Aero Studio](transition-to-aero-studio.md); it takes in
-the Research tab above as its Ideas section. Planned, not started.
+the Research tab above as its Ideas section. George, 23 Dec: the name and the mockup are OK.
+Planned, not started: building waits for his word.
 
 ## Next: FCL faceless videos
 
@@ -250,11 +346,10 @@ post alone. FCL-9 owns faceless release-time/source checks. No live upload was p
 
 Built and tested; each needs George's eyes, ears or machine. They do not block other work.
 
-- <a id="snd-8"></a>**SND-8** ([built](architecture.md#snd-8)): **bug** (9 Dec): adding music
-  stops the app's playback for good. 10 Dec: playback now recovers: Play, Pause and Seek start
-  again after an error, and a panic no longer ends the media worker. The cause on his machine was
-  not reproduced (a bar-repeated bed mixes fine in a test). He adds music, presses Play, and if it
-  stops, says what the preview area shows; then he listens to a repeat join.
+- <a id="snd-8"></a>**SND-8** ([built](architecture.md#snd-8)): the bug where adding music stopped
+  the app's playback (9 Dec) is closed: on 23 Dec George added music to the GTA 6 edit in the
+  installed app and playback was fine. Left: he listens to a repeat join (a bed shorter than the
+  video, where it starts again).
 - <a id="snd-5"></a>**SND-5** ([built](architecture.md#snd-5)): each noise model's cleaned audio
   is kept in the project (9 Dec); he checks that switching back is quick.
 - <a id="pub-1"></a>**PUB-1** ([built](architecture.md#pub-1)): the thumbnail photo library and
@@ -272,13 +367,13 @@ Built and tested; each needs George's eyes, ears or machine. They do not block o
   <a id="lay-3"></a>LAY-3 and <a id="ftg-2"></a>FTG-2. They stay here until he has tried them.
 - New on 23 Dec: DIR-1, NOTE-1, AGT-6, SAY-1, CHK-3, the camera frame and the Mac app, with click
   paths in the same [list](verification.md#georges-checks).
-- Greek: a longer real Greek recording (EL-B is 13 s), later (George, 9 Dec).
+- Greek: a longer test recording is not needed (George, 23 Dec); his GTA 6 parts (13 and 6 min, Greek) cover it.
 
 ## Later: a better person cut-out (LAY-6)
 
 | ID | Work and acceptance boundary | Size |
 |---|---|---|
-| <a id="lay-6"></a>LAY-6 | **Remove the background properly** (George, 9 Dec: "Background is not removed well" in the Presenter cut-out, LAY-4; the same matte drives FX-1 and LAY-5). Seen on his 8 Dec recording: the cut-out keeps his black gaming chair, half-clear smudges of the bag and bed behind him and faint pillows. Causes: MediaPipe selfie segmentation (450 KB) is a small model; the camera picture is squashed from 16:9 to 256×256; each matte is blended 35% with the last (it lags a move); its soft values are used as they come, so a 30% "maybe person" shows the room through. Work: try MODNet (Apache-2.0, 26 MB, CPU) and BiRefNet lite (MIT, 115 MB fp16, needs the GPU pack for a long recording) on his recording with the `matte_probe` sheet (frame beside its cut-out over magenta); keep the one that drops the chair and the clutter; keep the camera's shape (pad, not squash), sharpen the edge against the full-size frame, drop the lag, and store a finer matte. George's OK to download the two models for the test is still needed. Acceptance: on the 8 Dec recording at 5, 15, 30 and 45 s the chair and the clutter are gone and the hair and shoulders keep a clean edge, in a probe sheet George sees; preview and export match (`gpu_cpu_camera_backdrops_within_tolerance`). | M |
+| <a id="lay-6"></a>LAY-6 | **Remove the background properly** (George, 9 Dec: "Background is not removed well" in the Presenter cut-out, LAY-4; the same matte drives FX-1 and LAY-5). Seen on his 8 Dec recording: the cut-out keeps his black gaming chair, half-clear smudges of the bag and bed behind him and faint pillows. 23 Dec, Blur on the GTA 6 edit: "the overall quality is not good enough. Even zoom/skype realtime was better. We need a better process/model for this." At 0:13.6 the chair and a piece of the sofa stay sharp beside his shoulder, a thin bright line runs round his hair and shoulders, and the blur itself is blocky (squares instead of smooth light). Until this is done, blur, remove and Presenter are not offered to him or used by agents in his videos. Causes: MediaPipe selfie segmentation (450 KB) is a small model; the camera picture is squashed from 16:9 to 256×256; each matte is blended 35% with the last (it lags a move); its soft values are used as they come, so a 30% "maybe person" shows the room through. Work: try MODNet (Apache-2.0, 26 MB, CPU) and BiRefNet lite (MIT, 115 MB fp16, needs the GPU pack for a long recording) on his recording with the `matte_probe` sheet (frame beside its cut-out over magenta); keep the one that drops the chair and the clutter; keep the camera's shape (pad, not squash), sharpen the edge against the full-size frame, drop the lag, and store a finer matte. Also look for a model made for video, which stays steady from frame to frame, with a licence that lets the app ship it; take the room's colour out of the edge (the bright line); draw the blur smoothly; run on the graphics card where there is one, the part under the playhead first (UI-26). **Tested 23 Dec** on 10 s of his camera and 7 stills: BiRefNet lite is the best (clean hair and hands, sofa and bag gone, about a fifth of today's flicker) but **no model drops the chair**, and a fast hand vanished in one frame. MODNet is out: pieces of the room and holes in the shirt. BiRefNet runs at 0.38–0.44 s a matte on his RTX 3060 (CUDA pack, about 3 GB more GPU memory), so about 1.5 h for 20 min of camera at 10 a second; on the CPU it is not practical, so without an NVIDIA card today's model stays, with the new edge and blur. Settings: 1024×1024 stretched, ImageNet normalisation, sigmoid; no blending with the last matte; keep every large piece, fill small holes; room colour taken out of the edge; blur the room with him left out. Only the kept parts of the timeline are done; export must wait longer than today's 20 min; mattes take about 250 MB for 20 min. Dropping the chair by depth (Depth Anything) failed. **The chair comes off with SAM 2.1 tiny** (Meta, Apache-2.0, 156 MB, downloaded with George's OK): two clicks on the chair and four on him (each the other's "not this") in the first frame, then it followed the chair through the whole 10 s from 3 frames a second. The chair's shape, blended between those frames, is taken out of the BiRefNet matte, and thin strips cut off from the body are dropped. On a light background hair, neck and hoodie stay clean; a speck by the ear and a small point on the shoulder are left, and the first frame's own mask is messy (start from the next). Measured only on the processor with PyTorch (5–8 s a frame for both objects, computer busy); the app needs an ONNX export and a graphics card timing. In the app: "Click what should go" once per recording, asked again when the camera moves. Not tried: a long recording, leaving the frame, the other shirt. Acceptance: on the 8 Dec recording at 5, 15, 30 and 45 s and the GTA 6 edit at 0:13.6 the chair and the clutter are gone and the hair and shoulders keep a clean edge, in a probe sheet George sees; preview and export match (`gpu_cpu_camera_backdrops_within_tolerance`). | M |
 
 <a id="gen"></a>
 ## Later: faceless genres (GEN)
@@ -347,7 +442,7 @@ arrow, music drop, pitch up, echo and bleep: [Architecture](architecture.md#hyp-
 | <a id="hyp-1"></a>HYP-1 | **Moment finder pass: what is left.** Built 13 Dec ([Architecture](architecture.md#hyp-1-built)): `moments` finds jokes, fails, wins, shocks and reactions with a strength, from loud lines and phrases, game spikes, sudden quiet, laughter, input bursts and one AI pass; kept per project, cleared by a cut, named in `status`. Left: a check on a real gameplay recording, and tuning of the spike and quiet levels on it. | S |
 | <a id="hyp-5"></a>HYP-5 | **High-energy preset and style: what is left.** Built so far: [Architecture](architecture.md#hyp-5-built). Left: its numbers (HYP-7). The headless dogfood of a longer made-up gameplay take (1:32, game sound, transcript) ran 14 Dec ([#158](https://github.com/CreaperLost/Automated-Editor/pull/158)). | S |
 | <a id="hyp-7"></a>HYP-7 | **Waits on George (after 20 Dec).** His 2-3 video links per creator measured through RES-2 (cuts, zooms and sound hits a minute; needs a small sound-hit counter) to set HYP-5's numbers; the meme sound and sticker pack (free lookalikes, his own pack, or both); gaming only or tutorials too; the default density. | M |
-| <a id="gta-2"></a>GTA-2 | **GTA 6 beta on real gameplay.** Built so far: [Architecture](architecture.md#gta-1-built). Left: a real edit of George's Greek gameplay with the GTA 6 preset; the numbers (pace 4 s and 8 s, graphics 3 a minute, sound 12 a minute) and the templates' look checked on it; a pixelate reveal (left out of the beta); the soft-edged face-left split; confetti; Greek text in every template checked by eye. | M |
+| <a id="gta-2"></a>GTA-2 | **GTA 6 beta on real gameplay.** Built so far: [Architecture](architecture.md#gta-1-built). The first real edit was made and watched on 23 Dec ([what it showed](#gta6-findings)). Left: the numbers (pace 4 s and 8 s, graphics 3 a minute, sound 12 a minute) and the templates' look checked on another edit; a pixelate reveal (left out of the beta); the soft-edged face-left split; confetti; Greek text in every template checked by eye. | M |
 
 ## Deferred work
 

@@ -1,0 +1,134 @@
+<!doctype html>
+<!--
+  Arrow: an AeroEdits graphic (a HyperFrames composition) that points at something in the
+  picture. Its tip sits at `x`, `y` (percent of the frame) and it points along `angle` (degrees:
+  0 to the right, 90 down). `glow` is its colour, `size` how big it is. It shoots in, nudges
+  what it points at and shoots off again (data-own-entrance).
+  Every change is a tween on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "x", "type": "number", "label": "Tip, percent from the left", "default": 50, "min": 0, "max": 100},
+    {"id": "y", "type": "number", "label": "Tip, percent from the top", "default": 50, "min": 0, "max": 100},
+    {"id": "angle", "type": "number", "label": "Points to (degrees: 0 right, 90 down)", "default": 45, "min": -360, "max": 360},
+    {"id": "size", "type": "number", "label": "Size (1 is normal)", "default": 1, "min": 0.4, "max": 2.5},
+    {"id": "glow", "type": "enum", "label": "Colour", "default": "bad", "options": [{"value": "accent", "label": "Accent"}, {"value": "accent-2", "label": "Second accent"}, {"value": "good", "label": "Good"}, {"value": "bad", "label": "Bad"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Arrow</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        --charge-color: var(--color-accent);
+        /* The lighter of the two in any palette: the script swaps it on a dark one. */
+        --bright: var(--color-surface);
+      }
+      #root[data-glow="accent-2"] {
+        --charge-color: var(--color-accent-2);
+      }
+      #root[data-glow="good"] {
+        --charge-color: var(--color-good);
+      }
+      #root[data-glow="bad"] {
+        --charge-color: var(--color-bad);
+      }
+      #art {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      .edge {
+        fill: var(--bright);
+        stroke: var(--bright);
+        stroke-width: 3.2;
+        stroke-linejoin: round;
+      }
+      .tint {
+        fill: var(--charge-color);
+        stroke: var(--charge-color);
+        stroke-width: 0.8;
+        stroke-linejoin: round;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="2.5"
+    >
+      <svg id="art" aria-hidden="true" data-layout-allow-overflow>
+        <g id="place">
+          <g id="arrow">
+            <path class="edge" d="M0 0 L-17 -13 L-15 -5 L-40 -3 L-40 3 L-15 5 L-17 13 Z" />
+            <path class="tint" d="M0 0 L-17 -13 L-15 -5 L-40 -3 L-40 3 L-15 5 L-17 13 Z" />
+          </g>
+        </g>
+      </svg>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 2.5;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const number = (id, or, min, max) => {
+        const n = Number(vars[id] ?? or);
+        return Math.min(max, Math.max(min, Number.isFinite(n) ? n : or));
+      };
+      root.dataset.glow = String(vars.glow ?? "bad");
+      const W = innerWidth;
+      const H = innerHeight;
+      document.getElementById("art").setAttribute("viewBox", `0 0 ${W} ${H}`);
+      // Its outline is the lighter of the surface and the ink.
+      {
+        const light = (role) => {
+          root.style.color = `var(--color-${role})`;
+          const [r, g, b] = (getComputedStyle(root).color.match(/[\d.]+/g) || [0, 0, 0]).map(Number);
+          return 0.3 * r + 0.59 * g + 0.11 * b;
+        };
+        if (light("ink") > light("surface")) root.style.setProperty("--bright", "var(--color-ink)");
+        root.style.color = "";
+      }
+      // Drawn 40 long: about a third of the frame's short side.
+      const scale = (Math.min(W, H) / 100) * 0.85 * number("size", 1, 0.4, 2.5);
+      const x = (number("x", 50, 0, 100) / 100) * W;
+      const y = (number("y", 50, 0, 100) / 100) * H;
+      const angle = number("angle", 45, -360, 360);
+      document
+        .getElementById("place")
+        .setAttribute("transform", `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${angle}) scale(${scale.toFixed(3)})`);
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const go = length - 0.27;
+      // The tip rests a little short of its point, and touches it on each nudge.
+      tl.fromTo("#arrow", { x: -46, opacity: 0 }, { x: 0, opacity: 1, duration: 0.2, ease: m.n.ease, immediateRender: true }, 0);
+      tl.to("#arrow", { x: -5, duration: 0.18, ease: m.n.ease }, 0.2);
+      for (let at = 0.75; at + 0.6 < go; at += 1.1) {
+        tl.to("#arrow", { x: 0, duration: 0.12, ease: m.n.ease }, at);
+        tl.to("#arrow", { x: -5, duration: 0.24, ease: m.n.ease }, at + 0.12);
+      }
+      tl.to("#arrow", { x: -46, opacity: 0, duration: 0.2, ease: m.n.easeIn }, go);
+      m.done();
+    </script>
+  </body>
+</html>

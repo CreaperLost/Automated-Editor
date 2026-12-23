@@ -123,11 +123,11 @@ fn built_in_dir(root: &Path) -> Result<PathBuf, String> {
 
 /// Every clip: the built-in set first, then the user's own, in the order they were added.
 pub fn list(root: &Path) -> Result<Vec<Meme>, String> {
-    let built_in = built_in_dir(root)?;
-    let mut memes: Vec<Meme> = catalog()?
+    let dir = built_in_dir(root)?;
+    let built_in: Vec<Meme> = catalog()?
         .into_iter()
         .map(|e| Meme {
-            path: built_in
+            path: dir
                 .join(format!("{}.mp4", e.id))
                 .to_string_lossy()
                 .into_owned(),
@@ -144,22 +144,21 @@ pub fn list(root: &Path) -> Result<Vec<Meme>, String> {
             },
         })
         .collect();
-    memes.extend(own_library::load(root).into_iter().map(|m| {
-        Meme {
-            path: own_library::mine_path(root, &m.file)
-                .to_string_lossy()
-                .into_owned(),
-            id: m.id,
-            name: m.name,
-            tags: m.tags,
-            duration_us: m.duration_us,
-            shows: String::new(),
-            when_to_use: String::new(),
-            built_in: false,
-            licence: m.licence,
-        }
-    }));
-    Ok(memes)
+    // The user's own come first (MEM-1), the latest added at the top.
+    let mine = own_library::load(root).into_iter().rev().map(|m| Meme {
+        path: own_library::mine_path(root, &m.file)
+            .to_string_lossy()
+            .into_owned(),
+        id: m.id,
+        name: m.name,
+        tags: m.tags,
+        duration_us: m.duration_us,
+        shows: String::new(),
+        when_to_use: String::new(),
+        built_in: false,
+        licence: m.licence,
+    });
+    Ok(mine.chain(built_in).collect())
 }
 
 /// The clips matching `query` (every word in its id, title or tags), all of them when empty.
@@ -391,6 +390,32 @@ mod tests {
         assert_eq!(search(memes, "").len(), BUILTIN.len());
         assert!(find(dir.path(), "nope").is_err());
         assert!(remove(dir.path(), "facepalm").is_err());
+    }
+
+    #[test]
+    fn the_users_own_clips_come_first() {
+        let dir = tempfile::tempdir().unwrap();
+        list(dir.path()).unwrap();
+        let mine = ["old", "new"].map(|id| own_library::Mine {
+            id: id.into(),
+            name: id.into(),
+            tags: vec!["b-roll".into()],
+            duration_us: 1_000_000,
+            file: format!("{id}.mp4"),
+            licence: Licence {
+                kind: LicenceKind::NoCredit,
+                source: None,
+            },
+        });
+        fs::create_dir_all(dir.path().join("mine")).unwrap();
+        own_library::save(dir.path(), &mine).unwrap();
+        let ids: Vec<String> = list(dir.path())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(ids[..2], ["new", "old"]);
+        assert_eq!(ids.len(), 2 + BUILTIN.len());
     }
 
     #[test]

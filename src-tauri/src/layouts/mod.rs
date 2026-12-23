@@ -609,6 +609,11 @@ impl LayoutTrack {
     /// ones give way to them.
     pub fn replace_auto(&mut self, picked: Vec<LayoutSection>) {
         self.sections.retain(|s| !s.auto);
+        let picked = if self.pick.paced {
+            pick::beside_manual(picked, &self.sections, &self.pick)
+        } else {
+            picked
+        };
         let manual = self.sections.clone();
         let room = MAX_SECTIONS.saturating_sub(manual.len());
         let mut added = 0;

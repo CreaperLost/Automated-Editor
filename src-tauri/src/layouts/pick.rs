@@ -305,6 +305,70 @@ pub fn pick_pieces<'a>(
         .collect()
 }
 
+/// The least a paced shot shows once the sections made by hand took their time (LAY-7): less is
+/// a flash between two of them.
+const PACED_LEFT_US: u64 = 1_500_000;
+
+/// Paced picks beside sections made by `hand`: what is left of each once theirs are taken out,
+/// with short leftovers dropped, and few enough that any minute holds the wanted shots counting
+/// those made by hand. A punch-in goes with the camera shot it follows.
+pub fn beside_manual(
+    picked: Vec<LayoutSection>,
+    hand: &[LayoutSection],
+    settings: &PickSettings,
+) -> Vec<LayoutSection> {
+    let limit = settings.shots_per_minute.max(1) as usize;
+    let mut kept: Vec<LayoutSection> = Vec::new();
+    for shot in picked {
+        let theirs: Vec<(u64, u64)> = hand
+            .iter()
+            .filter(|m| m.media == shot.media)
+            .map(|m| (m.source_start_us, m.source_end_us))
+            .collect();
+        let mut starts: Vec<u64> = theirs.iter().map(|m| m.0).collect();
+        starts.extend(
+            kept.iter()
+                .filter(|k| k.media == shot.media)
+                .map(|k| k.source_start_us),
+        );
+        // The longest part left: two parts of one shot around a section are two flashes more.
+        let Some((a, b)) = subtract(&[(shot.source_start_us, shot.source_end_us)], &theirs)
+            .into_iter()
+            .max_by_key(|(a, b)| (b - a, std::cmp::Reverse(*a)))
+        else {
+            continue;
+        };
+        if b - a < PACED_LEFT_US {
+            continue;
+        }
+        let follows = kept
+            .last()
+            .is_some_and(|k| k.media == shot.media && k.source_end_us == shot.source_start_us);
+        if shot.rule.as_deref() == Some("punch-in") && !follows {
+            continue;
+        }
+        // The busiest minute with this shot in it starts at one of the shots.
+        starts.push(a);
+        let crowded = starts.iter().any(|&w| {
+            (w..w + MINUTE_US).contains(&a)
+                && starts
+                    .iter()
+                    .filter(|&&x| (w..w + MINUTE_US).contains(&x))
+                    .count()
+                    > limit
+        });
+        if crowded {
+            continue;
+        }
+        kept.push(LayoutSection {
+            source_start_us: a,
+            source_end_us: b,
+            ..shot
+        });
+    }
+    kept
+}
+
 /// One picked shot: where, what, and the rule that gave it.
 type Shot<'a> = (u64, u64, Layout, &'a str);
 
@@ -871,5 +935,62 @@ mod tests {
         }
         .validate()
         .is_err());
+    }
+
+    #[test]
+    fn paced_picks_leave_no_slivers_beside_sections_made_by_hand() {
+        let section = |a: u64, b: u64, rule: Option<&str>| LayoutSection {
+            auto: rule.is_some(),
+            rule: rule.map(Into::into),
+            ..LayoutSection::new(
+                format!("s-{a}"),
+                None,
+                a * MS,
+                b * MS,
+                Some(Layout::CameraOnly(CameraOnly {
+                    size_pct: 100.0,
+                    punch_in: 1.0,
+                })),
+            )
+        };
+        let settings = PickSettings {
+            paced: true,
+            shots_per_minute: 4,
+            ..PickSettings::default()
+        };
+        let hand = vec![section(5_000, 9_000, None), section(20_000, 24_000, None)];
+        let picked = vec![
+            // 0.6 s left before the section at 5 s: a flash.
+            section(4_400, 8_000, Some("rest")),
+            // 3 s left after it.
+            section(8_000, 12_000, Some("rest")),
+            section(12_000, 15_000, Some("punch-in")),
+            // A fifth shot in the same minute.
+            section(30_000, 34_000, Some("rest")),
+            section(70_000, 74_000, Some("rest")),
+            // Its camera shot was dropped.
+            section(75_000, 78_000, Some("punch-in")),
+        ];
+        let kept: Vec<(u64, u64)> = beside_manual(picked.clone(), &hand, &settings)
+            .iter()
+            .map(|s| (s.source_start_us / MS, s.source_end_us / MS))
+            .collect();
+        assert_eq!(
+            kept,
+            vec![(9_000, 12_000), (12_000, 15_000), (70_000, 74_000)]
+        );
+        // Stored the same way; with nothing made by hand every shot of a pick stays.
+        let mut track = super::super::LayoutTrack {
+            sections: hand,
+            pick: settings.clone(),
+            ..Default::default()
+        };
+        track.replace_auto(picked);
+        assert_eq!(track.sections.iter().filter(|s| s.auto).count(), 3);
+        let shots = vec![
+            section(0, 4_000, Some("rest")),
+            section(4_000, 7_000, Some("punch-in")),
+        ];
+        assert_eq!(beside_manual(shots, &[], &settings).len(), 2);
     }
 }

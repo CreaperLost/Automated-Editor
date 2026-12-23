@@ -7,8 +7,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import type { LibrarySound, Licence, LicenceKind } from "../../lib/types";
 
-/** The tags offered as quick filters, in this order. */
-const QUICK_TAGS = ["whoosh", "riser", "hit", "click", "pop", "ding"];
+/** The tags offered as quick filters: the jobs the library is grouped by (`sound_library::JOBS`), then kinds. */
+const QUICK_TAGS = ["busted", "confirmed", "build-up", "transition", "fail", "win", "shock", "joke", "hit", "click", "pop"];
 
 const LICENCE_LABEL: Record<LicenceKind, string> = {
   cc0: "CC0",

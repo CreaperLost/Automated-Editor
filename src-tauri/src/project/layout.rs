@@ -61,6 +61,9 @@ pub struct EditLayout {
     pub webcam_border_width: u32,
     #[serde(skip)]
     pub webcam_border_edge: crate::style::BorderEdge,
+    /// How fast torn paper moves, 0 for still ([`crate::render::tear_at`]).
+    #[serde(skip)]
+    pub webcam_border_speed: f32,
     #[serde(skip)]
     pub webcam_shadow: bool,
     /// Behind the person in the camera, from their matte (FX-1).
@@ -130,6 +133,7 @@ impl Default for EditLayout {
             webcam_border_color: "#6366f1".into(),
             webcam_border_width: MAX_BORDER_WIDTH,
             webcam_border_edge: crate::style::BorderEdge::Straight,
+            webcam_border_speed: 1.0,
             webcam_mirror: true,
             webcam_shadow: true,
             webcam_backdrop: crate::style::CameraBackdrop::None,

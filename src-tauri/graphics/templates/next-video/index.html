@@ -1,0 +1,202 @@
+<!doctype html>
+<!--
+  Next video: an AeroEdits overlay (OVL-1, a HyperFrames composition) for any video. What to watch next (`title`), with its picture (`picture`: its file in the graphic) or a play sign.
+  A blank text takes the ready words of `language` (English or Greek). `at` says where it sits,
+  clear of the captions and of the bars and buttons a platform draws over a short.
+  Every change is on one paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "label", "type": "string", "label": "Small line", "default": "Watch next"},
+    {"id": "title", "type": "string", "label": "Title of the next video", "default": "The next video"},
+    {"id": "picture", "type": "string", "label": "Picture (its file in the graphic)", "default": ""},
+    {"id": "language", "type": "enum", "label": "Language of the ready words", "default": "en", "options": [{"value": "en", "label": "English"}, {"value": "el", "label": "Greek"}]},
+    {"id": "at", "type": "enum", "label": "Where", "default": "right-top", "options": [{"value": "left-top", "label": "Left, top"}, {"value": "right-top", "label": "Right, top"}, {"value": "left-bottom", "label": "Left, bottom"}, {"value": "right-bottom", "label": "Right, bottom"}]}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Next video</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        font-family: var(--type-font-body);
+        color: var(--color-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      p {
+        margin: 0;
+      }
+      .place {
+        position: absolute;
+        max-width: 60vw;
+      }
+      [data-at^="left"] .place {
+        left: 4vw;
+      }
+      [data-at^="right"] .place {
+        right: 4vw;
+      }
+      [data-at$="top"] .place {
+        top: 7vh;
+      }
+      /* Above the captions and the player's bar. */
+      [data-at$="bottom"] .place {
+        bottom: 22vh;
+      }
+      .card {
+        box-sizing: border-box;
+        zoom: 1.35;
+        background: var(--color-surface);
+        border: var(--surface-border);
+        border-radius: var(--surface-radius);
+        box-shadow: var(--surface-shadow);
+      }
+      .title {
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-heading) * 0.8);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: 1.15;
+        overflow-wrap: anywhere;
+      }
+      .text {
+        font-size: calc(var(--type-text) * 0.85);
+        line-height: 1.25;
+        color: var(--color-muted);
+      }
+      .strong {
+        font-weight: 700;
+        color: inherit;
+      }
+      .names .text:empty {
+        display: none;
+      }
+      .card {
+        width: 44vmin;
+        overflow: hidden;
+      }
+      .shot {
+        position: relative;
+        aspect-ratio: 16 / 9;
+        display: grid;
+        place-items: center;
+        background: var(--color-ink);
+      }
+      .shot img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .play {
+        position: relative;
+        width: 10vmin;
+        height: 10vmin;
+      }
+      .play circle {
+        fill: var(--color-accent);
+      }
+      .play path {
+        fill: var(--color-on-accent);
+      }
+      .below {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6vmin;
+        padding: 1.8vmin 2.2vmin 2.2vmin;
+      }
+      /* A short: under the app's top bar, above its caption, left of its buttons. */
+      @media (orientation: portrait) {
+        .place {
+          max-width: 78vw;
+        }
+        [data-at^="left"] .place {
+          left: 6vw;
+        }
+        [data-at^="right"] .place {
+          right: 16vw;
+        }
+        [data-at$="top"] .place {
+          top: 15vh;
+        }
+        [data-at$="bottom"] .place {
+          bottom: 34vh;
+        }
+        .card {
+          zoom: 1.6;
+        }
+      }
+      [data-mode="split"] .place {
+        top: 12vh;
+        bottom: auto;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-overlay
+      data-own-entrance
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="5"
+    >
+      <div class="place">
+        <div class="card"><div class="shot"><img id="picture" alt="" /><svg class="play" id="play" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" /><path d="M40 28 L74 50 L40 72 Z" /></svg></div><div class="below"><p class="text" data-text="label"></p><p class="title" id="next" data-text="title"></p></div></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 5;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const WORDS = {"label": ["Watch next", "Δες μετά"], "title": ["The next video", "Το επόμενο βίντεο"], "picture": ["", ""]};
+      const greek = vars.language === "el";
+      // What was written; with nothing written, or the English ready words, those of `language`.
+      const pick = (id) => {
+        const value = String(vars[id] ?? "").trim();
+        return value && value !== WORDS[id][0] ? value : WORDS[id][greek ? 1 : 0];
+      };
+      document.querySelectorAll("[data-text]").forEach((el) => {
+        el.textContent = pick(el.dataset.text);
+      });
+      document.querySelectorAll("[data-initial]").forEach((el) => {
+        el.textContent = pick(el.dataset.initial).replace(/^@/, "").slice(0, 1).toUpperCase();
+      });
+      const places = ["left-top", "right-top", "left-bottom", "right-bottom"];
+      root.dataset.at = places.includes(vars.at) ? vars.at : "right-top";
+      const file = String(vars.picture ?? "").trim();
+      if (file) {
+        document.getElementById("picture").src = file;
+        document.getElementById("play").remove();
+      } else {
+        document.getElementById("picture").remove();
+      }
+      // Greek capitals carry no accents.
+      if (/[\u0370-\u03ff]/.test(root.textContent)) document.documentElement.lang = "el";
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const tap = Math.min(1.1, length * 0.4);
+      m.enter(".card", 0);
+      m.reveal("#next", 0.35);
+      if (!file) m.emphasize("#play", tap);
+      m.exit(".card", length - m.n.out / 1000);
+      m.done();
+    </script>
+  </body>
+</html>

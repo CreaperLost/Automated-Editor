@@ -68,6 +68,8 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
 4. **Fillers and retakes:** `fillers` with `review` left out (the app's review runs when a key
    is set): fillers cut (`kinds: ["filler", "drink"]`, `guard: true`), retakes dry-run first
    (`kinds: ["retake"]`, `apply: false`). Shouting at the game or reacting is not a retake.
+   `fillers` ends with sentences said twice in other words: read each pair, show
+   the user those that mean the same, and cut the one they drop with `propose_cuts`.
    Choices for the retakes: yes / skip.
 5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this
    preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam
@@ -93,6 +95,11 @@ Walkthroughs have no captions unless the user asks: if `status` shows them on, `
 
 The choices' `graphics.apply` decides (default false: skip, and say so in a line). If the user
 wants some, follow the `graphics` rules: few, never over gameplay the viewer must see.
+
+Reaction clips (`library` `kind: meme`, the user's own first): where the player jokes, fails or
+is shocked in a quiet stretch of play, propose 3 to 5 with the time, the words said, the clip
+and what it shows; place only the ones the user keeps, 0.9 to 1.5 s each (`untilUs`). None in a
+walkthrough with nothing funny in it.
 
 ## 7. Chapters (automatic, last edit)
 

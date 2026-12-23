@@ -46,7 +46,9 @@ recording, which the guard would hold: dry-run gaps and fillers (`apply: false`)
    only proof is in a stretch with no words, say where in the line.
 3. **Fillers and retakes:** `fillers` cut (`kinds: ["filler", "drink"]`),
    retakes dry-run first (`kinds: ["retake"]`, `apply: false`). Shouting at the game is not a
-   retake.
+   retake. `fillers` ends with sentences said twice in other words: read each pair, show
+   the user those that mean the same, and cut the one they drop with `propose_cuts`.
+   Verdicts and their recap stay.
 4. **Camera punch-ins** (only with a camera): `layouts` `op: pick` with `apply: false`, then
    apply. This preset shows the camera while the player talks and the hands rest 2 s, then
    punches in on the face (`pick.paced`, 6 shots a minute), and the game alone while they are
@@ -71,9 +73,11 @@ As the choices' `moments` say. A cut clears the moments, so these come after eve
 Find each myth in the transcript: where it is first said, the test, and every line that settles
 it (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict
 each time ("ούτε αυτός ο μύθος ισχύει"). Look at a frame at each verdict: a stamp never covers
-the player's face. Then `graphic_add` one batch (`plan: true` first, show the board):
+the player's face. Every graphic brings its own sound (the answer names it): add none by hand,
+except where the user wants another. Then `graphic_add` one batch (`plan: true` first, show the
+board):
 1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut):
-   it starts 0.6 s before the cut, a whoosh on the cut.
+   it starts 0.6 s before the cut.
 2. Where the myth is first said: `myth-card` with `label` its number and `title` the myth in
    a short line; `atWord` its first word (its `spoken` words fill themselves).
 3. About 2 s before the settling word: `effects` `tint` until that word (`color` the good
@@ -81,18 +85,20 @@ the player's face. Then `graphic_add` one batch (`plan: true` first, show the bo
 4. On the settling word: `myth-verdict` (`verdict`, `result`, `label` the myth's
    number) over gameplay, or over the camera
    `check-verdict` with an `effects` `backdrop_flash` (green for confirmed, red for busted).
-   The wrong buzzer or right chime lands 0.2 s after it starts, as the stamp hits.
+   Each verdict gets another `busted` or `confirmed` sound (`library` lists them by job).
 5. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
    image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
    4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over
    gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.
 6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
-   video, with `thunder-crack`; `scratch-hit` under a `check-verdict` cross. Never on a title.
-7. Meme clips the user added or named (`library` `kind: meme`; not the built-in old films
-   unless they ask), 1 to 2 a minute, 0.9 to 1.5 s (`untilUs`), full frame
-   on a joke, a fail or a line taken literally, the voice carrying on. Never over a card, a
-   verdict or the thing being tested; not where a sticker already is.
+   video; `scratch-hit` under a `check-verdict` cross. Never on a title.
+7. Meme clips and B-roll (`library` `kind: meme`, the user's own first): propose 3 to 5 and
+   place only the ones the user keeps. One fits where the words are a joke, a fail, a shock or
+   a line that can be taken literally, and the clip says the same thing faster than the
+   gameplay does. For each: the time, the words said, the clip and what it shows. Fewer when
+   fewer moments are really funny. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
+   carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.
 8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
    on the same moments, 4 to 9 dB under the voice, never two together.
 

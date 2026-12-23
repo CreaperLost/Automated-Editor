@@ -116,6 +116,9 @@ import { useLayoutLane } from "./useLayoutLane";
 /** A marker this close to the playhead is the one there (removed, or skipped when jumping). */
 const MARKER_NEAR_US = 100_000;
 
+/** How far the tracks scroll for each move of a clip dragged past their edge. */
+const DRAG_SCROLL_PX = 12;
+
 /** The playhead now, read when needed: the timeline itself does not re-render as it moves. */
 const nowUs = () => useProjectStore.getState().currentTimeUs;
 /** The speeds the right-click menu offers (the Inspector's). */
@@ -171,6 +174,11 @@ function rowFromElement(element: Element | null): Row | null {
   if (!value) return null;
   if (value === "new-video" || value === "new-audio") return { kind: "new", audio: value === "new-audio" };
   return value.startsWith("track:") ? { kind: "track", trackId: value.slice(6) } : null;
+}
+
+/** Scrolls `to` sideways to where `from` is. */
+function alignScroll(from: HTMLElement | null, to: HTMLElement | null) {
+  if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
 }
 
 /** Where each row is on screen (the track rows and the new-track rows). */
@@ -840,6 +848,10 @@ export const TimelineStudio: React.FC = () => {
   // ---- The view: scale, scroll, zoom --------------------------------------------------------
   const lanesRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // The tracks scroll up and down in here; the ruler stays on top (UI-21), in a box of its own
+  // that is kept at the lanes' sideways scroll.
+  const tracksRef = useRef<HTMLDivElement | null>(null);
+  const rulerRef = useRef<HTMLDivElement | null>(null);
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [viewportPx, setViewportPx] = useState(0);
   // Only clips near the view are drawn: a long timeline cut at every pause has thousands, and
@@ -871,13 +883,19 @@ export const TimelineStudio: React.FC = () => {
     };
     // Once a frame; a timer too, for a window that is not drawing frames just now.
     const onScroll = () => {
+      alignScroll(element, rulerRef.current);
       if (frame || timer) return;
       frame = requestAnimationFrame(update);
       timer = window.setTimeout(update, 100);
     };
     element.addEventListener("scroll", onScroll, { passive: true });
+    // Tabbing to a marker out of view scrolls the ruler's box: the lanes go with it.
+    const ruler = rulerRef.current;
+    const onRulerScroll = () => alignScroll(ruler, element);
+    ruler?.addEventListener("scroll", onRulerScroll, { passive: true });
     update();
     return () => {
+      ruler?.removeEventListener("scroll", onRulerScroll);
       element.removeEventListener("scroll", onScroll);
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
@@ -915,8 +933,8 @@ export const TimelineStudio: React.FC = () => {
     const anchor = zoomAnchor.current;
     const element = scrollRef.current;
     zoomAnchor.current = null;
-    if (!anchor || !element || pxPerUs <= 0) return;
-    element.scrollLeft = Math.max(0, anchor.timeUs * pxPerUs - anchor.offsetPx);
+    if (anchor && element && pxPerUs > 0) element.scrollLeft = Math.max(0, anchor.timeUs * pxPerUs - anchor.offsetPx);
+    alignScroll(element, rulerRef.current);
   }, [timelineZoom, pxPerUs]);
   const zoomRef = useRef(zoomTimeline);
   zoomRef.current = zoomTimeline;
@@ -931,7 +949,7 @@ export const TimelineStudio: React.FC = () => {
         const unit = event.deltaMode === 1 ? 32 : event.deltaMode === 2 ? element.clientWidth : 1;
         // Shift: up and down. Browsers turn Shift + wheel into sideways, so either axis counts.
         if (event.shiftKey) {
-          const tracks = element.parentElement?.closest(".overflow-y-auto") as HTMLElement | null;
+          const tracks = tracksRef.current;
           if (!tracks) return;
           event.preventDefault();
           tracks.scrollTop += (event.deltaY || event.deltaX) * unit;
@@ -952,8 +970,13 @@ export const TimelineStudio: React.FC = () => {
       const timeUs = width > 0 ? ((element.scrollLeft + offsetPx) / width) * spanUs : 0;
       zoomRef.current(event.deltaY < 0 ? 1.25 : 0.8, { timeUs, offsetPx });
     };
+    const ruler = rulerRef.current;
     element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
+    ruler?.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", onWheel);
+      ruler?.removeEventListener("wheel", onWheel);
+    };
   }, [openedProject?.projectHandle, spanUs]);
 
   const rulerStep = rulerStepUs(pxPerUs);
@@ -1566,6 +1589,22 @@ export const TimelineStudio: React.FC = () => {
     };
   }, []);
 
+  // ---- Dragging past the tracks' top or bottom edge -------------------------------------------
+  /** Above (-1) or below (1) the tracks in view: over the ruler, or past the bottom. */
+  const outsideTracks = (clientY: number) => {
+    const box = tracksRef.current?.getBoundingClientRect();
+    if (!box) return 0;
+    const top = rulerRef.current?.getBoundingClientRect().bottom ?? box.top;
+    return clientY < top ? -1 : clientY >= box.bottom ? 1 : 0;
+  };
+  /** Scrolls the tracks toward a clip dragged past their edge, so any row can be reached. */
+  const scrollTracksToward = (clientY: number) => {
+    const tracks = tracksRef.current;
+    const before = tracks?.scrollTop;
+    if (tracks) tracks.scrollTop += outsideTracks(clientY) * DRAG_SCROLL_PX;
+    return tracks?.scrollTop !== before;
+  };
+
   // ---- Ruler: scrub, Shift+drag for a range --------------------------------------------------
   const scrub = useRef<{ frame: number | null; targetUs: number } | null>(null);
   const scrubTo = (clientX: number) => {
@@ -1705,11 +1744,13 @@ export const TimelineStudio: React.FC = () => {
     if (current.mode === "move") {
       const start = snapStart(pointerUs - current.grabUs, current.anchor.durationUs, snapPoints(current.snapEdges), snapUs());
       current.deltaUs = Math.max(-current.earliestUs, start - current.anchor.startUs);
-      if (performance.now() - current.rowsAt > 250) {
+      const scrolled = scrollTracksToward(event.clientY);
+      if (scrolled || performance.now() - current.rowsAt > 250) {
         current.rows = rowBoxes();
         current.rowsAt = performance.now();
       }
-      current.row = rowAtPoint(current.rows, event.clientX, event.clientY) ?? current.row;
+      // Rows scrolled away behind the ruler are not under the pointer.
+      if (!outsideTracks(event.clientY)) current.row = rowAtPoint(current.rows, event.clientX, event.clientY) ?? current.row;
     } else {
       current.edgeUs = Math.max(0, snapStart(pointerUs - current.grabUs, 0, snapPoints(current.snapEdges), snapUs()));
     }
@@ -2375,29 +2416,17 @@ export const TimelineStudio: React.FC = () => {
         </div>
       )}
 
-      {/* Tracks: headers on the left, lanes on the right; both scroll up and down together */}
-      <div className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto">
-        <div className="flex min-h-full">
-          <div className="w-64 shrink-0 flex flex-col border-r border-studio-800 bg-studio-900">
-            <div className="h-8 shrink-0 border-b border-studio-800 pl-3 pr-1.5 flex items-center text-meta font-semibold uppercase tracking-wide text-studio-500">
-              <span className="flex-1">Tracks</span>
-              {addTrackButton(false)}
-              {addTrackButton(true)}
-            </div>
-            <div className="flex-1 space-y-2 py-2">
-              <FoldRow id="captions" fold={fold} height={helperHeights.captions} label="Captions" tone="caption">{captions.header}</FoldRow>
-              <FoldRow id="zooms" fold={fold} height={helperHeights.zooms} label="Zooms" tone="zoom">{zooms.header}</FoldRow>
-              <FoldRow id="layouts" fold={fold} height={helperHeights.layouts} label="Layouts" tone="video">{layoutLane.header}</FoldRow>
-              {newTrackSpacer(false)}
-              {[...videoTracks].reverse().map(trackHeader)}
-              {audioTracks.map(trackHeader)}
-              <FoldRow id="sfx" fold={fold} height={helperHeights.sfx} label="Sound effects" tone="audio">{soundEffects.header}</FoldRow>
-              {newTrackSpacer(true)}
-            </div>
+      {/* Tracks: headers on the left, lanes on the right; both scroll up and down together, under
+          a row that stays: the "Tracks" header and the ruler */}
+      <div ref={tracksRef} className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto">
+        <div className="sticky top-0 z-50 flex bg-studio-900">
+          <div className="w-64 h-8 shrink-0 border-b border-r border-studio-800 pl-3 pr-1.5 flex items-center text-meta font-semibold uppercase tracking-wide text-studio-500">
+            <span className="flex-1">Tracks</span>
+            {addTrackButton(false)}
+            {addTrackButton(true)}
           </div>
-
-          <div ref={scrollRef} className="timeline-scroll flex-1 overflow-x-auto overflow-y-hidden relative">
-            <div className="flex flex-col h-full min-w-full" style={{ width: `${timelineZoom * 100}%` }}>
+          <div ref={rulerRef} className="flex-1 min-w-0 overflow-hidden">
+            <div className="min-w-full" style={{ width: `${timelineZoom * 100}%` }}>
               {/* Time ruler: drag to scrub, Shift+drag to select a range */}
               <div
                 className="h-8 shrink-0 border-b border-studio-800 bg-studio-900 relative cursor-ew-resize overflow-hidden"
@@ -2448,7 +2477,25 @@ export const TimelineStudio: React.FC = () => {
                   )}
                 </AtPlayhead>
               </div>
+            </div>
+          </div>
+        </div>
+        <div className="flex min-h-[calc(100%-2rem)]">
+          <div className="w-64 shrink-0 flex flex-col border-r border-studio-800 bg-studio-900">
+            <div className="flex-1 space-y-2 py-2">
+              <FoldRow id="captions" fold={fold} height={helperHeights.captions} label="Captions" tone="caption">{captions.header}</FoldRow>
+              <FoldRow id="zooms" fold={fold} height={helperHeights.zooms} label="Zooms" tone="zoom">{zooms.header}</FoldRow>
+              <FoldRow id="layouts" fold={fold} height={helperHeights.layouts} label="Layouts" tone="video">{layoutLane.header}</FoldRow>
+              {newTrackSpacer(false)}
+              {[...videoTracks].reverse().map(trackHeader)}
+              {audioTracks.map(trackHeader)}
+              <FoldRow id="sfx" fold={fold} height={helperHeights.sfx} label="Sound effects" tone="audio">{soundEffects.header}</FoldRow>
+              {newTrackSpacer(true)}
+            </div>
+          </div>
 
+          <div ref={scrollRef} className="timeline-scroll flex-1 overflow-x-auto overflow-y-hidden relative">
+            <div className="flex flex-col h-full min-w-full" style={{ width: `${timelineZoom * 100}%` }}>
               <div
                 ref={lanesRef}
                 onDragOver={onMediaDragOver}

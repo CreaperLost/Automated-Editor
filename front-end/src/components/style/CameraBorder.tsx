@@ -10,7 +10,7 @@ type Edge = NonNullable<Camera["borderEdge"]>;
 /** Thickness given to a border turned on in a style that has none. */
 const START_WIDTH = 4;
 
-/** The border round the camera: on or off, a line or torn paper, its thickness and colour. */
+/** The border round the camera: on or off, a line or torn paper, its thickness, movement and colour. */
 export const CameraBorder: React.FC<{ camera: Camera; onChange: (camera: Camera) => void }> = ({ camera, onChange }) => {
   // Off is a width of 0; the last width comes back when it is turned on again.
   const width = useRef(START_WIDTH);
@@ -37,6 +37,17 @@ export const CameraBorder: React.FC<{ camera: Camera; onChange: (camera: Camera)
             />
           </Field>
           <RangeRow label="Border thickness" value={camera.borderWidth} min={1} max={8} unit="" onChange={(borderWidth) => onChange({ ...camera, borderWidth })} />
+          {camera.borderEdge === "torn" && (
+            <RangeRow
+              label="Paper movement"
+              value={camera.borderSpeed ?? 1}
+              min={0}
+              max={4}
+              step={0.25}
+              unit="×"
+              onChange={(borderSpeed) => onChange({ ...camera, borderSpeed })}
+            />
+          )}
           <ColorRow label="Border colour" value={camera.borderColor} onChange={(borderColor) => onChange({ ...camera, borderColor })} />
         </>
       )}

@@ -250,6 +250,8 @@ const TEMPLATES = [
   ["step", "Step", "A numbered step", "tutorial step card"],
   ["headline", "Headline", "A big line over the video", "story news opener text"],
   ["count-up", "Count up", "A number that counts up", "any number"],
+  ["subscribe", "Subscribe and bell", "The channel with a button that is pressed", "any overlay subscribe bell"],
+  ["like", "Like", "A thumb that is pressed", "any overlay like"],
   ["swoosh-title", "Swoosh title wipe", "A sunset wipe with a myth's number", "gaming gta myth opener transition"],
 ].map(([name, label, description, tags]) => ({
   name,
@@ -419,6 +421,28 @@ const PLAN = [
   { text: "Chapters, then check the video", done: false },
 ];
 
+/** The Agent tab's list (UI-23): one change waiting, one accepted, one refused, one taken back. */
+function proposals(): unknown {
+  const at = (minutes: number) => new Date(sinceMs(minutes * 60)).toISOString();
+  const batch = { agent: "claude-code", baseRevision: 1, appliedRevision: null, auto: false, summary: [], items: [], stale: false, canUndo: false };
+  const cut = { firstWordId: "w-1", lastWordId: "w-1", wordIds: ["w-1"], alreadyCut: false, stale: false, state: "pending" };
+  return {
+    ...(answers.proposals_list as object),
+    batches: [
+      { ...batch, id: "p-5", kind: "action", action: "effects", status: "accepted", createdAt: at(4), decidedAt: at(4), canUndo: true, appliedRevision: 5,
+        reason: "Added freeze fx-3, 0:02.0-0:03.5 on what the recording shows there.",
+        summary: ["Added freeze fx-3, 0:02.0-0:03.5 on what the recording shows there.", "Revision 5; `undo` takes it back."] },
+      { ...batch, id: "p-4", kind: "cuts", status: "pending", createdAt: at(3), reason: "The line is said again right after.",
+        items: [
+          { ...cut, id: "i-1", kind: "filler", text: "um", editedStartUs: 1_200_000, editedEndUs: 1_500_000 },
+          { ...cut, id: "i-2", kind: "retake", text: "Today we cut the", reason: "Said in full right after", editedStartUs: 2_400_000, editedEndUs: 3_100_000 },
+        ] },
+      { ...batch, id: "p-3", kind: "edits", status: "rejected", createdAt: at(20), decidedAt: at(18), reason: "Move the music in to start with the title.", summary: ["~ A2 clip-7 0:00.0 → 0:01.0"] },
+      { ...batch, id: "p-2", kind: "action", action: "silence", status: "undone", createdAt: at(40), decidedAt: at(35), reason: "Cut 3 pauses.", summary: ["Cut 3 pauses.", "Length 0:09.10 → 0:06.00.", "Revision 3; `undo` takes it back."] },
+    ],
+  };
+}
+
 /** The built-in meme clips themselves, for the Memes page. */
 const MEME_FILES = import.meta.glob("../../../src-tauri/assets/memes/*.mp4", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
@@ -577,6 +601,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   // Settings › Accounts: no upload account connected, no Treg or Pexels key.
   if (cmd === "publish_accounts") return { connected: false, channels: [], dashboard: "https://zernio.com/dashboard" };
   if (cmd === "treg_key_source" || cmd === "pexels_key_source") return null;
+  if (name === "proposals_list") return proposals();
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;

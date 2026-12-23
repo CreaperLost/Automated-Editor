@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { EyeOff, Grid3x3, Sun, X, ZoomIn } from "lucide-react";
+import { EyeOff, Grid3x3, Sparkles, Sun, X, ZoomIn } from "lucide-react";
 import { create } from "zustand";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
 import type { EffectArea, EffectAt, EffectKind } from "../../lib/types";
 import { useFittedCanvas } from "./fittedCanvas";
+import { IconButton, Popover } from "../ui";
 
 /** What a box drawn now covers by default, from the playhead. */
 const DEFAULT_LENGTH_US = 5_000_000;
@@ -43,28 +44,51 @@ const useEffectTool = create<{ tool: EffectKind | null; setTool: (tool: EffectKi
   setTool: (tool) => set({ tool }),
 }));
 
-/// The effect tools, for the bar under the preview: pick one, then drag a box over the screen.
+/// The effect tools, behind one button of the bar under the preview: pick one, then drag a box
+/// over the screen. With a tool in hand the button shows it, and a click puts it down.
 export const EffectTools: React.FC = () => {
   const tool = useEffectTool((s) => s.tool);
   const setTool = useEffectTool((s) => s.setTool);
+  const inHand = TOOLS.find((t) => t.kind === tool);
   return (
-    <div className="flex items-center gap-0.5 rounded-control bg-studio-950/70 p-0.5" role="group" aria-label="Screen effects">
-      {TOOLS.map(({ kind, label, icon: Icon, hint }) => (
-        <button
-          key={kind}
-          type="button"
-          title={tool === kind ? "Drag a box over the screen (Esc to stop)" : hint}
-          aria-pressed={tool === kind}
-          onClick={() => setTool(tool === kind ? null : kind)}
-          className={`flex items-center gap-1 h-6 px-1.5 rounded-[5px] text-meta transition-colors ${
-            tool === kind ? "bg-accent text-white" : "text-studio-400 hover:text-studio-100 hover:bg-studio-800"
-          }`}
-        >
-          <Icon className="w-3.5 h-3.5" />
-          <span className="hidden 2xl:inline">{label}</span>
-        </button>
-      ))}
-    </div>
+    <Popover
+      label="Screen effects"
+      width={264}
+      trigger={({ open, toggle, ref }) => (
+        <IconButton
+          ref={ref}
+          icon={inHand?.icon ?? Sparkles}
+          size="sm"
+          label={inHand ? `${inHand.label}: drag a box over the screen (click or Esc to stop)` : "Screen effects: blur, hide, spotlight, magnify"}
+          active={open || !!inHand}
+          aria-expanded={open}
+          onClick={() => (inHand ? setTool(null) : toggle())}
+        />
+      )}
+    >
+      {(close) => (
+        <>
+          <p className="px-1 pb-1.5 text-label font-semibold text-studio-100">Screen effects</p>
+          {TOOLS.map(({ kind, label, icon: Icon, hint }) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => {
+                close();
+                setTool(kind);
+              }}
+              className="w-full flex items-start gap-2.5 rounded-control px-1.5 py-1.5 text-left hover:bg-studio-700/70"
+            >
+              <Icon className="mt-0.5 w-4 h-4 shrink-0 text-studio-400" aria-hidden />
+              <span className="min-w-0">
+                <span className="block text-label text-studio-100">{label}</span>
+                <span className="block text-meta text-studio-400">{hint}</span>
+              </span>
+            </button>
+          ))}
+        </>
+      )}
+    </Popover>
   );
 };
 

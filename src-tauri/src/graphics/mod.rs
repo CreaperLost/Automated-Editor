@@ -803,6 +803,9 @@ pub fn has_own_entrance(html: &str) -> bool {
     root_has(html, OWN_ENTRANCE_ATTR)
 }
 
+/// On the root: a graphic that measures time (a progress bar), so part of it moves until its end.
+pub const MEASURES_TIME_ATTR: &str = "data-measures-time";
+
 /// Where the root composition element's `data-composition-id` attribute is: the first one
 /// given a value, so a `[data-composition-id]` selector in a style (the look's) is passed by.
 pub fn root_at(html: &str) -> Option<usize> {

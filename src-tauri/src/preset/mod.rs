@@ -372,7 +372,7 @@ fn gta6(all: &[Preset]) -> Preset {
     let mut choices = base.choices.clone();
     choices.insert(
         "graphics".into(),
-        serde_json::json!({ "apply": true, "perMinute": 3, "placements": ["full", "overlay"] }),
+        serde_json::json!({ "apply": true, "perMinute": 3, "placements": ["full", "overlay"], "sounds": true }),
     );
     choices.insert(
         "pace".into(),
@@ -551,6 +551,22 @@ impl Preset {
                 .filter_map(|p| p.as_str().map(str::to_string))
                 .collect(),
         )
+    }
+
+    /// Whether a graphic that appears gets a sound of its own (SND-14): the choices'
+    /// `graphics.sounds`, else for a gaming preset (one whose cleanup keeps the game's moments).
+    pub fn graphic_sounds(&self) -> bool {
+        self.choices
+            .get("graphics")
+            .and_then(|g| g.get("sounds"))
+            .and_then(Value::as_bool)
+            .unwrap_or_else(|| {
+                self.values
+                    .get("cleanup")
+                    .and_then(|c| c.get("secondaryGuard"))
+                    .and_then(Value::as_str)
+                    == Some("keepGameMoments")
+            })
     }
 
     fn check_placements(&self) -> Result<(), String> {

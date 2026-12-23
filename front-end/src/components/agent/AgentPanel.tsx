@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { Bot, Check, Clapperboard, Play, Scissors, Settings2, Undo2, X } from "lucide-react";
+import { AlertTriangle, Bot, Check, Clapperboard, Clock, Minus, Play, Scissors, Settings2, Undo2, X, type LucideIcon } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { seekPlayback } from "../../lib/playbackControl";
 import type { ProposalBatch, ProposalItem, ProposalOutcome } from "../../lib/types";
@@ -8,7 +8,8 @@ import { useProjectStore } from "../../stores/projectStore";
 import { selectShort } from "../../stores/shortsStore";
 import { useWorkspaceStore } from "../../stores/workspaceStore";
 import { formatTimeUs } from "../../hooks/useTimeline";
-import { Badge, Button, EmptyState, Help, IconButton, Notice, Segmented, Switch, TopBar, cn, type Tone } from "../ui";
+import { Badge, Button, EmptyState, Help, IconButton, Notice, Switch, TopBar, cn } from "../ui";
+import { STATE_WORD, changeState, changeText, detailLines, inOrder, type ChangeState } from "../../lib/agentChange";
 import { errorMessage } from "../../lib/format";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { AgentStatus, PlanChecklist } from "./AgentActivity";
@@ -17,43 +18,14 @@ const KIND_LABEL: Record<ProposalItem["kind"], string> = { filler: "Filler", ret
 /** Lines of an edit batch's diff shown before "Show all". */
 const SUMMARY_LINES = 4;
 
-function statusBadge(batch: ProposalBatch): { label: string; tone: Tone; title?: string } {
-  if (batch.status === "pending") {
-    if (batch.stale) return { label: "Out of date", tone: "danger", title: `Made for revision ${batch.baseRevision}` };
-    return { label: "Waiting", tone: "suggest" };
-  }
-  if (batch.status === "accepted") {
-    if (batch.kind === "action") return { label: "Done", tone: "success" };
-    return batch.auto ? { label: "Autopilot", tone: "accent" } : { label: "Accepted", tone: "success" };
-  }
-  if (batch.status === "rejected") return { label: "Rejected", tone: "neutral" };
-  if (batch.status === "undone") return { label: "Undone", tone: "neutral" };
-  return { label: "Withdrawn", tone: "neutral" };
-}
-
-/** How an action the agent ran reads in the panel. */
-const ACTION_LABEL: Record<string, string> = {
-  mouth_noises: "Mouth noises",
-  silence: "Silence",
-  gaps: "Gaps",
-  fillers: "Fillers",
-  layouts: "Layouts",
-  zooms: "Zooms",
-  settings: "Settings",
-  chapters: "Chapters",
-  shorts: "Shorts",
-  short_footage: "Under a take",
-  bring_in_line: "Bring in line",
+const STATE_LOOK: Record<ChangeState, { icon: LucideIcon; tone: string }> = {
+  waiting: { icon: Clock, tone: "bg-suggest/15 text-suggest-fg" },
+  outdated: { icon: AlertTriangle, tone: "bg-danger/15 text-danger-fg" },
+  accepted: { icon: Check, tone: "bg-success/15 text-success-fg" },
+  refused: { icon: X, tone: "bg-danger/15 text-danger-fg" },
+  undone: { icon: Undo2, tone: "bg-studio-800 text-studio-300" },
+  withdrawn: { icon: Minus, tone: "bg-studio-800 text-studio-400" },
 };
-
-function kindLabel(batch: ProposalBatch) {
-  if (batch.kind === "cuts") return "Cuts";
-  if (batch.kind === "edits") return "Edits";
-  if (batch.kind === "rule") return "Rule";
-  if (batch.kind === "stock") return "Stock";
-  if (batch.kind === "hype") return "Hype";
-  return ACTION_LABEL[batch.action ?? ""] ?? batch.action ?? "Action";
-}
 
 function since(iso: string) {
   const seconds = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
@@ -123,35 +95,47 @@ const BatchCard: React.FC<{
   // Cuts the user unticked; everything waiting is ticked at first.
   const [unticked, setUnticked] = useState<Set<string>>(() => new Set());
   const [allLines, setAllLines] = useState(false);
-  const badge = statusBadge(batch);
   const waiting = batch.status === "pending";
+  const state = changeState(batch);
+  const { icon: StateIcon, tone } = STATE_LOOK[state];
+  // What waits shows what it would do; the rest opens on a click.
+  const [opened, setOpened] = useState(waiting);
+  const text = changeText(batch);
   const choosable = batch.items.filter((i) => i.state === "pending" && !i.stale);
   const chosen = choosable.filter((i) => !unticked.has(i.id));
-  // An action's reason is its first summary line already.
-  const summary =
-    batch.kind === "cuts" ? batch.summary.slice(0, 1) : batch.kind === "action" ? batch.summary.slice(1) : batch.summary;
+  const summary = batch.kind === "cuts" ? [] : detailLines(batch);
   const folded = summary.length > SUMMARY_LINES + 1 && !allLines;
   const lines = folded ? summary.slice(0, SUMMARY_LINES) : summary;
 
   return (
-    <li className={cn("rounded-control border bg-studio-850", waiting ? "border-studio-700" : "border-studio-800")}>
-      <div className="px-3 pt-2.5 pb-2 space-y-1.5">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Badge tone="accent" title="The agent that proposed it">
-            <Bot className="w-3 h-3" aria-hidden />
-            {batch.agent}
-          </Badge>
-          <Badge title={batch.kind === "action" ? "One of the app's actions, run by the agent" : undefined}>
-            {kindLabel(batch)}
-          </Badge>
-          <Badge tone={badge.tone} title={badge.title}>
-            {badge.label}
-          </Badge>
-          <span className="ml-auto text-meta text-studio-500 shrink-0" title={batch.createdAt}>
-            {batch.id} · {since(batch.decidedAt ?? batch.createdAt)}
-          </span>
-        </div>
-        {batch.reason && <p className="text-body text-studio-100">{batch.reason}</p>}
+    <li className={cn("rounded-control border", waiting ? "border-studio-700 bg-studio-850" : "border-studio-800")}>
+      <button
+        type="button"
+        aria-expanded={opened}
+        onClick={() => setOpened(!opened)}
+        className="w-full flex items-start gap-2.5 px-2.5 py-2 text-left rounded-control hover:bg-studio-800/60"
+      >
+        <span
+          title={STATE_WORD[state]}
+          className={cn("mt-px h-5 w-5 shrink-0 inline-flex items-center justify-center rounded-full", tone)}
+        >
+          <StateIcon className="h-3 w-3" aria-hidden />
+          <span className="sr-only">{STATE_WORD[state]}: </span>
+        </span>
+        <span className={cn("min-w-0 flex-1 text-body wrap-break-word", waiting || state === "accepted" ? "text-studio-100" : "text-studio-400")}>
+          {text}
+        </span>
+        <span className="mt-0.5 shrink-0 text-meta text-studio-500">{since(batch.decidedAt ?? batch.createdAt)}</span>
+      </button>
+
+      {opened && (
+      <>
+      <div className="px-3 pb-2 space-y-1.5">
+        <p className="text-meta text-studio-500">
+          {STATE_WORD[state]} · by {batch.agent}
+          {batch.auto && batch.kind !== "action" ? " · applied by Autopilot" : ""}
+        </p>
+        {batch.kind !== "action" && batch.reason && batch.reason !== text && <p className="text-label text-studio-200">{batch.reason}</p>}
         {lines.length > 0 && (
           <div
             className={cn(
@@ -179,8 +163,7 @@ const BatchCard: React.FC<{
         )}
         {batch.stale && waiting && (
           <p className="text-meta text-danger-fg">
-            {`The edit changed after revision ${batch.baseRevision}, so this can no longer be applied as proposed.`}{" "}
-            Ask the agent to propose it again.
+            The video changed after this was proposed, so it can no longer be applied. Ask the agent to propose it again.
           </p>
         )}
       </div>
@@ -205,8 +188,10 @@ const BatchCard: React.FC<{
           ))}
         </ul>
       )}
+      </>
+      )}
 
-      {(waiting || batch.canUndo) && (
+      {(waiting || (opened && batch.canUndo)) && (
         <div className="flex items-center gap-2 px-3 py-2 border-t border-studio-800">
           {waiting && !batch.stale && (
             <Button
@@ -263,14 +248,12 @@ export const AgentPanel: React.FC = () => {
   const openSettings = useSettingsWindow((s) => s.openSettings);
   const openedProject = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
-  const [filter, setFilter] = useState<"waiting" | "history">("waiting");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const batches = proposals?.batches ?? [];
-  const waiting = useMemo(() => batches.filter((b) => b.status === "pending"), [batches]);
-  const shown = filter === "waiting" ? waiting : batches.filter((b) => b.status !== "pending");
+  const shown = useMemo(() => inOrder(batches), [batches]);
 
   const run = async (work: () => Promise<ProposalOutcome | void>, done: string) => {
     setBusy(true);
@@ -304,23 +287,23 @@ export const AgentPanel: React.FC = () => {
     void run(
       () => api.proposalAccept(openedProject.projectHandle, openedProject.revision, batch.id, itemIds, true),
       batch.kind === "stock"
-        ? `Downloaded and imported ${batch.id}. Undo takes the import back.`
+        ? "Downloaded and imported. Undo takes the import back."
         : batch.kind === "rule"
         ? `Added the rule to ${batch.preset}'s rules, or to its copy when ${batch.preset} is built in (the batch says which). Edit them in the Library to take it back.`
-        : `Applied ${batch.id}. Undo takes it back.`,
+        : "Done. Undo takes it back.",
     );
   };
   const reject = (batch: ProposalBatch) => {
     if (!openedProject || !shownHere) return;
     void run(async () => {
       setProposals(await api.proposalReject(openedProject.projectHandle, batch.id, null, true));
-    }, `Rejected ${batch.id}.`);
+    }, "Not accepted. Nothing changed.");
   };
   const undo = (batch: ProposalBatch) => {
     if (!openedProject || !shownHere) return;
     void run(
       () => api.proposalUndo(openedProject.projectHandle, openedProject.revision, batch.id),
-      batch.kind === "action" ? `Undid ${kindLabel(batch).toLowerCase()} (${batch.id}).` : `Undid ${batch.id}; it waits again.`,
+      batch.kind === "action" ? "Taken back." : "Taken back; it waits for you again.",
     );
   };
 
@@ -366,19 +349,7 @@ export const AgentPanel: React.FC = () => {
             <IconButton icon={Settings2} size="sm" label="AI agents…" onClick={() => openSettings("agents")} />
           </>
         }
-      >
-        <Segmented<"waiting" | "history">
-          label="Show"
-          size="sm"
-          className="w-full [&>button]:flex-1"
-          value={filter}
-          onChange={setFilter}
-          options={[
-            { value: "waiting", label: `Waiting ${waiting.length}` },
-            { value: "history", label: "History" },
-          ]}
-        />
-      </TopBar>
+      />
       {error && (
         <Notice tone="danger" onDismiss={() => setError(null)}>
           {error}
@@ -432,18 +403,16 @@ export const AgentPanel: React.FC = () => {
           </li>
         ) : shown.length === 0 ? (
           <li>
-            {filter === "history" ? (
-              <EmptyState className="m-0">Nothing decided yet.</EmptyState>
-            ) : !status?.enabled ? (
+            {!status?.enabled ? (
               <EmptyState className="m-0" action={{ label: "Set up agents", icon: Bot, onClick: () => openSettings("agents") }}>
                 Your own AI agent proposes edits here.
                 <Help>Let an AI agent you already use (Claude, Codex, …) read this project and propose cuts and edits here.</Help>
               </EmptyState>
             ) : (
               <EmptyState className="m-0">
-                Nothing waiting.
+                Nothing yet.
                 <Help>
-                  Ask your agent, for example: "Clean up the open AeroEdits project: mouth noises, silences, fillers and zooms." What it runs shows under History, each with Undo.
+                  Ask your agent, for example: "Clean up the open AeroEdits project: mouth noises, silences, fillers and zooms." Everything it does is listed here, each with Undo.
                 </Help>
               </EmptyState>
             )}

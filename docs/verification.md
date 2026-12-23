@@ -10,6 +10,41 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 
 ### New on 23 December
 
+- **UI-22, graphics thumbnails.** **Media** → **Graphics**, then change the style and open it
+  again. Judge: is every built-in graphic there at once, and do the pictures in your style replace
+  them quietly?
+- **UI-21, the time ruler.** Edit tab, a project with many tracks: scroll down over the tracks.
+  Judge: does the ruler stay on top, and do scrubbing, Shift+drag and zooming still feel right?
+  Then delete the last clip on a "Sound effects" track: the track goes too.
+- **UI-19, the preview's shape.** Switch between **Edit** and **Shorts**, drag the dividers beside
+  the preview, and open and close a side panel. Judge: are there black bars, and does the picture
+  lag or flash black while you drag? (If you moved panels yourself, that layout is kept.)
+- **SND-13, improved sounds.** In a project made before an update, **Media** → **Sounds**: add the
+  wrong buzzer again. Judge: is it the new one, while the old clip still sounds as before?
+- **SND-12, sounds by job.** **Media** → **Sounds**: press **busted**, **confirmed**, **fail**,
+  **win** and **shock**, and play each (18 are new). Judge: which ones are weak and should go?
+- **TAKE-1, said twice.** Ask your agent to look for retakes in the GTA 6 project. It lists pairs
+  that say the same thing. Judge: are your four there (0:21, 0:59, 3:30, 4:44), and is any pair
+  one that should stay?
+- **OVL-1, overlays.** **Media** → **Overlays**: point at each of the nine, add a few, and in the
+  Inspector try Language and Where. Judge: which stay, and which look weak?
+- **MEM-1, memes and B-roll.** Ask your agent to propose reaction clips for the GTA 6 project.
+  It should offer 3 to 5 with the time and the words, and place only what you keep. Your own
+  clips come first in **Media** → **Memes & B-roll**. Judge: are they on real jokes?
+- **UI-20, the player bar.** Edit tab, under the preview: drag the scrub line, then open the
+  effects button and the quality button. Judge: is what you use most in view, and is it quick?
+- **UI-23, the Agent tab.** **Agent**: one list, what waits for you on top. Judge: does each line
+  tell you what changed without opening it?
+- **UI-24, export and playback.** Press play, then start an export. Judge: does the preview pause
+  where it was?
+- **UI-25, torn paper.** Inspector → **Style** → Frame, with the border on Torn paper: move
+  **Paper movement** from 0 to 4. Judge: is still really still, and is the fastest still nice?
+- **SND-14, sounds on graphics.** In a GTA 6 project ask your agent to add a sticker, a verdict and
+  a red arrow. Judge: does each come with a fitting sound, at a good level under your voice?
+- **SND-15, fewer effects tracks.** Add or move one sound effect in the GTA 6 edit. Judge: the
+  effects sit on fewer tracks and everything sounds as before.
+- **FX-7, the arrow.** **Media** → **Graphics** → Arrow, or tell your agent "add a red arrow
+  pointing at the building". Judge: does it point at the right spot over the moving game?
 - **DIR-1, spoken directions.** Record a few seconds and say "Editor, zoom in here" (or
   "Μοντέρ, κάνε ζουμ εδώ") as its own sentence. Open it, transcribe, then the **Notes** tab on the
   right, beside Joins. Judge: is the direction there, and is anything there that isn't one?
@@ -30,7 +65,8 @@ recording unless it says otherwise; "ask your agent" means Claude Code or Codex 
 - **SAY-1 and CHK-3, new notes in the check.** **Export** at the top right → "Check of the edit":
   graphics that don't match what you say, the picture flashing between two graphics, zooms out
   and straight back in. Judge: which notes are wrong?
-- **Camera in the GTA 6 video.** At 0:31.7, 0:57.1, 1:42.1 and 4:14.6 your camera should stay on.
+- **Export while the preview plays.** On a test project, start an export and press Play. Judge:
+  does anything freeze or stutter?
 - **Camera frame.** Inspector → Style → Frame: camera border off and on, "Torn paper", thickness
   and colour. Judge: does the torn edge move at a good speed?
 - **MAC, the installed app.** On a Mac, open the `.dmg` from Finder, edit and export a real
@@ -90,7 +126,7 @@ Implementation present is not production acceptance. No live calls were made in 
 | FCL-6 | Word/action cues and visuals gap-fill tests; picture intake (file, drawn with a fake image model, record, undo, check findings) and the `picture` part gated empty, with a library picture and with a screenshot | One complete agent-built film: verify coverage, pacing, word starts, reading holds, variety and render frames. Phone clearance limits are GAP-030. |
 | FCL-7 | 17 Nov: faceless presets set music 18 dB under speech and choose a calm bed and `hit-soft` opening; `smoke_faceless_bed_sits_under_the_narration` measured −14.1 LUFS, bed 18.3 dB under speech (tones on the fixture, lavapipe) | Listening to a real production's bed and opening. |
 | FCL-8/PUB-1 | Shared package editor, thumbnail constraints, package-stage test; 20 Nov: generation tests on mocked replies (1376×768 and square in, 1280×720 JPEG under 2 MB out, flat picture flagged at 160 px, style rules and references in the request) and one live draw (1376×768 PNG, $0.067) | George judges real generated thumbnails. |
-| PUB-2/FCL-9 | 17 Nov: release recheck tests (`faceless::release`, `the_check_before_sending_stops_a_new_post_but_not_a_retry`) pass on mocked pages. Mocked lost-reply upload test passes; package/upload stage hooks exist; old handoff recorded Zernio channel connection | Approved private upload by George, real visibility/status/Studio check; made-list behavior, including failed/uncertain replies. GAP-002/011/016/027 remain. |
+| PUB-2/FCL-9 | 17 Nov: release recheck tests (`faceless::release`, `the_check_before_sending_stops_a_new_post_but_not_a_retry`) pass on mocked pages. Mocked lost-reply upload test passes; package/upload stage hooks exist; old handoff recorded Zernio channel connection | First private upload done 23 Dec (a 21 s vertical clip, approved by George: up in 19 s, YouTube reported private); made-list behavior, including failed/uncertain replies. GAP-002/011/016/027 remain. |
 | FCL-10 | MCP methods/operations exist; `first_steps` faceless plan by stage (no paid step, sound steps not repeated) and an opened production's plan | Long and short idea→approved private upload EVAL-1 with corrections, app/provider/agent costs and elapsed time. Do not report the old Python pipeline as required runtime. |
 
 **First full short in a cloud session (9 Nov).** `aeroedits serve` ran the app with no window and
