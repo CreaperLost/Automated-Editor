@@ -153,6 +153,8 @@
       .shot .near {
         fill: var(--color-accent);
       }
+      /* A box of its own: the fade moves it, and what hangs in it is placed on the whole frame. */
+      #layout { position: absolute; inset: 0; }
       #title { position: absolute; left: 6vw; right: 6vw; top: 7vh; max-width: none; max-height: calc(var(--type-title) * var(--type-leading) * 2); text-align: var(--type-align); }
       #title:empty { display: none; }
       #shot { position: absolute; border-radius: var(--surface-radius); }
@@ -236,11 +238,16 @@
         if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
       }
       // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
-      // empty place is seen for what it is.
+      // empty place is seen for what it is. A file that isn't there is named on it.
       function show(box, file) {
         const stand = () => {
           box.innerHTML =
-            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
         };
         const name = String(file || "").trim();
         if (!name) return stand();

@@ -137,7 +137,7 @@
       .row { position: relative; display: grid; grid-template-columns: var(--columns); column-gap: 3vmin; align-items: center; padding: 1.4vmin 3.6vmin; min-height: 10.4vh; box-sizing: border-box; text-align: left; }
       .row + .row { border-top: 0.2vmin solid color-mix(in srgb, var(--color-ink) 13%, transparent); }
       .row.head { min-height: 8.4vh; border-radius: var(--surface-radius) var(--surface-radius) 0 0; background: color-mix(in oklab, var(--color-accent) 12%, var(--color-surface)); }
-      .cell { position: relative; font-size: calc(var(--type-text) * 1.1); line-height: 1.2; overflow-wrap: break-word; min-width: 0; }
+      .cell { position: relative; z-index: 1; font-size: calc(var(--type-text) * 1.1); line-height: 1.2; overflow-wrap: break-word; min-width: 0; }
       .cell:first-child { font-weight: 700; }
       .head .cell { font-size: var(--type-text); font-weight: 650; color: color-mix(in oklab, var(--color-ink) 80%, var(--color-accent)); }
       .tint, .bar { position: absolute; inset: 0; background: color-mix(in srgb, var(--color-accent) 11%, transparent); }
@@ -236,7 +236,7 @@
           const word = make("span", "", row[i] || "");
           const blank = make("i", "blank");
           word.style.display = "inline-block";
-          cell.append(word, blank);
+          cell.append(blank, word);
           el.append(cell);
           return { cell, word, blank };
         });
@@ -272,7 +272,7 @@
         said.forEach(({ word, blank }, c) => {
           const start = at + c * Math.min(0.09, every ? every / 5 : 0.09);
           tl.to(blank, { opacity: 0, duration: 0.12 }, start);
-          m.enter(word, start, { duration: Math.min(400, m.n.duration) });
+          m.enter(word, start, { duration: Math.min(400, m.n.duration), distance: Math.min(0.8, m.n.distance) });
         });
         const over = i < n - 1 ? at + every : at + 0.45;
         if (keep !== i + 1) tl.to([tint, bar], { opacity: 0, duration: 0.15 }, over);

@@ -167,7 +167,7 @@
       #title { font-size: calc(var(--type-text) * 1.45); font-weight: 720; line-height: 1.2; max-height: calc(var(--type-text) * 1.45 * 1.2 * 1.05); max-width: 100%; }
       .row { display: flex; align-items: center; gap: 2vmin; }
       #face { flex: none; width: 8vmin; height: 8vmin; border-radius: 50%; }
-      #channel { flex: 0 1 auto; min-width: 0; font-size: calc(var(--type-text) * 1.1); font-weight: 650; line-height: 1.2; max-height: calc(var(--type-text) * 1.1 * 1.2 * 2); overflow-wrap: break-word; }
+      #channel { flex: 0 1 auto; min-width: 24%; font-size: calc(var(--type-text) * 1.1); font-weight: 650; line-height: 1.2; max-height: calc(var(--type-text) * 1.1 * 1.2 * 2); overflow-wrap: break-word; }
       .button { position: relative; flex: none; display: flex; align-items: center; gap: 1.2vmin; height: 7.4vmin; padding: 0 3.2vmin; border-radius: 99vmin; font-size: calc(var(--type-text) * 1.05); font-weight: 720; white-space: nowrap; }
       #like { margin-left: auto; background: color-mix(in oklab, var(--color-ink) 10%, var(--color-ground)); }
       #like svg { width: 3.8vmin; height: 3.8vmin; overflow: visible; }
@@ -213,7 +213,8 @@
       data-window="0.05 0.07 0.62"
       data-window-tall="0.17 0.05 0.62"
     >
-      <div id="page">
+      <!-- While the video still fills the frame the page is bigger than it, out of sight. -->
+      <div id="page" data-layout-allow-overflow>
         <div id="hole"></div>
         <div id="rim"></div>
         <div id="under">
@@ -277,11 +278,16 @@
         if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
       }
       // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
-      // empty place is seen for what it is.
+      // empty place is seen for what it is. A file that isn't there is named on it.
       function show(box, file) {
         const stand = () => {
           box.innerHTML =
-            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
         };
         const name = String(file || "").trim();
         if (!name) return stand();
@@ -310,9 +316,28 @@
           document.getElementById("side").append(next);
         }
       }
-      show(document.getElementById("face"), text("picture"));
+      const face = document.getElementById("face");
+      show(face, text("picture"));
+      if (!text("picture")) {
+        // No picture given: an empty head and shoulders, as `profile-card` has it.
+        face.innerHTML = '<svg viewBox="0 0 100 100" aria-hidden="true"><rect class="sky" width="100" height="100"/><circle class="far" cx="50" cy="40" r="17"/><path class="far" d="M14 100a36 34 0 0 1 72 0z"/></svg>';
+      }
       fit(document.getElementById("title"));
+      // Long words on the buttons, or a low frame: smaller until the row is inside the page.
+      const under = document.getElementById("under");
+      const row = under.querySelector(".row");
+      const spills = () => row.scrollWidth > row.clientWidth + 1 || [...row.children].some((el) => el.offsetWidth > row.clientWidth);
+      const buttons = [...document.querySelectorAll(".button")];
+      for (let n = 0; n < 24 && spills(); n++) {
+        buttons.forEach((el) => {
+          el.style.fontSize = `${parseFloat(getComputedStyle(el).fontSize) * 0.93}px`;
+          el.style.paddingInline = `${parseFloat(getComputedStyle(el).paddingLeft) * 0.93}px`;
+        });
+      }
       fit(document.getElementById("channel"), true);
+      const below = h - under.offsetTop - unit * 3;
+      const lower = Math.min(1, below / under.offsetHeight);
+      if (lower < 1) Object.assign(under.style, { transformOrigin: "0 0", transform: `scale(${lower})` });
 
       // The page moves with the video: it is laid out round the window, so while the video still
       // fills the frame the page is as much bigger, out of sight.
@@ -329,6 +354,8 @@
       move();
       tl.to(at, { q: 1, duration: rise, ease: smooth, onUpdate: move }, 0);
       tl.to(at, { q: 0, duration: fall, ease: smooth, onUpdate: move }, length - fall);
+      // Gone by the clip's last frame, when only a hair of it is still inside.
+      tl.to(page, { opacity: 0, duration: 0.03, ease: "none" }, length - 0.06);
 
       const ask = ["like", "subscribe"].includes(text("ask")) ? [text("ask")] : ["like", "subscribe"];
       const cue = Math.min(Math.max(num("cue", 1.5), rise + 0.45), Math.max(rise + 0.45, length * 0.5));
@@ -340,6 +367,10 @@
         let el = document.getElementById(id);
         const box = { x: el.offsetWidth * 0.62, y: el.offsetHeight * 0.55 };
         while (el && el !== page) {
+          if (el === under) {
+            box.x *= lower;
+            box.y *= lower;
+          }
           box.x += el.offsetLeft;
           box.y += el.offsetTop;
           el = el.offsetParent;

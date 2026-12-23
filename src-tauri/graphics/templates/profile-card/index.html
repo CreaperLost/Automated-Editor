@@ -165,6 +165,7 @@
       #handle { max-width: 100%; }
       #facts { display: flex; gap: 6vmin; margin-top: 2.4vmin; }
       #facts:empty { display: none; }
+      .fact { min-width: 0; }
       .fact b { display: block; font-family: var(--type-font-title); font-size: calc(var(--type-title) * 0.82); font-weight: 760; line-height: 1.1; font-variant-numeric: tabular-nums; }
       .fact span { display: block; font-size: var(--type-text); color: var(--color-muted); }
       #line { grid-column: 1 / -1; padding-top: 3.6vmin; border-top: 0.25vmin solid color-mix(in srgb, var(--color-ink) 16%, transparent); font-size: calc(var(--type-text) * 1.3); font-weight: 560; line-height: 1.35; max-height: calc(var(--type-text) * 1.3 * 1.35 * 2 + 4vmin); overflow-wrap: break-word; }
@@ -177,8 +178,16 @@
         .who { align-items: center; }
         .fact b { font-size: calc(var(--type-title) * 1.15); }
         .fact span { font-size: calc(var(--type-text) * 1.3); }
-        #facts { gap: 9vmin; }
+        #facts { gap: 3vmin 9vmin; max-width: 100%; flex-wrap: wrap; justify-content: center; }
         #line { font-size: calc(var(--type-text) * 1.5); max-height: calc(var(--type-text) * 1.5 * 1.35 * 3 + 4vmin); }
+      }
+      /* A short's split part: the face beside the words, as in 16:9. */
+      @media (orientation: portrait) and (min-aspect-ratio: 1/1) {
+        .layout { padding-bottom: 0; }
+        #card { width: 88vw; grid-template-columns: 30vmin 1fr; justify-items: start; text-align: left; }
+        #face { width: 30vmin; height: 30vmin; }
+        .who { align-items: flex-start; }
+        #facts { justify-content: flex-start; }
       }
     </style>
     <script src="gsap.min.js"></script>
@@ -236,7 +245,7 @@
       const seconds = m.n.duration / 1000;
       // From rest to rest, for a thing that moves from one place to another.
       const smooth = (t) => t * t * (3 - 2 * t);
-      const portrait = innerHeight > innerWidth;
+      const portrait = matchMedia("(orientation: portrait)").matches;
       root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
       // Text a long value would push out of its box gets smaller until it fits: while more
       // than half a line spills (a line too many), and by width too (`wide`) where the box's
@@ -255,12 +264,35 @@
         }
         if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
       }
+      // Everything gets smaller together where it would leave the frame: long words, or a short's
+      // split part, which is lower than a phone's frame. Returns how much.
+      function fitFrame(parts) {
+        const box = document.getElementById("layout");
+        const pad = getComputedStyle(box);
+        const over = root.dataset.mode === "over";
+        const room = over ? innerHeight * 0.7 : innerHeight * 0.94 - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+        const tall = () => {
+          const seen = parts.map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+          return Math.max(...seen.map((r) => r.bottom)) - Math.min(...seen.map((r) => r.top));
+        };
+        let zoom = parseFloat(getComputedStyle(parts[0]).zoom) || 1;
+        for (let n = 0; n < 24 && tall() > room; n++) {
+          zoom *= 0.96;
+          parts.forEach((el) => (el.style.zoom = zoom));
+        }
+        return zoom;
+      }
       // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
-      // empty place is seen for what it is.
+      // empty place is seen for what it is. A file that isn't there is named on it.
       function show(box, file) {
         const stand = () => {
           box.innerHTML =
-            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
         };
         const name = String(file || "").trim();
         if (!name) return stand();
@@ -292,6 +324,7 @@
       const at = marked ? said.toLowerCase().indexOf(marked.toLowerCase()) : -1;
       if (at >= 0) line.replaceChildren(said.slice(0, at), make("mark", "", said.slice(at, at + marked.length)), said.slice(at + marked.length));
       ["name", "handle", "line"].forEach((id) => fit(document.getElementById(id)));
+      fitFrame([document.getElementById("card")]);
       tl.fromTo("#card", { opacity: 0, rotationY: -26, rotationX: 5, y: innerHeight * 0.04 }, { opacity: 1, rotationY: portrait ? 0 : -7, rotationX: portrait ? 0 : 3, y: 0, duration: Math.max(0.6, seconds), ease: m.n.ease }, 0.05);
       facts.forEach(({ fact, number, value }, i) => {
         const start = cue + i * 0.14;

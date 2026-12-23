@@ -301,7 +301,7 @@
       if (wide > room) row.style.zoom = String(Math.max(0.5, room / wide));
       const times = lines("times", 6).map(parseFloat);
       const cue = Math.min(Math.max(num("cue", 0.3), 0.1), Math.max(0.1, length * 0.4));
-      const every = presses.length > 1 ? Math.max(0.12, (length * 0.5 - 0.3 - cue) / (presses.length - 1)) : 0;
+      const every = presses.length > 1 ? Math.max(0.12, (length * 0.5 - 0.7 - cue) / (presses.length - 1)) : 0;
       const end = Math.max(0.5, length - 0.3);
       const deep = Math.min(innerWidth, innerHeight) * 0.014;
       presses.forEach(({ press, list, hold }, i) => {

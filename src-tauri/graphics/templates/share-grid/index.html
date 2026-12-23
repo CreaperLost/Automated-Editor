@@ -133,7 +133,7 @@
       .layout { flex-direction: row; justify-content: center; gap: 7vw; }
       [data-align="left"] .layout { align-items: center; }
       .say { flex: none; width: 34vw; text-align: left; }
-      #count { display: block; font-family: var(--type-font-title); font-size: 17vmin; font-weight: 800; letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
+      #count { display: inline-block; vertical-align: top; font-family: var(--type-font-title); font-size: 17vmin; font-weight: 800; letter-spacing: -0.03em; line-height: 1; white-space: nowrap; }
       #count b { display: inline-block; color: var(--color-accent); font-weight: inherit; }
       #count i { font-style: normal; font-size: 0.55em; font-weight: 600; letter-spacing: 0; color: var(--color-muted); padding: 0 0.18em; }
       #label { display: block; margin-top: 3vmin; font-size: calc(var(--type-text) * 1.5); font-weight: 600; line-height: 1.25; max-height: calc(var(--type-text) * 1.5 * 1.25 * 3); overflow-wrap: break-word; }
@@ -198,7 +198,7 @@
       const m = AeroMotion.timeline();
       const tl = m.tl;
       const seconds = m.n.duration / 1000;
-      const portrait = innerHeight > innerWidth;
+      const portrait = matchMedia("(orientation: portrait)").matches;
       root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
       // Text a long value would push out of its box gets smaller until it fits: while more
       // than half a line spills (a line too many), and by width too (`wide`) where the box's
@@ -225,7 +225,8 @@
       count.children[1].textContent = text("words") || "in";
       count.children[2].textContent = total;
       const saying = count.parentElement;
-      if (count.scrollWidth > saying.clientWidth) count.style.fontSize = `${(parseFloat(getComputedStyle(count).fontSize) * saying.clientWidth) / count.scrollWidth}px`;
+      // Room to spare: the lit number swings a little past its size as it lands.
+      if (count.scrollWidth > saying.clientWidth * 0.94) count.style.fontSize = `${(parseFloat(getComputedStyle(count).fontSize) * saying.clientWidth * 0.9) / count.scrollWidth}px`;
       fit(document.getElementById("label"));
       // The most even grid that holds them: as near a square as the number allows.
       let across = Math.ceil(Math.sqrt(total));
@@ -233,7 +234,10 @@
       if (total % across) across = Math.ceil(Math.sqrt(total));
       const down = Math.ceil(total / across);
       const grid = document.getElementById("grid");
-      const room = { w: innerWidth * (portrait ? 0.8 : 0.42), h: innerHeight * (portrait ? 0.46 : 0.76) };
+      const pad = parseFloat(getComputedStyle(document.getElementById("layout")).paddingBottom);
+      // Under the words in a phone's shape: what they leave of the frame.
+      const left = innerHeight * 0.88 - pad - saying.offsetHeight;
+      const room = { w: innerWidth * (portrait ? 0.8 : 0.42), h: portrait ? Math.min(innerHeight * 0.52, left) : innerHeight * 0.76 };
       const pitch = Math.min(room.w / across, room.h / down, Math.min(innerWidth, innerHeight) * 0.2);
       grid.style.gridTemplateColumns = `repeat(${across}, ${pitch * 0.8}px)`;
       grid.style.gridAutoRows = `${pitch * 0.8}px`;

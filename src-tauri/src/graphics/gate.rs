@@ -1150,8 +1150,12 @@ pub fn long_value(default: &str) -> String {
         .join("\n")
 }
 
-/// Another value for a string variable, with as many lines as `default`.
-fn other_value(default: &str) -> String {
+/// Another value for a string variable, with as many lines as `default`. One that lists times
+/// (its label says seconds) gets a time after the stills, so its part isn't there yet.
+fn other_value(default: &str, label: &str) -> String {
+    if label.starts_with("Seconds") {
+        return "2.9".into();
+    }
     let lines = default.split('\n').count().max(1);
     (0..lines)
         .map(|n| format!("{OTHER_VALUE}{n}"))
@@ -1453,7 +1457,10 @@ pub fn run(
     for (n, decl) in strings.iter().enumerate() {
         let mut changed = values.clone();
         let now = values[&decl.id].as_str().unwrap_or_default();
-        changed.insert(decl.id.clone(), Value::String(other_value(now)));
+        changed.insert(
+            decl.id.clone(),
+            Value::String(other_value(now, &decl.label)),
+        );
         runs.push(Run {
             key: format!("v{n}"),
             size: WIDE,
@@ -3195,7 +3202,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         assert!(items.lines().all(|l| l.chars().count() >= 24), "{items}");
         assert!(long_value("").starts_with("Configure the continuous"));
         assert!(long_value(&"word ".repeat(100)).chars().count() <= 145);
-        assert_eq!(other_value("a\nb\nc").lines().count(), 3);
+        assert_eq!(other_value("a\nb\nc", "Title").lines().count(), 3);
     }
 
     #[test]

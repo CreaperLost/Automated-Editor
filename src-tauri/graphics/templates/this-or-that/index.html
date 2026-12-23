@@ -170,12 +170,21 @@
       .tick path { fill: none; stroke: var(--color-surface); stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; }
       .versus.aero-tile, .tick.aero-tile { border-radius: 50%; }
       @media (orientation: portrait) {
-        .layout { gap: 3vh; padding-bottom: 5vh; }
+        .layout { gap: 3vh; padding-bottom: 12vh; }
         .pair { flex-direction: column; gap: 5vh; }
         .side { gap: 2vh; }
         .shot { width: 76vw; height: 25vh; }
         .versus { top: 50%; width: 13vmin; height: 13vmin; margin: -6.5vmin 0 0 -6.5vmin; font-size: 5vmin; left: 88%; }
         .name { max-width: 70vw; font-size: calc(var(--type-text) * 1.7); max-height: calc(var(--type-text) * 1.7 * 1.2 * 2); }
+      }
+      /* A short's split part: nearly square, so side by side as in 16:9. */
+      @media (orientation: portrait) and (min-aspect-ratio: 1/1) {
+        .layout { padding-bottom: 0; }
+        .pair { flex-direction: row; gap: 5vw; }
+        .side { gap: 4vh; }
+        .shot { width: 42vw; height: 44vh; }
+        .versus { left: 50%; top: 22vh; }
+        .name { max-width: 42vw; }
       }
     </style>
     <script src="gsap.min.js"></script>
@@ -228,7 +237,7 @@
       const m = AeroMotion.timeline();
       const tl = m.tl;
       const seconds = m.n.duration / 1000;
-      const portrait = innerHeight > innerWidth;
+      const portrait = matchMedia("(orientation: portrait)").matches;
       root.dataset.align = getComputedStyle(root).getPropertyValue("--type-align").trim() || "center";
       // Text a long value would push out of its box gets smaller until it fits: while more
       // than half a line spills (a line too many), and by width too (`wide`) where the box's
@@ -247,12 +256,35 @@
         }
         if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
       }
+      // Everything gets smaller together where it would leave the frame: long words, or a short's
+      // split part, which is lower than a phone's frame. Returns how much.
+      function fitFrame(parts) {
+        const box = document.getElementById("layout");
+        const pad = getComputedStyle(box);
+        const over = root.dataset.mode === "over";
+        const room = over ? innerHeight * 0.7 : innerHeight * 0.94 - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom);
+        const tall = () => {
+          const seen = parts.map((el) => el.getBoundingClientRect()).filter((r) => r.height);
+          return Math.max(...seen.map((r) => r.bottom)) - Math.min(...seen.map((r) => r.top));
+        };
+        let zoom = parseFloat(getComputedStyle(parts[0]).zoom) || 1;
+        for (let n = 0; n < 24 && tall() > room; n++) {
+          zoom *= 0.96;
+          parts.forEach((el) => (el.style.zoom = zoom));
+        }
+        return zoom;
+      }
       // A picture's file in the graphic's folder in `box`; with none, a drawn stand-in, so an
-      // empty place is seen for what it is.
+      // empty place is seen for what it is. A file that isn't there is named on it.
       function show(box, file) {
         const stand = () => {
           box.innerHTML =
-            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+            '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
+          if (!name) return;
+          const said = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
+          said.textContent = `No picture at ${name}`;
+          box.firstChild.append(said);
         };
         const name = String(file || "").trim();
         if (!name) return stand();
@@ -268,13 +300,17 @@
       const winner = text("winner");
       const cue = Math.min(Math.max(num("cue", 0.9), 0.35), Math.max(0.35, length * 0.4));
       const decide = Math.min(Math.max(num("decide", 2), cue + 0.5), Math.max(cue + 0.5, length * 0.5 - 0.35));
+      ["a", "b"].forEach((id, i) => {
+        const side = document.getElementById(id);
+        show(side.querySelector(".shot"), text(i ? "pictureB" : "pictureA"));
+        fit(side.querySelector(".name"), true);
+      });
+      fitFrame([title, document.querySelector(".pair")]);
       m.enter("#title", 0.05);
       ["a", "b"].forEach((id, i) => {
         const side = document.getElementById(id);
         const card = side.querySelector(".shot");
         const name = side.querySelector(".name");
-        show(card, text(i ? "pictureB" : "pictureA"));
-        fit(name, true);
         const at = i ? cue : 0.1;
         const turned = portrait ? 0 : i ? -13 : 13;
         // Each swings in from its own side and stays turned a little towards the other.
