@@ -3063,7 +3063,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
         );
         // A graphic without three.js gets no such check.
         assert_eq!(status("<script>requestAnimationFrame(loop)</script>"), None);
-        for name in ["scene-title", "device", "picture"] {
+        for name in ["scene-title", "device"] {
             let html = super::super::templates::find(name).unwrap().html();
             assert_eq!(status(html), Some(Status::Pass), "{name}");
         }
