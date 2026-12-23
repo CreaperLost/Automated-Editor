@@ -1743,7 +1743,12 @@ pub fn run(
 
     if contract {
         checks.push(matrix(&runs, &results, holds));
-        checks.push(hold(&runs, &results, &source.manifest.verbs));
+        checks.push(hold(
+            &runs,
+            &results,
+            &source.manifest.verbs,
+            super::root_has(&html, super::MEASURES_TIME_ATTR),
+        ));
     }
     let (words, needs) = reading_seconds(&values, &declared);
     checks.push(if needs > SHORT_US as f64 / 1e6 {
@@ -1895,8 +1900,9 @@ fn matrix(runs: &[Run], results: &[RunResult], holds: bool) -> Check {
 }
 
 /// Every move done before the hold: each 8 s copy changes at most `HOLD_STILL_MAX` of the
-/// frame between 4 s and 6 s, unless it idles on purpose (the `idle` verb).
-fn hold(runs: &[Run], results: &[RunResult], verbs: &[String]) -> Check {
+/// frame between 4 s and 6 s, unless it idles on purpose (the `idle` verb) or measures
+/// time ([`super::MEASURES_TIME_ATTR`]).
+fn hold(runs: &[Run], results: &[RunResult], verbs: &[String], measures_time: bool) -> Check {
     const LABEL: &str = "Motion done before the hold";
     if verbs.iter().any(|v| v == "idle") {
         return check(
@@ -1904,6 +1910,14 @@ fn hold(runs: &[Run], results: &[RunResult], verbs: &[String]) -> Check {
             LABEL,
             Status::Pass,
             "it idles on purpose (the idle verb)",
+        );
+    }
+    if measures_time {
+        return check(
+            "hold",
+            LABEL,
+            Status::Pass,
+            "it measures time, so it moves to its end",
         );
     }
     let mut problems = Vec::new();
@@ -2988,15 +3002,22 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let c = hold(&runs, &results, &[]);
+        let c = hold(&runs, &results, &[], false);
         assert_eq!(c.status, Status::Fail);
         assert!(
             c.reason.contains("light, snappy: 3.0%") && !c.reason.contains("calm"),
             "{}",
             c.reason
         );
-        assert_eq!(hold(&runs, &results, &["idle".into()]).status, Status::Pass);
-        assert_eq!(hold(&runs[..1], &results[..1], &[]).status, Status::Pass);
+        assert_eq!(
+            hold(&runs, &results, &["idle".into()], false).status,
+            Status::Pass
+        );
+        assert_eq!(hold(&runs, &results, &[], true).status, Status::Pass);
+        assert_eq!(
+            hold(&runs[..1], &results[..1], &[], false).status,
+            Status::Pass
+        );
     }
 
     #[test]

@@ -83,7 +83,7 @@
       }
       .track {
         width: 100%;
-        height: 1.4vmin;
+        height: 1.8vmin;
         background: color-mix(in srgb, var(--color-ink) 35%, transparent);
       }
       .fill {
@@ -93,7 +93,7 @@
       }
       .card {
         margin-left: 3vmin;
-        padding: 0.8vmin 1.6vmin;
+        padding: 1vmin 2vmin;
       }
       .card:has(p:empty) {
         display: none;
@@ -116,6 +116,7 @@
       data-composition-id="graphic"
       data-overlay
       data-own-entrance
+      data-measures-time
       data-start="0"
       data-width="1920"
       data-height="1080"
@@ -149,6 +150,8 @@
       const m = AeroMotion.timeline();
       const tl = m.tl;
       if (String(vars.text ?? "").trim() === "-") document.querySelector(".card p").textContent = "";
+      m.enter(".card", 0);
+      tl.fromTo(".track", { opacity: 0 }, { opacity: 1, duration: 0.15, ease: "none", immediateRender: true }, 0);
       tl.fromTo("#fill", { scaleX: 0 }, { scaleX: 1, duration: length, ease: "none", immediateRender: true }, 0);
       tl.to(".track", { opacity: 0, duration: 0.15, ease: "none" }, length - 0.2);
       m.exit(".card", length - m.n.out / 1000);

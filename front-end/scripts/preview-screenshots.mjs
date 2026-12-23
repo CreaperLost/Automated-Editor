@@ -192,10 +192,10 @@ try {
     }
     // A dock tab, also when it sits in the tab overflow.
     const openTab = async (name) => {
-      const tab = page.locator(".dv-tab", { hasText: new RegExp(`^${name}$`) }).first();
+      const tab = page.locator(".dv-tab", { hasText: new RegExp(`^${name}( \\(\\d+\\))?$`) }).first();
       if (await tab.isVisible()) return tab.click();
       await page.evaluate((title) => {
-        const tab = [...document.querySelectorAll(".dv-tab")].find((t) => t.textContent.trim() === title);
+        const tab = [...document.querySelectorAll(".dv-tab")].find((t) => t.textContent.trim().replace(/ \(\d+\)$/, "") === title);
         tab?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
         tab?.click();
       }, name);
@@ -243,7 +243,7 @@ try {
     await shot("2-notes-script");
     await page.getByRole("radio", { name: /^Open/ }).first().click();
     await page.getByRole("radio", { name: /^Open/ }).click();
-    await page.getByRole("button", { name: "Note", exact: true }).click();
+    await page.getByRole("button", { name: /^Note:/ }).click();
     const noteForm = page.getByRole("form", { name: "New note" });
     await noteForm.getByRole("radio", { name: "Box" }).click();
     await noteForm.getByRole("textbox").fill("Make this part bigger");
