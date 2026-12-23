@@ -211,7 +211,7 @@
       data-overlay
       data-own-entrance
       data-window="0.05 0.07 0.62"
-      data-window-tall="0.17 0.05 0.62"
+      data-window-tall="0.26 0.07 0.48"
     >
       <!-- While the video still fills the frame the page is bigger than it, out of sight. -->
       <div id="page" data-layout-allow-overflow>
@@ -284,7 +284,7 @@
           box.innerHTML =
             '<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-layout-allow-overflow><rect class="sky" width="160" height="100"/><circle class="sun" cx="118" cy="30" r="11"/><path class="far" d="M0 78 42 38l30 28 22-18 66 48v4H0z"/><path class="near" d="M0 92 30 70l34 24 40-34 56 40H0z"/></svg>';
           if (!name) return;
-          const said = document.createElementNS("http://www.w3.org/2000/svg", "text");
+          const said = document.createElementNS(box.firstChild.namespaceURI, "text");
           for (const [k, v] of Object.entries({ x: 80, y: 60, "text-anchor": "middle", "font-size": Math.min(9, 250 / (name.length + 14)), "font-weight": 700, fill: "var(--color-ink)" })) said.setAttribute(k, v);
           said.textContent = `No picture at ${name}`;
           box.firstChild.append(said);

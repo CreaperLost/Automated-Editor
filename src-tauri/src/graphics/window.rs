@@ -77,7 +77,7 @@ mod tests {
             let still = window.view_at(0, 5_000_000, (w, h));
             assert!(still.is_still(), "{still:?}");
             let inside = window.view_at(2_500_000, 5_000_000, (w, h));
-            assert_eq!(inside.scale, window.size);
+            assert!((inside.scale - window.size).abs() < 1e-5);
             assert_eq!(inside.shift, [window.x * w, window.y * h]);
             assert!(window.view_at(5_000_000, 5_000_000, (w, h)).is_still());
         }
