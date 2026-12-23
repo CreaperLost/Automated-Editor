@@ -38,7 +38,7 @@ pub struct Profile {
     #[serde(default)]
     pub primary_domains: Vec<String>,
     pub sources: Sources,
-    /// The channel's narration voice (default: Will on Eleven v4 Turbo at 1.2x).
+    /// The channel's narration voice (default: Mark on Inworld TTS-2 Flash at 1.2x).
     #[serde(default)]
     pub voice: super::voice::VoiceSettings,
 }

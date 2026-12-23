@@ -112,13 +112,13 @@ const CHARACTERS = [
   {
     id: "mara",
     name: "Mara",
-    voice: "alloy",
+    voice: "Luna",
     note: "A tired inventor who talks to her machines",
     looks: ["mara-front.png", "mara-side.png", "mara-workshop.png"],
     makers: ["stickman", "still"],
     picture: keyPoint0,
   },
-  { id: "bolt", name: "Bolt", voice: "echo", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
+  { id: "bolt", name: "Bolt", voice: "Edward", note: "The robot who could not sleep", looks: ["bolt.png"], makers: [], picture: quote1 },
   { id: "grandpa-joe", name: "Grandpa Joe", voice: "", note: "", looks: [], makers: [], picture: null },
 ];
 
@@ -136,9 +136,9 @@ const VOICE_CHOICES = [
     "adam:male-American alice:female-British bella:female-American bill:male-American brian:male-American callum:male-Transatlantic charlie:male-Australian chris:male-American daniel:male-British eric:male-American george:male-British harry:male-American jessica:female-American laura:female-American liam:male-American lily:female-British matilda:female-American river:American roger:male-American sarah:female-American will:male-American",
   ),
   ...voices(
-    "OpenAI",
-    "openai/gpt-4o-mini-tts",
-    "alloy:American ash:male-American ballad:male-American coral:female-American echo:male-American fable:male-British nova:female-American onyx:male-American sage:female-American shimmer:female-American verse:male-American",
+    "Inworld",
+    "inworld/inworld-tts-2",
+    "Alex:male-American Ashley:female-American Blake:male-American Craig:male-British Deborah:female-American Edward:male-American Hades:male-American Luna:female-American Mark:male-American Olivia:female-British Ronald:male-British Theodore:male-American Wendy:female-British",
   ),
   ...voices(
     "Free draft",

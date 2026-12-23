@@ -350,7 +350,7 @@ pub struct ThumbnailGenerated {
 
 /// The thumbnail drawn from `brief` in the project's style (its colours, thumbnail rules and
 /// thumbnail references) by an image model on the user's OpenRouter key (PUB-1). Paid: about
-/// 7 cents with the default model.
+/// 4 cents with the default model.
 pub fn publish_thumbnail_generate_impl(
     state: &AppState,
     project_handle: &str,

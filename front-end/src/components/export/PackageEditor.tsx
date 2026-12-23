@@ -294,7 +294,7 @@ export const PackageEditor: React.FC<{
               })
             }
           >
-            Draw it (about 7 cents)
+            Draw it (about 4 cents)
           </Button>
           <div className="space-y-1" aria-label="Photos to put in it">
             <p className="text-meta text-studio-500">Photos to put in it (yours: a face, a product, a screen):</p>

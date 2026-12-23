@@ -681,7 +681,7 @@ fn speech_to_text(
         return Err(
             "The video has no subtitles and Parakeet isn't installed here, so there is no \
              transcript. Call `get` again with `online: true` to transcribe it with Scribe \
-             (about $0.40 an hour of sound, on the OpenRouter key), after the user says yes."
+             (about $0.20 an hour of sound, on the OpenRouter key), after the user says yes."
                 .into(),
         );
     };

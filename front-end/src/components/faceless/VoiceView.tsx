@@ -93,7 +93,7 @@ export const VoiceView: React.FC<{ refreshKey: unknown; ready: boolean; stale: b
         </Button>
         {!busy && (
           <Help>
-            Will (Eleven v4 Turbo) through OpenRouter, sped up 1.2×. Only scenes whose words changed are paid for again. Free draft reads it on this computer instead.
+            Mark (Inworld Flash) through OpenRouter, sped up 1.2×. Only scenes whose words changed are paid for again. Free draft reads it on this computer instead.
           </Help>
         )}
         {busy && <span className="text-meta text-studio-400 truncate">{busy}</span>}

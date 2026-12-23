@@ -1072,7 +1072,7 @@ mod tests {
     #[test]
     fn each_speaker_of_a_cast_gets_their_own_draft_voice() {
         let cast = draft_cast([
-            ("narrator", "alloy"),
+            ("narrator", "river"),
             ("Mara", "x1"),
             ("Lamp", "x2"),
             ("Old Tom", "x3"),
@@ -1090,7 +1090,7 @@ mod tests {
             ("Old Tom", "x3"),
             ("Lamp", "x2"),
             ("Mara", "x1"),
-            ("narrator", "alloy"),
+            ("narrator", "river"),
         ]);
         assert_eq!(again, cast);
         // Every voice is one the download brings.
@@ -1109,12 +1109,17 @@ mod tests {
     /// speaker's own gender.
     #[test]
     fn four_men_and_four_women_get_distinct_draft_voices() {
-        let men = [("A", "fable"), ("B", "onyx"), ("C", "echo"), ("D", "ash")];
+        let men = [
+            ("A", "Craig"),
+            ("B", "Hades"),
+            ("C", "Edward"),
+            ("D", "Mark"),
+        ];
         let women = [
             ("E", "coral"),
-            ("F", "nova"),
+            ("F", "Luna"),
             ("G", "sage"),
-            ("H", "shimmer"),
+            ("H", "Ashley"),
         ];
         let cast = draft_cast(men.into_iter().chain(women));
         let distinct: BTreeSet<&String> = cast.values().collect();
@@ -1125,33 +1130,38 @@ mod tests {
         for (name, _) in women {
             assert_eq!(cast[name].as_bytes()[1], b'f', "{cast:?}");
         }
-        assert!(cast["A"].starts_with('b'), "fable is British: {cast:?}");
+        assert!(cast["A"].starts_with('b'), "Craig is British: {cast:?}");
     }
 
     #[test]
     fn the_draft_follows_each_characters_own_voice() {
         let male = |v: &str| v.as_bytes()[1] == b'm';
-        // The dogfood's cast: Mara in onyx came out af_bella.
-        let cast = draft_cast([("Mara", "onyx"), ("Lamp", "nova"), ("narrator", "ash")]);
+        // The dogfood's cast: Mara in a male voice came out af_bella.
+        let cast = draft_cast([("Mara", "Hades"), ("Lamp", "Luna"), ("narrator", "Mark")]);
         assert!(male(&cast["Mara"]), "{cast:?}");
         assert!(!male(&cast["Lamp"]), "{cast:?}");
         assert_eq!(cast["narrator"], VOICE);
         // A British voice gets a British one first.
-        let cast = draft_cast([("A", "openai/echo"), ("B", "fable"), ("C", "shimmer")]);
+        let cast = draft_cast([("A", "inworld/Edward"), ("B", "Craig"), ("C", "Ashley")]);
         assert!(cast["B"].starts_with("bm_"), "{cast:?}");
         assert!(male(&cast["A"]), "{cast:?}");
         assert!(!male(&cast["C"]));
         // A fifth man shares a male voice rather than read as a woman; a speaker with an
         // unknown voice takes what is left.
-        let men = [("A", "echo"), ("B", "onyx"), ("C", "verse"), ("D", "ash")];
-        let cast = draft_cast(men.into_iter().chain([("E", "ballad"), ("F", "?")]));
+        let men = [
+            ("A", "Edward"),
+            ("B", "Hades"),
+            ("C", "Theodore"),
+            ("D", "Mark"),
+        ];
+        let cast = draft_cast(men.into_iter().chain([("E", "Blake"), ("F", "?")]));
         assert!(
             ["A", "B", "C", "D", "E"].iter().all(|s| male(&cast[*s])),
             "{cast:?}"
         );
         assert!(!male(&cast["F"]), "{cast:?}");
         // A character whose voice is a draft voice reads in it; an ElevenLabs voice counts
-        // like an OpenAI one.
+        // like an Inworld one.
         let cast = draft_cast([("A", "bm_lewis"), ("B", "lily"), ("C", "AF_NICOLE")]);
         assert_eq!(cast["A"], "bm_lewis");
         assert_eq!(cast["B"], "bf_emma");

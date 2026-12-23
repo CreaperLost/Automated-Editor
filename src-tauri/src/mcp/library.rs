@@ -166,7 +166,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         unless `look`; no `query`: its groups; `query`: what the beat shows), show (`name` = \
         a picture or a group: a board of them), use (`name` into `graphic`: copied into its \
         folder as one undo step; or a `file` and its `source`; or a web `file` and its `page`), \
-        draw (`brief`: drawn in the look, paid, about 7 cents, only where no library picture \
+        draw (`brief`: drawn in the look, paid, about 4 cents, only where no library picture \
         fits; `mark`). Photos (the user's \
         own, for thumbnails): list/show (a board), save (`file`, `note` what it is: only the \
         user's), remove. Characters (a series' cast): list, show, save (`name`, `set` {voice, \

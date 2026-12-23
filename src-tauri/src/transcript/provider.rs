@@ -16,7 +16,7 @@ pub enum ProviderKind {
     /// ElevenLabs Scribe, a cloud API.
     #[serde(rename = "elevenlabs")]
     ElevenLabs,
-    /// ElevenLabs Scribe v2 through OpenRouter, on the OpenRouter key.
+    /// ElevenLabs Scribe v3 through OpenRouter, on the OpenRouter key.
     #[serde(rename = "openrouter")]
     OpenRouter,
 }
