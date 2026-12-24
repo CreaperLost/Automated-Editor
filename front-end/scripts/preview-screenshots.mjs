@@ -194,9 +194,21 @@ try {
     // The same menu on a caption and on a layout section (folded lanes open on hover).
     for (const [selector, name] of [["[data-caption-index]", "caption"], ["[data-layout-section]", "layout"]]) {
       const block = page.locator(selector).first();
-      await block.scrollIntoViewIfNeeded();
-      await block.hover({ force: true });
-      await rightClick(block);
+      // Scrolling can take the pointer off the lane, which folds it and takes the block away: hover
+      // again right before each try.
+      for (let tries = 1; ; tries++) {
+        try {
+          await block.scrollIntoViewIfNeeded({ timeout: 5000 });
+          await block.hover({ force: true, timeout: 5000 });
+          await page.waitForTimeout(300);
+          await block.click({ button: "right", timeout: 5000 });
+          await page.getByRole("menu").waitFor({ timeout: 5000 });
+          break;
+        } catch (error) {
+          if (tries === 3) throw error;
+          await page.mouse.move(0, 0);
+        }
+      }
       await shot(`2-timeline-menu-${name}`);
       await page.keyboard.press("Escape");
     }

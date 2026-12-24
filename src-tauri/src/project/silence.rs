@@ -1093,6 +1093,7 @@ mod tests {
             in_us: 0,
             duration_us: 16_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };

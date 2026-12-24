@@ -1275,6 +1275,7 @@ mod tests {
             in_us: 0,
             duration_us,
             link: None,
+            follows: None,
             fit: Default::default(),
             speed: 1.0,
         }

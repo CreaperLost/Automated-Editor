@@ -332,6 +332,7 @@ pub fn timeline(
         in_us,
         duration_us: length,
         link: Some("l1".into()),
+        follows: None,
         fit: Default::default(),
         speed: 1.0,
     };
@@ -631,6 +632,7 @@ fn media_stretch(
         in_us: if asset.is_still() { 0 } else { from_us },
         duration_us: duration,
         link: None,
+        follows: None,
         fit: Default::default(),
         speed: 1.0,
     };
@@ -1486,6 +1488,7 @@ mod tests {
             in_us: 100,
             duration_us: 10_000_000,
             link: None,
+            follows: None,
             fit: Default::default(),
             speed: 1.0,
         });

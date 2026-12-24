@@ -577,13 +577,14 @@ impl Preset {
     }
 
     /// Whether graphics are kept off the speaker's face (GFX-12): the choices'
-    /// `graphics.clearFace`, else for a gaming preset.
-    pub fn clear_face(&self) -> bool {
+    /// `graphics.clearFace`, else always on a `whole_video` (OVL-1), and in shorts for a gaming
+    /// preset: a talking-head short may lay a graphic over part of a big face.
+    pub fn clear_face(&self, whole_video: bool) -> bool {
         self.choices
             .get("graphics")
             .and_then(|g| g.get("clearFace"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| self.keeps_game_moments())
+            .unwrap_or_else(|| whole_video || self.keeps_game_moments())
     }
 
     /// A gaming preset: one whose cleanup keeps the game's moments.
@@ -1064,6 +1065,16 @@ mod tests {
         let value = stored(&tall).unwrap();
         assert_eq!(value["presetChanges"]["layout"]["aspectRatio"], "16:9");
         assert_eq!(read(value).unwrap().layout.aspect_ratio, "16:9");
+    }
+
+    #[test]
+    fn a_whole_video_keeps_graphics_off_the_face_in_every_preset() {
+        for name in [DEFAULT, GTA6] {
+            assert!(store::resolve(name).clear_face(true), "{name}");
+        }
+        // In a talking-head short part of a big face may go under a graphic.
+        assert!(!store::resolve(DEFAULT).clear_face(false));
+        assert!(store::resolve(GTA6).clear_face(false));
     }
 
     #[test]

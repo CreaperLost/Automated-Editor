@@ -19,6 +19,7 @@ import {
 import { Badge, Button, IconButton, Notice, Segmented, Tabs } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api } from "../../lib/ipc";
+import { frameThumb } from "../../lib/frameThumbs";
 import { listenTo } from "../../lib/windowSync";
 import type { Asset, Clip } from "../../lib/types";
 import { GraphicsPanel } from "../graphics/GraphicsPanel";
@@ -83,20 +84,26 @@ const AssetThumbnail: React.FC<{ asset: Asset; clip?: Clip; icon: React.Componen
       return;
     }
     let stale = false;
-    const made: Promise<string | null> = graphic
-      ? // Halfway in: past the fade in, before the fade out.
-        api.projectFrameThumbnail(handle, clip!.startUs + Math.floor(clip!.durationUs / 2), 160)
-      : api
-          .projectClipThumbnails(handle, asset.id, picture!, [asset.kind === "image" ? 0 : Math.floor(asset.durationUs / 2)], 72)
-          .then(([got]) => (typeof got === "string" ? got : null));
-    void made
-      .then((got) => {
-        keepThumbnail(key, got);
-        if (!stale) setUrl(got);
-      })
-      .catch(() => !stale && setUrl(null));
+    const keep = (got: string | null) => {
+      keepThumbnail(key, got);
+      if (!stale) setUrl(got);
+    };
+    const none = () => {
+      if (!stale) setUrl(null);
+    };
+    let drop: (() => void) | undefined;
+    if (graphic) {
+      // Halfway in: past the fade in, before the fade out.
+      drop = frameThumb({ handle, atUs: clip!.startUs + Math.floor(clip!.durationUs / 2), done: keep, failed: none });
+    } else {
+      void api
+        .projectClipThumbnails(handle, asset.id, picture!, [asset.kind === "image" ? 0 : Math.floor(asset.durationUs / 2)], 72)
+        .then(([got]) => keep(typeof got === "string" ? got : null))
+        .catch(none);
+    }
     return () => {
       stale = true;
+      drop?.();
     };
     // `clip` is part of `key`.
   }, [key, handle, graphic, picture, asset.missing]);

@@ -109,7 +109,7 @@ Treat as settled; don't ask again.
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
   copied for a video goes on the project before its first graphic.
 - Graphic text is at least 2.8% of the screen's short side (GAP-030).
-- Sounds on graphics: in tutorials only when asked; in GTA and gaming videos add fitting ones
+- Sounds on graphics: in tutorials only when asked (they help there, 24 Dec); in GTA and gaming videos add fitting ones
   unasked (23 Dec). New sounds are added beside old ones, for variety. As few effect tracks as
   possible. Effects "you feel but don't notice".
 - GTA and gaming (the `GTA 6` preset holds these): cut by the speech, not the game sound; layouts
@@ -120,7 +120,8 @@ Treat as settled; don't ask again.
   full stops; the game's own subtitles don't matter.
 - The channels George compares with are FoltynGaming, W1ndz and Caylus. Style changes taken from them
   are proposed first.
-- Captions: off in long-form, on in shorts; never under a full-frame graphic.
+- Captions: off in long-form, on in shorts; never under a full-frame graphic. Gaming looks
+  (24 Dec): GTA 6 keeps "Word colour" in orange with a thick outline, Gaming keeps Pop.
 - Blur, remove and Presenter are not used in George's videos until [LAY-6](ROADMAP.md#lay-6).
 - Zooms glide on the edited timeline. History up to 2 GB per project, no step cap; a checkpoint
   before every agent run.
@@ -151,6 +152,7 @@ Treat as settled; don't ask again.
   pacing heat strip. Multi-angle editing: "multi-camera" means layout keys.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
+- For gaming (GTA-2): a pixelated reveal, a soft-edged split with the face left, confetti. Dropped 24 Dec.
 - A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).
 - Screen OCR (too heavy); selling features on caption accuracy.
@@ -221,4 +223,3 @@ None of these blocks other work.
 
 1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
    page.
-2. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.

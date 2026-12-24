@@ -918,6 +918,7 @@ pub fn append_slices(
                 while ids.contains(&clip.id) {
                     clip.id = format!("{id}-p{n}");
                     clip.link = link.as_ref().map(|l| format!("{l}-p{n}"));
+                    clip.follows = None;
                     n += 1;
                 }
                 ids.insert(clip.id.clone());

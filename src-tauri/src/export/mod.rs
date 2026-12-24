@@ -1679,9 +1679,9 @@ impl SceneEvaluator {
                 GraphicSlot::Full | GraphicSlot::OverFace
             )
         });
-        let wanted = *self
-            .clear_face
-            .get_or_init(|| crate::preset::of(&self.document).clear_face());
+        let wanted = *self.clear_face.get_or_init(|| {
+            crate::preset::of(&self.document).clear_face(self.document.short_layout.is_none())
+        });
         if !wanted || !whole || clip.duration_us > LONGEST_US {
             return None;
         }
@@ -1696,6 +1696,10 @@ impl SceneEvaluator {
             // Playback never waits: it moves the graphic once it is measured.
             let wait = self.settled || !self.decode_limit.interactive;
             let drawn = clear::drawn(render, wait)?;
+            if drawn.is_hit(clip.duration_us) {
+                self.graphic_moves.borrow_mut().insert(key, None);
+                return None;
+            }
             let looks = (clip.duration_us / LOOK_US).clamp(2, 40);
             let mut around = clear::Around::default();
             for i in 0..looks {
@@ -2281,7 +2285,8 @@ impl SceneEvaluator {
     /// Timeline stretches where clicks, drags, scrolls, a resting pointer or the caret land on
     /// the camera bubble showing then, found on the style's own canvas size (not this
     /// evaluator's), so the preview and every export size hide it at the same moments. Only
-    /// bubbles over a fitted screen: where the screen fills, its view moves with the zooms.
+    /// bubbles over a fitted screen: where the screen fills, its view moves with the zooms, and
+    /// a big tall card has the screen beside it.
     fn find_bubble_hidden(&self) -> Vec<(u64, u64)> {
         use crate::bubble_hide::{hide_ranges, hits, on_bubble, probes, ENTER_MARGIN, STAY_MARGIN};
         use crate::layouts::Layout;
@@ -2301,7 +2306,13 @@ impl SceneEvaluator {
             let Layout::Bubble(bubble) = shown else {
                 continue;
             };
-            if bubble.screen.fills(width, height) || bubbles.iter().any(|(b, _)| b == bubble) {
+            if bubble.screen.fills(width, height)
+                || crate::layouts::arrange::stands_beside(
+                    bubble,
+                    crate::layouts::arrange::Canvas::new(width, height),
+                )
+                || bubbles.iter().any(|(b, _)| b == bubble)
+            {
                 continue;
             }
             let ranges = resolved.ranges_where(|l| l == shown);
@@ -5143,6 +5154,7 @@ mod tests {
                 in_us: 0,
                 duration_us: 5_000_000,
                 link: None,
+                follows: None,
                 fit: crate::sequence::Fit::Contain,
                 speed: 1.0,
             });
@@ -5199,6 +5211,7 @@ mod tests {
             in_us: 1_000_000,
             duration_us: 9_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5395,6 +5408,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5463,6 +5477,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5543,6 +5558,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5619,6 +5635,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5697,6 +5714,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5741,6 +5759,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -6207,6 +6226,39 @@ mod tests {
             .any(|l| l.role == crate::render::LayerRole::Webcam));
     }
 
+    /// The screen sits beside a big tall card, so work where the card stands is not under it.
+    #[test]
+    fn a_tall_card_beside_the_screen_never_hides() {
+        let dir = tempfile::tempdir().unwrap();
+        let clicks = [
+            click_line(0, 1_000_000, 0.85, 0.5),
+            click_line(1, 1_050_000, 0.5, 0.5),
+        ];
+        let (folder, mut document) = telemetry_project(
+            dir.path(),
+            &[
+                ("geometry.jsonl", &[GEOMETRY]),
+                ("events.jsonl", &[clicks[0].as_str(), clicks[1].as_str()]),
+            ],
+        );
+        let webcam_shows = |document: &EditDocument| {
+            scenes(&folder, document.clone(), 320, 180)
+                .scene_at(1_000_000)
+                .unwrap()
+                .layers
+                .iter()
+                .any(|l| l.role == crate::render::LayerRole::Webcam && l.opacity == 1.0)
+        };
+        document.layouts.base = crate::layouts::built_in("Tall card").unwrap();
+        assert!(webcam_shows(&document));
+        // In the middle it stands over the screen: it still gets out of the way.
+        let crate::layouts::Layout::Bubble(card) = &mut document.layouts.base else {
+            unreachable!()
+        };
+        card.spot = crate::layouts::BubbleSpot::Center;
+        assert!(!webcam_shows(&document));
+    }
+
     #[test]
     fn clicks_sound_on_their_own_quiet_lane_that_mutes() {
         let dir = tempfile::tempdir().unwrap();
@@ -6340,6 +6392,7 @@ mod tests {
             in_us: 0,
             duration_us: 800_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -6389,6 +6442,7 @@ mod tests {
             in_us: 0,
             duration_us: 800_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });

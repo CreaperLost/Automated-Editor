@@ -30,7 +30,8 @@ pub enum State {
 #[serde(rename_all = "camelCase")]
 pub struct JobView {
     pub id: u64,
-    /// What sort of task: `voice`, `matte`, `face`, `transcribe`, `download`, `graphics`.
+    /// What sort of task: `voice`, `matte`, `face`, `transcribe`, `download`, `graphics`,
+    /// `colour`.
     pub kind: String,
     /// "Cleaning up your voice".
     pub title: String,

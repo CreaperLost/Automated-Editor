@@ -9,6 +9,7 @@ import { EditorTopBar } from "./components/navigation/EditorTopBar";
 import { StatusBar } from "./components/navigation/StatusBar";
 import { Button, Notice } from "./components/ui";
 import { followJobs } from "./stores/jobsStore";
+import { finishBeforeClosing, watchChanges } from "./lib/closing";
 import { useExportPage } from "./stores/exportPageStore";
 import { useShortsStore } from "./stores/shortsStore";
 import { exportTargets } from "./lib/exportTargets";
@@ -91,6 +92,11 @@ export const App: React.FC = () => {
   const [exportDestination, setExportDestination] = useState("");
   const [exportJob, setExportJob] = useState<ExportStatus>();
   useEffect(followJobs, []);
+  // Closing the window saves what is still being changed first.
+  useEffect(() => {
+    const stops = [watchChanges(), listenTo("aeroedits-closing", () => void finishBeforeClosing().finally(() => api.windowClose()))];
+    return () => stops.forEach((stop) => stop());
+  }, []);
   // The Export page, in place of the editor (UI-32); it belongs to the project it was opened for.
   const exportPage = useExportPage((s) => (s.open && s.open.projectHandle === project?.projectHandle ? s.open : null));
   const openExport = () => {

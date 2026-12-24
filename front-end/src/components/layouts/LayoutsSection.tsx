@@ -330,7 +330,7 @@ export const LayoutsSection: React.FC = () => {
           >
             {busy === "Picking layouts" ? "Picking…" : "Pick from the recording"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setShowPick((v) => !v)} aria-expanded={showPick}>
+          <Button size="sm" variant="secondary" onClick={() => setShowPick((v) => !v)} aria-expanded={showPick} title="What it picks by: short shots, quiet parts, the opening line">
             Rules
           </Button>
         </div>
@@ -379,7 +379,7 @@ export const LayoutsSection: React.FC = () => {
             <Switch checked={pick.hook} onChange={(hook) => setPick({ hook })} label="Camera for the opening line" />
             <Switch checked={pick.paced} onChange={(paced) => setPick({ paced })} label="Short shots: screen 2-8 s, camera 2-5 s, then a punch-in" />
             {pick.paced && (
-              <RangeRow label="Shots a minute" value={pick.shotsPerMinute} min={1} max={10} step={1} unit="" onChange={(shotsPerMinute) => setPick({ shotsPerMinute })} />
+              <RangeRow label="Shots a minute, at most" value={pick.shotsPerMinute} min={1} max={10} step={1} unit="" onChange={(shotsPerMinute) => setPick({ shotsPerMinute })} />
             )}
           </div>
         )}

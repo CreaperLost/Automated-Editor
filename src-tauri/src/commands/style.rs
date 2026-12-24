@@ -95,7 +95,8 @@ pub fn lut_import_impl(
 }
 
 /// What the open project's camera footage needs to look right (GRD-1). Changes nothing. Slow
-/// (it reads frames through every camera file), so no lock is held meanwhile.
+/// (it reads frames through every camera file), so no lock is held meanwhile, and it shows in
+/// the list of background work, where it can be paused and stopped.
 pub fn camera_colour_impl(
     state: &AppState,
     project_handle: Option<String>,
@@ -108,7 +109,21 @@ pub fn camera_colour_impl(
         }
         (reader.root().to_path_buf(), reader.document().clone())
     };
-    crate::render::auto_grade::measure_camera(&root, &document)
+    let job = crate::jobs::start(
+        crate::jobs::Task::new(
+            format!("colour {}", root.display()),
+            "Measuring your camera's colours",
+            "Auto sets the camera's brightness and white balance from your own footage.",
+        )
+        .pausable(),
+    );
+    let result = crate::render::auto_grade::measure_camera(&root, &document, &mut |fraction| {
+        job.progress(fraction, None);
+        !job.stop_point()
+    });
+    // Stopped, its line goes: Auto is there to start it again. The panel says what failed.
+    drop(job);
+    result
 }
 
 /// Redraws the open project after a style it may use changed: the preview and every graphic.

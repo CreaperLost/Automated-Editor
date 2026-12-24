@@ -203,6 +203,41 @@ fn put_all(
             }
         }
     }
+    let clips: Vec<(String, String)> = done.graphics.clone();
+    let placed = items
+        .iter()
+        .filter(|i| matches!(i, Under::Graphic { .. }))
+        .zip(&clips);
+    // Once every graphic is on, so one that starts with another shares its sound (SND-14).
+    for (item, (asset, clip)) in placed {
+        let Under::Graphic {
+            from,
+            at_us,
+            variables,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        let template = match from {
+            GraphicFrom::Template { template } => Some(template.as_str()),
+            _ => None,
+        };
+        let Some(edit) = &mut shorts[index].edit else {
+            continue;
+        };
+        let mut own = done.document.clone();
+        own.sequence = edit.sequence.clone();
+        let (made, sound) = crate::commands::graphics::with_sound(
+            own, into, asset, clip, template, variables, *at_us,
+        );
+        if let Some(sound) = sound {
+            edit.sequence = made.sequence;
+            done.document.assets = made.assets;
+            done.lines
+                .push(format!("{}: sound \"{sound}\"", clock(*at_us)));
+        }
+    }
     if !done.graphics.is_empty() && take_short::uncut(&shorts[index]) {
         done.lines.push(UNCUT.to_string());
     }

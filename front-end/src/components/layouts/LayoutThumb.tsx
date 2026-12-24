@@ -46,8 +46,20 @@ function boxes(layout: Layout, w: number, h: number): { screen?: Box; camera?: B
       const r = layout.shape === "circle" ? bw / 2 : layout.shape === "squircle" ? bw * 0.3 : (Math.min(bw, bh) * layout.roundnessPct) / 100;
       // A big tall card at a side: the screen sits beside it (`beside_card`).
       if (tall && layout.sizePct > 60 && landscape && !fills(layout.screen) && (col === 0 || col === 2)) {
-        const screen = col === 0 ? fitted(x + bw, 0, w - x - bw, h, false) : fitted(0, 0, x, h, false);
-        return { screen, camera: { x, y, w: bw, h: bh, r } };
+        // Both end at the same height; the screen loses up to a tenth of its width for it.
+        const at = (ch: number) => {
+          const cw = (ch * 9) / 16;
+          const cx = col === 0 ? x : x + bw - cw;
+          return { cw, cx, screen: col === 0 ? fitted(cx + cw, 0, w - cx - cw, h, false) : fitted(0, 0, cx, h, false) };
+        };
+        let ch = bh;
+        while (ch > 1 && at(ch).screen.h / 0.9 < ch) ch -= h / 200;
+        const { cw, cx, screen } = at(ch);
+        const tall = Math.max(ch, screen.h);
+        return {
+          screen: { ...screen, y: (h - tall) / 2, h: tall },
+          camera: { x: cx, y: (h - ch) / 2, w: cw, h: ch, r: (cw * layout.roundnessPct) / 100 },
+        };
       }
       return { screen: fitted(0, 0, w, h, fills(layout.screen)), camera: { x, y, w: bw, h: bh, r } };
     }

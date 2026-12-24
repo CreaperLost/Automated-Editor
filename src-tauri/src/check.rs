@@ -2018,10 +2018,21 @@ fn against_script(out: &mut Builder, root: &Path, speech: &[(Transcript, Timelin
 }
 
 /// Directions to the editor (DIR-1) whose words are still in the edit. No fix: a sentence that
-/// only happens to start with the word must never go with the others.
+/// only happens to start with the word must never go with the others. A note whose words the
+/// transcript no longer has (corrected, or transcribed again) says nothing about the edit.
 fn directions_heard(out: &mut Builder, root: &Path, document: &EditDocument) {
     let mut notes = crate::notes::load(root).unwrap_or_default();
     crate::notes::add_spoken(root, document, &mut notes);
+    let said = crate::directions::find(root, document);
+    notes.retain(|note| {
+        note.spoken.as_ref().is_some_and(|spoken| {
+            said.iter().any(|d| {
+                d.media == note.at.media
+                    && note.at.source_us < d.end_us
+                    && d.start_us < spoken.end_us
+            })
+        })
+    });
     for view in crate::notes::placed(notes, document) {
         let Some((start, end)) = view.heard else {
             continue;
@@ -2890,6 +2901,7 @@ mod tests {
                     in_us: 0,
                     duration_us: 3 * S,
                     link: None,
+                    follows: None,
                     fit: crate::sequence::Fit::Contain,
                     speed: 1.0,
                 });
@@ -2950,6 +2962,25 @@ mod tests {
             (Some(10 * S), Some(11 * S + 400 * MS))
         );
         assert!(found.fix.is_none() && found.detail.contains("zoom in."));
+        // The transcript is corrected: the note kept from before is not a direction any more.
+        let mut kept = Vec::new();
+        assert!(crate::notes::add_spoken(dir.path(), &doc, &mut kept));
+        crate::notes::save(dir.path(), &kept).unwrap();
+        assert!(heard(&doc).is_some());
+        let said = |word: &'static str| {
+            [
+                ("Hello.", 5_000, 6_000),
+                (word, 10_000, 10_400),
+                ("zoom", 10_500, 10_900),
+                ("in.", 11_000, 11_400),
+                ("Next.", 12_000, 13_000),
+            ]
+        };
+        save_words(dir.path(), &said("We"));
+        assert!(heard(&doc).is_none());
+        save_words(dir.path(), &said("Editor,"));
+        assert!(heard(&doc).is_some());
+        crate::notes::save(dir.path(), &[]).unwrap();
         cut(&mut doc, &[(10 * S, 11 * S + 400 * MS)]);
         assert!(heard(&doc).is_none());
         // Its note stays at the place the words were, still open.

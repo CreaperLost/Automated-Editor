@@ -3,6 +3,7 @@ import { Download, Image as ImageIcon, Loader2, Play, Plus, RotateCw, Sparkles, 
 import { Badge, Button, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { api, isTauriEnvironment } from "../../lib/ipc";
+import { frameThumb } from "../../lib/frameThumbs";
 import { seekPlayback, togglePlayback } from "../../lib/playbackControl";
 import type {
   GraphicCard,
@@ -734,15 +735,17 @@ const ProjectGraphicRow: React.FC<{
     }
     let stale = false;
     // Halfway in: past the fade in, before the fade out.
-    void api
-      .projectFrameThumbnail(handle, first[1] + Math.floor(first[2] / 2), 224)
-      .then((url) => {
+    const drop = frameThumb({
+      handle,
+      atUs: first[1] + Math.floor(first[2] / 2),
+      done: (url) => {
         keepThumbnail(key, url);
         if (!stale) setThumbnail(url);
-      })
-      .catch(() => undefined);
+      },
+    });
     return () => {
       stale = true;
+      drop();
     };
     // `first` is part of `key`.
   }, [key, handle, settled, ready]);

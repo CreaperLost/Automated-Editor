@@ -1250,6 +1250,7 @@ mod tests {
             in_us: (in_s * 1e6) as u64,
             duration_us: (length_s * 1e6) as u64,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         }
