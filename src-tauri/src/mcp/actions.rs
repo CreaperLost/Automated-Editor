@@ -2001,13 +2001,16 @@ fn mouth_noises(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 }
 
 /// Automatic mode's check before a pass cuts `cut_us` from the video (`guard: true`): why it
-/// waits for the user instead, if it should. A pass cutting more than a quarter of the video,
-/// or the cleanup coming to more than a third of what was recorded for it (pauses aside), looks
-/// wrong. A take (`key` the voice of a take short) is cut much tighter: it is not guarded.
+/// waits for the user instead, if it should. A pass cutting more than a quarter of the video
+/// looks wrong, or more than half when it only cuts gaps between words (`no_words`): slow
+/// speech is a third pauses (George's 8 Dec tutorial: 34%). So does the whole cleanup coming to
+/// more than half of what was recorded for it (its pauses aside). A take (`key` the voice of a
+/// take short) is cut much tighter: it is not guarded.
 fn cut_looks_wrong(
     ctx: &Ctx,
     before: &Open,
     cut_us: u64,
+    no_words: bool,
     key: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (take, recorded) = with_reader(ctx.state, |reader| {
@@ -2041,15 +2044,20 @@ fn cut_looks_wrong(
         return Ok(None);
     }
     let after = before.duration.saturating_sub(cut_us);
-    Ok(if cut_us.saturating_mul(4) > before.duration {
+    let (share, called) = if no_words {
+        (2, "half")
+    } else {
+        (4, "a quarter")
+    };
+    Ok(if cut_us.saturating_mul(share) > before.duration {
         Some(format!(
-            "it would cut {} of {} (more than a quarter)",
+            "it would cut {} of {} (more than {called})",
             clock(cut_us),
             clock(before.duration)
         ))
-    } else if recorded > 0 && recorded.saturating_sub(after).saturating_mul(3) > recorded {
+    } else if recorded > 0 && recorded.saturating_sub(after).saturating_mul(2) > recorded {
         Some(format!(
-            "the cleanup would come to {} of the {} recorded (more than a third)",
+            "the cleanup would come to {} of the {} recorded (more than half)",
             clock(recorded.saturating_sub(after)),
             clock(recorded)
         ))
@@ -2470,7 +2478,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
     )];
     // A short's take is cut much tighter than a video: the guard is for the video.
     let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => cut_looks_wrong(ctx, &before, total, None)?.map(|reason| held(&reason)),
+        true => cut_looks_wrong(ctx, &before, total, args.mode == SilenceMode::Gaps, None)?
+            .map(|reason| held(&reason)),
         false => None,
     };
     if let Some(line) = &hold {
@@ -3033,9 +3042,8 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     }
     // A short's take is cut much tighter than a video: the guard is for the video.
     let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => {
-            cut_looks_wrong(ctx, &before, cut + blip_us, Some(&key))?.map(|reason| held(&reason))
-        }
+        true => cut_looks_wrong(ctx, &before, cut + blip_us, false, Some(&key))?
+            .map(|reason| held(&reason)),
         false => None,
     };
     if let Some(line) = &hold {
@@ -4291,7 +4299,7 @@ pub struct FootageItemArgs {
     /// For a graphic: how it shows. `full` (the whole frame: the graphic is the point),
     /// `screen` (split: the face above, the graphic in the screen's part, footage or not) or
     /// `overFace` (the face fills the frame and the graphic is drawn over it, see-through:
-    /// callouts, labels, arrows). Picked before it renders, so it renders once. Default full.
+    /// callouts, labels, arrows; over 6 words it goes to `screen`). Picked before it renders, so it renders once. Default full.
     #[serde(default)]
     pub mode: Option<crate::shorts::GraphicSlot>,
     /// Or a graphic: a template name, a library item, or one of the video's graphics (its id
@@ -4467,6 +4475,8 @@ fn put_under(
     args: &ShortFootageArgs,
 ) -> Result<Vec<Output>, String> {
     use crate::under_take::{GraphicFrom, Under};
+    // Graphics with more to read than fits beside the face: split instead of over it.
+    let mut split = Vec::new();
     let items = with_reader(ctx.state, |reader| {
         let take = short.take.as_ref().ok_or("No take")?;
         let take_words = store::load_transcript(reader.root(), &take.voice)?;
@@ -4505,13 +4515,17 @@ fn put_under(
                 _ => return Err(at("give one of `template`, `library` or `graphic`".into())),
             };
             if let Some(from) = graphic {
+                let mode = room_beside_face(item.mode, &item.variables);
+                if mode != item.mode {
+                    split.push(n + 1);
+                }
                 out.push(Under::Graphic {
                     from,
                     at_us,
                     length_us: to.map(|t| t.saturating_sub(at_us)).filter(|l| *l > 0),
                     name: item.name.clone(),
                     variables: item.variables.clone(),
-                    mode: item.mode,
+                    mode,
                 });
                 continue;
             }
@@ -4589,7 +4603,43 @@ fn put_under(
         short.id
     )];
     lines.extend(done);
+    if !split.is_empty() {
+        let items: Vec<String> = split.iter().map(usize::to_string).collect();
+        lines.push(format!(
+            "Item {} went to `screen` (the face above, the graphic below): over the face there is \
+             room for {OVER_FACE_WORDS} words.",
+            items.join(", ")
+        ));
+    }
     text(applied(ctx, "short_footage", before, lines)?)
+}
+
+/// The most words a graphic over the face shows: more must shrink too small to read on a phone
+/// to leave the face free (George's test short, 24 Dec).
+const OVER_FACE_WORDS: usize = 6;
+
+/// `mode`, or the split when the graphic has more to read than fits over the face.
+fn room_beside_face(
+    mode: Option<crate::shorts::GraphicSlot>,
+    variables: &serde_json::Map<String, Value>,
+) -> Option<crate::shorts::GraphicSlot> {
+    use crate::shorts::GraphicSlot;
+    match mode {
+        Some(GraphicSlot::OverFace) if words_to_read(variables) > OVER_FACE_WORDS => {
+            Some(GraphicSlot::Screen)
+        }
+        mode => mode,
+    }
+}
+
+/// The words a graphic's `variables` put on screen: numbers, colours and links are not read.
+fn words_to_read(variables: &serde_json::Map<String, Value>) -> usize {
+    variables
+        .values()
+        .filter_map(Value::as_str)
+        .flat_map(str::split_whitespace)
+        .filter(|w| w.chars().any(char::is_alphabetic) && !w.starts_with('#') && !w.contains("://"))
+        .count()
 }
 
 /// The id of the take short `wanted` names (its id or title), for cleaning its take.
@@ -9433,6 +9483,22 @@ mod tests {
     }
 
     #[test]
+    fn a_graphic_with_much_to_read_goes_beside_the_face_not_over_it() {
+        use crate::shorts::GraphicSlot::{Full, OverFace, Screen};
+        let vars = |v: Value| v.as_object().unwrap().clone();
+        let long = vars(json!({ "statement": "Only one chain has high potential: Solana" }));
+        assert_eq!(room_beside_face(Some(OverFace), &long), Some(Screen));
+        assert_eq!(room_beside_face(Some(Full), &long), Some(Full));
+        assert_eq!(room_beside_face(None, &long), None);
+        // Numbers, colours and settings are not read.
+        let short = vars(
+            json!({ "label": "Bitcoin below", "number": "50,000", "prefix": "$",
+                                 "glow": "#ff0000", "cue": 0.3 }),
+        );
+        assert_eq!(room_beside_face(Some(OverFace), &short), Some(OverFace));
+    }
+
+    #[test]
     fn an_agent_moves_and_removes_a_graphic() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -10435,6 +10501,12 @@ mod tests {
         assert!(held.contains("Not applied: it would cut"), "{held}");
         assert!(held.contains("more than a quarter"), "{held}");
         assert_eq!(length(&ctx), before, "a held pass changes nothing");
+        // Gaps between words may go up to half of the video without asking.
+        let open = opened(&ctx).unwrap();
+        let wrong = |cut: u64, no_words| cut_looks_wrong(&ctx, &open, cut, no_words, None).unwrap();
+        assert!(wrong(open.duration * 34 / 100, false).is_some());
+        assert_eq!(wrong(open.duration * 34 / 100, true), None);
+        assert!(wrong(open.duration * 60 / 100, true).is_some());
         // A pass that looks right applies in the same one call: muting, guarded by the words.
         let muted = call(&ctx, "mouth_noises", json!({ "guard": true })).unwrap();
         assert!(muted.contains("Muted 1."), "{muted}");

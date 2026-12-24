@@ -532,14 +532,13 @@ impl Preset {
     }
 
     /// Whether graphics are kept off the speaker's face (GFX-12): the choices'
-    /// `graphics.clearFace`, else always on a `whole_video` (OVL-1), and in shorts for a gaming
-    /// preset: a talking-head short may lay a graphic over part of a big face.
-    pub fn clear_face(&self, whole_video: bool) -> bool {
+    /// `graphics.clearFace`, else always, in videos and shorts alike (George, 23 and 24 Dec).
+    pub fn clear_face(&self) -> bool {
         self.choices
             .get("graphics")
             .and_then(|g| g.get("clearFace"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| whole_video || self.is_gaming())
+            .unwrap_or(true)
     }
 
     /// A gaming preset with graphics: one that hunts the video's jokes, fails and wins.
@@ -840,7 +839,7 @@ mod tests {
     fn gaming_states_its_defaults() {
         let gaming = builtin().into_iter().find(|p| p.name == GAMING).unwrap();
         let document = reset(&switch(&EditDocument::default(), GAMING).unwrap(), None).unwrap();
-        assert!(gaming.graphic_sounds() && gaming.clear_face(false));
+        assert!(gaming.graphic_sounds() && gaming.clear_face());
         assert!(!document.cleanup.mute_only);
         assert!(!document.captions.enabled);
         assert_eq!(document.layout.screen_scale_pct, 100.0);
@@ -849,7 +848,7 @@ mod tests {
         // Tutorial is unchanged by it.
         let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
         let tutorial = of(&tutorial);
-        assert!(!tutorial.graphic_sounds() && !tutorial.clear_face(false));
+        assert!(!tutorial.graphic_sounds() && tutorial.clear_face());
         let summary = workflow::summary(&gaming);
         assert!(summary.starts_with("Gaming (built in)"), "{summary}");
         assert!(
@@ -871,7 +870,7 @@ mod tests {
             serde_json::json!({ "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }),
         );
         saved.validate().unwrap();
-        assert!(saved.graphic_sounds() && saved.clear_face(false));
+        assert!(saved.graphic_sounds() && saved.clear_face());
     }
 
     #[test]
@@ -1002,13 +1001,10 @@ mod tests {
     }
 
     #[test]
-    fn a_whole_video_keeps_graphics_off_the_face_in_every_preset() {
-        for name in [DEFAULT, GTA6] {
-            assert!(store::resolve(name).clear_face(true), "{name}");
+    fn graphics_keep_off_the_face_in_every_preset() {
+        for name in [DEFAULT, SHORTS, GTA6] {
+            assert!(store::resolve(name).clear_face(), "{name}");
         }
-        // In a talking-head short part of a big face may go under a graphic.
-        assert!(!store::resolve(DEFAULT).clear_face(false));
-        assert!(store::resolve(GTA6).clear_face(false));
     }
 
     #[test]

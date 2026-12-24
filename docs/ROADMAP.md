@@ -136,17 +136,18 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 
 ## Agent quality
 
-- <a id="eval-1"></a>**EVAL-1, one paid run on today's app (S-M, needs the PC).** Runs just before AUTO-4, with the
-  [runner](architecture.md#agent-edit-evaluation-eval-1). The October recordings are gone from George's PC, so this is a new
-  baseline, not comparable with the old runs. Chosen 24 Dec from `Documents/AeroShootRec`: `Untitled 8 Dec 2026` (the
-  tutorial, English, about 2,300 words) and `Untitled 10 Dec 2026` (the GTA edit, Greek, about 1,000 words). The short's
-  take: `Untitled 23 Dec 2026` if its speech suits one, else George records 1 to 2 minutes. Copy them first to a folder
-  outside `AeroShootRec`, and test on copies. Stop and ask George if the total reaches $3.
-  It settles what is built but not proven:
-  <a id="kit-6"></a>KIT-6 (at least 80% of a short's graphics come from its style, and the tutorial is no worse),
-  <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (graphics are proposed on the picture board),
-  <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run), and
-  <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases, whose transcripts are on George's PC).
+- <a id="eval-1"></a>**EVAL-1, what is left of the test edits (S).** Run 24 Dec on copies, Opus 5.6 on George's Claude plan (about 20% of a
+  5-hour window; Claude Code's estimate $0.39 to $0.86 a run, not money), then stopped by him. The tutorial (8 Dec, 17:32 to 11:08) was finished in the
+  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
+  his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
+  paid API calls without his go.
+  - Fixed the same day: a card over the face in a short, English pop words in a Greek video, an automatic edit that stopped to ask.
+  - <a id="kit-6"></a>KIT-6: all four of the short's graphics were the app's templates in the project's style.
+  - Found, not fixed: `check` warns that footage plays twice (once for the screen, once for the camera) when the opening is a
+    teaser the retention review itself suggested; and drawing a 5 s graphic took about 2 minutes with tests running beside it.
+  - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
+    before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
+    <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -162,7 +163,9 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   - **Suggested by Claude:** the gap pass lists each long gap with the line before it. A line that leads to something shown
     ("watch this", "δες εδώ") keeps its gap; who reads the lines (the agent, or a small checked AI call) goes by EVAL-1's
     numbers. The app then needs a way to spare chosen gaps, which `silence` doesn't have. For tutorials and games alike.
-  - **First, EVAL-1 counts it:** how many announced silences today's cuts remove, in the 8 Dec and 10 Dec recordings.
+  - **Counted 24 Dec** (by Claude, reading the line before each gap of 4 s or more): the GTA recording has 41 such gaps, 8 of them
+    announced ("Δείτε εδώ", "για να δούμε", "σας άφησα να το δείτε"), 75 s in all. The tight cut removed all 8 whole. The tutorial
+    has 8 long gaps, none announced.
 - <a id="agt-8"></a>**AGT-8, a second pair of eyes (S). After AUTO-4** (George, 24 Dec), and only for what the app can't prevent itself. When the agent app has subagents, one that did not build the
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.

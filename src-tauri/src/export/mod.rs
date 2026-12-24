@@ -1732,9 +1732,9 @@ impl SceneEvaluator {
                 GraphicSlot::Full | GraphicSlot::OverFace
             )
         });
-        let wanted = *self.clear_face.get_or_init(|| {
-            crate::preset::of(&self.document).clear_face(self.document.short_layout.is_none())
-        });
+        let wanted = *self
+            .clear_face
+            .get_or_init(|| crate::preset::of(&self.document).clear_face());
         if !wanted || !whole || clip.duration_us > LONGEST_US {
             return None;
         }
