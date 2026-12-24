@@ -15,13 +15,13 @@ Take the first block that is not done. **Talk** means: talk with George before b
 
 | Block | Items |
 |---|---|
-| 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
+| 1. One leftover | Done. Its last check, [MAC-16](#mac-16), is in Later |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
+| 7. Editing extras | [GRD-1](#grd-1) |
 | 8. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 9. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 10. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
@@ -167,11 +167,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 
 ## Picture and sound
 
-- <a id="sync-1"></a>**SYNC-1, camera and microphone in sync (S-M). George decides how.** The plan was to measure mouth
-  movement against the voice. Tried 24 Dec on copies of two recordings, and it finds nothing: the microphone covers his
-  mouth in all four real recordings on his PC. Choices: the recorder notes when each camera picture and sound was
-  taken and the app compares those times (works for every recording, needs a change in AeroShoot); a clap at the
-  start; or dropping it unless he sees a recording out of sync.
 - <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
   [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
   matching tried on a real second camera once he has one.
@@ -184,7 +179,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
     George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
 - <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts
   (Claude's call, 24 Dec; needs the PC). [Tuned 24 Dec](architecture.md#gam-2-tuned) on copies of two GTA 6 recordings. Left:
-  George says keep or cut for ten doubtful moments. He plays in a borderless window, so true fullscreen needs no check.
+  George says keep or cut for ten doubtful moments. Stills were not enough (24 Dec): he needs the sound and what comes
+  before, so he gets clips with 15 seconds of lead-in. He plays in a borderless window, so true fullscreen needs no check.
   - **What the app does with them now.** Part 1: cut 1:00 to 1:20 (drive, then the map), 2:47 to 3:17 (a long drive),
     3:42 to 3:56 (into the car, then the map), 7:10 to 7:52 (motorway), 8:39 to 8:54 (off the road by the water) and
     11:12 to 11:31 (looking around at the car); keep 11:06 to 11:12 (mouse clicks at the car). Part 2: keep 0:16 to
@@ -245,13 +241,10 @@ Building waits for George's word.
 <a id="mac"></a>
 ## Mac
 
-[Built and measured](architecture.md#mac). The order here: MAC-16's check first.
+[Built and measured](architecture.md#mac). [MAC-16](#mac-16)'s check is in Later.
 
-- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** AeroEdits' part is [built](architecture.md#mac-16-built), old recordings
-  included. Left: in the 23 Dec Mac recording at 0:12.0 the pointer must be on the icon (George copies it to the PC
-  by USB or a private cloud folder), and in AeroShoot a "Same as my screen" shape (George wants 16:10).
 - <a id="mac-17"></a>**MAC-17, the default frame cuts the Dock (S).** Show the whole screen, or keep a click in view. See 0:10.5
-  of the same recording.
+  of the 23 Dec Mac recording.
 - <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
 - <a id="mac-8"></a>**MAC-8, first run of the installed app (S-M).** Not tried yet: opening the `.dmg` from GitHub ("Open Anyway"),
   a key in Settings, connecting Claude Code or Codex, quitting and opening again, keys and menus.
@@ -272,6 +265,9 @@ Building waits for George's word.
 
 ## Later
 
+- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** AeroEdits' part is [built](architecture.md#mac-16-built), old
+  recordings included. Moved here by George, 24 Dec: he does the check himself on the Mac. In the 23 Dec Mac recording at
+  0:12.0 the pointer must be on the icon. Also left: a "Same as my screen" shape in AeroShoot (George wants 16:10).
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).
