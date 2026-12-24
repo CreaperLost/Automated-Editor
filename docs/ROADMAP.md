@@ -296,8 +296,3 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 - **MEM-3.** Add your free Pexels key (pexels.com/api) in **File** → **Settings** → **Accounts**, then ask for B-roll through the
   whole video. At least 10 that fit, none twice? Waits: George could not get a key on 24 Dec.
-
-### Graphics, picture and notes
-
-- <a id="ftg-2"></a>**FTG-2, your own footage.** Import a video, then "put B-roll from that file over the part where I talk about…".
-  Are the moments right?
