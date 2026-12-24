@@ -88,6 +88,9 @@ pub struct Preset {
     /// each. Their look is the style's.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<scenes::GraphicKind>,
+    /// What each kind of the video's parts gets from the `parts` list (AUTO-4).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::parts::PartGets>,
     /// How the video they were read from uses them (KIT-13).
     #[serde(skip_serializing_if = "scenes::Playbook::is_empty")]
     pub playbook: scenes::Playbook,
@@ -360,6 +363,15 @@ fn gta6() -> Preset {
             "export": { "resolution": "1080p", "quality": "high" }
         })),
         kinds: scenes::myths(),
+        parts: vec![crate::parts::PartGets {
+            kind: crate::parts::PartKind::Myth,
+            opener: Some("myth opener".into()),
+            card: Some("myth".into()),
+            build_up: true,
+            verdict: Some("verdict".into()),
+            quick_verdict: Some("quick verdict".into()),
+            chapter: true,
+        }],
         method: include_str!("methods/gta6.md").replace("\r\n", "\n"),
         ..Preset::default()
     }
@@ -501,6 +513,7 @@ impl Preset {
                 .map_err(|e| format!("The preset's faceless part: {e}"))?;
         }
         scenes::validate(&self.kinds, &self.playbook)?;
+        crate::parts::validate_gets(&self.parts, &self.kinds)?;
         workflow::validate(self)?;
         self.check_placements()?;
         Ok(())

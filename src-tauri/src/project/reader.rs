@@ -136,6 +136,12 @@ pub struct OpenedProject {
     /// Screen effects (FX-2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::effects::ScreenEffect>,
+    /// The video's parts (AUTO-4), with where they play now, and the kinds its preset gives
+    /// something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::parts::VideoPart>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub part_kinds: Vec<crate::parts::PartKind>,
     /// Set when this is short `id`'s own timeline (the sequence is the short's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_view: Option<String>,
@@ -613,6 +619,8 @@ impl ProjectReader {
                 markers: Vec::new(),
                 shorts: Vec::new(),
                 effects: Vec::new(),
+                parts: Vec::new(),
+                part_kinds: Vec::new(),
                 short_view: None,
                 cleanup: Default::default(),
                 export: Default::default(),
@@ -1359,6 +1367,17 @@ impl ProjectReader {
         crate::shorts::attach_edited(&mut shorts, document);
         self.summary.shorts = shorts;
         self.summary.effects = document.effects.clone();
+        let mut parts = document.parts.clone();
+        crate::parts::attach_edited(&mut parts, document);
+        for part in &mut parts {
+            part.placed.clear();
+        }
+        self.summary.parts = parts;
+        self.summary.part_kinds = crate::preset::of(document)
+            .parts
+            .iter()
+            .map(|p| p.kind)
+            .collect();
     }
 }
 

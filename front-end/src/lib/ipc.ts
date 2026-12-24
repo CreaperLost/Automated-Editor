@@ -79,6 +79,8 @@ import {
   TranscriptCutSuggestion,
   AiProvider,
   Chapter,
+  PartInput,
+  PartsPlaced,
   Marker,
   SpendView,
   Short,
@@ -1008,6 +1010,9 @@ export const api = {
       expectedRevision,
       chapters: chapters.map(({ id, sourceUs, title, media }) => ({ id, sourceUs, title, media })),
     }),
+  /** Places what the preset gives each part of the video, in place of what the last list placed (one undo step). */
+  projectPartsPlace: (projectHandle: string, expectedRevision: number, parts: PartInput[]) =>
+    invokeTauri<PartsPlaced>("project_parts_place", { projectHandle, expectedRevision, parts }),
   /** Asks the AI provider for chapters from a track's transcript. */
   projectChaptersGenerate: (projectHandle: string, trackId: string) =>
     invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle, trackId }),

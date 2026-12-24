@@ -24,6 +24,7 @@ pub mod memes;
 pub mod music;
 pub mod noises;
 pub mod notes;
+pub mod parts;
 pub mod pop_words;
 pub mod preset;
 pub mod proposals;

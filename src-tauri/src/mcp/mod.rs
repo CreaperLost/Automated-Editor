@@ -26,6 +26,7 @@ mod library;
 pub(crate) mod look_check;
 mod moments;
 mod notes;
+mod parts;
 pub(crate) mod plan;
 mod pop_words;
 mod presets;

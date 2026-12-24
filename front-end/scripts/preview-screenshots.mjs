@@ -262,6 +262,14 @@ try {
       await (["Mouth noises", "Joins"].includes(tab) ? cleanUp(tab) : openTab(tab));
       await shot(step);
     }
+    // The video's parts (AUTO-4): the list, then placed after a change.
+    await openTab("Chapters");
+    await page.getByRole("tab", { name: /^Parts/ }).click();
+    await page.getByRole("textbox", { name: "What it says" }).first().fill("Υπάρχει τέρας στη λίμνη;");
+    await shot("2-parts");
+    await page.getByRole("button", { name: "Place them" }).click();
+    await page.getByRole("list", { name: "What to know" }).waitFor();
+    await shot("2-parts-placed");
     // One key fills the window with the panel under the pointer, and puts it back (UI-30).
     if (name !== "phone") {
       for (const [selector, step] of [["[data-lanes-stack]", "2-fill-timeline"], ["[data-native-preview-host]", "2-fill-preview"]]) {

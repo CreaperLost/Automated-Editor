@@ -5667,20 +5667,7 @@ fn spoken_from(ctx: &Ctx, stream: Option<String>, at_us: u64, span_us: u64) -> S
             .collect::<Vec<_>>())
     })
     .unwrap_or_default();
-    spoken_text(&words, at_us, span_us)
-}
-
-/// `words` (edited start, text) said from `at_us` for `span_us`, as `word@seconds|...`.
-fn spoken_text(words: &[(u64, String)], at_us: u64, span_us: u64) -> String {
-    words
-        .iter()
-        .filter(|(t, _)| (at_us..at_us + span_us).contains(t))
-        .map(|(t, w)| {
-            let word: String = w.chars().filter(|c| !matches!(c, '|' | '@')).collect();
-            format!("{}@{:.2}", word.trim(), (t - at_us) as f64 / 1e6)
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    crate::graphics::spoken_text(&words, at_us, span_us)
 }
 
 /// `item`'s own composition, if it has one: only on `blank`.

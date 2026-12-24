@@ -16,7 +16,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** about what is left of [AUTO-4](#auto-4) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -57,7 +57,9 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
 <a id="auto-4"></a>
 ## AUTO-4: the AI side, for tokens and reliability (L). Talk first
 
-George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is built before the talk.
+George, 23 Dec: "We need to discuss it. We need to do it right." After the talk on 24 Dec he had four pieces built:
+[the short graphics guide, retakes listed once, chapters on cut words and the list of parts](architecture.md#auto-4-built). Nothing else here is
+built before he picks it.
 
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
@@ -68,22 +70,16 @@ decides. Codex has no numbers yet.
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
 
-1. <a id="auto-4-parts"></a>**One call with the list of the video's parts** places everything each part gets. General, not only for GTA 6
-   (George, 24 Dec).
-   - **Parts:** myths in a GTA 6 video, missions in story gameplay, steps in a tutorial.
-   - **The agent** makes the list from the transcript: each part's title and where it starts, and for a myth where the
-     answer comes and whether it is true.
-   - **The preset** says what a part gets. A myth: swoosh, card, build-up, verdict, sound and chapter. A tutorial step: perhaps
-     only a chapter and a small title. What missions and steps get is not decided yet.
-   - **The app** places it all as one undo step and answers with what went where, so George can spot a misread part.
-   - Suggested by Claude: GTA 6 myths are the first kind built, on the general version.
+1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
+   myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
+   chapter and a small title). Until then the app says that the preset gives them nothing.
 2. The template names its own sound and level.
 3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
-8. The app knows what a cut made stale, and says so or redoes it.
+8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
 10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 
