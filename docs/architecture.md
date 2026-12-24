@@ -739,7 +739,7 @@ narratives as open bugs.
   zooms and draws right. One made on Windows was not opened on the Mac.
 - <a id="mac-8-built"></a>**First run of the installed app** (MAC-8, 24 Dec): a `.dmg` built with `scripts/build-macos.sh` opens on
   George's Mac. Menus, Settings, a key in the Keychain, the Codex connection, Space, split, Undo from the menu
-  bar, and quitting and opening again work. The v1.0.1 release on GitHub has no `.dmg`; `release.yml` adds one to the next.
+  bar, and quitting and opening again work. The first release on GitHub with a `.dmg` is v1.1.0 (24 Dec).
 
 What is left: [Roadmap](ROADMAP.md#mac).
 
