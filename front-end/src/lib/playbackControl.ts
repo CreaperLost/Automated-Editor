@@ -39,10 +39,20 @@ export function seekPlayback(timeUs: number) {
     setCurrentTimeUs(target);
     return;
   }
-  void api
-    .playbackSeek(openedProject.projectHandle, target)
-    .then(applyPlaybackStatus)
-    .catch((err) => console.warn("[Playback] seek failed:", err));
+  // The playhead goes there at once: while a big project opens, the engine takes seconds to
+  // answer, and the next jump starts from here. An older answer meanwhile doesn't pull it back.
+  useProjectStore.setState((s) => ({ currentTimeUs: target, seeksPending: s.seeksPending + 1 }));
+  const answered = () => useProjectStore.setState((s) => ({ seeksPending: Math.max(0, s.seeksPending - 1) }));
+  void api.playbackSeek(openedProject.projectHandle, target).then(
+    (status) => {
+      answered();
+      applyPlaybackStatus(status);
+    },
+    (err) => {
+      answered();
+      console.warn("[Playback] seek failed:", err);
+    },
+  );
 }
 
 /**

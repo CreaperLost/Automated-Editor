@@ -4,6 +4,7 @@ import { settle } from "./hooks";
 import { api } from "../src/lib/ipc";
 import { useFacelessStore } from "../src/stores/facelessStore";
 import { useProjectStore } from "../src/stores/projectStore";
+import { seekPlayback } from "../src/lib/playbackControl";
 import { updateAudio } from "../src/lib/audioQueue";
 import type { AudioSettings, FacelessProduction, OpenedProject } from "../src/lib/types";
 
@@ -80,4 +81,46 @@ test("quick audio changes go one at a time on the latest revision and both land"
   useProjectStore.setState({ openedProject: { ...project(1, {}), projectHandle: "other" } });
   await late;
   assert.equal(sent.length, 2);
+});
+
+// The first jump after opening a big project moved the playhead 2 to 3 s late (24 Dec).
+test("the playhead jumps at once and an answer from before the jump doesn't pull it back", async () => {
+  type Status = Parameters<ReturnType<typeof useProjectStore.getState>["applyPlaybackStatus"]>[0];
+  const status = (positionUs: number, generation: number) =>
+    ({ projectHandle: "p", state: "paused", positionUs, generation, previewAvailable: true }) as unknown as Status;
+  useProjectStore.setState({
+    openedProject: { projectHandle: "p" } as unknown as OpenedProject,
+    durationUs: 100,
+    currentTimeUs: 0,
+    playbackGeneration: 1,
+    viewShort: undefined,
+    playbackShortId: undefined,
+  });
+  const answers = deferred<Status>();
+  const asked: number[] = [];
+  api.playbackSeek = (_handle, us) => {
+    asked.push(us);
+    return answers.call();
+  };
+  const at = () => useProjectStore.getState().currentTimeUs;
+
+  seekPlayback(40);
+  assert.equal(at(), 40);
+  useProjectStore.getState().applyPlaybackStatus(status(0, 1));
+  assert.equal(at(), 40);
+  seekPlayback(60);
+  answers.pending[0].resolve(status(40, 2));
+  await settle();
+  assert.equal(at(), 60, "the first jump's answer leaves the second alone");
+  answers.pending[1].resolve(status(59, 3));
+  await settle();
+  assert.equal(at(), 59, "then the engine's clock counts again");
+
+  // A jump the engine refuses gives the playhead back to its clock.
+  seekPlayback(80);
+  answers.pending[2].reject(new Error("closed"));
+  await settle();
+  useProjectStore.getState().applyPlaybackStatus(status(59, 3));
+  assert.equal(at(), 59);
+  assert.deepEqual(asked, [40, 60, 80]);
 });

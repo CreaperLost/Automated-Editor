@@ -1,0 +1,47 @@
+[
+  {
+    "id": "face-covered",
+    "was": "A graphic covered George's face",
+    "reported": "2026-12-23, GTA 6 edit",
+    "cause": "code: a graphic was placed without looking at where the camera is",
+    "tests": [
+      "graphics::clear::tests::a_card_over_the_face_goes_over_the_gameplay",
+      "graphics::clear::tests::over_the_camera_alone_it_goes_small_under_the_chin",
+      "captions::tests::a_key_line_stays_off_the_face_and_its_shade_too"
+    ]
+  },
+  {
+    "id": "frozen-picture",
+    "was": "The picture froze in a GTA 6 video",
+    "reported": "2026-12-23, GTA 6 edit",
+    "cause": "code: the hype pass freezes the strongest moments in every preset",
+    "open": "AUTO-4",
+    "tests": ["hype::tests::a_gta6_video_never_freezes_the_picture"]
+  },
+  {
+    "id": "asked-again",
+    "was": "The agent asked what the preset already answers",
+    "reported": "2026-10-23, tutorial edit",
+    "cause": "the agent's choice: this checks what it is told, not what it then does",
+    "tests": ["mcp::skill::tests::no_guide_asks_what_the_preset_already_answers"]
+  },
+  {
+    "id": "stray-frame",
+    "was": "A stray frame flashed at a layout change",
+    "reported": "2026-12-23, GTA 6 edit",
+    "cause": "code: layouts were picked before the cuts, which left slivers",
+    "tests": [
+      "layouts::pick::tests::picks_are_as_long_as_the_cuts_leave_them",
+      "layouts::pick::tests::paced_picks_leave_no_slivers_beside_sections_made_by_hand",
+      "layouts::resolve::tests::short_slivers_are_absorbed_and_short_pieces_hidden",
+      "check::flashes::tests::a_flash_between_two_cards_is_noted_and_held_away"
+    ]
+  },
+  {
+    "id": "same-sound",
+    "was": "The same right or wrong sound at every myth",
+    "reported": "2026-12-23, GTA 6 edit",
+    "cause": "code: one sound for each verdict",
+    "tests": ["graphic_sounds::tests::verdicts_take_another_sound_each_time"]
+  }
+]

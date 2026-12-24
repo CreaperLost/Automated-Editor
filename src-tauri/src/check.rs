@@ -1893,7 +1893,8 @@ const REPEAT_MIN_US: u64 = 1_000_000;
 /// The same part of one recording or video shown twice, at different moments: a viewer sees the
 /// scene again. Stills and graphics repeat freely; two copies on screen at once (a background
 /// copy under the picture) are a look, not a repeat; nor is a copy played slower, a replay
-/// (GAM-1).
+/// (GAM-1); nor is an opening teaser, the hook the retention review copies to the start (RET-2).
+/// The screen and the camera of one moment are one repeat, not two.
 fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     let mut shown: std::collections::BTreeMap<(&str, &str), Vec<&crate::sequence::Clip>> =
         Default::default();
@@ -1907,12 +1908,15 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
             }
         }
     }
-    for clips in shown.values_mut().filter(|c| c.len() > 1) {
+    // Where a repeat already told plays: recording, first showing and second.
+    let mut told: Vec<(&str, u64, u64, u64)> = Vec::new();
+    for ((asset, _), clips) in shown.iter_mut().filter(|(_, c)| c.len() > 1) {
         clips.sort_by_key(|c| c.start_us);
         for (i, later) in clips.iter().enumerate().skip(1) {
             let Some((earlier, from, to)) = clips[..i]
                 .iter()
                 .filter(|e| e.end_us() <= later.start_us && later.speed >= e.speed)
+                .filter(|e| !is_teaser(e, &clips[..=i]))
                 .map(|e| (e, e.in_us.max(later.in_us), e.out_us().min(later.out_us())))
                 .filter(|(_, from, to)| to.saturating_sub(*from) >= REPEAT_MIN_US)
                 .max_by_key(|(_, from, to)| to - from)
@@ -1928,6 +1932,17 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
                 later.start_us + crate::sequence::timeline_len(from - later.in_us, later.speed);
             let end =
                 (start + crate::sequence::timeline_len(to - from, later.speed)).min(later.end_us());
+            let first = earlier.start_us
+                + crate::sequence::timeline_len(from - earlier.in_us, earlier.speed);
+            if told.iter().any(|&(a, f, s, e)| {
+                a == *asset
+                    && f.abs_diff(first) < REPEAT_MIN_US
+                    && s.abs_diff(start) < REPEAT_MIN_US
+                    && e.abs_diff(end) < REPEAT_MIN_US
+            }) {
+                continue;
+            }
+            told.push((*asset, first, start, end));
             out.push(
                 Kind::RepeatedFootage,
                 Severity::Warning,
@@ -1937,15 +1952,22 @@ fn repeated_footage(out: &mut Builder, document: &EditDocument) {
                      footage there.",
                     seconds(to - from),
                     clock(start),
-                    clock(
-                        earlier.start_us
-                            + crate::sequence::timeline_len(from - earlier.in_us, earlier.speed)
-                    )
+                    clock(first)
                 ),
             )
             .at(start, end);
         }
     }
+}
+
+/// Whether `clip` belongs to a teaser: it plays within the opening, and the footage then jumps
+/// back to an earlier moment before it is reached again. `until` is what plays up to and with
+/// the second showing, in order.
+fn is_teaser(clip: &crate::sequence::Clip, until: &[&crate::sequence::Clip]) -> bool {
+    clip.end_us() <= crate::ai::retention::HOOK_MAX_US
+        && until
+            .iter()
+            .any(|c| c.start_us >= clip.end_us() && c.in_us < clip.in_us)
 }
 
 /// The words the edit keeps, in the order they play.
@@ -2274,6 +2296,61 @@ mod tests {
         clips[last].in_us = 29_500 * MS;
         clips[last].duration_us = 500 * MS;
         assert!(!kinds(&run(dir.path(), &doc, &[])).contains(&Kind::RepeatedFootage));
+    }
+
+    /// The hook the retention review copies to the start plays again later on purpose; the same
+    /// copy in the middle of the video is a repeat, told once for the screen and the camera.
+    #[test]
+    fn an_opening_teaser_is_no_repeat_and_two_streams_are_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let with_copy = |at_us: u64, in_us: u64| {
+            let mut doc = document(60);
+            let video = doc
+                .sequence
+                .tracks
+                .iter()
+                .position(|t| t.kind == crate::sequence::TrackKind::Video)
+                .unwrap();
+            let whole = doc.sequence.tracks[video].clips[0].clone();
+            let part = |id: &str, start_us, in_us, duration_us| {
+                let mut clip = whole.clone();
+                clip.id = id.into();
+                clip.link = None;
+                clip.start_us = start_us;
+                clip.in_us = in_us;
+                clip.duration_us = duration_us;
+                clip
+            };
+            let mut clips = vec![part("copy", at_us, in_us, 5 * S)];
+            if at_us > 0 {
+                clips.insert(0, part("before", 0, 0, at_us));
+            }
+            clips.push(part("rest", at_us + 5 * S, at_us, 60 * S - at_us));
+            let mut camera = doc.sequence.tracks[video].clone();
+            camera.id = "camera".into();
+            camera.clips = clips
+                .iter()
+                .map(|c| {
+                    let mut c = c.clone();
+                    c.id = format!("camera-{}", c.id);
+                    c.stream = "camera".into();
+                    c
+                })
+                .collect();
+            doc.sequence.tracks[video].clips = clips;
+            doc.sequence.tracks.push(camera);
+            doc
+        };
+        let repeats = |doc: &EditDocument| {
+            kinds(&run(dir.path(), doc, &[]))
+                .iter()
+                .filter(|k| **k == Kind::RepeatedFootage)
+                .count()
+        };
+        assert_eq!(repeats(&with_copy(0, 40 * S)), 0);
+        assert_eq!(repeats(&with_copy(20 * S, 40 * S)), 1);
+        // The opening simply played twice in a row is a repeat, not a teaser.
+        assert_eq!(repeats(&with_copy(0, 0)), 1);
     }
 
     #[test]

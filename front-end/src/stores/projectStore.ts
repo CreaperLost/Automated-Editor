@@ -114,6 +114,8 @@ interface ProjectStore {
   /** The timeline's selection, shared so other panels can act on it. */
   timelineSelection: { startUs: number; endUs: number } | null;
   currentTimeUs: number;
+  /** Seeks the engine hasn't answered yet: until it has, the playhead stays where it was put. */
+  seeksPending: number;
   durationUs: number;
   isPlaying: boolean;
 
@@ -171,7 +173,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
       (status.shortId ?? undefined) !== state.viewShort
         ? { playbackShortId: status.shortId, isPlaying: false, playbackGeneration: status.generation, playbackSpeed: status.speed ?? 1 }
         : {
-            currentTimeUs: Math.min(status.positionUs, state.durationUs),
+            currentTimeUs: state.seeksPending > 0 ? state.currentTimeUs : Math.min(status.positionUs, state.durationUs),
             isPlaying: status.state === "playing",
             playbackGeneration: status.generation,
             playbackError: status.error,
@@ -243,6 +245,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => ({
   bumpCaptions: () => set((state) => ({ captionsVersion: state.captionsVersion + 1 })),
   timelineSelection: null,
   currentTimeUs: 0,
+  seeksPending: 0,
   durationUs: 0,
   isPlaying: false,
 

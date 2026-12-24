@@ -56,6 +56,9 @@ Treat as settled; don't ask again.
 - An AI engineer: go technical on agents, protocols, tool design and cost.
 - Short answers, no scrolling, plain words. In the app too: the people using it are not
   programmers.
+- Say what a task is and why it matters in plain words before starting it, not its ID. Something he moved to the
+  end or to Later is not worked on, research included, until he brings it up; and no new test edit of a kind he has
+  already seen (24 Dec, after the Foltyn edit and the B-roll sources).
 - "Your call" means decide and record it as Claude's call. After "do all of them", do them and
   list the choices made without George.
 - Nothing starts on its own: no timers, folder watches or unattended modes. Every step starts from
@@ -153,8 +156,8 @@ Treat as settled; don't ask again.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
 - Measuring or fixing camera and microphone sync (SYNC-1): his recordings are in sync. Dropped 24 Dec.
-- Guessing which silent gameplay to keep from mouse clicks and loud game sound (GAM-2): "it's trash", removed 24 Dec. What was
-  just said decides ([CUT-1](ROADMAP.md#cut-1)).
+- Guessing which silent gameplay to keep from mouse clicks and loud game sound (GAM-2): "it's trash", removed 24 Dec. Later the
+  AI decides cuts from the picture, sound, words and topic together ([CUT-1](ROADMAP.md#cut-1)).
 - For gaming (GTA-2): a pixelated reveal, a soft-edged split with the face left, confetti. Dropped 24 Dec.
 - A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).
@@ -224,5 +227,6 @@ and audio paths, installers and real recordings need their target computer.
 
 None of these blocks other work.
 
-1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
-   page.
+1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side. Explained to him on 24 Dec; the
+   [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read. Decided: the list of parts is general. Open: the
+   order, and what each kind of part gets.
