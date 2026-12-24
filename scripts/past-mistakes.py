@@ -19,7 +19,7 @@ RUST = ROOT / "src-tauri"
 
 def test_program():
     if "--tests" in sys.argv:
-        return sys.argv[sys.argv.index("--tests") + 1]
+        return str(Path(sys.argv[sys.argv.index("--tests") + 1]).resolve())
     build = subprocess.run(
         ["cargo", "test", "--lib", "--no-run", "--color", "never"],
         cwd=RUST, capture_output=True, text=True, encoding="utf-8", errors="replace",
