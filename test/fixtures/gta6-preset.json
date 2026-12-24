@@ -16,7 +16,7 @@
   },
   "graphics": {
    "apply": true,
-   "perMinute": 3,
+   "perMinute": 10,
    "placements": [
     "full",
     "overlay"

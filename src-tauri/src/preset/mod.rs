@@ -354,7 +354,7 @@ fn gta6() -> Preset {
             "music": { "apply": true, "query": "energetic" },
             "chapters": { "apply": true },
             "graphics": {
-                "apply": true, "perMinute": 3, "placements": ["full", "overlay"], "sounds": true
+                "apply": true, "perMinute": 10, "placements": ["full", "overlay"], "sounds": true
             },
             "pace": { "changeEveryS": 4, "quietS": 8 },
             "export": { "resolution": "1080p", "quality": "high" }

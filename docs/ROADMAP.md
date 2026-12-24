@@ -17,15 +17,14 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 6. Editing extras | [GRD-1](#grd-1) |
-| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
-| 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
+| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit |
+| 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
 app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
@@ -106,6 +105,18 @@ likes at least as much, with a test for each rule moved.
   from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
   those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
+- <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
+  - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
+    instead of 10, no `sounds` and an older method. `My tutorial` is Tutorial with an older method. `Story Gameplay` stands in
+    for Gaming but follows Tutorial's method; it alone has captions on, at 6.5%. Back them up, then remove them, once George
+    says yes to each. His GTA 6 project uses `My gta 6`: move it, and any other project on a removed preset, to the built-in one,
+    with the edit unchanged.
+  - **Faceless long and Faceless short** leave the normal preset lists (the preset menu, Settings, what the agent is offered) and
+    show only on the Faceless screen; they move into the faceless tab when that is made.
+  - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
+    `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
+  - **Find why copies pile up** (numbered names such as `My gta 6 2`), so they don't come back.
+  - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 - <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
   [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
   ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
@@ -155,20 +166,9 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
 
-## Picture and sound
-
-- <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
-  [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
-  matching tried on a real second camera once he has one.
-
 ## Gaming
 
-- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec. The first part, Greek text, is
-  [built](architecture.md#gta-2-greek-built).
-  - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
-    George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
-- <a id="hyp-1"></a>A real GTA 6 recording still has to tune the moment finder (HYP-1) and
-  <a id="gam-1"></a>check the gameplay clips (GAM-1).
+- <a id="gam-1"></a>Gameplay clips (GAM-1): framing works (George, 24 Dec); two clips from the GTA 6 edit are being tried.
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -239,6 +239,7 @@ Building waits for George's word.
 
 ## Later
 
+- Matching a second camera's colour ([built](architecture.md#grd-1-built)) was never tried on a real one: look when George has one.
 - <a id="cut-1"></a>**CUT-1, the AI makes the cuts knowing everything (size open). Talk first.** Moved here by George, 24 Dec: "We need a way for
   the AI to do the cuts given the video/audio/transcript/topic. So it's aware of everything." So a cut is decided from the
   picture, the sound, the words and what the video is about together, not from one rule about silences.
@@ -359,4 +360,4 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
+No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13).

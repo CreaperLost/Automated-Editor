@@ -73,7 +73,9 @@ As the choices' `moments` say. A cut clears the moments, so these come after eve
 Find each myth in the transcript: where it is first said, the test, and every line that settles
 it (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict
 each time ("ούτε αυτός ο μύθος ισχύει"). Look at a frame at each verdict: a stamp never covers
-the player's face. Every graphic brings its own sound (the answer names it): add none by hand,
+the player's face. The myths are the player's to pick: say so when several in a row have the same
+answer or are weak, and which stronger one or other order would help; reorder only on their yes.
+Every graphic brings its own sound (the answer names it): add none by hand,
 except where the user wants another. Then `graphic_add` one batch (`plan: true` first, show the
 board):
 1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut):
@@ -108,6 +110,9 @@ board):
    carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.
 8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
    on the same moments, 4 to 9 dB under the voice, never two together.
+
+How many: about 10 graphics a minute, stickers, cards and verdicts together, is the usual
+pace. A guide, not a target: fewer where nothing fits, more in a wild stretch.
 
 Dark night gameplay is brightened only when the user asks: the style's
 `frame.screen.grade.exposure`, in stops (0.5 to 1); it changes the whole video.

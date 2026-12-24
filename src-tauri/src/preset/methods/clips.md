@@ -41,7 +41,10 @@ the idea sits in one place. Each clip:
   (`create` with `hook: true` moves its loudest sentence (or 3 s of a long one) to the front when it has none);
 - runs 20 to 60 seconds; every piece starts and ends on whole sentences, the last on the payoff;
 - shows something on screen while they talk, when there is a choice;
-- uses each word once, and doesn't repeat the clips already made.
+- uses each word once, and doesn't repeat the clips already made;
+- when it gathers myths or claims, mixes the answers (one true between two false, or the other
+  way round), so the viewer can't guess the next, and has at least one that is really surprising
+  or fun: when two are weak, add a stronger one.
 
 Show them as a numbered list: the idea, its pieces (time in the video, first words), length,
 a catchy title (under 60 characters, it is also the file name) and one line on why it works.
