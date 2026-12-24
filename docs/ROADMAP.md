@@ -108,6 +108,8 @@ likes at least as much, with a test for each rule moved.
   Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
   Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
   parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
+  Afterglow stills drawn 24 Dec for George's pick (orange, teal or rose; not in the repository): Inter with one
+  slanted Newsreader word, near-black, and a glow from below that rises with each step. Check the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
 - <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
   [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow

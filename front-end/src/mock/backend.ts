@@ -625,6 +625,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     opened.revision = Number(args.expectedRevision) + 1;
     return opened;
   }
+  if (cmd === "graphic_live_close") return null;
   if (cmd === "clip_colour") {
     const grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
     return { grade: args.from === "look" ? grade : { ...grade, exposure: 0.35, warmth: 0.2 }, balanced: true };

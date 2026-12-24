@@ -584,8 +584,16 @@ export const ContextMenu: React.FC<{ at: ContextMenuAt | null; onClose: () => vo
     const onPointerDown = (event: PointerEvent) => {
       if (!listRef.current?.contains(event.target as Node)) close();
     };
+    // Only when what was clicked scrolls away under it. Another panel may scroll by itself: a
+    // right-click on a clip selects it, and the inspector then shows other settings.
     const onScroll = (event: Event) => {
-      if (!listRef.current?.contains(event.target as Node)) close();
+      const target = event.target as Node;
+      if (listRef.current?.contains(target)) return;
+      if (target instanceof Element) {
+        const box = target.getBoundingClientRect();
+        if (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom) return;
+      }
+      close();
     };
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("scroll", onScroll, true);
