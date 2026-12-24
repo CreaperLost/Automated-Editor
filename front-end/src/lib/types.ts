@@ -2254,6 +2254,10 @@ export interface OpenedProject {
   /** Timeline markers, with where they play now. */
   markers?: Marker[];
   shorts?: Short[];
+  /** The video's parts (AUTO-4), with where each moment plays now. */
+  parts?: VideoPart[];
+  /** The kinds of parts its preset places something for. */
+  partKinds?: PartKind[];
   /** Screen effects (blur, hide, spotlight, magnifier, dim or blur behind a graphic). */
   effects?: ScreenEffect[];
   /** Auto-zoom settings; absent: the defaults. */
@@ -2819,6 +2823,51 @@ export interface Chapter {
   media?: string;
   /** Edited-timeline start, or null when that moment was cut. Filled in by the backend. */
   editedUs?: number | null;
+}
+
+/** A moment of a recording, so it stays on it through cuts. */
+export interface MediaMoment {
+  media: string;
+  sourceUs: number;
+  /** Where it plays; absent when cut. Filled in by the backend. */
+  editedUs?: number | null;
+}
+
+export type PartKind = "myth" | "mission" | "step";
+
+/** One of the video's parts (AUTO-4): where it starts and, for a myth, where it is answered. */
+export interface VideoPart {
+  id: string;
+  kind: PartKind;
+  number: number;
+  title: string;
+  at: MediaMoment;
+  /** Where its title is said, when that is after the start. */
+  said?: MediaMoment;
+  answers?: { at: MediaMoment; isTrue: boolean; quick?: boolean }[];
+}
+
+/** A part as the app takes it: times on the edited timeline. */
+export interface PartInput {
+  kind: PartKind;
+  number: number | null;
+  title: string;
+  atUs: number;
+  saidUs: number | null;
+  answers: { atUs: number; isTrue: boolean; quick: boolean }[];
+}
+
+/** What placing the parts did. */
+export interface PartsPlaced {
+  project: OpenedProject;
+  parts: {
+    label: string;
+    title: string;
+    atUs: number;
+    pieces: { name: string; atUs: number; sound?: string; kept: boolean }[];
+    notes: string[];
+  }[];
+  notes: string[];
 }
 
 /** A timeline marker to come back to (UI-2), anchored in source time so it follows cuts. */

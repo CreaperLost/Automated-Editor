@@ -796,6 +796,19 @@ pub const OVERLAY_ATTR: &str = "data-overlay";
 /// myth card types its title as it is said).
 pub const SPOKEN_VARIABLE: &str = "spoken";
 
+/// `words` (edited start, text) said from `at_us` for `span_us`, as `word@seconds|...`.
+pub fn spoken_text(words: &[(u64, String)], at_us: u64, span_us: u64) -> String {
+    words
+        .iter()
+        .filter(|(t, _)| (at_us..at_us + span_us).contains(t))
+        .map(|(t, w)| {
+            let word: String = w.chars().filter(|c| !matches!(c, '|' | '@')).collect();
+            format!("{}@{:.2}", word.trim(), (t - at_us) as f64 / 1e6)
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
 /// On the root: a graphic that brings itself in and out with a move of its own (a stamp, a
 /// sticker's pop, paper unfolding) whether the app cuts or eases it, so its first and last
 /// frames may be empty.

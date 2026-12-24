@@ -220,6 +220,7 @@ pub fn all() -> &'static [ToolDef] {
             .chain(super::actions::ACTIONS.iter())
             .chain(super::clips::TOOLS.iter())
             .chain(super::moments::TOOLS.iter())
+            .chain(super::parts::TOOLS.iter())
             .chain(super::review::TOOLS.iter())
             .chain(super::search::TOOLS.iter())
             .chain(super::plan::TOOLS.iter())
@@ -287,6 +288,8 @@ pub const MORE: &[&str] = &[
     "video_research",
     // HYP-1 (13 Dec): moments for high-energy edits.
     "moments",
+    // AUTO-4 (24 Dec): only for presets with parts, whose method names it.
+    "parts",
     // PUB-1/2 (7 Nov) put `publish` here; on 8 Nov it went to the main list: every video
     // is packaged at export (George: "app wide").
 ];
@@ -488,7 +491,7 @@ static TOOLS: [ToolDef; 14] = [
             and graphics under it), shorts (list, rename, remove them). Clips (cut from the \
             video, the Clips tab): clips (list, create, find, range, rename, remove). Both: \
             faces (frame the camera on the face). moments (jokes, fails, wins to \
-            hit in a hype edit). layouts (camera and screen \
+            hit in a hype edit). parts (the video's myths, placed from one list). layouts (camera and screen \
             sections, only when the user raises them); timeline_get (every clip); undo_batch \
             (undo one of your batches); redo (the undo taken back); checkpoint (named moments to go back to); playhead (where the user's playhead is, or show them a moment); source_search (a phrase in every transcript, cut parts too); \
             layout_get (a layout's details); telemetry_get (mouse and keys at a time); speed \
@@ -503,9 +506,7 @@ static TOOLS: [ToolDef; 14] = [
             faceless_research (the open production's sources and checked facts); \
             faceless_script (its script and reviews, checked against the facts); \
             faceless_sources (the research watchlist: X accounts, YouTube, TikTok, Instagram). \
-            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it). \
-            publish (a \
-            video's YouTube title, description, tags and thumbnail; upload only on the user's go).",
+            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it).",
         schema: schema::<MoreArgs>,
         read_only: false,
         // Runs through `call`, which hands the call to the tool named.

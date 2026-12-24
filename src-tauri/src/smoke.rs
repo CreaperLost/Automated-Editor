@@ -73,6 +73,51 @@ fn recording_of(dir: &Path, screen: &Path, voice: &[u8]) -> PathBuf {
 
 /// [`recording_of`], with the screen's picture as its camera too when `camera`.
 pub(crate) fn recording_with(dir: &Path, screen: &Path, voice: &[u8], camera: bool) -> PathBuf {
+    recording_lasting(dir, screen, voice, camera, FIXTURE_US)
+}
+
+/// A 24 s recording: the fixture's screen four times over, with a quiet hum for its mic.
+pub(crate) fn long_recording(dir: &Path, camera: bool) -> PathBuf {
+    let screen = dir.join("long-screen.mp4");
+    let source = fixtures().join("screen.mp4");
+    ffmpeg(&[
+        "-y",
+        "-stream_loop",
+        "3",
+        "-i",
+        &source.to_string_lossy(),
+        "-an",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-g",
+        "30",
+        "-t",
+        "24",
+        &screen.to_string_lossy(),
+    ]);
+    let hum: Vec<i16> = (0..48_000 * 24)
+        .map(|i| ((i as f64 * 180.0 * std::f64::consts::TAU / 48_000.0).sin() * 600.0) as i16)
+        .collect();
+    let voice = crate::fixtures::generate_pcm16_wav(48_000, 1, &hum);
+    recording_lasting(dir, &screen, &voice, camera, 24_000_000)
+}
+
+/// `folder` exported to look at: see [`output`].
+pub(crate) fn export(folder: &Path, dir: &Path, name: &str) -> PathBuf {
+    let written = render(folder, &output(dir, name), "1920x1080");
+    eprintln!("{}", written.display());
+    written
+}
+
+fn recording_lasting(
+    dir: &Path,
+    screen: &Path,
+    voice: &[u8],
+    camera: bool,
+    length_us: u64,
+) -> PathBuf {
     let mut bundle = TestProject::create(dir, "smoke");
     let root = bundle.root_path().to_path_buf();
     let tracks = [
@@ -133,7 +178,7 @@ pub(crate) fn recording_with(dir: &Path, screen: &Path, voice: &[u8], camera: bo
             track_id: id.into(),
             relative_path: path.into(),
             start_us: 0,
-            end_us: FIXTURE_US,
+            end_us: length_us,
             size_bytes: size,
             is_keyframe_start: true,
             media_timescale: timescale,
@@ -141,8 +186,8 @@ pub(crate) fn recording_with(dir: &Path, screen: &Path, voice: &[u8], camera: bo
             host_anchor_us: 0,
         });
     }
-    bundle.manifest_mut().duration_us = FIXTURE_US;
-    bundle.manifest_mut().active_duration_us = FIXTURE_US;
+    bundle.manifest_mut().duration_us = length_us;
+    bundle.manifest_mut().active_duration_us = length_us;
     bundle.save_manifest();
     root
 }

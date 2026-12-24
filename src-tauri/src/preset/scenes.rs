@@ -196,7 +196,7 @@ fn kind(name: &str, graphics: &[&str], trigger: &str) -> GraphicKind {
 }
 
 /// A gaming myth video's graphics (the GTA 6 preset).
-pub(super) fn myths() -> Vec<GraphicKind> {
+pub(crate) fn myths() -> Vec<GraphicKind> {
     vec![
         kind("myth opener", &["swoosh-title"], "Each myth's start, on the cut into it: its number."),
         kind("myth", &["myth-card"], "Each myth as it is first said: its number and the myth typed in step with the voice, beside the action. One card a myth."),

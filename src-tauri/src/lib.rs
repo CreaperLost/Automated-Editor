@@ -46,6 +46,7 @@ pub mod moments;
 pub mod music_library;
 pub mod notes;
 pub mod own_library;
+pub mod parts;
 mod perf;
 pub mod photo_library;
 pub mod playback;
@@ -2162,6 +2163,23 @@ fn project_chapters_set(
     chapters: Vec<chapters::Chapter>,
 ) -> Result<project::OpenedProject, String> {
     commands::project_chapters_set_impl(&state, project_handle, expected_revision, chapters)
+}
+
+/// Places what the preset gives each part of the video (AUTO-4), as one undo step.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_parts_place(
+    app: tauri::AppHandle,
+    project_handle: String,
+    expected_revision: u64,
+    parts: Vec<parts::PartInput>,
+) -> Result<commands::parts::PartsPlaced, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        commands::parts::project_parts_place_impl(&state, project_handle, expected_revision, parts)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4573,6 +4591,7 @@ pub fn run() {
             ai_set_api_key,
             transcript_ai_suggest,
             project_chapters_set,
+            project_parts_place,
             project_markers_set,
             project_check,
             project_check_frames,

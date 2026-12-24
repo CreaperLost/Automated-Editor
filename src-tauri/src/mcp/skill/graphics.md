@@ -9,8 +9,13 @@ A graphic that fills the whole screen never eases in or out: it appears and disa
 hard cut. Only graphics laid over the full-screen camera (a lower third or callout during a
 camera-only section) ease. The app decides this from where each graphic plays and sets
 `data-entrance` (`cut` or `ease`) on its root when it renders; `graphic_render` says which each
-got. Never add your own fade to a full-screen graphic. In a composition you write, show the card
-whole from the first frame to the last and fade or slide it only when
+got. Never add your own fade to a full-screen graphic.
+
+Before writing a graphic of your own, read `graphics` `own: true`: its rules.
+
+<!-- own -->
+In a composition you write, show the card whole from the first frame to
+the last and fade or slide it only when
 `root.dataset.entrance === "ease"`; mark one that covers only part of the frame with
 `data-overlay` on the root (without it the app treats it as full screen and always cuts it).
 
@@ -44,6 +49,7 @@ graphic, never a turn and a push together by accident, a still camera when unsur
 or push in depth, not pan sideways. `scene-title` and `device` start that way. Set
 `renderer.outputColorSpace = THREE.SRGBColorSpace` and colour textures' `colorSpace` to it; with
 post-processing, `RenderPass` first and `OutputPass` last.
+<!-- /own -->
 
 A style you copy, draft or suggest goes on the project before its first graphic (`library`
 `kind: style` `op: use`, or `op: set` with `saveAs`, which the project then wears), never after.
@@ -75,11 +81,11 @@ speaker says it ("hit like", "πάτα like") is where one goes: `atWord` that w
 (`en`, `el`) gives ready words; put the channel's own name and handles in. Set `at` to a corner
 the camera and the screen's key part leave free.
 
-The list below has the bundled templates and the user's library, each library item with when
-to use it: use one when it shows the idea, filling in its variables. The bundled demonstrations
-(`timeline-cut`, `prompt-reply`, `count-up`, `before-after`, `app-click`, `steps-link`, `items-stack`, `device`, `levels`,
-`labelled-picture`, `video-map`, `this-or-that`, `proof-around`, `profile-card`, `table`, `crossed-out`, `share-grid`, `in-and-out`) have a `cue`: the second into the
-graphic their change (or first step) happens; set it from the word that says it (its time minus the graphic's start). They are starting points,
+The list below has the templates the preset uses in full and the others by name (`query` or
+`all: true` gives those), and the user's library, each with when to use it: use one when it
+shows the idea, filling in its variables. One with a `cue`
+has a change (or first step) that happens that second into it: set it from the word that says it
+(`actionWord`). They are starting points,
 not a limit: when none can show the idea, write a composition of your own (`graphic_add` with
 `blank`, then `graphic_write_file`; change it with `graphic_write_file` `edits`). Its folder in the project holds its only copy: write no copies, drafts or notes into
 your working folder (it may be someone's code) or anywhere else. Ask before `graphics_install`.
@@ -116,11 +122,13 @@ picture fits; it is never shown as a real screen, product or event. Into a `pict
 and `draw` set its picture and its depth map: the camera pushes in slowly in 3D (`push` 0 holds
 it flat).
 
+<!-- own -->
 Build a composition of your own in three passes. First the stills: every element at its final
 size and place, each with an id, none created by script; look at them with `frame_render`
 `moments` at named times. Then the timing: when each element appears. Then the motion. Write
 tweens as plain calls with plain numbers. Hold each text for its reading time, about three
 words a second counted from its first legible frame: five words need nearly two seconds.
+<!-- /own -->
 
 One sample before the set: make the most typical or hardest graphic first, then
 `frame_render` with `graphic` and `sample: true` (its frames for you, a playable clip in place
@@ -147,6 +155,7 @@ colour changes in place; a redo or another idea for it goes in a version
 `frame_render` `graphic` (in place, `sample: true` for a clip), and `use: true` on the one
 they pick.
 
+<!-- own -->
 When the user likes a graphic you wrote, offer to keep it. On a yes: `graphic_templatize` (its
 source and the rules: text as variables, the style's colours, timing from `data-duration`, a
 portrait block, a cut unless `data-entrance` is `ease`, no network), rewrite the files, then
@@ -154,6 +163,7 @@ portrait block, a cut unless `data-entrance` is `ease`, no network), rewrite the
 `lengthUs`. If it answers with a close library item or template, ask whether to update that
 item (`update`) or keep both (`asNew`). Never save without the user's yes; save a failing
 graphic (`asIs`) only at their word.
+<!-- /own -->
 
 Every graphic in a video wears the project's style (`library` `kind: style`): its brand
 (its palette, type and motion pack, read as the roles, `--type-*`, `--surface-*` and

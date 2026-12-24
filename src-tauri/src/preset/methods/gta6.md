@@ -76,26 +76,19 @@ each time ("ούτε αυτός ο μύθος ισχύει"). Look at a frame at
 the player's face. The myths are the player's to pick: say so when several in a row have the same
 answer or are weak, and which stronger one or other order would help; reorder only on their yes.
 Every graphic brings its own sound (the answer names it): add none by hand,
-except where the user wants another. Then `graphic_add` one batch (`plan: true` first, show the
-board):
-1. On the cut into each myth: `swoosh-title` with `title` its number (its bands hide the cut):
-   it starts 0.6 s before the cut.
-2. Where the myth is first said: `myth-card` with `label` its number and `title` the myth in
-   a short line; `atWord` its first word (its `spoken` words fill themselves).
-3. About 2 s before the settling word: `effects` `tint` until that word (`color` the good
-   colour for confirmed), with `riser-short`.
-4. On the settling word: `myth-verdict` (`verdict`, `result`, `label` the myth's
-   number) over gameplay, or over the camera
-   `check-verdict` with an `effects` `backdrop_flash` (green for confirmed, red for busted).
-   Each verdict gets another `busted` or `confirmed` sound (`library` lists them by job).
-5. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
+except where the user wants another. Then:
+1. `parts` with every myth: `title` in a short line, `atWord` where it is first said, `answers`
+   (`atWord` the settling word, `isTrue`), `number` on the first one if the video does not start
+   at 1. The app places each one's opening, card, build-up, verdict, sounds and chapter. To
+   correct one, send the whole list again.
+2. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
    image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
    4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over
    gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.
-6. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
+3. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
    video; `scratch-hit` under a `check-verdict` cross. Never on a title.
-7. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for
+4. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for
    every line one fits, none used twice; about one a minute is normal. Two kinds:
    - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`
      `kind: meme`, the user's own first; the list marks what this video has already).
@@ -108,7 +101,7 @@ board):
    where nothing fits, each with the picture that would: that is what to add to the library
    next. Place only what the user keeps. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
    carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.
-8. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
+5. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like
    on the same moments, 4 to 9 dB under the voice, never two together.
 
 How many: about 10 graphics a minute, stickers, cards and verdicts together, is the usual
@@ -137,7 +130,7 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
 
 ## 8. Chapters (automatic, last edit)
 
-One per myth, named by its number and the myth.
+`parts` made one per myth. If anything was cut since, send its list again.
 
 ## 9. Check, status and summary (automatic)
 

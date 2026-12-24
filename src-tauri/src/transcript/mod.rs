@@ -7,6 +7,7 @@
 pub mod audio;
 pub mod edit;
 pub mod elevenlabs;
+pub mod kept;
 pub mod language;
 pub mod parakeet;
 pub mod pauses;

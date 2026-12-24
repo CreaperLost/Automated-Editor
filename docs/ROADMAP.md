@@ -16,7 +16,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4), then [REC-1](#rec-1) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** about what is left of [AUTO-4](#auto-4), then [REC-1](#rec-1) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
@@ -56,7 +56,9 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
 <a id="auto-4"></a>
 ## AUTO-4: the AI side, for tokens and reliability (L). Talk first
 
-George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is built before the talk.
+George, 23 Dec: "We need to discuss it. We need to do it right." After the talk on 24 Dec he had four pieces built:
+[the short graphics guide, retakes listed once, chapters on cut words and the list of parts](architecture.md#auto-4-built). Nothing else here is
+built before he picks it.
 
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
@@ -67,22 +69,16 @@ decides. Codex has no numbers yet.
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
 
-1. <a id="auto-4-parts"></a>**One call with the list of the video's parts** places everything each part gets. General, not only for GTA 6
-   (George, 24 Dec).
-   - **Parts:** myths in a GTA 6 video, missions in story gameplay, steps in a tutorial.
-   - **The agent** makes the list from the transcript: each part's title and where it starts, and for a myth where the
-     answer comes and whether it is true.
-   - **The preset** says what a part gets. A myth: swoosh, card, build-up, verdict, sound and chapter. A tutorial step: perhaps
-     only a chapter and a small title. What missions and steps get is not decided yet.
-   - **The app** places it all as one undo step and answers with what went where, so George can spot a misread part.
-   - Suggested by Claude: GTA 6 myths are the first kind built, on the general version.
+1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
+   myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
+   chapter and a small title). Until then the app says that the preset gives them nothing.
 2. The template names its own sound and level.
 3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
-8. The app knows what a cut made stale, and says so or redoes it.
+8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
 10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 
@@ -158,15 +154,19 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
-- <a id="rec-1"></a>**REC-1, edits made from two or more recordings (M).** Asked by George, 24 Dec; found while fixing the moment finder.
-  With no `stream` given, these take one transcribed sound (`pick_sound`, `Want::Transcribed`) and never say another exists:
-  `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` `op: find` and `lively`, `check` with
-  `retention` (which has no `stream` at all), and the spoken words and `atWord` of graphics.
-  `parts` reads the words of one recording for the whole list (`stream`); a myth of the other goes in by `atUs`.
-  - By default each covers every transcribed speech on the timeline (`transcribed_speech`, as `moments` does since 24 Dec);
-    `stream` still picks one. Look at each one before changing it: some may only need to name the recording they left out.
-  - Done when every one of them, on a test edit of two recordings, finds something planted in the second, and on a copy of
-    George's GTA 6 edit.
+- <a id="rec-1"></a>**REC-1, edits made from any number of recordings (M).** Asked by George, 24 Dec. On 25 Dec: an edit "might be over 5-6"
+  recordings, so nothing is written for one or two: "make it general and extendable".
+  - **One way to read an edit's speech**, used by every pass: all kept words of every recording on the timeline, in the order they
+    play, each with its recording. A new pass gets every recording by using it. A pass never picks "the" transcript by itself.
+  - **One way to name a word:** ids repeat across recordings, so a word is named with its recording (`<asset>.<stream>:w-12`) wherever the
+    edit has more than one voice. A bare id that fits several is refused with the choices, never guessed.
+  - Then move over every caller of `pick_sound` with `Want::Transcribed`, `transcribed_stream` and `also_spoken`: `transcript_get`,
+    `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` (`find`, `lively`, words from several recordings in one
+    call), `check` `retention`, `parts`, `plan`, `propose_edit`, and the spoken words and `atWord` of graphics. `stream` stays, to
+    narrow a pass to one recording. The same for the layout picks, which read one recording's mouse and voice.
+  - A test fails when a new caller takes a single transcript. Words said by two microphones at once are listed once each, with their recording.
+  - Done when each pass, on a made-up edit of six recordings in mixed order, finds something planted in every one, and on a copy of
+    George's GTA 6 edit. Its time on six recordings is measured, so a long edit stays quick.
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -182,13 +182,13 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="hyp-1"></a>**HYP-1, the moment finder on a second recording (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
+- <a id="hyp-1"></a>**HYP-1, the moment finder on another gameplay video (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
   tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
   Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
 - <a id="gam-1"></a>**GAM-1, clips from gameplay (S-M).** Framing works (George, 24 Dec). Two clips of three myths each were made from the GTA 6
   edit; his notes on them are [fixed](architecture.md#gam-1-built) in the code and wait for a new build and his look. Left, from the same run:
   - A clip's piece can't be trimmed or put in between: it is dropped, added and re-ordered.
-  - Layout sections are picked for the clip's main recording only; a piece of another one keeps the clip's base layout.
+  - Layout sections are picked for the clip's main recording only; the pieces of any other keep the clip's base layout ([REC-1](#rec-1)).
 
 <a id="fcl"></a>
 ## Faceless videos
