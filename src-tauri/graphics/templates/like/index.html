@@ -166,7 +166,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 3;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"text": ["Like", "Κάνε like"]};
+      const WORDS = {"text": ["Like", "\u039a\u03ac\u03bd\u03b5 like"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {

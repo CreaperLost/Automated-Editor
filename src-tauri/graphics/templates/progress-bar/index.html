@@ -130,7 +130,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 10;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"text": ["The first part", "Το πρώτο μέρος"]};
+      const WORDS = {"text": ["The first part", "\u03a4\u03bf \u03c0\u03c1\u03ce\u03c4\u03bf \u03bc\u03ad\u03c1\u03bf\u03c2"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {

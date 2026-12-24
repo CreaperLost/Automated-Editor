@@ -3,7 +3,7 @@
   Swoosh title: an AeroEdits graphic (a HyperFrames composition), a transition with a title for
   gaming videos. Three curved bands sweep up from the bottom left over the whole frame; the last
   carries the scene: a sunset over a skyline with palms, and the title (`title`, "Myth #1" or
-  "Μύθος #1"), its word on a tilted slab and its number huge in front of the sun. The bands curve
+  "Myth #1" or its Greek), its word on a tilted slab and its number huge in front of the sun. The bands curve
   away to the bottom right, scene and all, to show the next shot. Put it on a cut: the frame is
   covered in the middle, so the cut hides behind it. It brings itself in and out
   (data-own-entrance).
@@ -230,7 +230,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 1.75;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      // "Μύθος #2": the word on the slab, the number under it. No number: all of it on the slab.
+      // "Myth #2": the word on the slab, the number under it. No number: all of it on the slab.
       {
         const title = String(vars.title ?? "Myth #1").trim();
         const [, word, number] = title.match(/^(.*?)\s*(#?\d+)$/) || [null, title, ""];

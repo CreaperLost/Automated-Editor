@@ -168,7 +168,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 3.5;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"text": ["What do you think?", "Εσύ τι λες;"], "detail": ["Write it in the comments", "Γράψε το στα σχόλια"]};
+      const WORDS = {"text": ["What do you think?", "\u0395\u03c3\u03cd \u03c4\u03b9 \u03bb\u03b5\u03c2;"], "detail": ["Write it in the comments", "\u0393\u03c1\u03ac\u03c8\u03b5 \u03c4\u03bf \u03c3\u03c4\u03b1 \u03c3\u03c7\u03cc\u03bb\u03b9\u03b1"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {
