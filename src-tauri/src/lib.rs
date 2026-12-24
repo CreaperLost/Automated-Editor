@@ -2918,6 +2918,28 @@ fn checkpoint_restore(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+fn version_restore(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    project_handle: String,
+    expected_revision: u64,
+    number: u32,
+) -> Result<commands::history::RestoreOutcome, String> {
+    use tauri::Emitter;
+    let outcome =
+        commands::history::version_restore_impl(&state, project_handle, expected_revision, number)?;
+    // Graphic files and caption marks may have come back too.
+    let _ = app.emit("aeroedits-proposals-updated", ());
+    let _ = app.emit("aeroedits-graphics-updated", ());
+    let _ = app.emit(
+        "aeroedits-captions-changed",
+        serde_json::json!({ "source": "version" }),
+    );
+    Ok(outcome)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn ai_settings_get() -> ai::AiSettingsView {
     commands::transcript::ai_settings_get_impl()
 }
@@ -4660,6 +4682,7 @@ pub fn run() {
             checkpoint_rename,
             checkpoint_delete,
             checkpoint_restore,
+            version_restore,
             mcp_app_connect,
             mcp_skill_install,
             ai_settings_get,

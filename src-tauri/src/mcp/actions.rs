@@ -77,7 +77,9 @@ pub static ACTIONS: [ToolDef; 37] = [
         name: "checkpoint",
         description: "Named moments to go back to: the edit, the graphics' files and the \
             caption marks. `op`: list; save (with `name`); restore (with `id`; one undo step, \
-            and what is there now is saved first). The app saves one before each of your runs.",
+            and what is there now is saved first). The app saves one before each of your runs. \
+            Each run is a version (V1, V2): describe names yours with the user's `words`, your \
+            `model` and a one-line `summary`; versions lists them; back goes to `version`.",
         schema: schema::<CheckpointArgs>,
         read_only: false,
         run: checkpoint,
@@ -1503,7 +1505,7 @@ fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckpointArgs {
-    /// list, save or restore.
+    /// list, save, restore, describe, versions or back.
     pub op: String,
     /// For save: what to call it, such as "clean cut".
     #[serde(default)]
@@ -1511,6 +1513,16 @@ pub struct CheckpointArgs {
     /// For restore: the checkpoint's id from list (`c-2`).
     #[serde(default)]
     pub id: Option<String>,
+    /// For describe: what the user asked for, word for word.
+    #[serde(default)]
+    pub words: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// For back: the version's number.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 
 fn checkpoint(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -1581,7 +1593,76 @@ fn checkpoint(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
             Ok(answer)
         }
-        other => Err(format!("No op {other}: `op` is list, save or restore")),
+        "describe" => {
+            let note = crate::project::history::VersionNote {
+                words: args.words,
+                model: args.model,
+                summary: args.summary,
+            };
+            if note == Default::default() {
+                return Err("describe needs `words`, `model` or `summary`".into());
+            }
+            let _guard = ctx.state.command_lock.lock();
+            let mut opened = ctx.state.opened_project.lock();
+            let reader = opened.as_mut().ok_or(super::tools::NO_PROJECT_MESSAGE)?;
+            if ctx
+                .project
+                .as_ref()
+                .is_some_and(|p| *p != reader.summary.project_handle)
+            {
+                return Err(super::tools::OTHER_PROJECT_MESSAGE.into());
+            }
+            let number = reader.note_version(&ctx.agent, note)?;
+            text(format!("This run is V{number} in the user's History."))
+        }
+        "versions" => with_reader(ctx.state, |reader| {
+            let versions = reader.history().steps().versions();
+            if versions.is_empty() {
+                return text("No versions yet: each agent run that changes the edit is one.");
+            }
+            let lines: Vec<String> = versions
+                .iter()
+                .map(|v| {
+                    let mut line = format!("V{}", v.number);
+                    if v.current {
+                        line.push_str(" (now)");
+                    }
+                    if v.undone {
+                        line.push_str(" (undone)");
+                    }
+                    if let Some(words) = &v.note.words {
+                        line.push_str(&format!(" \"{words}\""));
+                    }
+                    let what = v.note.summary.clone();
+                    let what = what.unwrap_or_else(|| v.changes.join(", "));
+                    let what: String = what.chars().take(200).collect();
+                    format!("{line}: {what}, {}", v.ended_at)
+                })
+                .collect();
+            text(lines.join("\n"))
+        }),
+        "back" => {
+            let number = args
+                .version
+                .ok_or("back needs `version`: a number from op versions")?;
+            let before = opened(ctx)?;
+            let (what, view) = crate::commands::proposals::with_proposals(
+                ctx.state,
+                ctx.project.as_deref(),
+                |reader, proposals| {
+                    crate::proposals::go_to_version(reader, proposals, before.revision, number)
+                        .map(|(_, what)| what)
+                },
+            )?;
+            let mut answer = undone(ctx, &before, &what)?;
+            if let Some(warning) = view.warning {
+                answer.push(Output::Text(warning));
+            }
+            Ok(answer)
+        }
+        other => Err(format!(
+            "No op {other}: `op` is list, save, restore, describe, versions or back"
+        )),
     }
 }
 
@@ -7459,6 +7540,105 @@ mod tests {
             call(&ctx, "undo", json!({ "run": true }))
         });
         assert!(other.is_err());
+    }
+
+    #[test]
+    fn each_agent_run_is_a_version_to_go_back_to() {
+        use crate::project::history::as_agent;
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let agent =
+            |name: &str, args: Value| as_agent("claude-code", name, || call(&ctx, name, args));
+        let versions = |ctx: &Ctx| {
+            let opened = ctx.state.opened_project.lock();
+            opened.as_ref().unwrap().history().steps().versions()
+        };
+        assert!(
+            agent("checkpoint", json!({ "op": "describe", "words": "x" }))
+                .unwrap_err()
+                .contains("changed nothing yet")
+        );
+        agent("fillers", json!({})).unwrap();
+        let cut = length(&ctx);
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "enabled": true } }),
+        )
+        .unwrap();
+        let said = agent(
+            "checkpoint",
+            json!({ "op": "describe", "words": "cut the\n ums", "model": "Opus" }),
+        )
+        .unwrap();
+        assert!(said.starts_with("This run is V1"), "{said}");
+        // Said later: what was said before stays.
+        agent(
+            "checkpoint",
+            json!({ "op": "describe", "summary": "Fillers out" }),
+        )
+        .unwrap();
+        // The next run, then back to the first: a version of its own, and nothing is lost.
+        agent("preset", json!({})).unwrap();
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "enabled": false } }),
+        )
+        .unwrap();
+        let back = agent("checkpoint", json!({ "op": "back", "version": 1 })).unwrap();
+        assert!(
+            back.starts_with("Went back to V1; the edit is now V3."),
+            "{back}"
+        );
+        assert_eq!(length(&ctx), cut);
+        let list = versions(&ctx);
+        assert_eq!(list.iter().map(|v| v.number).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(list[0].back_to, Some(1));
+        assert!(list[0].current && !list[1].current);
+        assert_eq!(list[2].note.words.as_deref(), Some("cut the ums"));
+        assert_eq!(list[2].note.model.as_deref(), Some("Opus"));
+        assert_eq!(list[2].note.summary.as_deref(), Some("Fillers out"));
+        assert_eq!(list[2].changes.len(), 2);
+        assert!(agent("checkpoint", json!({ "op": "back", "version": 9 })).is_err());
+
+        // Undone, the version waits on Redo; its number is not used again.
+        agent("undo", json!({})).unwrap();
+        assert!(versions(&ctx)[0].undone);
+        agent("preset", json!({})).unwrap();
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "fontSizePct": 7 } }),
+        )
+        .unwrap();
+        assert_eq!(versions(&ctx)[0].number, 4);
+
+        // Opened again, the versions and what was said are still there.
+        let before = versions(&ctx);
+        let opened = ctx.state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        let (again, _) =
+            crate::project::history::History::open(reader.root(), &reader.history().current);
+        assert_eq!(again.versions(), before);
+        drop(opened);
+        // Nor is a dropped version's number used again: the log keeps the highest given.
+        agent("undo", json!({})).unwrap();
+        call(
+            &ctx,
+            "settings",
+            json!({ "area": "captions", "set": { "fontSizePct": 8 } }),
+        )
+        .unwrap();
+        assert!(versions(&ctx).iter().all(|v| v.number < 4));
+        let opened = ctx.state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        for _ in 0..2 {
+            crate::project::history::History::open(reader.root(), &reader.history().current);
+            let log = std::fs::read_to_string(reader.root().join("history/log.jsonl")).unwrap();
+            assert!(log.lines().next().unwrap().contains("\"lastVersion\":4"));
+        }
     }
 
     #[test]

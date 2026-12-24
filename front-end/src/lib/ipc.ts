@@ -527,6 +527,8 @@ export const api = {
     invokeTauri<HistoryView>("checkpoint_delete", { projectHandle, id }),
   checkpointRestore: (projectHandle: string, expectedRevision: number, id: string) =>
     invokeTauri<CheckpointRestoreOutcome>("checkpoint_restore", { projectHandle, expectedRevision, id }),
+  versionRestore: (projectHandle: string, expectedRevision: number, number: number) =>
+    invokeTauri<CheckpointRestoreOutcome>("version_restore", { projectHandle, expectedRevision, number }),
   aiSettingsGet: () => invokeTauri<AiSettingsView>("ai_settings_get"),
   aiSettingsSet: (settings: AiSettings) => invokeTauri<AiSettingsView>("ai_settings_set", { settings }),
   aiSetApiKey: (provider: AiProvider, key: string) =>

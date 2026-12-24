@@ -54,6 +54,31 @@ const CHECKED_EXPORT = {
   missing: false,
 };
 
+/** Three versions: two agent runs, and going back to the first. */
+const HISTORY = {
+  projectHandle: "",
+  versions: [
+    { number: 3, agent: "claude-code", endedAt: "2026-12-23T17:12:00Z", changes: ["Back to V1"], backTo: 1, current: true, undone: false },
+    { number: 2, agent: "claude-code", endedAt: "2026-12-23T17:05:00Z", changes: ["Graphics (3 times)", "Zooms"], current: false, undone: false },
+    {
+      number: 1,
+      agent: "claude-code",
+      words: "cut the silences and the ums, and put captions on it",
+      model: "Opus 5.6",
+      summary: "Silences and 14 fillers out, captions on",
+      endedAt: "2026-12-23T16:48:00Z",
+      changes: ["Silence cuts", "Cuts", "Captions"],
+      current: false,
+      undone: false,
+    },
+  ],
+  checkpoints: [{ id: "c-1", name: "Before claude-code's run", by: "agent", agent: "claude-code", auto: true, at: "2026-12-23T16:41:00Z", graphics: 0 }],
+  steps: [
+    { label: "Back to V1", by: "agent", agent: "claude-code", at: "2026-12-23T17:12:00Z", undone: false },
+    { label: "Graphics", by: "agent", agent: "claude-code", at: "2026-12-23T17:05:00Z", undone: false },
+  ],
+};
+
 const CHANGES = {
   noneYet: false,
   jobId: "preview-done",
@@ -585,6 +610,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "project_history") return { ...structuredClone(HISTORY), projectHandle: args.projectHandle };
   if (cmd === "graphic_live_waiting") return [];
   if (cmd === "export_playable") return null;
   if (cmd === "jobs_list") return structuredClone(jobs);

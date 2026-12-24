@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Bookmark, Bot, History, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { api } from "../../lib/ipc";
-import type { HistoryView, HistoryCheckpoint } from "../../lib/types";
+import type { CheckpointRestoreOutcome, HistoryCheckpoint, HistoryVersion, HistoryView } from "../../lib/types";
 import { useAgentStore } from "../../stores/agentStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { Button, IconButton, cn } from "../ui";
@@ -22,7 +22,46 @@ function defaultName() {
   return `Checkpoint ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
 }
 
-/// The top bar's History: checkpoints to save and go back to, and the recent steps with who
+/// One agent run: your words, what was done, and what changed.
+const Version: React.FC<{ version: HistoryVersion; busy: boolean; onBack: () => void }> = ({ version: v, busy, onBack }) => {
+  const title = v.words ? `“${v.words}”` : (v.summary ?? (v.changes.join(", ") || "No changes"));
+  const who = [when(v.endedAt), v.agent, v.model].filter(Boolean).join(" · ");
+  return (
+    <li className="flex items-start gap-2 rounded-control px-2.5 py-1.5 hover:bg-studio-800">
+      <span
+        className={cn(
+          "mt-px w-8 shrink-0 text-label font-semibold tabular-nums",
+          v.current ? "text-accent-hover" : v.undone ? "text-studio-500" : "text-studio-300",
+        )}
+      >
+        V{v.number}
+      </span>
+      <div className="flex-1 min-w-0">
+        <p className={cn("text-label line-clamp-2", v.undone ? "text-studio-500" : "text-studio-100")} title={title}>
+          {title}
+        </p>
+        {v.words && v.summary && <p className="text-meta text-studio-300 line-clamp-2">{v.summary}</p>}
+        <p className="text-meta text-studio-500">
+          {who}
+          {v.current ? " · now" : v.undone ? " · undone" : ""}
+        </p>
+        {v.changes.length > 0 && !v.backTo && (
+          <details className="text-meta text-studio-500">
+            <summary className="cursor-pointer hover:text-studio-300">What changed ({v.changes.length})</summary>
+            <ul className="pt-0.5 text-studio-300">
+              {v.changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </div>
+      {!v.current && <IconButton icon={RotateCcw} size="sm" label={`Go back to V${v.number}`} disabled={busy} onClick={onBack} />}
+    </li>
+  );
+};
+
+/// The top bar's History: the agent runs as versions, checkpoints to save and go back to, and the recent steps with who
 /// made them. Going back is one undo step; what was there is saved first as a checkpoint.
 export const HistoryPopover: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const openedProject = useProjectStore((s) => s.openedProject);
@@ -90,11 +129,11 @@ export const HistoryPopover: React.FC<{ onError: (message: string) => void }> = 
     });
   const remove = (checkpoint: HistoryCheckpoint) =>
     handle && void act(async () => setView(await api.checkpointDelete(handle, checkpoint.id)));
-  const restore = (checkpoint: HistoryCheckpoint) =>
+  const goBack = (to: (handle: string, revision: number) => Promise<CheckpointRestoreOutcome>) =>
     handle &&
     revision !== undefined &&
     void act(async () => {
-      const outcome = await api.checkpointRestore(handle, revision, checkpoint.id);
+      const outcome = await to(handle, revision);
       applyOpenedProject(outcome.project);
       useAgentStore.getState().setProposals(outcome.proposals);
       setView(outcome.history);
@@ -140,6 +179,21 @@ export const HistoryPopover: React.FC<{ onError: (message: string) => void }> = 
           </form>
           {notice && <p className="px-3 py-2 text-meta text-studio-300 border-b border-studio-800">{notice}</p>}
           <div className="flex-1 min-h-0 overflow-y-auto p-1">
+            {shown && shown.versions.length > 0 && (
+              <>
+                <p className="px-2.5 pt-1.5 pb-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Versions</p>
+                <ul className="pb-2">
+                  {shown.versions.map((v) => (
+                    <Version
+                      key={v.number}
+                      version={v}
+                      busy={busy}
+                      onBack={() => goBack((h, r) => api.versionRestore(h, r, v.number))}
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
             <p className="px-2.5 pt-1.5 pb-1 text-meta font-semibold uppercase tracking-wide text-studio-500">Checkpoints</p>
             {!shown ? (
               <p className="px-2.5 py-1 text-meta text-studio-500">Loading…</p>
@@ -183,7 +237,7 @@ export const HistoryPopover: React.FC<{ onError: (message: string) => void }> = 
                       size="sm"
                       label={`Go back to "${c.name}"`}
                       disabled={busy}
-                      onClick={() => restore(c)}
+                      onClick={() => goBack((h, r) => api.checkpointRestore(h, r, c.id))}
                     />
                     <IconButton
                       icon={Pencil}

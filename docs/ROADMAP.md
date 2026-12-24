@@ -19,7 +19,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-3 and RES-2](#res) |
-| 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8), [AGT-7](#agt-7) |
+| 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
 | 8. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
@@ -168,10 +168,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   Runs after EVAL-1 and before AUTO-4 (George, 24 Dec), with made-up test media, never his recordings. The first five:
   a graphic over his face; a frozen picture; a question the preset already answers; a stray frame at a layout change;
   the same right or wrong sound each time. Where a fix already has a test, the entry points to it.
-- <a id="agt-7"></a>**AGT-7, agent runs as versions (S-M).** Each run shows as V1, V2… with George's own words, the model,
-  a one-line summary and what changed. Going back is itself a new version.
-  The agent passes George's words on, since the app can't see the chat; without them a version still shows its time
-  and changes. Playing two versions side by side is in [Later](#agt-7b) (George, 24 Dec).
 
 ## Picture and sound
 
@@ -290,7 +286,7 @@ Building waits for George's word.
   - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
   - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
   - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
-- <a id="agt-7b"></a>**AGT-7, part 2:** two versions side by side, in step, on the same moment of the recording even when their
+- <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
   room and leaves a bright line round the hair. Until this is done, blur, remove and Presenter stay out of

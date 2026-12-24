@@ -2799,11 +2799,30 @@ export interface ProposalsView {
   warning?: string;
 }
 
-/** The History popover: checkpoints and recent steps, newest first. */
+/** The History popover: versions, checkpoints and recent steps, newest first. */
 export interface HistoryView {
   projectHandle: string;
+  versions: HistoryVersion[];
   checkpoints: HistoryCheckpoint[];
   steps: HistoryStep[];
+}
+
+/** One agent run, or a going back to one. */
+export interface HistoryVersion {
+  number: number;
+  agent?: string;
+  /** What you asked for, in your own words, as the agent passed them on. */
+  words?: string;
+  model?: string;
+  /** What the agent says it did, in a line. */
+  summary?: string;
+  endedAt: string;
+  changes: string[];
+  /** The version this one went back to. */
+  backTo?: number;
+  /** The edit is this version now. */
+  current: boolean;
+  undone: boolean;
 }
 
 export interface HistoryCheckpoint {

@@ -887,6 +887,30 @@ impl ProjectReader {
         Ok((self.done(), run))
     }
 
+    /// Goes back to version `number` (see [`EditHistory::go_to_version`]).
+    pub fn go_to_version(
+        &mut self,
+        expected_revision: u64,
+        number: u32,
+    ) -> Result<OpenedProject, String> {
+        let was = self.history.current.graphic_files.clone();
+        self.history
+            .go_to_version(expected_revision, &self.root, number)?;
+        self.put_back_graphic_files(&was);
+        self.index_recordings_quietly();
+        Ok(self.done())
+    }
+
+    /// Keeps what `agent` says about its newest run; returns the version's number.
+    pub fn note_version(
+        &mut self,
+        agent: &str,
+        note: crate::project::history::VersionNote,
+    ) -> Result<u32, String> {
+        let root = self.root.clone();
+        self.history.steps_mut().note_version(&root, agent, note)
+    }
+
     /// The agents' next step starts a new run.
     pub fn end_agent_run(&mut self) {
         self.history.end_run();

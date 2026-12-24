@@ -280,6 +280,13 @@ try {
     await noteForm.getByRole("button", { name: "Save" }).click();
     await noteForm.waitFor({ state: "detached" });
     await page.getByRole("slider", { name: "Place in the video" }).press("Home");
+    // The agent runs as versions (AGT-7), one opened.
+    const history = page.getByRole("button", { name: "History and checkpoints" });
+    await history.click();
+    await page.getByText("What changed (3)").click();
+    await shot("2-history");
+    await history.click();
+
     // An agent at work (AGT-6): a running call with the plan open and the pill in the top bar,
     // then a call with no news for 6 minutes, then a graphic it rewrote.
     await openTab("Agent");

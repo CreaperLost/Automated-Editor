@@ -84,6 +84,12 @@ When `status` names a plan, read it first (`plan`) and keep to what it locks. On
 agrees what goes where, save it (`op: write`, later `op: edit`): a row per moment with its word
 ids (`w-12..w-20`), what the viewer sees and why, then what the user locked.
 
+## Name your run
+
+After a run that changed the edit, say what it was: `checkpoint` with `op: describe`, `words` (the
+user's request, word for word), your `model` and a one-line `summary`. The user sees it as a
+version (V1, V2) to go back to.
+
 ## The user's notes
 
 When `status` names open notes, read them all before anything else (`notes`): each is the user's

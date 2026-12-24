@@ -74,6 +74,12 @@ mounted at `recordings/<asset id>/`.
   minutes with nothing of the user's between; `preset` starts a new run. Undoing a run
   (Agent panel, MCP `undo` `run: true`) restores the state from before it as one new step and
   marks its batches undone.
+- <a id="agt-7"></a>**Versions (AGT-7).** Each agent run is a version, V1, V2…, listed at the top of History with what
+  changed, its time and agent. The app can't see the chat, so the agent says the rest after a run
+  (`checkpoint` `op: describe`: the user's words, its model, a one-line summary); a version
+  without it shows its changes. Going back (History, or `op: back`) puts the edit and the graphics' files as that
+  version left them, in one step that is a version of its own, and withdraws waiting batches. Caption marks
+  stay: only checkpoints keep those. A number is never used twice; a version goes when its steps do.
 - **Checkpoints** (`project/checkpoint.rs`): the edit's state, each graphic's source files
   (`history/files/<sha256>.gz`) and each transcript's caption marks with a stamp of its word ids.
   Saved by the user (top bar History), the agent (`checkpoint` behind `more`) and the app before
