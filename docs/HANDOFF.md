@@ -56,6 +56,9 @@ Treat as settled; don't ask again.
 - An AI engineer: go technical on agents, protocols, tool design and cost.
 - Short answers, no scrolling, plain words. In the app too: the people using it are not
   programmers.
+- Say what a task is and why it matters in plain words before starting it, not its ID. Something he moved to the
+  end or to Later is not worked on, research included, until he brings it up; and no new test edit of a kind he has
+  already seen (24 Dec, after the Foltyn edit and the B-roll sources).
 - "Your call" means decide and record it as Claude's call. After "do all of them", do them and
   list the choices made without George.
 - Nothing starts on its own: no timers, folder watches or unattended modes. Every step starts from
@@ -224,5 +227,6 @@ and audio paths, installers and real recordings need their target computer.
 
 None of these blocks other work.
 
-1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
-   page.
+1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side. Explained to him on 24 Dec; the
+   [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read. Decided: the list of parts is general. Open: the
+   order, and what each kind of part gets.

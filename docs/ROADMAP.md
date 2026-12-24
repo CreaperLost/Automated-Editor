@@ -86,9 +86,6 @@ First candidates to move into the app:
 8. The app knows what a cut made stale, and says so or redoes it.
 9. The closing summary is written by the app from its own history.
 10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
-11. <a id="gfx-11"></a>**GFX-11, code places for graphic elements (S).** When a tool reads or checks a graphic, name the file
-    and line of each element, at most eight lines, so a small model can change it in one edit. Moved here by George,
-    24 Dec; dropped if EVAL-1 shows little is spent on reading graphics.
 
 Stays with the agent: what is a myth and its verdict, what is funny, which graphic fits an idea,
 George's notes, looking at the frames. After the talk: one piece per PR, each deleting the text it
@@ -126,18 +123,13 @@ likes at least as much, with a test for each rule moved.
 <a id="res"></a>
 ### What video research still misses
 
-- <a id="res-2"></a>**RES-2, what the "edit like this video" run left (S).** Run 24 Dec on a copy of the 10 Dec GTA recording (story, no myths)
-  after FoltynGaming's "Busting 33 MYTHS In GTA 6!": [what was done and found](architecture.md#res-2-run). Left:
-  - **George picks** which of Foltyn's changes go into his GTA 6 style: the camera small in the top left (it no longer covers
-    the minimap), captions of 3 words in normal letters, an "In a bit..." opening of three best moments under the first
-    sentence, a mission card where a mission is named. Not tried, because the look belongs to a saved style: captions all white.
+- <a id="res-2"></a>**RES-2, what the "edit like this video" run left (S).** [Run 24 Dec](architecture.md#res-2-run); the test edit itself is
+  closed, George needs no more of these. Left:
   - The recipe drafts mouse zooms for a game video; it should draft snap zooms there.
   - The recipe says little while it works for minutes. Show what it is measuring.
   - A new look can't be tried on one project without saving a style. Worth having?
 
-[RES-12](#res-12) hurt: without the split, the recipe counted 0.4 of the video's own sound effects a minute where watching it gave about 6,
-and drafted "no sounds". The draft now leaves sounds alone when it can't tell. RES-7, RES-10 and RES-11 did not matter in this
-edit. All four stay in [Later](#later).
+RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
 
 ## Agent quality
 
@@ -239,10 +231,8 @@ Building waits for George's word.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
-- Memory over an hours-long session: no big leak in two hours (24 Dec, a copy of the GTA 6 edit, about 3,100 jumps and 390 plays,
-  opened anew 38 times). The app went between 504 and 857 MB; its average rose from 651 MB in the first 20 minutes to 702 MB in the
-  last 20, the web view's from 569 to 590 MB. That is about 27 MB an hour, give or take 30, so a slow creep is possible but not
-  shown. Idle afterwards: 503 and 445 MB. A longer run would settle it.
+- Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
+  run would tell whether that slow creep is real.
 - `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
   24 Dec test edit.
 - The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
@@ -329,21 +319,12 @@ on the beat. What stays out is in [Product](product.md#out-of-scope).
 Moved to the end by George, 24 Dec. The way of choosing clips is [built](architecture.md#mem-3-built), and so is
 Pexels ([FTG-6](architecture.md#ftg-6)), never run with a real key: George could not get one on 24 Dec.
 
-1. **Find the sources.** Check online which video libraries have a free API key (or need none), allow use in
-   monetised videos and need no credit. For each: the licence and API terms read on its own page, limits, how a
-   key is got, and how good the clips are for his lines. Pixabay is the first to look at beside Pexels. George
-   sees the short list before anything is built.
-   **The short list, looked up 24 Dec on each one's own pages.** Suggested: Pixabay now; the others only when a video needs them.
-   - **Pixabay: yes.** Free key with an account, 100 searches a minute, no credit needed in the video, commercial use
-     allowed. It searches in Greek too. Two duties for the app: say "Pixabay" beside the results, and keep results for 24 hours.
-     Not allowed: clips with a recognisable logo used to sell goods.
-   - **NASA: for space only.** No key. Not under copyright in the US as a rule, but NASA asks to be named as the source, and
-     nothing may look like its endorsement. "Money" found 4 videos and "police car chase" none.
-   - **Wikimedia Commons: not now.** No key, but each file has its own licence, so only CC0 and public domain ones could be shown.
-     Its search answered "too busy" every time we tried.
-   - **Coverr: no.** Commercial use is fine, but the free key is a demo that needs a visible "Videos by Coverr" link in the app;
-     without it a paid plan.
-   - **Mixkit: no.** No way in for apps was found, and some clips have a restricted licence.
+1. **The sources, looked up 24 Dec** on their own pages. When George takes this up, start with **Pixabay**: a free key with an
+   account, commercial use with no credit in the video, 100 searches a minute, Greek too. The app must say "Pixabay" beside the
+   results and keep them for 24 hours.
+   - **NASA:** for space only. No key, but it asks to be named as the source.
+   - **Wikimedia Commons:** not now. Each file has its own licence, and its search was always "too busy".
+   - **Coverr** (its free key needs a visible link in the app) and **Mixkit** (no way in for apps): no.
 2. **Connect them.** Each key goes in **Settings** → **Accounts**, with the steps to get it. One source without a
    key, or down, never stops the others.
 3. **One good search.** One question goes to every connected source and gives one numbered board: best fit first,
@@ -378,11 +359,4 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-- **The first jump.** Open "Untitled 24 Dec 2026" or another big project and press the key for the next cut (`↓`) at once. Does the
-  playhead move at the press, and does the picture follow soon enough?
-- **An edit like FoltynGaming's.** **File** → **Open project…** → `Documents\AeroEdits reviews\Foltyn test`. Say which changes go into your
-  GTA 6 style ([RES-2](#res-2)).
-- **Claude Code without its command** (a Mac with only the Claude app). **File** → **AI agents…** → "Other agents" → **Claude Code**: copy the
-  second box into a Code session. Does AeroEdits appear in the next session?
-- **MEM-3, the B-roll sources.** Read [the short list](#mem-3). Pixabay needs a free account and key made by you.
-- **AUTO-4.** Read [the page](auto-4-talk.md) before the talk.
+No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).

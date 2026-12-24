@@ -55,7 +55,7 @@ The app's own AI calls cost half a cent an edit: 0.5 for the GTA one, 0.5 for th
 | Looking before the end | **Code.** The app adds one storyboard to the answer of the last pass, so it is never skipped |
 | What a moment means, what is funny, which graphic fits | **The agent**, as now |
 
-GFX-11 (code places for graphic elements) can be dropped: no run read a graphic's code.
+GFX-11 (code places for graphic elements) was dropped: no run read a graphic's code.
 
 ## What George decides
 
