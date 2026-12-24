@@ -198,7 +198,7 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 - <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts
   (Claude's call, 24 Dec; needs the PC). Checked 24 Dec: keys are recorded in the GTA recordings (75 of 78, 32 of 35 and 40 of
   80 ten-second stretches). Left: tune the shortest action and the sound level on copies of them, and show George
-  about ten doubtful moments. Not known: whether he plays in true fullscreen. <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
+  about ten doubtful moments. He plays in a borderless window, so true fullscreen needs no check. <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
   <a id="gam-1"></a>checks the gameplay clips (GAM-1).
 
 <a id="fcl"></a>
