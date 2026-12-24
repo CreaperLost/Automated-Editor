@@ -16,7 +16,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -45,7 +45,7 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     ready. Storyboards, `frame_render` and exports never use the live page.
   - **Built 24 Dec:** faster renders ([measured](architecture.md#gfx-13-built)) and [the live page](architecture.md#gfx-13-live), for
     graphics on the whole canvas of the main video with nothing above them. **Left: George judges** the movement and
-    the swap to the finished video, on his PC, before it is merged.
+    the swap to the finished video, on his PC. It is in the app since 24 Dec.
   - **The fallback, a quick version:** smaller and at fewer frames a second, for what the live page can't do: a
     graphic under the camera, captions or another clip, one with an effect or blend on it, and 3D that stutters.
     The app decides which one is used. Never exported.
@@ -62,16 +62,8 @@ George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is buil
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
 
-**Suggested by Claude, 24 Dec:** measure together with [EVAL-1](#eval-1), so one set of paid runs serves both, plus
-one GTA edit (George's PC), which has no numbers yet. Start with 1, 3 and 8 below, unless the numbers say otherwise.
-
-**Before the talk, read and measure only:** the agent's texts, the tool calls and answers, the app's own
-AI calls, how much is looked at, what agents forgot or got wrong, and each client (Claude Code,
-Codex). For each part: its cost, how often it fails, and whether it should be code, a small checked AI
-call, or the agent's judgement. Numbers come from recorded runs, or are marked missing.
-
-**For the talk, one page:** the costliest and weakest parts, a proposal for each, and what George
-decides: which quality is not traded, the order, and the proof.
+**Measured 24 Dec, for the talk:** [one page](auto-4-talk.md) with the costliest and weakest parts, a proposal for each and what George
+decides. Codex has no numbers yet.
 
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
@@ -126,10 +118,18 @@ likes at least as much, with a test for each rule moved.
 <a id="res"></a>
 ### What video research still misses
 
-- <a id="res-2"></a>**RES-2 (next):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
-  24 Dec: FoltynGaming, "Busting 33 MYTHS In GTA 6!" (`bFFST0lu-jM`, already researched on his PC).
+- <a id="res-2"></a>**RES-2, what the "edit like this video" run left (S).** Run 24 Dec on a copy of the 10 Dec GTA recording (story, no myths)
+  after FoltynGaming's "Busting 33 MYTHS In GTA 6!": [what was done and found](architecture.md#res-2-run). Left:
+  - **George picks** which of Foltyn's changes go into his GTA 6 style: the camera small in the top left (it no longer covers
+    the minimap), captions of 3 words in normal letters, an "In a bit..." opening of three best moments under the first
+    sentence, a mission card where a mission is named. Not tried, because the look belongs to a saved style: captions all white.
+  - The recipe drafts mouse zooms for a game video; it should draft snap zooms there.
+  - The recipe says little while it works for minutes. Show what it is measuring.
+  - A new look can't be tried on one project without saving a style. Worth having?
 
-RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 run shows they hurt an edit.
+[RES-12](#res-12) hurt: without the split, the recipe counted 0.4 of the video's own sound effects a minute where watching it gave about 6,
+and drafted "no sounds". The draft now leaves sounds alone when it can't tell. RES-7, RES-10 and RES-11 did not matter in this
+edit. All four stay in [Later](#later).
 
 ## Agent quality
 
@@ -138,8 +138,7 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
   his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
   paid API calls without his go.
-  - Found, not fixed: `check` warns that footage plays twice (once for the screen, once for the camera) when the opening is a
-    teaser the retention review itself suggested; and drawing a 5 s graphic took about 2 minutes with tests running beside it.
+  - Found: drawing a 5 s graphic took about 2 minutes with tests running beside it.
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
@@ -155,11 +154,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 - <a id="agt-8"></a>**AGT-8, a second pair of eyes (S). After AUTO-4** (George, 24 Dec), and only for what the app can't prevent itself. When the agent app has subagents, one that did not build the
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
-- <a id="eval-4"></a>**EVAL-4, a list of past mistakes, tested again (S to start).** Each mistake George reports can become
-  an entry with its cause and a check, if he approves it. One command runs the free ones.
-  Runs after EVAL-1 and before AUTO-4 (George, 24 Dec), with made-up test media, never his recordings. The first five:
-  a graphic over his face; a frozen picture; a question the preset already answers; a stray frame at a layout change;
-  the same right or wrong sound each time. Where a fix already has a test, the entry points to it.
 
 ## Picture and sound
 
@@ -228,9 +222,6 @@ Building waits for George's word.
 
 [Built and measured](architecture.md#mac).
 
-- <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
-- <a id="mac-19"></a>**MAC-19, connecting Claude Code without its command (S).** Settings → AI agents tells Claude Code users to run
-  `claude mcp add`, but a Mac with only the Claude app has no `claude` command. Say so, or connect it with a button.
 - <a id="mac-20"></a>**MAC-20, AeroShoot leaves its temporary files (S, in AeroShoot).** The 24 Dec recording keeps a second copy of the
   screen and the camera (`000001.mp4.tmp.sb-…`) and two empty ones, so it takes twice the room.
 - Not measured: two displays, changing headphones, 10 minutes of playback in sync, an hour-long edit, the
@@ -240,9 +231,11 @@ Building waits for George's word.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
-- The first jump to a previous or next cut right after opening a big project lands 2 to 3 s late
-  ([what was tested](architecture.md#app-behaviours-24-dec)).
-- Not tested: memory over an hours-long session.
+- Memory over an hours-long session: flat in the first 31 minutes (24 Dec, a copy of the GTA 6 edit, about 800 jumps and 100 plays,
+  opened anew ten times: the app stays between 500 and 820 MB). Two hours are not measured yet.
+- `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
+  24 Dec test edit.
+- The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
 
 ## Later
 
@@ -330,6 +323,17 @@ Pexels ([FTG-6](architecture.md#ftg-6)), never run with a real key: George could
    monetised videos and need no credit. For each: the licence and API terms read on its own page, limits, how a
    key is got, and how good the clips are for his lines. Pixabay is the first to look at beside Pexels. George
    sees the short list before anything is built.
+   **The short list, looked up 24 Dec on each one's own pages.** Suggested: Pixabay now; the others only when a video needs them.
+   - **Pixabay: yes.** Free key with an account, 100 searches a minute, no credit needed in the video, commercial use
+     allowed. It searches in Greek too. Two duties for the app: say "Pixabay" beside the results, and keep results for 24 hours.
+     Not allowed: clips with a recognisable logo used to sell goods.
+   - **NASA: for space only.** No key. Not under copyright in the US as a rule, but NASA asks to be named as the source, and
+     nothing may look like its endorsement. "Money" found 4 videos and "police car chase" none.
+   - **Wikimedia Commons: not now.** No key, but each file has its own licence, so only CC0 and public domain ones could be shown.
+     Its search answered "too busy" every time we tried.
+   - **Coverr: no.** Commercial use is fine, but the free key is a demo that needs a visible "Videos by Coverr" link in the app;
+     without it a paid plan.
+   - **Mixkit: no.** No way in for apps was found, and some clips have a restricted licence.
 2. **Connect them.** Each key goes in **Settings** → **Accounts**, with the steps to get it. One source without a
    key, or down, never stops the others.
 3. **One good search.** One question goes to every connected source and gives one numbered board: best fit first,
@@ -364,4 +368,11 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-Nothing waits now.
+- **The first jump.** Open "Untitled 24 Dec 2026" or another big project and press the key for the next cut (`↓`) at once. Does the
+  playhead move at the press, and does the picture follow soon enough?
+- **An edit like FoltynGaming's.** **File** → **Open project…** → `Documents\AeroEdits reviews\Foltyn test`. Say which changes go into your
+  GTA 6 style ([RES-2](#res-2)).
+- **Claude Code without its command** (a Mac with only the Claude app). **File** → **AI agents…** → "Other agents" → **Claude Code**: copy the
+  second box into a Code session. Does AeroEdits appear in the next session?
+- **MEM-3, the B-roll sources.** Read [the short list](#mem-3). Pixabay needs a free account and key made by you.
+- **AUTO-4.** Read [the page](auto-4-talk.md) before the talk.

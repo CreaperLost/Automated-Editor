@@ -24,6 +24,7 @@ schemas, source and lockfiles own arguments, settings and versions.
   in the Roadmap. Keep IDs stable.
 - Label code inspection, newly run tests, historical probes, missing checks and human judgement
   separately.
+- [AUTO-4, for the talk](auto-4-talk.md) is one page of measurements; it goes when AUTO-4 is decided.
 - Not documents, but used: [plans/eval](plans/eval/) (the EVAL-1 runner),
   [plans/review-eval](plans/review-eval/) (labelled speech cases) and [gaming-research](gaming-research/) (the GTA 6
   channels and a snapshot, read by `scripts/gaming_research.py`).
