@@ -275,11 +275,8 @@ George's Mac look wrong.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
-- <a id="ovl-1"></a>**OVL-1:** outside gaming presets, overlays don't move clear of the camera by themselves
-  ([GFX-12](architecture.md#gfx-12-built) does it in gaming).
-- <a id="snd-14"></a>**SND-14:** sounds on graphics in shorts and clips; a sound that follows its graphic when that moves.
-- Not tested in the app, so not known to be wrong: unsaved changes while closing or switching projects,
-  memory over a long session, thumbnails on a very dense timeline, previous/next cut after switching projects.
+- The first jump to a previous or next cut right after opening a big project lands 2 to 3 s late
+  ([what was tested](architecture.md#app-behaviours-24-dec)).
 
 ## Later
 
