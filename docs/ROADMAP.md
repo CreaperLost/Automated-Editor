@@ -240,10 +240,6 @@ Building waits for George's word.
 [Built and measured](architecture.md#mac).
 
 - <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
-- <a id="mac-8"></a>**MAC-8, first run of the installed app (S).** Tried 24 Dec on the installed 1.0.1: menus, Settings, a key
-  (George), the Codex connection, Space, split, Undo from the menu bar, quitting and opening again. Left: "Open Anyway" on
-  a `.dmg` from GitHub, once a release has one (v1.0.1 has only the Windows installer).
-  <a id="ver-1"></a>This closes VER-1.
 - <a id="mac-19"></a>**MAC-19, connecting Claude Code without its command (S).** Settings → AI agents tells Claude Code users to run
   `claude mcp add`, but a Mac with only the Claude app has no `claude` command. Say so, or connect it with a button.
 - <a id="mac-20"></a>**MAC-20, AeroShoot leaves its temporary files (S, in AeroShoot).** The 24 Dec recording keeps a second copy of the
@@ -258,8 +254,8 @@ Building waits for George's word.
 - <a id="ovl-1"></a>**OVL-1:** outside gaming presets, overlays don't move clear of the camera by themselves
   ([GFX-12](architecture.md#gfx-12-built) does it in gaming).
 - <a id="snd-14"></a>**SND-14:** sounds on graphics in shorts and clips; a sound that follows its graphic when that moves.
-- Not tested in the app, so not known to be wrong: unsaved changes while closing or switching projects,
-  memory over a long session, thumbnails on a very dense timeline, previous/next cut after switching projects.
+- Not tested: memory over an hours-long session. The rest of that list was
+  [tested 24 Dec](architecture.md#app-behaviours-24-dec).
 
 ## Later
 
