@@ -214,13 +214,18 @@ pub fn arrange(
         Layout::Bubble(b) => {
             let mut camera = bubble_slot(b, style, canvas, camera_src);
             let fill = b.screen.fills(canvas.width, canvas.height);
-            let beside = (!fill)
-                .then(|| beside_card(b, canvas, camera.rect))
-                .flatten();
-            // Nothing lies under a card with the screen beside it: it never hides for the mouse.
-            camera.bubble = beside.is_none();
+            let screen = if stands_beside(b, canvas) {
+                // Nothing lies under a card with the screen beside it: it never hides for the
+                // mouse.
+                camera.bubble = false;
+                level(b, style, canvas, &mut camera, |area| {
+                    screen_in(area, false, 0.0)
+                })
+            } else {
+                screen_in(full, fill, 0.0)
+            };
             Arrangement {
-                screen: Some(screen_in(beside.unwrap_or(full), fill, 0.0)),
+                screen: Some(screen),
                 camera: Some(camera),
                 seam: None,
             }
@@ -436,6 +441,11 @@ pub fn bubble_corners(b: &Bubble, bubble_w: u32, bubble_h: u32) -> Corners {
     }
 }
 
+/// Whether the screen sits beside this card instead of under it, so nothing is hidden by it.
+pub fn stands_beside(b: &Bubble, canvas: Canvas) -> bool {
+    !b.screen.fills(canvas.width, canvas.height) && beside_card(b, canvas, canvas.rect()).is_some()
+}
+
 /// The part of a landscape canvas left beside a big tall card at a side, for the screen.
 fn beside_card(b: &Bubble, canvas: Canvas, card: Rect) -> Option<Rect> {
     let big = b.shape == CameraShape::Tall && b.size_pct > super::MAX_BUBBLE_PCT;
@@ -448,6 +458,61 @@ fn beside_card(b: &Bubble, canvas: Canvas, card: Rect) -> Option<Rect> {
         2 => Some(Rect::new(0.0, 0.0, card.x, h)),
         _ => None,
     }
+}
+
+/// How much of its width the screen beside a card may lose, half at each side, to stand taller.
+const BESIDE_TRIM: f32 = 0.10;
+
+/// Makes a big tall card and the screen beside it end at the same height: the card shrinks (its
+/// border counts), which gives the screen room, and the screen loses a little at its sides.
+/// `fit` fits the screen in a part of the canvas; the answer is where it goes.
+fn level(
+    b: &Bubble,
+    style: &EditLayout,
+    canvas: Canvas,
+    camera: &mut CameraSlot,
+    fit: impl Fn(Rect) -> ScreenSlot,
+) -> ScreenSlot {
+    let most = camera.rect;
+    let left = b.spot.cell().is_some_and(|(col, _)| col == 0);
+    // The card whose height with its border is `tall`, its outer side where it was, and the
+    // screen beside it.
+    let at = |tall: f32| {
+        let (mut card, mut border) = (most, 0.0);
+        // Torn paper's border depends on the card's size: a few passes settle it.
+        for _ in 0..5 {
+            let h = (tall - 2.0 * border).max(8.0);
+            let w = (h * 9.0 / 16.0).round();
+            let x = if left { most.x } else { most.x + most.w - w };
+            card = Rect::new(x, most.y, w, h);
+            border = crate::render::border_reach(style, canvas.unit, w as u32, h as u32) as f32;
+        }
+        let paper = Rect::new(card.x - border, card.y, card.w + 2.0 * border, card.h);
+        let screen = fit(beside_card(b, canvas, paper).unwrap_or(canvas.rect()));
+        (card, border, screen)
+    };
+    let border = crate::render::border_reach(style, canvas.unit, most.w as u32, most.h as u32);
+    // The tallest at which the screen still reaches the card's height.
+    let (mut low, mut high) = (8u32, (most.h as u32 + 2 * border).min(canvas.height).max(8));
+    while low < high {
+        let mid = (low + high).div_ceil(2);
+        if at(mid as f32).2.rect.h / (1.0 - BESIDE_TRIM) >= mid as f32 {
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    let (mut card, border, mut screen) = at(low as f32);
+    let middle = screen.rect.y + screen.rect.h / 2.0;
+    if screen.rect.h < low as f32 {
+        screen.rect.h = low as f32;
+        screen.rect.y = (middle - screen.rect.h / 2.0).round();
+        screen.fill = true;
+    }
+    card.y = (middle - low as f32 / 2.0).round() + border;
+    camera.rect = card;
+    camera.corners = bubble_corners(b, card.w as u32, card.h as u32);
+    screen
 }
 
 /// The bubble on the canvas, its border and shadow the style's.
@@ -623,11 +688,62 @@ mod tests {
         };
         let big = made("Tall card", wide);
         let camera = big.camera.unwrap();
-        assert_eq!((camera.rect.w, camera.rect.h), (559.0, 994.0));
-        assert_eq!(camera.rect.x, 1920.0 - 559.0 - 32.0);
+        assert_eq!(camera.rect.w, (camera.rect.h * 9.0 / 16.0).round());
+        assert_eq!(camera.rect.x + camera.rect.w, 1920.0 - 32.0);
         assert!(!camera.bubble);
         let screen = big.screen.unwrap().rect;
         assert!(screen.x + screen.w <= camera.rect.x, "{screen:?}");
+        // They end at the same height, the screen a little cut at its sides, never stretched.
+        assert_eq!(
+            (screen.y, screen.h),
+            (camera.rect.y, camera.rect.h),
+            "{screen:?}"
+        );
+        let shape = screen.w / screen.h / (16.0 / 9.0);
+        assert!((0.895..1.0).contains(&shape), "{shape}");
+        assert!(big.screen.unwrap().fill);
+        // Its border counts, straight or torn, at either side.
+        let mut bordered = style();
+        bordered.webcam_border_width = crate::project::layout::MAX_BORDER_WIDTH;
+        for edge in [
+            crate::style::BorderEdge::Straight,
+            crate::style::BorderEdge::Torn,
+        ] {
+            bordered.webcam_border_edge = edge;
+            for spot in [BubbleSpot::Left, BubbleSpot::Right] {
+                let Layout::Bubble(card) = crate::layouts::built_in("Tall card").unwrap() else {
+                    unreachable!()
+                };
+                let made = arrange(
+                    &Layout::Bubble(Bubble { spot, ..card }),
+                    &bordered,
+                    wide,
+                    BOTH,
+                );
+                let (screen, camera) = (made.screen.unwrap().rect, made.camera.unwrap().rect);
+                let reach = crate::render::border_reach(
+                    &bordered,
+                    wide.unit,
+                    camera.w as u32,
+                    camera.h as u32,
+                ) as f32;
+                assert!(reach > 0.0);
+                // Its border lies on nothing.
+                assert!(
+                    camera.x + camera.w + reach <= screen.x
+                        || screen.x + screen.w <= camera.x - reach,
+                    "{camera:?} {screen:?}"
+                );
+                assert!(
+                    (camera.y - reach - screen.y).abs() <= 1.0,
+                    "{camera:?} {screen:?}"
+                );
+                assert!(
+                    (camera.bottom() + reach - screen.bottom()).abs() <= 2.0,
+                    "{camera:?} {screen:?}"
+                );
+            }
+        }
         let corner = made("Tall card, corner", wide);
         let camera = corner.camera.unwrap();
         assert_eq!((camera.rect.w, camera.rect.h), (304.0, 540.0));

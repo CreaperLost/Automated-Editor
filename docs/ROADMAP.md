@@ -292,9 +292,6 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Graphics, picture and notes
 
-- <a id="sty-3"></a>**STY-3, the graphics from your reference videos.** **Media** → **Graphics**: add and play each
-  [on this list](style-references.md#what-to-take-from-them). Try the layouts "Tall card" and "Tall card, corner" too. Which move badly?
-- <a id="gfx-9"></a>**GFX-9, 3D.** **Media** → **Graphics**: "Scene title" and "Device". Would you use them?
 - **GRD-1, camera colour.** **Inspector** → **Style** → Camera colour: **Auto**. Does your face look natural? **As filmed** takes it
   off. Other projects with that style change too.
 - <a id="scr-1"></a>**SCR-1, your script.** Record a short lesson, say one line twice and leave one out. **Notes** → **Script**: paste it,
