@@ -1269,6 +1269,7 @@ mod tests {
     fn graphic_clip(start_us: u64, duration_us: u64) -> crate::sequence::Clip {
         crate::sequence::Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: "graphic-1".into(),
             stream: "v".into(),

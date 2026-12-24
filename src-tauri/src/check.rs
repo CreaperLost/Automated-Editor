@@ -2894,6 +2894,7 @@ mod tests {
                 );
                 track.clips.push(crate::sequence::Clip {
                     mix: Default::default(),
+                    grade: None,
                     id: "g".into(),
                     asset: asset.id.clone(),
                     stream: "picture".into(),

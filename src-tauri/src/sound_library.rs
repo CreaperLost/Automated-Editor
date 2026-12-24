@@ -1195,6 +1195,7 @@ mod tests {
             fit: Default::default(),
             speed: 1.0,
             mix: Default::default(),
+            grade: None,
         };
         let track = |id: &str, name: &str, clips: Vec<Clip>| {
             let mut t = Track::new(id.into(), TrackKind::Audio);

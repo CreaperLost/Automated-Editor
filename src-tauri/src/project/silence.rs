@@ -1107,6 +1107,7 @@ mod tests {
         assert!(!scan.loudness_action.is_empty(), "expected action spike");
         let clip = Clip {
             mix: Default::default(),
+            grade: None,
             id: "c1".into(),
             asset: "a".into(),
             stream: "game".into(),

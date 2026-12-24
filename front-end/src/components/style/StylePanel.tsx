@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Captions, Copy, Eye, FolderOpen, Frame, GalleryHorizontalEnd, ImagePlus, LayoutGrid, Loader2, Palette, Pencil, Play, Shapes, Smartphone, Sparkles, Trash2, Volume2, Wand2 } from "lucide-react";
+import { GradeSliders } from "../inspector/ClipColour";
 import { InspectorSection, MoreSettings, RangeRow } from "../inspector/InspectorSection";
 import { CameraBorder } from "./CameraBorder";
 import { MovingPicture } from "./MovingPicture";
@@ -432,11 +433,7 @@ export const StylePanel: React.FC = () => {
         )}
       </div>
       {of === "camera" && colourNote && <p role="status" className="text-meta text-studio-400">{colourNote}</p>}
-      <RangeRow label="Brightness (stops)" value={grade.exposure} min={-2} max={2} step={0.1} unit="" onChange={(exposure) => setGrade({ exposure })} />
-      <RangeRow label="Contrast" value={grade.contrast} min={-1} max={1} step={0.05} unit="" onChange={(contrast) => setGrade({ contrast })} />
-      <RangeRow label="Saturation" value={grade.saturation} min={-1} max={1} step={0.05} unit="" onChange={(saturation) => setGrade({ saturation })} />
-      <RangeRow label="Warmth" value={grade.warmth} min={-1} max={1} step={0.05} unit="" onChange={(warmth) => setGrade({ warmth })} />
-      <RangeRow label="Tint (green to magenta)" value={grade.tint} min={-1} max={1} step={0.05} unit="" onChange={(tint) => setGrade({ tint })} />
+      <GradeSliders grade={grade} onChange={setGrade} />
       <label className="flex items-center justify-between gap-2 text-label text-studio-400">
         <span>LUT</span>
         <select

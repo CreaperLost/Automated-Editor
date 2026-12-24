@@ -109,15 +109,123 @@ pub fn camera_colour_impl(
         }
         (reader.root().to_path_buf(), reader.document().clone())
     };
+    measuring(
+        &root,
+        "Measuring your camera's colours",
+        "Auto sets the camera's brightness and white balance from your own footage.",
+        &mut |go_on| crate::render::auto_grade::measure_camera(&root, &document, go_on),
+    )
+}
+
+/// Where a clip's own colour comes from (GRD-1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ColourFrom {
+    /// How it looks now: its own colour, or the style's.
+    Look,
+    /// What its footage needs over the stretch it plays, on top of how it looks now.
+    Auto,
+    /// What makes it look like the main camera, as that one plays.
+    MainCamera,
+}
+
+/// What a clip's own colour should be. Changes nothing.
+pub fn clip_colour_impl(
+    state: &AppState,
+    project_handle: Option<String>,
+    clip_id: &str,
+    from: ColourFrom,
+) -> Result<ClipColour, String> {
+    use crate::render::auto_grade::{main_camera, matched, measure_clip};
+    use crate::sequence::Role;
+    let (root, document) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        if let Some(handle) = &project_handle {
+            require_handle(reader, handle)?;
+        }
+        (reader.root().to_path_buf(), reader.document().clone())
+    };
+    let (_, clip) = document
+        .sequence
+        .clip(clip_id)
+        .ok_or("That clip is no longer on the timeline")?;
+    let is_camera = |c: &crate::sequence::Clip| {
+        crate::face::camera_streams(&document).contains(&(c.asset.clone(), c.stream.clone()))
+    };
+    // How a clip looks now: its own colour, or the style's for a camera and a screen.
+    let look = |c: &crate::sequence::Clip| {
+        c.grade.clone().unwrap_or_else(|| {
+            let role = document
+                .assets
+                .iter()
+                .find(|a| a.id == c.asset)
+                .and_then(|a| a.streams.iter().find(|s| s.id == c.stream))
+                .map(|s| s.role);
+            match role {
+                Some(Role::Webcam) => document.layout.webcam_grade.clone(),
+                Some(Role::Screen) => document.layout.screen_grade.clone(),
+                _ => Default::default(),
+            }
+        })
+    };
+    if from == ColourFrom::Look {
+        return Ok(ClipColour {
+            grade: look(clip),
+            balanced: true,
+        });
+    }
+    let main = if from == ColourFrom::MainCamera {
+        if !is_camera(clip) {
+            return Err("Only a camera's clip can be matched to the main camera".into());
+        }
+        let main = main_camera(&document, clip);
+        Some(main.ok_or("There is no other camera on the timeline to match")?)
+    } else {
+        None
+    };
+    measuring(
+        &root,
+        "Measuring a clip's colours",
+        "Finds the brightness and white balance this clip needs from its own picture.",
+        &mut |go_on| {
+            let half = if main.is_some() { 0.5 } else { 1.0 };
+            let this = measure_clip(&root, &document, clip, false, &mut |f| go_on(f * half))?;
+            let Some(main) = main else {
+                return Ok(ClipColour {
+                    grade: this.over(&look(clip)),
+                    balanced: this.balanced,
+                });
+            };
+            let there = measure_clip(&root, &document, main, true, &mut |f| go_on(0.5 + f * 0.5))?;
+            Ok(ClipColour {
+                grade: matched(&this, &there, &look(main)),
+                balanced: this.balanced && there.balanced,
+            })
+        },
+    )
+}
+
+/// A colour for one clip.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipColour {
+    pub grade: crate::style::Grade,
+    /// Whether enough grey was found to judge the white balance.
+    pub balanced: bool,
+}
+
+/// Runs `work` in the list of background work, where it can be paused and stopped.
+fn measuring<T>(
+    root: &std::path::Path,
+    title: &str,
+    why: &str,
+    work: &mut dyn FnMut(&mut dyn FnMut(f32) -> bool) -> Result<T, String>,
+) -> Result<T, String> {
     let job = crate::jobs::start(
-        crate::jobs::Task::new(
-            format!("colour {}", root.display()),
-            "Measuring your camera's colours",
-            "Auto sets the camera's brightness and white balance from your own footage.",
-        )
-        .pausable(),
+        crate::jobs::Task::new(format!("colour {}", root.display()), title, why).pausable(),
     );
-    let result = crate::render::auto_grade::measure_camera(&root, &document, &mut |fraction| {
+    let result = work(&mut |fraction| {
         job.progress(fraction, None);
         !job.stop_point()
     });

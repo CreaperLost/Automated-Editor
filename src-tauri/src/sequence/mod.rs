@@ -360,6 +360,9 @@ pub struct Clip {
     /// Its sound's own level and fades (SND-1); pictures ignore it.
     #[serde(default, skip_serializing_if = "ClipMix::is_default")]
     pub mix: ClipMix,
+    /// Its picture's own colour (GRD-1), instead of the style's; sounds ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<crate::style::Grade>,
 }
 
 /// A clip's sound: a gain on top of its track's, and fades at its own ends.
@@ -983,6 +986,7 @@ pub(crate) mod tests {
         let assets = vec![video("m1", 10_000_000)];
         let clip = |id: &str, stream: &str, start: u64, len: u64| Clip {
             mix: Default::default(),
+            grade: None,
             id: id.into(),
             asset: "m1".into(),
             stream: stream.into(),

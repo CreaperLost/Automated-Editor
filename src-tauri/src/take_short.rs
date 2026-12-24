@@ -325,6 +325,7 @@ pub fn timeline(
     let footage_sound = track(TrackKind::Audio, "Footage sound", Role::Background);
     let clip = |id: &str, source: &StreamRef, in_us: u64| Clip {
         mix: Default::default(),
+        grade: None,
         id: id.into(),
         asset: source.asset.clone(),
         stream: source.stream.clone(),
@@ -624,6 +625,7 @@ fn media_stretch(
     }
     let clip = |stream: &str| Clip {
         mix: Default::default(),
+        grade: None,
         id: String::new(),
         asset: asset.id.clone(),
         stream: stream.to_string(),
@@ -1479,6 +1481,7 @@ mod tests {
         let mut track = Track::new("t1".into(), TrackKind::Video);
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "c1".into(),
             asset: "a".into(),
             stream: "screen".into(),

@@ -3567,6 +3567,22 @@ fn preset_remove(state: State<'_, AppState>, name: String) -> Result<(), String>
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn clip_colour(
+    app: tauri::AppHandle,
+    project_handle: String,
+    clip_id: String,
+    from: commands::style::ColourFrom,
+) -> Result<commands::style::ClipColour, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        commands::style::clip_colour_impl(&state, Some(project_handle), &clip_id, from)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 async fn camera_colour(
     app: tauri::AppHandle,
     project_handle: String,
@@ -4418,6 +4434,7 @@ pub fn run() {
             project_export_set,
             styles,
             camera_colour,
+            clip_colour,
             lut_import,
             pick_lut_source,
             style_save,

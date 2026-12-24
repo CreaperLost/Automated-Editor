@@ -1014,6 +1014,17 @@ impl Scene {
         }
     }
 
+    /// Puts the overlay pushed last through `lut` (GRD-1).
+    pub fn grade_overlay(&mut self, lut: std::sync::Arc<grade::Lut>) {
+        let last = self
+            .layers
+            .iter_mut()
+            .rfind(|l| l.role == LayerRole::Overlay);
+        if let Some(picture) = last {
+            picture.grade = Some(lut);
+        }
+    }
+
     /// Puts the screen's picture through `lut`: the screen, its blurs and lenses, and a `blur`
     /// background made of it. Call once its effects are pushed.
     pub fn grade_screen(&mut self, lut: std::sync::Arc<grade::Lut>) {

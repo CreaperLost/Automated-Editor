@@ -616,6 +616,19 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "jobs_list") return structuredClone(jobs);
   if (cmd === "jobs_ask") return jobsAsk(Number(args.id), String(args.ask));
   if (cmd === "publish_package" || cmd === "publish_package_save") return packageOf(String(args.target), args.package as object | undefined);
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "setColour") {
+    const edit = args.edit as { clipIds: string[]; grade: object | null };
+    const opened = structuredClone(project()) as unknown as { revision: number; sequence: { tracks: { clips: { id: string; grade?: object }[] }[] } };
+    for (const clip of opened.sequence.tracks.flatMap((t) => t.clips)) {
+      if (edit.clipIds.includes(clip.id)) clip.grade = edit.grade ?? undefined;
+    }
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
+  if (cmd === "clip_colour") {
+    const grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
+    return { grade: args.from === "look" ? grade : { ...grade, exposure: 0.35, warmth: 0.2 }, balanced: true };
+  }
   if (cmd === "camera_colour") return { exposure: 0.4, contrast: 0.12, warmth: -0.35, tint: 0.1, balanced: true };
   if (cmd === "project_script") return "# Intro\nToday we build an agent that books meetings. [show the app]\n\nFirst you open the settings page. Then paste your key there.";
   if (cmd === "project_script_save") return null;

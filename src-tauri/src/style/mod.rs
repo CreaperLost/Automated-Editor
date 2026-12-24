@@ -374,6 +374,23 @@ impl Default for Grade {
     }
 }
 
+impl Grade {
+    /// Every control within its range.
+    pub fn clamped(mut self) -> Self {
+        self.exposure = self.exposure.clamp(-2.0, 2.0);
+        for v in [
+            &mut self.contrast,
+            &mut self.saturation,
+            &mut self.warmth,
+            &mut self.tint,
+        ] {
+            *v = v.clamp(-1.0, 1.0);
+        }
+        self.lut_amount = self.lut_amount.clamp(0.0, 1.0);
+        self
+    }
+}
+
 /// What is drawn behind the person in the camera, from their matte.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,

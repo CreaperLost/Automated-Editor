@@ -1450,6 +1450,7 @@ mod tests {
             .enumerate()
             .map(|(i, &(start_us, in_us, duration_us, speed))| Clip {
                 mix: Default::default(),
+                grade: None,
                 id: format!("c{}", i + 100),
                 asset: asset.clone(),
                 stream: "sound0".into(),

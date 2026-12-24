@@ -173,8 +173,9 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   mouth in all four real recordings on his PC. Choices: the recorder notes when each camera picture and sound was
   taken and the app compares those times (works for every recording, needs a change in AeroShoot); a clap at the
   start; or dropping it unless he sees a recording out of sync.
-- <a id="grd-1"></a>**GRD-1, colour (M).** Auto for the camera is [built](architecture.md#grd-1-built). Left: a colour per
-  clip, matching one camera to another, and a gentle default look.
+- <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
+  [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
+  matching tried on a real second camera once he has one.
 
 ## Gaming
 

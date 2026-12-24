@@ -186,6 +186,16 @@ try {
       await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
     }
+    // A clip's own colour (GRD-1), under the clip's More settings.
+    if (name !== "phone" && await clip.isVisible()) {
+      await clip.click();
+      const own = page.getByText("Own colour for this clip");
+      if (!(await own.isVisible())) await page.getByRole("button", { name: "More settings" }).first().click();
+      await own.click();
+      await page.getByRole("button", { name: "Auto", exact: true }).click();
+      await page.getByText("Set from this clip's picture.").scrollIntoViewIfNeeded();
+      await shot("2-clip-colour");
+    }
     // On a graphic clip: its menu starts with "New version of the graphic".
     const graphic = page.locator('[data-track-row="track:g1"] [data-clip]').first();
     await rightClick(graphic);

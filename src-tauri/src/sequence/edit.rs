@@ -170,6 +170,12 @@ pub enum SequenceEdit {
         #[serde(default)]
         muted: Option<bool>,
     },
+    /// Gives picture clips their own colour instead of the style's; `None` puts them back on it.
+    SetColour {
+        clip_ids: Vec<String>,
+        #[serde(default)]
+        grade: Option<crate::style::Grade>,
+    },
     /// Plays clips (with their linked partners) at `speed`: each keeps the media it plays and
     /// gets shorter or longer. With `range` instead of clips, every unlocked track is split at
     /// its ends and what plays inside it changes. `ripple` overrides magnetic for this edit.
@@ -889,6 +895,23 @@ impl<'a> Editor<'a> {
                 }
                 Ok(())
             }
+            SequenceEdit::SetColour { clip_ids, grade } => {
+                if clip_ids.is_empty() {
+                    return Err("Name the clips".into());
+                }
+                for id in clip_ids {
+                    let (t, c) = self.find(id)?;
+                    let track = &mut self.seq.tracks[t];
+                    if track.locked {
+                        return Err("That track is locked".into());
+                    }
+                    if track.kind != TrackKind::Video {
+                        return Err("Only a picture has a colour".into());
+                    }
+                    track.clips[c].grade = grade.clone().map(crate::style::Grade::clamped);
+                }
+                Ok(())
+            }
             SequenceEdit::SetSpeed {
                 clip_ids,
                 speed,
@@ -1231,6 +1254,7 @@ impl<'a> Editor<'a> {
                 let t = self.track_index(track)?;
                 let clip = Clip {
                     mix: Default::default(),
+                    grade: None,
                     id: self.clip_id(),
                     asset: asset_id.into(),
                     stream: stream.clone(),
@@ -2089,6 +2113,45 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_gets_its_own_colour_keeps_it_when_split_and_goes_back() {
+        let (assets, seq) = rec_project();
+        let of = |seq: &Sequence, kind| {
+            let track = seq.tracks.iter().find(|t| t.kind == kind).unwrap();
+            track.clips[0].id.clone()
+        };
+        let (picture, sound) = (of(&seq, TrackKind::Video), of(&seq, TrackKind::Audio));
+        let set = |id: &String, grade| SequenceEdit::SetColour {
+            clip_ids: vec![id.clone()],
+            grade,
+        };
+        let warm = crate::style::Grade {
+            warmth: 0.2,
+            exposure: 9.0,
+            ..Default::default()
+        };
+        let own = run(&seq, &assets, set(&picture, Some(warm.clone())));
+        let clip = own.clip(&picture).unwrap().1;
+        let kept = clip.grade.clone().unwrap();
+        assert_eq!((kept.warmth, kept.exposure), (0.2, 2.0), "held in range");
+        let at_us = clip.start_us + clip.duration_us / 2;
+        let halves = run(
+            &own,
+            &assets,
+            SequenceEdit::Split {
+                at_us,
+                clip_ids: vec![picture.clone()],
+            },
+        );
+        let warm_ones = halves
+            .clips()
+            .filter(|(_, c)| c.grade == Some(kept.clone()));
+        assert_eq!(warm_ones.count(), 2);
+        let back = run(&own, &assets, set(&picture, None));
+        assert!(back.clip(&picture).unwrap().1.grade.is_none());
+        assert!(apply(&seq, &assets, &set(&sound, Some(warm))).is_err());
+    }
+
+    #[test]
     fn a_paste_puts_a_copy_at_the_playhead_splitting_what_is_there() {
         let (assets, seq) = rec_project();
         // Keep 2 s to 4 s and 4 s to 10 s as two clips; copy the first, paste it at 6 s.
@@ -2876,6 +2939,7 @@ mod tests {
             fit: Fit::default(),
             speed: 1.0,
             mix: crate::sequence::ClipMix::default(),
+            grade: None,
         };
         let mut v1 = Track::new("t0".into(), TrackKind::Video);
         v1.clips = vec![

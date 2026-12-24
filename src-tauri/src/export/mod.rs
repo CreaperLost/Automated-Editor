@@ -296,6 +296,13 @@ pub struct SceneEvaluator {
     grey_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
     /// And the screen's.
     screen_grade: std::cell::OnceCell<Option<std::sync::Arc<crate::render::grade::Lut>>>,
+    /// The tables of clips with their own colour (GRD-1), by clip id and whether in grey.
+    clip_grades: std::cell::RefCell<
+        std::collections::HashMap<
+            (String, bool),
+            Option<std::sync::Arc<crate::render::grade::Lut>>,
+        >,
+    >,
     /// Where the camera fills the frame, for the graphics that ease in over it.
     full_camera: std::cell::OnceCell<Vec<(u64, u64)>>,
     /// Whether graphics are kept off the face (GFX-12), and where each graphic clip goes for
@@ -625,6 +632,7 @@ impl SceneEvaluator {
             push_ins: std::cell::OnceCell::new(),
             camera_grade: std::cell::OnceCell::new(),
             grey_grade: std::cell::OnceCell::new(),
+            clip_grades: Default::default(),
             graphic_windows: std::cell::RefCell::new(std::collections::HashMap::new()),
             screen_grade: std::cell::OnceCell::new(),
             full_camera: std::cell::OnceCell::new(),
@@ -1228,12 +1236,16 @@ impl SceneEvaluator {
                     scene.push_arrow([a.x, a.y, a.w, a.h], spot.arrow_rgb(), *weight, unit)?;
                 }
             }
-            let grade = self.screen_grade.get_or_init(|| {
-                crate::render::grade::project_table(&self.root, &style.screen_grade)
-                    .map(std::sync::Arc::new)
+            let grade = self.own_grade(clip, false).unwrap_or_else(|| {
+                self.screen_grade
+                    .get_or_init(|| {
+                        crate::render::grade::project_table(&self.root, &style.screen_grade)
+                            .map(std::sync::Arc::new)
+                    })
+                    .clone()
             });
             if let Some(lut) = grade {
-                scene.grade_screen(lut.clone());
+                scene.grade_screen(lut);
             }
             // The style's 3D tilt of a fitted screen (FX-6), flattening as a zoom comes in.
             if !slot.fill {
@@ -1264,24 +1276,32 @@ impl SceneEvaluator {
                 crate::render::camera_uv((picture.width, picture.height), &slot, focus, offset);
             let tear = crate::render::tear_at(edited_us, style.webcam_border_speed);
             scene.push_camera(picture, &slot, uv, style, unit, tear)?;
-            let grade = self.camera_grade.get_or_init(|| {
-                crate::render::grade::project_table(&self.root, &style.webcam_grade)
-                    .map(std::sync::Arc::new)
-            });
-            let grey = fail_face.and_then(|_| {
-                self.grey_grade
-                    .get_or_init(|| {
-                        let grade = crate::style::Grade {
-                            saturation: -1.0,
-                            ..style.webcam_grade.clone()
-                        };
-                        crate::render::grade::project_table(&self.root, &grade)
-                            .map(std::sync::Arc::new)
-                    })
-                    .as_ref()
-            });
-            if let Some(lut) = grey.or(grade.as_ref()) {
-                scene.grade_camera(lut.clone());
+            let own = |grey| shown.webcam.and_then(|clip| self.own_grade(clip, grey));
+            let grade = if fail_face.is_some() {
+                own(true).unwrap_or_else(|| {
+                    self.grey_grade
+                        .get_or_init(|| {
+                            let grade = crate::style::Grade {
+                                saturation: -1.0,
+                                ..style.webcam_grade.clone()
+                            };
+                            crate::render::grade::project_table(&self.root, &grade)
+                                .map(std::sync::Arc::new)
+                        })
+                        .clone()
+                })
+            } else {
+                own(false).unwrap_or_else(|| {
+                    self.camera_grade
+                        .get_or_init(|| {
+                            crate::render::grade::project_table(&self.root, &style.webcam_grade)
+                                .map(std::sync::Arc::new)
+                        })
+                        .clone()
+                })
+            };
+            if let Some(lut) = grade {
+                scene.grade_camera(lut);
             }
             // The person over a blurred, left-out or plain background (FX-1), or cut out of
             // their room in front of the screen (a presenter, LAY-4).
@@ -1486,6 +1506,25 @@ impl SceneEvaluator {
 
     /// Overlay clips over the canvas in track order; one below the screen's track goes under
     /// it. A still keeps its texture on the GPU from frame to frame.
+    /// The colour table of a clip with its own colour (GRD-1), `grey` in black and white;
+    /// `None` when it has none of its own, `Some(None)` when its own is "as filmed".
+    fn own_grade(
+        &self,
+        clip: &crate::sequence::Clip,
+        grey: bool,
+    ) -> Option<Option<std::sync::Arc<crate::render::grade::Lut>>> {
+        let grade = clip.grade.as_ref()?;
+        let mut tables = self.clip_grades.borrow_mut();
+        let table = tables.entry((clip.id.clone(), grey)).or_insert_with(|| {
+            let mut grade = grade.clone();
+            if grey {
+                grade.saturation = -1.0;
+            }
+            crate::render::grade::project_table(&self.root, &grade).map(std::sync::Arc::new)
+        });
+        Some(table.clone())
+    }
+
     fn push_overlays(
         &self,
         scene: &mut Scene,
@@ -1540,6 +1579,11 @@ impl SceneEvaluator {
                         scene.push_overlay_in(frame, placed, uv, key);
                     }
                     None => scene.push_overlay(frame, clip.fit == Fit::Cover, key),
+                }
+                if scene.layers.len() > before {
+                    if let Some(Some(lut)) = self.own_grade(clip, false) {
+                        scene.grade_overlay(lut);
+                    }
                 }
                 if screen_track.is_some_and(|screen| *index < screen) {
                     scene.move_under_main(before);
@@ -5156,6 +5200,7 @@ mod tests {
                 crate::sequence::Track::new(format!("t{i}"), crate::sequence::TrackKind::Video);
             track.clips.push(Clip {
                 mix: Default::default(),
+                grade: None,
                 id: format!("c{i}"),
                 asset: "logo".into(),
                 stream: "picture".into(),
@@ -5212,6 +5257,7 @@ mod tests {
         // The first second is cut: the word at 3 s of the take pops at 2 s of the edit.
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "c".into(),
             asset: "rec".into(),
             stream: "screen".into(),
@@ -5408,6 +5454,7 @@ mod tests {
         let mut track = crate::sequence::Track::new("t2".into(), crate::sequence::TrackKind::Video);
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "g".into(),
             asset: "graphic".into(),
             stream: "picture".into(),
@@ -5435,6 +5482,55 @@ mod tests {
         );
         assert!(centre.iter().all(|&c| c > 230), "centre {centre:?}");
         crate::media::ffmpeg::release_decoders();
+    }
+
+    #[test]
+    fn a_clip_plays_in_its_own_colour_and_goes_back_to_the_styles() {
+        use crate::render::LayerRole;
+        use crate::sequence::Role;
+        let dir = tempfile::tempdir().unwrap();
+        let grey = crate::style::Grade {
+            saturation: -1.0,
+            ..Default::default()
+        };
+        // The spread of the middle pixel's colours: none in grey, most in the red picture.
+        let spread = |document: &EditDocument, role| {
+            let scene = scenes(dir.path(), document.clone(), 64, 64)
+                .scene_at(500_000)
+                .unwrap();
+            let graded = scene
+                .layers
+                .iter()
+                .any(|l| l.role == role && l.grade.is_some());
+            let frame = crate::render::Compositor::composite_cpu(&scene).unwrap();
+            let i = (32 * frame.stride + 32 * 4) as usize;
+            let c = &frame.data[i..i + 3];
+            (graded, c.iter().max().unwrap() - c.iter().min().unwrap())
+        };
+        for (role, layer) in [
+            (Role::Overlay, LayerRole::Overlay),
+            (Role::Screen, LayerRole::Screen),
+            (Role::Webcam, LayerRole::Webcam),
+        ] {
+            let mut document = overlays_document(dir.path(), 1);
+            for stream in document.assets.iter_mut().flat_map(|a| &mut a.streams) {
+                stream.role = role;
+            }
+            let (graded, colour) = spread(&document, layer);
+            assert!(!graded && colour > 200, "{role:?} as filmed: {colour}");
+            document.sequence.tracks[0].clips[0].grade = Some(grey.clone());
+            let (graded, colour) = spread(&document, layer);
+            assert!(graded && colour < 8, "{role:?} in its own grey: {colour}");
+        }
+        // "As filmed" is a colour of its own: the style's grey does not reach that clip.
+        let mut document = overlays_document(dir.path(), 1);
+        for stream in document.assets.iter_mut().flat_map(|a| &mut a.streams) {
+            stream.role = Role::Screen;
+        }
+        document.layout.screen_grade = grey;
+        assert!(spread(&document, LayerRole::Screen).1 < 8);
+        document.sequence.tracks[0].clips[0].grade = Some(Default::default());
+        assert!(spread(&document, LayerRole::Screen).1 > 200);
     }
 
     #[test]
@@ -5476,6 +5572,7 @@ mod tests {
             crate::sequence::Track::new("tg".to_string(), crate::sequence::TrackKind::Video);
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: graphic.id.clone(),
             stream: "picture".into(),
@@ -5556,6 +5653,7 @@ mod tests {
         crate::graphics::render::sources_changed();
         let clip = |id: &str, asset: &str, start_us: u64| Clip {
             mix: Default::default(),
+            grade: None,
             id: id.into(),
             asset: asset.into(),
             stream: "picture".into(),
@@ -5632,6 +5730,7 @@ mod tests {
         crate::graphics::render::sources_changed();
         let clip = |id: &str, asset: &str| Clip {
             mix: Default::default(),
+            grade: None,
             id: id.into(),
             asset: asset.into(),
             stream: "picture".into(),
@@ -5710,6 +5809,7 @@ mod tests {
             crate::graphics::create(dir.path(), "title", None, &serde_json::Map::new()).unwrap();
         let clip = Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: card.id.clone(),
             stream: "picture".into(),
@@ -5754,6 +5854,7 @@ mod tests {
             crate::graphics::create(dir.path(), "title", None, &serde_json::Map::new()).unwrap();
         let clip = Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: card.id.clone(),
             stream: "picture".into(),
@@ -6386,6 +6487,7 @@ mod tests {
             crate::sequence::Track::new("tg".to_string(), crate::sequence::TrackKind::Video);
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: graphic.id.clone(),
             stream: "picture".into(),
@@ -6435,6 +6537,7 @@ mod tests {
             crate::sequence::Track::new("tg".to_string(), crate::sequence::TrackKind::Video);
         track.clips.push(Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: graphic.id.clone(),
             stream: "picture".into(),

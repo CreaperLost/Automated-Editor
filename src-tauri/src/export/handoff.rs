@@ -1243,6 +1243,7 @@ mod tests {
     fn clip(id: &str, asset: &str, stream: &str, start_s: f64, in_s: f64, length_s: f64) -> Clip {
         Clip {
             mix: Default::default(),
+            grade: None,
             id: id.into(),
             asset: asset.into(),
             stream: stream.into(),

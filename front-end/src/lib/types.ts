@@ -1305,6 +1305,15 @@ export interface MeasuredColour {
   balanced: boolean;
 }
 
+export type ColourFrom = "look" | "auto" | "mainCamera";
+
+/** A colour for one clip (GRD-1). */
+export interface ClipColour {
+  grade: Grade;
+  /** False when too little of the picture is grey to judge the white balance. */
+  balanced: boolean;
+}
+
 export const NEUTRAL_GRADE: Grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
 
 /** What the app and the agent do for one kind of video (src-tauri preset/mod.rs). */
@@ -1649,6 +1658,8 @@ export interface Clip {
   speed?: number;
   /** Its sound's own gain and fades; absent plays as its track does. */
   mix?: ClipMix;
+  /** Its picture's own colour, instead of the style's (GRD-1). */
+  grade?: Grade;
 }
 
 export interface ClipMix {
@@ -1722,6 +1733,8 @@ export type SequenceEdit =
   | { kind: "setClip"; clipId: string; fit: Fit }
   /** Sets clips' own gain, fades and mute; fields left out stay as they are. */
   | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number; muted?: boolean }
+  /** Gives picture clips their own colour instead of the style's; null puts them back on it. */
+  | { kind: "setColour"; clipIds: string[]; grade: Grade | null }
   /** Plays clips (and their partners), or what plays in `range`, at `speed`, keeping their media: they get shorter or longer. */
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */

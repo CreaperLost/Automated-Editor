@@ -2,7 +2,10 @@
 //! that should be grey, black and white points from the darkest and lightest, and skin kept a
 //! natural colour. It answers slider values ([`crate::style::Grade`]); it never sets them.
 use super::grade;
+use crate::face::FaceBox;
 use crate::project::revision::EditDocument;
+use crate::sequence::sources::StreamSource;
+use crate::sequence::Clip;
 use crate::style::Grade;
 use std::path::Path;
 
@@ -55,6 +58,24 @@ impl Measured {
 pub struct Pixels {
     pub all: Vec<[f32; 3]>,
     pub skin: Vec<[f32; 3]>,
+}
+
+impl Pixels {
+    /// Adds a frame of packed BGR, `w` x `h`, with the face in it.
+    fn add(&mut self, bgr: &[u8], (w, h): (u32, u32), face: Option<FaceBox>) {
+        for (i, p) in bgr.chunks_exact(3).enumerate() {
+            let rgb = [p[2], p[1], p[0]].map(|v| v as f32 / 255.0);
+            self.all.push(rgb);
+            let x = (i as u32 % w) as f32 / w as f32;
+            let y = (i as u32 / w) as f32 / h as f32;
+            // The middle of the face: cheeks and nose, not hair or the wall behind.
+            if face.is_some_and(|f| {
+                (x - f.cx()).abs() < f.w * 0.25 && (y - f.y - f.h * 0.55).abs() < f.h * 0.2
+            }) {
+                self.skin.push(rgb);
+            }
+        }
+    }
 }
 
 fn luma([r, g, b]: [f32; 3]) -> f32 {
@@ -249,26 +270,7 @@ pub fn measure_camera(
         let (w, h) = crate::face::yunet::fit(info.width, info.height, WIDTH);
         crate::media::ffmpeg::sample_bgr(path, every_s, w, h, &mut |index, bgr| {
             let t_us = start + index as u64 * every_s as u64 * 1_000_000;
-            let face = track.as_ref().and_then(|track| {
-                track
-                    .samples
-                    .iter()
-                    .filter(|s| s.t_us.abs_diff(t_us) <= crate::face::SAMPLE_US)
-                    .min_by_key(|s| s.t_us.abs_diff(t_us))?
-                    .face
-            });
-            for (i, p) in bgr.chunks_exact(3).enumerate() {
-                let rgb = [p[2], p[1], p[0]].map(|v| v as f32 / 255.0);
-                pixels.all.push(rgb);
-                let x = (i as u32 % w) as f32 / w as f32;
-                let y = (i as u32 / w) as f32 / h as f32;
-                // The middle of the face: cheeks and nose, not hair or the wall behind.
-                if face.is_some_and(|f| {
-                    (x - f.cx()).abs() < f.w * 0.25 && (y - f.y - f.h * 0.55).abs() < f.h * 0.2
-                }) {
-                    pixels.skin.push(rgb);
-                }
-            }
+            pixels.add(bgr, (w, h), face_at(track.as_deref(), t_us));
             let read = ((index as u64 + 1) * every_s as u64 * 1_000_000).min(end - start);
             stopped = !go_on((before + read) as f32 / total.max(1) as f32);
             !stopped
@@ -279,6 +281,117 @@ pub fn measure_camera(
         before += end - start;
     }
     measure(&pixels).ok_or_else(|| "No frame of the camera could be read".into())
+}
+
+/// Measures one clip's picture over the stretch it plays, or the whole of its source.
+pub fn measure_clip(
+    root: &Path,
+    document: &EditDocument,
+    clip: &Clip,
+    whole: bool,
+    go_on: &mut dyn FnMut(f32) -> bool,
+) -> Result<Measured, String> {
+    let asset = document.assets.iter().find(|a| a.id == clip.asset);
+    let asset = asset.filter(|a| !a.missing).ok_or("Its media is missing")?;
+    let (from, to) = if whole {
+        (0, u64::MAX)
+    } else {
+        let plays = (clip.duration_us as f64 * clip.speed) as u64;
+        (clip.in_us, clip.in_us + plays)
+    };
+    let source = crate::sequence::sources::stream_source(root, asset, &clip.stream)?;
+    let files = match source {
+        StreamSource::Image(path) => vec![(path, 0, 1)],
+        StreamSource::Graphic(_) => {
+            return Err("A graphic's colours come from its style, not from footage".into())
+        }
+        _ => crate::face::pieces(root, asset, &clip.stream)?,
+    };
+    // The part of each file it plays, on the file's clock.
+    let parts: Vec<_> = files
+        .into_iter()
+        .filter_map(|(path, start, end)| {
+            let (a, b) = (start.max(from), end.min(to));
+            (a < b || asset.is_still()).then(|| (path, start, a, b.max(a + 1)))
+        })
+        .collect();
+    let track = crate::face::cached_track(root, &clip.asset, &clip.stream);
+    let total: u64 = parts.iter().map(|(_, _, a, b)| b - a).sum();
+    let mut pixels = Pixels::default();
+    let (mut before, mut stopped) = (0u64, false);
+    for (path, start, a, b) in &parts {
+        if !go_on(before as f32 / total.max(1) as f32) {
+            return Err(STOPPED.into());
+        }
+        let info = crate::media::ffmpeg::probe_video(path)?;
+        let (w, h) = crate::face::yunet::fit(info.width, info.height, WIDTH);
+        let count = (FRAMES * (b - a)).div_ceil(total.max(1)).max(1);
+        let each = (b - a) / count;
+        crate::media::ffmpeg::sample_bgr_between(
+            path,
+            a - start,
+            b - start,
+            count as u32,
+            w,
+            h,
+            &mut |index, bgr| {
+                let at = index as u64 * each;
+                pixels.add(bgr, (w, h), face_at(track.as_deref(), a + at));
+                stopped = !go_on((before + at).min(total) as f32 / total.max(1) as f32);
+                !stopped
+            },
+        )?;
+        if stopped {
+            return Err(STOPPED.into());
+        }
+        before += b - a;
+    }
+    measure(&pixels).ok_or_else(|| "No frame of this clip could be read".into())
+}
+
+/// The clip of the project's main camera: of the cameras on the timeline, the one that plays
+/// longest, in its longest clip. `but` is left out, with every clip of its camera.
+pub fn main_camera<'a>(document: &'a EditDocument, but: &Clip) -> Option<&'a Clip> {
+    let cameras = crate::face::camera_streams(document);
+    let of = |c: &Clip| (c.asset.clone(), c.stream.clone());
+    let clips: Vec<&Clip> = document
+        .sequence
+        .clips()
+        .map(|(_, c)| c)
+        .filter(|c| cameras.contains(&of(c)) && of(c) != of(but))
+        .collect();
+    let plays = |camera: &(String, String)| -> u64 {
+        let own = clips.iter().filter(|c| of(c) == *camera);
+        own.map(|c| c.duration_us).sum()
+    };
+    clips
+        .iter()
+        .copied()
+        .max_by_key(|c| (plays(&of(c)), c.duration_us))
+}
+
+/// The colour that makes footage which needs `this` look like the main camera, which needs
+/// `main` and plays with `look`: both brought to the same picture, then `look`'s own taste on top.
+pub fn matched(this: &Measured, main: &Measured, look: &Grade) -> Grade {
+    let step = |v: f32| (v * 100.0).round() / 100.0;
+    Grade {
+        exposure: step(look.exposure + this.exposure - main.exposure),
+        contrast: step(look.contrast + this.contrast - main.contrast),
+        warmth: step(look.warmth + this.warmth - main.warmth),
+        tint: step(look.tint + this.tint - main.tint),
+        ..look.clone()
+    }
+    .clamped()
+}
+
+/// The face at `t_us` of a camera, when its track has one then.
+fn face_at(track: Option<&crate::face::FaceTrack>, t_us: u64) -> Option<FaceBox> {
+    track?
+        .samples
+        .iter()
+        .filter(|s| s.t_us.abs_diff(t_us) <= crate::face::SAMPLE_US)
+        .min_by_key(|s| s.t_us.abs_diff(t_us))?
+        .face
 }
 
 #[cfg(test)]
@@ -317,6 +430,60 @@ mod tests {
     fn chroma(rgb: [f32; 3]) -> f32 {
         let [_, a, b] = lab(rgb);
         a.hypot(b)
+    }
+
+    #[test]
+    fn matching_adds_the_difference_to_the_main_cameras_look() {
+        let this = Measured {
+            exposure: 0.5,
+            warmth: -0.1,
+            ..Default::default()
+        };
+        let main = Measured {
+            exposure: 0.2,
+            warmth: 0.2,
+            ..Default::default()
+        };
+        let look = Grade {
+            exposure: 0.1,
+            saturation: 0.15,
+            lut: "film.cube".into(),
+            ..Default::default()
+        };
+        let own = matched(&this, &main, &look);
+        assert_eq!((own.exposure, own.warmth), (0.4, -0.3));
+        assert_eq!((own.saturation, own.lut.as_str()), (0.15, "film.cube"));
+        assert_eq!(
+            matched(&main, &main, &look),
+            look,
+            "one camera keeps its look"
+        );
+    }
+
+    /// The same room through two films, each corrected or matched, ends up the same picture.
+    #[test]
+    fn a_dull_blue_camera_matched_to_a_bright_warm_one_looks_like_it() {
+        let film = |by: [f32; 3]| {
+            move |c: [f32; 3]| {
+                [0, 1, 2].map(|i| grade::to_srgb(grade::to_linear(c[i]) * by[i]).min(1.0))
+            }
+        };
+        let (main_film, other_film) = (film([1.05, 0.95, 0.80]), film([0.55, 0.62, 0.75]));
+        let main = measure(&room(main_film)).unwrap();
+        let other = measure(&room(other_film)).unwrap();
+        // The main camera plays with a taste of its own on top of what it needs.
+        let look = Grade {
+            warmth: main.warmth + 0.1,
+            ..main.over(&Grade::default())
+        };
+        let own = matched(&other, &main, &look);
+        let far = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).abs()).sum::<f32>();
+        for colour in [GREY, SKIN] {
+            let there = grade::apply(&look, None, main_film(colour));
+            let before = far(grade::apply(&look, None, other_film(colour)), there);
+            let after = far(grade::apply(&own, None, other_film(colour)), there);
+            assert!(after < before * 0.35, "{colour:?}: {before} to {after}");
+        }
     }
 
     #[test]

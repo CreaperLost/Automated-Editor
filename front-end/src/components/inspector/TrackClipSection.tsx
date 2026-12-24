@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Layers, Trash2 } from "lucide-react";
-import { InspectorSection, NumberGrid, RangeRow } from "./InspectorSection";
+import { ClipColour } from "./ClipColour";
+import { InspectorSection, MoreSettings, NumberGrid, RangeRow } from "./InspectorSection";
 import { useProjectStore } from "../../stores/projectStore";
 import { clickHint } from "../../stores/hotkeyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -211,6 +212,17 @@ export const TrackClipSection: React.FC = () => {
     void edit({ kind: "setSpeed", clipIds: selectedIds.length ? selectedIds : [clip.id], speed: clamped });
   };
 
+  // A colour goes to every selected picture: a camera cut into pieces is set in one go.
+  const pictures = openedProject.sequence.tracks
+    .filter((t) => t.kind === "video" && !t.locked)
+    .flatMap((t) => t.clips)
+    .filter((c) => c.id === clip.id || (selectedIds.includes(c.id) && assetById(openedProject, c.asset)?.kind !== "graphic"))
+    .map((c) => c.id);
+  // Another camera on the timeline, which this clip's colour can be matched to.
+  const otherCamera = openedProject.sequence.tracks.some((t) =>
+    t.clips.some((c) => c.asset !== clip.asset && streamOf(openedProject, c)?.role === "webcam"),
+  );
+
   // The window crop for this clip's stretch of the recording.
   const firstRecording = openedProject.assets.find((a) => a.kind === "recording")?.id;
   const cropsHere = role === "screen" && asset?.kind === "recording" && canvas.windowCrop;
@@ -377,6 +389,19 @@ export const TrackClipSection: React.FC = () => {
             ))}
           </select>
         </label>
+      )}
+      {track.kind === "video" && asset && asset.kind !== "graphic" && (
+        <MoreSettings>
+          <ClipColour
+            handle={openedProject.projectHandle}
+            clipId={clip.id}
+            grade={clip.grade}
+            canMatch={role === "webcam" && otherCamera}
+            disabled={busy || !!track.locked}
+            clips={pictures.length}
+            onSave={(grade) => void edit({ kind: "setColour", clipIds: pictures, grade })}
+          />
+        </MoreSettings>
       )}
       {asset?.kind !== "image" && asset?.kind !== "graphic" && (
         <div className="space-y-1">
