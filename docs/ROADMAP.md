@@ -15,18 +15,17 @@ Take the first block that is not done. **Talk** means: talk with George before b
 
 | Block | Items |
 |---|---|
-| 1. One leftover | Done |
-| 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 3. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
-| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
-| 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 7. Editing extras | [GRD-1](#grd-1) |
-| 8. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 9. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 10. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 11. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
-| 12. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
+| 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
+| 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
+| 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
+| 6. Editing extras | [GRD-1](#grd-1) |
+| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
 app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
@@ -44,11 +43,9 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
   - **The approach:** the graphic is a web page, and the preview already sits under a transparent web view. So play
     the page itself over the preview at once, draw the real video in the background as today, and swap it in when
     ready. Storyboards, `frame_render` and exports never use the live page.
-  - **Step 1, measure:** [done 24 Dec](architecture.md#gfx-13-built). Most of the time is the frames, and renders are now
-    about a quarter faster.
-  - **Steps 2 and 3, the live page:** [built 24 Dec](architecture.md#gfx-13-live) for graphics on the whole canvas of the
-    main video with nothing above them, not only on one graphic. **George judges** the movement and the swap to the
-    finished video, on his PC, before it is merged.
+  - **Built 24 Dec:** faster renders ([measured](architecture.md#gfx-13-built)) and [the live page](architecture.md#gfx-13-live), for
+    graphics on the whole canvas of the main video with nothing above them. **Left: George judges** the movement and
+    the swap to the finished video, on his PC, before it is merged.
   - **The fallback, a quick version:** smaller and at fewer frames a second, for what the live page can't do: a
     graphic under the camera, captions or another clip, one with an effect or blend on it, and 3D that stutters.
     The app decides which one is used. Never exported.
@@ -141,8 +138,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
   his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
   paid API calls without his go.
-  - Fixed the same day: a card over the face in a short, English pop words in a Greek video, an automatic edit that stopped to ask.
-  - <a id="kit-6"></a>KIT-6: all four of the short's graphics were the app's templates in the project's style.
   - Found, not fixed: `check` warns that footage plays twice (once for the screen, once for the camera) when the opening is a
     teaser the retention review itself suggested; and drawing a 5 s graphic took about 2 minutes with tests running beside it.
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
