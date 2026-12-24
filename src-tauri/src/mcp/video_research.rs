@@ -2017,11 +2017,21 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
                 across(&hits, total, 1)
             )
         });
-        choices.insert(
-            "sounds".into(),
-            json!({ "apply": per_minute >= 0.5,
-                    "perMinute": (per_minute * 10.0).round() / 10.0 }),
-        );
+        // A count that couldn't tell the edit's sounds from the game's is no reason to turn the
+        // preset's own off: the draft leaves them alone (the RES-2 run, 24 Dec).
+        let sure = hits != all
+            && sounds
+                .iter()
+                .all(|s| s.split && s.edits.is_some_and(|e| e.1));
+        if sure {
+            choices.insert(
+                "sounds".into(),
+                json!({ "apply": per_minute >= 0.5,
+                        "perMinute": (per_minute * 10.0).round() / 10.0 }),
+            );
+        } else if let Some(line) = said.last_mut() {
+            line.push_str(" The draft leaves sounds as the preset has them.");
+        }
     }
 
     // Graphics.
@@ -2875,6 +2885,9 @@ mod tests {
         assert_eq!(preset["values"]["audio"]["musicUnderSpeechDb"], 14.0);
         assert_eq!(preset["choices"]["zooms"]["settings"]["clickScale"], 1.5);
         assert_eq!(preset["choices"]["graphics"]["perMinute"], 3.0);
+        // Its sounds could not be told from the game's: nothing says to turn them off.
+        assert!(preset["choices"].get("sounds").is_none());
+        assert!(said.contains("leaves sounds as the preset has them"));
         assert!(!said.contains("Median of"), "{said}");
 
         // Both drafts save: the preset over the tutorial's, the look over the default style's.
