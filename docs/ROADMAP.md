@@ -103,7 +103,8 @@ likes at least as much, with a test for each rule moved.
   parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
   Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
   from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
-  those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
+  those two palettes and no rose. **The green sample is good (George, 24 Dec)**, movement and glow included: keep the look.
+  Left: the hollow white captions over a white page, the new graphics' checks, 9:16, and the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
 - <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
   - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
