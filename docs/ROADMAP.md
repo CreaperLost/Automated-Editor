@@ -17,7 +17,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. Two small fixes | [MAC-16](#mac-16), then [MAC-18](#mac-18) |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 3. Reliable agent, fewer tokens | In order: [Greek text in every graphic](#gta-2-greek), [GAM-2](#gam-2), [EVAL-2](#eval-2) with [COST-6](#cost-6), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 3. Reliable agent, fewer tokens | In order: [Greek text in every graphic](#gta-2-greek), [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [KIT-14](#kit-14) part 1, [STY-2](#sty-2), KIT-14 part 2, [RES-3 and RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8), [AGT-7](#agt-7) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -175,11 +175,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   a one-line summary and what changed. Going back is itself a new version.
   The agent passes George's words on, since the app can't see the chat; without them a version still shows its time
   and changes. Playing two versions side by side is in [Later](#agt-7b) (George, 24 Dec).
-- <a id="eval-2"></a>**EVAL-2, headless runs that leave the source alone (S).** Use `--fork-session` and `--permission-mode dontAsk`
-  in [run.sh](plans/eval/run.sh). Just before EVAL-1, with COST-6 (24 Dec). The model becomes a setting; the runs use
-  Opus 5.6 (`claude-opus-5-6`), the one George edits with, in place of the fixed Sonnet 5.5.
-- <a id="cost-6"></a>**COST-6, plan usage of headless runs (S).** Read `rate_limit_event` from the stream and show the share
-  of the plan used beside the tokens and dollars.
 
 ## Picture and sound
 

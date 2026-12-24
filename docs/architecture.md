@@ -741,6 +741,11 @@ trace, corrections and cost.
 - **Runner:** [run.sh](plans/eval/run.sh), one headless Claude Code turn at a time with only the AeroEdits tools.
   Set `EVAL_DIR` to a scratch folder holding an `mcp.json` that starts the dev program with `--mcp-stdio`, then
   `bash <repo>/docs/plans/eval/run.sh T1 <absolute prompt file> [session id]`.
+  <a id="eval-2"></a>With a session id the turn runs on a copy of that session (`--fork-session`), so follow-ups of one edit don't see
+  each other; the copy's id is printed for the next turn. A tool that isn't allowed is refused (`dontAsk`), never asked
+  about. `EVAL_MODEL` picks the model, Opus 5.6 by default, the one George edits with (runs 4 and 5 were on Sonnet 5.5).
+  <a id="cost-6"></a>The summary shows how full the plan's five-hour and seven-day windows are, from the stream's `rate_limit_event`;
+  the dollar figure is what the turn would cost at API prices.
 - **Turns:** T1 edits the tutorial, T2 adds graphics, S1 makes a short from the take; each stops before export.
 - [tokens.py](plans/eval/tokens.py) shows what was read. A resumed session reports its total cost: subtract.
 - **Judge** cleanup, word endings, the right short, one style, readability, graphics that mean something, and
