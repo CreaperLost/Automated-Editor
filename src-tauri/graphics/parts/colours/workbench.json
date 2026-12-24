@@ -1,0 +1,28 @@
+{
+  "label": "Workbench",
+  "description": "Warm paper, dark ink and one indigo, with amber tape.",
+  "light": {
+    "ground": "#F2EFE7",
+    "surface": "#FFFFFF",
+    "ink": "#20242B",
+    "muted": "#5F6570",
+    "line": "#D3CFC3",
+    "accent": "#3346D3",
+    "accent-2": "#A85F08",
+    "on-accent": "#FFFFFF",
+    "good": "#1F7A3F",
+    "bad": "#C2303A"
+  },
+  "dark": {
+    "ground": "#1B1E24",
+    "surface": "#262A32",
+    "ink": "#EFECE4",
+    "muted": "#A7ABB3",
+    "line": "#3A3F49",
+    "accent": "#8E9BFF",
+    "accent-2": "#F0B04A",
+    "on-accent": "#12163A",
+    "good": "#6FCB8A",
+    "bad": "#FF7A7A"
+  }
+}

@@ -555,6 +555,7 @@ pub fn builtin() -> Vec<Style> {
         gta6(),
         afterglow(AFTERGLOW, "afterglow-green"),
         afterglow(AFTERGLOW_ORANGE, "afterglow-orange"),
+        workbench(),
     ]
 }
 
@@ -623,6 +624,16 @@ fn gta6() -> Style {
     }
 }
 
+/// Graphics a style brings of its own: for each of a preset's kinds, a template.
+fn own_graphics(own: &[(&str, &str)]) -> Vec<OwnGraphic> {
+    own.iter()
+        .map(|(kind, graphic)| OwnGraphic {
+            kind: kind.to_string(),
+            graphic: graphic.to_string(),
+        })
+        .collect()
+}
+
 /// The name of the dark style for long explainers, in green.
 pub const AFTERGLOW: &str = "Afterglow";
 /// The same in orange.
@@ -668,6 +679,12 @@ fn afterglow(name: &str, colours: &str) -> Style {
             "The glow rises once, as a part is finished; it never pulses.",
             "Hold still while the viewer reads.",
         ]),
+        own_graphics: own_graphics(&[
+            ("map", "glow-path"),
+            ("key point", "glow-line"),
+            ("consequence", "glow-line"),
+            ("proof", "glow-proof"),
+        ]),
         rules: lines(&[
             "The glow says how far the video is: the app works it out from the chapters. Never draw a second one.",
             "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
@@ -687,6 +704,86 @@ fn afterglow(name: &str, colours: &str) -> Style {
             "No white background, no arrows, no second glow.",
         ]),
         design: include_str!("../../graphics/styles/afterglow.md").trim().into(),
+        ..Style::default()
+    }
+}
+
+/// The name of the light style for long explainers.
+pub const WORKBENCH: &str = "Workbench";
+
+/// One big board on squared paper (STY-2): each part of the video has its place on it and
+/// fills in as it is explained ([`crate::graphics::place`] works out which). Inter, with small
+/// typewriter labels. Its `design` says the rest.
+fn workbench() -> Style {
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    Style {
+        name: WORKBENCH.into(),
+        parts: parts::PartNames {
+            colours: "workbench".into(),
+            type_: "workbench".into(),
+            motion: "firm".into(),
+        },
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Static,
+            weight: 700,
+            text_color: "#20242B".into(),
+            outline: false,
+            boxed: CaptionBox {
+                on: true,
+                color: "#FFFFFF".into(),
+                opacity: 0.94,
+            },
+            ..CaptionsLook::default()
+        },
+        frame: Frame {
+            background: Background {
+                kind: "solid".into(),
+                color_start: "#F2EFE7".into(),
+                color_end: "#F2EFE7".into(),
+                ..Background::default()
+            },
+            screen: ScreenLook {
+                corner_radius_px: 10,
+                shadow_blur_px: 14,
+                shadow_opacity: 0.22,
+                ..ScreenLook::default()
+            },
+            camera: CameraLook {
+                border_color: "#FFFFFF".into(),
+                border_width: MAX_BORDER_WIDTH,
+                ..CameraLook::default()
+            },
+        },
+        motion: lines(&[
+            "The camera travels over the board; the cards themselves stay where they are.",
+            "A card lands on its word and stays. Nothing bounces, tilts or floats.",
+            "At the end the camera stands back and shows the whole board.",
+        ]),
+        own_graphics: own_graphics(&[
+            ("map", "bench-board"),
+            ("recap", "bench-board"),
+            ("comparison", "bench-compare"),
+            ("key point", "bench-note"),
+        ]),
+        rules: lines(&[
+            "The board comes in for a map, a comparison or a recap, then the normal picture returns. Never the background of a whole video.",
+            "Which places are filled is worked out by the app from the chapters: never fill them by hand.",
+            "Indigo is for the part or word that matters now; green ticks what is done; amber is only tape.",
+            "Typewriter labels name real things: a file, a price, a part number. Never a sentence.",
+            "Cards lie straight, on squared paper, with tight corners.",
+        ]),
+        sound: StyleSound {
+            policy: "The music stays at least 13 dB under the voice. A paper tap suits a card \
+                     landing, only when sounds are wanted."
+                .into(),
+            ..StyleSound::default()
+        },
+        thumbnail: lines(&[
+            "Squared warm paper, one white card held by amber tape, one real subject beside it.",
+            "At most four words in heavy dark Inter, one on an indigo marker stripe.",
+            "No gradients, no glow, no tilted cards.",
+        ]),
+        design: include_str!("../../graphics/styles/workbench.md").trim().into(),
         ..Style::default()
     }
 }

@@ -2391,7 +2391,8 @@ pub(crate) mod tests {
     }
 
     /// Draws the shipped card pictures that are missing (delete a template's to draw it again
-    /// after changing it): the gaming ones in the GTA 6 style, the rest in the App style.
+    /// after changing it): the gaming ones in the GTA 6 style, a style's own graphics in that
+    /// style, the rest in the App style.
     #[test]
     #[ignore = "needs the graphics renderer; writes front-end/public/graphic-cards"]
     fn draw_shipped_card_pictures() {
@@ -2409,12 +2410,15 @@ pub(crate) mod tests {
                         continue;
                     }
                     let gta = template.tags().contains(&"gta");
-                    let style = if gta { "GTA 6" } else { "App" };
-                    let look = (
-                        crate::style::store::load(style).unwrap(),
-                        *tall,
-                        crate::style::parts::ColorSet::Light,
-                    );
+                    let style = crate::style::builtin()
+                        .into_iter()
+                        .find(|s| s.own_graphics.iter().any(|o| o.graphic == template.name))
+                        .unwrap_or_else(|| {
+                            let style = if gta { "GTA 6" } else { "App" };
+                            crate::style::store::load(style).unwrap()
+                        });
+                    let set = style.set(crate::style::parts::ColorSet::Light);
+                    let look = (style, *tall, set);
                     CardJob::new(&look, template.name, false)
                         .and_then(|job| job.draw(&shipped_cards(), name))
                         .unwrap_or_else(|e| panic!("{name}: {e}"));

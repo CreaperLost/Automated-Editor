@@ -1,0 +1,352 @@
+<!doctype html>
+<!--
+  Glow path: an AeroEdits graphic (a HyperFrames composition), the Afterglow style's map. The
+  parts of the video as steps on one lit line: the finished ones lit, the one that starts now
+  with its own light, the rest grey, and the glow from below rising one step on `cue`. In a
+  video with chapters the app fills `parts` and `current` itself, each time it draws.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "Title", "default": "What this video covers"},
+    {"id": "emphasis", "type": "string", "label": "Word to mark", "default": "covers"},
+    {"id": "parts", "type": "string", "label": "Parts of the video (one per line, up to 6; empty takes the chapters)", "default": "Pick the idea\nWrite the plan\nBuild it\nShow it"},
+    {"id": "current", "type": "number", "label": "Part that starts now (0 shows the whole list)", "default": 2, "min": 0, "max": 60},
+    {"id": "cue", "type": "number", "label": "Moves on at (s)", "default": 0.7, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Glow path</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        overflow-wrap: anywhere;
+      }
+      .title em {
+        font-style: normal;
+        color: var(--color-accent);
+      }
+      .label {
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+        line-height: 1.3;
+        color: var(--color-muted);
+      }
+      .label:empty,
+      .muted:empty,
+      .title:empty {
+        display: none;
+      }
+      #layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 11vh var(--surface-margin) 25vh;
+      }
+      .title {
+        max-width: 74vw;
+        max-height: calc(var(--type-title) * var(--type-leading) * 2);
+      }
+      #path {
+        flex: none;
+        position: relative;
+        display: flex;
+        gap: 2.6vw;
+      }
+      .part {
+        position: relative;
+        flex: 1 1 0;
+        min-width: 0;
+        padding-top: 3.4vmin;
+      }
+      .rail,
+      .lit {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 0.5vmin;
+        border-radius: 1vmin;
+        background: var(--color-line);
+      }
+      .lit {
+        background: var(--color-accent);
+        transform-origin: 0 50%;
+      }
+      .halo {
+        position: absolute;
+        left: -8%;
+        top: -7vmin;
+        width: 116%;
+        height: 14.5vmin;
+        background: radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--color-accent) 42%, transparent), color-mix(in srgb, var(--color-accent) 12%, transparent) 55%, transparent);
+      }
+      .no {
+        position: relative;
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .name {
+        position: relative;
+        margin-top: 0.8vmin;
+        font-size: calc(var(--type-text) * 1.25);
+        font-weight: 600;
+        letter-spacing: -0.012em;
+        line-height: 1.2;
+        max-height: calc(var(--type-text) * 1.25 * 1.2 * 3);
+        overflow-wrap: break-word;
+      }
+      @media (orientation: portrait) {
+        #layout {
+          justify-content: center;
+          gap: 6vh;
+          padding: 9vh calc(var(--surface-margin) * 1.5) 22vh;
+        }
+        .title {
+          font-size: calc(var(--type-title) * 1.35);
+          max-width: 84vw;
+          max-height: calc(var(--type-title) * 1.35 * var(--type-leading) * 3);
+        }
+        #path {
+          flex-direction: column;
+          gap: 2vh;
+        }
+        .part {
+          display: flex;
+          align-items: baseline;
+          gap: 3.4vmin;
+          flex: none;
+          padding: 1.5vh 0 1.5vh 5vmin;
+        }
+        .rail,
+        .lit {
+          width: 0.8vmin;
+          height: 100%;
+        }
+        .lit {
+          transform-origin: 50% 0;
+        }
+        .halo {
+          left: -34vmin;
+          top: -70%;
+          width: 68vmin;
+          height: 240%;
+        }
+        .no {
+          flex: none;
+          font-size: calc(var(--type-label) * 1.35);
+        }
+        .name {
+          margin: 0;
+          flex: 1;
+          font-size: calc(var(--type-text) * 1.5);
+          max-height: calc(var(--type-text) * 1.5 * 1.2 * 2);
+        }
+      }
+      /* The screen's part of a short's split: less room, no platform buttons below. */
+      [data-mode="split"] #layout {
+        justify-content: center;
+        gap: 4vh;
+        padding: 5vh calc(var(--surface-margin) * 0.8);
+      }
+      [data-mode="split"] .title {
+        font-size: var(--type-title);
+        max-height: calc(var(--type-title) * var(--type-leading) * 2);
+      }
+      [data-mode="split"] #path {
+        gap: 1vh;
+      }
+      [data-mode="split"] .part {
+        padding-top: 0.8vh;
+        padding-bottom: 0.8vh;
+      }
+      [data-mode="split"] .no {
+        font-size: var(--type-label);
+      }
+      [data-mode="split"] .name {
+        font-size: calc(var(--type-text) * 1.1);
+        max-height: calc(var(--type-text) * 1.1 * 1.2 * 2);
+      }
+      /* Over a picture that shows through (over the face in a short, data-mode="over"): no
+         background of its own; the content sits on a panel in the lower part of the frame. */
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] #layout {
+        inset: auto 6% 8% 6%;
+        padding: calc(var(--surface-pad) * 1.6);
+        border-radius: calc(var(--surface-radius) * 1.3);
+        background: var(--color-surface);
+      }
+      [data-mode="over"] #layout > * {
+        zoom: 0.8;
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="6"
+      data-chapters
+    >
+      <div id="card-back"></div>
+      <div id="layout">
+        <h1 class="title" id="title">What this video covers</h1>
+        <div id="path"></div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? "").trim();
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const smooth = (t) => t * t * (3 - 2 * t);
+      const portrait = matchMedia("(orientation: portrait)").matches;
+      // Text a long value would push out of its box gets smaller until it fits; what spills
+      // after that is the letters themselves, and the box grows to hold them.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+      // `words` in `el`, with `emphasis` in them marked the look's own way.
+      function say(el, words) {
+        const marked = text("emphasis");
+        const at = marked ? words.toLowerCase().indexOf(marked.toLowerCase()) : -1;
+        el.textContent = words;
+        if (at < 0) return null;
+        const em = make("em", "", words.slice(at, at + marked.length));
+        el.replaceChildren(words.slice(0, at), em, words.slice(at + marked.length));
+        AeroMotion.marked(em);
+        return em;
+      }
+      const cue = Math.min(Math.max(num("cue", 0.7), 0.3), Math.max(0.3, length * 0.35));
+      // The app fills the parts from the video's chapters, and says which one plays now.
+      const given = window.__aeroChapters || {};
+      const first = given.first || 0;
+      const names = (given.parts || lines("parts", 6)).slice(0, 6);
+      const n = Math.max(1, names.length);
+      const count = given.count || n;
+      const now = Math.min(count, Math.max(0, Math.round(given.current ?? num("current", 0))));
+      const done = !!given.done;
+      // As the app works it out: low in the first part, one step a finished part, full at the end.
+      const glow = (finished) => 0.3 + (0.7 * Math.max(0, finished)) / count;
+      const title = document.getElementById("title");
+      say(title, text("title"));
+      fit(title);
+      const path = document.getElementById("path");
+      const parts = names.map((words, i) => {
+        const part = make("div", "part");
+        const [halo, rail, lit] = ["halo", "rail", "lit"].map((c) => make("i", c));
+        halo.setAttribute("data-layout-allow-overflow", "");
+        const no = make("div", "no", String(first + i + 1));
+        const name = make("div", "name", words);
+        part.append(halo, rail, lit, no, name);
+        path.append(part);
+        return { part, halo, lit, no, name, k: first + i + 1 };
+      });
+      parts.forEach(({ name }) => fit(name, true));
+      // One size for all of them: the longest one's.
+      const size = Math.min(...parts.map(({ name }) => parseFloat(getComputedStyle(name).fontSize)));
+      parts.forEach(({ name }) => (name.style.fontSize = `${(size * 100) / Math.min(innerWidth, innerHeight)}vmin`));
+      const along = portrait ? "scaleY" : "scaleX";
+      const [ink, muted, accent] = ["ink", "muted", "accent"].map((c) => getComputedStyle(root).getPropertyValue(`--color-${c}`).trim());
+      m.enter("#title", 0);
+      if (now) tl.fromTo("#root", { "--progress": glow(now - 2) }, { "--progress": glow(done ? count : now - 1), duration: Math.min(1.6, length * 0.3), ease: smooth }, cue);
+      parts.forEach((p, i) => {
+        const at = 0.12 + i * (m.n.stagger / 1000);
+        m.enter(p.part, at);
+        const finished = now > 0 && (done || p.k < now);
+        const current = p.k === now && !done;
+        // The one just finished fills its line, then the next lights up.
+        const fills = finished && (done ? p.k === now : p.k === now - 1);
+        if (finished && !fills) tl.set(p.lit, { [along]: 1 }, 0);
+        else if (fills) tl.fromTo(p.lit, { [along]: 0.3 }, { [along]: 1, duration: 0.45, ease: smooth }, cue);
+        else if (current) tl.fromTo(p.lit, { [along]: 0 }, { [along]: 0.3, duration: 0.5, ease: m.n.ease }, cue + 0.3);
+        else tl.set(p.lit, { [along]: 0 }, 0);
+        tl.set(p.no, { color: finished ? accent : muted }, 0);
+        tl.set(p.name, { color: finished || !now ? ink : muted }, 0);
+        if (current) {
+          tl.fromTo(p.halo, { opacity: 0 }, { opacity: 1, duration: 0.6, ease: m.n.ease }, cue + 0.3);
+          tl.to(p.no, { color: accent, duration: 0.4 }, cue + 0.3);
+          tl.to(p.name, { color: ink, duration: 0.4 }, cue + 0.3);
+        } else tl.set(p.halo, { opacity: 0 }, 0);
+      });
+      // Full screen: cut in and out unless AeroEdits asks for an ease.
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

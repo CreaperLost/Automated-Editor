@@ -1,0 +1,27 @@
+{
+  "label": "Workbench",
+  "description": "Inter for titles and text, small typewriter labels in IBM Plex Mono; tight corners on squared paper.",
+  "fonts": {
+    "title": { "family": "Inter Display" },
+    "data": { "family": "IBM Plex Mono" }
+  },
+  "title": 8.6,
+  "heading": 5.4,
+  "text": 3.8,
+  "labelSize": 2.9,
+  "titleWeight": 700,
+  "textWeight": 500,
+  "titleTracking": -0.032,
+  "labelTracking": 0.04,
+  "labelCase": "uppercase",
+  "leading": 1.1,
+  "align": "left",
+  "radius": 0.9,
+  "radiusSmall": 0.5,
+  "border": 0.16,
+  "shadow": 9,
+  "pad": 2.6,
+  "gap": 2.2,
+  "margin": 6.0,
+  "ground": "squares"
+}

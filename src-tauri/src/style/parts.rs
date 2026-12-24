@@ -610,13 +610,13 @@ macro_rules! files {
 }
 
 static BUILTIN_COLOURS: &[(&str, &str)] = files!("colours": "app.json", "broadsheet.json", "slate.json", "gta6.json",
-        "afterglow-green.json", "afterglow-orange.json");
+        "afterglow-green.json", "afterglow-orange.json",
+        "workbench.json");
 static BUILTIN_TYPE: &[(&str, &str)] =
-    files!("type": "app.json", "bold.json", "broadsheet.json", "afterglow.json");
+    files!("type": "app.json", "bold.json", "broadsheet.json", "afterglow.json", "workbench.json");
 static BUILTIN_MOTION: &[(&str, &str)] =
     files!("motion": "calm.json", "snappy.json", "firm.json", "kinetic.json", "ember.json");
-static BUILTIN_GROUNDS: &[(&str, &str)] =
-    files!("grounds": "plain.css", "wash.css", "dot-grid.css", "glow.css", "afterglow.css");
+static BUILTIN_GROUNDS: &[(&str, &str)] = files!("grounds": "plain.css", "wash.css", "dot-grid.css", "glow.css", "afterglow.css", "squares.css");
 
 fn builtin_file(files: &[(&str, &'static str)], name: &str, ext: &str) -> Option<&'static str> {
     let wanted = format!("{}.{ext}", name.trim().to_ascii_lowercase());
