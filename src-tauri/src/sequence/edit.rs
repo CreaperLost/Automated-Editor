@@ -19,7 +19,7 @@ use super::{
 use crate::ranges::merge;
 use crate::zoom::EditedRange;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -416,10 +416,14 @@ fn tidy(sequence: &mut Sequence) {
             }
         }
     }
+    let ids: HashSet<String> = sequence.clips().map(|(_, c)| c.id.clone()).collect();
     for track in &mut sequence.tracks {
         for clip in &mut track.clips {
             if clip.link.as_ref().is_some_and(|l| counts[l] < 2) {
                 clip.link = None;
+            }
+            if clip.follows.as_ref().is_some_and(|f| !ids.contains(f)) {
+                clip.follows = None;
             }
         }
     }
@@ -555,6 +559,65 @@ impl<'a> Editor<'a> {
             }
         }
         Ok(out)
+    }
+
+    /// Every sound that came with a graphic: its clip, the graphic's, and how long after the
+    /// graphic it starts.
+    fn followers(&self) -> Vec<(String, String, i64)> {
+        self.seq
+            .clips()
+            .filter_map(|(_, sound)| {
+                let graphic = self.seq.clip(sound.follows.as_deref()?)?.1;
+                let after = sound.start_us as i64 - graphic.start_us as i64;
+                Some((sound.id.clone(), graphic.id.clone(), after))
+            })
+            .collect()
+    }
+
+    /// Puts the sounds of graphics that moved where they were beside them, leaving out those
+    /// `chosen` themselves. A sound never moves anything else: with no room on its own track it
+    /// goes on another of its kind, and with none there it stays.
+    fn bring_along(&mut self, sounds: &[(String, String, i64)], chosen: impl Fn(&String) -> bool) {
+        let end = self.seq.duration_us();
+        for (sound, graphic, after) in sounds {
+            let Some(to) = self
+                .seq
+                .clip(graphic)
+                .and_then(|(_, g)| (g.start_us as i64 + after).try_into().ok())
+            else {
+                continue;
+            };
+            let Ok((from, at)) = self.find(sound) else {
+                continue;
+            };
+            let clip = self.seq.tracks[from].clips[at].clone();
+            let stop: u64 = to + clip.duration_us;
+            if clip.start_us == to || chosen(sound) || self.seq.tracks[from].locked || stop > end {
+                continue;
+            }
+            let role = self.seq.tracks[from].role;
+            let free = |t: usize| {
+                let track = &self.seq.tracks[t];
+                track.kind == TrackKind::Audio
+                    && track.role == role
+                    && !track.locked
+                    && !track.muted
+                    && track
+                        .clips
+                        .iter()
+                        .all(|c| c.id == *sound || c.end_us() <= to || c.start_us >= stop)
+            };
+            let Some(dest) = std::iter::once(from)
+                .chain(0..self.seq.tracks.len())
+                .find(|&t| free(t))
+            else {
+                continue;
+            };
+            let mut clip = self.seq.tracks[from].clips.remove(at);
+            clip.start_us = to;
+            self.seq.tracks[dest].clips.push(clip);
+            self.seq.tracks[dest].clips.sort_by_key(|c| c.start_us);
+        }
     }
 
     /// The part of `clip` from timeline time `at` on.
@@ -717,12 +780,18 @@ impl<'a> Editor<'a> {
                 delta_us,
                 track_id,
                 anchor_id,
-            } => self.move_clips(
-                clip_ids,
-                *delta_us,
-                track_id.as_deref(),
-                anchor_id.as_deref(),
-            ),
+            } => {
+                let sounds = self.followers();
+                self.move_clips(
+                    clip_ids,
+                    *delta_us,
+                    track_id.as_deref(),
+                    anchor_id.as_deref(),
+                )?;
+                let chosen: BTreeSet<&String> = clip_ids.iter().collect();
+                self.bring_along(&sounds, |id| chosen.contains(id));
+                Ok(())
+            }
             SequenceEdit::TrimClip {
                 clip_id,
                 edge,
@@ -732,7 +801,18 @@ impl<'a> Editor<'a> {
             SequenceEdit::Split { at_us, clip_ids } => self.split(*at_us, clip_ids),
             SequenceEdit::Duplicate { clip_ids, at_us } => self.duplicate(clip_ids, *at_us),
             SequenceEdit::Delete { clip_ids, ripple } => {
-                let ids = self.with_partners(clip_ids)?;
+                let mut ids = self.with_partners(clip_ids)?;
+                // A graphic's sound goes with it.
+                let sounds: Vec<String> = self
+                    .seq
+                    .tracks
+                    .iter()
+                    .filter(|t| !t.locked)
+                    .flat_map(|t| &t.clips)
+                    .filter(|c| c.follows.as_ref().is_some_and(|f| ids.contains(f)))
+                    .map(|c| c.id.clone())
+                    .collect();
+                ids.extend(sounds);
                 let mut gone = Vec::new();
                 for track in &mut self.seq.tracks {
                     track.clips.retain(|c| {
@@ -1238,6 +1318,7 @@ impl<'a> Editor<'a> {
                     in_us,
                     duration_us: out_us - in_us,
                     link: link.clone(),
+                    follows: None,
                     fit: Fit::Contain,
                     speed: 1.0,
                 };
@@ -1377,6 +1458,7 @@ impl<'a> Editor<'a> {
         let mut placed = Vec::new();
         for (track, mut clip) in copies {
             clip.id = self.clip_id();
+            clip.follows = None;
             if let Some(old) = clip.link.take() {
                 let link = match new_links.get(&old) {
                     Some(link) => link.clone(),
@@ -1839,6 +1921,76 @@ mod tests {
         (assets, seq, id)
     }
 
+    /// SND-14: a sound that came with a graphic goes where the graphic goes.
+    #[test]
+    fn a_graphics_sound_follows_it() {
+        let (assets, mut seq, graphic) = with_graphic();
+        let mut sound = seq
+            .tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .unwrap()
+            .clips[0]
+            .clone();
+        sound.id = "c90".into();
+        sound.link = None;
+        sound.start_us = 4 * S - 100_000;
+        sound.duration_us = S;
+        sound.follows = Some(graphic.clone());
+        let mut effects = Track::new("t90".into(), TrackKind::Audio);
+        effects.name = crate::sound_library::TRACK_NAME.into();
+        effects.role = Some(Role::Effects);
+        effects.clips.push(sound);
+        seq.tracks.push(effects);
+        let at = |seq: &Sequence| seq.clip("c90").map(|(_, c)| c.start_us);
+        let shift = |ids: &[&str], delta_us: i64| SequenceEdit::MoveClips {
+            clip_ids: ids.iter().map(|i| i.to_string()).collect(),
+            delta_us,
+            track_id: None,
+            anchor_id: None,
+        };
+
+        let moved = run(&seq, &assets, shift(&[&graphic], 2 * S as i64));
+        assert_eq!(at(&moved), Some(6 * S - 100_000));
+        // Both chosen: it moves once.
+        let both = run(&seq, &assets, shift(&[&graphic, "c90"], S as i64));
+        assert_eq!(at(&both), Some(5 * S - 100_000));
+        // The sound alone: the graphic stays, and the new distance is kept from then on.
+        let alone = run(&seq, &assets, shift(&["c90"], 300_000));
+        assert_eq!(alone.clip(&graphic).unwrap().1.start_us, 4 * S);
+        let later = run(&alone, &assets, shift(&[&graphic], S as i64));
+        assert_eq!(at(&later), Some(5 * S + 200_000));
+        // Something else on its track is in the way: it stays, and nothing is written over.
+        let mut busy = seq.clone();
+        let mut other = seq.clip("c90").unwrap().1.clone();
+        other.id = "c91".into();
+        other.follows = None;
+        other.start_us = 6 * S;
+        busy.tracks.last_mut().unwrap().clips.push(other);
+        let moved = run(&busy, &assets, shift(&[&graphic], 2 * S as i64));
+        assert_eq!(at(&moved), Some(4 * S - 100_000));
+        assert_eq!(moved.clip("c91").unwrap().1.start_us, 6 * S);
+        // A copy of the graphic has no claim on it; deleting the graphic takes it.
+        let gone = run(
+            &seq,
+            &assets,
+            SequenceEdit::Delete {
+                clip_ids: vec![graphic.clone()],
+                ripple: Some(false),
+            },
+        );
+        assert_eq!(at(&gone), None);
+        let kept = run(
+            &seq,
+            &assets,
+            SequenceEdit::Delete {
+                clip_ids: vec!["c90".into()],
+                ripple: Some(false),
+            },
+        );
+        assert!(kept.clip(&graphic).is_some());
+    }
+
     #[test]
     fn a_sound_effects_track_the_app_added_goes_once_empty() {
         let (assets, mut seq) = rec_project();
@@ -1857,6 +2009,7 @@ mod tests {
                 track.clips.push(crate::sequence::Clip {
                     id: format!("{id}-clip"),
                     link: None,
+                    follows: None,
                     ..sound.clone()
                 });
             }
@@ -2873,6 +3026,7 @@ mod tests {
             in_us,
             duration_us: 2 * S,
             link: None,
+            follows: None,
             fit: Fit::default(),
             speed: 1.0,
             mix: crate::sequence::ClipMix::default(),

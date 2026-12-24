@@ -355,7 +355,7 @@ fn look_at(
     moments: &[u64],
 ) -> Result<Seen, String> {
     let portrait = crate::style::is_portrait(document);
-    let face_hidden = if crate::preset::of(document).clear_face() {
+    let face_hidden = if crate::preset::of(document).clear_face(document.short_layout.is_none()) {
         FACE_TOUCHED
     } else {
         FACE_HIDDEN

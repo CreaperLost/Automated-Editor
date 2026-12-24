@@ -2901,6 +2901,7 @@ mod tests {
                     in_us: 0,
                     duration_us: 3 * S,
                     link: None,
+                    follows: None,
                     fit: crate::sequence::Fit::Contain,
                     speed: 1.0,
                 });

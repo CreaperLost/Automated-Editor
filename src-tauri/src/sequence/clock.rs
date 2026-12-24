@@ -230,6 +230,7 @@ mod tests {
             in_us,
             duration_us: len,
             link: None,
+            follows: None,
             fit: Fit::Contain,
             speed: 1.0,
         }

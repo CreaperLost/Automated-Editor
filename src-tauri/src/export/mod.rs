@@ -1679,9 +1679,9 @@ impl SceneEvaluator {
                 GraphicSlot::Full | GraphicSlot::OverFace
             )
         });
-        let wanted = *self
-            .clear_face
-            .get_or_init(|| crate::preset::of(&self.document).clear_face());
+        let wanted = *self.clear_face.get_or_init(|| {
+            crate::preset::of(&self.document).clear_face(self.document.short_layout.is_none())
+        });
         if !wanted || !whole || clip.duration_us > LONGEST_US {
             return None;
         }
@@ -1696,6 +1696,10 @@ impl SceneEvaluator {
             // Playback never waits: it moves the graphic once it is measured.
             let wait = self.settled || !self.decode_limit.interactive;
             let drawn = clear::drawn(render, wait)?;
+            if drawn.is_hit(clip.duration_us) {
+                self.graphic_moves.borrow_mut().insert(key, None);
+                return None;
+            }
             let looks = (clip.duration_us / LOOK_US).clamp(2, 40);
             let mut around = clear::Around::default();
             for i in 0..looks {
@@ -5150,6 +5154,7 @@ mod tests {
                 in_us: 0,
                 duration_us: 5_000_000,
                 link: None,
+                follows: None,
                 fit: crate::sequence::Fit::Contain,
                 speed: 1.0,
             });
@@ -5206,6 +5211,7 @@ mod tests {
             in_us: 1_000_000,
             duration_us: 9_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5402,6 +5408,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5470,6 +5477,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -5550,6 +5558,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5626,6 +5635,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5704,6 +5714,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -5748,6 +5759,7 @@ mod tests {
             in_us: 0,
             duration_us: 1_000_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         };
@@ -6380,6 +6392,7 @@ mod tests {
             in_us: 0,
             duration_us: 800_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });
@@ -6429,6 +6442,7 @@ mod tests {
             in_us: 0,
             duration_us: 800_000,
             link: None,
+            follows: None,
             fit: crate::sequence::Fit::Contain,
             speed: 1.0,
         });

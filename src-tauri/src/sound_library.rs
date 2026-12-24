@@ -1226,6 +1226,7 @@ mod tests {
             stream: "audio".into(),
             in_us: 0,
             link: None,
+            follows: None,
             fit: Default::default(),
             speed: 1.0,
             mix: Default::default(),

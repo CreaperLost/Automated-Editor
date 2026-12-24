@@ -1,6 +1,7 @@
 //! A sound for each graphic that appears (SND-14), for the presets that want one: gaming videos
 //! ([`crate::preset::Preset::graphic_sounds`]). Placing a graphic places its sound in the same
-//! step, unless an effect already plays there, so nobody has to remember it; `check` names a
+//! step, unless an effect already plays there, so nobody has to remember it, on the video and in
+//! its shorts and clips; the sound then moves and goes with its graphic. `check` names a
 //! graphic that still comes in silent. Tutorials keep sounds for when they are asked for.
 
 use std::path::Path;
@@ -67,8 +68,10 @@ fn heard_near(document: &EditDocument, at_us: u64) -> bool {
         })
 }
 
-/// `document` with the sound of a graphic just placed at `at_us`, and that sound's name; none
-/// when its preset wants none, the graphic has none, or an effect plays there already.
+/// `document` with the sound of the graphic just placed as clip `clip_id` at `at_us`, and that
+/// sound's name; none when its preset wants none, the graphic has none, or an effect plays there
+/// already. The sound follows the graphic from then on.
+#[allow(clippy::too_many_arguments)]
 pub fn with_sound(
     document: &EditDocument,
     root: &Path,
@@ -76,6 +79,7 @@ pub fn with_sound(
     template: Option<&str>,
     html: &str,
     result: &str,
+    clip_id: &str,
     at_us: u64,
 ) -> Result<Option<(EditDocument, String)>, String> {
     if !crate::preset::of(document).graphic_sounds() {
@@ -116,7 +120,7 @@ pub fn with_sound(
     let (asset, _) = library::asset_for(document, root, &sound)?;
     let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();
     let start = lands.saturating_sub(sound.peak_us);
-    let (mut next, clip_id) = library::place(document, asset, start, &taken)?;
+    let (mut next, sound_clip) = library::place(document, asset, start, &taken)?;
     let gain = match pick {
         Pick::Job(_) | Pick::One("thunder-crack") => HIT_GAIN_DB,
         Pick::One(_) => GAIN_DB,
@@ -126,9 +130,10 @@ pub fn with_sound(
         .tracks
         .iter_mut()
         .flat_map(|t| t.clips.iter_mut())
-        .find(|c| c.id == clip_id)
+        .find(|c| c.id == sound_clip)
     {
         clip.mix.gain_db = gain;
+        clip.follows = Some(clip_id.to_string());
     }
     Ok(Some((next, sound.name)))
 }

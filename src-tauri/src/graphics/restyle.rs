@@ -827,6 +827,7 @@ mod tests {
             in_us: 0,
             duration_us: 3_000_000,
             link: None,
+            follows: None,
             fit: Default::default(),
             speed: 1.0,
         });
