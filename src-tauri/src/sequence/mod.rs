@@ -352,6 +352,10 @@ pub struct Clip {
     /// Clips cut from one moment of an asset share this, so they move and trim together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// A sound that came with a graphic (SND-14): that graphic's clip. Moving or deleting the
+    /// graphic takes it along; trims and splits leave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follows: Option<String>,
     #[serde(default, skip_serializing_if = "Fit::is_default")]
     pub fit: Fit,
     /// How fast it plays its media: 2 plays twice as much of the asset in its duration.
@@ -994,6 +998,7 @@ pub(crate) mod tests {
             in_us: 0,
             duration_us: len,
             link: None,
+            follows: None,
             fit: Fit::Contain,
             speed: 1.0,
         };

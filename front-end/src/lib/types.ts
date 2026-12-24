@@ -1645,6 +1645,8 @@ export interface Clip {
   durationUs: number;
   /** Clips cut from one moment of an asset share this: they move and trim together. */
   link?: string;
+  /** A sound that came with a graphic: that graphic's clip, which takes it along (SND-14). */
+  follows?: string;
   fit?: Fit;
   /** How fast it plays its media (absent: 1). At 2 it plays twice as much in `durationUs`. */
   speed?: number;
