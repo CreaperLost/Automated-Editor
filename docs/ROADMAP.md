@@ -16,10 +16,10 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4), then [REC-1](#rec-1) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit |
+| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
 | 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
@@ -116,7 +116,11 @@ likes at least as much, with a test for each rule moved.
     show only on the Faceless screen; they move into the faceless tab when that is made.
   - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
     `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
-  - **Find why copies pile up** (numbered names such as `My gta 6 2`), so they don't come back.
+  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
+    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
+  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
+    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
+  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 - <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
   [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
@@ -154,6 +158,14 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
+- <a id="rec-1"></a>**REC-1, edits made from two or more recordings (M).** Asked by George, 24 Dec; found while fixing the moment finder.
+  With no `stream` given, these take one transcribed sound (`pick_sound`, `Want::Transcribed`) and never say another exists:
+  `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` `op: find` and `lively`, `check` with
+  `retention` (which has no `stream` at all), and the spoken words and `atWord` of graphics.
+  - By default each covers every transcribed speech on the timeline (`transcribed_speech`, as `moments` does since 24 Dec);
+    `stream` still picks one. Look at each one before changing it: some may only need to name the recording they left out.
+  - Done when every one of them, on a test edit of two recordings, finds something planted in the second, and on a copy of
+    George's GTA 6 edit.
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -169,6 +181,9 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
+- <a id="hyp-1"></a>**HYP-1, the moment finder on a second recording (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
+  tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
+  Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
 - <a id="gam-1"></a>Gameplay clips (GAM-1): framing works (George, 24 Dec); two clips from the GTA 6 edit are being tried.
 
 <a id="fcl"></a>
@@ -236,6 +251,8 @@ Building waits for George's word.
   run would tell whether that slow creep is real.
 - `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
   24 Dec test edit.
+- White captions over a white page look hollow, only their outline shows (seen in one Afterglow frame, 24 Dec). Afterglow is fixed with
+  [STY-2](#sty-2); look at the other styles on a white page too.
 - The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
 
 ## Later
