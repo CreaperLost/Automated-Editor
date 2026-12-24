@@ -13,6 +13,7 @@ pub mod depth;
 pub mod gate;
 pub mod gsap;
 pub mod library;
+pub mod live;
 pub mod look;
 pub mod pictures;
 pub mod render;

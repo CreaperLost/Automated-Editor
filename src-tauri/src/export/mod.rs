@@ -312,6 +312,8 @@ pub struct SceneEvaluator {
     >,
     /// The graphics renders it plays: the draft, or an export's final ones.
     graphics_quality: crate::graphics::render::Quality,
+    /// The preview's own: a graphic playing as a page over it is left out (GFX-13).
+    live_graphics: bool,
     /// An export's own copies of the renders it prepared, played in place of the cache's.
     pinned_graphics: std::collections::HashMap<crate::graphics::render::Spec, PathBuf>,
     /// How screen clips not on the project's framing are framed: a file's (no crop, full
@@ -630,6 +632,7 @@ impl SceneEvaluator {
             settled: false,
             graphic_moves: Default::default(),
             graphics_quality: Default::default(),
+            live_graphics: false,
             pinned_graphics: Default::default(),
             screen_styles: std::cell::OnceCell::new(),
             caption_cues: std::cell::OnceCell::new(),
@@ -709,6 +712,12 @@ impl SceneEvaluator {
         transcripts: std::collections::BTreeMap<String, crate::transcript::Transcript>,
     ) -> Self {
         self.transcripts = Some(transcripts);
+        self
+    }
+
+    /// Leaves out a graphic whose page plays over the preview (GFX-13).
+    pub fn with_live_graphics(mut self) -> Self {
+        self.live_graphics = true;
         self
     }
 
@@ -1895,7 +1904,11 @@ impl SceneEvaluator {
                 local_us.min(spec.length_us.saturating_sub(last_frame)),
             ));
         }
-        match render::lookup(spec) {
+        let found = render::lookup(spec);
+        if self.live_graphics && crate::graphics::live::stands_in(&clip.id, &found) {
+            return None;
+        }
+        match found {
             Lookup::Ready(path) => Some(PictureJob::Video(
                 path,
                 local_us.min(spec.length_us.saturating_sub(last_frame)),

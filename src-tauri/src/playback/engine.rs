@@ -442,6 +442,7 @@ fn tick(
         let reuse = runtime.take().and_then(|old| old.evaluator.into_reuse());
         let evaluator = SceneEvaluator::new_reusing(root, document, width, height, reuse)
             .map_err(error)?
+            .with_live_graphics()
             .with_decode_limit(quality.decode_limit((width, height), webview));
         *runtime = Some(Runtime {
             content,

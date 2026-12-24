@@ -975,6 +975,22 @@ export interface GraphicRenderState {
   error?: string;
 }
 
+/** A graphic clip whose video is not drawn yet and whose page can stand in for it (GFX-13). */
+export interface LiveGraphicWaiting {
+  clipId: string;
+  startUs: number;
+  endUs: number;
+  /** Changes with anything that changes how it looks. */
+  version: string;
+}
+
+export interface LiveGraphicPage {
+  token: string;
+  url: string;
+  width: number;
+  height: number;
+}
+
 export interface GraphicView {
   assetId: string;
   name: string;

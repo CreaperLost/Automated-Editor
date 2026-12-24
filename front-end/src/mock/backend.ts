@@ -585,6 +585,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "graphic_live_waiting") return [];
   if (cmd === "export_playable") return null;
   if (cmd === "jobs_list") return structuredClone(jobs);
   if (cmd === "jobs_ask") return jobsAsk(Number(args.id), String(args.ask));

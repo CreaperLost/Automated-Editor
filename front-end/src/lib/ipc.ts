@@ -1,5 +1,7 @@
 import { useSaveStatusStore } from "../stores/saveStatusStore";
 import {
+  LiveGraphicPage,
+  LiveGraphicWaiting,
   BackgroundJob,
   JobAsk,
   CheckFinding,
@@ -727,6 +729,14 @@ export const api = {
       atUs: Math.max(0, Math.round(atUs)),
       lengthUs: options.lengthUs ?? null,
     }),
+  /** Graphics whose own page can play over the preview while their video is drawn (GFX-13). */
+  graphicLiveWaiting: (projectHandle: string) =>
+    invokeTauri<LiveGraphicWaiting[]>("graphic_live_waiting", { projectHandle }),
+  graphicLiveOpen: (projectHandle: string, clipId: string) =>
+    invokeTauri<LiveGraphicPage>("graphic_live_open", { projectHandle, clipId }),
+  /** Which graphic's page is on screen, so the preview draws nothing in its place. */
+  graphicLiveShow: (clipId: string | null) => invokeTauri<void>("graphic_live_show", { clipId }),
+  graphicLiveClose: () => invokeTauri<void>("graphic_live_close"),
   projectGraphicGet: (projectHandle: string, assetId: string) =>
     invokeTauri<GraphicView>("project_graphic_get", { projectHandle, assetId }),
   projectGraphicsList: (projectHandle: string) =>

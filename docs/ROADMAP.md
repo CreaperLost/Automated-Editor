@@ -46,22 +46,16 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     ready. Storyboards, `frame_render` and exports never use the live page.
   - **Step 1, measure:** [done 24 Dec](architecture.md#gfx-13-built). Most of the time is the frames, and renders are now
     about a quarter faster.
-  - **Step 2, a trial on one graphic:** the page gets the same variables, look, motion, fonts and entrance as a
-    render (`stage_render`), so both look alike. It is placed on the clip's box in the preview, takes no clicks, and
-    its paused timeline is set to the preview's clock on play, pause, scrub and speed change. Go on only if it
-    plays smoothly without slowing the preview.
-  - **Step 3, the rest:** a changed word or colour shows at once in the live page. Only graphics near the playhead
-    are loaded, and each is closed after the swap. The swap waits for a pause or the clip's end if it would show.
+  - **Steps 2 and 3, the live page:** [built 24 Dec](architecture.md#gfx-13-live) for graphics on the whole canvas of the
+    main video with nothing above them, not only on one graphic. **George judges** the movement and the swap to the
+    finished video, on his PC, before it is merged.
   - **The fallback, a quick version:** smaller and at fewer frames a second, for what the live page can't do: a
     graphic under the camera, captions or another clip, one with an effect or blend on it, and 3D that stutters.
     The app decides which one is used. Never exported.
-  - **Safety:** the page runs in a sandboxed frame with no access to the app's commands or the network, since an
-    agent can write any code in it.
   - **Not chosen:** ready-made videos for built-in overlays (no help once text, colour or length changes) and
     only keeping a browser open (saves the start, not the frames).
-  - **Done when** a new or changed graphic moves within a second on his PC, the live page and the final video
-    match in frames at three moments in 16:9 and 9:16, the preview keeps its speed, an export is unchanged, and
-    George finds the movement and the swap good. Then the same on the Mac.
+  - **Done when** George finds the movement and the swap good, and it is tried on the Mac (it serves the page under
+    another address there; not run yet).
 
 <a id="auto-4"></a>
 ## AUTO-4: the AI side, for tokens and reliability (L). Talk first
@@ -181,8 +175,11 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 
 ## Picture and sound
 
-- <a id="sync-1"></a>**SYNC-1, camera and microphone in sync (S-M).** Measure mouth movement against the voice, and offer
-  the fix as one undo step when it is over one frame. Done when a 120 ms shift is found within 20 ms.
+- <a id="sync-1"></a>**SYNC-1, camera and microphone in sync (S-M). George decides how.** The plan was to measure mouth
+  movement against the voice. Tried 24 Dec on copies of two recordings, and it finds nothing: the microphone covers his
+  mouth in all four real recordings on his PC. Choices: the recorder notes when each camera picture and sound was
+  taken and the app compares those times (works for every recording, needs a change in AeroShoot); a clap at the
+  start; or dropping it unless he sees a recording out of sync.
 - <a id="grd-1"></a>**GRD-1, colour (M).** Auto for the camera is [built](architecture.md#grd-1-built). Left: a colour per
   clip, matching one camera to another, and a gentle default look.
 

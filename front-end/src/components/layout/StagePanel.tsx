@@ -3,6 +3,7 @@ import { NativePreviewHost } from "../canvas/NativePreviewHost";
 import { EffectTools, EffectsOverlay } from "../canvas/EffectsOverlay";
 import { NoteForm, NoteTool, NotesOverlay } from "../canvas/NotesOverlay";
 import { useNotesStore } from "../../stores/notesStore";
+import { LiveGraphic } from "../canvas/LiveGraphic";
 import { GraphicUpdated } from "../canvas/GraphicUpdated";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsStore } from "../../stores/settingsStore";
@@ -127,6 +128,7 @@ export const StagePanel: React.FC = () => {
           <NoShortsYet clips={workspace === "clips"} canFind={soundSources(project).length > 0} />
         ) : (
           <NativePreviewHost key={project.projectHandle} fitAspectRatio={showsAspect}>
+            {!showsShort && <LiveGraphic aspect={aspectValue(aspectRatio)} />}
             {!showsShort && !drafting && <EffectsOverlay aspect={aspectValue(aspectRatio)} />}
             {!showsShort && <NotesOverlay aspect={aspectValue(aspectRatio)} />}
             <GraphicUpdated />

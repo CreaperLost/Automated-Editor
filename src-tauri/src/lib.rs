@@ -3313,6 +3313,52 @@ async fn project_short_graphic_add(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn graphic_live_waiting(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<Vec<graphics::live::Waiting>, String> {
+    blocking(move || {
+        commands::graphics::graphic_live_waiting_impl(&app.state::<AppState>(), project_handle)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphic_live_open(
+    app: tauri::AppHandle,
+    project_handle: String,
+    clip_id: String,
+) -> Result<graphics::live::Page, String> {
+    blocking(move || {
+        commands::graphics::graphic_live_open_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            clip_id,
+        )
+    })
+    .await
+}
+
+/// Says which graphic's page is on screen (none: the preview draws them all).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn graphic_live_show(clip_id: Option<String>) {
+    graphics::live::show(clip_id);
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn graphic_live_close() -> Result<(), String> {
+    blocking(move || {
+        graphics::live::close();
+        Ok(())
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn project_graphic_get(
     state: State<'_, AppState>,
     project_handle: String,
@@ -4342,6 +4388,31 @@ pub fn run() {
         }
     });
     builder
+        // A graphic's own page, for the preview (GFX-13): files of open pages only.
+        .register_asynchronous_uri_scheme_protocol(
+            graphics::live::SCHEME,
+            |_, request, responder| {
+                let path = request.uri().path().to_string();
+                std::thread::spawn(move || {
+                    let mut response = tauri::http::Response::builder();
+                    let body = match graphics::live::answer(&path) {
+                        Some((headers, body)) => {
+                            for (name, value) in headers {
+                                response = response.header(name, value);
+                            }
+                            body
+                        }
+                        None => {
+                            response = response.status(404);
+                            Vec::new()
+                        }
+                    };
+                    if let Ok(response) = response.body(body) {
+                        responder.respond(response);
+                    }
+                });
+            },
+        )
         .manage(commands::AppState::default())
         .manage(commands::transcript::TranscriptState::default())
         .setup(|app| {
@@ -4404,6 +4475,10 @@ pub fn run() {
             project_graphic_create,
             project_short_graphic_add,
             project_graphic_get,
+            graphic_live_waiting,
+            graphic_live_open,
+            graphic_live_show,
+            graphic_live_close,
             project_graphics_list,
             project_frame_thumbnail,
             project_clip_thumbnails,

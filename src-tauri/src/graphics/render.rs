@@ -683,6 +683,17 @@ fn overlay_of(dir: &Path) -> bool {
     })
 }
 
+/// The name `spec`'s render will have, while it is not made yet.
+pub(super) fn missing_name(spec: &Spec) -> Option<String> {
+    let name = spec.file_name(&hash_of(spec).ok()?);
+    (!spec.cache.join(&name).is_file()).then_some(name)
+}
+
+/// Has the preview look again at what it draws for each graphic.
+pub(super) fn look_again() {
+    renderer().generation.fetch_add(1, Ordering::SeqCst);
+}
+
 /// What plays for `spec`, asking for its render when there is none (without waiting).
 pub fn lookup(spec: &Spec) -> Lookup {
     lookup_as(spec, Want::Now)
@@ -1493,7 +1504,7 @@ fn render_now(
 /// Copies `spec`'s graphic into `stage` as it renders: sized to its canvas and length, with
 /// the video's look, GSAP beside it when it loads it, and its style. Returns the values of
 /// its variables (the kit's colours where the graphic left them) and the file they are in.
-fn stage_render(
+pub(super) fn stage_render(
     spec: &Spec,
     stage: &Path,
     cancel: &AtomicBool,
