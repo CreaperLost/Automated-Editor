@@ -68,7 +68,15 @@ decides. Codex has no numbers yet.
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
 
-1. One call with the list of myths places every swoosh, card, build-up, verdict, sound and chapter.
+1. <a id="auto-4-parts"></a>**One call with the list of the video's parts** places everything each part gets. General, not only for GTA 6
+   (George, 24 Dec).
+   - **Parts:** myths in a GTA 6 video, missions in story gameplay, steps in a tutorial.
+   - **The agent** makes the list from the transcript: each part's title and where it starts, and for a myth where the
+     answer comes and whether it is true.
+   - **The preset** says what a part gets. A myth: swoosh, card, build-up, verdict, sound and chapter. A tutorial step: perhaps
+     only a chapter and a small title. What missions and steps get is not decided yet.
+   - **The app** places it all as one undo step and answers with what went where, so George can spot a misread part.
+   - Suggested by Claude: GTA 6 myths are the first kind built, on the general version.
 2. The template names its own sound and level.
 3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
 4. `check` offers one batch of fixes for stretches where nothing changes.

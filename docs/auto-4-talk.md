@@ -49,7 +49,7 @@ The app's own AI calls cost half a cent an edit: 0.5 for the GTA one, 0.5 for th
 | Graphics guide | **Code.** Answer with the kinds of the project's preset; the full list only when asked. About 7,000 tokens less in an edit with graphics |
 | Retakes | **Code.** The cut answers with a count and the dry run's numbers, not the list again |
 | Chapters and other word marks | **Code.** A mark on a cut word moves to the next kept word, and the answer says so (candidate 8) |
-| Myths: swoosh, card, verdict, sound, chapter | **Code.** One call with the list of myths (candidate 1) |
+| The video's parts (myths, missions, steps): cards, sounds, chapters | **Code.** One call with [the list of parts](ROADMAP.md#auto-4-parts); the preset says what each gets |
 | Limits a minute | **Code.** Kept by the app, not told to the agent (candidate 3) |
 | Freeze frames | **Code.** A preset choice, off in GTA 6 (candidate 10) |
 | Looking before the end | **Code.** The app adds one storyboard to the answer of the last pass, so it is never skipped |
@@ -61,7 +61,7 @@ GFX-11 (code places for graphic elements) can be dropped: no run read a graphic'
 
 1. Which quality is never traded. Suggested: word endings, the face, and one look for all graphics.
 2. The order. Suggested: the graphics guide, chapters and retakes first (small, in every edit), then the
-   call with the list of myths.
+   call with the list of parts.
 3. The proof. Suggested: the same GTA recording edited again in the chat; fewer calls and tokens, and George likes it
    at least as much.
 
