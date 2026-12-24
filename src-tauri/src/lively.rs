@@ -11,6 +11,7 @@ const AROUND_US: u64 = 5 * 60 * 1_000_000;
 /// A pause this long, or a sentence end after a few words, starts a new line.
 const PAUSE_US: u64 = 700_000;
 const MAX_LINE_US: u64 = 12_000_000;
+/// Reactions, English then Greek; lower case, Greek with no accents (see [`plain`]).
 const PHRASES: &[&str] = &[
     "no way",
     "oh my god",
@@ -26,6 +27,25 @@ const PHRASES: &[&str] = &[
     "oh no",
     "look at this",
     "check this out",
+    "ουαου",
+    "πω πω",
+    "απιστευτο",
+    "δεν το πιστευω",
+    "παναγια μου",
+    "θεε μου",
+    "χριστε μου",
+    "ακραιο",
+    "τρελο",
+    "τι φαση",
+    "οχι ρε",
+    "ναι ρε",
+    "τα καταφερα",
+    "τα καταφεραμε",
+    "ωχ",
+    "αμαν",
+    "πεθανα",
+    "κοιτα εδω",
+    "δειτε εδω",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +59,8 @@ pub struct Moment {
     pub over_db: Option<f64>,
     /// The reaction phrase it has, if any.
     pub phrase: Option<&'static str>,
+    /// Where that phrase starts (edited time): often well after its line does.
+    pub phrase_us: Option<u64>,
 }
 
 struct Line {
@@ -110,23 +132,45 @@ pub fn spoken_lines(words: &[TranscriptViewWord]) -> Vec<SpokenLine> {
         .collect()
 }
 
-/// The reaction phrase in `text`, if any.
-pub fn phrase_in(text: &str) -> Option<&'static str> {
+/// `text` in lower case, words only, one space between them; Greek without accents and with
+/// one sigma, so "Ουάου!" and "ουαου" are the same word.
+fn plain(text: &str) -> String {
     let plain: String = text
         .to_lowercase()
         .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '\'' {
-                c
-            } else {
-                ' '
-            }
+        .map(|c| match c {
+            'ά' => 'α',
+            'έ' => 'ε',
+            'ή' => 'η',
+            'ί' | 'ϊ' | 'ΐ' => 'ι',
+            'ό' => 'ο',
+            'ύ' | 'ϋ' | 'ΰ' => 'υ',
+            'ώ' => 'ω',
+            'ς' => 'σ',
+            c if c.is_alphanumeric() || c == '\'' => c,
+            _ => ' ',
         })
         .collect();
-    let plain = format!(
-        " {} ",
-        plain.split_whitespace().collect::<Vec<_>>().join(" ")
-    );
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The reaction phrase of `line` and the index in `words` it starts at.
+fn phrase_at(words: &[TranscriptViewWord], line: &Line) -> Option<(&'static str, usize)> {
+    // Picked from the whole line: "oh no way" is "no way", not "oh no".
+    let phrase = phrase_in(&line.text)?;
+    let mut said = String::new();
+    let last = line.words.iter().position(|&i| {
+        said.push(' ');
+        said.push_str(&words[i].word.text);
+        format!(" {} ", plain(&said)).contains(&format!(" {phrase} "))
+    })?;
+    let from = (last + 1).saturating_sub(phrase.split(' ').count());
+    Some((phrase, line.words[from]))
+}
+
+/// The reaction phrase in `text`, if any.
+pub fn phrase_in(text: &str) -> Option<&'static str> {
+    let plain = format!(" {} ", plain(text));
     PHRASES
         .iter()
         .find(|p| plain.contains(&format!(" {p} ")))
@@ -174,7 +218,7 @@ pub fn moments(
             }
             _ => None,
         };
-        let phrase = phrase_in(&line.text);
+        let (phrase, phrase_word) = phrase_at(words, line).unzip();
         if over.is_some_and(|o| o >= LOUD_DB) || phrase.is_some() {
             let last = *line.words.last().unwrap();
             out.push(Moment {
@@ -185,6 +229,7 @@ pub fn moments(
                 text: line.text.clone(),
                 over_db: over,
                 phrase,
+                phrase_us: phrase_word.and_then(|i| words[i].edited_start_us),
             });
         }
     }
@@ -308,6 +353,25 @@ mod tests {
             (found[1].from_word.as_str(), found[1].to_word.as_str()),
             ("w-28", "w-31")
         );
+    }
+
+    #[test]
+    fn greek_reactions_are_found_where_they_are_said() {
+        assert_eq!(phrase_in("Ουάου! Έχει όντως εσωτερικό."), Some("ουαου"));
+        assert_eq!(phrase_in("ΑΚΡΑΊΟ."), Some("ακραιο"));
+        assert_eq!(phrase_in("Πω, πω!"), Some("πω πω"));
+        assert_eq!(phrase_in("Ο ήχος δεν είναι πολύ διαφορετικός."), None);
+        // Part of a longer word is not the phrase.
+        assert_eq!(phrase_in("ωχρός"), None);
+        let words: Vec<_> = ["Πόσο", "μέσα", "μπορώ", "να", "μπω;", "Ουάου!"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| word(i, t, 10.0 + i as f64 * 0.4))
+            .collect();
+        let found = moments(&words, |_, _| None, 10);
+        let last = found.last().unwrap();
+        assert_eq!(last.phrase, Some("ουαου"));
+        assert_eq!(last.phrase_us, Some(12_000_000));
     }
 
     #[test]

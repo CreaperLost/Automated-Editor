@@ -1458,6 +1458,7 @@ fn smoke_hype_pass() {
                 strength,
                 why: Vec::new(),
                 text: String::new(),
+                unsure: false,
             })
             .collect();
         let sounds = crate::sound_library::list(&crate::sound_library::dir()).unwrap();

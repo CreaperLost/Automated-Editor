@@ -1,9 +1,9 @@
 //! `moments`: the moment finder pass (HYP-1). Finds the jokes, fails, wins, shocks and
 //! reactions of the edit and keeps them in the project for the hype pass; changes nothing in
 //! the edit.
-use super::actions::{pick_sound, plural, Want};
+use super::actions::{plural, transcribed_speech};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
-use crate::moments::{Inputs, Moment, Stored};
+use crate::moments::{Inputs, Moment, Speech, Stored};
 use crate::sequence::Role;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -69,16 +69,18 @@ fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
     let sounds = crate::sound_library::list(&crate::sound_library::dir())?;
     let agent = ctx.agent.clone();
     // The speech's words, for voice effects; none when nothing is transcribed.
-    let speech = pick_sound(ctx, None, Want::Transcribed).ok();
+    let speech = transcribed_speech(ctx)?;
     super::propose::propose(ctx, |reader, proposals| {
         let document = reader.document();
         let stored = crate::moments::load(reader.root(), document)
             .ok_or("No moments kept for this edit: `op: find` first.")?;
         let sound = crate::style::of(document).sound;
-        let words = speech
-            .as_deref()
-            .and_then(|key| spoken(reader, key))
-            .unwrap_or_default();
+        let mut words: Vec<_> = speech
+            .iter()
+            .filter_map(|key| spoken(reader, key))
+            .flatten()
+            .collect();
+        words.sort_by_key(|w| w.from_us);
         let hits = crate::hype::plan(
             document,
             &stored.moments,
@@ -90,7 +92,10 @@ fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
         let reason = format!(
             "Hype pass: {} on {} (at most {} a minute, {} s apart)",
             plural(hits.len(), "hit"),
-            plural(stored.moments.len(), "moment"),
+            plural(
+                stored.moments.iter().filter(|m| !m.unsure).count(),
+                "moment"
+            ),
             sound.per_minute,
             sound.gap_s
         );
@@ -163,8 +168,7 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
         ))
     })?;
     let mut inputs = Inputs {
-        words: &[],
-        level: &|_, _| None,
+        speech: Vec::new(),
         spikes: Vec::new(),
         quiet: Vec::new(),
         bursts,
@@ -186,16 +190,21 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
                 .filter_map(|&at| crate::moments::on_timeline(clips, at)),
         );
     }
-    let speech = match pick_sound(ctx, None, Want::Transcribed) {
-        Ok(key) => Some(super::clips::speech(ctx, &key)?),
-        Err(_) => None,
-    };
-    let level = |from, to| speech.as_ref().and_then(|(_, l)| l.level(from, to));
-    if let Some((words, _)) = &speech {
-        inputs.words = words;
-        inputs.level = &level;
-    }
-    let use_ai = !inputs.words.is_empty() && args.ai.unwrap_or(true) && ctx.host.ai_review_ready();
+    let speech = transcribed_speech(ctx)?
+        .iter()
+        .map(|key| super::clips::speech(ctx, key))
+        .collect::<Result<Vec<_>, _>>()?;
+    let levels: Vec<_> = speech
+        .iter()
+        .map(|(_, l)| move |from, to| l.level(from, to))
+        .collect();
+    inputs.speech = speech
+        .iter()
+        .zip(&levels)
+        .map(|((words, _), level)| Speech { words, level })
+        .collect();
+    let nothing_said = inputs.speech.iter().all(|s| s.words.is_empty());
+    let use_ai = !nothing_said && args.ai.unwrap_or(true) && ctx.host.ai_review_ready();
     let mut client = if use_ai {
         Some(crate::ai::client_from_settings(&ctx.host.config_dir())?)
     } else {
@@ -219,7 +228,7 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
         crate::ai::client::JsonModel::describe(c)
     });
     let stored = crate::moments::save(&root, stamp, revision, found, model)?;
-    let note = match (&failed, use_ai, inputs.words.is_empty()) {
+    let note = match (&failed, use_ai, nothing_said) {
         (Some(e), _, _) => Some(format!("The AI pass failed ({e}); the rest stand.")),
         (None, false, false) => Some("No AI pass (no key, or `ai: false`).".to_string()),
         (None, _, true) => Some("Nothing is transcribed: no lines, laughter or AI pass.".into()),
@@ -251,13 +260,23 @@ fn describe(stored: &Stored, note: Option<String>) -> String {
             .collect::<Vec<_>>()
             .join("\n");
     }
+    let (unsure, sure): (Vec<&Moment>, Vec<&Moment>) =
+        stored.moments.iter().partition(|m| m.unsure);
     let mut lines = vec![format!(
         "{} in this edit (time, kind, strength 0-1, why):",
-        plural(stored.moments.len(), "moment")
+        plural(sure.len(), "moment")
     )];
-    lines.extend(stored.moments.iter().take(SHOWN).map(line));
-    if stored.moments.len() > SHOWN {
-        lines.push(format!("...and {} more.", stored.moments.len() - SHOWN));
+    lines.extend(sure.iter().take(SHOWN).map(|m| line(m)));
+    if sure.len() > SHOWN {
+        lines.push(format!("...and {} more.", sure.len() - SHOWN));
+    }
+    if !unsure.is_empty() {
+        let times: Vec<_> = unsure.iter().take(SHOWN).map(|m| clock(m.at_us)).collect();
+        lines.push(format!(
+            "Only a loud game sound, often an engine or a door; `hype` leaves them out, look \
+             first: {}",
+            times.join(", ")
+        ));
     }
     lines.extend(note);
     lines.join("\n")
@@ -343,6 +362,7 @@ mod tests {
                 strength: 0.9,
                 why: Vec::new(),
                 text: String::new(),
+                unsure: false,
             };
             crate::moments::save(
                 reader.root(),

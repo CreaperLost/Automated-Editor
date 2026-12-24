@@ -663,6 +663,24 @@ pub(super) fn pick_sound(ctx: &Ctx, stream: Option<String>, want: Want) -> Resul
     })
 }
 
+/// Every transcribed speech on the timeline (an edit of two recordings has two), else what
+/// [`pick_sound`] takes; none when nothing is transcribed.
+pub(super) fn transcribed_speech(ctx: &Ctx) -> Result<Vec<String>, String> {
+    let placed = with_reader(ctx.state, |reader| {
+        Ok(sounds(reader)
+            .into_iter()
+            .filter(|s| s.transcribed && s.speech && s.placed)
+            .map(|s| s.key)
+            .collect::<Vec<_>>())
+    })?;
+    if placed.is_empty() {
+        return Ok(pick_sound(ctx, None, Want::Transcribed)
+            .into_iter()
+            .collect());
+    }
+    Ok(placed)
+}
+
 /// Merges JSON `patch` into `base`: objects field by field, anything else replaced.
 fn merge(base: &mut Value, patch: &Value) {
     match (base, patch) {
