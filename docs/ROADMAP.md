@@ -15,7 +15,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 
 | Block | Items |
 |---|---|
-| 1. Two small fixes | [MAC-16](#mac-16), then [MAC-18](#mac-18) |
+| 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [Greek text in every graphic](#gta-2-greek), [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [KIT-14](#kit-14) part 1, [STY-2](#sty-2), KIT-14 part 2, [RES-3 and RES-2](#res) |
@@ -246,18 +246,13 @@ Building waits for George's word.
 <a id="mac"></a>
 ## Mac
 
-[Built and measured](architecture.md#mac). The order here: MAC-16 first, since it makes every recording from
-George's Mac look wrong.
+[Built and measured](architecture.md#mac). The order here: MAC-16's check first.
 
-- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** On a screen that is not 16:9, AeroShoot adds black bars but counts
-  positions across the screen, and AeroEdits ignores the bars: up to 96 px off at the edges.
-  `geometry.jsonl` has the screen's size (`bounds`) and the picture's (`output_width`, `output_height`).
-  Fix it here, for old recordings and on Windows too. In AeroShoot: a "Same as my screen" shape (George wants 16:10).
-  Done when a 16:10 test passes and, in the 23 Dec recording at 0:12.0, the pointer is on the icon.
+- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** AeroEdits' part is [built](architecture.md#mac-16-built), old recordings
+  included. Left: in the 23 Dec Mac recording at 0:12.0 the pointer must be on the icon (George copies it to the PC
+  by USB or a private cloud folder), and in AeroShoot a "Same as my screen" shape (George wants 16:10).
 - <a id="mac-17"></a>**MAC-17, the default frame cuts the Dock (S).** Show the whole screen, or keep a click in view. See 0:10.5
   of the same recording.
-- <a id="mac-18"></a>**MAC-18, cutting by time needs a transcript (S, every platform).** `propose_cuts` with `startUs` and `endUs`
-  fails with "Invalid track id for a transcript" when nothing is transcribed. Add a test.
 - <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
 - <a id="mac-8"></a>**MAC-8, first run of the installed app (S-M).** Not tried yet: opening the `.dmg` from GitHub ("Open Anyway"),
   a key in Settings, connecting Claude Code or Codex, quitting and opening again, keys and menus.

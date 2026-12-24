@@ -105,6 +105,7 @@ struct LinePeek {
 }
 
 pub fn read_telemetry(root: &Path) -> Result<TelemetryStream, String> {
+    let fits = super::fit::Fits::read(root);
     let mut stream = TelemetryStream {
         events: Vec::new(),
         geometries: BTreeMap::new(),
@@ -112,7 +113,7 @@ pub fn read_telemetry(root: &Path) -> Result<TelemetryStream, String> {
         keys: None,
     };
     read_geometry_file(root, &mut stream)?;
-    read_events_file(root, &mut stream)?;
+    read_events_file(root, &fits, &mut stream)?;
     stream.keys = super::keys::read_keys(root, &mut stream.diagnostics)?;
     Ok(stream)
 }
@@ -158,8 +159,18 @@ fn read_geometry_file(root: &Path, stream: &mut TelemetryStream) -> Result<(), S
     )
 }
 
-fn read_events_file(root: &Path, stream: &mut TelemetryStream) -> Result<(), String> {
-    read_file(root, "events", EVENTS_LIMIT, stream, parse_event_line)
+fn read_events_file(
+    root: &Path,
+    fits: &super::fit::Fits,
+    stream: &mut TelemetryStream,
+) -> Result<(), String> {
+    read_file(
+        root,
+        "events",
+        EVENTS_LIMIT,
+        stream,
+        |line, number, stream| parse_event_line(line, number, fits, stream),
+    )
 }
 
 /// Reads `telemetry/<name>.jsonl`; a file that is missing or refused is noted in `stream`.
@@ -348,6 +359,7 @@ fn geometry_from_v2(record: MouseGeometry) -> CanonicalGeometry {
 fn parse_event_line(
     line: &[u8],
     line_number: usize,
+    fits: &super::fit::Fits,
     stream: &mut TelemetryStream,
 ) -> Result<(), String> {
     let value: serde_json::Value = serde_json::from_slice(line).map_err(|e| e.to_string())?;
@@ -364,7 +376,7 @@ fn parse_event_line(
         return Ok(());
     }
     let version = peek.version.unwrap_or(0);
-    let event = if version == 2 || peek.payload.is_some() {
+    let mut event = if version == 2 || peek.payload.is_some() {
         if version != 0 && version != 2 {
             push_diag(
                 stream,
@@ -437,8 +449,26 @@ fn parse_event_line(
             });
         }
     }
+    fit_to_picture(&mut event, fits);
     push_thinned(stream, event);
     Ok(())
+}
+
+/// Turns the event's position on the screen into its position in the picture.
+fn fit_to_picture(event: &mut CanonicalEvent, fits: &super::fit::Fits) {
+    let fit = fits.get(event.geometry_id.as_deref(), event.t_us);
+    match &mut event.kind {
+        CanonicalKind::Move { norm_x, norm_y, .. }
+        | CanonicalKind::ButtonDown { norm_x, norm_y, .. }
+        | CanonicalKind::ButtonUp { norm_x, norm_y, .. }
+        | CanonicalKind::Click { norm_x, norm_y, .. }
+        | CanonicalKind::Scroll {
+            norm_x: Some(norm_x),
+            norm_y: Some(norm_y),
+            ..
+        } => (*norm_x, *norm_y) = fit.point(*norm_x, *norm_y),
+        CanonicalKind::Scroll { .. } | CanonicalKind::Gap { .. } | CanonicalKind::Note => {}
+    }
 }
 
 /// Appends `event`, replacing the newest move instead when it and the move before it are
@@ -648,6 +678,48 @@ mod tests {
             "{:?}",
             generation.diagnostics
         );
+    }
+
+    /// MAC-16: a 16:10 screen is recorded between black bars, 96 px each at 1080p.
+    #[test]
+    fn positions_on_a_16_10_screen_land_where_the_picture_shows_them() {
+        let dir = tempdir().unwrap();
+        let geometry = WINDOWS_GEOMETRY.replace(
+            r#""width":1920.0,"height":1080.0"#,
+            r#""width":1440.0,"height":900.0"#,
+        );
+        let events = r#"{"version":2,"seq":0,"t_us":5000,"geometry_id":"mouse-g1","norm_x":0.0,"norm_y":0.25,"inside_source":true,"payload":{"kind":"button_down","button":0}}
+{"version":2,"seq":1,"t_us":6000,"geometry_id":"mouse-g1","norm_x":0.9,"norm_y":0.25,"inside_source":true,"payload":{"kind":"move"}}
+"#;
+        write_pair(dir.path(), &geometry, events);
+        fs::write(
+            dir.path().join("telemetry/keys.jsonl"),
+            r#"{"version":1,"seq":0,"t_us":9000,"kind":"typing","start_us":8000,"end_us":9000,"keys":4,"caret_start":{"geometry_id":"mouse-g1","norm_x":1.0,"norm_y":0.5}}"#,
+        )
+        .unwrap();
+        fs::write(
+            dir.path().join("telemetry/windows.jsonl"),
+            r#"{"version":1,"seq":0,"t_us":5000,"kind":"front","window":"0x1","role":"window","bounds":{"norm_x":-0.1,"norm_y":0.1,"norm_w":0.6,"norm_h":0.5}}"#,
+        )
+        .unwrap();
+        let stream = read_telemetry(dir.path()).unwrap();
+        let CanonicalKind::ButtonDown { norm_x, norm_y, .. } = stream.events[0].kind else {
+            panic!("{:?}", stream.events[0]);
+        };
+        assert!((norm_x * 1920.0 - 96.0).abs() < 1e-6, "{norm_x}");
+        assert_eq!(norm_y, 0.25);
+        let CanonicalKind::Move { norm_x, .. } = stream.events[1].kind else {
+            panic!("{:?}", stream.events[1]);
+        };
+        assert!((norm_x - 0.86).abs() < 1e-9, "{norm_x}");
+        let caret = stream.keys.unwrap().typing[0].caret_start.unwrap();
+        assert!((caret.norm_x - 0.95).abs() < 1e-9, "{caret:?}");
+        let windows = crate::telemetry::windows::read_windows(dir.path(), &mut Vec::new())
+            .unwrap()
+            .unwrap();
+        let window = windows.fronts[0].window.as_ref().unwrap();
+        // Cut at the screen's edge, not into the black bar beside it.
+        assert!((window.x - 0.05).abs() < 1e-9 && (window.w - 0.45).abs() < 1e-9);
     }
 
     #[test]

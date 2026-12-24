@@ -117,6 +117,7 @@ impl CursorTrack {
         let Ok(events) = std::fs::File::open(telemetry.join("events.jsonl")) else {
             return Ok(None);
         };
+        let fits = crate::telemetry::fit::Fits::read(folder);
         let mut track = Self {
             folder: telemetry.join("cursors"),
             source_width,
@@ -136,11 +137,10 @@ impl CursorTrack {
             };
             let payload = &record["payload"];
             let position = || {
-                Some((
-                    record["norm_x"].as_f64()?,
-                    record["norm_y"].as_f64()?,
-                    record["inside_source"].as_bool().unwrap_or(true),
-                ))
+                let (x, y) = fits
+                    .get(record["geometry_id"].as_str(), t)
+                    .point(record["norm_x"].as_f64()?, record["norm_y"].as_f64()?);
+                Some((x, y, record["inside_source"].as_bool().unwrap_or(true)))
             };
             match payload["kind"].as_str() {
                 Some("move") | Some("button_up") | Some("scroll") => {
@@ -296,6 +296,20 @@ mod tests {
         // Off the recorded screen: nothing to draw.
         assert!(track.at(6_000_000).is_none());
         assert!(track.image_path(&waiting.shape).ends_with("c1.png"));
+    }
+
+    #[test]
+    fn the_pointer_of_a_16_10_screen_is_drawn_between_the_bars() {
+        let dir = tempfile::tempdir().unwrap();
+        write_recording(dir.path(), "replace");
+        std::fs::write(
+            dir.path().join("telemetry/geometry.jsonl"),
+            r#"{"version":2,"geometry_id":"g","t_us":0,"bounds":{"x":0,"y":0,"width":1440,"height":900},"output_width":1920,"output_height":1080,"cursor_mode":"replace"}"#,
+        )
+        .unwrap();
+        let track = CursorTrack::load(dir.path()).unwrap().unwrap();
+        let waiting = track.at(2_500_000).unwrap();
+        assert!((waiting.x - 0.23).abs() < 1e-9 && (waiting.y - 0.2).abs() < 1e-9);
     }
 
     #[test]

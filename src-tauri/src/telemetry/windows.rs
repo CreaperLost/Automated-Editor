@@ -31,8 +31,7 @@ impl WindowRole {
     }
 }
 
-/// A front window's box on the recorded source, normalized like the mouse (0..1 of the
-/// source), cut to the source.
+/// A front window's box in the recorded picture (0..1), cut to the screen's part of it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowBox {
@@ -119,6 +118,7 @@ pub fn read_windows(
     diagnostics: &mut Vec<String>,
 ) -> Result<Option<WindowStream>, String> {
     let mut stream = WindowStream::default();
+    let fits = super::fit::Fits::read(root);
     let problems = read_stream(
         root,
         "windows.jsonl",
@@ -134,7 +134,7 @@ pub fn read_windows(
                 maximized,
             } => {
                 let window = window.and_then(|id| {
-                    let (x, y, w, h) = on_source(bounds.as_ref()?)?;
+                    let (x, y, w, h) = fits.get(None, t_us).rect(on_source(bounds.as_ref()?)?);
                     Some(WindowBox {
                         id: id.chars().take(64).collect(),
                         role: role.unwrap_or(WindowRole::Window),

@@ -182,6 +182,10 @@ fillers/retakes, then graphics and chapters. Reanalyse after edits; stale sugges
   ([contract](#keyboard-telemetry)), `windows.jsonl`
   ([contract](#window-telemetry)). Drives zooms, layout picks, window crop, bubble hide,
   shortcut badges and the click/whoosh lane (`sound_effects.rs`).
+  <a id="mac-16-built"></a>**A screen of another shape** (MAC-16, 24 Dec): AeroShoot fits it into the picture with black bars but counts
+  positions across the screen alone, 96 px off at the sides of a 16:10 screen. `telemetry/fit.rs` works the bars
+  out from `geometry.jsonl` (`bounds` against `output_width` and `output_height`), and every reader (mouse, caret,
+  windows, the drawn pointer) turns its positions into the picture's. Nothing past the readers knows of bars.
 - **Screen tilt** (`render::Tilt`, FX-6): the style's turn and lean put a fitted screen, its shadow, cursor and effects in 3D perspective about its middle (`Scene::tilt_screen`, right after they are pushed). The GPU gets each corner's clip-space `w`; the CPU path maps each pixel back through the inverse homography (`layer_pixels`). The tilt scales down to flat as a zoom reaches 1.5×.
 - **Screen effects** (`effects.rs`, FX-2): a box of a screen recording's own picture (0..1) over
   a stretch of its own clock, so crops, zooms, layouts and cuts never move it. `scene_at` draws
