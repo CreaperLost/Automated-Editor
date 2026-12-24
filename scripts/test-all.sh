@@ -11,7 +11,7 @@
 #   rust    cargo fmt --check, the Rust tests, the GPU compositor/export tests on a software
 #           adapter, the smoke exports, and clippy with no warnings allowed
 #   front   typecheck, tests, build, and the preview's screenshots when Playwright is there
-#   docs    doc links (always: a second)
+#   docs    doc links, and that commits kept the roadmap up (always: seconds)
 set -uo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -147,10 +147,11 @@ docs_part() {
   for python in python3 python; do
     if "$python" -c "" >/dev/null 2>&1; then
       step docs "doc links" "$python" scripts/check_doc_links.py --all
+      step docs "roadmap kept up" "$python" scripts/roadmap_status.py --check --base "$base"
       return
     fi
   done
-  skip docs "doc links" "no Python"
+  skip docs "doc links and roadmap" "no Python"
 }
 
 (docs_part) &
