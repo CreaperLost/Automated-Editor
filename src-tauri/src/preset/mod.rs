@@ -20,6 +20,7 @@ pub mod workflow;
 use crate::project::revision::EditDocument;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::path::Path;
 
 /// The preset a new project follows, and the one a missing preset falls back to.
 pub const DEFAULT: &str = "Tutorial";
@@ -621,7 +622,7 @@ pub fn changes_from(document: &EditDocument, preset: &Preset) -> Map<String, Val
 /// the project's own.
 pub fn changed_count(document: &EditDocument) -> usize {
     let mut changes = changes(document);
-    strip_own(&mut changes);
+    strip_not_chosen(document, &mut changes);
     fn count(value: &Value) -> usize {
         match value {
             Value::Object(map) => map.values().map(count).sum(),
@@ -717,7 +718,44 @@ pub fn reset(document: &EditDocument, part: Option<&str>) -> Result<EditDocument
             None => *changes = kept,
         }
     }
-    read(value)
+    let mut next = read(value)?;
+    if part.is_none_or(|p| p == "layout") {
+        show_the_dock(&mut next);
+    }
+    Ok(next)
+}
+
+/// Whether nothing is cropped off the bottom because the first recording is a Mac's: the
+/// default crop there hides the Windows taskbar, and on a Mac it cuts the Dock in half
+/// (MAC-17). A preset with a crop of its own decides instead.
+fn shows_the_dock(document: &EditDocument) -> bool {
+    let first = document.assets.iter().find(|a| a.is_recording());
+    first.is_some_and(|a| crate::telemetry::fit::on_a_mac(Path::new(&a.path)))
+        && of(document)
+            .values
+            .get("layout")
+            .and_then(|l| l.get("screenCropBottom"))
+            .is_none()
+}
+
+pub fn show_the_dock(document: &mut EditDocument) {
+    if shows_the_dock(document) {
+        document.layout.screen_crop_bottom = 0.0;
+    }
+}
+
+/// [`strip_own`], and the Mac's own framing, which is not a change the user made.
+pub fn strip_not_chosen(document: &EditDocument, changes: &mut Map<String, Value>) {
+    strip_own(changes);
+    if document.layout.screen_crop_bottom != 0.0 || !shows_the_dock(document) {
+        return;
+    }
+    if let Some(Value::Object(layout)) = changes.get_mut("layout") {
+        layout.remove("screenCropBottom");
+        if layout.is_empty() {
+            changes.remove("layout");
+        }
+    }
 }
 
 /// The preset `document`'s changes would make: its preset's values with them, without what is
@@ -726,7 +764,7 @@ pub fn captured(document: &EditDocument) -> Map<String, Value> {
     let preset = of(document);
     let mut values = preset.values.clone();
     let mut changes = changes(document);
-    strip_own(&mut changes);
+    strip_not_chosen(document, &mut changes);
     for (key, patch) in changes {
         let slot = values
             .entry(key)

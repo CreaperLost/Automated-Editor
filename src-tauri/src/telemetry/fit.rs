@@ -133,6 +133,23 @@ impl Fits {
     }
 }
 
+/// Whether the recording in `root` was made on a Mac, by how it counts positions on the screen.
+pub fn on_a_mac(root: &Path) -> bool {
+    #[derive(Deserialize)]
+    struct Space {
+        coordinate_space: String,
+    }
+    let Ok(file) = safe_path(root, "telemetry/geometry.jsonl").and_then(|p| open_regular(&p))
+    else {
+        return false;
+    };
+    BufReader::new(file.take(LIMIT))
+        .lines()
+        .map_while(Result::ok)
+        .find_map(|line| serde_json::from_str::<Space>(&line).ok())
+        .is_some_and(|s| s.coordinate_space == "quartz_global")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

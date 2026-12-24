@@ -15,7 +15,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 
 | Block | Items |
 |---|---|
-| 1. One leftover | Done. Its last check, [MAC-16](#mac-16), is in Later |
+| 1. One leftover | Done |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
@@ -54,8 +54,8 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     The app decides which one is used. Never exported.
   - **Not chosen:** ready-made videos for built-in overlays (no help once text, colour or length changes) and
     only keeping a browser open (saves the start, not the frames).
-  - **Done when** George finds the movement and the swap good, and it is tried on the Mac (it serves the page under
-    another address there; not run yet).
+  - **Done when** George finds the movement and the swap good, on the Mac too. There the page shows at once,
+    follows the playhead and gives way to the finished video in the same place (24 Dec, M1).
 
 <a id="auto-4"></a>
 ## AUTO-4: the AI side, for tokens and reliability (L). Talk first
@@ -237,15 +237,17 @@ Building waits for George's word.
 <a id="mac"></a>
 ## Mac
 
-[Built and measured](architecture.md#mac). [MAC-16](#mac-16)'s check is in Later.
+[Built and measured](architecture.md#mac).
 
-- <a id="mac-17"></a>**MAC-17, the default frame cuts the Dock (S).** Show the whole screen, or keep a click in view. See 0:10.5
-  of the 23 Dec Mac recording.
 - <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
-- <a id="mac-8"></a>**MAC-8, first run of the installed app (S-M).** Not tried yet: opening the `.dmg` from GitHub ("Open Anyway"),
-  a key in Settings, connecting Claude Code or Codex, quitting and opening again, keys and menus.
-- <a id="mac-13"></a>**MAC-13, real recordings (S).** One made on the Mac with typing (George records it), and one made on Windows.
-  <a id="ver-1"></a>With MAC-8 this closes VER-1.
+- <a id="mac-8"></a>**MAC-8, first run of the installed app (S).** Tried 24 Dec on the installed 1.0.1: menus, Settings, a key
+  (George), the Codex connection, Space, split, Undo from the menu bar, quitting and opening again. Left: "Open Anyway" on
+  a `.dmg` from GitHub, once a release has one (v1.0.1 has only the Windows installer).
+  <a id="ver-1"></a>This closes VER-1.
+- <a id="mac-19"></a>**MAC-19, connecting Claude Code without its command (S).** Settings → AI agents tells Claude Code users to run
+  `claude mcp add`, but a Mac with only the Claude app has no `claude` command. Say so, or connect it with a button.
+- <a id="mac-20"></a>**MAC-20, AeroShoot leaves its temporary files (S, in AeroShoot).** The 24 Dec recording keeps a second copy of the
+  screen and the camera (`000001.mp4.tmp.sb-…`) and two empty ones, so it takes twice the room.
 - Not measured: two displays, changing headphones, 10 minutes of playback in sync, an hour-long edit, the
   models' speed (words, faces, cut-out, local review).
 - George has a branch on another computer that is not on GitHub and may touch the same files.
@@ -261,9 +263,8 @@ Building waits for George's word.
 
 ## Later
 
-- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** AeroEdits' part is [built](architecture.md#mac-16-built), old
-  recordings included. Moved here by George, 24 Dec: he does the check himself on the Mac. In the 23 Dec Mac recording at
-  0:12.0 the pointer must be on the icon. Also left: a "Same as my screen" shape in AeroShoot (George wants 16:10).
+- <a id="mac-16"></a>**MAC-16, the rest (S, in AeroShoot).** A "Same as my screen" shape (George wants 16:10). The pointer itself is
+  [checked](architecture.md#mac-16-built).
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).

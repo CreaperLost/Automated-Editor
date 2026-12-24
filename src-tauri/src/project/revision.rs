@@ -1291,7 +1291,13 @@ impl EditHistory {
             return Err("Nothing to import".into());
         }
         let mut next = self.current.clone();
+        let first_recording = !next.assets.iter().any(|a| a.is_recording());
         next.assets.extend(assets);
+        if first_recording
+            && next.layout.screen_crop_bottom == EditLayout::default().screen_crop_bottom
+        {
+            crate::preset::show_the_dock(&mut next);
+        }
         self.commit_next(expected_revision, persist_root, next)
     }
 

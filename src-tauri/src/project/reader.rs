@@ -1526,6 +1526,73 @@ mod tests {
         crate::project::folder::create_project_folder(parent, "Edit", Some(recording)).unwrap()
     }
 
+    /// MAC-17: the default crop hides the Windows taskbar; on a Mac it cut the Dock in half.
+    #[test]
+    fn a_mac_recording_starts_with_its_dock_whole() {
+        use crate::fixtures::generate_pcm16_wav;
+        use crate::project::manifest::{TrackDescriptor, TrackType};
+        let dir = tempfile::tempdir().unwrap();
+        let record = |space: &str| {
+            let mut bundle = TestProject::create(dir.path(), space);
+            let relative = "media/mic/000001.wav";
+            bundle.manifest_mut().tracks.push(TrackDescriptor {
+                id: "mic".into(),
+                track_type: TrackType::MicAudio,
+                codec: "pcm".into(),
+                relative_path: relative.into(),
+                width: None,
+                height: None,
+                fps: None,
+                sample_rate: Some(48_000),
+                channels: Some(1),
+                gaps_total: 0,
+                media_timescale: Some(48_000),
+            });
+            bundle.manifest_mut().duration_us = 1_000_000;
+            bundle.manifest_mut().active_duration_us = 1_000_000;
+            bundle.save_manifest();
+            let wav = generate_pcm16_wav(48_000, 1, &vec![1_000; 48_000]);
+            fs::write(bundle.root_path().join(relative), wav).unwrap();
+            fs::write(
+                bundle.root_path().join("telemetry/geometry.jsonl"),
+                format!("{{\"coordinate_space\":\"{space}\"}}\n"),
+            )
+            .unwrap();
+            bundle.root_path().to_path_buf()
+        };
+        let mac = record("quartz_global");
+        let windows = record("windows_virtual_screen");
+        let crop = |reader: &ProjectReader| reader.document().layout.screen_crop_bottom;
+        let default = EditLayout::default().screen_crop_bottom;
+
+        let folder = project_for(&mac, &dir.path().join("mac"));
+        let mut reader = ProjectReader::open(&folder).unwrap();
+        assert_eq!(crop(&reader), 0.0);
+        // Not a change the user made, and taking the preset's settings back keeps it.
+        assert_eq!(crate::preset::changed_count(reader.document()), 0);
+        let again = crate::preset::reset(reader.document(), Some("layout")).unwrap();
+        assert_eq!(again.layout.screen_crop_bottom, 0.0);
+        // A Windows recording added later leaves the framing alone.
+        reader
+            .import_media(reader.document().revision, &[windows.clone()])
+            .unwrap();
+        assert_eq!(crop(&reader), 0.0);
+
+        let folder = project_for(&windows, &dir.path().join("windows"));
+        assert_eq!(crop(&ProjectReader::open(&folder).unwrap()), default);
+
+        // An empty project gets it with its first recording.
+        let empty =
+            crate::project::folder::create_project_folder(&dir.path().join("empty"), "Edit", None)
+                .unwrap();
+        let mut reader = ProjectReader::open(&empty).unwrap();
+        assert_eq!(crop(&reader), default);
+        reader
+            .import_media(reader.document().revision, &[mac])
+            .unwrap();
+        assert_eq!(crop(&reader), 0.0);
+    }
+
     /// `fs::canonicalize` returns verbatim `\?\C:\...` paths on Windows, which leak into
     /// FFmpeg arguments, the UI and comparisons with user-chosen paths.
     #[cfg(windows)]
