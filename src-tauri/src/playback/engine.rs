@@ -299,6 +299,12 @@ fn start_webview_encoders(app: tauri::AppHandle) -> mpsc::SyncSender<WebviewJob>
 pub fn start(app: tauri::AppHandle) {
     thread::spawn(move || {
         let encoder = start_webview_encoders(app.clone());
+        // Opened before the first project needs it: it takes seconds, once a run.
+        let started = std::time::Instant::now();
+        if let Err(e) = crate::render::Compositor::new() {
+            eprintln!("[preview] {e}");
+        }
+        crate::media::profile("graphics card opened", started);
         let mut runtime: Option<Runtime> = None;
         let mut underlay = Underlay::default();
         let pending = Arc::new(AtomicBool::new(false));
@@ -393,7 +399,14 @@ fn tick(
     let playing = status.state == PlaybackState::Playing;
     let generation = status.generation;
     let error = |e| (generation, e);
-    let webview = state.preview.lock().status().surface == "webview";
+    let surface = state.preview.lock().status();
+    // A project just opened, its editor not on screen yet: nothing shows a frame, and what would
+    // be built for the webview is thrown away once the preview is attached to the window. It cost
+    // the first jumps after opening a big project 2 to 3 s.
+    if runtime.is_none() && !surface.attached && !playing {
+        return Ok(false);
+    }
+    let webview = surface.surface == "webview";
     let quality = state
         .preview_quality
         .lock()
@@ -444,6 +457,7 @@ fn tick(
             .map_err(error)?
             .with_live_graphics()
             .with_decode_limit(quality.decode_limit((width, height), webview));
+        crate::media::profile("rebuild: evaluator", rebuild_started);
         *runtime = Some(Runtime {
             content,
             look,
