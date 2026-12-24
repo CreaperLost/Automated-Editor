@@ -10,6 +10,7 @@ import { CAPTION_STYLES, CAPTION_WEIGHTS, ColorRow, Toggle } from "../captions/C
 import { Button, Field, IconButton, Notice, Segmented, cn } from "../ui";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { useJobsStore } from "../../stores/jobsStore";
 import { api } from "../../lib/ipc";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
 import {
@@ -169,7 +170,11 @@ export const StylePanel: React.FC = () => {
   const [notice, setNotice] = useState<string>();
   const [draft, setDraft] = useState<{ name: string; style: Style }>();
   const [renaming, setRenaming] = useState<string>();
-  const [measuring, setMeasuring] = useState(false);
+  const [asked, setMeasuring] = useState(false);
+  // Measuring the camera's colours shows in the background list too, and goes on when this panel closes.
+  const colourJob = useJobsStore((s) => s.jobs.find((j) => j.kind === "colour" && (j.state === "running" || j.state === "paused" || j.state === "stopping")));
+  const askJob = useJobsStore((s) => s.ask);
+  const measuring = asked || !!colourJob;
   const [colourNote, setColourNote] = useState<string>();
   const latest = useRef<{ change: (next: (style: Style) => Style) => void; name: string } | null>(null);
   const [fromReferences, setFromReferences] = useState(false);
@@ -393,7 +398,8 @@ export const StylePanel: React.FC = () => {
             : "Your camera needs no correction.",
       );
     } catch (err) {
-      setError(String(err));
+      if (String(err).includes("Measuring was stopped")) setColourNote("Stopped. Nothing was changed.");
+      else setError(String(err));
     } finally {
       setMeasuring(false);
     }
@@ -408,9 +414,21 @@ export const StylePanel: React.FC = () => {
       <div className="flex items-center justify-between gap-2 pt-1">
         <p className="text-label text-studio-300">{name} colour</p>
         {of === "camera" && (
-          <Button size="sm" variant="secondary" onClick={() => void autoColour()} disabled={!handle || measuring} title="Fix brightness and white balance from your camera footage">
-            {measuring ? "Measuring…" : "Auto"}
-          </Button>
+          <div className="flex items-center gap-1">
+            {colourJob && (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => void askJob(colourJob.id, colourJob.state === "paused" ? "resume" : "pause")} disabled={colourJob.state === "stopping"}>
+                  {colourJob.state === "paused" ? "Resume" : "Pause"}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => void askJob(colourJob.id, "cancel")} disabled={colourJob.state === "stopping"}>
+                  Stop
+                </Button>
+              </>
+            )}
+            <Button size="sm" variant="secondary" onClick={() => void autoColour()} disabled={!handle || measuring} title="Fix brightness and white balance from your camera footage">
+              {!measuring ? "Auto" : colourJob?.state === "paused" ? "Paused" : colourJob?.state === "stopping" ? "Stopping…" : `Measuring${colourJob?.fraction !== undefined ? ` ${Math.round(colourJob.fraction * 100)}%` : "…"}`}
+            </Button>
+          </div>
         )}
       </div>
       {of === "camera" && colourNote && <p role="status" className="text-meta text-studio-400">{colourNote}</p>}

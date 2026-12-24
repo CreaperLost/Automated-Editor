@@ -1092,7 +1092,7 @@ fn smoke_camera_colour_is_measured() {
             stream.role = crate::sequence::Role::Screen;
         }
     }
-    let none = crate::render::auto_grade::measure_camera(&folder, &document);
+    let none = crate::render::auto_grade::measure_camera(&folder, &document, &mut |_| true);
     assert_eq!(none.unwrap_err(), "This project has no camera footage");
     // The screen's file, read as if it were the camera's.
     for stream in document.assets.iter_mut().flat_map(|a| &mut a.streams) {
@@ -1100,7 +1100,17 @@ fn smoke_camera_colour_is_measured() {
             stream.role = crate::sequence::Role::Webcam;
         }
     }
-    let found = crate::render::auto_grade::measure_camera(&folder, &document).unwrap();
+    let mut heard = Vec::new();
+    let found = crate::render::auto_grade::measure_camera(&folder, &document, &mut |f| {
+        heard.push(f);
+        true
+    })
+    .unwrap();
+    assert!(heard.len() > 2 && heard.is_sorted(), "{heard:?}");
+    assert!(heard[0] == 0.0 && *heard.last().unwrap() > 0.8, "{heard:?}");
+    // Told to stop half way, it answers nothing.
+    let stopped = crate::render::auto_grade::measure_camera(&folder, &document, &mut |f| f < 0.5);
+    assert_eq!(stopped.unwrap_err(), crate::render::auto_grade::STOPPED);
     // No face in it, so never more than half a stop brighter.
     assert!((-0.5..=0.5).contains(&found.exposure), "{found:?}");
     assert!((0.0..=0.3).contains(&found.contrast), "{found:?}");

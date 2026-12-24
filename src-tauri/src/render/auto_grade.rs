@@ -214,8 +214,16 @@ pub fn measure(pixels: &Pixels) -> Option<Measured> {
     })
 }
 
-/// Measures the open project's camera footage, about one frame in every part of it.
-pub fn measure_camera(root: &Path, document: &EditDocument) -> Result<Measured, String> {
+/// What [`measure_camera`] answers when it was told to stop.
+pub const STOPPED: &str = "Measuring was stopped, nothing was changed";
+
+/// Measures the open project's camera footage, about one frame in every part of it. `go_on`
+/// hears how far it is (0 to 1) after every frame, and stops it by answering false.
+pub fn measure_camera(
+    root: &Path,
+    document: &EditDocument,
+    go_on: &mut dyn FnMut(f32) -> bool,
+) -> Result<Measured, String> {
     let streams = crate::face::camera_streams(document);
     if streams.is_empty() {
         return Err("This project has no camera footage".into());
@@ -232,7 +240,11 @@ pub fn measure_camera(root: &Path, document: &EditDocument) -> Result<Measured, 
     let total: u64 = files.iter().map(|(_, a, b, _)| b - a).sum();
     let every_s = (total / 1_000_000 / FRAMES).clamp(1, 600) as u32;
     let mut pixels = Pixels::default();
-    for (path, start, _, track) in &files {
+    let (mut before, mut stopped) = (0u64, false);
+    for (path, start, end, track) in &files {
+        if !go_on(before as f32 / total.max(1) as f32) {
+            return Err(STOPPED.into());
+        }
         let info = crate::media::ffmpeg::probe_video(path)?;
         let (w, h) = crate::face::yunet::fit(info.width, info.height, WIDTH);
         crate::media::ffmpeg::sample_bgr(path, every_s, w, h, &mut |index, bgr| {
@@ -257,8 +269,14 @@ pub fn measure_camera(root: &Path, document: &EditDocument) -> Result<Measured, 
                     pixels.skin.push(rgb);
                 }
             }
-            true
+            let read = ((index as u64 + 1) * every_s as u64 * 1_000_000).min(end - start);
+            stopped = !go_on((before + read) as f32 / total.max(1) as f32);
+            !stopped
         })?;
+        if stopped {
+            return Err(STOPPED.into());
+        }
+        before += end - start;
     }
     measure(&pixels).ok_or_else(|| "No frame of the camera could be read".into())
 }

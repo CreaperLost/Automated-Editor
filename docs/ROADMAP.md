@@ -273,6 +273,13 @@ George's Mac look wrong.
 - <a id="dep-4"></a>**DEP-4:** `ort` 2.0 and parakeet-rs 0.4 when `ort` leaves release candidates (S-M).
 - <a id="ftg-5"></a>**FTG-5:** import a word transcript made elsewhere, only if trivially small.
 
+George's checks on faceless videos wait too ("leave faceless for the future", 24 Dec):
+
+- <a id="fcl-11"></a>**FCL-11, a slow 3D push.** Ask for a Picture graphic with a depth push. **Inspector** → **Clip** → "Camera push" sets it. A
+  camera move, or a warp? Any tearing at edges?
+- <a id="fcl-12"></a>**FCL-12, the free draft voice.** A production with a reviewed script → **Voice** → "Free draft". Good only for timing,
+  or good enough to publish?
+
 <a id="unscheduled-capabilities"></a>
 **Only when a real job needs it:** resuming a stopped analysis; time and the agent's tokens in the spend
 report; other review timelines; narration fixes; relinking media and bins; copying between projects;
@@ -292,20 +299,5 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 ### Graphics, picture and notes
 
-- **GRD-1, camera colour.** **Inspector** → **Style** → Camera colour: **Auto**. Does your face look natural? **As filmed** takes it
-  off. Other projects with that style change too.
-- <a id="scr-1"></a>**SCR-1, your script.** Record a short lesson, say one line twice and leave one out. **Notes** → **Script**: paste it,
-  transcribe, then "cut this against my script". Right take kept, missing line named, names spelled right?
-- **NOTE-1, notes.** Press **Note** under the preview, drag on the picture, type, Enter. Click it in **Notes**. Then ask your agent
-  to go through them. Does each move to Done?
-- <a id="lay-3"></a>**LAY-3, short camera and screen shots.** **Inspector** → **Video** → Layouts → Rules: "Short shots", then "Pick from the
-  recording". Paced or restless? "Clear picks" takes it away.
 - <a id="ftg-2"></a>**FTG-2, your own footage.** Import a video, then "put B-roll from that file over the part where I talk about…".
   Are the moments right?
-
-### Faceless
-
-- <a id="fcl-11"></a>**FCL-11, a slow 3D push.** Ask for a Picture graphic with a depth push. **Inspector** → **Clip** → "Camera push" sets it. A
-  camera move, or a warp? Any tearing at edges?
-- <a id="fcl-12"></a>**FCL-12, the free draft voice.** A production with a reviewed script → **Voice** → "Free draft". Good only for timing,
-  or good enough to publish?
