@@ -2958,7 +2958,7 @@ export interface Short {
   /** What it is about: the premise a clip gathered from anywhere serves. */
   idea?: string;
   /** A clip gathered from several stretches of the video, in play order (source time). */
-  pieces?: { sourceStartUs: number; sourceEndUs: number; /** Where it starts in the video now; absent when cut from it since. */ editedStartUs?: number }[];
+  pieces?: { /** The recording it is from, when not the clip's own. */ media?: string; sourceStartUs: number; sourceEndUs: number; /** Where it starts in the video now; absent when cut from it since. */ editedStartUs?: number }[];
   /** How long it plays now. */
   lengthUs?: number;
   /** Absent when an end was cut from the video. Filled in by the backend. */

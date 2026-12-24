@@ -150,7 +150,7 @@ impl RecordingActivity {
     }
 
     /// Whether a game had the mouse for most of the recording: its pointer didn't show.
-    fn plays_a_game(&self) -> bool {
+    pub(crate) fn plays_a_game(&self) -> bool {
         let hidden: u64 = self.hidden.iter().map(|(a, b)| b - a).sum();
         hidden > self.end_us / 2
     }

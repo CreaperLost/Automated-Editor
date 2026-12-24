@@ -2210,7 +2210,7 @@ fn project_check_fix(
     expected_revision: u64,
     ids: Vec<String>,
 ) -> Result<project::OpenedProject, String> {
-    commands::project_check_fix_impl(&state, project_handle, expected_revision, ids)
+    commands::project_check_fix_impl(&state, project_handle, expected_revision, ids, None)
 }
 
 #[cfg(feature = "tauri-app")]

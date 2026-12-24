@@ -73,7 +73,11 @@ that shows the wrong part. If the clip shows captions, shape them (`more` `tool:
 `short`: the clip's id, which lists its lines): `emphasis`, per line the one word that makes a
 viewer keep watching, never a small word, none on a flat line; `split` a line that reads as
 two thoughts, `join` a line too short to read alone, `hide` a stray word. These stay the
-clip's own: the video's captions don't change. Then report.
+clip's own: the video's captions don't change; an emphasis brought from the video that says the
+opposite of the clip comes off. Then take out every graphic that is not about the clip's idea
+(`graphic_set` with `short` and `remove`: from the clip only; `variables` changes one there
+only). The app numbers a clip's myths 1, 2, 3 in its own order and hides captions while a graphic
+shows. Last, `check` with `short`, and `fix` what it can. Then report.
 
 ## Gameplay clips (GAM-1)
 

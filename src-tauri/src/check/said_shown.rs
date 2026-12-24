@@ -289,7 +289,7 @@ fn caption_words(root: &Path, document: &EditDocument) -> Vec<Said> {
     if !settings.enabled {
         return Vec::new();
     }
-    let hidden = crate::graphics::render::whole_frame_ranges(root, document);
+    let hidden = crate::graphics::render::caption_free_ranges(root, document);
     crate::export::caption_track_cues(document, settings, |key| {
         store::load_transcript(root, key).ok().flatten()
     })

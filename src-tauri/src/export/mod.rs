@@ -332,7 +332,7 @@ pub struct SceneEvaluator {
     transcripts: Option<std::collections::BTreeMap<String, crate::transcript::Transcript>>,
     /// The captions' typeface and accent, from the style and the look.
     caption_look: std::cell::OnceCell<crate::captions::CaptionLook>,
-    /// Where graphics fill the frame: no captions there.
+    /// Where captions give way to graphics.
     caption_free: std::cell::OnceCell<Vec<(u64, u64)>>,
     /// The last cue drawn and its colored frame for its words' state.
     caption_cache: std::cell::RefCell<CaptionCache>,
@@ -2632,7 +2632,7 @@ impl SceneEvaluator {
             return;
         }
         let free = self.caption_free.get_or_init(|| {
-            crate::graphics::render::whole_frame_ranges(&self.root, &self.document)
+            crate::graphics::render::caption_free_ranges(&self.root, &self.document)
         });
         if crate::graphics::render::in_ranges(free, edited_us) {
             return;
@@ -2708,7 +2708,7 @@ impl SceneEvaluator {
         });
         let index = crate::captions::cue_at(cues, edited_us)?;
         let free = self.caption_free.get_or_init(|| {
-            crate::graphics::render::whole_frame_ranges(&self.root, &self.document)
+            crate::graphics::render::caption_free_ranges(&self.root, &self.document)
         });
         if crate::graphics::render::in_ranges(free, edited_us) {
             return None;
@@ -5711,6 +5711,15 @@ mod tests {
             .graphic_slots
             .insert("g2".into(), GraphicSlot::OverFace);
         assert!(whole_frame_ranges(dir.path(), &short_document).is_empty());
+        // The captions still give way there: a graphic and captions at once is too much.
+        assert_eq!(
+            crate::graphics::render::caption_free_ranges(dir.path(), &short_document),
+            vec![(1_000_000, 2_000_000), (3_000_000, 4_000_000)]
+        );
+        assert_eq!(
+            crate::graphics::render::caption_free_ranges(dir.path(), &document),
+            free
+        );
         // A video's captions are off until turned on.
         assert!(!EditDocument::default().captions.enabled);
     }

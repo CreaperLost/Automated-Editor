@@ -162,6 +162,7 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   With no `stream` given, these take one transcribed sound (`pick_sound`, `Want::Transcribed`) and never say another exists:
   `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` `op: find` and `lively`, `check` with
   `retention` (which has no `stream` at all), and the spoken words and `atWord` of graphics.
+  `parts` reads the words of one recording for the whole list (`stream`); a myth of the other goes in by `atUs`.
   - By default each covers every transcribed speech on the timeline (`transcribed_speech`, as `moments` does since 24 Dec);
     `stream` still picks one. Look at each one before changing it: some may only need to name the recording they left out.
   - Done when every one of them, on a test edit of two recordings, finds something planted in the second, and on a copy of
@@ -184,7 +185,10 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="hyp-1"></a>**HYP-1, the moment finder on a second recording (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
   tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
   Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
-- <a id="gam-1"></a>Gameplay clips (GAM-1): framing works (George, 24 Dec); two clips from the GTA 6 edit are being tried.
+- <a id="gam-1"></a>**GAM-1, clips from gameplay (S-M).** Framing works (George, 24 Dec). Two clips of three myths each were made from the GTA 6
+  edit; his notes on them are [fixed](architecture.md#gam-1-built) in the code and wait for a new build and his look. Left, from the same run:
+  - A clip's piece can't be trimmed or put in between: it is dropped, added and re-ordered.
+  - Layout sections are picked for the clip's main recording only; a piece of another one keeps the clip's base layout.
 
 <a id="fcl"></a>
 ## Faceless videos

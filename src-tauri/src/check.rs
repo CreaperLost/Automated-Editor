@@ -16,6 +16,8 @@ mod said_shown;
 
 /// A gap in the picture shorter than this (a frame at 30 fps) never reaches a frame.
 const BLACK_MIN_US: u64 = 34_000;
+/// A hole in the picture this short still shows as a black flash when a frame falls in it.
+const HOLE_MIN_US: u64 = 1_000;
 /// A piece of the edit between two cuts shorter than this, with no word in it, is a blip.
 const FRAGMENT_MAX_US: u64 = 300_000;
 /// Without a transcript only a piece too short to hold a word counts as a blip.
@@ -385,6 +387,19 @@ fn missing_media(out: &mut Builder, document: &EditDocument, missing: &[&str]) {
     }
 }
 
+/// `report` with only the fixes a clip can take: those on its own timeline (`own_timeline`), or
+/// none (the video's 9:16 version). The others change the whole video.
+pub fn with_clip_fixes(mut report: CheckReport, own_timeline: bool) -> CheckReport {
+    for finding in &mut report.findings {
+        let there = matches!(finding.fix, Some(Fix::Cut { .. } | Fix::HoldClip { .. }));
+        if !(own_timeline && there) {
+            finding.fix = None;
+            finding.fix_label = None;
+        }
+    }
+    report
+}
+
 /// Stretches where no visible video track shows anything: black frames.
 fn picture_gaps(out: &mut Builder, document: &EditDocument) {
     let duration = document.duration_us();
@@ -409,7 +424,7 @@ fn picture_gaps(out: &mut Builder, document: &EditDocument) {
     if cursor < duration {
         gaps.push((cursor, duration));
     }
-    for (a, b) in gaps.into_iter().filter(|(a, b)| b - a >= BLACK_MIN_US) {
+    for (a, b) in gaps.into_iter().filter(|(a, b)| b - a >= HOLE_MIN_US) {
         let empty = document.sequence.tracks.iter().all(|t| t.is_free(a, b));
         let finding = out.push(
             Kind::BlackFrames,
@@ -2625,6 +2640,39 @@ mod tests {
                 end_us: 6 * S
             })
         );
+    }
+
+    /// 24 Dec: a 6 ms hole between two pieces of a clip flashed black and `check` was silent.
+    #[test]
+    fn a_hole_shorter_than_a_frame_is_told_and_a_clip_can_close_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = document(20);
+        doc.audio.normalize = false;
+        let edit = SequenceEdit::DeleteRange {
+            ranges: vec![EditedRange {
+                start_us: 5 * S,
+                end_us: 5 * S + 6_000,
+            }],
+            ripple: Some(false),
+        };
+        doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &edit)
+            .unwrap()
+            .0;
+        let report = run(dir.path(), &doc, &[]);
+        let fixes = |report: &CheckReport| -> Vec<Fix> {
+            report
+                .findings
+                .iter()
+                .filter_map(|f| f.fix.clone())
+                .collect()
+        };
+        let hole = Fix::Cut {
+            start_us: 5 * S,
+            end_us: 5 * S + 6_000,
+        };
+        assert!(fixes(&report).contains(&hole));
+        assert_eq!(fixes(&with_clip_fixes(report.clone(), true)), [hole]);
+        assert!(fixes(&with_clip_fixes(report, false)).is_empty());
     }
 
     #[test]

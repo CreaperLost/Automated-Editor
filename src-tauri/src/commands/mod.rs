@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 pub mod characters;
+pub mod clip_graphics;
 pub mod effects;
 pub mod faceless;
 pub mod graphics;
@@ -1513,9 +1514,11 @@ pub fn layouts_find_impl(
                 let media = document
                     .clock_asset(short.media.as_deref())
                     .ok_or("This short plays no recording")?;
+                // A piece of another recording keeps the clip's own layout.
                 pieces = short
                     .pieces
                     .iter()
+                    .filter(|p| p.media.is_none())
                     .map(|p| (p.source_start_us, p.source_end_us))
                     .collect();
                 (
@@ -1929,7 +1932,11 @@ pub fn project_check_of(
             &short_document
         }
     };
-    Ok(crate::check::run(reader.root(), document, &missing))
+    let report = crate::check::run(reader.root(), document, &missing);
+    Ok(match short_id {
+        Some(id) => crate::check::with_clip_fixes(report, !crate::shorts::is_vertical(id)),
+        None => report,
+    })
 }
 
 /// What the graphics' frames show, for the check of the video or of `short_id`: apart, as it
@@ -1968,13 +1975,15 @@ pub fn project_check_whole(
 
 /// Applies the fixes of the findings `ids` of the check at `expected_revision`, each as its
 /// own undo step. Later moments go first, so a cut never moves a finding still to fix.
+/// `short_id`: of that clip's check, on its own timeline.
 pub fn project_check_fix_impl(
     state: &AppState,
     project_handle: String,
     expected_revision: u64,
     ids: Vec<String>,
+    short_id: Option<&str>,
 ) -> Result<OpenedProject, String> {
-    let report = project_check_impl(state, project_handle.clone())?;
+    let report = project_check_of(state, project_handle.clone(), short_id)?;
     if report.revision != expected_revision {
         return Err("The edit changed since the check; check again".into());
     }
@@ -2007,7 +2016,7 @@ pub fn project_check_fix_impl(
             ranges,
             ripple: Some(true),
         };
-        let result = edit_sequence_locked(state, reader, expected_revision, &edit, None);
+        let result = edit_sequence_locked(state, reader, expected_revision, &edit, short_id);
         if result.is_err() {
             reader.clear_next_step();
         }
@@ -2035,7 +2044,7 @@ pub fn project_check_fix_impl(
     let mut revision = expected_revision;
     let mut summary = None;
     for (_, fix) in fixes {
-        let next = apply_check_fix(state, &project_handle, revision, fix)?;
+        let next = apply_check_fix(state, &project_handle, revision, fix, short_id)?;
         revision = next.revision;
         summary = Some(next);
     }
@@ -2047,6 +2056,7 @@ fn apply_check_fix(
     project_handle: &str,
     revision: u64,
     fix: crate::check::Fix,
+    short_id: Option<&str>,
 ) -> Result<OpenedProject, String> {
     use crate::check::Fix;
     let handle = project_handle.to_string();
@@ -2067,7 +2077,7 @@ fn apply_check_fix(
                 ranges: vec![crate::zoom::EditedRange { start_us, end_us }],
                 ripple: Some(true),
             },
-            None,
+            short_id.map(str::to_string),
         ),
         Fix::DeleteZoom { id } => project_zoom_delete_impl(state, handle, revision, id),
         Fix::CaptionOffset { offset_pct } => {
@@ -2088,7 +2098,7 @@ fn apply_check_fix(
             handle,
             revision,
             crate::check::flashes::hold_edit(clip_id, end_us),
-            None,
+            short_id.map(str::to_string),
         ),
         Fix::Normalize { target_lufs } => {
             let mut audio = current()?.audio;
@@ -2199,12 +2209,28 @@ pub fn project_clip_add_words_impl(
             .iter()
             .filter(|w| word_ids.contains(&w.id))
             .collect();
-        let start = chosen.iter().map(|w| w.source_start_us).min();
-        let end = chosen.iter().map(|w| w.source_end_us).max();
-        let (Some(start), Some(end)) = (start, end) else {
+        let first = chosen.iter().min_by_key(|w| w.source_start_us);
+        let last = chosen.iter().max_by_key(|w| w.source_end_us);
+        let (Some(first), Some(last)) = (first, last) else {
             return Err("Select the words to add".into());
         };
         let document = reader.document();
+        let media = document.stream_ref(&track_id)?.asset;
+        let (start, end) = crate::shorts::kept_ends(
+            &document.asset_clock(&media),
+            (first.source_start_us, first.source_end_us),
+            (last.source_start_us, last.source_end_us),
+        )
+        .map_err(|end| {
+            let word = match end {
+                crate::shorts::End::First => first,
+                crate::shorts::End::Last => last,
+            };
+            format!(
+                "\"{}\" was cut from the video; start and end on words that are kept",
+                word.text.trim()
+            )
+        })?;
         let mut shorts = document.shorts.clone();
         match clip {
             Some(id) => {
@@ -2212,7 +2238,7 @@ pub fn project_clip_add_words_impl(
                     .iter()
                     .position(|s| s.id == id)
                     .ok_or("That clip no longer exists")?;
-                crate::shorts::add_piece(document, &mut shorts[i], start, end)?;
+                crate::shorts::add_piece(document, &mut shorts[i], &media, start, end)?;
             }
             None => {
                 // Named after its first words, as a clip's title is also its file name.
@@ -2227,7 +2253,6 @@ pub fn project_clip_add_words_impl(
                     .chars()
                     .take(60)
                     .collect::<String>();
-                let media = document.stream_ref(&track_id)?.asset;
                 let new = crate::shorts::new_clip(
                     document,
                     media,

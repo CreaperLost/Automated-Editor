@@ -4703,18 +4703,15 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if args.retention {
         return super::review::retention(ctx);
     }
+    let mut on = None;
     if let Some(wanted) = &args.short {
-        if args.fix.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        let fixing = args.fix.as_ref().is_some_and(|ids| !ids.is_empty());
+        if fixing {
             if crate::shorts::is_vertical(wanted) {
                 return Err("The 9:16 version is the video's edit: fix it on the video \
                      (`check` with `fix`, no `short`), then check the 9:16 version again"
                     .into());
             }
-            return Err(
-                "A short's findings are fixed on its own timeline, with the tools that \
-                 take `short`; `fix` is for the video"
-                    .into(),
-            );
         }
         if crate::shorts::is_vertical(wanted) {
             let report = commands::project_check_whole(
@@ -4728,18 +4725,22 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             ));
         }
         let short = short_named(ctx, wanted)?;
-        let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
-        return text(format!(
-            "\"{}\": {}",
-            short.title,
-            crate::check::report_text(&report)
-        ));
+        if !fixing {
+            let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
+            return text(format!(
+                "\"{}\": {}",
+                short.title,
+                crate::check::report_text(&report)
+            ));
+        }
+        on = Some(short.id);
     }
+    let on = on.as_deref();
     let Some(ids) = args.fix.filter(|ids| !ids.is_empty()) else {
         let report = commands::project_check_whole(ctx.state, before.handle, None)?;
         return text(crate::check::report_text(&report));
     };
-    let report = commands::project_check_impl(ctx.state, before.handle.clone())?;
+    let report = commands::project_check_of(ctx.state, before.handle.clone(), on)?;
     let all = ids.iter().any(|id| id == "all");
     let fixed: Vec<String> = report
         .findings
@@ -4751,8 +4752,8 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .map(|label| format!("{} ({label})", f.id))
         })
         .collect();
-    commands::project_check_fix_impl(ctx.state, before.handle.clone(), before.revision, ids)?;
-    let after = commands::project_check_whole(ctx.state, before.handle.clone(), None)?;
+    commands::project_check_fix_impl(ctx.state, before.handle.clone(), before.revision, ids, on)?;
+    let after = commands::project_check_whole(ctx.state, before.handle.clone(), on)?;
     let mut lines = vec![format!(
         "Fixed {}, each its own undo step: {}.",
         plural(fixed.len(), "finding"),
@@ -6064,7 +6065,8 @@ pub struct GraphicSetArgs {
     /// role as `color-accent`: #RRGGBB); null takes one back.
     #[serde(default)]
     pub look: std::collections::BTreeMap<String, Option<String>>,
-    /// A short or clip (id or title) for `slot`; in a take short, moves and lengths are on its
+    /// A short or clip (id or title) for `slot`; in a clip, `variables` and `remove` are for that
+    /// clip only; in a take short, moves and lengths are on its
     /// own timeline (`moveToWord` a word of the take).
     #[serde(default)]
     pub short: Option<String>,
@@ -6137,6 +6139,51 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicSetArgs = params(args)?;
     let before = opened(ctx)?;
     let dir = graphic_folder(ctx, &args.graphic)?;
+    // A clip plays the video's graphics: a change there is for that clip only.
+    let clip = match &args.short {
+        Some(wanted) => Some(short_named(ctx, wanted)?).filter(|s| s.take.is_none()),
+        None => None,
+    };
+    if let (Some(clip), true) = (&clip, args.remove) {
+        commands::clip_graphics::project_clip_graphic_remove_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            clip.id.clone(),
+            args.graphic.clone(),
+        )?;
+        let line = format!(
+            "Took graphic {} out of clip \"{}\"; the video keeps it.",
+            args.graphic, clip.title
+        );
+        return text(applied(ctx, "graphic_set", &before, vec![line])?);
+    }
+    if let (Some(clip), false) = (&clip, args.variables.is_empty()) {
+        if args.slot.is_some()
+            || args.name.is_some()
+            || args.style.is_some()
+            || !args.look.is_empty()
+        {
+            return Err(
+                "In a clip, change `variables` on their own, then the rest on the copy it answers \
+                 with"
+                    .into(),
+            );
+        }
+        let (_, copy) = commands::clip_graphics::project_clip_graphic_set_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            clip.id.clone(),
+            args.graphic.clone(),
+            args.variables.clone(),
+        )?;
+        let line = format!(
+            "Clip \"{}\" plays {copy}, a copy of {} with that change; the video keeps its own.",
+            clip.title, args.graphic
+        );
+        return text(applied(ctx, "graphic_set", &before, vec![line])?);
+    }
     if args.remove {
         commands::project_media_remove_impl(
             ctx.state,
@@ -8433,6 +8480,104 @@ mod tests {
             describe_zooms(&[suggestion(Vec::new())]),
             "1 zoom, 15.0 s on average (15.0 to 15.0 s), 1.6x in"
         );
+    }
+
+    /// 24 Dec: a clip counts its own myths, and its graphics change without the video's.
+    #[test]
+    fn a_clips_graphics_change_in_the_clip_only() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let myth = |n: u32, at: u64| {
+            json!({ "template": "myth-verdict", "atUs": at, "lengthUs": 1_000_000,
+                    "variables": { "label": format!("Myth #{n}") } })
+        };
+        call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [myth(6, 200_000), myth(2, 2_200_000)] }),
+        )
+        .unwrap();
+        // The label each graphic of a timeline shows, as they play.
+        let labels = |title: Option<&str>| -> Vec<(String, String)> {
+            with_reader(ctx.state, |r| {
+                let document = r.document();
+                let sequence = match title {
+                    Some(title) => {
+                        let clip = document.shorts.iter().find(|s| s.title == title).unwrap();
+                        &clip.edit.as_ref().unwrap().sequence
+                    }
+                    None => &document.sequence,
+                };
+                let mut clips: Vec<_> = sequence
+                    .clips()
+                    .filter(|(_, c)| document.asset(&c.asset).is_some_and(|a| a.is_graphic()))
+                    .map(|(_, c)| (c.start_us, c.asset.clone()))
+                    .collect();
+                clips.sort();
+                Ok(clips
+                    .into_iter()
+                    .map(|(_, id)| {
+                        let dir = crate::graphics::folder(r.root(), &id);
+                        let source = crate::graphics::read_source(&dir).unwrap();
+                        (id, source.variables["label"].as_str().unwrap().to_string())
+                    })
+                    .collect())
+            })
+            .unwrap()
+        };
+        let revision = opened(&ctx).unwrap().revision;
+        let made = call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "Two myths", "scenes": false, "pieces": [
+                { "fromUs": 2_000_000, "toUs": 4_000_000 },
+                { "fromUs": 0, "toUs": 1_500_000 },
+            ] }),
+        )
+        .unwrap();
+        assert!(made.contains("the video keeps its own numbers"), "{made}");
+        let now = opened(&ctx).unwrap().revision;
+        assert!(
+            now > revision && made.contains(&format!("Revision {now};")),
+            "{made}"
+        );
+        let names = |labels: &[(String, String)]| -> Vec<String> {
+            labels.iter().map(|l| l.1.clone()).collect()
+        };
+        let own = labels(Some("Two myths"));
+        assert_eq!(names(&own), ["Myth #1", "Myth #2"]);
+        let video = labels(None);
+        assert_eq!(names(&video), ["Myth #6", "Myth #2"]);
+
+        // Its words, and taking one out, for the clip only.
+        let changed = call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": own[0].0, "short": "Two myths", "variables": { "label": "First" } }),
+        )
+        .unwrap();
+        assert!(changed.contains("the video keeps its own"), "{changed}");
+        let own = labels(Some("Two myths"));
+        assert_eq!(names(&own), ["First", "Myth #2"]);
+        call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": own[1].0, "short": "Two myths", "remove": true }),
+        )
+        .unwrap();
+        assert_eq!(names(&labels(Some("Two myths"))), ["First"]);
+        assert_eq!(labels(None), video);
+        let again = call(
+            &ctx,
+            "clips",
+            json!({ "op": "number", "clip": "Two myths" }),
+        )
+        .unwrap();
+        assert!(again.contains("already count"), "{again}");
     }
 
     /// GAM-1: gameplay clips by time, framed by hand, two stacked, and a
