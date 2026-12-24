@@ -421,4 +421,74 @@ mod tests {
         assert!(gone.contains("Took away"), "{gone}");
         assert!(place(json!([])).is_err(), "nothing left to take away");
     }
+
+    /// The list on a COPY of a real project: `AEROEDITS_PARTS_PROJECT=<copy>
+    /// AEROEDITS_PARTS_LIST=<the tool's arguments, a JSON file> AEROEDITS_SMOKE_DIR=<out>`, and
+    /// `AEROEDITS_GRAPHICS_RUNTIME` for the frames. The copy ends as it began, by undo.
+    #[test]
+    #[ignore]
+    fn probe_parts_on_a_copy() {
+        let project = std::env::var("AEROEDITS_PARTS_PROJECT").unwrap();
+        let list = std::fs::read(std::env::var("AEROEDITS_PARTS_LIST").unwrap()).unwrap();
+        let list: Value = serde_json::from_slice(&list).unwrap();
+        let out = std::path::PathBuf::from(std::env::var("AEROEDITS_SMOKE_DIR").unwrap());
+        let host = crate::mcp::tests_support::BareHost::default();
+        crate::commands::open_project_impl(&host.state, project).unwrap();
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let preset = json!({ "kind": "preset", "op": "use", "name": "GTA 6" });
+        eprintln!("{}", call(&ctx, "library", preset).unwrap());
+        let state = || {
+            let opened = host.state.opened_project.lock();
+            opened.as_ref().unwrap().document().clone()
+        };
+        let before = state();
+        // Measured once per computer; here the settings folder is always new.
+        let began = std::time::Instant::now();
+        crate::sound_library::list(&crate::sound_library::dir()).unwrap();
+        eprintln!("the sounds, measured in {:.1?}", began.elapsed());
+        for _ in 0..2 {
+            let began = std::time::Instant::now();
+            eprintln!("{}", call(&ctx, "parts", list.clone()).unwrap());
+            eprintln!("in {:.1?}", began.elapsed());
+        }
+        let placed = state();
+        let ids = placed.parts.iter().flat_map(|p| &p.placed).map(|p| &p.id);
+        let clips = ids.filter_map(|id| placed.sequence.clip(id));
+        let shown = clips.filter(|(t, _)| t.kind == crate::sequence::TrackKind::Video);
+        let mut moments: Vec<u64> = shown.map(|(_, c)| c.start_us + c.duration_us / 2).collect();
+        moments.sort_unstable();
+        for short in [None, Some("vertical")] {
+            let args = json!({ "moments": moments, "short": short });
+            match (find("frame_render").unwrap().run)(&ctx, args) {
+                Ok(made) => {
+                    for (n, o) in made.into_iter().enumerate() {
+                        let name = format!("parts-copy-{}-{n}", short.unwrap_or("wide"));
+                        match o {
+                            Output::Text(text) => eprintln!("{text}"),
+                            Output::Png(b) => std::fs::write(out.join(name + ".png"), b).unwrap(),
+                            Output::Jpeg(b) => std::fs::write(out.join(name + ".jpg"), b).unwrap(),
+                        }
+                    }
+                }
+                Err(why) => eprintln!("{short:?}: {why}"),
+            }
+        }
+        eprintln!("check: {}", call(&ctx, "check", json!({})).unwrap());
+        // `AEROEDITS_PARTS_AT=<microseconds, by comma>`: those moments whole.
+        let at = std::env::var("AEROEDITS_PARTS_AT").unwrap_or_default();
+        for at in at.split(',').filter_map(|at| at.parse::<u64>().ok()) {
+            let args = json!({ "atUs": at, "width": 1600 });
+            for o in (find("frame_render").unwrap().run)(&ctx, args).unwrap() {
+                if let Output::Png(b) | Output::Jpeg(b) = o {
+                    std::fs::write(out.join(format!("parts-copy-at-{at}.png")), b).unwrap();
+                }
+            }
+        }
+        eprintln!("{}", call(&ctx, "undo", json!({})).unwrap());
+        assert_eq!(
+            state().sequence,
+            before.sequence,
+            "one undo takes it all back"
+        );
+    }
 }

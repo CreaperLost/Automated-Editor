@@ -533,6 +533,8 @@ pub struct Scene<'a> {
     pub cuts: &'a [u64],
     /// Where the camera alone fills the frame.
     pub full_camera: &'a [(u64, u64)],
+    /// Where the camera stands large beside the screen: start, end, and whether it is on the left.
+    pub beside_camera: &'a [(u64, u64, bool)],
     pub portrait: bool,
     pub greek: bool,
     /// Graphics bring sounds in this preset.
@@ -711,11 +713,15 @@ fn one(
         }
         let colour = (!answer.is_true).then(|| RED.to_string());
         let over_camera = scene.full_camera.iter().any(|&(a, b)| a <= at && at < b);
+        // The stamp stands in the middle: any large camera while it plays is a face under it.
+        let length = scene.verdict_us;
+        let meets = |a: u64, b: u64| a < at + length && at < b;
+        let beside = scene.beside_camera.iter().find(|&&(a, b, _)| meets(a, b));
+        let by_camera = beside.is_some() || scene.full_camera.iter().any(|&(a, b)| meets(a, b));
         let quick = gets
             .quick_verdict
             .as_ref()
-            .filter(|_| answer.quick || over_camera || gets.verdict.is_none());
-        let length = scene.verdict_us;
+            .filter(|_| answer.quick || by_camera || gets.verdict.is_none());
         let room = part
             .answers
             .get(n + 1)
@@ -744,7 +750,11 @@ fn one(
                 None,
                 What::Graphic {
                     scene: quick.clone(),
-                    values: values(&[("result", job)]),
+                    values: match beside {
+                        // On the game's side.
+                        Some((_, _, false)) => values(&[("result", job), ("at", "left")]),
+                        _ => values(&[("result", job)]),
+                    },
                     spoken: false,
                 },
             );
@@ -875,6 +885,7 @@ mod tests {
             duration_us: 60 * S,
             cuts,
             full_camera,
+            beside_camera: &[],
             portrait: false,
             greek: true,
             sounds: true,
@@ -999,6 +1010,29 @@ mod tests {
         // A part with no answer has its opening and card, and no verdict.
         assert!(!plan[1].0.iter().any(|w| w.piece == Piece::Verdict));
         of(&plan[1].0, Piece::Card);
+    }
+
+    #[test]
+    fn a_verdict_beside_the_camera_is_a_mark_on_the_games_side() {
+        let part = || vec![myth("Α", 5 * S, &[(25 * S, false)])];
+        let at = |camera_left: bool| {
+            let sides = [(27 * S, 40 * S, camera_left)];
+            let cuts = [5 * S];
+            let mut scene = scene(&cuts, &[]);
+            // The camera comes while the stamp would still be up.
+            scene.beside_camera = &sides;
+            let plan = planned(part(), &scene);
+            assert!(!plan[0].0.iter().any(|w| w.piece == Piece::Flash));
+            match &of(&plan[0].0, Piece::Verdict).what {
+                What::Graphic { scene, values, .. } => {
+                    assert_eq!(scene, "quick verdict");
+                    values.get("at").and_then(Value::as_str).map(String::from)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(at(false).as_deref(), Some("left"));
+        assert_eq!(at(true), None, "right, as it comes");
     }
 
     #[test]

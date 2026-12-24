@@ -3,6 +3,7 @@
 //! preset's; when each piece plays is [`crate::parts::plan`]'s.
 use super::{require_handle, AppState};
 use crate::effects::{self, ScreenEffect};
+use crate::layouts::Layout;
 use crate::parts::{
     self, Anchor, Answer, Mark, Now, PartGets, PartInput, Piece, Placed, VideoPart, Want, What,
 };
@@ -120,6 +121,22 @@ fn cuts(document: &EditDocument) -> Vec<u64> {
     cuts.sort_unstable();
     cuts.dedup();
     cuts
+}
+
+/// Where a layout puts the camera large on one side of the screen, and whether that is the left.
+fn beside_camera(document: &EditDocument) -> Vec<(u64, u64, bool)> {
+    let shown = crate::layouts::resolve::of_document(document);
+    let mut sides = Vec::new();
+    for left in [true, false] {
+        let there = shown.ranges_where(|l| match l {
+            Layout::SideBySide(s) => s.camera_first == left,
+            Layout::Presenter(p) => p.right != left,
+            _ => false,
+        });
+        sides.extend(there.into_iter().map(|(a, b)| (a, b, left)));
+    }
+    sides.sort_unstable();
+    sides
 }
 
 /// Everything one call reads and makes.
@@ -604,6 +621,7 @@ fn place_all(
             duration_us: work.document.duration_us(),
             cuts: &cuts(&work.document),
             full_camera: &crate::graphics::full_camera_ranges(&work.document),
+            beside_camera: &beside_camera(&work.document),
             portrait: crate::style::is_portrait(&work.document),
             greek,
             sounds: work.preset.graphic_sounds(),
