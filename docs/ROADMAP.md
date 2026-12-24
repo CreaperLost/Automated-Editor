@@ -231,8 +231,10 @@ Building waits for George's word.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
-- Memory over an hours-long session: flat in the first 31 minutes (24 Dec, a copy of the GTA 6 edit, about 800 jumps and 100 plays,
-  opened anew ten times: the app stays between 500 and 820 MB). Two hours are not measured yet.
+- Memory over an hours-long session: no big leak in two hours (24 Dec, a copy of the GTA 6 edit, about 3,100 jumps and 390 plays,
+  opened anew 38 times). The app went between 504 and 857 MB; its average rose from 651 MB in the first 20 minutes to 702 MB in the
+  last 20, the web view's from 569 to 590 MB. That is about 27 MB an hour, give or take 30, so a slow creep is possible but not
+  shown. Idle afterwards: 503 and 445 MB. A longer run would settle it.
 - `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
   24 Dec test edit.
 - The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
