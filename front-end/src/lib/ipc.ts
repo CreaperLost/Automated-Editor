@@ -166,6 +166,13 @@ export const isTauriEnvironment = (): boolean => {
   return typeof window !== "undefined" && (Boolean(window.__TAURI_INTERNALS__) || Boolean(window.__TAURI__));
 };
 
+/** Calls not answered yet, by their number: closing the window waits for the ones it started. */
+const unanswered = new Set<number>();
+let lastCall = 0;
+export const callsStarted = () => lastCall;
+/** How many calls started after number `call` are not answered yet. */
+export const callsAfter = (call: number) => [...unanswered].filter((n) => n > call).length;
+
 async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   if (!isTauriEnvironment()) {
     throw new Error(`${cmd} requires the desktop app.`);
@@ -174,6 +181,8 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
   const edit = !!args && "expectedRevision" in args;
   const status = useSaveStatusStore.getState();
   if (edit) status.begin();
+  const call = ++lastCall;
+  unanswered.add(call);
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const result = await invoke<T>(cmd, args);
@@ -183,6 +192,8 @@ async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Prom
     console.warn(`[Tauri IPC] Failed invoking ${cmd}:`, err);
     if (edit) useSaveStatusStore.getState().fail(String(err));
     throw err;
+  } finally {
+    unanswered.delete(call);
   }
 }
 
@@ -1071,6 +1082,8 @@ export const api = {
     }),
   showInFinder: (path: string): Promise<void> =>
     invokeTauri<void>("show_in_finder", { path }),
+  /** Closes the window: what was being changed is saved. */
+  windowClose: () => invokeTauri<void>("window_close"),
   setWindowTitle: async (title: string): Promise<void> => {
     if (typeof document !== "undefined") {
       document.title = title;

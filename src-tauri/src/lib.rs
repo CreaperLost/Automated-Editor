@@ -4206,6 +4206,17 @@ fn set_window_title(window: tauri::Window, title: String) -> Result<(), String> 
     window.set_title(&title).map_err(|e| e.to_string())
 }
 
+/// The longest closing the window waits for the page to save what is being changed.
+#[cfg(feature = "tauri-app")]
+const CLOSE_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Closes the window: the page saved what was being changed.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn window_close(window: tauri::Window) -> Result<(), String> {
+    window.destroy().map_err(|e| e.to_string())
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn show_in_finder(path: String) -> Result<(), String> {
@@ -4358,6 +4369,21 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The page saves what is still being changed, then closes the window itself
+            // (`window_close`). One that no longer answers is closed all the same.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                use tauri::Emitter;
+                static ASKED: std::sync::Once = std::sync::Once::new();
+                api.prevent_close();
+                ASKED.call_once(|| {
+                    let _ = window.emit("aeroedits-closing", ());
+                    let window = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(CLOSE_WITHIN);
+                        let _ = window.destroy();
+                    });
+                });
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 let _ = commands::preview_detach_impl(
                     &window.state::<AppState>(),
@@ -4655,6 +4681,7 @@ pub fn run() {
             pick_export_destination,
             pick_wallpaper_source,
             set_window_title,
+            window_close,
             show_in_finder
         ])
         .build(tauri::generate_context!())

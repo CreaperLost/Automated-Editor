@@ -32,7 +32,7 @@ const SAME_AS: Record<string, string> = {
 
 /** Commands that answer nothing (or nothing the UI reads). */
 // Cancelled dialogs answer null too.
-const QUIET = new Set(["set_window_title", "style_export", "style_import"]);
+const QUIET = new Set(["set_window_title", "window_close", "style_export", "style_import"]);
 
 /** A finished export whose file check found two things, so the list shows them. */
 const CHECKED_EXPORT = {
