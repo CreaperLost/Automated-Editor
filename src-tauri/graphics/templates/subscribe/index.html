@@ -132,7 +132,8 @@
         color: var(--color-surface);
       }
       .button.after {
-        background: var(--color-line);
+        /* Not the line colour: in some styles that is as dark as the words. */
+        background: color-mix(in srgb, var(--color-ink) 9%, var(--color-surface));
         color: var(--color-ink);
       }
       .bell {

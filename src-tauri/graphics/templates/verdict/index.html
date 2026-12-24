@@ -219,7 +219,9 @@
         flex-direction: column;
         gap: calc(var(--surface-gap) * 0.45);
         margin: 0;
-        padding: calc(var(--surface-gap) * 0.6) 0 0;
+        /* Room below for a line rising into place, taking none in the layout. */
+        padding: calc(var(--surface-gap) * 0.6) 0 6vmin;
+        margin-bottom: -6vmin;
         border-top: var(--surface-border) solid var(--color-line);
         list-style: none;
       }
