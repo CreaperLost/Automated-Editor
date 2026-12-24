@@ -10,7 +10,8 @@ use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDe
 use crate::commands::{self, proposals::with_proposals, transcript as tc};
 use crate::project::ProjectReader;
 use crate::sequence::{Role, StreamKind};
-use crate::transcript::{store, SuggestionSource, TranscriptSuggestionKind};
+use crate::transcript::kept::{next_kept, Kept};
+use crate::transcript::{store, SuggestionSource, Transcript, TranscriptSuggestionKind};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -203,7 +204,8 @@ pub static ACTIONS: [ToolDef; 37] = [
     ToolDef {
         name: "chapters",
         description: "YouTube chapters. With `set` (a list of `title` + `atWord` or `atUs`) \
-            the chapters you wrote replace the project's; without it the app's AI pass makes \
+            the chapters you wrote replace the project's (one on a cut word moves to the next \
+            kept one); without it the app's AI pass makes \
             them (the user's OpenAI/OpenRouter key). Run it last, after every cut and right \
             before export: cuts made after it can leave chapters titled for talk that is gone. \
             YouTube needs at least 3, each 10 s or longer, the first at 0:00. `status` says \
@@ -3819,7 +3821,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
         true => Some(pick_sound(ctx, args.stream, Want::Transcribed)?),
         false => None,
     };
-    let chapters = with_reader(ctx.state, |reader| {
+    let (chapters, notes) = with_reader(ctx.state, |reader| {
         let document = reader.document();
         let transcript = match &key {
             Some(key) => Some(
@@ -3829,6 +3831,9 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
             None => None,
         };
         let mut chapters = Vec::new();
+        // Of each chapter whose word was cut: where that word was said and what to tell.
+        let mut moved: Vec<Option<(u64, String)>> = Vec::new();
+        let mut notes = Vec::new();
         for (n, input) in wanted.iter().enumerate() {
             let title = input.title.trim();
             if title.is_empty() {
@@ -3839,11 +3844,25 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                     let (Some(key), Some(transcript)) = (&key, &transcript) else {
                         unreachable!()
                     };
-                    let found = transcript
-                        .words
-                        .iter()
-                        .find(|w| &w.id == word)
-                        .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
+                    let clock_of = document.transcript_clock(key)?;
+                    let Some(kept) = next_kept(transcript, &clock_of, word)? else {
+                        notes.push(format!(
+                            "Left out \"{title}\": {word} was cut and nothing said after it is kept."
+                        ));
+                        continue;
+                    };
+                    let found = &transcript.words[kept.index];
+                    moved.push(kept.moved.then(|| {
+                        let asked = transcript.words.iter().find(|w| &w.id == word);
+                        (
+                            asked.map_or(0, |w| w.source_start_us),
+                            format!(
+                                "\"{title}\" moved: {word} was cut, so it starts at the next word \
+                                 kept, {} \"{}\".",
+                                found.id, found.text
+                            ),
+                        )
+                    }));
                     (document.stream_ref(key)?.asset, found.source_start_us)
                 }
                 (None, Some(at)) => {
@@ -3860,6 +3879,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                         .ok_or_else(|| {
                             format!("Nothing plays at {} for chapter {}", clock(at), n + 1)
                         })?;
+                    moved.push(None);
                     (clip.asset.clone(), clip.local_us(at).unwrap_or(clip.in_us))
                 }
                 _ => return Err(format!("Chapter {}: give one of `atWord` or `atUs`", n + 1)),
@@ -3872,7 +3892,35 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                 edited_us: None,
             });
         }
-        Ok(chapters)
+        // Where a moved one lands on another, what it was about is gone: the other stays; of two
+        // that moved, the one said last is the nearest to what is kept.
+        let starts: Vec<_> = chapters
+            .iter()
+            .map(|c| (c.media.clone(), c.source_us))
+            .collect();
+        let mut stays = vec![true; chapters.len()];
+        for (n, was) in moved.iter().enumerate() {
+            let Some((said, line)) = was else { continue };
+            let other = (0..starts.len()).find(|&o| {
+                o != n
+                    && starts[o] == starts[n]
+                    && moved[o].as_ref().is_none_or(|(other, _)| other > said)
+            });
+            stays[n] = other.is_none();
+            notes.push(match other {
+                Some(o) => format!(
+                    "Left out \"{}\": what it starts was cut, up to where \"{}\" starts.",
+                    chapters[n].title, chapters[o].title
+                ),
+                None => line.clone(),
+            });
+        }
+        let mut stays = stays.into_iter();
+        chapters.retain(|_| stays.next() == Some(true));
+        if chapters.is_empty() && !wanted.is_empty() {
+            return Err(format!("No chapter was set. {}", notes.join(" ")));
+        }
+        Ok((chapters, notes))
     })?;
     let project = commands::project_chapters_set_impl(
         ctx.state,
@@ -3885,6 +3933,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
         plural(project.chapters.len(), "chapter")
     )];
     lines.extend(chapter_lines(&project.chapters));
+    lines.extend(notes);
     let answer = applied(ctx, "chapters", before, lines)?;
     if let Ok(now) = current(ctx) {
         chapters_made(&now);
@@ -5731,6 +5780,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     }
     let several = items.len() > 1;
+    let mut moved = Vec::new();
     let mut graphics = Vec::with_capacity(items.len());
     for (n, item) in items.into_iter().enumerate() {
         let at = |error: String| {
@@ -5742,7 +5792,9 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         };
         let at_us = match (item.at_us, &item.at_word) {
             (Some(at), None) => at,
-            (None, Some(word)) => word_edited_us(ctx, args.stream.clone(), word).map_err(at)?,
+            (None, Some(word)) => {
+                graphic_word_us(ctx, args.stream.clone(), word, &mut moved).map_err(at)?
+            }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
         let html = own_html(&item).map_err(at)?;
@@ -5799,6 +5851,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             )
         })
         .collect();
+    lines.extend(moved);
     let (width, height) = with_reader(ctx.state, |reader| {
         Ok(crate::graphics::video_canvas(reader.document()))
     })?;
@@ -6054,11 +6107,14 @@ fn graphic_plan(
     ];
     let mut spans: Vec<(u64, u64)> = Vec::new();
     let mut planned = Vec::with_capacity(items.len());
+    let mut moved = Vec::new();
     for (n, item) in items.iter().enumerate() {
         let at = |error: String| format!("Graphic {}: {error}", n + 1);
         let start = match (item.at_us, &item.at_word) {
             (Some(us), None) => us,
-            (None, Some(word)) => word_edited_us(ctx, stream.clone(), word).map_err(at)?,
+            (None, Some(word)) => {
+                graphic_word_us(ctx, stream.clone(), word, &mut moved).map_err(at)?
+            }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
         let (from, length, source) = match (&item.template, &item.library) {
@@ -6158,6 +6214,7 @@ fn graphic_plan(
             }),
         ));
     }
+    rows.extend(moved);
     if let Some(allowed) = allowed {
         rows.push(format!(
             "The preset allows these placements: {}.",
@@ -6279,19 +6336,55 @@ pub(super) fn word_edited_span(
     with_reader(ctx.state, |reader| {
         let transcript =
             store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
-        let found = transcript
-            .words
-            .iter()
-            .find(|w| w.id == word)
-            .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
-        let clock = reader.document().transcript_clock(&key)?;
-        let start = clock
-            .source_to_edited_us(found.source_start_us)
-            .ok_or_else(|| format!("Word {word} was cut from the video"))?;
-        let end = clock
-            .source_to_edited_us(found.source_end_us.saturating_sub(1))
-            .map_or(start + 1, |end| end + 1);
-        Ok((start, end.max(start + 1)))
+        let clock_of = reader.document().transcript_clock(&key)?;
+        match next_kept(&transcript, &clock_of, word)? {
+            Some(kept) if !kept.moved => Ok((kept.start_us, kept.end_us)),
+            next => Err(cut_word(&transcript, word, next)),
+        }
+    })
+}
+
+/// What to say of a mark on a cut word that can't move by itself: the word to use instead.
+fn cut_word(transcript: &Transcript, word: &str, next: Option<Kept>) -> String {
+    let next = next.map_or(" and nothing said after it is kept".to_string(), |k| {
+        let found = &transcript.words[k.index];
+        format!(
+            "; the next one kept is {} \"{}\" at {}",
+            found.id,
+            found.text,
+            clock(k.start_us)
+        )
+    });
+    format!("Word {word} was cut from the video{next}")
+}
+
+/// Where a graphic set on `word` starts: on a cut word, the next kept one of its sentence (it
+/// still shows what is being said), told in `notes`. In another sentence it would show the
+/// wrong thing: an error.
+fn graphic_word_us(
+    ctx: &Ctx,
+    stream: Option<String>,
+    word: &str,
+    notes: &mut Vec<String>,
+) -> Result<u64, String> {
+    let key = pick_sound(ctx, stream, Want::Transcribed)?;
+    with_reader(ctx.state, |reader| {
+        let transcript =
+            store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
+        let clock_of = reader.document().transcript_clock(&key)?;
+        match next_kept(&transcript, &clock_of, word)? {
+            Some(kept) if kept.same_sentence => {
+                if kept.moved {
+                    let found = &transcript.words[kept.index];
+                    notes.push(format!(
+                        "{word} was cut: moved to the next word kept, {} \"{}\".",
+                        found.id, found.text
+                    ));
+                }
+                Ok(kept.start_us)
+            }
+            next => Err(cut_word(&transcript, word, next)),
+        }
     })
 }
 
@@ -6399,6 +6492,7 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })
         })
     };
+    let mut moved = Vec::new();
     let target = match (args.move_to_us, &args.move_to_word, &take) {
         (Some(at), None, _) => Some(at),
         (None, Some(word), Some(short)) => Some(with_reader(ctx.state, |reader| {
@@ -6408,7 +6502,9 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })?;
             Ok(crate::take_short::words_at(short, &transcript, word, word)?.0)
         })?),
-        (None, Some(word), None) => Some(word_edited_us(ctx, args.stream.clone(), word)?),
+        (None, Some(word), None) => {
+            Some(graphic_word_us(ctx, args.stream.clone(), word, &mut moved)?)
+        }
         (None, None, _) => None,
         _ => return Err("Give one of `moveToUs` or `moveToWord`".into()),
     };
@@ -6435,6 +6531,7 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 args.graphic,
                 clock(target)
             ));
+            lines.append(&mut moved);
         }
         if !args.variables.is_empty() || args.name.is_some() || args.style.is_some() {
             let now = current(ctx)?;
@@ -11306,6 +11403,73 @@ mod tests {
         let error = call(&ctx, "settings", mix(json!({ "volumDb": -3.0 }))).unwrap_err();
         assert!(error.contains("Unknown audio setting tracks."), "{error}");
         assert!(error.contains("volumDb"), "{error}");
+    }
+
+    #[test]
+    fn a_chapter_on_a_cut_word_starts_at_the_next_kept_one() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(&ctx, "fillers", json!({})).unwrap(); // cuts w-1 "um"
+        let set = |chapters: Value| call(&ctx, "chapters", json!({ "set": chapters }));
+        let out = set(json!([
+            { "title": "Hello", "atWord": "w-0" },
+            { "title": "There", "atWord": "w-1" },
+            { "title": "Next", "atWord": "w-4" },
+        ]))
+        .unwrap();
+        assert!(out.starts_with("Set 3 chapters:"), "{out}");
+        assert!(
+            out.contains("\"There\" moved: w-1 was cut")
+                && out.contains("next word kept, w-2 \"there.\""),
+            "{out}"
+        );
+        assert_eq!(out.matches("moved:").count(), 1, "{out}");
+        // Onto another chapter: that one stays, in whichever order they came.
+        for list in [
+            json!([{ "title": "Um", "atWord": "w-1" }, { "title": "There", "atWord": "w-2" }]),
+            json!([{ "title": "There", "atWord": "w-2" }, { "title": "Um", "atWord": "w-1" }]),
+        ] {
+            let out = set(list).unwrap();
+            assert!(out.starts_with("Set 1 chapter:"), "{out}");
+            assert!(
+                out.contains("Left out \"Um\"") && out.contains("where \"There\" starts"),
+                "{out}"
+            );
+        }
+        // Nothing kept after the word: left out, and alone it changes nothing.
+        let now = current(&ctx).unwrap();
+        let end = with_reader(ctx.state, |r| Ok(r.document().duration_us())).unwrap();
+        let from = word_edited_us(&ctx, None, "w-6").unwrap() - 100_000;
+        commands::project_ripple_cuts_impl(
+            ctx.state,
+            now.handle,
+            now.revision,
+            vec![commands::EditCut {
+                start_us: from,
+                end_us: end,
+            }],
+        )
+        .unwrap();
+        let out = set(json!([
+            { "title": "Start", "atWord": "w-0" },
+            { "title": "Now", "atWord": "w-6" },
+        ]))
+        .unwrap();
+        assert!(out.starts_with("Set 1 chapter:"), "{out}");
+        assert!(
+            out.contains("Left out \"Now\": w-6 was cut and nothing"),
+            "{out}"
+        );
+        let error = set(json!([{ "title": "Now", "atWord": "w-6" }])).unwrap_err();
+        assert!(error.contains("No chapter was set."), "{error}");
+        let kept = with_reader(ctx.state, |r| Ok(r.document().chapters.clone())).unwrap();
+        assert_eq!(kept[0].title, "Start", "the chapters that were there stay");
+        // Clearing them still works.
+        assert!(set(json!([])).unwrap().starts_with("Set 0 chapters"));
     }
 
     #[test]
