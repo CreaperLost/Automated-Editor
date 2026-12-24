@@ -153,8 +153,8 @@ Treat as settled; don't ask again.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
 - Measuring or fixing camera and microphone sync (SYNC-1): his recordings are in sync. Dropped 24 Dec.
-- Guessing which silent gameplay to keep from mouse clicks and loud game sound (GAM-2): "it's trash", removed 24 Dec. What was
-  just said decides ([CUT-1](ROADMAP.md#cut-1)).
+- Guessing which silent gameplay to keep from mouse clicks and loud game sound (GAM-2): "it's trash", removed 24 Dec. Later the
+  AI decides cuts from the picture, sound, words and topic together ([CUT-1](ROADMAP.md#cut-1)).
 - For gaming (GTA-2): a pixelated reveal, a soft-edged split with the face left, confetti. Dropped 24 Dec.
 - A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).

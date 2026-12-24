@@ -16,7 +16,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -152,15 +152,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   test: `openai/gpt-6.3-astra`, `google/gemini-4-neon`, `google/gemini-4-carbon` and `google/gemini-4-hydrogen`, on 10-second
   clips, at most $0.50 in total. Not run yet: he said "not now". Material on his PC: the 8 Dec (English) and 10 Dec
   (Greek) recordings.
-- <a id="cut-1"></a>**CUT-1, the words before a silence decide whether it stays (S-M).** George, 24 Dec: "All of video editing is based on
-  the sound. Sound can denote that something will be shown later", so the microphone is quiet while something is
-  shown. It takes the place of GAM-2, which guessed from the mouse and the game's volume ("trash", removed).
-  - **Suggested by Claude:** the gap pass lists each long gap with the line before it. A line that leads to something shown
-    ("watch this", "δες εδώ") keeps its gap; who reads the lines (the agent, or a small checked AI call) goes by EVAL-1's
-    numbers. The app then needs a way to spare chosen gaps, which `silence` doesn't have. For tutorials and games alike.
-  - **Counted 24 Dec** (by Claude, reading the line before each gap of 4 s or more): the GTA recording has 41 such gaps, 8 of them
-    announced ("Δείτε εδώ", "για να δούμε", "σας άφησα να το δείτε"), 75 s in all. The tight cut removed all 8 whole. The tutorial
-    has 8 long gaps, none announced.
 - <a id="agt-8"></a>**AGT-8, a second pair of eyes (S). After AUTO-4** (George, 24 Dec), and only for what the app can't prevent itself. When the agent app has subagents, one that did not build the
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
@@ -255,6 +246,17 @@ Building waits for George's word.
 
 ## Later
 
+- <a id="cut-1"></a>**CUT-1, the AI makes the cuts knowing everything (size open). Talk first.** Moved here by George, 24 Dec: "We need a way for
+  the AI to do the cuts given the video/audio/transcript/topic. So it's aware of everything." So a cut is decided from the
+  picture, the sound, the words and what the video is about together, not from one rule about silences.
+  - **Why:** "Sound can denote that something will be shown later" (George, 24 Dec): the microphone is quiet while something is
+    shown. GAM-2 guessed from the mouse and the game's volume ("trash", removed). Claude's smaller idea, keeping a gap when the
+    line before it announces something, is not built on its own.
+  - **Counted 24 Dec** (by Claude, reading the line before each gap of 4 s or more): the GTA recording has 41 such gaps, 8 of them
+    announced ("Δείτε εδώ", "για να δούμε", "σας άφησα να το δείτε"), 75 s in all. The tight cut removed all 8 whole. The tutorial
+    has 8 long gaps, none announced. A good test for whatever is built.
+  - **For the talk:** which model sees and hears, whether the user's agent or the app asks it, and the price for each video.
+    An in-app AI pass with sound and video (GAM-6) was dropped on 24 Dec, so George says if this brings it back.
 - <a id="mac-16"></a>**MAC-16, the rest (S, in AeroShoot).** A "Same as my screen" shape (George wants 16:10). The pointer itself is
   [checked](architecture.md#mac-16-built).
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
