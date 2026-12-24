@@ -152,6 +152,7 @@ Treat as settled; don't ask again.
   pacing heat strip. Multi-angle editing: "multi-camera" means layout keys.
 - Cursor/bubble micro-polish: pointer auto-hide, click ring, motion blur on camera moves,
   notification blur, hiding the bubble during silences.
+- For gaming (GTA-2): a pixelated reveal, a soft-edged split with the face left, confetti. Dropped 24 Dec.
 - A "default style" switch (UI-17); a setting for the spoken word "editor" (DIR-1). Dropped 24 Dec.
 - Turning down mouth noises that touch words (never mention again).
 - Screen OCR (too heavy); selling features on caption accuracy.
@@ -222,4 +223,3 @@ None of these blocks other work.
 
 1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side, once the measurements are on one
    page.
-2. **[LAY-6](ROADMAP.md#lay-6):** whether the cut-out in the comparison clips is good enough to build.
