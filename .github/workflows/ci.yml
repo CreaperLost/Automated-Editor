@@ -232,6 +232,37 @@ jobs:
           path: ${{ runner.temp }}/bridge-check/
           if-no-files-found: ignore
           retention-days: 14
+      # MAC-15: one real graphic through the renderer the app downloads (Node, HyperFrames, Chrome).
+      - name: Cache the graphics runtime
+        id: graphics-runtime
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/graphics-runtime
+          key: graphics-runtime-${{ runner.os }}-${{ hashFiles('src-tauri/src/graphics/runtime.rs', 'src-tauri/graphics/runtime/package-lock.json') }}
+      - name: Install the graphics runtime (once per version)
+        if: steps.graphics-runtime.outputs.cache-hit != 'true'
+        working-directory: src-tauri
+        run: cargo test --lib graphics_runtime_installs -- --ignored --nocapture
+        env:
+          AEROEDITS_GRAPHICS_RUNTIME: ${{ runner.temp }}/graphics-runtime
+      - name: Draw one real graphic
+        working-directory: src-tauri
+        run: cargo test --lib graphics_gate_real -- --ignored --nocapture
+        env:
+          AEROEDITS_GRAPHICS_RUNTIME: ${{ runner.temp }}/graphics-runtime
+          GATE_SHEETS: ${{ runner.temp }}/sheets
+          GATE_ONLY: headline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-graphic-sheet
+          path: ${{ runner.temp }}/sheets/
+          if-no-files-found: ignore
+          retention-days: 14
+      # MAC-15: the local speech model's code, linked as it ships. Last: it recompiles the crate.
+      - name: Build with Parakeet
+        working-directory: src-tauri
+        run: cargo build --bin aeroedits --features parakeet
 
   tauri-app:
     name: Tauri app build check

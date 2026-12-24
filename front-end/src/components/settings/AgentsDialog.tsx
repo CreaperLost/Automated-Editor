@@ -28,13 +28,19 @@ const OTHERS: { value: Other; label: string }[] = [
 ];
 
 /** What to set up in an agent the app cannot connect for you: it starts `<exe> --mcp-stdio`. */
-function setup(client: Other, exe: string): { where: string; text: string } {
+function setup(client: Other, exe: string): { where: string; text: string; instead?: { where: string; text: string } } {
   const server = { command: exe, args: ["--mcp-stdio"] };
   switch (client) {
     case "claudeCode":
       return {
         where: "For the Claude Code CLI and the Code tab of the Claude app. Run in a terminal:",
         text: `claude mcp add --scope user aeroedits -- "${exe}" --mcp-stdio`,
+        // A computer with only the Claude app has no `claude` command (MAC-19).
+        instead: {
+          where:
+            "Does the terminal say it doesn't know \"claude\"? Then you have only the Claude app. Paste this into a session in its Code tab, and start a new session when it is done:",
+          text: `Add a local MCP server for all my projects (user scope: "mcpServers" in the .claude.json of my home folder, keeping everything else in that file): ${JSON.stringify({ aeroedits: { type: "stdio", ...server } })}`,
+        },
       };
     case "cli":
       return {
@@ -312,15 +318,19 @@ export const AgentsPage: React.FC = () => {
           <section className="space-y-1.5">
             <h3 className="text-label font-semibold text-studio-300">Other agents</h3>
             <Tabs items={OTHERS} value={other} onChange={setOther} label="Agent" size="sm" />
-            <p className="text-meta text-studio-400">{snippet.where}</p>
-            <div className="relative rounded-control border border-studio-800 bg-studio-950">
-              <pre className="overflow-x-auto px-3 py-2 pr-9 font-mono text-meta text-studio-200 whitespace-pre-wrap break-all">
-                {snippet.text}
-              </pre>
-              <div className="absolute top-1 right-1">
-                <CopyButton text={snippet.text} label="Copy" />
-              </div>
-            </div>
+            {[snippet, ...(snippet.instead ? [snippet.instead] : [])].map(({ where, text }) => (
+              <React.Fragment key={where}>
+                <p className="text-meta text-studio-400">{where}</p>
+                <div className="relative rounded-control border border-studio-800 bg-studio-950">
+                  <pre className="overflow-x-auto px-3 py-2 pr-9 font-mono text-meta text-studio-200 whitespace-pre-wrap break-all">
+                    {text}
+                  </pre>
+                  <div className="absolute top-1 right-1">
+                    <CopyButton text={text} label="Copy" />
+                  </div>
+                </div>
+              </React.Fragment>
+            ))}
           </section>
 
           <section className="space-y-1.5">
