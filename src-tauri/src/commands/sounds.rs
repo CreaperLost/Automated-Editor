@@ -61,15 +61,6 @@ pub fn sound_library_add_impl(
     library::add(&library::dir(), Path::new(&path), name, tags, licence)
 }
 
-pub fn sound_library_update_impl(
-    id: String,
-    name: Option<String>,
-    tags: Option<Vec<String>>,
-    licence: Option<Licence>,
-) -> Result<Sound, String> {
-    library::update(&library::dir(), &id, name, tags, licence)
-}
-
 pub fn sound_library_remove_impl(id: String) -> Result<(), String> {
     library::remove(&library::dir(), &id)
 }

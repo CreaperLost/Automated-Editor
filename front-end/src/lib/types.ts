@@ -2420,11 +2420,6 @@ export interface NoteView extends NoteAnchor {
   editedUs: number | null;
 }
 
-export interface EditCut {
-  startUs: number;
-  endUs: number;
-}
-
 export type PreviewHitMode =
   | "consume"
   | "circle"
@@ -2493,49 +2488,6 @@ export interface PreviewQuality {
   fps: number;
 }
 
-export interface MediaInteropStatus {
-  decoderBackend: string;
-  compositorBackend: string;
-  encoderBackend: string;
-  ffmpegPinned: boolean;
-  supported: boolean;
-  previewAvailable: boolean;
-  copiesDecode: number;
-  copiesComposite: number;
-  copiesEncode: number;
-  concurrentEncoderLimit: number;
-  colorSpace: string;
-  wgpuAdapter: string | null;
-  diagnostics: string[];
-}
-
-export interface MediaParityReport {
-  matched: boolean;
-  previewWidth: number;
-  previewHeight: number;
-  exportWidth: number;
-  exportHeight: number;
-  previewPtsUs: number;
-  exportPtsUs: number;
-  maxAbsDelta: number;
-  meanAbsDelta: number;
-  regionMeanDelta: number;
-  compositorMeanDelta: number;
-  compositorMaxDelta: number;
-  copiesDecode: number;
-  copiesComposite: number;
-  copiesEncode: number;
-  concurrentEncoderLimit: number;
-  decoderBackend: string;
-  compositorBackend: string;
-  encoderBackend: string;
-  ffmpegPinned: boolean;
-  colorSpace: string;
-  pcmPeak: number;
-  pcmRms: number;
-  diagnostics: string[];
-}
-
 export type ExportState =
   | "idle"
   | "queued"
@@ -2602,24 +2554,6 @@ export interface ExportLogLine {
   secs: number;
   level: "info" | "warn" | "error";
   text: string;
-}
-
-export interface SegmentSummary {
-  trackId: string;
-  relativePath: string;
-  startUs: number;
-  endUs: number;
-  sizeBytes: number;
-  mediaTimescale: number;
-  mediaStartValue: number;
-  hostAnchorUs: number;
-  isKeyframeStart: boolean | null;
-  available: boolean;
-}
-
-export interface SegmentPage {
-  segments: SegmentSummary[];
-  nextOffset: number | null;
 }
 
 // Transcription (src-tauri/src/transcript)

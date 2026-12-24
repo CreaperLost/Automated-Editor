@@ -18,7 +18,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
-| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-3 and RES-2](#res) |
+| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2 and RES-3](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
@@ -122,25 +122,22 @@ likes at least as much, with a test for each rule moved.
   - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
   - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
     together). They repeat the same things on purpose, one set for each kind of look.
-  - **Remove, nothing calls them:** `front-end/src/hooks/useEscapeKey.ts`, and ten calls in `ipc.ts` with no button behind them
-    (`projectSegments`, `projectRippleCuts`, `previewPresentFixed`, `previewHitTest`, `mediaInteropStatus`,
-    `mediaRunParity`, `transcriptDelete`, `projectGraphicCheck`, `soundLibraryUpdate`, `musicLibraryFetch`). Their Rust
-    commands go too where no agent tool or test uses the function under them.
 
 <a id="res"></a>
 ### What video research still misses
 
-- <a id="res-3"></a>**RES-3 (first):** find jump cuts inside one scene and split-to-full changes, ignore flickering game
-  lights, read one-word captions as one word. It found 33 of 43 cuts, plus 7 false ones; the goal is
-  within 10% on the same three shorts ([the count](style-references.md#the-hand-count-res-3)) (S-M).
-- <a id="res-2"></a>**RES-2 (second):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
+- <a id="res-3"></a>**RES-3, the last check (S).** [Built 24 Dec](architecture.md#res-3): jump cuts, split-to-full
+  changes, flashes that are no cuts, one-word captions. Two of the three shorts of
+  [the count](style-references.md#the-hand-count-res-3) (Caylus, MrRoflWaffles) are not on George's PC: with his yes to
+  download them, count again. The goal is within 10%.
+- <a id="res-2"></a>**RES-2 (next):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
   24 Dec: FoltynGaming, "Busting 33 MYTHS In GTA 6!" (`bFFST0lu-jM`, already researched on his PC).
 
 RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 run shows they hurt an edit.
 
 ## Agent quality
 
-- <a id="eval-1"></a>**EVAL-1, one paid run on today's app (S-M, needs the PC).** Runs just before AUTO-4 , with the
+- <a id="eval-1"></a>**EVAL-1, one paid run on today's app (S-M, needs the PC).** Runs just before AUTO-4, with the
   [runner](architecture.md#agent-edit-evaluation-eval-1). The October recordings are gone from George's PC, so this is a new
   baseline, not comparable with the old runs. Chosen 24 Dec from `Documents/AeroShootRec`: `Untitled 8 Dec 2026` (the
   tutorial, English, about 2,300 words) and `Untitled 10 Dec 2026` (the GTA edit, Greek, about 1,000 words). The short's

@@ -270,24 +270,6 @@ pub struct AudioBuffer {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct MediaInteropStatus {
-    pub decoder_backend: String,
-    pub compositor_backend: String,
-    pub encoder_backend: String,
-    pub ffmpeg_pinned: bool,
-    pub supported: bool,
-    pub preview_available: bool,
-    pub copies_decode: u32,
-    pub copies_composite: u32,
-    pub copies_encode: u32,
-    pub concurrent_encoder_limit: u32,
-    pub color_space: String,
-    pub wgpu_adapter: Option<String>,
-    pub diagnostics: Vec<String>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct MediaParityReport {
     pub matched: bool,
     pub preview_width: u32,
@@ -560,27 +542,6 @@ pub fn region_mean_delta(preview: &VideoFrame, exported: &VideoFrame) -> f32 {
     worst
 }
 
-pub fn interop_status(
-    adapter_name: Option<String>,
-    diagnostics: Vec<String>,
-) -> MediaInteropStatus {
-    MediaInteropStatus {
-        decoder_backend: decoder_backend().into(),
-        compositor_backend: COMPOSITOR_BACKEND.into(),
-        encoder_backend: encoder_backend(),
-        ffmpeg_pinned: false,
-        supported: media_supported(),
-        preview_available: false,
-        copies_decode: COPIES_DECODE,
-        copies_composite: crate::render::COPIES_COMPOSITE,
-        copies_encode: COPIES_ENCODE,
-        concurrent_encoder_limit: CONCURRENT_ENCODER_LIMIT,
-        color_space: "rec709_full".into(),
-        wgpu_adapter: adapter_name,
-        diagnostics,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -670,10 +631,5 @@ mod tests {
         assert_eq!(frame.format, PixelFormat::Bgra8888);
         assert_eq!(frame.data.len(), 16 * 16 * 4);
         assert_eq!(&frame.data[..4], &[16, 32, 48, 255]);
-        let json = serde_json::to_value(interop_status(None, Vec::new())).unwrap();
-        assert!(json.get("pixels").is_none());
-        assert_eq!(json["previewAvailable"], false);
-        assert_eq!(json["ffmpegPinned"], false);
-        assert_eq!(json["copiesComposite"], 2);
     }
 }

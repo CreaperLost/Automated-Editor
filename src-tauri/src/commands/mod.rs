@@ -1,10 +1,10 @@
 use crate::dsp::{SilenceConfig, SilenceDetectionResult};
-use crate::media::{EncoderGate, MediaInteropStatus, MediaParityReport};
+use crate::media::EncoderGate;
 use crate::playback::{
     self, PlaybackOwner, PlaybackStatus, PreviewHitMode, PreviewOwner, PreviewStatus,
     PreviewViewport,
 };
-use crate::project::{OpenedProject, ProjectReader, SegmentPage, WaveformTrackContext};
+use crate::project::{OpenedProject, ProjectReader, WaveformTrackContext};
 use crate::sequence::edit::SequenceEdit;
 use crate::sequence::{Role, StreamKind};
 use parking_lot::Mutex;
@@ -1218,19 +1218,6 @@ pub fn close_project_impl(state: &AppState, project_handle: String) -> Result<()
     state.playback.lock().close();
     state.waveform_epoch.fetch_add(1, Ordering::SeqCst);
     Ok(())
-}
-
-pub fn project_segments_impl(
-    state: &AppState,
-    project_handle: String,
-    track_id: String,
-    offset: usize,
-    limit: usize,
-) -> Result<SegmentPage, String> {
-    let opened = state.opened_project.lock();
-    let reader = opened.as_ref().ok_or("No opened project")?;
-    require_handle(reader, &project_handle)?;
-    reader.page(&track_id, offset, limit)
 }
 
 /// A sound's whole waveform (`<asset>.<stream>`), fine enough to see pauses, on its own time:
@@ -3320,16 +3307,6 @@ pub fn preview_layout_impl(
     state.preview.lock().layout(viewport)
 }
 
-pub fn preview_present_fixed_impl(
-    state: &AppState,
-    r: f32,
-    g: f32,
-    b: f32,
-    generation: u64,
-) -> Result<PreviewStatus, String> {
-    state.preview.lock().present_fixed(r, g, b, generation)
-}
-
 pub fn preview_status_impl(state: &AppState) -> PreviewStatus {
     state.preview.lock().status()
 }
@@ -3354,10 +3331,6 @@ pub fn preview_quality_set_impl(
     Ok(quality)
 }
 
-pub fn preview_hit_test_impl(state: &AppState, x: f64, y: f64) -> bool {
-    state.preview.lock().hit_test(x, y)
-}
-
 pub fn preview_detach_impl(
     state: &AppState,
     window_label: String,
@@ -3370,25 +3343,6 @@ pub fn preview_detach_impl(
     }
     preview.detach();
     Ok(preview.status())
-}
-
-pub fn media_interop_status_impl(state: &AppState) -> MediaInteropStatus {
-    let _ = state;
-    crate::media::interop_status(
-        None,
-        vec![
-            "FFmpeg is not pinned; VideoToolbox implements the decoder/encoder contract".into(),
-            "WGPU uses a CPU upload/readback fallback; Metal texture interop is untested".into(),
-        ],
-    )
-}
-
-pub fn media_run_parity_impl(state: &AppState) -> Result<MediaParityReport, String> {
-    let dir = std::env::temp_dir().join(format!("aeroedits-f2-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let report = crate::render::run_parity(&dir, &state.encoder_gate);
-    let _ = std::fs::remove_dir_all(&dir);
-    report
 }
 
 /// Exports the video, or with `queue` queues it behind the export running (without it a busy

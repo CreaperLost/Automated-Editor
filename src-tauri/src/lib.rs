@@ -856,18 +856,6 @@ fn close_project(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn project_segments(
-    state: State<'_, AppState>,
-    project_handle: String,
-    track_id: String,
-    offset: usize,
-    limit: usize,
-) -> Result<project::SegmentPage, String> {
-    commands::project_segments_impl(&state, project_handle, track_id, offset, limit)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
 async fn project_waveform_overview(
     app: tauri::AppHandle,
     project_handle: String,
@@ -1095,17 +1083,6 @@ fn project_captions_update(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn project_ripple_cuts(
-    state: State<'_, AppState>,
-    project_handle: String,
-    expected_revision: u64,
-    cuts: Vec<commands::EditCut>,
-) -> Result<project::OpenedProject, String> {
-    commands::project_ripple_cuts_impl(&state, project_handle, expected_revision, cuts)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
 async fn project_media_import(
     app: tauri::AppHandle,
     project_handle: String,
@@ -1261,18 +1238,6 @@ fn sound_library_add(
     licence: sequence::Licence,
 ) -> Result<sound_library::Sound, String> {
     commands::sounds::sound_library_add_impl(path, name, tags, licence)
-}
-
-/// Changes a sound of the user's own.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn sound_library_update(
-    id: String,
-    name: Option<String>,
-    tags: Option<Vec<String>>,
-    licence: Option<sequence::Licence>,
-) -> Result<sound_library::Sound, String> {
-    commands::sounds::sound_library_update_impl(id, name, tags, licence)
 }
 
 /// Takes a sound of the user's out of the library.
@@ -1466,15 +1431,6 @@ fn project_effects_set(
 #[tauri::command]
 fn music_library_list(query: Option<String>) -> Result<Vec<music_library::Track>, String> {
     commands::music::music_library_list_impl(query)
-}
-
-/// A library track on disk, downloading a built-in one the first time.
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-async fn music_library_fetch(id: String) -> Result<music_library::Track, String> {
-    tauri::async_runtime::spawn_blocking(move || commands::music::music_library_fetch_impl(id))
-        .await
-        .map_err(|e| e.to_string())?
 }
 
 /// A library track as a data URL, to hear it (downloading a built-in one the first time).
@@ -1775,18 +1731,6 @@ fn preview_layout(
     commands::preview_layout_impl(&state, viewport)
 }
 
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn preview_present_fixed(
-    state: State<'_, AppState>,
-    r: f32,
-    g: f32,
-    b: f32,
-    generation: Option<u64>,
-) -> Result<playback::PreviewStatus, String> {
-    commands::preview_present_fixed_impl(&state, r, g, b, generation.unwrap_or(0))
-}
-
 /// The latest webview preview frame newer than `after`: an 8-byte little-endian sequence
 /// number followed by JPEG bytes, or an empty body when nothing newer arrives within
 /// `wait_ms` (at most a second). Waiting here hands each frame over the moment it is stored,
@@ -1833,12 +1777,6 @@ fn preview_quality_set(
 #[tauri::command]
 fn preview_status(state: State<'_, AppState>) -> playback::PreviewStatus {
     commands::preview_status_impl(&state)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn preview_hit_test(state: State<'_, AppState>, x: f64, y: f64) -> bool {
-    commands::preview_hit_test_impl(&state, x, y)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -3035,16 +2973,6 @@ fn transcript_cancel(state: State<'_, commands::transcript::TranscriptState>) {
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn transcript_delete(
-    state: State<'_, AppState>,
-    project_handle: String,
-    track_id: String,
-) -> Result<(), String> {
-    commands::transcript::transcript_delete_impl(&state, project_handle, track_id)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
 async fn transcript_suggestions(
     app: tauri::AppHandle,
     project_handle: String,
@@ -3977,25 +3905,6 @@ fn emit_check_progress(app: &tauri::AppHandle, fraction: f64, message: &str) {
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-async fn project_graphic_check(
-    app: tauri::AppHandle,
-    project_handle: String,
-    asset_id: String,
-) -> Result<commands::graphics::GateView, String> {
-    blocking(move || {
-        commands::graphics::project_graphic_check_impl(
-            &app.state::<AppState>(),
-            project_handle,
-            asset_id,
-            &mut |fraction, message| emit_check_progress(&app, fraction, message),
-        )
-        .map(Into::into)
-    })
-    .await
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
 async fn project_graphic_library_save(
     app: tauri::AppHandle,
     project_handle: String,
@@ -4033,18 +3942,6 @@ async fn project_graphic_from_library(
         )
     })
     .await
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn media_interop_status(state: State<'_, AppState>) -> media::MediaInteropStatus {
-    commands::media_interop_status_impl(&state)
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn media_run_parity(state: State<'_, AppState>) -> Result<media::MediaParityReport, String> {
-    commands::media_run_parity_impl(&state)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4546,12 +4443,10 @@ pub fn run() {
             graphics_library_remove,
             graphics_library_tag,
             graphics_library_sheet,
-            project_graphic_check,
             project_graphic_library_save,
             project_graphic_from_library,
             close_project,
             project_rename,
-            project_segments,
             project_waveform_overview,
             project_face_tracks,
             project_zoom_suggestions,
@@ -4570,7 +4465,6 @@ pub fn run() {
             layout_favourite_remove,
             project_audio_update,
             project_captions_update,
-            project_ripple_cuts,
             project_sequence_edit,
             project_media_import,
             project_media_from_link,
@@ -4584,7 +4478,6 @@ pub fn run() {
             sound_library_list,
             sound_library_preview,
             sound_library_add,
-            sound_library_update,
             sound_library_remove,
             project_sound_place,
             meme_library_list,
@@ -4593,7 +4486,6 @@ pub fn run() {
             meme_library_remove,
             project_meme_place,
             music_library_list,
-            music_library_fetch,
             music_library_preview,
             music_library_add,
             music_library_update,
@@ -4624,15 +4516,11 @@ pub fn run() {
             playback_seek,
             preview_attach,
             preview_layout,
-            preview_present_fixed,
             preview_status,
             preview_frame,
             preview_quality,
             preview_quality_set,
-            preview_hit_test,
             preview_detach,
-            media_interop_status,
-            media_run_parity,
             export_start,
             export_file,
             export_status,
@@ -4711,7 +4599,6 @@ pub fn run() {
             transcript_get,
             transcript_run,
             transcript_cancel,
-            transcript_delete,
             transcript_suggestions,
             transcript_cut_words,
             transcript_set_word_text,

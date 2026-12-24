@@ -33,7 +33,7 @@ const MINUTE_US: u64 = 60_000_000;
 /// Longer library sounds (risers) are not hits.
 const LONGEST_HIT_US: u64 = 2_500_000;
 
-// The HYP-6 numbers are guesses until HYP-7 (George's review of a hyped edit).
+// The HYP-6 numbers are guesses until George has reviewed a hyped edit.
 /// A shock or fail this strong may freeze the picture...
 const FREEZE_STRENGTH: f32 = 0.85;
 /// ...for this long...
