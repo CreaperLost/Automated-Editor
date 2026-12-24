@@ -79,7 +79,8 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
 ## 4. When a result looks wrong (also in automatic)
 
 Stop and ask before running a pass when its dry run:
-- would cut more than a quarter of the video, or the passes together more than a third;
+- would cut more than a quarter of the video (gaps between words: more than half), or the
+  passes together more than half. `guard: true` checks this for you: what it applies is fine;
 - keeps no game moment over a long recording with game sound (the protected key may be wrong);
 - reports an error or a warning.
 

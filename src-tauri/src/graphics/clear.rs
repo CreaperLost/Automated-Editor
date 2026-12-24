@@ -35,6 +35,9 @@ const FACE_ROOM: f64 = 0.12;
 const EDGE: f64 = 0.03;
 const SCALES: [f64; 8] = [1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35];
 const STEPS: usize = 32;
+/// A graphic this short that reaches across this much of the frame both ways is a hit.
+const HIT_US: u64 = 1_000_000;
+const HIT_SPAN: f64 = 0.8;
 /// Templates that aim at something in the picture, or wipe over all of it: moved, they would
 /// point elsewhere.
 const AIMED: [&str; 9] = [
@@ -94,6 +97,15 @@ impl Drawn {
 
     fn share(&self) -> f64 {
         self.cells.iter().filter(|&&c| c).count() as f64 / self.cells.len() as f64
+    }
+
+    /// A quick hit over the whole frame (a scratch, a burst) on for `duration_us`: made small in
+    /// a corner it would be a mark that means nothing.
+    pub fn is_hit(&self, duration_us: u64) -> bool {
+        duration_us <= HIT_US
+            && self
+                .bounds()
+                .is_some_and(|b| b.2 >= HIT_SPAN && b.3 >= HIT_SPAN)
     }
 
     /// The box round what it draws.
@@ -354,6 +366,17 @@ mod tests {
         assert_eq!(place(&card((0.5, 0.2, 0.4, 0.4)), &around), None);
         assert_eq!(place(&card((0.0, 0.0, 1.0, 1.0)), &around), None);
         assert!(!movable(Some("arrow")) && movable(Some("myth-card")) && movable(None));
+    }
+
+    #[test]
+    fn a_quick_hit_across_the_frame_stays() {
+        let line: Vec<u8> = (0..GRID * GRID)
+            .map(|i| if i % GRID == i / GRID { 255 } else { 0 })
+            .collect();
+        let line = Drawn::from_alpha(&line).unwrap();
+        assert!(line.is_hit(800_000));
+        assert!(!line.is_hit(3_000_000), "on for longer it hides the face");
+        assert!(!card((0.2, 0.3, 0.6, 0.4)).is_hit(800_000));
     }
 
     #[test]

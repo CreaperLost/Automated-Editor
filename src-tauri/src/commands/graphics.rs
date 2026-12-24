@@ -114,10 +114,11 @@ pub struct VideoGraphicPlaced {
 
 /// `document` with the sound of graphic `asset_id`, placed at `at_us` ([`crate::graphic_sounds`]).
 /// A graphic never fails for its sound: without one it comes in silent and `check` says so.
-fn with_sound(
+pub(crate) fn with_sound(
     document: crate::project::revision::EditDocument,
     root: &std::path::Path,
     asset_id: &str,
+    clip_id: &str,
     template: Option<&str>,
     variables: &Map<String, Value>,
     at_us: u64,
@@ -130,7 +131,7 @@ fn with_sound(
         .unwrap_or("busted");
     let sounds = crate::sound_library::dir();
     match crate::graphic_sounds::with_sound(
-        &document, root, &sounds, template, &html, result, at_us,
+        &document, root, &sounds, template, &html, result, clip_id, at_us,
     ) {
         Ok(Some((next, sound))) => (next, Some(sound)),
         Ok(None) => (document, None),
@@ -224,6 +225,7 @@ pub fn project_graphics_add_impl(
                 next,
                 &root,
                 &placed.asset_id,
+                &placed.clip_id,
                 template,
                 &graphic.variables,
                 graphic.at_us,
@@ -463,7 +465,15 @@ fn add_graphic(
         |(next, clip_id)| {
             let none = Map::new();
             let (name, variables) = template.map_or((None, &none), |(t, v)| (Some(t), v));
-            let (next, _) = with_sound(next, reader.root(), &asset.id, name, variables, at_us);
+            let (next, _) = with_sound(
+                next,
+                reader.root(),
+                &asset.id,
+                &clip_id,
+                name,
+                variables,
+                at_us,
+            );
             reader
                 .commit_document(expected_revision, next)
                 .map(|project| (project, clip_id))
@@ -2979,8 +2989,60 @@ pub(crate) mod tests {
         let now = effects();
         assert_eq!(now.len(), 1);
         assert!(now[0].1 < 0.0);
+        let (handle, revision) = {
+            let mut opened = state.opened_project.lock();
+            let reader = opened.as_mut().unwrap();
+            assert!(crate::graphic_sounds::silent(reader.document()).is_empty());
+            // A clip of the video, for the same on its own timeline.
+            let mut next = reader.document().clone();
+            let media = next.assets[0].id.clone();
+            let clip = crate::shorts::new_clip(&next, media, 0, 4_000_000, "Clip".into());
+            next.shorts.push(clip);
+            let revision = next.revision;
+            reader.commit_document(revision, next).unwrap();
+            (
+                reader.summary.project_handle.clone(),
+                reader.document().revision,
+            )
+        };
+        let clip_id = {
+            let opened = state.opened_project.lock();
+            opened.as_ref().unwrap().document().shorts[0].id.clone()
+        };
+        let item = crate::under_take::Under::Graphic {
+            from: ShortGraphicFrom::Template {
+                template: "arrow".into(),
+            },
+            at_us: 2_500_000,
+            length_us: Some(1_000_000),
+            name: None,
+            variables: Map::new(),
+            mode: None,
+        };
+        let (_, lines) =
+            project_clip_graphics_add_impl(state, handle, revision, clip_id, vec![item]).unwrap();
+        assert!(
+            lines.iter().any(|l| l.contains("sound \"Short whoosh\"")),
+            "{lines:?}"
+        );
         let opened = state.opened_project.lock();
         let document = opened.as_ref().unwrap().document();
-        assert!(crate::graphic_sounds::silent(document).is_empty());
+        let own = &document.shorts[0].edit.as_ref().unwrap().sequence;
+        let follows: Vec<_> = own
+            .clips()
+            .filter(|(_, c)| c.start_us > 2_000_000)
+            .filter_map(|(_, c)| c.follows.as_deref())
+            .collect();
+        assert_eq!(follows.len(), 1);
+        assert!(own.clip(follows[0]).is_some());
+        // The video itself got nothing new.
+        assert_eq!(
+            document
+                .sequence
+                .clips()
+                .filter(|(_, c)| c.follows.is_some())
+                .count(),
+            1
+        );
     }
 }

@@ -1458,6 +1458,7 @@ mod tests {
                 in_us,
                 duration_us,
                 link: None,
+                follows: None,
                 fit: Fit::Contain,
                 speed,
             })

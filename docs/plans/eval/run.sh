@@ -5,15 +5,17 @@
 # $EVAL_DIR/logs/<log-name>.jsonl, then the turn's summary and what the agent read are printed.
 # With a session id the turn goes on from a copy of that session, so two follow-ups of one edit
 # don't see each other; the copy's own id is printed for the next turn. A tool that isn't allowed
-# here is refused, never asked about. EVAL_MODEL picks the model.
+# here is refused, never asked about. EVAL_MODEL picks the model; EVAL_MAX_USD stops the turn there.
 E="${EVAL_DIR:?set EVAL_DIR to the run folder (with mcp.json)}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$E/agent-cwd" "$E/logs"
 cd "$E/agent-cwd" || exit 1
 resume=()
 [ -n "$3" ] && resume=(--resume "$3" --fork-session)
+cap=()
+[ -n "$EVAL_MAX_USD" ] && cap=(--max-budget-usd "$EVAL_MAX_USD")
 env $(env | grep -oE "^(CLAUDE[A-Z_]*|ANTHROPIC[A-Z_]*|AI_AGENT|BAGGAGE)=" | sed "s/=\$//; s/^/-u /" | tr "
-" " ") claude -p "$(cat "$2")" "${resume[@]}" \
+" " ") claude -p "$(cat "$2")" "${resume[@]}" "${cap[@]}" \
   --model "${EVAL_MODEL:-claude-opus-5-6}" --permission-mode dontAsk \
   --mcp-config "$E/mcp.json" --strict-mcp-config \
   --tools "" --allowedTools mcp__aeroedits \

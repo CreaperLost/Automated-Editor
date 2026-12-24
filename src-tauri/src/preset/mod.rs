@@ -533,13 +533,13 @@ impl Preset {
     }
 
     /// Whether graphics are kept off the speaker's face (GFX-12): the choices'
-    /// `graphics.clearFace`, else for a gaming preset.
+    /// `graphics.clearFace`, else always, in videos and shorts alike (George, 23 and 24 Dec).
     pub fn clear_face(&self) -> bool {
         self.choices
             .get("graphics")
             .and_then(|g| g.get("clearFace"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| self.is_gaming())
+            .unwrap_or(true)
     }
 
     /// A gaming preset with graphics: one that hunts the video's jokes, fails and wins.
@@ -886,7 +886,7 @@ mod tests {
         // Tutorial is unchanged by it.
         let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
         let tutorial = of(&tutorial);
-        assert!(!tutorial.graphic_sounds() && !tutorial.clear_face());
+        assert!(!tutorial.graphic_sounds() && tutorial.clear_face());
         let summary = workflow::summary(&gaming);
         assert!(summary.starts_with("Gaming (built in)"), "{summary}");
         assert!(
@@ -1036,6 +1036,13 @@ mod tests {
         let value = stored(&tall).unwrap();
         assert_eq!(value["presetChanges"]["layout"]["aspectRatio"], "16:9");
         assert_eq!(read(value).unwrap().layout.aspect_ratio, "16:9");
+    }
+
+    #[test]
+    fn graphics_keep_off_the_face_in_every_preset() {
+        for name in [DEFAULT, SHORTS, GTA6] {
+            assert!(store::resolve(name).clear_face(), "{name}");
+        }
     }
 
     #[test]
