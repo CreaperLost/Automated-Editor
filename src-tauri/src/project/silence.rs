@@ -5,10 +5,9 @@ use super::reader::safe_path;
 use super::waveform::WaveformTrackContext;
 use crate::dsp::silence::{
     channel_policy_name, finalize_regions, resolve_threshold, silent_runs, ChannelPolicy,
-    KeptMoment, LevelBlock, SilenceConfig, SilenceCutInterval, SilenceDetectionResult,
-    SoundThreshold, StreamingSilenceDetector,
+    LevelBlock, SilenceConfig, SilenceCutInterval, SilenceDetectionResult, SoundThreshold,
+    StreamingSilenceDetector,
 };
-use crate::sequence::Clip;
 use crate::timeline::TimelineMapper;
 use std::fs;
 
@@ -318,30 +317,19 @@ fn scan_pcm_blocks(
     })
 }
 
-/// Game-audio analysis for `keepGameMoments` (GAM-2): bridged speech (cutscenes) and
-/// loudness spikes above the track's own baseline (action).
-pub(crate) struct GameMomentScan {
-    pub dialogue: Vec<(u64, u64)>,
-    pub loudness_action: Vec<(u64, u64)>,
-    /// Each spike's start (unpadded) and its loudest point over the normal level, in dB
-    /// (HYP-1's moments).
+/// What stands out in a game sound (HYP-1's moments), in source time.
+pub(crate) struct GameSound {
+    /// Each loud spike's start and its loudest point over the normal level, in dB.
     pub spikes: Vec<(u64, f32)>,
-    /// Where the game sound drops suddenly from its normal level to near silence (HYP-1).
+    /// Where the sound drops suddenly from its normal level to near silence.
     pub quiet_drops: Vec<u64>,
-    pub covered: Vec<(u64, u64)>,
-    pub diagnostics: Vec<String>,
 }
 
-/// Scans a secondary sound track for speech (cutscenes) and relative loudness spikes (action).
-pub(crate) fn scan_secondary_game_moments(
-    ctx: &WaveformTrackContext,
-    sensitivity: f32,
-    transcript: Option<&crate::transcript::Transcript>,
-) -> Result<GameMomentScan, String> {
-    const DIALOGUE_BRIDGE_US: u64 = 1_500_000;
+/// Reads a game sound for spikes 10 dB over its own normal level (its median) and sudden quiet.
+pub(crate) fn scan_game_sound(ctx: &WaveformTrackContext) -> Result<GameSound, String> {
+    const SPIKE_OVER_DB: f32 = 10.0;
     const SPIKE_BRIDGE_US: u64 = 1_500_000;
     const SPIKE_MIN_US: u64 = 150_000;
-    const SPIKE_PAD_US: u64 = 400_000;
 
     let raw = scan_pcm_blocks(
         ctx,
@@ -352,112 +340,45 @@ pub(crate) fn scan_secondary_game_moments(
             window_ms: Some(50),
             step_ms: Some(25),
             channel_policy: Some("max_peak".into()),
-            speech_guard: Some(true),
             ..SilenceConfig::default()
         },
     )?;
-
-    let mut speech = raw.speech;
-    if let Some(saved) = transcript {
-        for w in &saved.words {
-            if w.kind == crate::transcript::WordKind::Word && w.source_end_us > w.source_start_us {
-                speech.push((w.source_start_us, w.source_end_us));
-            }
-        }
-    }
-    let dialogue = crate::ranges::merge_near(speech, DIALOGUE_BRIDGE_US);
-
     let windows = crate::dsp::silence::window_levels(&raw.blocks);
     let mut sounding: Vec<f32> = windows
         .iter()
         .map(|&(_, _, db)| db)
         .filter(|db| db.is_finite() && *db > -90.0)
         .collect();
-    let (baseline_db, loudness_action, spikes, quiet_drops) = if sounding.is_empty() {
-        (None, Vec::new(), Vec::new(), Vec::new())
-    } else {
-        sounding.sort_by(|a, b| a.total_cmp(b));
-        let baseline = sounding[sounding.len() / 2];
-        let s = sensitivity.clamp(0.0, 1.0);
-        let spike_db = (baseline + (14.0 - s * 8.0)).max(-45.0);
-        let mut spikes: Vec<(u64, u64)> = Vec::new();
-        for &(start, end, db) in &windows {
-            if db >= spike_db {
-                match spikes.last_mut() {
-                    Some(last) if start <= last.1 => last.1 = last.1.max(end),
-                    _ => spikes.push((start, end)),
-                }
-            }
-        }
-        let bridged: Vec<(u64, u64)> = crate::ranges::merge_near(spikes, SPIKE_BRIDGE_US)
-            .into_iter()
-            .filter(|(a, b)| b.saturating_sub(*a) >= SPIKE_MIN_US)
-            .collect();
-        let peaks = bridged
-            .iter()
-            .map(|&(a, b)| {
-                let loudest = windows
-                    .iter()
-                    .filter(|w| w.0 >= a && w.0 < b)
-                    .map(|w| w.2)
-                    .fold(f32::MIN, f32::max);
-                (a, loudest - baseline)
-            })
-            .collect();
-        let merged = bridged
-            .into_iter()
-            .map(|(a, b)| {
-                (
-                    a.saturating_sub(SPIKE_PAD_US),
-                    b.saturating_add(SPIKE_PAD_US),
-                )
-            })
-            .collect();
-        (
-            Some(baseline),
-            crate::ranges::merge(merged),
-            peaks,
-            quiet_drops(&windows, baseline),
-        )
-    };
-
-    Ok(GameMomentScan {
-        dialogue,
-        loudness_action,
-        spikes,
-        quiet_drops,
-        covered: raw.covered,
-        diagnostics: {
-            let mut lines = raw.diagnostics;
-            if let Some(db) = baseline_db {
-                lines.push(format!(
-                    "Game sound's normal level {db:.0} dB; louder spikes count as action."
-                ));
-            }
-            lines
-        },
-    })
-}
-
-/// The loudness of `ctx` over time as the game scan hears it: (time, dB), every 50 ms.
-#[cfg(test)]
-pub(crate) fn game_levels(ctx: &WaveformTrackContext) -> Result<Vec<(u64, f32)>, String> {
-    let raw = scan_pcm_blocks(
-        ctx,
-        &SilenceConfig {
-            threshold_db: -90.0,
-            min_duration_ms: 1,
-            padding_ms: 0,
-            window_ms: Some(50),
-            step_ms: Some(50),
-            channel_policy: Some("max_peak".into()),
-            ..SilenceConfig::default()
-        },
-    )?;
-    Ok(crate::dsp::silence::window_levels(&raw.blocks)
+    if sounding.is_empty() {
+        return Ok(GameSound {
+            spikes: Vec::new(),
+            quiet_drops: Vec::new(),
+        });
+    }
+    sounding.sort_by(|a, b| a.total_cmp(b));
+    let baseline = sounding[sounding.len() / 2];
+    let spike_db = (baseline + SPIKE_OVER_DB).max(-45.0);
+    let loud = windows
+        .iter()
+        .filter(|w| w.2 >= spike_db)
+        .map(|w| (w.0, w.1))
+        .collect();
+    let spikes = crate::ranges::merge_near(loud, SPIKE_BRIDGE_US)
         .into_iter()
-        .map(|w| (w.0, w.2.max(-120.0)))
-        .collect())
+        .filter(|(a, b)| b.saturating_sub(*a) >= SPIKE_MIN_US)
+        .map(|(a, b)| {
+            let loudest = windows
+                .iter()
+                .filter(|w| w.0 >= a && w.0 < b)
+                .map(|w| w.2)
+                .fold(f32::MIN, f32::max);
+            (a, loudest - baseline)
+        })
+        .collect();
+    Ok(GameSound {
+        spikes,
+        quiet_drops: quiet_drops(&windows, baseline),
+    })
 }
 
 /// Where a sound at its normal level (`baseline` dB) drops to near silence: the 2 s before are
@@ -512,115 +433,6 @@ fn quiet_drops(windows: &[(u64, u64, f32)], baseline: f32) -> Vec<u64> {
     }
     out.extend(best.map(|(_, at)| at));
     out
-}
-
-/// Filters `primary_pauses` (timeline ranges) under `keepGameMoments`: keeps game dialogue,
-/// action (input bursts + game loudness spikes) and uncovered secondary spans with a short
-/// lead-in, and cuts only dead stretches at least 4 s long. Returns `(cuts, kept_moments)`.
-pub(crate) fn apply_keep_game_moments(
-    primary_pauses: Vec<(u64, u64)>,
-    secondary_clips: &[Clip],
-    secondary_scan: &GameMomentScan,
-    input_bursts: &[(&[Clip], Vec<(u64, u64)>)],
-    min_duration_ms: u32,
-) -> (Vec<(u64, u64)>, Vec<KeptMoment>) {
-    const KEEP_LEAD_US: u64 = 300_000;
-    const DEAD_MIN_MS: u32 = 4_000;
-
-    let map_clips = |clips: &[Clip], source_ranges: &[(u64, u64)]| -> Vec<(u64, u64)> {
-        let mut out = Vec::new();
-        for clip in clips {
-            for &(a, b) in source_ranges {
-                if let Some(mapped) = clip.timeline_range(a, b) {
-                    out.push(mapped);
-                }
-            }
-        }
-        crate::ranges::merge(out)
-    };
-
-    let dialogue_tl = map_clips(secondary_clips, &secondary_scan.dialogue);
-    let mut action_tl = map_clips(secondary_clips, &secondary_scan.loudness_action);
-    for (clips, bursts) in input_bursts {
-        action_tl.extend(map_clips(clips, bursts));
-    }
-    let action_tl = crate::ranges::merge(action_tl);
-
-    // Unavailable audio on the secondary track stays protected (conservative gap scan).
-    let covered = crate::ranges::merge(secondary_scan.covered.clone());
-    let mut uncovered_tl = Vec::new();
-    for clip in secondary_clips {
-        let mut cursor = clip.in_us;
-        let first = covered.partition_point(|&(_, b)| b <= cursor);
-        for &(a, b) in &covered[first..] {
-            if a >= clip.out_us() {
-                break;
-            }
-            if a > cursor {
-                if let Some(mapped) = clip.timeline_range(cursor, a.min(clip.out_us())) {
-                    uncovered_tl.push(mapped);
-                }
-            }
-            cursor = cursor.max(b.min(clip.out_us()));
-        }
-        if cursor < clip.out_us() {
-            if let Some(mapped) = clip.timeline_range(cursor, clip.out_us()) {
-                uncovered_tl.push(mapped);
-            }
-        }
-    }
-
-    let primary_merged = crate::ranges::merge(primary_pauses);
-    let overlap_reasons = |ranges: &[(u64, u64)], reason: &str, out: &mut Vec<KeptMoment>| {
-        for &(a, b) in ranges {
-            let first = primary_merged.partition_point(|&(_, pe)| pe <= a);
-            let mut hit: Option<(u64, u64)> = None;
-            for &(pa, pb) in &primary_merged[first..] {
-                if pa >= b {
-                    break;
-                }
-                let s = a.max(pa);
-                let e = b.min(pb);
-                if e > s {
-                    hit = Some(match hit {
-                        Some((ha, hb)) => (ha.min(s), hb.max(e)),
-                        None => (s, e),
-                    });
-                }
-            }
-            if let Some((start_us, end_us)) = hit {
-                out.push(KeptMoment {
-                    start_us,
-                    end_us,
-                    reason: reason.to_string(),
-                });
-            }
-        }
-    };
-    let mut kept_moments = Vec::new();
-    overlap_reasons(&dialogue_tl, "game dialogue", &mut kept_moments);
-    overlap_reasons(&action_tl, "action", &mut kept_moments);
-    kept_moments.sort_by_key(|m| m.start_us);
-
-    let protected = crate::ranges::merge(
-        dialogue_tl
-            .into_iter()
-            .chain(action_tl)
-            .chain(uncovered_tl)
-            .map(|(a, b)| {
-                (
-                    a.saturating_sub(KEEP_LEAD_US),
-                    b.saturating_add(KEEP_LEAD_US),
-                )
-            })
-            .collect(),
-    );
-    let min_us = u64::from(min_duration_ms.max(DEAD_MIN_MS)) * 1_000;
-    let cuts: Vec<(u64, u64)> = crate::ranges::subtract(&primary_merged, &protected)
-        .into_iter()
-        .filter(|(a, b)| b.saturating_sub(*a) >= min_us)
-        .collect();
-    (cuts, kept_moments)
 }
 
 pub fn detect_track_silence(
@@ -725,7 +537,6 @@ pub(crate) fn detect_track_silence_with_words(
                 threshold_db,
             }],
             transcript_dependencies: transcript.map(|t| vec![t.dependency()]).unwrap_or_default(),
-            kept_moments: Vec::new(),
         },
         edges,
     ))
@@ -1058,79 +869,5 @@ mod tests {
         assert_eq!(muted.len(), 1, "{muted:?}");
         assert!(muted[0].0.abs_diff(2_000_000) < 60_000, "{muted:?}");
         assert!(muted[0].1.abs_diff(3_000_000) < 60_000, "{muted:?}");
-    }
-
-    #[test]
-    fn keep_game_moments_preserves_dialogue_and_action_and_cuts_dead_time() {
-        let dir = tempfile::tempdir().unwrap();
-        let rate = 16_000u32;
-        // 16 s game track:
-        // 0..3 s: quiet ambient (-55 dB) -> dead
-        // 3..6 s: loud gunshot spikes (-6 dB) -> action
-        // 6..12 s: quiet ambient (-55 dB) -> dead (6 s >= 4 s)
-        // 12..16 s: quiet ambient (-55 dB) -> kept by input burst at 13..15 s
-        let samples: Vec<i16> = (0..rate * 16)
-            .map(|i| {
-                let t = i as f32 / rate as f32;
-                let amp = if (3.0..6.0).contains(&t) {
-                    16_000.0
-                } else {
-                    60.0
-                };
-                ((t * 220.0 * std::f32::consts::TAU).sin() * amp) as i16
-            })
-            .collect();
-        let wav = crate::fixtures::generate_pcm16_wav(rate, 1, &samples);
-        std::fs::create_dir_all(dir.path().join("audio")).unwrap();
-        std::fs::write(dir.path().join("audio/game.wav"), &wav).unwrap();
-        let ctx = WaveformTrackContext {
-            root: dir.path().to_path_buf(),
-            track_id: "game".into(),
-            track_type: TrackType::SystemAudio,
-            segments: vec![SegmentSummary {
-                track_id: "game".into(),
-                relative_path: "audio/game.wav".into(),
-                start_us: 0,
-                end_us: 16_000_000,
-                size_bytes: wav.len() as u64,
-                media_timescale: rate,
-                media_start_value: 0,
-                host_anchor_us: 0,
-                is_keyframe_start: None,
-                available: true,
-            }],
-            retained: vec![RetainedInterval::recording(0, 16_000_000)],
-            edited_duration_us: 16_000_000,
-            muted: Vec::new(),
-        };
-        let scan = scan_secondary_game_moments(&ctx, 0.5, None).unwrap();
-        assert!(!scan.loudness_action.is_empty(), "expected action spike");
-        let clip = Clip {
-            mix: Default::default(),
-            grade: None,
-            id: "c1".into(),
-            asset: "a".into(),
-            stream: "game".into(),
-            start_us: 0,
-            in_us: 0,
-            duration_us: 16_000_000,
-            link: None,
-            fit: crate::sequence::Fit::Contain,
-            speed: 1.0,
-        };
-        let (cuts, kept) = apply_keep_game_moments(
-            vec![(0, 16_000_000)],
-            &[clip.clone()],
-            &scan,
-            &[(&[clip][..], vec![(13_000_000, 15_000_000)])],
-            400,
-        );
-        // Only the 6..12 s dead stretch meets >= 4 s (0..3 s is < 4 s); both spikes and input are kept.
-        assert_eq!(cuts.len(), 1, "cuts: {cuts:?}");
-        assert!(
-            cuts[0].0 >= 6_000_000 && cuts[0].1 <= 13_000_000,
-            "{cuts:?}"
-        );
-        assert!(kept.iter().any(|m| m.reason == "action"), "{kept:?}");
     }
 }

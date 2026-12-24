@@ -44,7 +44,6 @@ pub fn detect_transcript_pauses_for(
             refine_word_edges: false,
             edge_threshold_db: -42.0,
             keep_sound_events: false,
-            ..Default::default()
         },
         short,
     )
@@ -79,7 +78,7 @@ pub fn detect_non_speech_gaps_for(
             return Err("The first source must be the primary transcript source".into());
         }
     }
-    let (sounds, revision, input_bursts) = {
+    let (sounds, revision) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         require_handle(reader, &project_handle)?;
@@ -106,14 +105,6 @@ pub fn detect_non_speech_gaps_for(
         if chosen.is_empty() || chosen.iter().any(|(_, clips)| clips.is_empty()) {
             return Err("Choose sounds on unmuted timeline tracks".into());
         }
-        let sensitivity = config.action_sensitivity.unwrap_or(0.5);
-        let bursts = if guard_secondary
-            && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
-        {
-            super::recording_action_bursts(&document, sensitivity)
-        } else {
-            Vec::new()
-        };
         chosen.into_iter().enumerate().map(|(index, (key, clips))| {
             let ctx = sound_context(reader, &key, false)?;
             let transcript = store::load_transcript(reader.root(), &key)?;
@@ -124,136 +115,8 @@ pub fn detect_non_speech_gaps_for(
                 }
             }
             Ok((ctx, clips, transcript))
-        }).collect::<Result<Vec<_>, String>>().map(|sounds| (sounds, document.revision, bursts))?
+        }).collect::<Result<Vec<_>, String>>().map(|sounds| (sounds, document.revision))?
     };
-    let keep_game_moments = guard_secondary
-        && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments);
-    if keep_game_moments {
-        let (primary_ctx, primary_clips, primary_transcript) = &sounds[0];
-        let (secondary_ctx, secondary_clips, secondary_transcript) = &sounds[1];
-        let ((primary_scan, primary_gaps), secondary_scan) = std::thread::scope(|scope| {
-            let p = scope.spawn(|| {
-                let scan = scan_track_silence(
-                    primary_ctx,
-                    &SilenceConfig {
-                        threshold_db: config.edge_threshold_db,
-                        min_duration_ms: 20,
-                        padding_ms: 0,
-                        window_ms: Some(5),
-                        step_ms: Some(5),
-                        below_speech_db: Some(EDGE_BELOW_SPEECH_DB),
-                        ..SilenceConfig::default()
-                    },
-                )?;
-                let saved = primary_transcript.as_ref().unwrap();
-                let refined;
-                let words = if saved.provider == crate::transcript::ProviderKind::Parakeet {
-                    refined = pauses::tighten_loose_words(
-                        saved,
-                        &scan.source_ranges,
-                        &scan.covered,
-                        false,
-                    );
-                    &refined
-                } else if config.refine_word_edges {
-                    refined = pauses::refine_quiet_edges(saved, &scan.source_ranges, &scan.covered);
-                    &refined
-                } else {
-                    saved
-                };
-                let gaps = pauses::gap_ranges(words, &scan.covered, &config);
-                Ok::<_, String>((scan, gaps))
-            });
-            let sensitivity = config.action_sensitivity.unwrap_or(0.5);
-            let s = scope.spawn(move || {
-                crate::project::silence::scan_secondary_game_moments(
-                    secondary_ctx,
-                    sensitivity,
-                    secondary_transcript.as_ref(),
-                )
-            });
-            let primary = p
-                .join()
-                .unwrap_or_else(|_| Err("Transcript gap analysis failed".into()))?;
-            let secondary = s
-                .join()
-                .unwrap_or_else(|_| Err("Game audio scan failed".into()))?;
-            Ok::<_, String>((primary, secondary))
-        })?;
-        let mut primary_pauses: Vec<(u64, u64)> = primary_clips
-            .iter()
-            .flat_map(|clip| {
-                primary_gaps
-                    .iter()
-                    .filter_map(|&(a, b)| clip.timeline_range(a, b))
-            })
-            .collect();
-        primary_pauses = crate::ranges::merge(primary_pauses);
-        let burst_refs: Vec<(&[crate::sequence::Clip], Vec<(u64, u64)>)> = input_bursts
-            .iter()
-            .map(|(clips, bursts)| (clips.as_slice(), bursts.clone()))
-            .collect();
-        let (gaps, kept_moments) = crate::project::silence::apply_keep_game_moments(
-            primary_pauses,
-            secondary_clips,
-            &secondary_scan,
-            &burst_refs,
-            config.min_duration_ms,
-        );
-        let dialogue_count = kept_moments
-            .iter()
-            .filter(|m| m.reason == "game dialogue")
-            .count();
-        let action_count = kept_moments.iter().filter(|m| m.reason == "action").count();
-        let mut diagnostics = vec![format!(
-            "Keep game moments checked {}: kept {dialogue_count} game dialogue and {action_count} action stretch(es); cut only dead time.",
-            secondary_ctx.track_id
-        )];
-        for line in primary_scan
-            .diagnostics
-            .iter()
-            .chain(&secondary_scan.diagnostics)
-        {
-            if !diagnostics.contains(line) {
-                diagnostics.push(line.clone());
-            }
-        }
-        let dependencies = sounds
-            .iter()
-            .map(|(ctx, _, t)| {
-                t.as_ref().map(|saved| saved.dependency()).unwrap_or(
-                    crate::transcript::TranscriptDependency {
-                        track_id: ctx.track_id.clone(),
-                        word_stamp: None,
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        validate_analysis(state, &project_handle, revision, &dependencies)?;
-        return Ok(SilenceDetectionResult {
-            track_id: primary_ctx.track_id.clone(),
-            sample_rate: primary_scan.sample_rate,
-            channels: primary_scan.channels,
-            channel_policy: channel_policy_name(primary_scan.policy),
-            suggestions: gaps
-                .into_iter()
-                .enumerate()
-                .map(|(index, (start_us, end_us))| SilenceCutInterval {
-                    id: format!("transcript-gap-{}", index + 1),
-                    start_us,
-                    end_us,
-                    duration_ms: (end_us - start_us) / 1_000,
-                    selected: false,
-                    source_start_us: 0,
-                    source_end_us: 0,
-                })
-                .collect(),
-            diagnostics,
-            thresholds: Vec::new(),
-            transcript_dependencies: dependencies,
-            kept_moments,
-        });
-    }
     let found = std::thread::scope(|scope| {
         let jobs: Vec<_> = sounds
             .iter()
@@ -434,7 +297,6 @@ pub fn detect_non_speech_gaps_for(
         diagnostics,
         thresholds: Vec::new(),
         transcript_dependencies: dependencies,
-        kept_moments: Vec::new(),
     })
 }
 
@@ -553,71 +415,6 @@ mod tests {
     use crate::sequence::edit::SequenceEdit;
     use crate::transcript::{test_word, ProviderKind, Transcript};
     use std::fs;
-
-    /// GAM-2: what `keepGameMoments` goes by in a real recording, for tuning it. `GAM2_IN` is a
-    /// JSON file with an `asset` (a recording: point it at a copy) and the path of its mic's
-    /// `transcript`; `GAM2_OUT` takes the gaps between words, the game's speech and loud
-    /// stretches, the input bursts and the game sound's level every 50 ms.
-    #[test]
-    #[ignore = "set GAM2_IN and GAM2_OUT"]
-    fn game_moments_probe() {
-        let input: serde_json::Value =
-            serde_json::from_slice(&fs::read(std::env::var("GAM2_IN").unwrap()).unwrap()).unwrap();
-        let asset: crate::sequence::Asset = serde_json::from_value(input["asset"].clone()).unwrap();
-        let transcript: Transcript =
-            serde_json::from_slice(&fs::read(input["transcript"].as_str().unwrap()).unwrap())
-                .unwrap();
-        let root = std::path::PathBuf::from(&asset.path);
-        let sound = |stream: &str, track_type| crate::project::waveform::WaveformTrackContext {
-            root: root.clone(),
-            track_id: stream.into(),
-            track_type,
-            segments: crate::sequence::sources::sound_segments(&root, &asset, stream).unwrap(),
-            retained: vec![crate::project::RetainedInterval::recording(
-                0,
-                asset.duration_us,
-            )],
-            edited_duration_us: asset.duration_us,
-            muted: Vec::new(),
-        };
-        let gaps = pauses::gap_ranges(
-            &transcript,
-            &[(0, asset.duration_us)],
-            &pauses::TranscriptGapConfig {
-                min_duration_ms: 1_000,
-                ..Default::default()
-            },
-        );
-        let game = sound("system", TrackType::SystemAudio);
-        let activity =
-            crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
-        let mut at = serde_json::Map::new();
-        for s in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
-            let scan =
-                crate::project::silence::scan_secondary_game_moments(&game, s, None).unwrap();
-            at.insert(
-                format!("{s}"),
-                serde_json::json!({
-                    "loud": scan.loudness_action,
-                    "bursts": activity.action_bursts(s),
-                    "dialogue": scan.dialogue,
-                    "notes": scan.diagnostics,
-                }),
-            );
-        }
-        let levels = crate::project::silence::game_levels(&game).unwrap();
-        fs::write(
-            std::env::var("GAM2_OUT").unwrap(),
-            serde_json::to_vec(&serde_json::json!({
-                "durationUs": asset.duration_us,
-                "gaps": gaps,
-                "at": at,
-                "levels": levels,
-            }))
-            .unwrap(),
-        )
-        .unwrap();
-    }
 
     /// Read an existing tutorial through a temporary metadata copy. Never open the
     /// original for editing or persist a cut/transcript there.

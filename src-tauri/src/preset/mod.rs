@@ -188,8 +188,7 @@ pub fn builtin() -> Vec<Preset> {
         Preset {
             name: GAMING.into(),
             description: "A story gameplay walkthrough, long form (16:9): the player's talk \
-                cleaned up, game dialogue and action kept (GAM-2), no zooms, no captions, \
-                chapters."
+                cleaned up, no zooms, no captions, chapters."
                 .into(),
             style: crate::style::DEFAULT.into(),
             // The game is the picture: the whole frame, never zoomed. Captions stay off and
@@ -201,8 +200,7 @@ pub fn builtin() -> Vec<Preset> {
                     "transitionMs": 0,
                     "pick": { "rest": false, "quiet": true, "quietMinMs": 4000 }
                 },
-                "captions": { "enabled": false, "minOnScreenMs": 800 },
-                "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+                "captions": { "enabled": false, "minOnScreenMs": 800 }
             })),
             short: Map::new(),
             choices: object(serde_json::json!({
@@ -214,7 +212,7 @@ pub fn builtin() -> Vec<Preset> {
                 "layouts": { "apply": true },
                 "zooms": { "apply": false },
                 "chapters": { "apply": true },
-                "graphics": { "apply": false },
+                "graphics": { "apply": false, "sounds": true, "clearFace": true },
                 "export": { "resolution": "1080p", "quality": "high" }
             })),
             method: include_str!("methods/gaming.md").replace("\r\n", "\n"),
@@ -341,8 +339,7 @@ fn gta6() -> Preset {
             "captions": {
                 "enabled": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
                 "uppercase": true, "punctuation": false, "clearCamera": false
-            },
-            "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+            }
         })),
         choices: object(serde_json::json!({
             "review": "fast",
@@ -525,13 +522,13 @@ impl Preset {
     }
 
     /// Whether a graphic that appears gets a sound of its own (SND-14): the choices'
-    /// `graphics.sounds`, else for a gaming preset (one whose cleanup keeps the game's moments).
+    /// `graphics.sounds`, else for a gaming preset.
     pub fn graphic_sounds(&self) -> bool {
         self.choices
             .get("graphics")
             .and_then(|g| g.get("sounds"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| self.keeps_game_moments())
+            .unwrap_or_else(|| self.is_gaming())
     }
 
     /// Whether graphics are kept off the speaker's face (GFX-12): the choices'
@@ -541,16 +538,12 @@ impl Preset {
             .get("graphics")
             .and_then(|g| g.get("clearFace"))
             .and_then(Value::as_bool)
-            .unwrap_or_else(|| self.keeps_game_moments())
+            .unwrap_or_else(|| self.is_gaming())
     }
 
-    /// A gaming preset: one whose cleanup keeps the game's moments.
-    fn keeps_game_moments(&self) -> bool {
-        self.values
-            .get("cleanup")
-            .and_then(|c| c.get("secondaryGuard"))
-            .and_then(Value::as_str)
-            == Some("keepGameMoments")
+    /// A gaming preset with graphics: one that hunts the video's jokes, fails and wins.
+    fn is_gaming(&self) -> bool {
+        self.choices.contains_key("moments")
     }
 
     fn check_placements(&self) -> Result<(), String> {
@@ -843,13 +836,10 @@ mod tests {
     }
 
     #[test]
-    fn gaming_keeps_game_moments_and_states_its_defaults() {
+    fn gaming_states_its_defaults() {
         let gaming = builtin().into_iter().find(|p| p.name == GAMING).unwrap();
         let document = reset(&switch(&EditDocument::default(), GAMING).unwrap(), None).unwrap();
-        assert_eq!(
-            document.cleanup.secondary_guard,
-            crate::dsp::SecondaryGuardMode::KeepGameMoments
-        );
+        assert!(gaming.graphic_sounds() && gaming.clear_face());
         assert!(!document.cleanup.mute_only);
         assert!(!document.captions.enabled);
         assert_eq!(document.layout.screen_scale_pct, 100.0);
@@ -857,16 +847,30 @@ mod tests {
         assert!(document.layouts.pick.quiet && !document.layouts.pick.rest);
         // Tutorial is unchanged by it.
         let tutorial = switch(&EditDocument::default(), DEFAULT).unwrap();
-        assert_eq!(
-            tutorial.cleanup.secondary_guard,
-            crate::dsp::SecondaryGuardMode::AnySound
-        );
+        let tutorial = of(&tutorial);
+        assert!(!tutorial.graphic_sounds() && !tutorial.clear_face());
         let summary = workflow::summary(&gaming);
         assert!(summary.starts_with("Gaming (built in)"), "{summary}");
         assert!(
             summary.contains("zooms") && summary.contains("chapters"),
             "{summary}"
         );
+    }
+
+    /// George's own GTA 6 preset was saved before `graphics.sounds` and `graphics.clearFace`.
+    #[test]
+    fn a_saved_gaming_preset_keeps_its_sounds_and_the_face_clear() {
+        let mut saved = builtin().into_iter().find(|p| p.name == GTA6).unwrap();
+        let graphics = saved.choices["graphics"].as_object_mut().unwrap();
+        graphics.remove("sounds");
+        graphics.remove("clearFace");
+        // A setting that is gone since is left alone.
+        saved.values.insert(
+            "cleanup".into(),
+            serde_json::json!({ "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }),
+        );
+        saved.validate().unwrap();
+        assert!(saved.graphic_sounds() && saved.clear_face());
     }
 
     #[test]
@@ -891,7 +895,6 @@ mod tests {
         let preset = builtin().into_iter().find(|p| p.name == GTA6).unwrap();
         assert_eq!(preset.choices["gaps"]["preset"], "tight");
         assert!(preset.method.contains("never `protect` the game sound"));
-        assert!(!preset.method.contains("keepGameMoments"));
     }
 
     /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved.

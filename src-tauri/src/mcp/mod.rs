@@ -1696,7 +1696,7 @@ mod tests {
         // template or library item names its scene type; the budget moved to 53,500. 9 Dec
         // (PUB-1): `library` photos and `publish` `photos` for thumbnails, 53,667; 53,700.
         // 9 Dec (FCL-16): `library` image `page` (a web picture's licence) and draw `mark`,
-        // 53,971; 54,000. 12 Dec (GAM-2): `silence` `keepGameMoments`, 54,115; 54,200.
+        // 53,971; 54,000.
         // 12 Dec (GAM-6): `timeline_view` `slice` (a 20 s file for agents that hear), 54,323;
         // 54,400. 13 Dec (HYP-2): `effects` `snap_zoom`, `shake` and `flash` with their
         // settings, 54,710; 54,800. 13 Dec (RET-2): `check` `retention` (the retention

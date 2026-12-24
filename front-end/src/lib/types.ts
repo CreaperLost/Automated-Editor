@@ -625,10 +625,6 @@ export interface SilenceConfig {
   windowMs?: number;
   stepMs?: number;
   channelPolicy?: string;
-  /** How the second source guards pauses when two are scanned (default any sound). */
-  secondaryGuard?: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity?: number;
 }
 
 export interface SilenceBlock {
@@ -653,10 +649,6 @@ export interface TranscriptGapConfig {
   edgeThresholdDb?: number;
   /** Keep sounds the transcriber tagged between words ("[keyboard clacking]"); default cut. */
   keepSoundEvents?: boolean;
-  /** How the protected source guards gaps (default any sound). */
-  secondaryGuard?: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity?: number;
 }
 
 /** A range of an asset's own time. */
@@ -1751,10 +1743,6 @@ export interface CleanupSettings {
   mouthNoiseSensitivity: number;
   /** A cutting pass also cuts wordless pieces it leaves between two cuts shorter than this; 0 is off. */
   blipMaxMs: number;
-  /** How a protected second sound (game audio) guards silent-mic pauses. */
-  secondaryGuard: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity: number;
   /** Cutting passes on the video mute only the microphones instead of cutting (GAM-3). */
   muteOnly: boolean;
 }

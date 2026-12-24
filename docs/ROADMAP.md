@@ -17,7 +17,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. One leftover | Done. Its last check, [MAC-16](#mac-16), is in Later |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 3. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -156,6 +156,13 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   test: `openai/gpt-6.3-astra`, `google/gemini-4-neon`, `google/gemini-4-carbon` and `google/gemini-4-hydrogen`, on 10-second
   clips, at most $0.50 in total. Not run yet: he said "not now". Material on his PC: the 8 Dec (English) and 10 Dec
   (Greek) recordings.
+- <a id="cut-1"></a>**CUT-1, the words before a silence decide whether it stays (S-M).** George, 24 Dec: "All of video editing is based on
+  the sound. Sound can denote that something will be shown later", so the microphone is quiet while something is
+  shown. It takes the place of GAM-2, which guessed from the mouse and the game's volume ("trash", removed).
+  - **Suggested by Claude:** the gap pass lists each long gap with the line before it. A line that leads to something shown
+    ("watch this", "δες εδώ") keeps its gap; who reads the lines (the agent, or a small checked AI call) goes by EVAL-1's
+    numbers. The app then needs a way to spare chosen gaps, which `silence` doesn't have. For tutorials and games alike.
+  - **First, EVAL-1 counts it:** how many announced silences today's cuts remove, in the 8 Dec and 10 Dec recordings.
 - <a id="agt-8"></a>**AGT-8, a second pair of eyes (S). After AUTO-4** (George, 24 Dec), and only for what the app can't prevent itself. When the agent app has subagents, one that did not build the
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
@@ -177,19 +184,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   [built](architecture.md#gta-2-greek-built).
   - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
     George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
-- <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts
-  (Claude's call, 24 Dec; needs the PC). [Tuned 24 Dec](architecture.md#gam-2-tuned) on copies of two GTA 6 recordings. Left:
-  George says keep or cut for ten doubtful moments. Stills were not enough (24 Dec): he needs the sound and what comes
-  before, so he gets clips with 15 seconds of lead-in. He plays in a borderless window, so true fullscreen needs no check.
-  - **What the app does with them now.** Part 1: cut 1:00 to 1:20 (drive, then the map), 2:47 to 3:17 (a long drive),
-    3:42 to 3:56 (into the car, then the map), 7:10 to 7:52 (motorway), 8:39 to 8:54 (off the road by the water) and
-    11:12 to 11:31 (looking around at the car); keep 11:06 to 11:12 (mouse clicks at the car). Part 2: keep 0:16 to
-    0:28 (car park, loud); cut 3:06 to 3:12 (the lift) and 4:07 to 4:40 (climbing on the roof).
-  - **Biggest doubt:** the roof climb. It is keys only and quiet, so no input or sound rule can tell it from a drive.
-    If he wants it kept, step 3 (a look at the picture) is needed.
-
-  <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
-  <a id="gam-1"></a>checks the gameplay clips (GAM-1).
+- <a id="hyp-1"></a>A real GTA 6 recording still has to tune the moment finder (HYP-1) and
+  <a id="gam-1"></a>check the gameplay clips (GAM-1).
 
 <a id="fcl"></a>
 ## Faceless videos

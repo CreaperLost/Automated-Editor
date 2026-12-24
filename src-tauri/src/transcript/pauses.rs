@@ -24,12 +24,6 @@ pub struct TranscriptGapConfig {
     /// "[laughs]"). Off by default: a gap without words is cut, typing and all.
     #[serde(default)]
     pub keep_sound_events: bool,
-    /// How a second sound protects silent-mic gaps (`anySound` or `keepGameMoments`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secondary_guard: Option<crate::dsp::SecondaryGuardMode>,
-    /// Action sensitivity for `keepGameMoments` (0 to 1).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub action_sensitivity: Option<f32>,
 }
 
 fn default_edge_threshold() -> f32 {
@@ -44,12 +38,6 @@ impl TranscriptGapConfig {
         if !self.edge_threshold_db.is_finite() || !(-90.0..=-10.0).contains(&self.edge_threshold_db)
         {
             return Err("Word edge threshold must be between -90 and -10 dB".into());
-        }
-        if self
-            .action_sensitivity
-            .is_some_and(|level| !level.is_finite() || !(0.0..=1.0).contains(&level))
-        {
-            return Err("Action sensitivity must be between 0 and 1".into());
         }
         Ok(())
     }

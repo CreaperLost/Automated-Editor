@@ -580,8 +580,6 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
-    /// Game or desktop sound.
-    game: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -605,7 +603,6 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
-                game: stream.role == Role::Background,
                 placed,
                 transcribed,
             });
@@ -1211,7 +1208,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ScanArgs = params(args)?;
     // A level asked for, else the project's own levels.
     let preset = args.preset;
-    let (mut lines, transcribed, cameras, mouse, game) =
+    let (mut lines, transcribed, cameras, mouse) =
         with_reader(ctx.state, |reader| {
             let document = reader.document();
             let all = sounds(reader);
@@ -1252,17 +1249,11 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut, \
-                     with `keepGameMoments` only its speech and action; `moments` finds the \
-                     jokes, fails and wins in it).",
+                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut; \
+                     `moments` finds the jokes, fails and wins in it).",
                     others.join(", ")
                 ));
             }
-            // Game sound on the timeline, for the dry run of a gaming edit's silence pass.
-            let game = all
-                .iter()
-                .find(|s| s.game && s.placed)
-                .map(|s| s.key.clone());
             let cameras: Vec<String> = document
                 .assets
                 .iter()
@@ -1300,7 +1291,6 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 all.iter().any(|s| s.transcribed),
                 !cameras.is_empty(),
                 mouse > 0,
-                game,
             ))
         })?;
 
@@ -1402,23 +1392,6 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             "Gaps between words (the jump cut), fillers and retakes: transcribe first.".into(),
         );
         silence(&mut lines);
-    }
-    // With game sound, what a gaming edit's silence pass would cut.
-    if let Some(game) = game {
-        pass(
-            &mut lines,
-            &format!("Silence keeping game moments (`protect: {game}`, `keepGameMoments`)"),
-            run_silence(
-                ctx,
-                SilenceArgs {
-                    preset,
-                    protect: Some(game.clone()),
-                    keep_game_moments: Some(true),
-                    apply: dry,
-                    ..Default::default()
-                },
-            ),
-        );
     }
     if cameras {
         pass(
@@ -2293,9 +2266,6 @@ pub struct SilenceArgs {
     /// A second sound to keep: cut only where it is quiet too (music, game or video sound).
     #[serde(default)]
     pub protect: Option<String>,
-    /// With `protect`: keep only the game's speech and action. Default: setting `secondaryGuard`.
-    #[serde(default)]
-    pub keep_game_moments: Option<bool>,
     /// false: only report what was found. Default true.
     #[serde(default)]
     pub apply: Option<bool>,
@@ -2365,13 +2335,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         ),
         SilenceMode::Silence => None,
     };
-    // A game sound protected: any sound of it, or only its speech and action (GAM-2).
-    let game_moments = args.protect.is_some()
-        && args
-            .keep_game_moments
-            .unwrap_or(levels.secondary_guard == crate::dsp::SecondaryGuardMode::KeepGameMoments);
-    let secondary_guard = game_moments.then_some(crate::dsp::SecondaryGuardMode::KeepGameMoments);
-    let action_sensitivity = game_moments.then_some(levels.action_sensitivity);
     let (result, described) = match args.mode {
         SilenceMode::Silence => {
             let level = &levels.silence;
@@ -2385,8 +2348,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 channel_policy: None,
                 below_speech_db: None,
                 speech_guard: args.speech_guard,
-                secondary_guard,
-                action_sensitivity,
             };
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
@@ -2443,8 +2404,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 refine_word_edges: args.refine_word_edges.unwrap_or(level.refine_word_edges),
                 edge_threshold_db: args.edge_threshold_db.unwrap_or(level.edge_threshold_db),
                 keep_sound_events: args.keep_sound_events.unwrap_or(level.keep_sound_events),
-                secondary_guard,
-                action_sensitivity,
             };
             // Every microphone: each needs its transcript, which the pass checks.
             let key = match args.stream {
@@ -2537,26 +2496,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         }
     }
     lines.extend(result.diagnostics);
-    if !result.kept_moments.is_empty() {
-        const SHOWN: usize = 12;
-        let mut kept: Vec<String> = result
-            .kept_moments
-            .iter()
-            .take(SHOWN)
-            .map(|m| {
-                format!(
-                    "{}-{} {}",
-                    super::tools::clock(m.start_us),
-                    super::tools::clock(m.end_us),
-                    m.reason
-                )
-            })
-            .collect();
-        if result.kept_moments.len() > SHOWN {
-            kept.push(format!("{} more", result.kept_moments.len() - SHOWN));
-        }
-        lines.push(format!("Kept: {}.", kept.join(", ")));
-    }
     applied(
         ctx,
         match args.mode {
@@ -10723,12 +10662,6 @@ mod tests {
         assert!(
             report.contains(&format!("Other sound: {game} (music, game or desktop;"))
                 && report.contains("`moments` finds the jokes, fails and wins"),
-            "{report}"
-        );
-        assert!(
-            report.contains(&format!(
-                "Silence keeping game moments (`protect: {game}`, `keepGameMoments`): Found"
-            )),
             "{report}"
         );
         assert!(history(&ctx).is_empty(), "a scan changes nothing");

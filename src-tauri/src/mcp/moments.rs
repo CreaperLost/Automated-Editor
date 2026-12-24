@@ -119,11 +119,10 @@ fn spoken(reader: &crate::project::ProjectReader, key: &str) -> Option<Vec<crate
     )
 }
 
-/// A game sound to scan: its waveform, its clips and its transcript.
+/// A game sound to scan: its waveform and its clips.
 type GameSound = (
     crate::project::WaveformTrackContext,
     Vec<crate::sequence::Clip>,
-    Option<crate::transcript::Transcript>,
 );
 
 fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
@@ -146,12 +145,11 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
                 }
                 let key = format!("{}.{}", asset.id, stream.id);
                 let sound = crate::commands::sound_context(reader, &key, false)?;
-                let transcript = crate::transcript::store::load_transcript(reader.root(), &key)?;
-                games.push((sound, clips, transcript));
+                games.push((sound, clips));
             }
         }
         let mut bursts = Vec::new();
-        for (clips, found) in crate::commands::recording_action_bursts(document, 0.5) {
+        for (clips, found) in crate::commands::recording_action_bursts(document) {
             for (a, b) in found {
                 bursts.extend(clips.iter().filter_map(|c| c.timeline_range(a, b)));
             }
@@ -171,13 +169,12 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
         quiet: Vec::new(),
         bursts,
     };
-    for (n, (sound, clips, transcript)) in games.iter().enumerate() {
+    for (n, (sound, clips)) in games.iter().enumerate() {
         ctx.progress(
             0.1 + 0.4 * n as f64 / games.len() as f64,
             "Listening to the game sound",
         );
-        let scan =
-            crate::project::silence::scan_secondary_game_moments(sound, 0.5, transcript.as_ref())?;
+        let scan = crate::project::silence::scan_game_sound(sound)?;
         inputs.spikes.extend(
             scan.spikes
                 .iter()

@@ -155,15 +155,14 @@ impl RecordingActivity {
         hidden > self.end_us / 2
     }
 
-    /// Source-time bursts of keyboard/mouse activity (GAM-2), scaled by `sensitivity` (0 to 1).
+    /// Source-time bursts of keyboard/mouse activity: four or more within 2 s (HYP-1).
     ///
     /// In a game only the mouse's buttons and wheel count, and only while the pointer is
     /// hidden: steering a car taps as many keys as a fight, and a pointer that shows is on a
-    /// map or a menu. On George's GTA 6 recordings (24 Dec) keys kept 2 minutes of plain
-    /// driving and map; without them the shop, the fuel stop and the car search stayed.
-    pub fn action_bursts(&self, sensitivity: f32) -> Vec<(u64, u64)> {
+    /// map or a menu.
+    pub fn action_bursts(&self) -> Vec<(u64, u64)> {
         if !self.plays_a_game() {
-            return self.input_bursts(sensitivity);
+            return self.input_bursts();
         }
         let hidden = |t: u64| self.hidden.iter().any(|&(a, b)| (a..b).contains(&t));
         Self {
@@ -182,12 +181,11 @@ impl RecordingActivity {
                 .collect(),
             ..Self::default()
         }
-        .input_bursts(sensitivity)
+        .input_bursts()
     }
 
-    fn input_bursts(&self, sensitivity: f32) -> Vec<(u64, u64)> {
-        let s = sensitivity.clamp(0.0, 1.0);
-        let min_events = ((1.0 - s) * 3.0).round() as usize + 2;
+    fn input_bursts(&self) -> Vec<(u64, u64)> {
+        const MIN_EVENTS: usize = 4;
         const WINDOW_US: u64 = 2_000_000;
         const PAD_US: u64 = 500_000;
         const MERGE_GAP_US: u64 = 1_500_000;
@@ -217,7 +215,7 @@ impl RecordingActivity {
             while right < events.len() && events[right] <= start.saturating_add(WINDOW_US) {
                 right += 1;
             }
-            if right - left >= min_events {
+            if right - left >= MIN_EVENTS {
                 let end = events[right - 1];
                 bursts.push((start.saturating_sub(PAD_US), end.saturating_add(PAD_US)));
             }
@@ -228,7 +226,7 @@ impl RecordingActivity {
             }
         }
         for run in &self.typing {
-            if run.keys as usize >= min_events {
+            if run.keys as usize >= MIN_EVENTS {
                 bursts.push((
                     run.start_us.saturating_sub(PAD_US),
                     run.end_us.saturating_add(PAD_US),
@@ -329,12 +327,12 @@ mod tests {
             end_us: 60_000_000,
             ..Default::default()
         };
-        let bursts = activity.action_bursts(0.5);
+        let bursts = activity.action_bursts();
         assert_eq!(bursts.len(), 1, "{bursts:?}");
         assert!(bursts[0].0 <= 10_000_000 && bursts[0].1 < 12_000_000);
         // Not a game: the pointer shows, and typing is work.
         activity.hidden.clear();
-        assert_eq!(activity.action_bursts(0.5).len(), 3);
+        assert_eq!(activity.action_bursts().len(), 3);
     }
 
     #[test]
@@ -354,7 +352,7 @@ mod tests {
                 button: Some(1),
             });
         }
-        let bursts = activity.action_bursts(0.5);
+        let bursts = activity.action_bursts();
         assert_eq!(bursts.len(), 1, "{bursts:?}");
         assert!(bursts[0].0 >= 9_500_000 && bursts[0].1 <= 11_500_000);
     }

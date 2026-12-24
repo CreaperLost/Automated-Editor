@@ -66,10 +66,6 @@
    "punctuation": false,
    "uppercase": true
   },
-  "cleanup": {
-   "actionSensitivity": 0.5,
-   "secondaryGuard": "keepGameMoments"
-  },
   "layout": {
    "screenCropBottom": 0.0,
    "screenCropLeft": 0.0,
