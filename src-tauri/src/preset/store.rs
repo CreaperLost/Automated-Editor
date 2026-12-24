@@ -34,7 +34,7 @@ pub fn folder_of(preset: &Preset) -> Option<PathBuf> {
 }
 
 /// Preset `name` from `presets` (the built-ins first; any case).
-/// The preset named `name`, or written as `preset` lists it ("high-energy" for High energy).
+/// The preset named `name`, or written as `preset` lists it ("gta-6" for GTA 6).
 pub fn load_in(presets: &Path, name: &str) -> Result<Preset, String> {
     load_exact(presets, name).or_else(|error| {
         let wanted = crate::graphics::library::slug(name.trim());
@@ -436,19 +436,16 @@ mod tests {
         }
     }
 
-    /// `preset` lists "high-energy"; `library` and the rest find it by that too (G5 dogfood).
+    /// `preset` lists "gta-6"; `library` and the rest find it by that too (G5 dogfood).
     #[test]
     fn a_preset_is_found_as_the_preset_list_writes_it() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(
-            load_in(dir.path(), "high-energy").unwrap().name,
-            "High energy"
-        );
+        assert_eq!(load_in(dir.path(), "gta-6").unwrap().name, "GTA 6");
         assert_eq!(
             load_in(dir.path(), "Faceless-short").unwrap().name,
             "Faceless short"
         );
-        assert!(load_in(dir.path(), "high-energy-2")
+        assert!(load_in(dir.path(), "gta-6-2")
             .unwrap_err()
             .contains("There is no preset"));
     }
@@ -560,7 +557,6 @@ mod tests {
             [
                 "Tutorial",
                 "Gaming",
-                "High energy",
                 "Shorts",
                 "Clips",
                 "Faceless long",

@@ -187,7 +187,7 @@ mod tests {
             })
             .graphic_sounds()
         };
-        assert!(wants(crate::preset::GTA6) && wants(crate::preset::HIGH_ENERGY));
+        assert!(wants(crate::preset::GTA6));
         assert!(wants("Gaming"));
         assert!(!wants(crate::preset::DEFAULT) && !wants(crate::preset::FACELESS_LONG));
     }

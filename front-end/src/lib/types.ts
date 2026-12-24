@@ -960,6 +960,8 @@ export interface GraphicTemplate {
   label: string;
   /** Its one job, in any style: "Compare numbers". */
   job: string;
+  /** Where the Graphics page shows it. */
+  group: "teaching" | "gaming" | "overlay";
   description: string;
   /** What it is found by: the kinds of video it suits, then what it does. */
   tags: string[];

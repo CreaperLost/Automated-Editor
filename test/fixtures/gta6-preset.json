@@ -1,0 +1,95 @@
+{
+ "choices": {
+  "chapters": {
+   "apply": true
+  },
+  "export": {
+   "quality": "high",
+   "resolution": "1080p"
+  },
+  "fillers": {
+   "apply": true
+  },
+  "gaps": {
+   "apply": true,
+   "preset": "tight"
+  },
+  "graphics": {
+   "apply": true,
+   "perMinute": 3,
+   "placements": [
+    "full",
+    "overlay"
+   ],
+   "sounds": true
+  },
+  "layouts": {
+   "apply": true
+  },
+  "moments": {
+   "ai": true,
+   "apply": true
+  },
+  "mouthNoises": {
+   "apply": true,
+   "preset": "tight"
+  },
+  "music": {
+   "apply": true,
+   "query": "energetic"
+  },
+  "pace": {
+   "changeEveryS": 4,
+   "quietS": 8
+  },
+  "review": "fast",
+  "silence": {
+   "apply": false
+  },
+  "zooms": {
+   "apply": false
+  }
+ },
+ "short": {},
+ "style": "GTA 6",
+ "values": {
+  "audio": {
+   "matchTakes": true,
+   "normalize": true
+  },
+  "captions": {
+   "clearCamera": false,
+   "enabled": true,
+   "fontSizePct": 4.5,
+   "maxWords": 4,
+   "minOnScreenMs": 600,
+   "punctuation": false,
+   "uppercase": true
+  },
+  "cleanup": {
+   "actionSensitivity": 0.5,
+   "secondaryGuard": "keepGameMoments"
+  },
+  "layout": {
+   "screenCropBottom": 0.0,
+   "screenCropLeft": 0.0,
+   "screenCropRight": 0.0,
+   "screenCropTop": 0.0,
+   "screenScalePct": 100.0,
+   "windowCrop": false
+  },
+  "layouts": {
+   "pick": {
+    "cursorMovesAreActivity": false,
+    "idleMs": 2000,
+    "minRestMs": 2000,
+    "paced": true,
+    "quiet": true,
+    "quietMinMs": 3000,
+    "rest": true,
+    "shotsPerMinute": 6
+   },
+   "transitionMs": 0
+  }
+ }
+}

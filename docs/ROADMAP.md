@@ -18,7 +18,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
-| 4. Styles, and copying them from videos | [KIT-14](#kit-14) part 1, [STY-2](#sty-2), KIT-14 part 2, [RES-3 and RES-2](#res) |
+| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-3 and RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8), [AGT-7](#agt-7) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
@@ -115,20 +115,23 @@ likes at least as much, with a test for each rule moved.
   Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
   parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
-- <a id="kit-14"></a>**KIT-14, fewer styles and graphics to look through (M).** Decided by George, 23 Dec. No
-  graphics are joined. The news graphics, `rank` and `arrow` move to the teaching group; `blank`
-  leaves his list; the nine overlays stay. The Graphics page opens on what the preset uses, with the rest
-  behind "All". High energy stops being a style (its captions and sounds go into the preset).
-  Broadsheet goes, once both Faceless presets have moved to Afterglow, so after STY-2. Done when there
-  are three groups, a faceless video renders without Broadsheet, and every preset finds its graphics.
-  <a id="hyp-7"></a><a id="hyp-5"></a>**The High energy preset goes too** (George, 24 Dec; closes HYP-7 and HYP-5): GTA 6 is built on it and has the measured
-  numbers, so what GTA 6 takes from it moves into GTA 6. Two gaming presets stay: Gaming (calm, any game) and GTA 6
-  (fast). A test proves GTA 6 comes out exactly the same.
-  George, 24 Dec: "we need to clean a lot more stuff probably", and the how is Claude's call. Claude's choices:
-  **part 1, before STY-2:** the groups, the page and High energy, plus a list of everything else that nothing uses
-  or that repeats another (graphics, styles, parts, presets, pictures, sounds, settings), each with keep, hide or
-  remove and why. George's own files are never touched. **Part 2, after Afterglow:** the Faceless presets
-  move, then Broadsheet goes. Its ink pictures stay, if a faceless video rendered in Afterglow looks right with them.
+- <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
+  [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
+  ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
+  stay, if a faceless video rendered in Afterglow looks right with them. Done when a faceless video renders
+  without Broadsheet and every preset finds its graphics. No graphics are joined, and George's own files are never touched.
+  <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
+  - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
+    them, but the agent and George can add them, and each does something no other does.
+  - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
+  - **Remove in part 2:** the Broadsheet style, its type part and its palette.
+  - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
+  - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
+    together). They repeat the same things on purpose, one set for each kind of look.
+  - **Remove, nothing calls them:** `front-end/src/hooks/useEscapeKey.ts`, and ten calls in `ipc.ts` with no button behind them
+    (`projectSegments`, `projectRippleCuts`, `previewPresentFixed`, `previewHitTest`, `mediaInteropStatus`,
+    `mediaRunParity`, `transcriptDelete`, `projectGraphicCheck`, `soundLibraryUpdate`, `musicLibraryFetch`). Their Rust
+    commands go too where no agent tool or test uses the function under them.
 
 <a id="res"></a>
 ### What video research still misses

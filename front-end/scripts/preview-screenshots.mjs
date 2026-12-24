@@ -349,6 +349,9 @@ try {
     await page.getByRole("tab", { name: "Graphics" }).click();
     await page.getByRole("list", { name: "Graphics to add" }).waitFor();
     await shot("3-graphics");
+    // Behind All: every graphic, in its groups (KIT-14).
+    await page.getByRole("radiogroup", { name: "Which graphics" }).getByText("All", { exact: true }).click();
+    await shot("3-graphics-all");
     // The meme clips (a page of Media).
     await page.getByRole("tab", { name: "Memes" }).click();
     await page.getByText("Belly laugh").waitFor();

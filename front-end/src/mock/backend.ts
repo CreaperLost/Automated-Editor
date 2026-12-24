@@ -256,6 +256,8 @@ const TEMPLATES = [
   job,
   description,
   tags: tags.split(" "),
+  // As `Template::group` sorts them.
+  group: tags.includes("overlay") ? "overlay" : tags.includes("gaming") ? "gaming" : "teaching",
   lengthUs: 4_000_000,
   variables: [],
 }));

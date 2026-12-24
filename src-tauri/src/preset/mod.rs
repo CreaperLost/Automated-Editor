@@ -4,7 +4,7 @@
 //! depth and passes, graphics, export), the style a new project wears, and the method itself:
 //! the agent's steps (`method.md`) and the user's own rules (`rules.md`).
 //!
-//! Presets are kept by the app: built-in ones in code (Tutorial, Gaming, High energy, Shorts, Clips) and the user's in
+//! Presets are kept by the app: built-in ones in code (Tutorial, Gaming, Shorts, Clips) and the user's in
 //! `<config>/AeroEdits/presets/<name>/` (`preset.json`, `method.md`, `rules.md`). A project names
 //! one preset (and one for its shorts) and stores only what it changed from it ([`stored`]): a
 //! value the project never changed follows the preset, also when the preset changes later.
@@ -25,9 +25,7 @@ use serde_json::{Map, Value};
 pub const DEFAULT: &str = "Tutorial";
 /// The preset for story gameplay walkthroughs (GAM-3).
 pub const GAMING: &str = "Gaming";
-/// The preset for high-energy gameplay (HYP-5): Gaming cut tighter, with hits on its moments.
-pub const HIGH_ENERGY: &str = "High energy";
-/// The preset for GTA 6 gaming videos (myths first): High energy with the GTA 6 style's
+/// The preset for GTA 6 gaming videos (myths first): Gaming cut tighter, with the GTA 6 style's
 /// graphics and a pace check.
 pub const GTA6: &str = "GTA 6";
 /// The preset a project's shorts (made from a take) follow unless it picks another.
@@ -224,54 +222,6 @@ pub fn builtin() -> Vec<Preset> {
             ..Preset::default()
         },
         Preset {
-            name: HIGH_ENERGY.into(),
-            description: "A high-energy gameplay video, long form (16:9): Gaming cut tight, \
-                Pop captions with emphasis, camera punch-ins while the player talks, a music \
-                bed, and a hit on each joke, fail, win, shock and reaction (HYP-1, HYP-3)."
-                .into(),
-            style: crate::style::HIGH_ENERGY.into(),
-            // Gaming's, then quicker: the camera takes the frame once the hands rest 2 s while
-            // the player talks (game keys count, the mouse moving doesn't) and punches in, up
-            // to 6 shots a minute; captions on. Numbers are guesses until HYP-7.
-            values: object(serde_json::json!({
-                "audio": { "normalize": true, "matchTakes": true },
-                "layout": { "screenScalePct": 100.0 },
-                "layouts": {
-                    "transitionMs": 0,
-                    "pick": {
-                        "rest": true,
-                        "idleMs": 2000,
-                        "minRestMs": 2000,
-                        "cursorMovesAreActivity": false,
-                        "paced": true,
-                        "shotsPerMinute": 6,
-                        "quiet": true,
-                        "quietMinMs": 3000
-                    }
-                },
-                "captions": { "enabled": true, "maxWords": 3, "minOnScreenMs": 600 },
-                "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
-            })),
-            short: Map::new(),
-            choices: object(serde_json::json!({
-                "review": "fast",
-                "mouthNoises": { "apply": true, "preset": "tight" },
-                "gaps": { "apply": true, "preset": "tight" },
-                "silence": { "apply": false },
-                "fillers": { "apply": true },
-                "layouts": { "apply": true },
-                "zooms": { "apply": false },
-                "moments": { "apply": true, "ai": true },
-                "music": { "apply": true, "query": "energetic" },
-                "chapters": { "apply": true },
-                "graphics": { "apply": false },
-                "export": { "resolution": "1080p", "quality": "high" }
-            })),
-            method: include_str!("methods/high-energy.md").replace("\r\n", "\n"),
-            rules: String::new(),
-            ..Preset::default()
-        },
-        Preset {
             name: SHORTS.into(),
             description: "A vertical short recorded in a new take (camera and microphone): the \
                 long video's footage and graphics under each sentence, captions on."
@@ -345,54 +295,16 @@ pub fn builtin() -> Vec<Preset> {
             ..Preset::default()
         },
     ];
-    let gta6 = gta6(&all);
-    all.push(gta6);
+    all.push(gta6());
     all
 }
 
-/// High energy's values and choices, with the GTA 6 style, its graphics on, and the pace the
+/// Gaming, then quicker: the camera takes the frame once the hands rest 2 s while the player
+/// talks (game keys count, the mouse moving doesn't) and punches in, up to 6 shots a minute; a
+/// hit on each moment and a music bed. With the GTA 6 style, its graphics on, and the pace the
 /// five channels studied keep: something new on screen every 4 s, no 8 s without talking left
 /// at normal speed.
-fn gta6(all: &[Preset]) -> Preset {
-    let base = all
-        .iter()
-        .find(|p| p.name == HIGH_ENERGY)
-        .cloned()
-        .unwrap_or_default();
-    // The game fills the screen: nothing of it is cropped, by the sides or to its window.
-    let mut values = base.values.clone();
-    values.insert(
-        "layout".into(),
-        serde_json::json!({
-            "screenScalePct": 100.0,
-            "screenCropLeft": 0.0,
-            "screenCropTop": 0.0,
-            "screenCropRight": 0.0,
-            "screenCropBottom": 0.0,
-            "windowCrop": false
-        }),
-    );
-    // Short lines of capitals, always centred, with no commas or full stops.
-    values.insert(
-        "captions".into(),
-        serde_json::json!({
-            "enabled": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
-            "uppercase": true, "punctuation": false, "clearCamera": false
-        }),
-    );
-    let mut choices = base.choices.clone();
-    choices.insert(
-        "graphics".into(),
-        serde_json::json!({ "apply": true, "perMinute": 3, "placements": ["full", "overlay"], "sounds": true }),
-    );
-    choices.insert(
-        "pace".into(),
-        serde_json::json!({ "changeEveryS": 4, "quietS": 8 }),
-    );
-    choices.insert(
-        "music".into(),
-        serde_json::json!({ "apply": true, "query": "energetic" }),
-    );
+fn gta6() -> Preset {
     Preset {
         name: GTA6.into(),
         description: "A GTA 6 gameplay video (myths first), long form (16:9), Greek or \
@@ -401,11 +313,57 @@ fn gta6(all: &[Preset]) -> Preset {
             every few seconds."
             .into(),
         style: crate::style::GTA6.into(),
-        values,
-        choices,
+        values: object(serde_json::json!({
+            "audio": { "normalize": true, "matchTakes": true },
+            // The game fills the screen: nothing of it is cropped, by the sides or to its window.
+            "layout": {
+                "screenScalePct": 100.0,
+                "screenCropLeft": 0.0,
+                "screenCropTop": 0.0,
+                "screenCropRight": 0.0,
+                "screenCropBottom": 0.0,
+                "windowCrop": false
+            },
+            "layouts": {
+                "transitionMs": 0,
+                "pick": {
+                    "rest": true,
+                    "idleMs": 2000,
+                    "minRestMs": 2000,
+                    "cursorMovesAreActivity": false,
+                    "paced": true,
+                    "shotsPerMinute": 6,
+                    "quiet": true,
+                    "quietMinMs": 3000
+                }
+            },
+            // Short lines of capitals, always centred, with no commas or full stops.
+            "captions": {
+                "enabled": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
+                "uppercase": true, "punctuation": false, "clearCamera": false
+            },
+            "cleanup": { "secondaryGuard": "keepGameMoments", "actionSensitivity": 0.5 }
+        })),
+        choices: object(serde_json::json!({
+            "review": "fast",
+            "mouthNoises": { "apply": true, "preset": "tight" },
+            "gaps": { "apply": true, "preset": "tight" },
+            "silence": { "apply": false },
+            "fillers": { "apply": true },
+            "layouts": { "apply": true },
+            "zooms": { "apply": false },
+            "moments": { "apply": true, "ai": true },
+            "music": { "apply": true, "query": "energetic" },
+            "chapters": { "apply": true },
+            "graphics": {
+                "apply": true, "perMinute": 3, "placements": ["full", "overlay"], "sounds": true
+            },
+            "pace": { "changeEveryS": 4, "quietS": 8 },
+            "export": { "resolution": "1080p", "quality": "high" }
+        })),
         kinds: scenes::myths(),
         method: include_str!("methods/gta6.md").replace("\r\n", "\n"),
-        ..base
+        ..Preset::default()
     }
 }
 
@@ -936,53 +894,26 @@ mod tests {
         assert!(!preset.method.contains("keepGameMoments"));
     }
 
+    /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved.
     #[test]
-    fn high_energy_is_gaming_quicker_with_its_style_and_the_hype_passes() {
-        let preset = builtin()
-            .into_iter()
-            .find(|p| p.name == HIGH_ENERGY)
-            .unwrap();
+    fn gta_6_is_what_it_was_on_the_high_energy_preset() {
+        let preset = builtin().into_iter().find(|p| p.name == GTA6).unwrap();
         preset.validate().unwrap();
-        assert!(is_builtin("high energy"));
-        let document = reset(
-            &switch(&EditDocument::default(), HIGH_ENERGY).unwrap(),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            document.cleanup.secondary_guard,
-            crate::dsp::SecondaryGuardMode::KeepGameMoments
-        );
-        assert!(document.captions.enabled);
-        let pick = &document.layouts.pick;
-        assert!(pick.paced && pick.rest && pick.quiet && !pick.cursor_moves_are_activity);
-        assert_eq!((pick.idle_ms, pick.shots_per_minute), (2_000, 6));
-        // Its style is a built-in one with the density numbers and Pop captions.
-        let style = crate::style::builtin()
-            .into_iter()
-            .find(|s| s.name == preset.style)
-            .unwrap();
-        style.validate().unwrap();
-        assert_eq!((style.sound.per_minute, style.sound.gap_s), (12, 1.0));
-        assert_eq!(style.captions.style, crate::captions::CaptionStyle::Pop);
-        assert!(style.captions.emphasis);
-        // Tight cuts, a music bed, and the moment passes in the method.
-        assert_eq!(preset.choices["gaps"]["preset"], "tight");
-        assert_eq!(preset.choices["music"]["apply"], true);
-        assert_eq!(preset.choices["moments"]["apply"], true);
-        for pass in [
-            "`moments` `op: find`",
-            "`moments` `op: hype`",
-            "`ai: false`",
-            "`library` `kind: music`",
-        ] {
-            assert!(preset.method.contains(pass), "{pass}");
+        let before: Value =
+            serde_json::from_str(include_str!("../../../test/fixtures/gta6-preset.json")).unwrap();
+        let now = serde_json::to_value(&preset).unwrap();
+        for part in ["values", "choices", "short", "style"] {
+            assert_eq!(now[part], before[part], "{part}");
         }
+        assert!(!is_builtin("high energy"));
+        // The moment passes come after the last cut.
         let find = preset.method.find("op: find").unwrap();
         assert!(preset.method.find("**Fillers").unwrap() < find);
         assert!(find < preset.method.find("op: hype").unwrap());
-        let summary = workflow::summary(&preset);
-        assert!(summary.contains("Look: style High energy"), "{summary}");
+        let document = reset(&switch(&EditDocument::default(), GTA6).unwrap(), None).unwrap();
+        let pick = &document.layouts.pick;
+        assert!(pick.paced && pick.rest && pick.quiet && !pick.cursor_moves_are_activity);
+        assert_eq!((pick.idle_ms, pick.shots_per_minute), (2_000, 6));
     }
 
     #[test]

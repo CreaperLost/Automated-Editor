@@ -1,6 +1,6 @@
 # Preset: GTA 6
 
-A GTA 6 gameplay video, long form (16:9), myths first: High energy's cut, captions and hits,
+A GTA 6 gameplay video, long form (16:9), myths first: a tight cut, captions and hits,
 with this preset's graphics (its `kinds`) for each myth and its verdict. Run the steps in order, with one
 line to the user after each action.
 For the goal: dead time out, something new on screen at least every 4 s (the choices' `pace`),
