@@ -19,7 +19,7 @@ const PAUSE_US: u64 = 2_000_000;
 /// A stretch with nothing changing on screen the pace lists.
 const STILL_US: u64 = 20_000_000;
 const HOOK_MIN_US: u64 = 2_000_000;
-const HOOK_MAX_US: u64 = 15_000_000;
+pub(crate) const HOOK_MAX_US: u64 = 15_000_000;
 /// A fix zoom: gentle, following the mouse.
 const ZOOM_SCALE: f64 = 1.3;
 const WORDS_CHARS: usize = 160;
