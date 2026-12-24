@@ -109,3 +109,9 @@ the MacBook, in the research folder's `style-boards`.
 Cuts by eye against what the tool found: Caylus 21 and 17 (plus 7 that are not cuts), MrRoflWaffles 5 and 3, FoltynGaming 17 and
 13. Together 43 and 33, or 77%. It misses jump cuts in one scene and the change from split to full frame, and takes
 flickering game lights for cuts. Nothing is proven here about long videos.
+
+**Counted again 24 Dec, after the change to the cut finder:** nine stretches of five gaming videos on George's PC, 226
+seconds, every frame at 10 a second looked at. Of 108 cuts it finds 93 (86%) and gives 10 that were not counted, some of
+them small jump cuts missed by eye. Six stretches (80 of the cuts) were used to set the rules; on the three never seen before
+it finds 26 of 28 with 3 extra. The FoltynGaming short, counted more strictly than above: 21 cuts, 17 found, 2 extra. The
+Caylus and MrRoflWaffles shorts were not counted again.

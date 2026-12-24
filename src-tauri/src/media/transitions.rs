@@ -6,12 +6,15 @@
 //!   neighbourhood (median plus spread over ±1 s), or is large on its own, and most of the
 //!   picture changed, so a graphic popping onto part of the frame is not a cut, and neither is
 //!   a one-frame flash. When the change goes on over the next frames (a whip, a flash, a zoom
-//!   through, shots shorter than a frame here) it is one fast transition with its span.
+//!   through, shots shorter than a frame here) it is one fast transition with its span. A frame
+//!   whose blocks can't be found in the one before ([`super::lost`]) is a cut too: a jump inside
+//!   one scene, or in half of a split screen. One where they all can is only the light changing.
 //! - **Dissolves:** 0.3–2 s between two held pictures where every middle frame is a blend of the
 //!   two ends, the share of the first falling steadily. Fades to and from black count.
 //!
 //! The same pass gives the change curve RES-5 shows: how much the picture changes every half
 //! second.
+use super::lost::{self, Lost};
 use super::motion;
 use crate::tied::Tied;
 use serde::{Deserialize, Serialize};
@@ -43,6 +46,13 @@ const CHANGED_HUE: usize = 2;
 /// a montage of quarter-second shots does not raise its own bar.
 const STRONG_CUT: f32 = 0.45;
 const STRONG_SHARE: f32 = 0.5;
+/// A cut or fast transition losing less than this share of its blocks moved nothing: a flash, a
+/// flickering light, a coloured filter.
+const STILL: f32 = 0.1;
+/// A flash is over, and the picture from before it back, within this many frames; one that only
+/// lights the picture up (everything still in place) may take longer to fade.
+const FLASH_MAX: usize = 4;
+const GLOW_MAX: usize = 8;
 /// The most frames one fast transition spans; a longer run of change is busy footage.
 const FAST_MAX: usize = 10;
 /// Dissolve lengths, in steps from the last frame of one picture to the first of the next.
@@ -132,6 +142,14 @@ struct Frame {
     bins: Vec<u8>,
 }
 
+/// What each frame lost against the one before, and where a flash started.
+#[derive(Default)]
+struct Steps {
+    lost: Vec<Lost>,
+    /// Frames the picture changed on and was back as it was soon after.
+    flashes: Vec<usize>,
+}
+
 /// The copy camera moves are measured on: twice the size of the copy cuts are found on.
 const MOTION_W: usize = 2 * W;
 const MOTION_H: usize = 2 * H;
@@ -172,6 +190,10 @@ pub fn measure(path: &Path, stop: &dyn Fn() -> bool) -> Result<Measured, String>
     // steps[i]: how the camera moved from frame i - 1 to frame i.
     let mut steps: Vec<Option<motion::Step>> = Vec::new();
     let mut before: Option<motion::Prepared> = None;
+    let mut blocks = Steps::default();
+    let mut last_grey: Vec<f32> = Vec::new();
+    // Changes that may be a flash: the frame, whether it hid the picture, and the picture before.
+    let mut maybe_flash: Vec<(usize, bool, Vec<f32>)> = Vec::new();
     let mut rgb = vec![0u8; MOTION_W * MOTION_H * 3];
     loop {
         if stop() {
@@ -188,6 +210,31 @@ pub fn measure(path: &Path, stop: &dyn Fn() -> bool) -> Result<Measured, String>
                     hist_distance(&last.hist, &this.hist) >= STRONG_CUT
                         && changed_share(last, &this) >= STRONG_SHARE
                 });
+                let i = frames.len();
+                let step = match i {
+                    0 => Lost::default(),
+                    _ => lost::lost(&last_grey, &grey.px, MOTION_W, MOTION_H),
+                };
+                maybe_flash.retain(|(start, moved, picture)| {
+                    let since = i - start;
+                    if since < 2 {
+                        return true;
+                    }
+                    let back = lost::lost(picture, &grey.px, MOTION_W, MOTION_H);
+                    if back.textured >= lost::ENOUGH && back.share < STILL {
+                        blocks.flashes.push(*start);
+                        return false;
+                    }
+                    since < if *moved { FLASH_MAX } else { GLOW_MAX }
+                });
+                if frames
+                    .last()
+                    .is_some_and(|last| changed_share(last, &this) >= CUT_SHARE)
+                {
+                    maybe_flash.push((i, step.share >= STILL, std::mem::take(&mut last_grey)));
+                }
+                blocks.lost.push(step);
+                last_grey.clone_from(&grey.px);
                 frames.push(this);
                 let now = motion::prepare(grey);
                 let prior = steps.last().copied().flatten();
@@ -213,7 +260,7 @@ pub fn measure(path: &Path, stop: &dyn Fn() -> bool) -> Result<Measured, String>
             log.lines().last().unwrap_or("").trim()
         ));
     }
-    Ok(analyse(&frames, &steps))
+    Ok(analyse(&frames, &steps, &blocks))
 }
 
 /// The cuts' 64×36 RGB copy (each pixel the mean of four) and the moves' 128×72 grey one.
@@ -317,7 +364,7 @@ fn hue_turned(a: u8, b: u8) -> bool {
     coloured && apart >= CHANGED_HUE
 }
 
-fn analyse(frames: &[Frame], steps: &[Option<motion::Step>]) -> Measured {
+fn analyse(frames: &[Frame], steps: &[Option<motion::Step>], blocks: &Steps) -> Measured {
     let every = (CHANGE_STEP_US / STEP_US) as usize;
     let change = (0..frames.len())
         .step_by(every)
@@ -330,7 +377,7 @@ fn analyse(frames: &[Frame], steps: &[Option<motion::Step>]) -> Measured {
         })
         .collect();
     let dissolves = find_dissolves(frames);
-    let cuts = find_cuts(frames, &dissolves);
+    let cuts = by_blocks(find_cuts(frames, &dissolves), &dissolves, blocks);
     let at = |i: usize| i as u64 * STEP_US;
     let mut transitions: Vec<Transition> = cuts
         .into_iter()
@@ -587,6 +634,41 @@ fn find_cuts(frames: &[Frame], dissolves: &[(usize, usize)]) -> Vec<(usize, usiz
     found
 }
 
+/// The cuts the colours show, checked against what the blocks lost: those where nothing moved go,
+/// and the jumps the colours hid come in.
+fn by_blocks(
+    cuts: Vec<(usize, usize)>,
+    dissolves: &[(usize, usize)],
+    blocks: &Steps,
+) -> Vec<(usize, usize)> {
+    let lost = &blocks.lost;
+    let mut kept: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in cuts {
+        let near = start.saturating_sub(1)..(end + 2).min(lost.len());
+        let still = near.clone().all(|i| lost[i].share < STILL)
+            && (start..=end).all(|i| lost.get(i).is_some_and(|l| l.textured >= lost::ENOUGH));
+        if !still && !blocks.flashes.contains(&start) {
+            kept.push((start, end));
+        }
+    }
+    // A flash's way back can look like a jump.
+    let flashes: Vec<(usize, usize)> = blocks
+        .flashes
+        .iter()
+        .map(|&start| (start, start + FLASH_MAX))
+        .collect();
+    for i in lost::jumps(lost) {
+        let inside = |spans: &[(usize, usize)], by: usize| {
+            spans.iter().any(|&(a, b)| i + by >= a && i <= b + by)
+        };
+        if !inside(&kept, 2) && !inside(dissolves, 1) && !inside(&flashes, 0) {
+            kept.push((i, i));
+        }
+    }
+    kept.sort_unstable();
+    kept
+}
+
 /// Dissolves as (first frame changing, first frame fully the next picture).
 fn find_dissolves(frames: &[Frame]) -> Vec<(usize, usize)> {
     let n = frames.len();
@@ -750,7 +832,7 @@ mod tests {
         let mut frames: Vec<Frame> = (0..20).map(|_| solid(20, 40, 200)).collect();
         frames.extend((0..20).map(|_| solid(230, 200, 30)));
         frames[30] = solid(255, 255, 255);
-        let found = analyse(&frames, &[]);
+        let found = analyse(&frames, &[], &Steps::default());
         assert_eq!(
             found.transitions,
             vec![Transition {
@@ -772,7 +854,7 @@ mod tests {
         frames.extend((0..20).map(|_| solid(0x1E, 0x6F, 0xD9)));
         assert!(changed_share(&frames[0], &frames[20]) > 0.9);
         assert_eq!(
-            analyse(&frames, &[]).transitions,
+            analyse(&frames, &[], &Steps::default()).transitions,
             vec![Transition {
                 kind: Kind::Cut,
                 start_us: 2_000_000,
@@ -800,7 +882,9 @@ mod tests {
         let mut frames: Vec<Frame> = (0..20).map(|_| solid(20, 40, 200)).collect();
         frames.extend((0..20).map(|_| frame(&rgb)));
         assert!(changed_share(&plain, &frames[25]) < CUT_SHARE);
-        assert!(analyse(&frames, &[]).transitions.is_empty());
+        assert!(analyse(&frames, &[], &Steps::default())
+            .transitions
+            .is_empty());
     }
 
     #[test]
@@ -812,7 +896,7 @@ mod tests {
             frames.push(blend(&a, &b, 1.0 - k as f32 / 10.0));
         }
         frames.extend((0..20).map(|_| solid(240, 220, 40)));
-        let found = analyse(&frames, &[]).transitions;
+        let found = analyse(&frames, &[], &Steps::default()).transitions;
         assert_eq!(
             found,
             vec![Transition {
@@ -843,7 +927,9 @@ mod tests {
         frames.extend((0..15).map(|_| lit(0.4)));
         assert!(same_edges(&frames[0].grey, &frames[30].grey));
         assert!(!same_edges(&ramp(0).grey, &solid(0, 0, 0).grey));
-        assert!(analyse(&frames, &[]).transitions.is_empty());
+        assert!(analyse(&frames, &[], &Steps::default())
+            .transitions
+            .is_empty());
     }
 
     #[test]
@@ -853,7 +939,7 @@ mod tests {
         frames.push(blend(&a, &b, 0.66));
         frames.push(blend(&a, &b, 0.33));
         frames.extend((0..15).map(|_| solid(0, 0, 0)));
-        let found = analyse(&frames, &[]).transitions;
+        let found = analyse(&frames, &[], &Steps::default()).transitions;
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0].kind, Kind::Dissolve);
     }

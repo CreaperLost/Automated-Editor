@@ -73,6 +73,9 @@ pub struct Research {
     /// in order; `None` for a shot not named yet. Dropped when the shots are found again.
     #[serde(default)]
     pub shot_types: Option<Vec<Option<String>>>,
+    /// Which cut finder found them ([`CUT_FINDER`]).
+    #[serde(default)]
+    pub cut_finder: u32,
     /// When it was downloaded (RFC 3339).
     #[serde(default)]
     pub researched: String,
@@ -101,6 +104,10 @@ struct Piece {
     end_us: u64,
     text: String,
 }
+
+/// Raised when cuts are found another way: a video researched before gets its cuts found again,
+/// unless its shots are named already (the names belong to the shots found then).
+pub const CUT_FINDER: u32 = 2;
 
 /// Where research is kept.
 pub fn root() -> PathBuf {
@@ -277,12 +284,16 @@ fn name_looks(
 }
 
 fn is_measured(research: &Research) -> bool {
-    research.transitions.is_some() && research.change.is_some() && research.moves.is_some()
+    research.transitions.is_some()
+        && research.change.is_some()
+        && research.moves.is_some()
+        && (research.cut_finder == CUT_FINDER || research.shot_types.is_some())
 }
 
 fn keep(research: &mut Research, found: transitions::Measured) {
     // Named for the shots found before: they may not line up with these.
     research.shot_types = None;
+    research.cut_finder = CUT_FINDER;
     research.transitions = Some(found.transitions);
     research.moves = Some(found.moves);
     research.change = Some(found.change);

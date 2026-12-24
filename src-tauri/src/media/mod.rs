@@ -4,6 +4,7 @@ pub mod caption_read;
 pub mod declick;
 pub mod ffmpeg;
 pub mod graphics_read;
+pub mod lost;
 pub mod motion;
 pub mod polish;
 pub mod room_tone;
