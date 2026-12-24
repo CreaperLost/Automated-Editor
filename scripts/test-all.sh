@@ -100,6 +100,14 @@ rust_part() {
     skip clippy "clippy" "not installed (rustup component add clippy)"
   fi
   step rust "Rust tests" "$tests" --skip smoke::
+  # The mistakes George reported, by name (test/past-mistakes.json): seconds.
+  local python
+  for python in python3 python; do
+    if "$python" -c "" >/dev/null 2>&1; then
+      step rust "past mistakes" "$python" "$root/scripts/past-mistakes.py" --tests "$tests"
+      break
+    fi
+  done
   if ((quick)); then
     skip rust "GPU tests" "--quick"
     skip rust "smoke exports" "--quick"

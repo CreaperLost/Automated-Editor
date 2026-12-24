@@ -671,6 +671,26 @@ mod tests {
         );
     }
 
+    /// George, 23 Dec: no frozen pictures in a GTA 6 video, an arrow goes over the moving one.
+    #[test]
+    #[ignore = "a past mistake still open (AUTO-4): run by scripts/past-mistakes.sh"]
+    fn a_gta6_video_never_freezes_the_picture() {
+        let mut document = take();
+        document.preset = crate::preset::GTA6.into();
+        let moments = [
+            moment(20 * S, Kind::Shock, 0.9),
+            moment(120 * S, Kind::Fail, 0.95),
+        ];
+        let hits = plan(&document, &moments, &sounds(), &[], 12, 1_500_000);
+        assert_eq!(hits.len(), 2);
+        let frozen = hits
+            .iter()
+            .flat_map(|h| &h.extras)
+            .filter(|e| e.kind == EffectKind::Freeze)
+            .count();
+        assert_eq!(frozen, 0, "frozen pictures");
+    }
+
     /// Shocks 1.7 s apart get a pop every other hit (the pop gap): the pops still take the
     /// kind's words in turn (the G5 dogfood had four "WHAT?!" in a row).
     #[test]

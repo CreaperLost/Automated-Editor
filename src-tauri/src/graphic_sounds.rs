@@ -183,6 +183,44 @@ mod tests {
         }
     }
 
+    /// George, 23 Dec: the same right and wrong sound at every myth. Each verdict takes the
+    /// sound of its job used least so far, so none comes twice in a row.
+    #[test]
+    fn verdicts_take_another_sound_each_time() {
+        let dir = tempfile::tempdir().unwrap();
+        for result in ["busted", "confirmed"] {
+            let root = dir.path().join(result);
+            std::fs::create_dir_all(&root).unwrap();
+            let library = dir.path().join("sounds");
+            let mut document = EditDocument::from_recording(crate::sequence::tests::recording(
+                "rec",
+                60_000_000,
+                &[],
+            ))
+            .unwrap();
+            document.preset = crate::preset::GTA6.into();
+            let mut heard = Vec::new();
+            for n in 1..=6 {
+                // The graphic's own clip isn't on this timeline: only the sounds matter here.
+                let (next, name) = with_sound(
+                    &document,
+                    &root,
+                    &library,
+                    Some("myth-verdict"),
+                    "",
+                    result,
+                    "none",
+                    n * 8_000_000,
+                )
+                .unwrap()
+                .unwrap();
+                document = next;
+                heard.push(name);
+            }
+            assert!(heard.windows(2).all(|w| w[0] != w[1]), "{heard:?}");
+        }
+    }
+
     #[test]
     fn gaming_presets_want_sounds_and_tutorials_do_not() {
         let wants = |name: &str| {

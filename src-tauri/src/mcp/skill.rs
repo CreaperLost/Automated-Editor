@@ -671,6 +671,43 @@ mod tests {
         );
     }
 
+    /// George, 23 Oct: the agent kept asking what the preset already answered. Every guide says
+    /// a held choice runs without asking, and holds no question whose answer is saved.
+    #[test]
+    fn no_guide_asks_what_the_preset_already_answers() {
+        for preset in preset::builtin() {
+            for auto in [false, true] {
+                let text = compose_preset(&preset, auto, true);
+                assert!(
+                    text.contains("A choice the preset holds runs as set: don't ask about it"),
+                    "{}",
+                    preset.name
+                );
+                if preset.choices.is_empty() {
+                    continue;
+                }
+                assert!(
+                    text.contains("run them as set without asking"),
+                    "{}",
+                    preset.name
+                );
+                assert!(
+                    !text.contains("ask the method's questions"),
+                    "{}",
+                    preset.name
+                );
+                // The questions a choice answers stand under their condition.
+                for line in text.lines().filter(|l| l.contains("ask the review depth")) {
+                    assert!(
+                        line.contains("Only when the choices have no `review`"),
+                        "{}: {line}",
+                        preset.name
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_copy_s_own_settings_win_over_the_method_it_kept() {
         let mut gaming = preset::builtin()
