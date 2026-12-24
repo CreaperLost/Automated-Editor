@@ -5145,17 +5145,63 @@ pub struct GraphicsArgs {
     /// false: without the rules (read before in this conversation).
     #[serde(default)]
     pub rules: Option<bool>,
-    /// Only those with these words or tags (`gta myth`).
+    /// Only those with these words or tags (`gta myth`), of every one.
     #[serde(default)]
     pub query: Option<String>,
+    /// Every template, not only the preset's.
+    #[serde(default)]
+    pub all: bool,
+    /// Only the rules for writing one of your own.
+    #[serde(default)]
+    pub own: bool,
+}
+
+/// One template or library item in the list, whole.
+fn graphic_line(name: &str, about: &str, variables: &[crate::graphics::VariableDecl]) -> String {
+    format!("- {name}: {about} {}", variable_list(variables))
+}
+
+/// The graphics the open project's preset uses (its kinds', its style's own for them and the
+/// templates its method names), and the preset's name; none without a project or when the
+/// preset names none.
+fn preset_graphics(ctx: &Ctx) -> Option<(String, Vec<String>)> {
+    let (preset, style) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok((crate::preset::of(document), crate::style::of(document)))
+    })
+    .ok()?;
+    let named: Vec<String> = preset
+        .kinds
+        .iter()
+        .flat_map(|k| style.own_for(&k.name).chain(&k.graphics))
+        .cloned()
+        .chain(
+            crate::graphics::templates::all()
+                .iter()
+                .filter(|t| preset.method.contains(&format!("`{}`", t.name)))
+                .map(|t| t.name.to_string()),
+        )
+        .collect();
+    (!named.is_empty()).then_some((preset.name, named))
 }
 
 fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicsArgs = params(args)?;
     let runtime = crate::graphics::runtime::status();
-    let query = args.query.as_deref().unwrap_or_default();
+    if args.own {
+        return text(super::skill::own_graphic_guide());
+    }
+    let query = args.query.as_deref().unwrap_or_default().trim();
     let mut templates = crate::graphics::templates::views();
     templates.retain(|t| t.matches(query));
+    // Asked for by word, or all: whole. Else only what the preset uses, the rest by name: the
+    // whole list is the longest answer there is, and an edit uses a few of them.
+    let whole = args.all || !query.is_empty();
+    let ours = preset_graphics(ctx);
+    let is_ours = |names: &[&str]| {
+        ours.as_ref()
+            .is_some_and(|(_, ours)| ours.iter().any(|o| names.iter().any(|n| o == n)))
+    };
     let in_project = match current(ctx) {
         Ok(open) => commands::graphics::project_graphics_list_impl(ctx.state, open.handle)?,
         Err(_) => Vec::new(),
@@ -5192,53 +5238,92 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             "not installed: ask the user, then call graphics_install".to_string()
         }
     )];
-    lines.push(
-        "Templates (name [tags], length: what it is; its variables and their defaults; besides these, \
-         each takes the colours `background`, `text`, `accent`, which the style sets):"
-            .into(),
-    );
-    lines.extend(templates.iter().map(|t| {
-        format!(
-            "- {} [{}], {}: {}. {} {}",
-            t.name,
-            t.tags.join(" "),
-            seconds(t.length_us),
-            t.job,
-            t.description,
-            variable_list(&t.variables)
+    let (shown, others): (Vec<_>, Vec<_>) = templates
+        .iter()
+        .partition(|t| whole || is_ours(&[t.name.as_str()]));
+    if !shown.is_empty() {
+        lines.push(format!(
+            "{} (name [tags], length: what it is; its variables and their defaults; besides \
+             these, each takes the colours `background`, `text`, `accent`, which the style sets):",
+            match &ours {
+                Some((preset, _)) if !whole => format!("Templates the preset {preset} uses"),
+                _ => "Templates".into(),
+            }
+        ));
+    }
+    lines.extend(shown.iter().map(|t| {
+        graphic_line(
+            &format!(
+                "{} [{}], {}",
+                t.name,
+                t.tags.join(" "),
+                seconds(t.length_us)
+            ),
+            &format!("{}. {}", t.job, t.description),
+            &t.variables,
         )
     }));
+    if !others.is_empty() {
+        const HOW: &str =
+            "`query` with a name or a word gives its variables, `all: true` every one";
+        // A preset with no kinds says nothing about which fit: what each is for, in a few words.
+        lines.push(match shown.is_empty() {
+            true => format!(
+                "The preset names no graphics of its own. Every template and its job ({HOW}): {}.",
+                others
+                    .iter()
+                    .map(|t| format!("{} ({})", t.name, t.job.to_lowercase()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            false => format!(
+                "Also in the app ({HOW}): {}.",
+                others
+                    .iter()
+                    .map(|t| t.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        });
+    }
     let mut library = crate::graphics::library::list(&crate::graphics::library::dir());
     library.retain(|item| item.matches(query));
     if library.is_empty() {
-        lines.push(if query.trim().is_empty() {
+        lines.push(if query.is_empty() {
             "Library: empty.".into()
         } else {
             format!("Library: nothing for \"{query}\".")
         });
     } else {
         lines.push(
-            "Library (name and id [tags], length: when to use it; its variables and their defaults):"
+            "Library (name and id [tags], length: when to use it; its variables and their \
+             defaults, or how to get them):"
                 .into(),
         );
         lines.extend(library.iter().map(|item| {
-            format!(
-                "- {} ({}){}, {}{}: {} {}",
-                item.item.name,
-                item.id,
-                if item.item.tags.is_empty() {
-                    String::new()
-                } else {
-                    format!(" [{}]", item.item.tags.join(" "))
-                },
-                seconds(item.item.length_us),
-                if item.item.general {
-                    ""
-                } else {
-                    ", as is (not general)"
-                },
-                sentence(&item.item.use_when),
-                variable_list(&item.variables)
+            let about = sentence(&item.item.use_when);
+            if !(whole || is_ours(&[item.id.as_str(), item.item.name.as_str()])) {
+                return format!("- {} ({}): {about} (`query`)", item.item.name, item.id);
+            }
+            graphic_line(
+                &format!(
+                    "{} ({}){}, {}{}",
+                    item.item.name,
+                    item.id,
+                    if item.item.tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", item.item.tags.join(" "))
+                    },
+                    seconds(item.item.length_us),
+                    if item.item.general {
+                        ""
+                    } else {
+                        ", as is (not general)"
+                    }
+                ),
+                &about,
+                &item.variables,
             )
         }));
     }
@@ -9790,12 +9875,87 @@ mod tests {
         let full = call(&ctx, "graphics", json!({})).unwrap();
         let list = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
         let rules = super::super::skill::graphics_guide(false);
+        // How to write one of your own comes only when asked for, and is not lost.
+        let own = call(&ctx, "graphics", json!({ "own": true })).unwrap();
+        for said in [
+            "AeroMotion.timeline()",
+            "three passes",
+            "graphic_templatize",
+        ] {
+            assert!(own.contains(said) && !full.contains(said), "{said}");
+        }
+        assert!(full.contains("`own: true`") && !own.contains("Renderer:"));
         assert!(full.starts_with(&rules[..200]));
         assert!(
             !list.contains(&rules[..200]) && list.starts_with("Renderer:"),
             "{list}"
         );
         assert!(list.len() + rules.len() <= full.len() + 2);
+    }
+
+    /// AUTO-4: the list is the preset's graphics; the rest by name, and whole when asked.
+    /// `cargo test --lib graphics_are_listed_for -- --nocapture` prints the sizes.
+    #[test]
+    fn graphics_are_listed_for_the_preset_and_every_one_when_asked() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let wear = |preset: &str| {
+            let open = opened(&ctx).unwrap();
+            commands::preset::project_preset_set_impl(
+                ctx.state,
+                open.handle,
+                open.revision,
+                preset.into(),
+                commands::preset::PresetTarget::Video,
+            )
+            .unwrap();
+        };
+        let line = |name: &str| format!("\n- {name} [");
+        for preset in ["GTA 6", "Tutorial", "Gaming"] {
+            wear(preset);
+            let first = call(&ctx, "graphics", json!({})).unwrap();
+            let all = call(&ctx, "graphics", json!({ "all": true })).unwrap();
+            eprintln!("{preset}: {} characters, all {}", first.len(), all.len());
+            for t in crate::graphics::templates::all() {
+                assert!(all.contains(&line(t.name)), "{} in the full list", t.name);
+                // Nothing is hidden: at least its name.
+                assert!(first.contains(t.name), "{preset}: {}", t.name);
+            }
+            assert!(first.contains("`all: true`"));
+            assert!(first.len() * 3 < all.len() * 2, "{preset}");
+        }
+        // No kinds: every template by its job, none whole.
+        let gaming = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(
+            gaming.contains("names no graphics of its own")
+                && gaming.contains("count-up (pin one number)")
+                && !gaming.contains("Variables:"),
+            "{gaming}"
+        );
+        // A word finds any of them, whole, whatever the preset.
+        let found = call(
+            &ctx,
+            "graphics",
+            json!({ "rules": false, "query": "count-up" }),
+        )
+        .unwrap();
+        assert!(found.contains(&line("count-up")) && !found.contains(&line("title")));
+        wear("GTA 6");
+        let gta = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(
+            gta.contains("the preset GTA 6 uses")
+                && gta.contains(&line("myth-card"))
+                && !gta.contains(&line("count-up")),
+            "{gta}"
+        );
+        // What the method names is there too, kind or not.
+        wear("Tutorial");
+        let tutorial = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(tutorial.contains(&line("video-map")) && tutorial.contains(&line("app-click")));
     }
 
     #[test]

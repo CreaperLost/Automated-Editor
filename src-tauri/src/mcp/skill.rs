@@ -23,15 +23,37 @@ const EXPORT: &str = include_str!("skill/export.md");
 const GRAPHICS: &str = include_str!("skill/graphics.md");
 
 /// The graphics rules `graphics` gives: the `<!-- shorts -->` block (how graphics show in a
-/// 9:16 short) only for a project with shorts.
+/// 9:16 short) only for a project with shorts, and the `<!-- own -->` blocks (writing one
+/// from scratch, keeping it in the library) only when asked for ([`own_graphic_guide`]).
 pub fn graphics_guide(shorts: bool) -> String {
-    let mut out = Vec::new();
+    let mut out: Vec<&str> = Vec::new();
     let mut dropping = false;
     for line in GRAPHICS.trim().lines() {
         match line.trim() {
             "<!-- shorts -->" => dropping = !shorts,
-            "<!-- /shorts -->" => dropping = false,
+            "<!-- own -->" => dropping = true,
+            "<!-- /shorts -->" | "<!-- /own -->" => dropping = false,
+            // No second blank line where a block went.
+            "" if out.last().is_none_or(|l| l.is_empty()) => {}
             _ if !dropping => out.push(line.trim_end_matches('\r')),
+            _ => {}
+        }
+    }
+    out.join("\n").trim_end().to_string()
+}
+
+/// The rules for writing a graphic of one's own and keeping it: `graphics` `own: true`.
+pub fn own_graphic_guide() -> String {
+    let mut out = vec!["# Writing a graphic of your own".to_string()];
+    let mut own = false;
+    for line in GRAPHICS.trim().lines() {
+        match line.trim() {
+            "<!-- own -->" => {
+                own = true;
+                out.push(String::new());
+            }
+            "<!-- /own -->" => own = false,
+            _ if own => out.push(line.trim_end_matches('\r').to_string()),
             _ => {}
         }
     }
