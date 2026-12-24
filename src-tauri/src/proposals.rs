@@ -514,7 +514,11 @@ pub fn propose_cuts(
     if inputs.len() > MAX_ITEMS {
         return Err(format!("At most {MAX_ITEMS} cuts in one batch"));
     }
-    let transcript = store::load_transcript(reader.root(), stream)?;
+    // Cuts by time alone name no sound when nothing is transcribed.
+    let transcript = match stream {
+        "" => None,
+        stream => store::load_transcript(reader.root(), stream)?,
+    };
     let mut items = Vec::with_capacity(inputs.len());
     let mut ranges = Vec::new();
     for (index, input) in inputs.into_iter().enumerate() {
@@ -2060,6 +2064,38 @@ mod tests {
             let error = accept(reader, proposals, &id, revision, None, false, false).unwrap_err();
             assert!(error.contains("older transcript"), "{error}");
             assert_eq!(revision_and_length(reader), (revision, length));
+        });
+    }
+
+    /// MAC-18: a recording with nothing transcribed can still be cut by time.
+    #[test]
+    fn time_ranges_are_cut_without_any_transcript() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = project(dir.path());
+        with(&state, |reader, proposals| {
+            std::fs::remove_dir_all(reader.root().join(store::TRANSCRIPTS_DIR)).unwrap();
+            let (revision, length) = revision_and_length(reader);
+            // The tool names no sound when none is transcribed.
+            let cut = CutInput {
+                start_us: Some(100_000),
+                end_us: Some(400_000),
+                ..Default::default()
+            };
+            let id =
+                propose_cuts(reader, proposals, "a", revision, "", None, vec![cut], "").unwrap();
+            let shown = view(reader, proposals);
+            assert!(!shown.batches[0].stale);
+            accept(reader, proposals, &id, revision, None, false, false).unwrap();
+            assert_eq!(revision_and_length(reader).1, length - 300_000);
+            // By words there is still nothing to cut.
+            let revision = reader.document().revision;
+            let by_words = vec![words("w-1", "w-1", "")];
+            assert!(
+                propose_cuts(reader, proposals, "a", revision, "", None, by_words, "").is_err()
+            );
         });
     }
 
