@@ -64,6 +64,9 @@ jobs:
       - name: Check the environment (scripts/check-env.sh --quick)
         if: steps.parts.outputs.parts != ''
         run: bash scripts/check-env.sh --quick
+      # The roadmap check reads every commit's message and file names, not the files.
+      - name: Get the rest of the history
+        run: git fetch --quiet --unshallow --filter=blob:none origin
       - name: Run the checks (scripts/test-all.sh)
         run: bash scripts/test-all.sh ${{ steps.parts.outputs.mode }}
         env:

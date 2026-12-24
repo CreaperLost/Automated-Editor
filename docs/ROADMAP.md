@@ -12,11 +12,12 @@ Sizes: S is about two days, M a week, L more than a week. The longer specs this 
 Gone through item by item with George on 24 December.
 
 Take the first block that is not done. **Talk** means: talk with George before building.
+**First run `python scripts/roadmap_status.py`:** it lists the work on other branches that this page can't show yet.
 
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4), then [REC-1](#rec-1) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece), then [REC-1](#rec-1) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
@@ -54,9 +55,11 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     follows the playhead and gives way to the finished video in the same place (24 Dec, M1).
 
 <a id="auto-4"></a>
-## AUTO-4: the AI side, for tokens and reliability (L). Talk first
+## AUTO-4: the AI side, for tokens and reliability (L). Four pieces built, talk before more
 
-George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is built before the talk.
+George, 23 Dec: "We need to discuss it. We need to do it right." The talk was on 24 Dec, and he had
+four pieces built: the short graphics guide, retakes listed once, chapters on cut words, and the list of parts for GTA 6
+myths (item 1). They are on the branch `claude/auto-4-parts`, not merged yet. Nothing else here is built before he picks it.
 
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
@@ -104,6 +107,8 @@ likes at least as much, with a test for each rule moved.
   Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
   from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
   those two palettes and no rose. **The green sample is good (George, 24 Dec)**, movement and glow included: keep the look.
+  **Where it is (25 Dec):** all on the branch `claude/styles-afterglow-workbench`, not merged. Afterglow itself is done there.
+  Its three graphics and all of Workbench are half done: never compiled to the end, no card pictures, and `glow-path` fails its checks.
   Left: the hollow white captions over a white page, the new graphics' checks, 9:16, and the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
 - <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
