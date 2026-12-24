@@ -18,7 +18,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
-| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2 and RES-3](#res) |
+| 4. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
@@ -108,8 +108,9 @@ likes at least as much, with a test for each rule moved.
   Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
   Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
   parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
-  Afterglow stills drawn 24 Dec for George's pick (orange, teal or rose; not in the repository): Inter with one
-  slanted Newsreader word, near-black, and a glow from below that rises with each step. Check the slanted letters in Greek.
+  Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
+  from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
+  those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
 - <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
   [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
@@ -128,10 +129,6 @@ likes at least as much, with a test for each rule moved.
 <a id="res"></a>
 ### What video research still misses
 
-- <a id="res-3"></a>**RES-3, the last check (S).** [Built 24 Dec](architecture.md#res-3): jump cuts, split-to-full
-  changes, flashes that are no cuts, one-word captions. Two of the three shorts of
-  [the count](style-references.md#the-hand-count-res-3) (Caylus, MrRoflWaffles) are not on George's PC: with his yes to
-  download them, count again. The goal is within 10%.
 - <a id="res-2"></a>**RES-2 (next):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
   24 Dec: FoltynGaming, "Busting 33 MYTHS In GTA 6!" (`bFFST0lu-jM`, already researched on his PC).
 
