@@ -78,8 +78,7 @@ When the video is gameplay (the Gaming preset, or game sound beside the voice), 
 has no words: give pieces by time (`fromUs`/`toUs`, edited microseconds) from `storyboard`
 `board: fine` (its inputs and game sound show where the action is). Formats, each one idea:
 - **Stunt attempts:** a piece per attempt, split where the game restarts; fails first, the
-  landing last; `replay` with `clip` and `piece` (the landing) plays its last seconds again
-  slowly (`replayS` 2-4, `speed` 0.5).
+  landing last.
 - **Two at once:** `stack` with `title` and two `pieces`, `alignUs` a moment in each (the jump,
   the shot): top and bottom play in step, the top one heard. For a race, before and after, two
   routes.

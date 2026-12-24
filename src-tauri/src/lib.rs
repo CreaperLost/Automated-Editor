@@ -2296,28 +2296,6 @@ fn project_clip_frame(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn project_clip_replay(
-    state: State<'_, AppState>,
-    project_handle: String,
-    expected_revision: u64,
-    clip: String,
-    piece: Option<usize>,
-    seconds: f64,
-    speed: f64,
-) -> Result<project::OpenedProject, String> {
-    commands::project_clip_replay_impl(
-        &state,
-        project_handle,
-        expected_revision,
-        clip,
-        piece,
-        seconds,
-        speed,
-    )
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
 fn project_clip_stack(
     state: State<'_, AppState>,
     project_handle: String,
@@ -4604,7 +4582,6 @@ pub fn run() {
             project_clip_add_words,
             project_clip_arrange,
             project_clip_frame,
-            project_clip_replay,
             project_clip_stack,
             project_short_from_take,
             project_short_footage,

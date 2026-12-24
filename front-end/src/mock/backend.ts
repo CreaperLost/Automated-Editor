@@ -675,7 +675,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project") return project();
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
-  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (["project_clip_frame", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
     // Named as the short it is, as the app does: the page asks again for a view that is not.

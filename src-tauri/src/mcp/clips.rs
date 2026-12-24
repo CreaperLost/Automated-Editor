@@ -33,8 +33,7 @@ pub static TOOLS: [ToolDef; 2] = [
             pieces. A clip keeps its own timeline: after the video's edit changes, `resync` \
             with `clip` takes the video's cuts again (each piece's; its own cuts go). \
             Gameplay: pieces by time (`fromUs`/`toUs`) where nothing is said; `frame` with \
-            `clip` (and `piece`) and `focusX`/`focusY`/`zoom` keeps a HUD out; `replay` with \
-            `clip` (and `piece`) plays its last `replayS` again at `speed`; `stack` with \
+            `clip` (and `piece`) and `focusX`/`focusY`/`zoom` keeps a HUD out; `stack` with \
             `title`, two `pieces` and `alignUs` makes a clip of them stacked, in step.",
         schema: schema::<ClipsArgs>,
         read_only: false,
@@ -215,8 +214,6 @@ pub enum ClipsOp {
     Lively,
     /// `clip`'s screen (or a `piece`'s) framed by hand: `focusX`, `focusY`, `zoom`.
     Frame,
-    /// The end of `clip` (or of a `piece`) played again slowly.
-    Replay,
     /// A new clip of two `pieces` stacked, lined up on `alignUs`.
     Stack,
 }
@@ -225,7 +222,7 @@ pub enum ClipsOp {
 #[serde(rename_all = "camelCase")]
 pub struct ClipsArgs {
     /// list (default), create, find, range, add, arrange, resync, rename, remove, lively,
-    /// frame, replay or stack.
+    /// frame or stack.
     #[serde(default)]
     pub op: ClipsOp,
     /// range, add, arrange, resync, rename, remove: the clip's id or title.
@@ -245,7 +242,7 @@ pub struct ClipsArgs {
     pub from_us: Option<u64>,
     #[serde(default)]
     pub to_us: Option<u64>,
-    /// frame, replay: a piece's number (from 1); absent is the whole clip.
+    /// frame: a piece's number (from 1); absent is the whole clip.
     #[serde(default)]
     pub piece: Option<usize>,
     /// frame: the point to centre on, 0-1 across and down the picture, and how close (1 to
@@ -256,11 +253,6 @@ pub struct ClipsArgs {
     pub focus_y: Option<f32>,
     #[serde(default)]
     pub zoom: Option<f32>,
-    /// replay: how many seconds of the end play again (default 3) and how slow (default 0.5).
-    #[serde(default)]
-    pub replay_s: Option<f64>,
-    #[serde(default)]
-    pub speed: Option<f64>,
     /// stack: a moment in each of the two pieces (edited microseconds) that play together.
     /// Default: their starts.
     #[serde(default)]
@@ -435,7 +427,6 @@ fn clips(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ClipsOp::Add => add_to_clip(ctx, args),
         ClipsOp::Arrange => arrange_clip(ctx, args),
         ClipsOp::Frame => frame_clip(ctx, args),
-        ClipsOp::Replay => replay_clip(ctx, args),
         ClipsOp::Stack => stack_clip(ctx, args),
         ClipsOp::Range | ClipsOp::Resync | ClipsOp::Rename | ClipsOp::Remove => {
             change_clip(ctx, args)
@@ -520,7 +511,7 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
 }
 
 /// What a clip's own timeline does beyond playing the video (GAM-1), on its own clock: the
-/// stretches framed by hand, the replays, and the stretch of the video stacked below.
+/// stretches framed by hand, and the stretch of the video stacked below.
 fn own_notes(document: &crate::project::revision::EditDocument, clip: &Short) -> String {
     use crate::sequence::Clip;
     let Some(own) = clip.edit.as_ref() else {
@@ -539,10 +530,6 @@ fn own_notes(document: &crate::project::revision::EditDocument, clip: &Short) ->
     let framed = spans(&|c| clip.layout.screen_clips.contains_key(&c.id));
     if !framed.is_empty() {
         notes.push(format!("framed by hand {framed}"));
-    }
-    let replays = spans(&|c| c.id.contains("-replay"));
-    if !replays.is_empty() {
-        notes.push(format!("replay {replays}"));
     }
     // The bottom half, where it is in the video now (a still has no place of its own).
     let bottom: Vec<&Clip> = own
@@ -966,38 +953,6 @@ fn frame_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
                 short.title
             ),
         };
-        Ok((shorts, line))
-    })?;
-    save(ctx, &before, shorts)?;
-    text(applied(ctx, "clips", &before, vec![line])?)
-}
-
-fn replay_clip(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
-    let before = opened(ctx)?;
-    let wanted = args
-        .clip
-        .as_deref()
-        .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
-    let clip = named_of(ctx, wanted, Kind::Clip)?;
-    let speed = args.speed.unwrap_or(0.5);
-    let (shorts, line) = with_reader(ctx.state, |reader| {
-        let mut shorts = reader.document().shorts.clone();
-        let (i, (start, to)) = crate::shorts::replay_clip(
-            reader.document(),
-            &mut shorts,
-            &clip.id,
-            args.piece,
-            args.replay_s.unwrap_or(3.0),
-            speed,
-        )?;
-        let short = &shorts[i];
-        let line = format!(
-            "Clip \"{}\": {}-{} of its own timeline plays again at {speed}x right after, with no sound; now {:.1} s.",
-            short.title,
-            clock(start),
-            clock(to),
-            short.edit.as_ref().map_or(0, |e| e.sequence.duration_us()) as f64 / 1e6
-        );
         Ok((shorts, line))
     })?;
     save(ctx, &before, shorts)?;

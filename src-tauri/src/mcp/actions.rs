@@ -8417,10 +8417,10 @@ mod tests {
         );
     }
 
-    /// GAM-1: gameplay clips by time, framed by hand, with a slow replay, two stacked, and a
+    /// GAM-1: gameplay clips by time, framed by hand, two stacked, and a
     /// ranking card on a clip's own timeline.
     #[test]
-    fn gameplay_clips_take_time_framing_replays_stacks_and_cards() {
+    fn gameplay_clips_take_time_framing_stacks_and_cards() {
         if !crate::media::ffmpeg::available() {
             return;
         }
@@ -8471,8 +8471,6 @@ mod tests {
             })
             .unwrap()
         };
-        let length =
-            |clip: &crate::shorts::Short| clip.edit.as_ref().unwrap().sequence.duration_us();
 
         let made = call(
             &ctx,
@@ -8535,25 +8533,8 @@ mod tests {
         )
         .is_err());
 
-        let before = length(&stunts);
-        let replayed = call(
-            &ctx,
-            "clips",
-            json!({ "op": "replay", "clip": "Stunts", "piece": 2, "replayS": 1.0 }),
-        )
-        .unwrap();
-        assert!(replayed.contains("at 0.5x"), "{replayed}");
-        let after = length(&clip_of("Stunts"));
-        assert!(
-            (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
-            "{before} -> {after}"
-        );
-        // The replay keeps the piece's framing.
-        let slow = screen_uv(after - 1_000_000);
-        assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
         let listed = call(&ctx, "clips", json!({})).unwrap();
         assert!(listed.contains(", framed by hand "), "{listed}");
-        assert!(listed.contains(", replay 0:03.50-0:05.50"), "{listed}");
         let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
         assert!(unframed.contains("own framing again"), "{unframed}");
         assert!(clip_of("Stunts").layout.screen_clips.is_empty());
@@ -8640,33 +8621,6 @@ mod tests {
             .screen_clips
             .values()
             .all(|f| f.zoom == 2.0 && f.focus_x == 0.2));
-        let before = length(&clip_of("Stunts"));
-        let replayed = commands::project_clip_replay_impl(
-            ctx.state,
-            open.handle.clone(),
-            framed.revision,
-            id_of("Stunts"),
-            Some(1),
-            1.0,
-            0.25,
-        )
-        .unwrap();
-        let after = length(&clip_of("Stunts"));
-        assert!(
-            (after as i64 - (before + 4_000_000) as i64).abs() < 50_000,
-            "{before} -> {after}"
-        );
-        assert!(commands::project_clip_replay_impl(
-            ctx.state,
-            open.handle.clone(),
-            replayed.revision,
-            id_of("Stunts"),
-            None,
-            20.0,
-            0.5,
-        )
-        .unwrap_err()
-        .contains("0.5 to 10 s"));
         let whole = |title: &str, at: u64| commands::StackPart {
             clip: id_of(title),
             piece: None,
@@ -8675,7 +8629,7 @@ mod tests {
         let stacked = commands::project_clip_stack_impl(
             ctx.state,
             open.handle.clone(),
-            replayed.revision,
+            framed.revision,
             "Twice".into(),
             whole("Both", 0),
             whole("Both", 0),

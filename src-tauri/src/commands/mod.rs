@@ -2292,24 +2292,6 @@ pub fn project_clip_frame_impl(
     })
 }
 
-/// Plays the last `seconds` of clip `clip` (or of its `piece`, from 1) again right after, at
-/// `speed`, with no sound (GAM-1).
-pub fn project_clip_replay_impl(
-    state: &AppState,
-    project_handle: String,
-    expected_revision: u64,
-    clip: String,
-    piece: Option<usize>,
-    seconds: f64,
-    speed: f64,
-) -> Result<OpenedProject, String> {
-    mutate_opened(state, project_handle, |reader| {
-        let mut shorts = reader.document().shorts.clone();
-        crate::shorts::replay_clip(reader.document(), &mut shorts, &clip, piece, seconds, speed)?;
-        reader.set_shorts(expected_revision, shorts)
-    })
-}
-
 /// One half of a stacked clip: a clip, or one of its pieces (from 1), and the moment in it
 /// (microseconds from its start) to line up with the other half's.
 #[derive(Clone, Debug, Deserialize)]

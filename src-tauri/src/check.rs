@@ -1892,8 +1892,8 @@ const REPEAT_MIN_US: u64 = 1_000_000;
 
 /// The same part of one recording or video shown twice, at different moments: a viewer sees the
 /// scene again. Stills and graphics repeat freely; two copies on screen at once (a background
-/// copy under the picture) are a look, not a repeat; nor is a copy played slower, a replay
-/// (GAM-1); nor is an opening teaser, the hook the retention review copies to the start (RET-2).
+/// copy under the picture) are a look, not a repeat; nor is a copy played slower
+/// (slow motion); nor is an opening teaser, the hook the retention review copies to the start (RET-2).
 /// The screen and the camera of one moment are one repeat, not two.
 fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     let mut shown: std::collections::BTreeMap<(&str, &str), Vec<&crate::sequence::Clip>> =
@@ -2283,7 +2283,7 @@ mod tests {
             "{}",
             repeats[0].detail
         );
-        // Played again slower, it is a replay.
+        // Played again slower, it is slow motion on purpose.
         let last = doc.sequence.tracks[video].clips.len() - 1;
         doc.sequence.tracks[video].clips[last].speed = 0.5;
         doc.sequence.tracks[video].clips[last].duration_us = 8 * S;
