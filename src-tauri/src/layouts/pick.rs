@@ -544,7 +544,7 @@ pub fn rest_ranges(
             | CanonicalKind::ButtonUp { .. }
             | CanonicalKind::Click { .. }
             | CanonicalKind::Scroll { .. } => true,
-            CanonicalKind::Note => false,
+            CanonicalKind::Cursor { .. } | CanonicalKind::Note => false,
             CanonicalKind::Gap {
                 start_us, end_us, ..
             } => {

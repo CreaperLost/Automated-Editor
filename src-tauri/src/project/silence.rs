@@ -439,6 +439,27 @@ pub(crate) fn scan_secondary_game_moments(
     })
 }
 
+/// The loudness of `ctx` over time as the game scan hears it: (time, dB), every 50 ms.
+#[cfg(test)]
+pub(crate) fn game_levels(ctx: &WaveformTrackContext) -> Result<Vec<(u64, f32)>, String> {
+    let raw = scan_pcm_blocks(
+        ctx,
+        &SilenceConfig {
+            threshold_db: -90.0,
+            min_duration_ms: 1,
+            padding_ms: 0,
+            window_ms: Some(50),
+            step_ms: Some(50),
+            channel_policy: Some("max_peak".into()),
+            ..SilenceConfig::default()
+        },
+    )?;
+    Ok(crate::dsp::silence::window_levels(&raw.blocks)
+        .into_iter()
+        .map(|w| (w.0, w.2.max(-120.0)))
+        .collect())
+}
+
 /// Where a sound at its normal level (`baseline` dB) drops to near silence: the 2 s before are
 /// within 3 dB of the normal level or louder, the 1 s after at least 25 dB under the 2 s
 /// before and 20 dB under the normal level. Each drop is the window where the fall is

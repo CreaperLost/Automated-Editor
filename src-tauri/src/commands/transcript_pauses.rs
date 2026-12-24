@@ -554,6 +554,71 @@ mod tests {
     use crate::transcript::{test_word, ProviderKind, Transcript};
     use std::fs;
 
+    /// GAM-2: what `keepGameMoments` goes by in a real recording, for tuning it. `GAM2_IN` is a
+    /// JSON file with an `asset` (a recording: point it at a copy) and the path of its mic's
+    /// `transcript`; `GAM2_OUT` takes the gaps between words, the game's speech and loud
+    /// stretches, the input bursts and the game sound's level every 50 ms.
+    #[test]
+    #[ignore = "set GAM2_IN and GAM2_OUT"]
+    fn game_moments_probe() {
+        let input: serde_json::Value =
+            serde_json::from_slice(&fs::read(std::env::var("GAM2_IN").unwrap()).unwrap()).unwrap();
+        let asset: crate::sequence::Asset = serde_json::from_value(input["asset"].clone()).unwrap();
+        let transcript: Transcript =
+            serde_json::from_slice(&fs::read(input["transcript"].as_str().unwrap()).unwrap())
+                .unwrap();
+        let root = std::path::PathBuf::from(&asset.path);
+        let sound = |stream: &str, track_type| crate::project::waveform::WaveformTrackContext {
+            root: root.clone(),
+            track_id: stream.into(),
+            track_type,
+            segments: crate::sequence::sources::sound_segments(&root, &asset, stream).unwrap(),
+            retained: vec![crate::project::RetainedInterval::recording(
+                0,
+                asset.duration_us,
+            )],
+            edited_duration_us: asset.duration_us,
+            muted: Vec::new(),
+        };
+        let gaps = pauses::gap_ranges(
+            &transcript,
+            &[(0, asset.duration_us)],
+            &pauses::TranscriptGapConfig {
+                min_duration_ms: 1_000,
+                ..Default::default()
+            },
+        );
+        let game = sound("system", TrackType::SystemAudio);
+        let activity =
+            crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
+        let mut at = serde_json::Map::new();
+        for s in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let scan =
+                crate::project::silence::scan_secondary_game_moments(&game, s, None).unwrap();
+            at.insert(
+                format!("{s}"),
+                serde_json::json!({
+                    "loud": scan.loudness_action,
+                    "bursts": activity.action_bursts(s),
+                    "dialogue": scan.dialogue,
+                    "notes": scan.diagnostics,
+                }),
+            );
+        }
+        let levels = crate::project::silence::game_levels(&game).unwrap();
+        fs::write(
+            std::env::var("GAM2_OUT").unwrap(),
+            serde_json::to_vec(&serde_json::json!({
+                "durationUs": asset.duration_us,
+                "gaps": gaps,
+                "at": at,
+                "levels": levels,
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
     /// Read an existing tutorial through a temporary metadata copy. Never open the
     /// original for editing or persist a cut/transcript there.
     #[test]

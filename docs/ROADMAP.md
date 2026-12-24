@@ -44,8 +44,8 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
   - **The approach:** the graphic is a web page, and the preview already sits under a transparent web view. So play
     the page itself over the preview at once, draw the real video in the background as today, and swap it in when
     ready. Storyboards, `frame_render` and exports never use the live page.
-  - **Step 1, measure (S):** where the time goes (browser start, frames, packing) for a small overlay, a full card
-    and a 3D graphic, at 1080p60.
+  - **Step 1, measure:** [done 24 Dec](architecture.md#gfx-13-built). Most of the time is the frames, and renders are now
+    about a quarter faster.
   - **Step 2, a trial on one graphic:** the page gets the same variables, look, motion, fonts and entrance as a
     render (`stage_render`), so both look alike. It is placed on the clip's box in the preview, takes no clicks, and
     its paused timeline is set to the preview's clock on play, pause, scrub and speed change. Go on only if it
@@ -193,9 +193,16 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
     George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
 - <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts
-  (Claude's call, 24 Dec; needs the PC). Checked 24 Dec: keys are recorded in the GTA recordings (75 of 78, 32 of 35 and 40 of
-  80 ten-second stretches). Left: tune the shortest action and the sound level on copies of them, and show George
-  about ten doubtful moments. He plays in a borderless window, so true fullscreen needs no check. <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
+  (Claude's call, 24 Dec; needs the PC). [Tuned 24 Dec](architecture.md#gam-2-tuned) on copies of two GTA 6 recordings. Left:
+  George says keep or cut for ten doubtful moments. He plays in a borderless window, so true fullscreen needs no check.
+  - **What the app does with them now.** Part 1: cut 1:00 to 1:20 (drive, then the map), 2:47 to 3:17 (a long drive),
+    3:42 to 3:56 (into the car, then the map), 7:10 to 7:52 (motorway), 8:39 to 8:54 (off the road by the water) and
+    11:12 to 11:31 (looking around at the car); keep 11:06 to 11:12 (mouse clicks at the car). Part 2: keep 0:16 to
+    0:28 (car park, loud); cut 3:06 to 3:12 (the lift) and 4:07 to 4:40 (climbing on the roof).
+  - **Biggest doubt:** the roof climb. It is keys only and quiet, so no input or sound rule can tell it from a drive.
+    If he wants it kept, step 3 (a look at the picture) is needed.
+
+  <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
   <a id="gam-1"></a>checks the gameplay clips (GAM-1).
 
 <a id="fcl"></a>

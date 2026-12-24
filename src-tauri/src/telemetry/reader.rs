@@ -78,7 +78,9 @@ pub enum CanonicalKind {
         end_us: u64,
         dropped_events: u64,
     },
-    /// A record that is not mouse activity (cursor shape changes, unknown kinds). Kept so
+    /// The pointer changed its look; `hidden` when it stopped showing (a game took the mouse).
+    Cursor { hidden: bool },
+    /// A record that is not mouse activity (unknown kinds). Kept so
     /// sequence numbers stay contiguous.
     Note,
 }
@@ -467,7 +469,10 @@ fn fit_to_picture(event: &mut CanonicalEvent, fits: &super::fit::Fits) {
             norm_y: Some(norm_y),
             ..
         } => (*norm_x, *norm_y) = fit.point(*norm_x, *norm_y),
-        CanonicalKind::Scroll { .. } | CanonicalKind::Gap { .. } | CanonicalKind::Note => {}
+        CanonicalKind::Scroll { .. }
+        | CanonicalKind::Gap { .. }
+        | CanonicalKind::Cursor { .. }
+        | CanonicalKind::Note => {}
     }
 }
 
@@ -589,7 +594,10 @@ fn event_from_v2(event: MouseEvent) -> Result<CanonicalEvent, String> {
                 dropped_events,
             }
         }
-        MousePayload::CursorChanged { .. } | MousePayload::Unknown => CanonicalKind::Note,
+        MousePayload::CursorChanged { name } => CanonicalKind::Cursor {
+            hidden: name.as_deref() == Some("hidden"),
+        },
+        MousePayload::Unknown => CanonicalKind::Note,
     };
     Ok(CanonicalEvent {
         version: 2,
@@ -655,21 +663,17 @@ mod tests {
         assert!(stream.diagnostics.is_empty(), "{:?}", stream.diagnostics);
         let geometry = &stream.geometries["mouse-g1"];
         assert!(geometry.supported, "{:?}", geometry.unsupported_reason);
-        // Only the recorder's own leading gap; cursor changes and unknown kinds are notes.
+        // Only the recorder's own leading gap; unknown kinds are notes.
         let gaps = stream
             .events
             .iter()
             .filter(|e| matches!(e.kind, CanonicalKind::Gap { .. }))
             .count();
         assert_eq!(gaps, 1);
-        assert_eq!(
-            stream
-                .events
-                .iter()
-                .filter(|e| e.kind == CanonicalKind::Note)
-                .count(),
-            3
-        );
+        // Two pointer looks, and one kind this build doesn't know.
+        let count = |kind| stream.events.iter().filter(|e| e.kind == kind).count();
+        assert_eq!(count(CanonicalKind::Cursor { hidden: false }), 2);
+        assert_eq!(count(CanonicalKind::Note), 1);
         let generation =
             crate::zoom::generate_zoom_suggestions(&stream, &crate::zoom::ZoomConfig::default())
                 .unwrap();
