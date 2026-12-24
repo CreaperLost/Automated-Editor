@@ -1401,12 +1401,10 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
         seen.push(&asset.id);
         let dir = crate::graphics::folder(root, &asset.id);
         // One look per video (GFX-5): pictures drawn for another look than the graphic's style.
-        let style_name = crate::graphics::read_source(&dir)
+        let own = crate::graphics::read_source(&dir)
             .ok()
-            .and_then(|s| s.style)
-            .unwrap_or_else(|| document.style.clone());
-        let style = crate::style::store::resolve(&style_name);
-        let look = crate::image_library::look_for(&style, document.color_set);
+            .and_then(|s| s.style);
+        let look = crate::image_library::look_of(document, own.as_deref());
         let strangers = crate::image_library::other_looks_in(&dir, &look.id);
         if !strangers.is_empty() {
             let names: Vec<String> = strangers.iter().map(|i| i.file_name()).collect();
@@ -1415,11 +1413,10 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
                 Severity::Warning,
                 format!("\"{}\" mixes in another look's pictures", asset.name),
                 format!(
-                    "{} {} drawn for another look than style {}'s ({}). Swap {} for the {} \
+                    "{} {} drawn for another look than this video's ({}). Swap {} for the {} \
                      look's.",
                     names.join(", "),
                     if names.len() == 1 { "is" } else { "are" },
-                    style.name,
                     look.id,
                     if names.len() == 1 { "it" } else { "them" },
                     look.id

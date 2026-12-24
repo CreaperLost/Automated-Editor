@@ -177,8 +177,8 @@ pub struct CaptionSettings {
     /// on-accent colour.
     #[serde(skip)]
     pub emphasis_pill: bool,
-    /// Where the camera fills the frame, the picture behind the words softly blurred and
-    /// darkened, and the words kept off the face.
+    /// The picture behind the words softly blurred and darkened; where the camera fills the
+    /// frame, the words are also kept off the face.
     #[serde(skip)]
     pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words take a line of their own
@@ -2720,21 +2720,26 @@ mod tests {
         let frame = colorize(&raster, &plain, &look, &states);
         assert_eq!(count(&frame, [255, 0, 0]), 0);
         // Without its own colour, the emphasis is the style's accent.
-        let style = crate::style::builtin().remove(1);
+        let style = crate::style::store::load(crate::style::WORKBENCH).unwrap();
+        let light = style.roles(Default::default()).accent;
         let look = CaptionLook::new(
             &CaptionSettings::default(),
             &style,
             &Default::default(),
             Default::default(),
         );
-        assert_eq!(look.accent, "#C8321F");
+        assert_eq!(look.accent, light);
         let dark = CaptionLook::new(
             &CaptionSettings::default(),
             &style,
             &Default::default(),
             crate::style::parts::ColorSet::Dark,
         );
-        assert_eq!(dark.accent, "#E0533E");
+        assert_eq!(
+            dark.accent,
+            style.roles(crate::style::parts::ColorSet::Dark).accent
+        );
+        assert_ne!(dark.accent, light);
     }
 
     /// Afterglow: the key word is the slanted serif in the paler accent. Newsreader has no

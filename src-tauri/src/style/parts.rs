@@ -106,9 +106,9 @@ impl ColorSet {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PartNames {
-    /// A palette: `app`, `broadsheet` or one of the user's.
+    /// A palette: `app`, `workbench` or one of the user's.
     pub colours: String,
-    /// A type and surface: `app`, `bold`, `broadsheet` or one of the user's.
+    /// A type and surface: `app`, `bold`, `workbench` or one of the user's.
     #[serde(rename = "type")]
     pub type_: String,
     /// A motion pack: `calm`, `snappy`, `firm` or one of the user's.
@@ -609,11 +609,11 @@ macro_rules! files {
     };
 }
 
-static BUILTIN_COLOURS: &[(&str, &str)] = files!("colours": "app.json", "broadsheet.json", "slate.json", "gta6.json",
+static BUILTIN_COLOURS: &[(&str, &str)] = files!("colours": "app.json", "gta6.json",
         "afterglow-green.json", "afterglow-orange.json",
         "workbench.json");
 static BUILTIN_TYPE: &[(&str, &str)] =
-    files!("type": "app.json", "bold.json", "broadsheet.json", "afterglow.json", "workbench.json");
+    files!("type": "app.json", "bold.json", "afterglow.json", "workbench.json");
 static BUILTIN_MOTION: &[(&str, &str)] =
     files!("motion": "calm.json", "snappy.json", "firm.json", "kinetic.json", "ember.json");
 static BUILTIN_GROUNDS: &[(&str, &str)] = files!("grounds": "plain.css", "wash.css", "dot-grid.css", "glow.css", "afterglow.css", "squares.css");
@@ -1143,11 +1143,11 @@ mod tests {
         for name in names(Kind::Ground) {
             ground(&name).unwrap();
         }
-        assert_eq!(names(Kind::Colours)[..2], ["app", "broadsheet"]);
+        assert_eq!(names(Kind::Colours)[..2], ["app", "gta6"]);
         assert_eq!(names(Kind::Motion)[..3], ["calm", "snappy", "firm"]);
         assert!(palette("neon")
             .unwrap_err()
-            .contains("there are: app, broadsheet"));
+            .contains("there are: app, gta6"));
     }
 
     #[test]

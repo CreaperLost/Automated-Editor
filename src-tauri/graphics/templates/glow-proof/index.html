@@ -332,6 +332,7 @@
         );
         picture.addEventListener("error", missing);
         picture.src = file;
+        AeroMotion.print(document.getElementById("window"), file);
       } else missing();
       segments.forEach((lit, i) => {
         const k = i + 1;

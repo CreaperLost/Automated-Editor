@@ -264,8 +264,8 @@ pub struct CaptionsLook {
     pub emphasis_size: f32,
     /// A pill in the emphasis colour behind the emphasis word.
     pub emphasis_pill: bool,
-    /// Where the camera fills the frame, the picture behind the words softly blurred and
-    /// darkened, and the words kept off the face.
+    /// The picture behind the words softly blurred and darkened; where the camera fills the
+    /// frame, the words are also kept off the face.
     pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words get a line of their own
     /// at this multiple of the caption's size (1 to 2.2); 1 is off.
@@ -551,7 +551,6 @@ impl Default for Style {
 pub fn builtin() -> Vec<Style> {
     vec![
         Style::default(),
-        broadsheet(),
         gta6(),
         afterglow(AFTERGLOW, "afterglow-green"),
         afterglow(AFTERGLOW_ORANGE, "afterglow-orange"),
@@ -657,7 +656,7 @@ fn afterglow(name: &str, colours: &str) -> Style {
             weight: 600,
             soft_shade: true,
             text_color: "#F7F4F0".into(),
-            // Off a full camera there is no soft shade: a thin edge keeps the words readable.
+            // A thin edge as well as the soft shade: words that lie on the camera get no shade.
             outline_width: 0.6,
             ..CaptionsLook::default()
         },
@@ -690,7 +689,7 @@ fn afterglow(name: &str, colours: &str) -> Style {
             "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
             "The accent is for the glow, what is lit and the marked word. Parts still to come are grey.",
             "Real screens as proof, in a dark window with a thin edge.",
-            "No white cards, white flashes or hard shadows.",
+            "No white cards (only an ink picture has a pale one, which the app gives it), white flashes or hard shadows.",
         ]),
         sound: StyleSound {
             policy: "The music stays at least 13 dB under the voice. A soft swell suits the glow \
@@ -784,61 +783,6 @@ fn workbench() -> Style {
             "No gradients, no glow, no tilted cards.",
         ]),
         design: include_str!("../../graphics/styles/workbench.md").trim().into(),
-        ..Style::default()
-    }
-}
-
-/// The name of the faceless channel's style.
-pub const BROADSHEET: &str = "Broadsheet";
-
-/// The explainer's one style (its `style/frame.md`): a printed newspaper that moves. Paper,
-/// ink and one vermilion; Newsreader for what is said, IBM Plex Mono for data (both shipped);
-/// square corners, ink rules, no shadows; things land hard and never bounce.
-fn broadsheet() -> Style {
-    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    Style {
-        name: BROADSHEET.into(),
-        parts: parts::PartNames {
-            colours: "broadsheet".into(),
-            type_: "broadsheet".into(),
-            motion: "firm".into(),
-        },
-        graphics: Look::default(),
-        frame: Frame {
-            background: Background {
-                kind: "solid".into(),
-                color_start: "#F0E9DA".into(),
-                color_end: "#F0E9DA".into(),
-                ..Background::default()
-            },
-            ..Frame::default()
-        },
-        motion: lines(&[
-            "Never slides: things land hard, get struck out, fall away. Text never bounces or floats.",
-            "Every cue lands on a spoken word: a part enters on its entry word and acts on its action word (its `cue`).",
-            "Hold still while the viewer reads; a slow drift between reading holds never counts as a beat.",
-            "A meaningful visual change every 5 to 8 seconds, never more than 12 seconds without one.",
-        ]),
-        rules: lines(&[
-            "Paper ground always, ink for text; vermilion is the only accent, for the one thing that matters in a frame, never decoration.",
-            "Newsreader for what is said, one word in red italic for emphasis; IBM Plex Mono for data, labels and attribution. No other fonts.",
-            "Square corners, ink rules, no shadows, no gradients.",
-            "A source tag only where a specific claim, number or quote is on screen; scenes that only explain carry none.",
-            "Real material wherever possible: real logos, screenshots and product shapes. Every name and number comes from a checked fact.",
-            "A card shows what the sentence says, never merely names the topic; with the text removed, the motion still says something.",
-            "Allow about three words a second of reading time.",
-        ]),
-        sound: StyleSound {
-            policy: "Quiet and in the background: a subtle opening whoosh or pop and one slow \
-                     tech beat well under the voice. No sounds on graphics."
-                .into(),
-            ..StyleSound::default()
-        },
-        thumbnail: lines(&[
-            "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
-            "At most four words, huge, filling the left half; one real subject (the product, the person, the object) on the right.",
-            "No gradients, glow, emoji, arrows or shocked faces; square edges, a thin ink rule at most.",
-        ]),
         ..Style::default()
     }
 }
@@ -1304,7 +1248,7 @@ mod tests {
             parts::motion(&style.parts.motion).unwrap();
         }
         assert_eq!(Style::default().name, DEFAULT);
-        assert!(is_builtin("app") && is_builtin("Broadsheet") && !is_builtin("Mine"));
+        assert!(is_builtin("app") && is_builtin("workbench") && !is_builtin("Mine"));
         // An old style's fields are dropped, not migrated.
         let old: Style = serde_json::from_value(serde_json::json!({
             "brand": { "colors": { "accent": "#FF0000" } },
@@ -1373,12 +1317,12 @@ mod tests {
         let style = Style::default();
         let dark = style
             .patched(&serde_json::json!({
-                "parts": { "colours": "broadsheet" },
+                "parts": { "colours": "workbench" },
                 "captions": { "box": { "on": true, "color": "#ff0000" } },
                 "portrait": { "captionStyle": "pop" }
             }))
             .unwrap();
-        assert_eq!(dark.parts.colours, "broadsheet");
+        assert_eq!(dark.parts.colours, "workbench");
         assert_eq!(dark.parts.motion, style.parts.motion);
         assert_eq!(dark.captions.boxed.color, "#FF0000");
         assert!(dark.captions.boxed.on);
@@ -1493,8 +1437,14 @@ mod tests {
                 .unwrap()
                 .contains("the style's file")
         );
-        // Broadsheet's fonts are shipped.
-        assert!(builtin()[1].fonts_status().iter().all(|(_, s)| s.is_ok()));
+        // Every built-in style's fonts are shipped.
+        for style in builtin() {
+            assert!(
+                style.fonts_status().iter().all(|(_, s)| s.is_ok()),
+                "{}",
+                style.name
+            );
+        }
     }
 
     #[test]

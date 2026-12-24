@@ -10211,10 +10211,10 @@ mod tests {
         let own = call(
             &ctx,
             "graphic_set",
-            json!({ "graphic": id, "style": "Broadsheet" }),
+            json!({ "graphic": id, "style": "Workbench" }),
         )
         .unwrap();
-        assert!(own.contains("style Broadsheet"), "{own}");
+        assert!(own.contains("style Workbench"), "{own}");
         let missing = call(
             &ctx,
             "library",
@@ -10225,11 +10225,11 @@ mod tests {
         let project = call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "use", "name": "broadsheet", "colorSet": "dark" }),
+            json!({ "kind": "style", "op": "use", "name": "workbench", "colorSet": "dark" }),
         )
         .unwrap();
         assert!(
-            project.contains("dressed in style Broadsheet") && project.contains("dark colour set"),
+            project.contains("dressed in style Workbench") && project.contains("dark colour set"),
             "{project}"
         );
         assert_eq!(history(&ctx)[0].action.as_deref(), Some("library"));
@@ -10237,10 +10237,10 @@ mod tests {
             Ok((r.document().style.clone(), r.document().color_set))
         })
         .unwrap();
-        assert_eq!(ours, "Broadsheet");
+        assert_eq!(ours, "Workbench");
         assert_eq!(set, crate::style::parts::ColorSet::Dark);
         let listed = call(&ctx, "graphics", json!({})).unwrap();
-        assert!(listed.contains("\"style\":\"Broadsheet\""), "{listed}");
+        assert!(listed.contains("\"style\":\"Workbench\""), "{listed}");
         // The graphics rules come with the list, once, instead of in every edit's rules.
         assert!(listed.starts_with("# Graphics"), "{listed}");
         call(
@@ -10253,9 +10253,9 @@ mod tests {
         // A style: shown, never changed when built in, copied and changed app-wide.
         let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
         assert!(
-            shown.starts_with("# Style Broadsheet (built in)")
-                && shown.contains("Parts: colours broadsheet, type broadsheet, motion firm")
-                && shown.contains("Dark: ground #1C1A16")
+            shown.starts_with("# Style Workbench (built in)")
+                && shown.contains("Parts: colours workbench, type workbench, motion firm")
+                && shown.contains("Dark: ground #1B1E24")
                 && shown.contains("radius"),
             "{shown}"
         );

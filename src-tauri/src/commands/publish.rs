@@ -641,8 +641,8 @@ mod tests {
             _aspect: &str,
         ) -> Result<publish::generate::Drawn, String> {
             assert!(
-                prompt.contains("vermilion"),
-                "a faceless project's style is Broadsheet"
+                prompt.contains("slanted in a serif"),
+                "a faceless project's style is Afterglow"
             );
             let img = image::RgbImage::from_fn(1376, 768, |x, _| {
                 image::Rgb(if x < 600 {

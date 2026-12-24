@@ -1135,14 +1135,8 @@ fn picture_target(
     require_handle(reader, project_handle)?;
     let asset = graphic_asset(reader, asset_id)?;
     let dir = graphics::folder(reader.root(), &asset.id);
-    let style_name = graphics::read_source(&dir)
-        .ok()
-        .and_then(|s| s.style)
-        .unwrap_or_else(|| reader.document().style.clone());
-    let look = crate::image_library::look_for(
-        &crate::style::store::resolve(&style_name),
-        reader.document().color_set,
-    );
+    let own = graphics::read_source(&dir).ok().and_then(|s| s.style);
+    let look = crate::image_library::look_of(reader.document(), own.as_deref());
     let aspect = reader.document().layout.aspect_ratio.clone();
     Ok((dir, look, aspect, reader.root().to_path_buf()))
 }
@@ -2502,7 +2496,7 @@ pub(crate) mod tests {
         let grey = image::Rgb(STYLE_STILL_FOOTAGE);
         let drawn = caption.pixels().filter(|p| **p != grey).count();
         assert!(drawn > 500, "{drawn} pixels of caption");
-        let other = style_stills_impl("Broadsheet".into(), ColorSet::Light).unwrap();
+        let other = style_stills_impl("Workbench".into(), ColorSet::Light).unwrap();
         assert_ne!(
             other.caption, light.caption,
             "each style's own caption look"

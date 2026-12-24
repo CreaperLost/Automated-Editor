@@ -526,7 +526,7 @@ mod tests {
     fn a_drawn_picture_becomes_a_1280_by_720_thumbnail_under_2_mb() {
         let style = crate::style::builtin()
             .into_iter()
-            .find(|s| s.name == crate::style::BROADSHEET)
+            .find(|s| s.name == crate::style::AFTERGLOW)
             .unwrap();
         // What the model really sent in a live check: 1376×768.
         let fake = Fake::with(&picture(1376, 768, false));
@@ -549,8 +549,14 @@ mod tests {
         let text = asked["messages"][0]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("composed for 1536×864"));
         assert!(text.contains("WALKS FROM VIDEO"));
-        assert!(text.contains("#C8321F"), "the style's accent");
-        assert!(text.contains("one word in vermilion"), "the style's rules");
+        assert!(
+            text.contains(&style.roles(Default::default()).accent),
+            "the style's accent"
+        );
+        assert!(
+            text.contains("one of them slanted in a serif"),
+            "the style's rules"
+        );
         assert!(!text.contains("pictures attached"));
     }
 

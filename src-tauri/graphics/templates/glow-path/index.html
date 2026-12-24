@@ -311,6 +311,8 @@
         const name = make("div", "name", words);
         part.append(halo, rail, lit, no, name);
         path.append(part);
+        // Its light lies behind the parts beside it, never over their words.
+        part.style.zIndex = first + i + 1 === now ? 0 : 1;
         return { part, halo, lit, no, name, k: first + i + 1 };
       });
       parts.forEach(({ name }) => fit(name, true));

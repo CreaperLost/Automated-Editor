@@ -1442,6 +1442,11 @@ impl SceneEvaluator {
             };
             if let Some((part, weight)) = shaded {
                 scene.push_soft_shade(part, weight)?;
+            } else if self.document.captions.soft_shade {
+                let cues = self.caption_cues.get().map_or(&[][..], |c| c.as_slice());
+                let weight = crate::captions::cue_at(cues, edited_us)
+                    .map_or(1.0, |i| crate::captions::shade_weight(cues, i, edited_us));
+                scene.push_word_shade((x, y, caption.width, caption.height), weight)?;
             }
             scene.push_caption(caption, x, y);
         }

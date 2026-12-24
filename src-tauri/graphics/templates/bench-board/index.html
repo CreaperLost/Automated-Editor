@@ -362,6 +362,14 @@
         tl.fromTo(p.card.el, { opacity: 0, y: -vmin * 3 }, { opacity: 1, y: 0, duration: Math.min(0.45, seconds), ease: m.n.ease }, at);
         tl.to(p.outline.el, { opacity: 0, duration: 0.15 }, at + 0.1);
       };
+      // A name the frame's edge would cut is not shown while the camera is that close.
+      const cut = (p, at) => p.x * at.scale + at.x < 0 || (p.x + width) * at.scale + at.x > W || (p.y + height) * at.scale + at.y > H;
+      if (now) places.forEach((p) => {
+        const words = [p.card.name, p.outline.name];
+        const [was, will] = [cut(p, start) ? 0 : 1, cut(p, end) ? 0 : 1];
+        if (was === will) tl.set(words, { opacity: will }, 0);
+        else tl.fromTo(words, { opacity: was }, { opacity: will, duration: 0.25 }, 0.15 + (will ? travel - 0.3 : 0.1));
+      });
       places.forEach((p, i) => {
         const filled = done || (now > 0 && p.k < now);
         const isNow = p === current;

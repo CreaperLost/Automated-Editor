@@ -10,7 +10,8 @@
 //! topics and their groups (with the words a beat is matched on), and per picture its look,
 //! what it depicts, where it goes and its licence. The pictures are WebP (SVG for flags, maps
 //! and wordmarks), built into the app by `build.rs`. Using one copies it into a graphic's
-//! folder as `images/<look>-<file>`, so the graphic keeps working on its own; `check` flags a
+//! folder as `images/<look>-<file>`, so the graphic keeps working on its own (`motion.js` puts
+//! an ink engraving on a pale card where the graphic's ground is dark); `check` flags a
 //! graphic carrying one whose licence asks for credit or isn't known, or one of another look.
 use crate::sequence::Licence;
 use image::RgbaImage;
@@ -235,6 +236,21 @@ pub fn look_for(style: &crate::style::Style, set: crate::style::parts::ColorSet)
             2 * distance(&l.ground, &colors.ground) + distance(&l.accent, &colors.accent)
         })
         .expect("the catalog has looks")
+}
+
+/// The look of the engraved ink pictures.
+pub const INK: &str = "broadsheet";
+
+/// The look a graphic's pictures take in `document`: its own style's when it wears one, the ink
+/// engravings in a faceless video (they are drawn for its subjects), else the project style's.
+pub fn look_of(document: &crate::project::EditDocument, own_style: Option<&str>) -> &'static Look {
+    if own_style.is_none() && crate::preset::of(document).faceless.is_some() {
+        if let Some(ink) = look(INK) {
+            return ink;
+        }
+    }
+    let style = crate::style::store::resolve(own_style.unwrap_or(&document.style));
+    look_for(&style, document.color_set)
 }
 
 fn words(text: &str) -> Vec<String> {
@@ -538,8 +554,23 @@ mod tests {
         assert_eq!(look_for(&named("App"), ColorSet::Dark).id, "dark");
         // A style no look names takes the nearest by colour.
         assert_eq!(look_for(&named("My copy"), light).id, "light");
-        let paper = crate::style::builtin().remove(1);
-        assert_eq!(look_for(&paper, light).id, "broadsheet");
+        // Afterglow is always dark, so it takes the pictures drawn for dark.
+        let glow = crate::style::builtin()
+            .into_iter()
+            .find(|s| s.name == crate::style::AFTERGLOW)
+            .unwrap();
+        assert_eq!(look_for(&glow, light).id, "dark");
+        // A faceless video takes the engravings in any style; a graphic with a style of its
+        // own takes that one's look.
+        let mut document = crate::project::EditDocument {
+            style: crate::style::AFTERGLOW.into(),
+            preset: crate::preset::FACELESS_SHORT.into(),
+            ..Default::default()
+        };
+        assert_eq!(look_of(&document, None).id, INK);
+        assert_eq!(look_of(&document, Some("App")).id, "light");
+        document.preset = crate::preset::builtin()[0].name.clone();
+        assert_eq!(look_of(&document, None).id, "dark");
     }
 
     #[test]

@@ -255,6 +255,7 @@
         img.alt = "";
         img.addEventListener("error", stand);
         img.src = name;
+        AeroMotion.print(box, name);
         box.replaceChildren(img);
       }
 

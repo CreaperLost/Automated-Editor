@@ -358,17 +358,25 @@ fn image_looks(ctx: &Ctx, look: Option<&str>) -> Result<(Vec<String>, String), S
             })?;
             Ok((vec![found.id.clone()], format!("look {}", found.id)))
         }
-        None => match project_style(ctx) {
-            Some(name) => {
-                let style = crate::style::store::resolve(&name);
-                let set = with_reader(ctx.state, |reader| Ok(reader.document().color_set))
-                    .unwrap_or_default();
-                let found = images::look_for(&style, set);
+        None => match with_reader(ctx.state, |r| {
+            Ok((
+                images::look_of(r.document(), None),
+                r.document().style.clone(),
+            ))
+        })
+        .ok()
+        {
+            Some((found, style)) => {
+                let whose = if found.id == images::INK {
+                    "a faceless video's".to_string()
+                } else {
+                    format!("style {}'s", crate::style::store::resolve(&style).name)
+                };
                 Ok((
                     vec![found.id.clone()],
                     format!(
-                        "look {} (style {}'s; `look` for another, all for every one)",
-                        found.id, style.name
+                        "look {} ({whose}; `look` for another, all for every one)",
+                        found.id
                     ),
                 ))
             }

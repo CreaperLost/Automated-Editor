@@ -815,7 +815,7 @@ export const StylePanel: React.FC = () => {
           )}
           <Toggle
             label="Soft dark blur behind the words"
-            hint="Where the camera fills the picture. The words stay off the face"
+            hint="So light words read on a white page. Where the camera fills the picture, the words also stay off the face"
             checked={s.captions.softShade ?? false}
             onChange={(softShade) => set("captions", { softShade })}
           />

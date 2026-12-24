@@ -511,11 +511,11 @@ mod tests {
         std::fs::write(&logo, "<svg/>").unwrap();
         let mut first = input("Acme");
         first.style.logo = Some(logo.display().to_string());
-        first.style.parts.colours = "broadsheet".into();
+        first.style.parts.colours = "workbench".into();
         first.design = Some("Warm and printed.".into());
         let saved = save_in(styles, &first).unwrap();
         assert_eq!(saved.logo.as_deref(), Some("logo.svg"));
-        assert_eq!(saved.parts.colours, "broadsheet");
+        assert_eq!(saved.parts.colours, "workbench");
         assert!(styles.join("Acme").join("logo.svg").is_file());
         assert_eq!(load_in(styles, "Acme").unwrap().design, "Warm and printed.");
         let mut gone = input("Gone");
@@ -546,7 +546,7 @@ mod tests {
         let expected: Vec<String> = shipped.into_iter().map(|s| s.name).collect();
         assert_eq!(names[..expected.len()], expected);
         assert_eq!(names[expected.len()..], ["Acme Dark"]);
-        for bad in ["", "../x", "a/b", "App", "broadsheet"] {
+        for bad in ["", "../x", "a/b", "App", "workbench"] {
             assert!(save_in(styles, &input(bad)).is_err(), "{bad:?}");
         }
         remove_in(styles, "Acme").unwrap();
@@ -588,12 +588,31 @@ mod tests {
         assert!(save_in(&styles, &text).unwrap_err().contains("reference-1"));
     }
 
+    /// A project or preset naming a style that is gone (Broadsheet, KIT-14) wears the App
+    /// style; a style of the user's naming a gone part keeps the rest and takes App's part.
+    #[test]
+    fn a_style_or_part_that_is_gone_falls_back_to_app() {
+        assert!(load("Broadsheet").is_err());
+        assert_eq!(resolve("Broadsheet"), Style::default());
+        let mut old = Style {
+            name: "My paper".into(),
+            ..Style::default()
+        };
+        old.parts.colours = "slate".into();
+        old.parts.type_ = "broadsheet".into();
+        assert_eq!(
+            old.roles(Default::default()),
+            Style::default().roles(Default::default())
+        );
+        assert_eq!(old.kit().type_, Style::default().kit().type_);
+    }
+
     #[test]
     fn a_builtin_is_copied_never_changed() {
         let dir = tempfile::tempdir().unwrap();
         let mut copy = input("My paper");
-        copy.previous = Some("Broadsheet".into());
-        copy.style = load_in(dir.path(), "broadsheet").unwrap();
+        copy.previous = Some("Workbench".into());
+        copy.style = load_in(dir.path(), "workbench").unwrap();
         copy.style.parts.motion = "snappy".into();
         save_in(dir.path(), &copy).unwrap();
         assert_eq!(
@@ -601,7 +620,7 @@ mod tests {
             "snappy"
         );
         assert_eq!(
-            load_in(dir.path(), "Broadsheet").unwrap().parts.motion,
+            load_in(dir.path(), "Workbench").unwrap().parts.motion,
             "firm"
         );
     }

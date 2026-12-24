@@ -2318,7 +2318,7 @@ mod tests {
             std::fs::read_to_string(stage.path().join(super::super::ENTRY)).unwrap()
         };
         let app = crate::style::Style::default();
-        let paper = crate::style::builtin().remove(1);
+        let paper = crate::style::store::load(crate::style::WORKBENCH).unwrap();
         let snappy = app
             .patched(&serde_json::json!({ "parts": { "motion": "snappy" } }))
             .unwrap();
@@ -2326,8 +2326,10 @@ mod tests {
         assert!(a.contains("--color-ground: #FFFFFF;") && a.contains("\"ease\":\"expo.out\""));
         let b = staged(&paper, ColorSet::Light);
         assert!(
-            b.contains("--color-ground: #F0E9DA;")
-                && b.contains("--type-font-title: \"Newsreader\"")
+            b.contains(&format!(
+                "--color-ground: {};",
+                paper.roles(ColorSet::Light).ground
+            )) && b.contains("--type-font-title: \"Inter Display\"")
         );
         let c = staged(&app, ColorSet::Dark);
         assert!(c.contains("--color-ground: #111114;"));
@@ -2476,7 +2478,7 @@ mod tests {
         let mut a = spec(dir.path(), &dir.path().join("cache"), 4_000_000);
         use crate::style::parts::ColorSet;
         let light = a.hash().unwrap();
-        let paper = crate::style::builtin().remove(1);
+        let paper = crate::style::store::load(crate::style::WORKBENCH).unwrap();
         a.dress(&paper, false, ColorSet::Light);
         let papered = a.hash().unwrap();
         assert_ne!(papered, light);

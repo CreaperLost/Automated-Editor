@@ -17,6 +17,7 @@
     m.idle("#badge", 1.0);                    // a slight float until the exit
     m.exit("#card", m.length - m.n.out / 1000);
     AeroMotion.marked(word);                  // the marked word, in the look's own way
+    AeroMotion.print(box, file);              // a library ink picture: a pale card on a dark ground
     m.done();                                 // registers it; HyperFrames seeks it
 
   Times are seconds from the graphic's start. Every verb returns the time it ends, so the next
@@ -266,10 +267,22 @@
       return this.tl;
     }
   }
+  /** The library's ink engravings are dark lines on nothing: on a dark ground they would not
+   * be seen, so `box` becomes the pale card they are printed on. Any other picture, or a light
+   * ground, changes nothing. */
+  function print(box, file) {
+    if (!box || !/(^|\/)broadsheet-[^/]*$/.test(String(file || ""))) return;
+    const hex = getComputedStyle(box).getPropertyValue("--color-ground").trim();
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    if (!(0.3 * r + 0.59 * g + 0.11 * b < 110)) return;
+    box.style.background = "var(--color-ink)";
+    box.style.borderRadius = "var(--surface-radius)";
+  }
   window.AeroMotion = {
     timeline: (options) => new Motion(options),
     numbers,
     marked,
+    print,
     verbs: ["enter", "exit", "reveal", "emphasize", "stagger", "count", "draw", "turn", "idle"],
   };
 })();
