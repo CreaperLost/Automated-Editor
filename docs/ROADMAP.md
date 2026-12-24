@@ -17,7 +17,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. One leftover | [MAC-16](#mac-16): the check on George's Mac recording |
 | 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 3. Reliable agent, fewer tokens | In order: [Greek text in every graphic](#gta-2-greek), [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 3. Reliable agent, fewer tokens | In order: [GAM-2](#gam-2), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
 | 4. Styles, and copying them from videos | [KIT-14](#kit-14) part 1, [STY-2](#sty-2), KIT-14 part 2, [RES-3 and RES-2](#res) |
 | 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8), [AGT-7](#agt-7) |
 | 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
@@ -185,9 +185,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
 
 ## Gaming
 
-- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec, in two parts.
-  - <a id="gta-2-greek"></a>**Greek text, before EVAL-1 (cloud):** real Greek words in every built-in graphic, 16:9 and 9:16; look at the
-    pictures for missing accents, wrong letters and text that doesn't fit, and fix them.
+- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec. The first part, Greek text, is
+  [built](architecture.md#gta-2-greek-built).
   - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
     George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
 - <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts

@@ -258,9 +258,13 @@
       }
       const step = Math.round(Number(vars.step ?? 3) || 1);
       const total = Math.round(Number(vars.total ?? 5) || 0);
+      const greek = document.documentElement.lang === "el";
       document.getElementById("number").textContent = String(step);
       document.getElementById("count-text").textContent =
-        total > 0 ? `Step ${step} of ${total}` : `Step ${step}`;
+        // In a graphic with Greek words (it renders as a Greek page) the Greek for it, escaped so the file itself has none.
+        greek
+          ? `\u0392\u03ae\u03bc\u03b1 ${step}${total > 0 ? ` \u03b1\u03c0\u03cc ${total}` : ""}`
+          : total > 0 ? `Step ${step} of ${total}` : `Step ${step}`;
       // A segment per step, filled up to this one (up to 12 drawn).
       const segments = document.getElementById("segments");
       for (let i = 1; i <= Math.min(total, 12); i++) {

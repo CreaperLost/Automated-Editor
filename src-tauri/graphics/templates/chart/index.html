@@ -427,6 +427,17 @@
         tick.textContent = p.name;
         ticks.appendChild(tick);
       });
+      // Names that would touch (longer months in 9:16) get smaller, all alike.
+      const names = [...ticks.children];
+      const touching = () =>
+        names.some((n, i) => {
+          const next = names[i + 1]?.getBoundingClientRect();
+          return next && next.left - n.getBoundingClientRect().right < next.height * 0.25;
+        });
+      for (let size = 1; size > 0.6 && touching(); ) {
+        size *= 0.95;
+        names.forEach((n) => (n.style.fontSize = `calc(var(--type-label) * ${(innerHeight > innerWidth ? 1.8 : 1.2) * size})`));
+      }
       const marker = document.createElement("div");
       marker.className = "marker";
       marker.style.left = `${xAt(picked)}%`;

@@ -155,6 +155,51 @@
     },
   };
 
+  // A word of an alphabet, up to 30 letters: longer ones (links, keys) may break.
+  const WORD = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}\d.,'\u2019;:!?]+/gu;
+  const box = (node) => {
+    let el = node.parentElement;
+    while (el.parentElement && getComputedStyle(el).display.startsWith("inline")) el = el.parentElement;
+    return el;
+  };
+  function splitWord(node) {
+    const range = document.createRange();
+    for (const word of node.data.matchAll(WORD)) {
+      if (word[0].length < 4 || word[0].length > 30) continue;
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      if (range.getClientRects().length > 1) return true;
+    }
+    return false;
+  }
+  /** Text whose box is too narrow for one of its words gets smaller, with the others of its
+   *  kind, until no word is split over two lines (long Greek words in 9:16). */
+  function keepWords(root) {
+    if (!root || !document.createTreeWalker) return;
+    const kinds = new Map();
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) {
+      const node = walk.currentNode;
+      if (!node.data.trim() || /^(SCRIPT|STYLE)$/.test(node.parentElement.tagName)) continue;
+      const el = box(node);
+      const key = `${el.tagName} ${el.className} ${el.parentElement ? el.parentElement.className : ""}`;
+      if (!kinds.has(key)) kinds.set(key, { nodes: [], boxes: new Map() });
+      const kind = kinds.get(key);
+      kind.nodes.push(node);
+      kind.boxes.set(el, [el.style.fontSize, parseFloat(getComputedStyle(el).fontSize)]);
+    }
+    const unit = Math.min(innerWidth, innerHeight) / 100;
+    for (const { nodes, boxes } of kinds.values()) {
+      let scale = 1;
+      while (nodes.some(splitWord) && scale > 0.5) {
+        scale *= 0.95;
+        boxes.forEach(([, size], el) => { el.style.fontSize = `${(size * scale) / unit}vmin`; });
+      }
+      // It would not fit at half the size either: it breaks, as big as it was.
+      if (scale < 1 && nodes.some(splitWord)) boxes.forEach(([own], el) => { el.style.fontSize = own; });
+    }
+  }
+
   class Motion {
     constructor(options = {}) {
       this.root = options.root || document.querySelector("[data-composition-id]");
@@ -165,6 +210,9 @@
       gsap.defaults({ duration: s(this.n.duration), ease: this.n.ease });
       this.tl = gsap.timeline({ paused: true });
       this.tl.__aeroLength = this.length;
+      keepWords(this.root);
+      // Again in the style's own font, when it was not there yet.
+      if (document.fonts && document.fonts.status === "loading") document.fonts.ready.then(() => keepWords(this.root));
     }
     run(verb, target, at, o) {
       const list = els(target, this.root);
