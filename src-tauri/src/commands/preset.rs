@@ -57,7 +57,7 @@ pub fn presets_impl(
                 require_handle(reader, &handle)?;
                 let document = reader.document();
                 let mut changes = preset::changes(document);
-                preset::strip_own(&mut changes);
+                preset::strip_not_chosen(document, &mut changes);
                 (
                     Some(preset::of(document).name),
                     Some(preset::store::resolve(&document.shorts_preset).name),

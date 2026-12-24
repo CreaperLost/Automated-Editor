@@ -107,7 +107,7 @@ Pick how each one shows, with its kind, before it is made (it renders once, for 
 `full` when the graphic is the point (a title card, a list to read, an end card); `screen`
 (split: the face above, the graphic below) when it explains while the face keeps talking;
 `overFace` (the face fills the frame, the graphic drawn over it) for a label, a stamp, a
-callout or arrows: then write it as an overlay (no full background; the templates do this for
+callout or arrows, 6 words at most (the app sends more to `screen`): then write it as an overlay (no full background; the templates do this for
 you as a panel at the bottom). Don't cover the face with full-frame graphics for long: keep
 them short, or split. Each shows what its words say (the claim, the number, the name), not
 just the topic: a demonstration where they describe an action, a card for a quote or number

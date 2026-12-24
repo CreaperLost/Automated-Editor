@@ -1,7 +1,7 @@
 //! Moments for high-energy edits (HYP-1): one list, in edited time, of the jokes, fails, wins,
 //! shocks and reactions a hype pass hits with a sound, a zoom or a pop word. Built from
 //! signals the app already measures: loud lines and reaction phrases (CLIP-2), game loudness
-//! spikes and input bursts (GAM-2), laughter in the transcript, sudden quiet in the game sound,
+//! spikes and input bursts, laughter in the transcript, sudden quiet in the game sound,
 //! and one cheap AI pass for punchlines. Kept in the project as `moments.json` and dropped
 //! when a cut moves the edit's times.
 use serde::{Deserialize, Serialize};
@@ -583,7 +583,7 @@ mod tests {
             edited_duration_us: end,
             muted: Vec::new(),
         };
-        let scan = crate::project::silence::scan_secondary_game_moments(&sound, 0.5, None).unwrap();
+        let scan = crate::project::silence::scan_game_sound(&sound).unwrap();
         // The game plays from 0, cut nowhere.
         let clip: crate::sequence::Clip = serde_json::from_value(serde_json::json!({
             "id": "c1", "asset": "a", "stream": "game", "startUs": 0, "inUs": 0,
@@ -638,7 +638,7 @@ mod tests {
                 .iter()
                 .filter_map(|&at| on_timeline(&clips, at))
                 .collect(),
-            bursts: activity.action_bursts(0.5),
+            bursts: activity.action_bursts(),
         };
         // The AI calls line 12 a joke.
         let reply = serde_json::json!({

@@ -114,6 +114,8 @@
       .avatar {
         position: relative;
         flex: none;
+        /* The badge reaches past it: clear of the words. */
+        margin-right: 1vmin;
         display: grid;
         place-items: center;
         width: 9vmin;
@@ -186,7 +188,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 3;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"handle": ["@yourchannel", "@tokanalisou"], "text": ["Follow for more", "Ακολούθησε για περισσότερα"]};
+      const WORDS = {"handle": ["@yourchannel", "@tokanalisou"], "text": ["Follow for more", "\u0391\u03ba\u03bf\u03bb\u03bf\u03cd\u03b8\u03b7\u03c3\u03b5 \u03b3\u03b9\u03b1 \u03c0\u03b5\u03c1\u03b9\u03c3\u03c3\u03cc\u03c4\u03b5\u03c1\u03b1"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {

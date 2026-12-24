@@ -77,7 +77,9 @@ pub static ACTIONS: [ToolDef; 37] = [
         name: "checkpoint",
         description: "Named moments to go back to: the edit, the graphics' files and the \
             caption marks. `op`: list; save (with `name`); restore (with `id`; one undo step, \
-            and what is there now is saved first). The app saves one before each of your runs.",
+            and what is there now is saved first). The app saves one before each of your runs. \
+            Each run is a version (V1, V2): describe names yours with the user's `words`, your \
+            `model` and a one-line `summary`; versions lists them; back goes to `version`.",
         schema: schema::<CheckpointArgs>,
         read_only: false,
         run: checkpoint,
@@ -578,8 +580,6 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
-    /// Game or desktop sound.
-    game: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -603,7 +603,6 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
-                game: stream.role == Role::Background,
                 placed,
                 transcribed,
             });
@@ -1209,7 +1208,7 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ScanArgs = params(args)?;
     // A level asked for, else the project's own levels.
     let preset = args.preset;
-    let (mut lines, transcribed, cameras, mouse, game) =
+    let (mut lines, transcribed, cameras, mouse) =
         with_reader(ctx.state, |reader| {
             let document = reader.document();
             let all = sounds(reader);
@@ -1250,17 +1249,11 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut, \
-                     with `keepGameMoments` only its speech and action; `moments` finds the \
-                     jokes, fails and wins in it).",
+                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut; \
+                     `moments` finds the jokes, fails and wins in it).",
                     others.join(", ")
                 ));
             }
-            // Game sound on the timeline, for the dry run of a gaming edit's silence pass.
-            let game = all
-                .iter()
-                .find(|s| s.game && s.placed)
-                .map(|s| s.key.clone());
             let cameras: Vec<String> = document
                 .assets
                 .iter()
@@ -1298,7 +1291,6 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 all.iter().any(|s| s.transcribed),
                 !cameras.is_empty(),
                 mouse > 0,
-                game,
             ))
         })?;
 
@@ -1401,23 +1393,6 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         );
         silence(&mut lines);
     }
-    // With game sound, what a gaming edit's silence pass would cut.
-    if let Some(game) = game {
-        pass(
-            &mut lines,
-            &format!("Silence keeping game moments (`protect: {game}`, `keepGameMoments`)"),
-            run_silence(
-                ctx,
-                SilenceArgs {
-                    preset,
-                    protect: Some(game.clone()),
-                    keep_game_moments: Some(true),
-                    apply: dry,
-                    ..Default::default()
-                },
-            ),
-        );
-    }
     if cameras {
         pass(
             &mut lines,
@@ -1503,7 +1478,7 @@ fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckpointArgs {
-    /// list, save or restore.
+    /// list, save, restore, describe, versions or back.
     pub op: String,
     /// For save: what to call it, such as "clean cut".
     #[serde(default)]
@@ -1511,6 +1486,16 @@ pub struct CheckpointArgs {
     /// For restore: the checkpoint's id from list (`c-2`).
     #[serde(default)]
     pub id: Option<String>,
+    /// For describe: what the user asked for, word for word.
+    #[serde(default)]
+    pub words: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// For back: the version's number.
+    #[serde(default)]
+    pub version: Option<u32>,
 }
 
 fn checkpoint(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -1581,7 +1566,76 @@ fn checkpoint(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             }
             Ok(answer)
         }
-        other => Err(format!("No op {other}: `op` is list, save or restore")),
+        "describe" => {
+            let note = crate::project::history::VersionNote {
+                words: args.words,
+                model: args.model,
+                summary: args.summary,
+            };
+            if note == Default::default() {
+                return Err("describe needs `words`, `model` or `summary`".into());
+            }
+            let _guard = ctx.state.command_lock.lock();
+            let mut opened = ctx.state.opened_project.lock();
+            let reader = opened.as_mut().ok_or(super::tools::NO_PROJECT_MESSAGE)?;
+            if ctx
+                .project
+                .as_ref()
+                .is_some_and(|p| *p != reader.summary.project_handle)
+            {
+                return Err(super::tools::OTHER_PROJECT_MESSAGE.into());
+            }
+            let number = reader.note_version(&ctx.agent, note)?;
+            text(format!("This run is V{number} in the user's History."))
+        }
+        "versions" => with_reader(ctx.state, |reader| {
+            let versions = reader.history().steps().versions();
+            if versions.is_empty() {
+                return text("No versions yet: each agent run that changes the edit is one.");
+            }
+            let lines: Vec<String> = versions
+                .iter()
+                .map(|v| {
+                    let mut line = format!("V{}", v.number);
+                    if v.current {
+                        line.push_str(" (now)");
+                    }
+                    if v.undone {
+                        line.push_str(" (undone)");
+                    }
+                    if let Some(words) = &v.note.words {
+                        line.push_str(&format!(" \"{words}\""));
+                    }
+                    let what = v.note.summary.clone();
+                    let what = what.unwrap_or_else(|| v.changes.join(", "));
+                    let what: String = what.chars().take(200).collect();
+                    format!("{line}: {what}, {}", v.ended_at)
+                })
+                .collect();
+            text(lines.join("\n"))
+        }),
+        "back" => {
+            let number = args
+                .version
+                .ok_or("back needs `version`: a number from op versions")?;
+            let before = opened(ctx)?;
+            let (what, view) = crate::commands::proposals::with_proposals(
+                ctx.state,
+                ctx.project.as_deref(),
+                |reader, proposals| {
+                    crate::proposals::go_to_version(reader, proposals, before.revision, number)
+                        .map(|(_, what)| what)
+                },
+            )?;
+            let mut answer = undone(ctx, &before, &what)?;
+            if let Some(warning) = view.warning {
+                answer.push(Output::Text(warning));
+            }
+            Ok(answer)
+        }
+        other => Err(format!(
+            "No op {other}: `op` is list, save, restore, describe, versions or back"
+        )),
     }
 }
 
@@ -1947,13 +2001,16 @@ fn mouth_noises(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 }
 
 /// Automatic mode's check before a pass cuts `cut_us` from the video (`guard: true`): why it
-/// waits for the user instead, if it should. A pass cutting more than a quarter of the video,
-/// or the cleanup coming to more than a third of what was recorded for it (pauses aside), looks
-/// wrong. A take (`key` the voice of a take short) is cut much tighter: it is not guarded.
+/// waits for the user instead, if it should. A pass cutting more than a quarter of the video
+/// looks wrong, or more than half when it only cuts gaps between words (`no_words`): slow
+/// speech is a third pauses (George's 8 Dec tutorial: 34%). So does the whole cleanup coming to
+/// more than half of what was recorded for it (its pauses aside). A take (`key` the voice of a
+/// take short) is cut much tighter: it is not guarded.
 fn cut_looks_wrong(
     ctx: &Ctx,
     before: &Open,
     cut_us: u64,
+    no_words: bool,
     key: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (take, recorded) = with_reader(ctx.state, |reader| {
@@ -1987,15 +2044,20 @@ fn cut_looks_wrong(
         return Ok(None);
     }
     let after = before.duration.saturating_sub(cut_us);
-    Ok(if cut_us.saturating_mul(4) > before.duration {
+    let (share, called) = if no_words {
+        (2, "half")
+    } else {
+        (4, "a quarter")
+    };
+    Ok(if cut_us.saturating_mul(share) > before.duration {
         Some(format!(
-            "it would cut {} of {} (more than a quarter)",
+            "it would cut {} of {} (more than {called})",
             clock(cut_us),
             clock(before.duration)
         ))
-    } else if recorded > 0 && recorded.saturating_sub(after).saturating_mul(3) > recorded {
+    } else if recorded > 0 && recorded.saturating_sub(after).saturating_mul(2) > recorded {
         Some(format!(
-            "the cleanup would come to {} of the {} recorded (more than a third)",
+            "the cleanup would come to {} of the {} recorded (more than half)",
             clock(recorded.saturating_sub(after)),
             clock(recorded)
         ))
@@ -2212,9 +2274,6 @@ pub struct SilenceArgs {
     /// A second sound to keep: cut only where it is quiet too (music, game or video sound).
     #[serde(default)]
     pub protect: Option<String>,
-    /// With `protect`: keep only the game's speech and action. Default: setting `secondaryGuard`.
-    #[serde(default)]
-    pub keep_game_moments: Option<bool>,
     /// false: only report what was found. Default true.
     #[serde(default)]
     pub apply: Option<bool>,
@@ -2284,13 +2343,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         ),
         SilenceMode::Silence => None,
     };
-    // A game sound protected: any sound of it, or only its speech and action (GAM-2).
-    let game_moments = args.protect.is_some()
-        && args
-            .keep_game_moments
-            .unwrap_or(levels.secondary_guard == crate::dsp::SecondaryGuardMode::KeepGameMoments);
-    let secondary_guard = game_moments.then_some(crate::dsp::SecondaryGuardMode::KeepGameMoments);
-    let action_sensitivity = game_moments.then_some(levels.action_sensitivity);
     let (result, described) = match args.mode {
         SilenceMode::Silence => {
             let level = &levels.silence;
@@ -2304,8 +2356,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 channel_policy: None,
                 below_speech_db: None,
                 speech_guard: args.speech_guard,
-                secondary_guard,
-                action_sensitivity,
             };
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
@@ -2362,8 +2412,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
                 refine_word_edges: args.refine_word_edges.unwrap_or(level.refine_word_edges),
                 edge_threshold_db: args.edge_threshold_db.unwrap_or(level.edge_threshold_db),
                 keep_sound_events: args.keep_sound_events.unwrap_or(level.keep_sound_events),
-                secondary_guard,
-                action_sensitivity,
             };
             // Every microphone: each needs its transcript, which the pass checks.
             let key = match args.stream {
@@ -2430,7 +2478,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
     )];
     // A short's take is cut much tighter than a video: the guard is for the video.
     let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => cut_looks_wrong(ctx, &before, total, None)?.map(|reason| held(&reason)),
+        true => cut_looks_wrong(ctx, &before, total, args.mode == SilenceMode::Gaps, None)?
+            .map(|reason| held(&reason)),
         false => None,
     };
     if let Some(line) = &hold {
@@ -2456,26 +2505,6 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
         }
     }
     lines.extend(result.diagnostics);
-    if !result.kept_moments.is_empty() {
-        const SHOWN: usize = 12;
-        let mut kept: Vec<String> = result
-            .kept_moments
-            .iter()
-            .take(SHOWN)
-            .map(|m| {
-                format!(
-                    "{}-{} {}",
-                    super::tools::clock(m.start_us),
-                    super::tools::clock(m.end_us),
-                    m.reason
-                )
-            })
-            .collect();
-        if result.kept_moments.len() > SHOWN {
-            kept.push(format!("{} more", result.kept_moments.len() - SHOWN));
-        }
-        lines.push(format!("Kept: {}.", kept.join(", ")));
-    }
     applied(
         ctx,
         match args.mode {
@@ -3013,9 +3042,8 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     }
     // A short's take is cut much tighter than a video: the guard is for the video.
     let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => {
-            cut_looks_wrong(ctx, &before, cut + blip_us, Some(&key))?.map(|reason| held(&reason))
-        }
+        true => cut_looks_wrong(ctx, &before, cut + blip_us, false, Some(&key))?
+            .map(|reason| held(&reason)),
         false => None,
     };
     if let Some(line) = &hold {
@@ -4271,7 +4299,7 @@ pub struct FootageItemArgs {
     /// For a graphic: how it shows. `full` (the whole frame: the graphic is the point),
     /// `screen` (split: the face above, the graphic in the screen's part, footage or not) or
     /// `overFace` (the face fills the frame and the graphic is drawn over it, see-through:
-    /// callouts, labels, arrows). Picked before it renders, so it renders once. Default full.
+    /// callouts, labels, arrows; over 6 words it goes to `screen`). Picked before it renders, so it renders once. Default full.
     #[serde(default)]
     pub mode: Option<crate::shorts::GraphicSlot>,
     /// Or a graphic: a template name, a library item, or one of the video's graphics (its id
@@ -4447,6 +4475,8 @@ fn put_under(
     args: &ShortFootageArgs,
 ) -> Result<Vec<Output>, String> {
     use crate::under_take::{GraphicFrom, Under};
+    // Graphics with more to read than fits beside the face: split instead of over it.
+    let mut split = Vec::new();
     let items = with_reader(ctx.state, |reader| {
         let take = short.take.as_ref().ok_or("No take")?;
         let take_words = store::load_transcript(reader.root(), &take.voice)?;
@@ -4485,13 +4515,17 @@ fn put_under(
                 _ => return Err(at("give one of `template`, `library` or `graphic`".into())),
             };
             if let Some(from) = graphic {
+                let mode = room_beside_face(item.mode, &item.variables);
+                if mode != item.mode {
+                    split.push(n + 1);
+                }
                 out.push(Under::Graphic {
                     from,
                     at_us,
                     length_us: to.map(|t| t.saturating_sub(at_us)).filter(|l| *l > 0),
                     name: item.name.clone(),
                     variables: item.variables.clone(),
-                    mode: item.mode,
+                    mode,
                 });
                 continue;
             }
@@ -4569,7 +4603,43 @@ fn put_under(
         short.id
     )];
     lines.extend(done);
+    if !split.is_empty() {
+        let items: Vec<String> = split.iter().map(usize::to_string).collect();
+        lines.push(format!(
+            "Item {} went to `screen` (the face above, the graphic below): over the face there is \
+             room for {OVER_FACE_WORDS} words.",
+            items.join(", ")
+        ));
+    }
     text(applied(ctx, "short_footage", before, lines)?)
+}
+
+/// The most words a graphic over the face shows: more must shrink too small to read on a phone
+/// to leave the face free (George's test short, 24 Dec).
+const OVER_FACE_WORDS: usize = 6;
+
+/// `mode`, or the split when the graphic has more to read than fits over the face.
+fn room_beside_face(
+    mode: Option<crate::shorts::GraphicSlot>,
+    variables: &serde_json::Map<String, Value>,
+) -> Option<crate::shorts::GraphicSlot> {
+    use crate::shorts::GraphicSlot;
+    match mode {
+        Some(GraphicSlot::OverFace) if words_to_read(variables) > OVER_FACE_WORDS => {
+            Some(GraphicSlot::Screen)
+        }
+        mode => mode,
+    }
+}
+
+/// The words a graphic's `variables` put on screen: numbers, colours and links are not read.
+fn words_to_read(variables: &serde_json::Map<String, Value>) -> usize {
+    variables
+        .values()
+        .filter_map(Value::as_str)
+        .flat_map(str::split_whitespace)
+        .filter(|w| w.chars().any(char::is_alphabetic) && !w.starts_with('#') && !w.contains("://"))
+        .count()
 }
 
 /// The id of the take short `wanted` names (its id or title), for cleaning its take.
@@ -7462,6 +7532,105 @@ mod tests {
     }
 
     #[test]
+    fn each_agent_run_is_a_version_to_go_back_to() {
+        use crate::project::history::as_agent;
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let agent =
+            |name: &str, args: Value| as_agent("claude-code", name, || call(&ctx, name, args));
+        let versions = |ctx: &Ctx| {
+            let opened = ctx.state.opened_project.lock();
+            opened.as_ref().unwrap().history().steps().versions()
+        };
+        assert!(
+            agent("checkpoint", json!({ "op": "describe", "words": "x" }))
+                .unwrap_err()
+                .contains("changed nothing yet")
+        );
+        agent("fillers", json!({})).unwrap();
+        let cut = length(&ctx);
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "enabled": true } }),
+        )
+        .unwrap();
+        let said = agent(
+            "checkpoint",
+            json!({ "op": "describe", "words": "cut the\n ums", "model": "Opus" }),
+        )
+        .unwrap();
+        assert!(said.starts_with("This run is V1"), "{said}");
+        // Said later: what was said before stays.
+        agent(
+            "checkpoint",
+            json!({ "op": "describe", "summary": "Fillers out" }),
+        )
+        .unwrap();
+        // The next run, then back to the first: a version of its own, and nothing is lost.
+        agent("preset", json!({})).unwrap();
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "enabled": false } }),
+        )
+        .unwrap();
+        let back = agent("checkpoint", json!({ "op": "back", "version": 1 })).unwrap();
+        assert!(
+            back.starts_with("Went back to V1; the edit is now V3."),
+            "{back}"
+        );
+        assert_eq!(length(&ctx), cut);
+        let list = versions(&ctx);
+        assert_eq!(list.iter().map(|v| v.number).collect::<Vec<_>>(), [3, 2, 1]);
+        assert_eq!(list[0].back_to, Some(1));
+        assert!(list[0].current && !list[1].current);
+        assert_eq!(list[2].note.words.as_deref(), Some("cut the ums"));
+        assert_eq!(list[2].note.model.as_deref(), Some("Opus"));
+        assert_eq!(list[2].note.summary.as_deref(), Some("Fillers out"));
+        assert_eq!(list[2].changes.len(), 2);
+        assert!(agent("checkpoint", json!({ "op": "back", "version": 9 })).is_err());
+
+        // Undone, the version waits on Redo; its number is not used again.
+        agent("undo", json!({})).unwrap();
+        assert!(versions(&ctx)[0].undone);
+        agent("preset", json!({})).unwrap();
+        agent(
+            "settings",
+            json!({ "area": "captions", "set": { "fontSizePct": 7 } }),
+        )
+        .unwrap();
+        assert_eq!(versions(&ctx)[0].number, 4);
+
+        // Opened again, the versions and what was said are still there.
+        let before = versions(&ctx);
+        let opened = ctx.state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        let (again, _) =
+            crate::project::history::History::open(reader.root(), &reader.history().current);
+        assert_eq!(again.versions(), before);
+        drop(opened);
+        // Nor is a dropped version's number used again: the log keeps the highest given.
+        agent("undo", json!({})).unwrap();
+        call(
+            &ctx,
+            "settings",
+            json!({ "area": "captions", "set": { "fontSizePct": 8 } }),
+        )
+        .unwrap();
+        assert!(versions(&ctx).iter().all(|v| v.number < 4));
+        let opened = ctx.state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        for _ in 0..2 {
+            crate::project::history::History::open(reader.root(), &reader.history().current);
+            let log = std::fs::read_to_string(reader.root().join("history/log.jsonl")).unwrap();
+            assert!(log.lines().next().unwrap().contains("\"lastVersion\":4"));
+        }
+    }
+
+    #[test]
     fn the_app_saves_a_checkpoint_before_an_agent_run_and_the_agent_can_go_back_to_it() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -9314,6 +9483,22 @@ mod tests {
     }
 
     #[test]
+    fn a_graphic_with_much_to_read_goes_beside_the_face_not_over_it() {
+        use crate::shorts::GraphicSlot::{Full, OverFace, Screen};
+        let vars = |v: Value| v.as_object().unwrap().clone();
+        let long = vars(json!({ "statement": "Only one chain has high potential: Solana" }));
+        assert_eq!(room_beside_face(Some(OverFace), &long), Some(Screen));
+        assert_eq!(room_beside_face(Some(Full), &long), Some(Full));
+        assert_eq!(room_beside_face(None, &long), None);
+        // Numbers, colours and settings are not read.
+        let short = vars(
+            json!({ "label": "Bitcoin below", "number": "50,000", "prefix": "$",
+                                 "glow": "#ff0000", "cue": 0.3 }),
+        );
+        assert_eq!(room_beside_face(Some(OverFace), &short), Some(OverFace));
+    }
+
+    #[test]
     fn an_agent_moves_and_removes_a_graphic() {
         if !crate::media::ffmpeg::available() {
             return;
@@ -10316,6 +10501,12 @@ mod tests {
         assert!(held.contains("Not applied: it would cut"), "{held}");
         assert!(held.contains("more than a quarter"), "{held}");
         assert_eq!(length(&ctx), before, "a held pass changes nothing");
+        // Gaps between words may go up to half of the video without asking.
+        let open = opened(&ctx).unwrap();
+        let wrong = |cut: u64, no_words| cut_looks_wrong(&ctx, &open, cut, no_words, None).unwrap();
+        assert!(wrong(open.duration * 34 / 100, false).is_some());
+        assert_eq!(wrong(open.duration * 34 / 100, true), None);
+        assert!(wrong(open.duration * 60 / 100, true).is_some());
         // A pass that looks right applies in the same one call: muting, guarded by the words.
         let muted = call(&ctx, "mouth_noises", json!({ "guard": true })).unwrap();
         assert!(muted.contains("Muted 1."), "{muted}");
@@ -10543,12 +10734,6 @@ mod tests {
         assert!(
             report.contains(&format!("Other sound: {game} (music, game or desktop;"))
                 && report.contains("`moments` finds the jokes, fails and wins"),
-            "{report}"
-        );
-        assert!(
-            report.contains(&format!(
-                "Silence keeping game moments (`protect: {game}`, `keepGameMoments`): Found"
-            )),
             "{report}"
         );
         assert!(history(&ctx).is_empty(), "a scan changes nothing");

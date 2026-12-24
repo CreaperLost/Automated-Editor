@@ -1111,6 +1111,24 @@ fn smoke_camera_colour_is_measured() {
     // Told to stop half way, it answers nothing.
     let stopped = crate::render::auto_grade::measure_camera(&folder, &document, &mut |f| f < 0.5);
     assert_eq!(stopped.unwrap_err(), crate::render::auto_grade::STOPPED);
+    // One clip alone, over what it plays: its frames are read from its own stretch.
+    let mut clip = document
+        .sequence
+        .clips()
+        .map(|(_, c)| c)
+        .find(|c| {
+            crate::face::camera_streams(&document).contains(&(c.asset.clone(), c.stream.clone()))
+        })
+        .unwrap()
+        .clone();
+    clip.in_us += 1_000_000;
+    clip.duration_us = 2_000_000;
+    let own = crate::render::auto_grade::measure_clip(&folder, &document, &clip, false, &mut |f| {
+        (0.0..=1.0).contains(&f)
+    })
+    .unwrap();
+    assert!((-0.5..=0.5).contains(&own.exposure), "{own:?}");
+    assert!(crate::render::auto_grade::main_camera(&document, &clip).is_none());
     // No face in it, so never more than half a stop brighter.
     assert!((-0.5..=0.5).contains(&found.exposure), "{found:?}");
     assert!((0.0..=0.3).contains(&found.contrast), "{found:?}");

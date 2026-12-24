@@ -7,7 +7,4 @@ pub mod silence;
 pub mod speech;
 pub mod takes;
 
-pub use silence::{
-    KeptMoment, SecondaryGuardMode, SilenceConfig, SilenceCutInterval, SilenceDetectionResult,
-    SilenceDetector,
-};
+pub use silence::{SilenceConfig, SilenceCutInterval, SilenceDetectionResult, SilenceDetector};

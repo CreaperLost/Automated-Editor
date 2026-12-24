@@ -17,8 +17,12 @@ import type {
 import { formatSeconds, libraryChanged, splitTags, useGraphicsLibrary, useGraphicsUpdates, useStyles } from "./graphicsEvents";
 import { formatTime } from "../../lib/format";
 import { listenTo } from "../../lib/windowSync";
+import { usePresets } from "../presets/usePresets";
 
 const MB = 1024 * 1024;
+
+/** Which graphics the page shows: what the project's preset uses, all of them, or the saved ones. */
+type Showing = "preset" | "all" | "mine";
 
 /// Motion graphics: the templates and library graphics as a grid of cards drawn in the project's
 /// look (UI-12), the graphics in the project with how their renders are going, and the renderer
@@ -33,7 +37,7 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
   const [graphics, setGraphics] = useState<GraphicListed[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [filter, setFilter] = useState<"all" | "builtin" | "mine">("all");
+  const [chosen, setChosen] = useState<Showing>();
   const [picked, setPicked] = useState<string>();
   const [search, setSearch] = useState("");
   const [tag, setTag] = useState<string>();
@@ -146,15 +150,30 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
     const text = [...texts, ...tags].join(" ").toLowerCase();
     return (!tag || tags.includes(tag)) && search.toLowerCase().split(/\s+/).every((word) => text.includes(word));
   };
+  // What the project's preset uses (its kinds of graphic) opens the page; the rest is behind All
+  // (KIT-14). A preset that names none, and the overlays, show everything.
+  const presets = usePresets(handle, revision);
+  const preset = presets?.presets.find((p) => p.name === presets.projectPreset);
+  const used = new Set((preset?.preset.kinds ?? []).flatMap((k) => k.graphics ?? []));
+  const byPreset = !overlays && used.size > 0;
+  const filter: Showing = chosen ?? (byPreset ? "preset" : "all");
+  const inPreset = (...names: string[]) => filter !== "preset" || names.some((n) => used.has(n));
   // Overlays (like, subscribe, handles…) have a page of their own (OVL-1).
-  const here = (item: { tags: string[] }) => item.tags.includes("overlay") === overlays;
-  const everyTemplate = templates.filter((t) => t.name !== "blank" && here(t));
-  const mine = library.filter(here);
+  const everyTemplate = templates.filter(
+    (t) => t.name !== "blank" && (t.group === "overlay") === overlays && inPreset(t.name),
+  );
+  const mine = library.filter((i) => i.tags.includes("overlay") === overlays && inPreset(i.id, i.name));
   const shown = everyTemplate.filter((t) => wanted([t.name, t.label, t.job, t.description], t.tags));
   const shownLibrary = mine.filter((i) => wanted([i.name, i.label, i.useWhen], i.tags));
-  // The tags of what the All / Built-in / Mine choice shows, the most used first.
+  const groups = [
+    { name: "teaching", label: "Teaching" },
+    { name: "gaming", label: "Gaming" },
+    { name: "overlay", label: "Overlays" },
+  ].map((g) => ({ ...g, templates: filter === "mine" ? [] : shown.filter((t) => t.group === g.name) }));
+  const headings = groups.filter((g) => g.templates.length > 0).length + (shownLibrary.length > 0 ? 1 : 0) > 1;
+  // The tags of what the choice shows, the most used first.
   const counts = new Map<string, number>();
-  for (const t of [...(filter !== "mine" ? everyTemplate : []), ...(filter !== "builtin" ? mine : [])])
+  for (const t of [...(filter !== "mine" ? everyTemplate : []), ...mine])
     for (const name of t.tags) if (name !== "overlay") counts.set(name, (counts.get(name) ?? 0) + 1);
   const tags = [...counts.keys()].sort((a, b) => counts.get(b)! - counts.get(a)! || a.localeCompare(b));
   const shownTags = allTags ? tags : tags.filter((t, i) => i < 8 || t === tag);
@@ -211,14 +230,16 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
       <section className="space-y-1.5">
         <div className="flex items-center gap-2 px-1">
           <h3 className="flex-1 text-meta font-semibold uppercase tracking-wide text-studio-500">{overlays ? "Overlays" : "Graphics"}</h3>
-          <Segmented<"all" | "builtin" | "mine">
+          <Segmented<Showing>
             label="Which graphics"
             size="sm"
             value={filter}
-            onChange={setFilter}
+            onChange={setChosen}
             options={[
+              ...(byPreset
+                ? [{ value: "preset" as const, label: "Preset", title: `What the ${preset?.name} preset uses` }]
+                : []),
               { value: "all", label: "All" },
-              { value: "builtin", label: "Built-in", title: "The app's templates" },
               { value: "mine", label: "Mine", title: "Graphics you saved to your library" },
             ]}
           />
@@ -255,8 +276,10 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
           )}
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-1.5" role="list" aria-label="Graphics to add">
-          {filter !== "mine" &&
-            shown.map((template) => (
+          {groups.map((group) => (
+            <React.Fragment key={group.name}>
+              {headings && group.templates.length > 0 && <GroupHeading>{group.label}</GroupHeading>}
+              {group.templates.map((template) => (
               <GraphicCardTile
                 key={`t-${template.name}`}
                 id={template.name}
@@ -274,9 +297,11 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
                 canAdd={!!openedProject && !busy}
                 onAdd={() => void add(template)}
               />
-            ))}
-          {filter !== "builtin" &&
-            shownLibrary.map((item) => (
+              ))}
+            </React.Fragment>
+          ))}
+          {headings && shownLibrary.length > 0 && <GroupHeading>Mine</GroupHeading>}
+          {shownLibrary.map((item) => (
               <LibraryCard
                 key={`${item.id}-${item.updatedAt}`}
                 item={item}
@@ -294,8 +319,17 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
             ))}
         </div>
         {(search.trim() || tag) &&
-          (filter === "mine" ? 0 : shown.length) + (filter === "builtin" ? 0 : shownLibrary.length) === 0 && (
-            <p className="px-1 text-meta text-studio-500">No graphic matches. Clear the search or the tag.</p>
+          (filter === "mine" ? 0 : shown.length) + shownLibrary.length === 0 && (
+            <p className="px-1 text-meta text-studio-500">
+              {filter === "preset"
+                ? `Nothing the ${preset?.name} preset uses matches. `
+                : "No graphic matches. Clear the search or the tag."}
+              {filter === "preset" && (
+                <button type="button" className="text-accent-fg hover:underline" onClick={() => setChosen("all")}>
+                  Look in all
+                </button>
+              )}
+            </p>
           )}
         {filter === "mine" && mine.length === 0 && (
           <p className="px-1 text-meta text-studio-500 leading-relaxed">
@@ -358,6 +392,10 @@ export const GraphicsPanel: React.FC<{ overlays?: boolean }> = ({ overlays = fal
     </div>
   );
 };
+
+const GroupHeading: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <h4 className="col-span-full px-1 pt-1 text-meta font-medium text-studio-300">{children}</h4>
+);
 
 /// One library graphic as a card: its still, whether it is a general template (it passed the
 /// gate) or was saved as is, its version, and the gate's contact sheet on demand (under the grid).

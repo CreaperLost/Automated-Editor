@@ -194,6 +194,7 @@ mod tests {
         let mut track = crate::sequence::Track::new("t1".into(), crate::sequence::TrackKind::Video);
         track.clips.push(crate::sequence::Clip {
             mix: Default::default(),
+            grade: None,
             id: "g1".into(),
             asset: graphic.id.clone(),
             stream: "picture".into(),

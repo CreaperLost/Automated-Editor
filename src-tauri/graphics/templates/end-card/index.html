@@ -209,7 +209,7 @@
         <div class="button" id="handle" data-var-text="handle">@yourchannel</div>
         <div class="next card" id="next">
           <span class="play"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></span>
-          <span><small>Up next</small><span id="next-text"></span></span>
+          <span><small id="next-label">Up next</small><span id="next-text"></span></span>
         </div>
       </div>
     </div>
@@ -235,6 +235,10 @@
         }
       }
       const next = String(vars.next ?? "").trim();
+      // A graphic with Greek words renders as a Greek page: "up next" (escaped, or every end
+      // card would count as Greek).
+      if (document.documentElement.lang === "el")
+        document.getElementById("next-label").textContent = "\u03a3\u03c4\u03b7 \u03c3\u03c5\u03bd\u03ad\u03c7\u03b5\u03b9\u03b1";
       if (next) document.getElementById("next-text").textContent = next;
       else document.getElementById("next").style.display = "none";
       fit(document.getElementById("title"));

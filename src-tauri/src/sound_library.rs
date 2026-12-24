@@ -798,27 +798,6 @@ pub fn add(
     find(root, &id)
 }
 
-/// Changes a sound of the user's own: its name, tags or licence.
-pub fn update(
-    root: &Path,
-    id: &str,
-    name: Option<String>,
-    tags: Option<Vec<String>>,
-    licence: Option<Licence>,
-) -> Result<Sound, String> {
-    let mut mine = own_library::load(root);
-    let Some(entry) = mine.iter_mut().find(|m| m.id == id) else {
-        return Err(if BUILTIN.iter().any(|b| b.id == id) {
-            "Built-in sounds can't be changed".into()
-        } else {
-            format!("No sound {id} of your own")
-        });
-    };
-    own_library::change(entry, name, tags, licence);
-    own_library::save(root, &mine)?;
-    find(root, id)
-}
-
 /// Takes a sound of the user's out of the library (projects that used it keep their media).
 pub fn remove(root: &Path, id: &str) -> Result<(), String> {
     own_library::remove(root, id, "sound")
@@ -1187,19 +1166,6 @@ mod tests {
         assert!(!added.built_in);
         let again = add(dir.path(), &file, None, vec![], added.licence.clone()).unwrap();
         assert_eq!(again.id, "my-my-swoosh-2");
-        let changed = update(
-            dir.path(),
-            &added.id,
-            Some("Swoosh".into()),
-            Some(vec!["air".into()]),
-            None,
-        )
-        .unwrap();
-        assert_eq!(
-            (changed.name.as_str(), changed.tags.clone()),
-            ("Swoosh", vec!["air".to_string()])
-        );
-        assert!(update(dir.path(), "pop", None, None, None).is_err());
         remove(dir.path(), &added.id).unwrap();
         assert!(find(dir.path(), &added.id).is_err());
         assert!(!Path::new(&added.path).exists());
@@ -1230,6 +1196,7 @@ mod tests {
             fit: Default::default(),
             speed: 1.0,
             mix: Default::default(),
+            grade: None,
         };
         let track = |id: &str, name: &str, clips: Vec<Clip>| {
             let mut t = Track::new(id.into(), TrackKind::Audio);

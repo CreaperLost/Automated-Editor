@@ -25,6 +25,8 @@ const DIFFERS: i32 = 90;
 const SHOWN: f32 = 0.004;
 /// Captions change when this share of the region turns on or off between frames.
 const CHANGED: f32 = 0.003;
+/// Inside a run of changing frames, this many times the calmest frame since is a new change.
+const SURGE: f32 = 2.0;
 /// The share of frames, quietest first, the background is the median of.
 const QUIET: f32 = 0.15;
 /// When frames differ from the background over this share of the region at the median, and
@@ -290,9 +292,11 @@ fn measure(
     let px = w * h;
     let share = |m: &Vec<bool>| m.iter().filter(|v| **v).count() as f32 / px as f32;
     let shown: Vec<bool> = masks.iter().map(|m| share(m) >= SHOWN).collect();
-    // Changes, a run of changing frames counted once.
+    // Changes: the start of each run of changing frames, and inside a run (captions that follow
+    // each other and pop in) every new surge.
     let mut changes = Vec::new();
-    let mut was_changing = false;
+    // The least change since the last one counted; `None` outside a run.
+    let mut calmest: Option<f32> = None;
     for i in 1..n {
         let flipped = masks[i]
             .iter()
@@ -300,11 +304,14 @@ fn measure(
             .filter(|(a, b)| a != b)
             .count() as f32
             / px as f32;
-        let changing = flipped >= CHANGED && (shown[i] || shown[i - 1]);
-        if changing && !was_changing {
+        if flipped < CHANGED || !(shown[i] || shown[i - 1]) {
+            calmest = None;
+        } else if calmest.is_none_or(|least| flipped >= least * SURGE) {
             changes.push(from_us + i as u64 * STEP_US);
+            calmest = Some(flipped);
+        } else {
+            calmest = calmest.map(|least| least.min(flipped));
         }
-        was_changing = changing;
     }
     // The fullest moments: a caption just before it goes or is replaced (pixels turn off), and
     // the last frame when one shows then.
@@ -393,6 +400,7 @@ fn measure(
     let (mut lines, mut words, mut heights, mut tops, mut bottoms) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let at = |f: usize| from_us + f as u64 * STEP_US;
+    let mut spans = Vec::new();
     for (k, &f) in fullest.iter().enumerate() {
         let found = bands(&letters[f], w, h);
         if found.is_empty() {
@@ -406,18 +414,21 @@ fn measure(
         while start > before && shown[start - 1] {
             start -= 1;
         }
-        words.push(if said.is_empty() {
-            found
-                .iter()
-                .map(|b| words_in(&letters[f], w, *b))
-                .sum::<u32>()
-        } else {
-            let (from, to) = (at(start).saturating_sub(STEP_US * 2), at(f) + STEP_US);
-            said.iter().filter(|t| (from..to).contains(*t)).count() as u32
-        });
+        if said.is_empty() {
+            words.push(
+                found
+                    .iter()
+                    .map(|b| words_in(&letters[f], w, *b))
+                    .sum::<u32>(),
+            );
+        }
+        spans.push((at(start), at(f) + STEP_US));
         heights.extend(found.iter().map(|b| b.1));
         tops.push(found[0].0);
         bottoms.push(found.last().map_or(0, |b| b.0 + b.1));
+    }
+    if !said.is_empty() {
+        words = said_on(&spans, said);
     }
     let rows_share = |rows: usize| (rows as f64 / h as f64 * region[3]) as f32;
     Reading {
@@ -435,6 +446,21 @@ fn measure(
         emphasis,
         boxed,
     }
+}
+
+/// How many words each caption holds: every word said counts once, for the caption on screen,
+/// which may come on a little after the word starts. Captions with no word of their own (one
+/// still animating in) are left out.
+fn said_on(spans: &[(u64, u64)], said: &[u64]) -> Vec<u32> {
+    let mut words = vec![0u32; spans.len()];
+    for t in said {
+        let on = spans.iter().rposition(|(from, _)| *from <= t + STEP_US * 2);
+        if let Some(k) = on.filter(|&k| *t < spans[k].1) {
+            words[k] += 1;
+        }
+    }
+    words.retain(|n| *n > 0);
+    words
 }
 
 /// Letters over moving footage: light pixels with a dark one near, and those dark ones.
@@ -591,6 +617,60 @@ mod tests {
         assert_eq!(read.fill.as_ref().unwrap().hex(), "#FAFAFA");
         assert_eq!(read.emphasis.as_ref().unwrap().hex(), "#E61E1E");
         assert!(read.boxed.is_none() && read.outline.is_none());
+    }
+
+    #[test]
+    fn a_word_counts_for_one_caption_only() {
+        // One word at a time, a quarter second each, every caption 0.1 s after its word.
+        let spans: Vec<(u64, u64)> = (0..8)
+            .map(|i| (100_000 + i * 250_000, 350_000 + i * 250_000))
+            .collect();
+        let said: Vec<u64> = (0..8).map(|i| i * 250_000).collect();
+        let words = said_on(&spans, &said);
+        assert_eq!(words.iter().sum::<u32>(), 8);
+        assert_eq!(median(words), Some(1));
+        // Four words on one caption, and one said after it went.
+        let four = said_on(
+            &[(0, 1_000_000)],
+            &[0, 200_000, 500_000, 900_000, 1_500_000],
+        );
+        assert_eq!(four, [4]);
+    }
+
+    /// A researched video: `CAPTIONS_FILE=<video> CAPTIONS_REGION=left,top,width,height` prints
+    /// what is read, with the words of the `transcript.json` beside it.
+    #[test]
+    #[ignore]
+    fn captions_probe() {
+        let (Ok(file), Ok(region)) = (
+            std::env::var("CAPTIONS_FILE"),
+            std::env::var("CAPTIONS_REGION"),
+        ) else {
+            return;
+        };
+        let region: Vec<f64> = region.split(',').map(|v| v.parse().unwrap()).collect();
+        let path = Path::new(&file);
+        let text = std::fs::read_to_string(path.with_file_name("transcript.json")).unwrap();
+        let transcript: serde_json::Value = serde_json::from_str(&text).unwrap();
+        // A line's words spread evenly over it, as the tool does.
+        let said: Vec<u64> = transcript
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|l| {
+                let (from, to) = (l["startUs"].as_u64().unwrap(), l["endUs"].as_u64().unwrap());
+                let n = l["text"]
+                    .as_str()
+                    .unwrap()
+                    .split_whitespace()
+                    .count()
+                    .max(1) as u64;
+                (0..n).map(move |i| from + i * (to - from) / n)
+            })
+            .collect();
+        let region = [region[0], region[1], region[2], region[3]];
+        let read = read(path, region, 0, 60_000_000, &said, &|| false).unwrap();
+        eprintln!("{} words known, {read:?}", said.len());
     }
 
     /// Noise that changes every frame, mid-grey (never as light or dark as a caption).

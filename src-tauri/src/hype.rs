@@ -33,7 +33,7 @@ const MINUTE_US: u64 = 60_000_000;
 /// Longer library sounds (risers) are not hits.
 const LONGEST_HIT_US: u64 = 2_500_000;
 
-// The HYP-6 numbers are guesses until HYP-7 (George's review of a hyped edit).
+// The HYP-6 numbers are guesses until George has reviewed a hyped edit.
 /// A shock or fail this strong may freeze the picture...
 const FREEZE_STRENGTH: f32 = 0.85;
 /// ...for this long...
@@ -119,8 +119,17 @@ fn tags(kind: Kind) -> (&'static str, &'static str) {
     }
 }
 
-/// Pop words by kind, taken in turn.
-fn pop_words(kind: Kind) -> &'static [&'static str] {
+/// Pop words by kind, taken in turn, in the language the video is spoken in.
+fn pop_words(kind: Kind, greek: bool) -> &'static [&'static str] {
+    if greek {
+        return match kind {
+            Kind::Shock => &["ΔΕΝ ΥΠΑΡΧΕΙ", "ΤΙ ΕΓΙΝΕ;!"],
+            Kind::Fail => &["ΩΧ ΟΧΙ", "ΠΑΕΙ ΑΥΤΟ"],
+            Kind::Win => &["ΠΑΜΕ!", "ΕΤΣΙ ΜΠΡΑΒΟ"],
+            Kind::Joke => &["ΧΑΧΑ", "ΕΛΕΟΣ"],
+            Kind::Reaction => &["ΤΙ ΛΕΕΙ;", "ΠΩ ΠΩ"],
+        };
+    }
     match kind {
         Kind::Shock => &["NO WAY", "WHAT?!"],
         Kind::Fail => &["OOF", "NOOO"],
@@ -128,6 +137,15 @@ fn pop_words(kind: Kind) -> &'static [&'static str] {
         Kind::Joke => &["LOL", "HAHA"],
         Kind::Reaction => &["WAIT WHAT", "WOW"],
     }
+}
+
+/// Whether the speech is Greek: a third of its words are enough, as gamers mix English in.
+fn spoken_in_greek(words: &[Word]) -> bool {
+    let greek = words
+        .iter()
+        .filter(|w| crate::transcript::language::has_greek(&w.text))
+        .count();
+    greek * 3 > words.len()
 }
 
 /// The `n`th sound for `kind` at `strength` among `sounds`: short ones with its tag, taken in
@@ -257,6 +275,7 @@ pub fn plan(
 ) -> Vec<Hit> {
     let end = document.duration_us();
     let recording = shows_recording(document);
+    let greek = spoken_in_greek(words);
     let mut wanted: Vec<&Moment> = moments
         .iter()
         .filter(|m| m.at_us < end && !(recording && in_graphic(document, m.at_us)))
@@ -329,7 +348,7 @@ pub fn plan(
             && last_pop.is_none_or(|p| m.at_us >= p + POP_GAP_US))
         .then(|| {
             last_pop = Some(m.at_us);
-            let words = pop_words(m.kind);
+            let words = pop_words(m.kind, greek);
             let turn = pop_turns.entry(m.kind).or_insert(0);
             *turn += 1;
             words[(*turn - 1) % words.len()].to_string()
@@ -894,6 +913,30 @@ mod tests {
             .find(|t| t.name == TRACK_NAME)
             .unwrap();
         assert_eq!(track.clips.len(), 3);
+    }
+
+    #[test]
+    fn a_greek_video_gets_greek_pop_words() {
+        let document = take();
+        let moments = [
+            moment(5 * S, Kind::Reaction, 0.9),
+            moment(20 * S, Kind::Shock, 0.9),
+        ];
+        let pops = |words: &[Word]| -> Vec<String> {
+            plan(&document, &moments, &sounds(), words, 6, 1_500_000)
+                .into_iter()
+                .filter_map(|h| h.pop)
+                .collect()
+        };
+        // English words in between don't change it.
+        let greek = [
+            word(1.0, 1.5, "ωραίος"),
+            word(1.5, 2.0, "ο"),
+            word(2.0, 2.5, "bro"),
+        ];
+        assert_eq!(pops(&greek), ["ΤΙ ΛΕΕΙ;", "ΔΕΝ ΥΠΑΡΧΕΙ"]);
+        assert_eq!(pops(&[word(1.0, 1.5, "nice")]), ["WAIT WHAT", "NO WAY"]);
+        assert_eq!(pops(&[]), ["WAIT WHAT", "NO WAY"]);
     }
 
     #[test]

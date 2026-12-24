@@ -374,6 +374,23 @@ impl Default for Grade {
     }
 }
 
+impl Grade {
+    /// Every control within its range.
+    pub fn clamped(mut self) -> Self {
+        self.exposure = self.exposure.clamp(-2.0, 2.0);
+        for v in [
+            &mut self.contrast,
+            &mut self.saturation,
+            &mut self.warmth,
+            &mut self.tint,
+        ] {
+            *v = v.clamp(-1.0, 1.0);
+        }
+        self.lut_amount = self.lut_amount.clamp(0.0, 1.0);
+        self
+    }
+}
+
 /// What is drawn behind the person in the camera, from their matte.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
@@ -508,7 +525,7 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    vec![Style::default(), broadsheet(), high_energy(), gta6()]
+    vec![Style::default(), broadsheet(), gta6()]
 }
 
 /// The name of the GTA 6 style.
@@ -567,35 +584,6 @@ fn gta6() -> Style {
             policy: "A whoosh on each swoosh wipe, a pop on every sticker, a short riser under \
                      each tint, the wrong buzzer or right chime on each verdict, a glitch on an \
                      impact, a music bed under the voice."
-                .into(),
-            per_minute: 12,
-            gap_s: 1.0,
-            ..StyleSound::default()
-        },
-        ..Style::default()
-    }
-}
-
-/// The name of the high-energy gameplay style (HYP-5).
-pub const HIGH_ENERGY: &str = "High energy";
-
-/// Loud and quick (HYP-5): words pop in heavy and outlined with a big emphasis word, and the
-/// hype pass may hit 12 times a minute, a second apart. The numbers are first guesses from
-/// editing guides; HYP-7 measures real videos to set them.
-fn high_energy() -> Style {
-    Style {
-        name: HIGH_ENERGY.into(),
-        captions: CaptionsLook {
-            style: crate::captions::CaptionStyle::Pop,
-            weight: 800,
-            emphasis: true,
-            emphasis_size: 1.3,
-            outline_width: 2.0,
-            ..CaptionsLook::default()
-        },
-        sound: StyleSound {
-            policy: "Loud and frequent: a hit on every joke, fail, win, shock and reaction, \
-                     a music bed under the voice."
                 .into(),
             per_minute: 12,
             gap_s: 1.0,

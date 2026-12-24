@@ -542,10 +542,7 @@ mod tests {
         assert!(!styles.join("Acme").exists());
         assert_eq!(load_in(styles, "Acme").unwrap().name, "Acme Dark");
         let names: Vec<String> = list_in(styles).into_iter().map(|s| s.name).collect();
-        assert_eq!(
-            names,
-            ["App", "Broadsheet", "High energy", "GTA 6", "Acme Dark"]
-        );
+        assert_eq!(names, ["App", "Broadsheet", "GTA 6", "Acme Dark"]);
         for bad in ["", "../x", "a/b", "App", "broadsheet"] {
             assert!(save_in(styles, &input(bad)).is_err(), "{bad:?}");
         }

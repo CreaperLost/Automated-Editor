@@ -167,8 +167,9 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 | <a id="stu-5"></a>STU-5 | **Recorder joined**, as above, only if the link is not enough | A one-hour game recording drops no more frames than AeroShoot alone, and survives the editor being closed by force | 4–8 h, plus George's recordings to test it |
 | <a id="stu-12"></a>STU-12 | **Live: on air.** Stream from the recorder with the channel's key, recording at the same time; a private test stream; a clear on-air sign; reconnect when the internet drops | A one-hour private stream with no break, a clean recording beside it, and the game no slower than when only recording | 6–10 h, plus George's test streams |
 
-**Order:** the [Roadmap's table](ROADMAP.md#the-order-george-23-dec) decides (George, 23 Dec):
-STU-4, then STU-2, 9 and 8, then STU-10 (from today's Export page), 11, 5 and 12, then STU-3, then STU-6 and 7. IDs are fixed. Channels come right after the shell, because
+**Order:** the [Roadmap's table](ROADMAP.md#the-order-george-23-dec) decides (George, 24 Dec):
+STU-4, STU-2, STU-9 and STU-8, then STU-10 (from today's Export page), STU-3, STU-6 and STU-7. STU-11, 5 and 12 (live, and the
+recorder inside the app) are for later. IDs are fixed. Channels come right after the shell, because
 adding them later would mean reworking every page.
 
 Sizes, in the first plan's groups:

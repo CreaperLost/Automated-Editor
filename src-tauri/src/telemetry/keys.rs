@@ -132,6 +132,8 @@ pub fn badge_keys(shortcut: &Shortcut, platform: Option<&str>) -> Vec<String> {
 
 #[derive(Deserialize)]
 struct RawCaret {
+    #[serde(default)]
+    geometry_id: Option<String>,
     norm_x: f64,
     norm_y: f64,
 }
@@ -177,11 +179,12 @@ enum RawKind {
 
 const MODIFIERS: [&str; 4] = ["ctrl", "alt", "shift", "meta"];
 
-fn caret(raw: Option<RawCaret>) -> Option<Caret> {
+fn caret(raw: Option<RawCaret>, t_us: u64, fits: &super::fit::Fits) -> Option<Caret> {
     raw.filter(|c| (0.0..=1.0).contains(&c.norm_x) && (0.0..=1.0).contains(&c.norm_y))
-        .map(|c| Caret {
-            norm_x: c.norm_x,
-            norm_y: c.norm_y,
+        .map(|c| {
+            let fit = fits.get(c.geometry_id.as_deref(), t_us);
+            let (norm_x, norm_y) = fit.point(c.norm_x, c.norm_y);
+            Caret { norm_x, norm_y }
         })
 }
 
@@ -189,6 +192,7 @@ fn caret(raw: Option<RawCaret>) -> Option<Caret> {
 /// file is of a version this build does not read (`diagnostics` says why).
 pub fn read_keys(root: &Path, diagnostics: &mut Vec<String>) -> Result<Option<KeyStream>, String> {
     let mut stream = KeyStream::default();
+    let fits = super::fit::Fits::read(root);
     let problems = read_stream(
         root,
         "keys.jsonl",
@@ -238,8 +242,8 @@ pub fn read_keys(root: &Path, diagnostics: &mut Vec<String>) -> Result<Option<Ke
                     start_us,
                     end_us,
                     keys,
-                    caret_start: caret(caret_start),
-                    caret_end: caret(caret_end),
+                    caret_start: caret(caret_start, start_us, &fits),
+                    caret_end: caret(caret_end, end_us, &fits),
                 });
             }
             RawKind::Gap {

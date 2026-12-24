@@ -174,7 +174,8 @@
         .pair { flex-direction: column; gap: 5vh; }
         .side { gap: 2vh; }
         .shot { width: 76vw; height: 25vh; }
-        .versus { top: 50%; width: 13vmin; height: 13vmin; margin: -6.5vmin 0 0 -6.5vmin; font-size: 5vmin; left: 88%; }
+        /* On the second picture's top edge: clear of the first one's name above it. */
+        .versus { top: calc(50% + 3.7vh); width: 13vmin; height: 13vmin; margin: -6.5vmin 0 0 -6.5vmin; font-size: 5vmin; }
         .name { max-width: 70vw; font-size: calc(var(--type-text) * 1.7); max-height: calc(var(--type-text) * 1.7 * 1.2 * 2); }
       }
       /* A short's split part: nearly square, so side by side as in 16:9. */

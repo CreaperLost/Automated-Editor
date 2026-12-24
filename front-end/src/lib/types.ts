@@ -625,10 +625,6 @@ export interface SilenceConfig {
   windowMs?: number;
   stepMs?: number;
   channelPolicy?: string;
-  /** How the second source guards pauses when two are scanned (default any sound). */
-  secondaryGuard?: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity?: number;
 }
 
 export interface SilenceBlock {
@@ -653,10 +649,6 @@ export interface TranscriptGapConfig {
   edgeThresholdDb?: number;
   /** Keep sounds the transcriber tagged between words ("[keyboard clacking]"); default cut. */
   keepSoundEvents?: boolean;
-  /** How the protected source guards gaps (default any sound). */
-  secondaryGuard?: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity?: number;
 }
 
 /** A range of an asset's own time. */
@@ -960,6 +952,8 @@ export interface GraphicTemplate {
   label: string;
   /** Its one job, in any style: "Compare numbers". */
   job: string;
+  /** Where the Graphics page shows it. */
+  group: "teaching" | "gaming" | "overlay";
   description: string;
   /** What it is found by: the kinds of video it suits, then what it does. */
   tags: string[];
@@ -971,6 +965,22 @@ export interface GraphicRenderState {
   state: "idle" | "queued" | "rendering" | "failed" | string;
   progress: number;
   error?: string;
+}
+
+/** A graphic clip whose video is not drawn yet and whose page can stand in for it (GFX-13). */
+export interface LiveGraphicWaiting {
+  clipId: string;
+  startUs: number;
+  endUs: number;
+  /** Changes with anything that changes how it looks. */
+  version: string;
+}
+
+export interface LiveGraphicPage {
+  token: string;
+  url: string;
+  width: number;
+  height: number;
 }
 
 export interface GraphicView {
@@ -1283,6 +1293,15 @@ export interface MeasuredColour {
   contrast: number;
   warmth: number;
   tint: number;
+  /** False when too little of the picture is grey to judge the white balance. */
+  balanced: boolean;
+}
+
+export type ColourFrom = "look" | "auto" | "mainCamera";
+
+/** A colour for one clip (GRD-1). */
+export interface ClipColour {
+  grade: Grade;
   /** False when too little of the picture is grey to judge the white balance. */
   balanced: boolean;
 }
@@ -1633,6 +1652,8 @@ export interface Clip {
   speed?: number;
   /** Its sound's own gain and fades; absent plays as its track does. */
   mix?: ClipMix;
+  /** Its picture's own colour, instead of the style's (GRD-1). */
+  grade?: Grade;
 }
 
 export interface ClipMix {
@@ -1706,6 +1727,8 @@ export type SequenceEdit =
   | { kind: "setClip"; clipId: string; fit: Fit }
   /** Sets clips' own gain, fades and mute; fields left out stay as they are. */
   | { kind: "setSound"; clipIds: string[]; gainDb?: number; fadeInUs?: number; fadeOutUs?: number; muted?: boolean }
+  /** Gives picture clips their own colour instead of the style's; null puts them back on it. */
+  | { kind: "setColour"; clipIds: string[]; grade: Grade | null }
   /** Plays clips (and their partners), or what plays in `range`, at `speed`, keeping their media: they get shorter or longer. */
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */
@@ -1722,10 +1745,6 @@ export interface CleanupSettings {
   mouthNoiseSensitivity: number;
   /** A cutting pass also cuts wordless pieces it leaves between two cuts shorter than this; 0 is off. */
   blipMaxMs: number;
-  /** How a protected second sound (game audio) guards silent-mic pauses. */
-  secondaryGuard: "anySound" | "keepGameMoments";
-  /** 0 to 1: how much input or loudness counts as action for `keepGameMoments`. */
-  actionSensitivity: number;
   /** Cutting passes on the video mute only the microphones instead of cutting (GAM-3). */
   muteOnly: boolean;
 }
@@ -2404,11 +2423,6 @@ export interface NoteView extends NoteAnchor {
   editedUs: number | null;
 }
 
-export interface EditCut {
-  startUs: number;
-  endUs: number;
-}
-
 export type PreviewHitMode =
   | "consume"
   | "circle"
@@ -2477,49 +2491,6 @@ export interface PreviewQuality {
   fps: number;
 }
 
-export interface MediaInteropStatus {
-  decoderBackend: string;
-  compositorBackend: string;
-  encoderBackend: string;
-  ffmpegPinned: boolean;
-  supported: boolean;
-  previewAvailable: boolean;
-  copiesDecode: number;
-  copiesComposite: number;
-  copiesEncode: number;
-  concurrentEncoderLimit: number;
-  colorSpace: string;
-  wgpuAdapter: string | null;
-  diagnostics: string[];
-}
-
-export interface MediaParityReport {
-  matched: boolean;
-  previewWidth: number;
-  previewHeight: number;
-  exportWidth: number;
-  exportHeight: number;
-  previewPtsUs: number;
-  exportPtsUs: number;
-  maxAbsDelta: number;
-  meanAbsDelta: number;
-  regionMeanDelta: number;
-  compositorMeanDelta: number;
-  compositorMaxDelta: number;
-  copiesDecode: number;
-  copiesComposite: number;
-  copiesEncode: number;
-  concurrentEncoderLimit: number;
-  decoderBackend: string;
-  compositorBackend: string;
-  encoderBackend: string;
-  ffmpegPinned: boolean;
-  colorSpace: string;
-  pcmPeak: number;
-  pcmRms: number;
-  diagnostics: string[];
-}
-
 export type ExportState =
   | "idle"
   | "queued"
@@ -2586,24 +2557,6 @@ export interface ExportLogLine {
   secs: number;
   level: "info" | "warn" | "error";
   text: string;
-}
-
-export interface SegmentSummary {
-  trackId: string;
-  relativePath: string;
-  startUs: number;
-  endUs: number;
-  sizeBytes: number;
-  mediaTimescale: number;
-  mediaStartValue: number;
-  hostAnchorUs: number;
-  isKeyframeStart: boolean | null;
-  available: boolean;
-}
-
-export interface SegmentPage {
-  segments: SegmentSummary[];
-  nextOffset: number | null;
 }
 
 // Transcription (src-tauri/src/transcript)
@@ -2783,11 +2736,30 @@ export interface ProposalsView {
   warning?: string;
 }
 
-/** The History popover: checkpoints and recent steps, newest first. */
+/** The History popover: versions, checkpoints and recent steps, newest first. */
 export interface HistoryView {
   projectHandle: string;
+  versions: HistoryVersion[];
   checkpoints: HistoryCheckpoint[];
   steps: HistoryStep[];
+}
+
+/** One agent run, or a going back to one. */
+export interface HistoryVersion {
+  number: number;
+  agent?: string;
+  /** What you asked for, in your own words, as the agent passed them on. */
+  words?: string;
+  model?: string;
+  /** What the agent says it did, in a line. */
+  summary?: string;
+  endedAt: string;
+  changes: string[];
+  /** The version this one went back to. */
+  backTo?: number;
+  /** The edit is this version now. */
+  current: boolean;
+  undone: boolean;
 }
 
 export interface HistoryCheckpoint {

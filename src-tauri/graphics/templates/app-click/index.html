@@ -310,6 +310,13 @@
         .toast {
           font-size: calc(var(--type-text) * 1.25);
         }
+        /* A tall page has room lower down: clear of a title and line of three rows each. */
+        .button,
+        .toast,
+        .cursor,
+        .ring {
+          top: 78%;
+        }
       }
     </style>
     <script src="gsap.min.js"></script>

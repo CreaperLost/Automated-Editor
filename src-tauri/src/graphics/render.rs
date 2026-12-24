@@ -304,7 +304,7 @@ impl Spec {
         // Rendered as Greek text (see `stage_render`); left out otherwise, so other renders
         // keep their names.
         if greek {
-            hasher.update(b"lang el\0");
+            hasher.update(b"lang el 2\0");
         }
         // What the style gives a render (fonts, logo, motion), so changing that renders it again
         // and changing its captions or sounds doesn't.
@@ -333,8 +333,13 @@ fn greek_bytes(bytes: &[u8]) -> bool {
     std::str::from_utf8(bytes).is_ok_and(crate::transcript::language::has_greek)
 }
 
-/// Whether the graphic in `dir` has Greek words in its text files.
+/// Whether the graphic in `dir` shows Greek words: some in its text files, or its ready words in
+/// Greek (`language: el`). The ready Greek words in a template's page are written as `\u`
+/// escapes, so an English one isn't counted.
 fn written_in_greek(dir: &Path) -> bool {
+    if super::read_source(dir).is_ok_and(|s| s.variables.get("language") == Some(&"el".into())) {
+        return true;
+    }
     let mut files = Vec::new();
     if list_files(dir, dir, &mut files).is_err() {
         return false;
@@ -342,6 +347,37 @@ fn written_in_greek(dir: &Path) -> bool {
     files.iter().any(|(relative, path)| {
         is_text_file(relative) && std::fs::read(path).is_ok_and(|b| greek_bytes(&b))
     })
+}
+
+/// `html` with its text a hair off the weights 400, 700 and 900. HyperFrames ships those three
+/// of a system font's stand-in (Roboto) with no Greek letters and the other weights with them,
+/// and the browser then takes Greek at exactly these weights from another font: thin words
+/// and stamps looked unlike the words beside them (24 Dec).
+fn greek_weights(html: &str) -> String {
+    static WEIGHT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?s)@font-face\s*\{.*?\}|((?:font|text|title)-weight:\s*)(400|700|900|normal|bold)\b",
+        )
+        .expect("the weight pattern")
+    });
+    let own = WEIGHT.replace_all(html, |m: &regex::Captures| {
+        let Some(name) = m.get(1) else {
+            return m[0].to_string();
+        };
+        let weight = match &m[2] {
+            "400" | "normal" => 401,
+            "700" | "bold" => 701,
+            // Its other weights end at 900, so just under it.
+            _ => 899,
+        };
+        format!("{}{weight}", name.as_str())
+    });
+    // What a page never says: text is 400, headings and `<b>` 700.
+    let base = "<style>html{font-weight:401}h1,h2,h3,h4,h5,h6,b,strong,th{font-weight:701}</style>";
+    match own.find("<style").or_else(|| own.find("</head>")) {
+        Some(at) => format!("{}{base}{}", &own[..at], &own[at..]),
+        None => own.into_owned(),
+    }
 }
 
 /// A digest of the source files of every graphic `document` places on a visible track, as
@@ -475,8 +511,12 @@ struct Line {
     dismissed: bool,
 }
 
-/// Chrome workers a render made ahead for an export uses (HyperFrames picks 4 or so itself):
-/// slower, but it leaves the rest of the computer to the user.
+/// Chrome workers a render uses (GFX-13). Left to pick, HyperFrames first draws test frames for
+/// 7 to 9 s and takes 5; with 3 the frames are identical and 4 s of graphic at 1080p60 took 28,
+/// 35 and 42 s (overlay, card, 3D) instead of 41, 45 and 49 (24 Dec).
+const WORKERS: u32 = 3;
+/// Chrome workers a render made ahead for an export uses: slower, but it leaves the rest of the
+/// computer to the user.
 const EXPORT_AHEAD_WORKERS: u32 = 2;
 
 #[derive(Default)]
@@ -641,6 +681,17 @@ fn overlay_of(dir: &Path) -> bool {
     *overlays.1.entry(dir.to_path_buf()).or_insert_with(|| {
         std::fs::read_to_string(dir.join(super::ENTRY)).is_ok_and(|html| super::is_overlay(&html))
     })
+}
+
+/// The name `spec`'s render will have, while it is not made yet.
+pub(super) fn missing_name(spec: &Spec) -> Option<String> {
+    let name = spec.file_name(&hash_of(spec).ok()?);
+    (!spec.cache.join(&name).is_file()).then_some(name)
+}
+
+/// Has the preview look again at what it draws for each graphic.
+pub(super) fn look_again() {
+    renderer().generation.fetch_add(1, Ordering::SeqCst);
 }
 
 /// What plays for `spec`, asking for its render when there is none (without waiting).
@@ -890,7 +941,11 @@ fn work() {
         // Every render here is in the background: below normal priority, and one made ahead
         // for an export with fewer workers too.
         let limits = Limits {
-            workers: job.export.then_some(EXPORT_AHEAD_WORKERS),
+            workers: if job.export {
+                EXPORT_AHEAD_WORKERS
+            } else {
+                WORKERS
+            },
             low_priority: true,
         };
         let result = render_now(&job.spec, &name, &stop, limits, &mut |event| {
@@ -1364,13 +1419,23 @@ enum Event<'a> {
     Line(&'a str),
 }
 
-/// How much of the computer a render may take: none of these for one an export waits on.
-#[derive(Clone, Copy, Default)]
+/// How much of the computer a render may take.
+#[derive(Clone, Copy)]
 struct Limits {
-    /// Chrome workers; HyperFrames picks when none.
-    workers: Option<u32>,
+    /// Chrome workers.
+    workers: u32,
     /// Below normal priority (Windows; Chrome inherits it), so the editor stays responsive.
     low_priority: bool,
+}
+
+/// One an export waits on.
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            workers: WORKERS,
+            low_priority: false,
+        }
+    }
 }
 
 /// Renders `spec` into its cache as `name`, now, on this thread.
@@ -1439,7 +1504,7 @@ fn render_now(
 /// Copies `spec`'s graphic into `stage` as it renders: sized to its canvas and length, with
 /// the video's look, GSAP beside it when it loads it, and its style. Returns the values of
 /// its variables (the kit's colours where the graphic left them) and the file they are in.
-fn stage_render(
+pub(super) fn stage_render(
     spec: &Spec,
     stage: &Path,
     cancel: &AtomicBool,
@@ -1461,11 +1526,11 @@ fn stage_render(
     // Greek words in capitals (a label's `text-transform: uppercase`) drop their accents only
     // in a page whose language is Greek: under the templates' `lang="en"` Chrome draws ΤΈΛΟΣ.
     let sized = match written_in_greek(stage) {
-        true => super::with_html_attribute(
+        true => greek_weights(&super::with_html_attribute(
             &super::with_root_attribute(&sized, "lang", "el"),
             "lang",
             "el",
-        ),
+        )),
         false => sized,
     };
     let split = |css: &str| match spec.mode {
@@ -1740,9 +1805,7 @@ fn run_hyperframes(
     if let Some(resolution) = resolution {
         command.args(["--resolution", resolution]);
     }
-    if let Some(workers) = limits.workers {
-        command.args(["--workers", &workers.to_string()]);
-    }
+    command.args(["--workers", &limits.workers.to_string()]);
     // Chrome's drawElementImage instead of a screenshot per frame: 32 s instead of 40 s for an
     // 8 s graphic at 60 fps on Windows (24 Oct 2026), where HyperFrames leaves it off; frames
     // differ only in rounding (PSNR 43-45 dB). It falls back to screenshots by itself where it
@@ -1969,10 +2032,31 @@ mod tests {
         }
     }
 
+    /// GFX-13: the folders the renderer is given for `GFX13_ONLY=a,b`, kept in `GFX13_STAGE=<dir>`
+    /// (1080p60, 4 s, the App style), to time the renderer's parts and to play the page live.
+    #[test]
+    #[ignore]
+    fn staged_graphics_real() {
+        let out = PathBuf::from(std::env::var("GFX13_STAGE").expect("set GFX13_STAGE"));
+        let root = tempfile::tempdir().unwrap();
+        for name in std::env::var("GFX13_ONLY").unwrap().split(',') {
+            let asset =
+                super::super::create(root.path(), name, None, &serde_json::Map::new()).unwrap();
+            let dir = super::super::folder(root.path(), &asset.id);
+            let cache = super::super::cache_folder(root.path(), &asset.id);
+            let mut spec = spec(&dir, &cache, 4_000_000);
+            spec.fps = 60;
+            spec.dress(&crate::style::Style::default(), false, Default::default());
+            stage_render(&spec, &out.join(name), &AtomicBool::new(false)).unwrap();
+        }
+    }
+
     /// KIT-4: a still of every template in the App style (light, calm), 2.5 s into 4 s, at
     /// 16:9 and 9:16. `KIT4_STILLS=<dir>` keeps them; with `KIT4_BEFORE=<dir>` each is compared
     /// with the one of the same name there and must be within the compositor's mean tolerance.
-    /// `KIT4_ONLY=a,b` checks only those templates.
+    /// `KIT4_ONLY=a,b` checks only those templates. `KIT4_VARS=<json file>` gives them other words
+    /// (`{"title": {"title": "..."}}`; the Greek ones are `test/fixtures/greek-graphics.json`)
+    /// and `KIT4_TYPE=bold` another type part.
     #[test]
     #[ignore]
     fn template_stills_real() {
@@ -1982,7 +2066,14 @@ mod tests {
         let only = std::env::var("KIT4_ONLY").ok();
         let cancel = AtomicBool::new(false);
         let root = tempfile::tempdir().unwrap();
-        let style = crate::style::Style::default();
+        let mut style = crate::style::Style::default();
+        if let Ok(name) = std::env::var("KIT4_TYPE") {
+            crate::style::parts::type_part(&name).unwrap();
+            style.parts.type_ = name;
+        }
+        let words: serde_json::Map<String, serde_json::Value> = std::env::var_os("KIT4_VARS")
+            .map(|file| serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
+            .unwrap_or_default();
         let mut lines = Vec::new();
         let mut over = Vec::new();
         for template in super::super::templates::all() {
@@ -1993,8 +2084,11 @@ mod tests {
             {
                 continue;
             }
-            let asset = super::super::create(root.path(), template.name, None, &Default::default())
-                .unwrap();
+            let own = words
+                .get(template.name)
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            let asset = super::super::create(root.path(), template.name, None, &own).unwrap();
             let dir = super::super::folder(root.path(), &asset.id);
             let cache = super::super::cache_folder(root.path(), &asset.id);
             for (shape, (width, height)) in [("wide", (1920, 1080)), ("tall", (1080, 1920))] {
@@ -2124,7 +2218,34 @@ mod tests {
         std::fs::write(&entry, html.replace("</body>", "<p>Τέλος</p></body>")).unwrap();
         let greek = staged();
         assert!(greek.contains("lang=\"el\"") && !greek.contains("lang=\"en\""));
+        assert!(greek.contains("--type-text-weight: 401") || greek.contains("font-weight:401"));
+        let kept = "<head><style>@font-face { font-weight: 400; }\n.a { font-weight: 700; } .b { font-weight: 650; }</style>";
+        let out = greek_weights(kept);
+        assert!(out.ends_with(
+            "@font-face { font-weight: 400; }\n.a { font-weight: 701; } .b { font-weight: 650; }</style>"
+        ));
         assert_ne!(spec.hash().unwrap(), before);
+    }
+
+    /// A template's ready Greek words don't make its English graphics Greek pages; asking for
+    /// them does.
+    #[test]
+    fn only_a_template_asked_for_in_greek_is_a_greek_page() {
+        let root = tempfile::tempdir().unwrap();
+        let greek = |name: &str, variables: serde_json::Value| {
+            let own = variables.as_object().unwrap();
+            let asset = super::super::create(root.path(), name, None, own).unwrap();
+            written_in_greek(&super::super::folder(root.path(), &asset.id))
+        };
+        for template in super::super::templates::all() {
+            assert!(
+                !greek(template.name, serde_json::json!({})),
+                "{}",
+                template.name
+            );
+        }
+        assert!(greek("like", serde_json::json!({ "language": "el" })));
+        assert!(greek("like", serde_json::json!({ "text": "Κάνε like" })));
     }
 
     /// KIT-1's acceptance: one hand-written graphic on roles and verbs takes another palette,

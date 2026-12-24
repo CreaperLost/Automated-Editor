@@ -723,14 +723,14 @@ mod tests {
     }
 
     #[test]
-    fn high_energy_finds_the_moments_after_the_last_cut_then_hypes_them() {
+    fn gta_6_finds_the_moments_after_the_last_cut_then_hypes_them() {
         let choices = crate::preset::builtin()
             .into_iter()
-            .find(|p| p.name == crate::preset::HIGH_ENERGY)
+            .find(|p| p.name == crate::preset::GTA6)
             .unwrap()
             .choices;
         let free = plan(
-            "High energy",
+            "GTA 6",
             &choices,
             Ready {
                 local_model: true,
@@ -757,7 +757,7 @@ mod tests {
         assert_eq!(free.steps[6].args, json!({ "op": "hype" }));
         assert!(free.left.iter().any(|l| l.starts_with("Music bed")));
         let online = plan(
-            "High energy",
+            "GTA 6",
             &choices,
             Ready {
                 online: true,

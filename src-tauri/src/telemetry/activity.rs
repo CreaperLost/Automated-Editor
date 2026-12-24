@@ -31,6 +31,10 @@ pub struct RecordingActivity {
     pub typing: Vec<TypingRun>,
     /// Shortcut / key press times (`t_us`), from the keyboard stream.
     pub shortcuts: Vec<u64>,
+    /// Where the pointer didn't show, in order: a game had the mouse.
+    pub hidden: Vec<(u64, u64)>,
+    /// The last moment the mouse stream speaks of.
+    pub end_us: u64,
 }
 
 fn on_source(x: f64, y: f64, inside: bool) -> bool {
@@ -42,8 +46,10 @@ impl RecordingActivity {
         let mut out = Self::default();
         let mut clicks = Vec::new();
         let mut held: Option<u64> = None;
+        let mut hidden_since: Option<u64> = None;
         for event in &stream.events {
             let t = event.t_us;
+            out.end_us = out.end_us.max(t);
             match event.kind {
                 CanonicalKind::Move {
                     norm_x,
@@ -114,8 +120,19 @@ impl RecordingActivity {
                 }
                 // The state of the buttons is unknown across a gap.
                 CanonicalKind::Gap { .. } => held = None,
+                CanonicalKind::Cursor { hidden: true } => {
+                    hidden_since.get_or_insert(t);
+                }
+                CanonicalKind::Cursor { hidden: false } => {
+                    if let Some(since) = hidden_since.take().filter(|&since| since < t) {
+                        out.hidden.push((since, t));
+                    }
+                }
                 CanonicalKind::Note => {}
             }
+        }
+        if let Some(since) = hidden_since.filter(|&since| since < out.end_us) {
+            out.hidden.push((since, out.end_us));
         }
         if out.presses.is_empty() {
             out.presses = clicks;
@@ -132,10 +149,43 @@ impl RecordingActivity {
         out
     }
 
-    /// Source-time bursts of keyboard/mouse activity (GAM-2), scaled by `sensitivity` (0 to 1).
-    pub fn action_bursts(&self, sensitivity: f32) -> Vec<(u64, u64)> {
-        let s = sensitivity.clamp(0.0, 1.0);
-        let min_events = ((1.0 - s) * 3.0).round() as usize + 2;
+    /// Whether a game had the mouse for most of the recording: its pointer didn't show.
+    fn plays_a_game(&self) -> bool {
+        let hidden: u64 = self.hidden.iter().map(|(a, b)| b - a).sum();
+        hidden > self.end_us / 2
+    }
+
+    /// Source-time bursts of keyboard/mouse activity: four or more within 2 s (HYP-1).
+    ///
+    /// In a game only the mouse's buttons and wheel count, and only while the pointer is
+    /// hidden: steering a car taps as many keys as a fight, and a pointer that shows is on a
+    /// map or a menu.
+    pub fn action_bursts(&self) -> Vec<(u64, u64)> {
+        if !self.plays_a_game() {
+            return self.input_bursts();
+        }
+        let hidden = |t: u64| self.hidden.iter().any(|&(a, b)| (a..b).contains(&t));
+        Self {
+            presses: self
+                .presses
+                .iter()
+                .filter(|p| hidden(p.t_us))
+                .copied()
+                .collect(),
+            drags: self.drags.iter().filter(|d| hidden(d.0)).copied().collect(),
+            scrolls: self
+                .scrolls
+                .iter()
+                .filter(|s| hidden(s.0))
+                .copied()
+                .collect(),
+            ..Self::default()
+        }
+        .input_bursts()
+    }
+
+    fn input_bursts(&self) -> Vec<(u64, u64)> {
+        const MIN_EVENTS: usize = 4;
         const WINDOW_US: u64 = 2_000_000;
         const PAD_US: u64 = 500_000;
         const MERGE_GAP_US: u64 = 1_500_000;
@@ -165,7 +215,7 @@ impl RecordingActivity {
             while right < events.len() && events[right] <= start.saturating_add(WINDOW_US) {
                 right += 1;
             }
-            if right - left >= min_events {
+            if right - left >= MIN_EVENTS {
                 let end = events[right - 1];
                 bursts.push((start.saturating_sub(PAD_US), end.saturating_add(PAD_US)));
             }
@@ -176,7 +226,7 @@ impl RecordingActivity {
             }
         }
         for run in &self.typing {
-            if run.keys as usize >= min_events {
+            if run.keys as usize >= MIN_EVENTS {
                 bursts.push((
                     run.start_us.saturating_sub(PAD_US),
                     run.end_us.saturating_add(PAD_US),
@@ -254,6 +304,38 @@ mod tests {
     }
 
     #[test]
+    fn in_a_game_only_the_mouse_away_from_menus_is_action() {
+        let press = |t_us: u64| Press {
+            t_us,
+            x: 0.5,
+            y: 0.5,
+            button: Some(1),
+        };
+        let clicks = |from: u64| (0..5).map(move |i| press(from + i * 200_000));
+        let keys = TypingRun {
+            start_us: 30_000_000,
+            end_us: 34_000_000,
+            keys: 12,
+            caret_start: None,
+            caret_end: None,
+        };
+        let mut activity = RecordingActivity {
+            // A fight at 10 s, a map with the pointer showing at 20 s, steering at 30 s.
+            presses: clicks(10_000_000).chain(clicks(20_000_000)).collect(),
+            typing: vec![keys],
+            hidden: vec![(1_000_000, 18_000_000), (22_000_000, 60_000_000)],
+            end_us: 60_000_000,
+            ..Default::default()
+        };
+        let bursts = activity.action_bursts();
+        assert_eq!(bursts.len(), 1, "{bursts:?}");
+        assert!(bursts[0].0 <= 10_000_000 && bursts[0].1 < 12_000_000);
+        // Not a game: the pointer shows, and typing is work.
+        activity.hidden.clear();
+        assert_eq!(activity.action_bursts().len(), 3);
+    }
+
+    #[test]
     fn action_bursts_detect_dense_clicks_and_ignore_isolated_presses() {
         let mut activity = RecordingActivity::default();
         activity.presses.push(Press {
@@ -270,7 +352,7 @@ mod tests {
                 button: Some(1),
             });
         }
-        let bursts = activity.action_bursts(0.5);
+        let bursts = activity.action_bursts();
         assert_eq!(bursts.len(), 1, "{bursts:?}");
         assert!(bursts[0].0 >= 9_500_000 && bursts[0].1 <= 11_500_000);
     }

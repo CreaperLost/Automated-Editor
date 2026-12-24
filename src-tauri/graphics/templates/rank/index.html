@@ -258,8 +258,10 @@
       }
       const step = Math.round(Number(vars.rank ?? 3) || 1);
       const total = Math.round(Number(vars.total ?? 5) || 0);
+      // A graphic with Greek words renders as a Greek page (escaped: the file itself has none).
+      const of = document.documentElement.lang === "el" ? "\u03b1\u03c0\u03cc" : "of";
       document.getElementById("number").textContent = `#${step}`;
-      document.getElementById("count-text").textContent = total > 0 ? `${step} of ${total}` : "";
+      document.getElementById("count-text").textContent = total > 0 ? `${step} ${of} ${total}` : "";
       // A countdown: a segment per place, filled from the last place up to this one (up to
       // 12 drawn), so #5 fills one and #1 fills them all.
       const segments = document.getElementById("segments");

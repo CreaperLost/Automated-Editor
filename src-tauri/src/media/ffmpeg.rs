@@ -470,6 +470,7 @@ pub fn sample_bgr(
 ) -> Result<(), String> {
     sample_packed(
         path,
+        None,
         &format!("1/{}", every_s.max(1)),
         true,
         "bgr24",
@@ -489,11 +490,49 @@ pub fn sample_rgb_fps(
     h: u32,
     each: &mut dyn FnMut(usize, &[u8]) -> bool,
 ) -> Result<(), String> {
-    sample_packed(path, &fps.max(1).to_string(), false, "rgb24", w, h, each)
+    sample_packed(
+        path,
+        None,
+        &fps.max(1).to_string(),
+        false,
+        "rgb24",
+        w,
+        h,
+        each,
+    )
 }
 
+/// `count` pictures spread over a stretch of the video (`from_us` to `to_us`; a still picture
+/// gives one), scaled to `w` x `h` and packed BGR, handed to `each` in order (with their index)
+/// until it returns false. A stretch over half a minute is read by its keyframes.
+#[allow(clippy::too_many_arguments)]
+pub fn sample_bgr_between(
+    path: &Path,
+    from_us: u64,
+    to_us: u64,
+    count: u32,
+    w: u32,
+    h: u32,
+    each: &mut dyn FnMut(usize, &[u8]) -> bool,
+) -> Result<(), String> {
+    let length_us = to_us.saturating_sub(from_us).max(1);
+    sample_packed(
+        path,
+        Some((from_us, length_us)),
+        &format!("{}/{length_us}", u64::from(count) * 1_000_000),
+        length_us > 30_000_000,
+        "bgr24",
+        w,
+        h,
+        each,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn sample_packed(
     path: &Path,
+    // From here, for this long (microseconds); all of it when `None`.
+    stretch: Option<(u64, u64)>,
     rate: &str,
     keyframes_only: bool,
     pix_fmt: &str,
@@ -506,6 +545,10 @@ fn sample_packed(
     cmd.args(["-nostdin", "-threads", "1"]);
     if keyframes_only {
         cmd.args(["-skip_frame", "nokey"]);
+    }
+    if let Some((from_us, length_us)) = stretch {
+        cmd.args(["-ss", &format!("{:.3}", from_us as f64 / 1e6)]);
+        cmd.args(["-t", &format!("{:.3}", length_us as f64 / 1e6)]);
     }
     cmd.arg("-i")
         .arg(file_arg(path))

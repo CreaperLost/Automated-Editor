@@ -770,6 +770,35 @@ pub fn project_graphic_get_impl(
     graphics::view(reader.root(), &asset)
 }
 
+/// The graphics whose page can play over the preview while their video is drawn (GFX-13).
+pub fn graphic_live_waiting_impl(
+    state: &AppState,
+    project_handle: String,
+) -> Result<Vec<graphics::live::Waiting>, String> {
+    let (root, document) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        (reader.root().to_path_buf(), reader.document().clone())
+    };
+    Ok(graphics::live::waiting(&root, &document))
+}
+
+/// Opens the page of the graphic clip `clip_id`, closing the one before it.
+pub fn graphic_live_open_impl(
+    state: &AppState,
+    project_handle: String,
+    clip_id: String,
+) -> Result<graphics::live::Page, String> {
+    let (root, document) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        (reader.root().to_path_buf(), reader.document().clone())
+    };
+    graphics::live::open(&root, &document, &clip_id)
+}
+
 /// Every graphic in the project, with where its clips play.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

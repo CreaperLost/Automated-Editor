@@ -54,6 +54,31 @@ const CHECKED_EXPORT = {
   missing: false,
 };
 
+/** Three versions: two agent runs, and going back to the first. */
+const HISTORY = {
+  projectHandle: "",
+  versions: [
+    { number: 3, agent: "claude-code", endedAt: "2026-12-23T17:12:00Z", changes: ["Back to V1"], backTo: 1, current: true, undone: false },
+    { number: 2, agent: "claude-code", endedAt: "2026-12-23T17:05:00Z", changes: ["Graphics (3 times)", "Zooms"], current: false, undone: false },
+    {
+      number: 1,
+      agent: "claude-code",
+      words: "cut the silences and the ums, and put captions on it",
+      model: "Opus 5.6",
+      summary: "Silences and 14 fillers out, captions on",
+      endedAt: "2026-12-23T16:48:00Z",
+      changes: ["Silence cuts", "Cuts", "Captions"],
+      current: false,
+      undone: false,
+    },
+  ],
+  checkpoints: [{ id: "c-1", name: "Before claude-code's run", by: "agent", agent: "claude-code", auto: true, at: "2026-12-23T16:41:00Z", graphics: 0 }],
+  steps: [
+    { label: "Back to V1", by: "agent", agent: "claude-code", at: "2026-12-23T17:12:00Z", undone: false },
+    { label: "Graphics", by: "agent", agent: "claude-code", at: "2026-12-23T17:05:00Z", undone: false },
+  ],
+};
+
 const CHANGES = {
   noneYet: false,
   jobId: "preview-done",
@@ -256,6 +281,8 @@ const TEMPLATES = [
   job,
   description,
   tags: tags.split(" "),
+  // As `Template::group` sorts them.
+  group: tags.includes("overlay") ? "overlay" : tags.includes("gaming") ? "gaming" : "teaching",
   lengthUs: 4_000_000,
   variables: [],
 }));
@@ -583,10 +610,26 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "project_history") return { ...structuredClone(HISTORY), projectHandle: args.projectHandle };
+  if (cmd === "graphic_live_waiting") return [];
   if (cmd === "export_playable") return null;
   if (cmd === "jobs_list") return structuredClone(jobs);
   if (cmd === "jobs_ask") return jobsAsk(Number(args.id), String(args.ask));
   if (cmd === "publish_package" || cmd === "publish_package_save") return packageOf(String(args.target), args.package as object | undefined);
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "setColour") {
+    const edit = args.edit as { clipIds: string[]; grade: object | null };
+    const opened = structuredClone(project()) as unknown as { revision: number; sequence: { tracks: { clips: { id: string; grade?: object }[] }[] } };
+    for (const clip of opened.sequence.tracks.flatMap((t) => t.clips)) {
+      if (edit.clipIds.includes(clip.id)) clip.grade = edit.grade ?? undefined;
+    }
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
+  if (cmd === "graphic_live_close") return null;
+  if (cmd === "clip_colour") {
+    const grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
+    return { grade: args.from === "look" ? grade : { ...grade, exposure: 0.35, warmth: 0.2 }, balanced: true };
+  }
   if (cmd === "camera_colour") return { exposure: 0.4, contrast: 0.12, warmth: -0.35, tint: 0.1, balanced: true };
   if (cmd === "project_script") return "# Intro\nToday we build an agent that books meetings. [show the app]\n\nFirst you open the settings page. Then paste your key there.";
   if (cmd === "project_script_save") return null;

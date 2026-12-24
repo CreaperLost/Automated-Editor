@@ -164,7 +164,7 @@
       const root = document.getElementById("root");
       const length = parseFloat(root.dataset.duration) || 3;
       const vars = window.__hyperframes?.getVariables?.() || {};
-      const WORDS = {"text": ["Send it to a friend", "Στείλ’ το σε έναν φίλο"]};
+      const WORDS = {"text": ["Send it to a friend", "\u03a3\u03c4\u03b5\u03af\u03bb\u2019 \u03c4\u03bf \u03c3\u03b5 \u03ad\u03bd\u03b1\u03bd \u03c6\u03af\u03bb\u03bf"]};
       const greek = vars.language === "el";
       // What was written; with nothing written, or the English ready words, those of `language`.
       const pick = (id) => {

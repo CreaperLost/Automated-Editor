@@ -438,21 +438,6 @@ pub fn transcript_cancel_impl(transcripts: &TranscriptState) {
     transcripts.cancel.store(true, Ordering::SeqCst);
 }
 
-pub fn transcript_delete_impl(
-    state: &AppState,
-    project_handle: String,
-    track_id: String,
-) -> Result<(), String> {
-    let _guard = state.command_lock.lock();
-    let opened = state.opened_project.lock();
-    let reader = opened.as_ref().ok_or("No opened project")?;
-    super::require_handle(reader, &project_handle)?;
-    store::delete_transcript(reader.root(), &track_id)?;
-    drop(opened);
-    refresh_playback(state);
-    Ok(())
-}
-
 pub fn transcript_suggestions_impl(
     state: &AppState,
     project_handle: String,

@@ -514,7 +514,11 @@ pub fn propose_cuts(
     if inputs.len() > MAX_ITEMS {
         return Err(format!("At most {MAX_ITEMS} cuts in one batch"));
     }
-    let transcript = store::load_transcript(reader.root(), stream)?;
+    // Cuts by time alone name no sound when nothing is transcribed.
+    let transcript = match stream {
+        "" => None,
+        stream => store::load_transcript(reader.root(), stream)?,
+    };
     let mut items = Vec::with_capacity(inputs.len());
     let mut ranges = Vec::new();
     for (index, input) in inputs.into_iter().enumerate() {
@@ -1407,31 +1411,55 @@ pub fn restore_checkpoint(
         // Their files changed back: render them now rather than when the playhead gets there.
         crate::graphics::render::request_all(reader.root(), &reader.history().current);
     }
-    let mut withdrawn = 0;
-    for batch in &mut proposals.batches {
-        if batch.status == Status::Pending {
-            batch.status = Status::Withdrawn;
-            batch.decided_at = Some(now());
-            batch.summary.push(format!(
-                "Withdrawn: the edit went back to checkpoint \"{}\".",
-                checkpoint.name
-            ));
-            withdrawn += 1;
-        }
-    }
+    let withdrawn = withdraw_waiting(proposals, &format!("checkpoint \"{}\"", checkpoint.name));
     let mut what = format!("Went back to checkpoint \"{}\".", checkpoint.name);
     let side = restored.summary();
     if !side.is_empty() {
         what.push(' ');
         what.push_str(&side);
     }
-    if withdrawn > 0 {
-        what.push_str(&format!(
-            " {withdrawn} waiting batch{} withdrawn.",
-            if withdrawn == 1 { "" } else { "es" }
-        ));
-    }
+    what.push_str(&withdrawn);
     Ok((summary, what))
+}
+
+/// Goes back to version `number` (`ProjectReader::go_to_version`); what was waiting is
+/// withdrawn. Says what was done.
+pub fn go_to_version(
+    reader: &mut ProjectReader,
+    proposals: &mut Proposals,
+    expected_revision: u64,
+    number: u32,
+) -> Result<(OpenedProject, String), String> {
+    let summary = reader.go_to_version(expected_revision, number)?;
+    // Graphics' files may have changed back: render them now, not when the playhead gets there.
+    crate::graphics::render::request_all(reader.root(), &reader.history().current);
+    let withdrawn = withdraw_waiting(proposals, &format!("V{number}"));
+    let now = reader.history().steps().versions();
+    let now = now.first().map_or(0, |v| v.number);
+    Ok((
+        summary,
+        format!("Went back to V{number}; the edit is now V{now}.{withdrawn}"),
+    ))
+}
+
+/// Withdraws every waiting batch: it was worked out on the edit as it was. Says how many.
+fn withdraw_waiting(proposals: &mut Proposals, back_to: &str) -> String {
+    let mut withdrawn = 0;
+    for batch in &mut proposals.batches {
+        if batch.status == Status::Pending {
+            batch.status = Status::Withdrawn;
+            batch.decided_at = Some(now());
+            batch
+                .summary
+                .push(format!("Withdrawn: the edit went back to {back_to}."));
+            withdrawn += 1;
+        }
+    }
+    match withdrawn {
+        0 => String::new(),
+        1 => " 1 waiting batch withdrawn.".into(),
+        n => format!(" {n} waiting batches withdrawn."),
+    }
 }
 
 /// Batch `batch` is undone, with its items accepted at revisions `undone` names: for the user
@@ -2060,6 +2088,38 @@ mod tests {
             let error = accept(reader, proposals, &id, revision, None, false, false).unwrap_err();
             assert!(error.contains("older transcript"), "{error}");
             assert_eq!(revision_and_length(reader), (revision, length));
+        });
+    }
+
+    /// MAC-18: a recording with nothing transcribed can still be cut by time.
+    #[test]
+    fn time_ranges_are_cut_without_any_transcript() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = project(dir.path());
+        with(&state, |reader, proposals| {
+            std::fs::remove_dir_all(reader.root().join(store::TRANSCRIPTS_DIR)).unwrap();
+            let (revision, length) = revision_and_length(reader);
+            // The tool names no sound when none is transcribed.
+            let cut = CutInput {
+                start_us: Some(100_000),
+                end_us: Some(400_000),
+                ..Default::default()
+            };
+            let id =
+                propose_cuts(reader, proposals, "a", revision, "", None, vec![cut], "").unwrap();
+            let shown = view(reader, proposals);
+            assert!(!shown.batches[0].stale);
+            accept(reader, proposals, &id, revision, None, false, false).unwrap();
+            assert_eq!(revision_and_length(reader).1, length - 300_000);
+            // By words there is still nothing to cut.
+            let revision = reader.document().revision;
+            let by_words = vec![words("w-1", "w-1", "")];
+            assert!(
+                propose_cuts(reader, proposals, "a", revision, "", None, by_words, "").is_err()
+            );
         });
     }
 

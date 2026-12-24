@@ -15,18 +15,17 @@ Take the first block that is not done. **Talk** means: talk with George before b
 
 | Block | Items |
 |---|---|
-| 1. Two small fixes | [MAC-16](#mac-16), then [MAC-18](#mac-18) |
-| 2. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 3. Reliable agent, fewer tokens | In order: [Greek text in every graphic](#gta-2-greek), [GAM-2](#gam-2), [EVAL-2](#eval-2) with [COST-6](#cost-6), [EVAL-1](#eval-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
-| 4. Styles, and copying them from videos | [KIT-14](#kit-14) part 1, [STY-2](#sty-2), KIT-14 part 2, [RES-3 and RES-2](#res) |
-| 5. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8), [AGT-7](#agt-7) |
-| 6. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 7. Editing extras | [SYNC-1](#sync-1), [GRD-1](#grd-1) |
-| 8. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 9. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 10. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 11. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
-| 12. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
+| 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), [CUT-1](#cut-1), [EVAL-4](#eval-4), then **talk**, then [AUTO-4](#auto-4) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
+| 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
+| 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
+| 6. Editing extras | [GRD-1](#grd-1) |
+| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
 app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
@@ -44,24 +43,16 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
   - **The approach:** the graphic is a web page, and the preview already sits under a transparent web view. So play
     the page itself over the preview at once, draw the real video in the background as today, and swap it in when
     ready. Storyboards, `frame_render` and exports never use the live page.
-  - **Step 1, measure (S):** where the time goes (browser start, frames, packing) for a small overlay, a full card
-    and a 3D graphic, at 1080p60.
-  - **Step 2, a trial on one graphic:** the page gets the same variables, look, motion, fonts and entrance as a
-    render (`stage_render`), so both look alike. It is placed on the clip's box in the preview, takes no clicks, and
-    its paused timeline is set to the preview's clock on play, pause, scrub and speed change. Go on only if it
-    plays smoothly without slowing the preview.
-  - **Step 3, the rest:** a changed word or colour shows at once in the live page. Only graphics near the playhead
-    are loaded, and each is closed after the swap. The swap waits for a pause or the clip's end if it would show.
+  - **Built 24 Dec:** faster renders ([measured](architecture.md#gfx-13-built)) and [the live page](architecture.md#gfx-13-live), for
+    graphics on the whole canvas of the main video with nothing above them. **Left: George judges** the movement and
+    the swap to the finished video, on his PC, before it is merged.
   - **The fallback, a quick version:** smaller and at fewer frames a second, for what the live page can't do: a
     graphic under the camera, captions or another clip, one with an effect or blend on it, and 3D that stutters.
     The app decides which one is used. Never exported.
-  - **Safety:** the page runs in a sandboxed frame with no access to the app's commands or the network, since an
-    agent can write any code in it.
   - **Not chosen:** ready-made videos for built-in overlays (no help once text, colour or length changes) and
     only keeping a browser open (saves the start, not the frames).
-  - **Done when** a new or changed graphic moves within a second on his PC, the live page and the final video
-    match in frames at three moments in 16:9 and 9:16, the preview keeps its speed, an export is unchanged, and
-    George finds the movement and the swap good. Then the same on the Mac.
+  - **Done when** George finds the movement and the swap good, on the Mac too. There the page shows at once,
+    follows the playhead and gives way to the finished video in the same place (24 Dec, M1).
 
 <a id="auto-4"></a>
 ## AUTO-4: the AI side, for tokens and reliability (L). Talk first
@@ -114,46 +105,44 @@ likes at least as much, with a test for each rule moved.
   Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
   Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
   parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
+  Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
+  from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
+  those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
   <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
-- <a id="kit-14"></a>**KIT-14, fewer styles and graphics to look through (M).** Decided by George, 23 Dec. No
-  graphics are joined. The news graphics, `rank` and `arrow` move to the teaching group; `blank`
-  leaves his list; the nine overlays stay. The Graphics page opens on what the preset uses, with the rest
-  behind "All". High energy stops being a style (its captions and sounds go into the preset).
-  Broadsheet goes, once both Faceless presets have moved to Afterglow, so after STY-2. Done when there
-  are three groups, a faceless video renders without Broadsheet, and every preset finds its graphics.
-  <a id="hyp-7"></a><a id="hyp-5"></a>**The High energy preset goes too** (George, 24 Dec; closes HYP-7 and HYP-5): GTA 6 is built on it and has the measured
-  numbers, so what GTA 6 takes from it moves into GTA 6. Two gaming presets stay: Gaming (calm, any game) and GTA 6
-  (fast). A test proves GTA 6 comes out exactly the same.
-  George, 24 Dec: "we need to clean a lot more stuff probably", and the how is Claude's call. Claude's choices:
-  **part 1, before STY-2:** the groups, the page and High energy, plus a list of everything else that nothing uses
-  or that repeats another (graphics, styles, parts, presets, pictures, sounds, settings), each with keep, hide or
-  remove and why. George's own files are never touched. **Part 2, after Afterglow:** the Faceless presets
-  move, then Broadsheet goes. Its ink pictures stay, if a faceless video rendered in Afterglow looks right with them.
+- <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
+  [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
+  ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
+  stay, if a faceless video rendered in Afterglow looks right with them. Done when a faceless video renders
+  without Broadsheet and every preset finds its graphics. No graphics are joined, and George's own files are never touched.
+  <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
+  - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
+    them, but the agent and George can add them, and each does something no other does.
+  - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
+  - **Remove in part 2:** the Broadsheet style, its type part and its palette.
+  - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
+  - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
+    together). They repeat the same things on purpose, one set for each kind of look.
 
 <a id="res"></a>
 ### What video research still misses
 
-- <a id="res-3"></a>**RES-3 (first):** find jump cuts inside one scene and split-to-full changes, ignore flickering game
-  lights, read one-word captions as one word. It found 33 of 43 cuts, plus 7 false ones; the goal is
-  within 10% on the same three shorts ([the count](style-references.md#the-hand-count-res-3)) (S-M).
-- <a id="res-2"></a>**RES-2 (second):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
+- <a id="res-2"></a>**RES-2 (next):** a run of "edit like this video" on a copy of one of George's projects (M). The video, agreed
   24 Dec: FoltynGaming, "Busting 33 MYTHS In GTA 6!" (`bFFST0lu-jM`, already researched on his PC).
 
 RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 run shows they hurt an edit.
 
 ## Agent quality
 
-- <a id="eval-1"></a>**EVAL-1, one paid run on today's app (S-M, needs the PC).** Runs just before AUTO-4 , with the
-  [runner](architecture.md#agent-edit-evaluation-eval-1). The October recordings are gone from George's PC, so this is a new
-  baseline, not comparable with the old runs. Chosen 24 Dec from `Documents/AeroShootRec`: `Untitled 8 Dec 2026` (the
-  tutorial, English, about 2,300 words) and `Untitled 10 Dec 2026` (the GTA edit, Greek, about 1,000 words). The short's
-  take: `Untitled 23 Dec 2026` if its speech suits one, else George records 1 to 2 minutes. Copy them first to a folder
-  outside `AeroShootRec`, and test on copies. Stop and ask George if the total reaches $3.
-  It settles what is built but not proven:
-  <a id="kit-6"></a>KIT-6 (at least 80% of a short's graphics come from its style, and the tutorial is no worse),
-  <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (graphics are proposed on the picture board),
-  <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run), and
-  <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases, whose transcripts are on George's PC).
+- <a id="eval-1"></a>**EVAL-1, what is left of the test edits (S).** Run 24 Dec on copies, Opus 5.6 on George's Claude plan (about 20% of a
+  5-hour window; Claude Code's estimate $0.39 to $0.86 a run, not money), then stopped by him. The tutorial (8 Dec, 17:32 to 11:08) was finished in the
+  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
+  his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
+  paid API calls without his go.
+  - Found, not fixed: `check` warns that footage plays twice (once for the screen, once for the camera) when the opening is a
+    teaser the retention review itself suggested; and drawing a 5 s graphic took about 2 minutes with tests running beside it.
+  - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
+    before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
+    <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -163,6 +152,15 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   test: `openai/gpt-6.3-astra`, `google/gemini-4-neon`, `google/gemini-4-carbon` and `google/gemini-4-hydrogen`, on 10-second
   clips, at most $0.50 in total. Not run yet: he said "not now". Material on his PC: the 8 Dec (English) and 10 Dec
   (Greek) recordings.
+- <a id="cut-1"></a>**CUT-1, the words before a silence decide whether it stays (S-M).** George, 24 Dec: "All of video editing is based on
+  the sound. Sound can denote that something will be shown later", so the microphone is quiet while something is
+  shown. It takes the place of GAM-2, which guessed from the mouse and the game's volume ("trash", removed).
+  - **Suggested by Claude:** the gap pass lists each long gap with the line before it. A line that leads to something shown
+    ("watch this", "δες εδώ") keeps its gap; who reads the lines (the agent, or a small checked AI call) goes by EVAL-1's
+    numbers. The app then needs a way to spare chosen gaps, which `silence` doesn't have. For tutorials and games alike.
+  - **Counted 24 Dec** (by Claude, reading the line before each gap of 4 s or more): the GTA recording has 41 such gaps, 8 of them
+    announced ("Δείτε εδώ", "για να δούμε", "σας άφησα να το δείτε"), 75 s in all. The tight cut removed all 8 whole. The tutorial
+    has 8 long gaps, none announced.
 - <a id="agt-8"></a>**AGT-8, a second pair of eyes (S). After AUTO-4** (George, 24 Dec), and only for what the app can't prevent itself. When the agent app has subagents, one that did not build the
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
@@ -171,35 +169,21 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later): done only if the RES-2 
   Runs after EVAL-1 and before AUTO-4 (George, 24 Dec), with made-up test media, never his recordings. The first five:
   a graphic over his face; a frozen picture; a question the preset already answers; a stray frame at a layout change;
   the same right or wrong sound each time. Where a fix already has a test, the entry points to it.
-- <a id="agt-7"></a>**AGT-7, agent runs as versions (S-M).** Each run shows as V1, V2… with George's own words, the model,
-  a one-line summary and what changed. Going back is itself a new version.
-  The agent passes George's words on, since the app can't see the chat; without them a version still shows its time
-  and changes. Playing two versions side by side is in [Later](#agt-7b) (George, 24 Dec).
-- <a id="eval-2"></a>**EVAL-2, headless runs that leave the source alone (S).** Use `--fork-session` and `--permission-mode dontAsk`
-  in [run.sh](plans/eval/run.sh). Just before EVAL-1, with COST-6 (24 Dec). The model becomes a setting; the runs use
-  Opus 5.6 (`claude-opus-5-6`), the one George edits with, in place of the fixed Sonnet 5.5.
-- <a id="cost-6"></a>**COST-6, plan usage of headless runs (S).** Read `rate_limit_event` from the stream and show the share
-  of the plan used beside the tokens and dollars.
 
 ## Picture and sound
 
-- <a id="sync-1"></a>**SYNC-1, camera and microphone in sync (S-M).** Measure mouth movement against the voice, and offer
-  the fix as one undo step when it is over one frame. Done when a 120 ms shift is found within 20 ms.
-- <a id="grd-1"></a>**GRD-1, colour (M).** Auto for the camera is [built](architecture.md#grd-1-built). Left: a colour per
-  clip, matching one camera to another, and a gentle default look.
+- <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
+  [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
+  matching tried on a real second camera once he has one.
 
 ## Gaming
 
-- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec, in two parts.
-  - <a id="gta-2-greek"></a>**Greek text, before EVAL-1 (cloud):** real Greek words in every built-in graphic, 16:9 and 9:16; look at the
-    pictures for missing accents, wrong letters and text that doesn't fit, and fix them.
+- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec. The first part, Greek text, is
+  [built](architecture.md#gta-2-greek-built).
   - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
     George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
-- <a id="gam-2"></a>**GAM-2, game moments on a real recording (S).** Before EVAL-1's GTA edit, which uses these cuts
-  (Claude's call, 24 Dec; needs the PC). Checked 24 Dec: keys are recorded in the GTA recordings (75 of 78, 32 of 35 and 40 of
-  80 ten-second stretches). Left: tune the shortest action and the sound level on copies of them, and show George
-  about ten doubtful moments. He plays in a borderless window, so true fullscreen needs no check. <a id="hyp-1"></a>The same recording tunes the moment finder (HYP-1) and
-  <a id="gam-1"></a>checks the gameplay clips (GAM-1).
+- <a id="hyp-1"></a>A real GTA 6 recording still has to tune the moment finder (HYP-1) and
+  <a id="gam-1"></a>check the gameplay clips (GAM-1).
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -251,23 +235,13 @@ Building waits for George's word.
 <a id="mac"></a>
 ## Mac
 
-[Built and measured](architecture.md#mac). The order here: MAC-16 first, since it makes every recording from
-George's Mac look wrong.
+[Built and measured](architecture.md#mac).
 
-- <a id="mac-16"></a>**MAC-16, pointer and zooms off to the side (S).** On a screen that is not 16:9, AeroShoot adds black bars but counts
-  positions across the screen, and AeroEdits ignores the bars: up to 96 px off at the edges.
-  `geometry.jsonl` has the screen's size (`bounds`) and the picture's (`output_width`, `output_height`).
-  Fix it here, for old recordings and on Windows too. In AeroShoot: a "Same as my screen" shape (George wants 16:10).
-  Done when a 16:10 test passes and, in the 23 Dec recording at 0:12.0, the pointer is on the icon.
-- <a id="mac-17"></a>**MAC-17, the default frame cuts the Dock (S).** Show the whole screen, or keep a click in view. See 0:10.5
-  of the same recording.
-- <a id="mac-18"></a>**MAC-18, cutting by time needs a transcript (S, every platform).** `propose_cuts` with `startUs` and `endUs`
-  fails with "Invalid track id for a transcript" when nothing is transcribed. Add a test.
 - <a id="mac-15"></a>**MAC-15, the Mac check on GitHub (S).** Add a `parakeet` build and one real graphic.
-- <a id="mac-8"></a>**MAC-8, first run of the installed app (S-M).** Not tried yet: opening the `.dmg` from GitHub ("Open Anyway"),
-  a key in Settings, connecting Claude Code or Codex, quitting and opening again, keys and menus.
-- <a id="mac-13"></a>**MAC-13, real recordings (S).** One made on the Mac with typing (George records it), and one made on Windows.
-  <a id="ver-1"></a>With MAC-8 this closes VER-1.
+- <a id="mac-19"></a>**MAC-19, connecting Claude Code without its command (S).** Settings → AI agents tells Claude Code users to run
+  `claude mcp add`, but a Mac with only the Claude app has no `claude` command. Say so, or connect it with a button.
+- <a id="mac-20"></a>**MAC-20, AeroShoot leaves its temporary files (S, in AeroShoot).** The 24 Dec recording keeps a second copy of the
+  screen and the camera (`000001.mp4.tmp.sb-…`) and two empty ones, so it takes twice the room.
 - Not measured: two displays, changing headphones, 10 minutes of playback in sync, an hour-long edit, the
   models' speed (words, faces, cut-out, local review).
 - George has a branch on another computer that is not on GitHub and may touch the same files.
@@ -277,9 +251,12 @@ George's Mac look wrong.
 
 - The first jump to a previous or next cut right after opening a big project lands 2 to 3 s late
   ([what was tested](architecture.md#app-behaviours-24-dec)).
+- Not tested: memory over an hours-long session.
 
 ## Later
 
+- <a id="mac-16"></a>**MAC-16, the rest (S, in AeroShoot).** A "Same as my screen" shape (George wants 16:10). The pointer itself is
+  [checked](architecture.md#mac-16-built).
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).
@@ -291,7 +268,7 @@ George's Mac look wrong.
   - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
   - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
   - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
-- <a id="agt-7b"></a>**AGT-7, part 2:** two versions side by side, in step, on the same moment of the recording even when their
+- <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
   room and leaves a bright line round the hair. Until this is done, blur, remove and Presenter stay out of

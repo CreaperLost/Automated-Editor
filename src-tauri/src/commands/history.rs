@@ -1,7 +1,7 @@
 //! The History popover's commands: recent steps, and checkpoints to save, rename, delete and
 //! go back to.
 use super::{require_handle, AppState};
-use crate::project::history::{Author, History};
+use crate::project::history::{Author, History, VersionView};
 use crate::project::{OpenedProject, ProjectReader};
 use crate::proposals::ProposalsView;
 use serde::Serialize;
@@ -38,6 +38,8 @@ pub struct CheckpointView {
 #[serde(rename_all = "camelCase")]
 pub struct HistoryView {
     pub project_handle: String,
+    /// Newest first: each agent run, and each going back to one.
+    pub versions: Vec<VersionView>,
     /// Newest first.
     pub checkpoints: Vec<CheckpointView>,
     /// Newest first: undone ones (waiting for Redo) on top.
@@ -48,6 +50,7 @@ pub fn view(reader: &ProjectReader) -> HistoryView {
     let history: &History = reader.history().steps();
     HistoryView {
         project_handle: reader.summary.project_handle.clone(),
+        versions: history.versions(),
         checkpoints: history
             .checkpoints()
             .iter()
@@ -137,6 +140,25 @@ pub struct RestoreOutcome {
     pub history: HistoryView,
     /// What was put back, in a sentence or two.
     pub message: String,
+}
+
+pub fn version_restore_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    number: u32,
+) -> Result<RestoreOutcome, String> {
+    let ((project, message), proposals) =
+        super::proposals::with_proposals(state, Some(&project_handle), |reader, p| {
+            crate::proposals::go_to_version(reader, p, expected_revision, number)
+        })?;
+    let history = project_history_impl(state, project_handle)?;
+    Ok(RestoreOutcome {
+        project,
+        proposals,
+        history,
+        message,
+    })
 }
 
 pub fn checkpoint_restore_impl(

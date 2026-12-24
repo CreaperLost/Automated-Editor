@@ -186,6 +186,16 @@ try {
       await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
     }
+    // A clip's own colour (GRD-1), under the clip's More settings.
+    if (name !== "phone" && await clip.isVisible()) {
+      await clip.click();
+      const own = page.getByText("Own colour for this clip");
+      if (!(await own.isVisible())) await page.getByRole("button", { name: "More settings" }).first().click();
+      await own.click();
+      await page.getByRole("button", { name: "Auto", exact: true }).click();
+      await page.getByText("Set from this clip's picture.").scrollIntoViewIfNeeded();
+      await shot("2-clip-colour");
+    }
     // On a graphic clip: its menu starts with "New version of the graphic".
     const graphic = page.locator('[data-track-row="track:g1"] [data-clip]').first();
     await rightClick(graphic);
@@ -292,6 +302,13 @@ try {
     await noteForm.getByRole("button", { name: "Save" }).click();
     await noteForm.waitFor({ state: "detached" });
     await page.getByRole("slider", { name: "Place in the video" }).press("Home");
+    // The agent runs as versions (AGT-7), one opened.
+    const history = page.getByRole("button", { name: "History and checkpoints" });
+    await history.click();
+    await page.getByText("What changed (3)").click();
+    await shot("2-history");
+    await history.click();
+
     // An agent at work (AGT-6): a running call with the plan open and the pill in the top bar,
     // then a call with no news for 6 minutes, then a graphic it rewrote.
     await openTab("Agent");
@@ -361,6 +378,9 @@ try {
     await page.getByRole("tab", { name: "Graphics" }).click();
     await page.getByRole("list", { name: "Graphics to add" }).waitFor();
     await shot("3-graphics");
+    // Behind All: every graphic, in its groups (KIT-14).
+    await page.getByRole("radiogroup", { name: "Which graphics" }).getByText("All", { exact: true }).click();
+    await shot("3-graphics-all");
     // The meme clips (a page of Media).
     await page.getByRole("tab", { name: "Memes" }).click();
     await page.getByText("Belly laugh").waitFor();

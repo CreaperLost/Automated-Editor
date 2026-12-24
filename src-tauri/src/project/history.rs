@@ -54,6 +54,8 @@ pub struct StepMeta {
     pub joins_run: bool,
     /// The run this step undoes.
     pub undoes_run: Option<String>,
+    /// The version this step goes back to.
+    pub back_to: Option<u32>,
     /// Steps in a row with the same group are one undo step (layout keys pressed while
     /// playing, LAY-2).
     pub group: Option<String>,
@@ -105,6 +107,9 @@ thread_local! {
     /// end on one blocking thread, so every step they make is theirs.
     static AGENT_CALL: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
 }
+
+/// The longest a part of a version's note may be.
+const MAX_NOTE_CHARS: usize = 400;
 
 /// An agent's run ends after this long without one of its steps.
 const RUN_GAP_SECONDS: i64 = 15 * 60;
@@ -271,6 +276,12 @@ pub struct Step {
     /// The run this step undid as one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undoes_run: Option<String>,
+    /// The version it is part of: every agent run is one, and so is going back to one (AGT-7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<u32>,
+    /// The version this step went back to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_to: Option<u32>,
     /// The edit revision the step made.
     #[serde(default)]
     pub revision: u64,
@@ -299,6 +310,40 @@ pub struct RunView {
     /// Why it cannot: the changes made after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
+}
+
+/// What an agent says about its run: the app can't see the chat it came from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionNote {
+    /// What the user asked for, in their own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// What was done, in a line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+/// One version of the edit, as the History popover lists it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionView {
+    pub number: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(flatten)]
+    pub note: VersionNote,
+    pub ended_at: String,
+    /// What changed, each change once with how often it was made.
+    pub changes: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub back_to: Option<u32>,
+    /// The edit is this version now, with nothing done to it since.
+    pub current: bool,
+    /// Taken back with Undo (Redo brings it back).
+    pub undone: bool,
 }
 
 /// What undoing a run takes back.
@@ -362,6 +407,9 @@ enum Line {
     Header {
         #[serde(rename = "schemaVersion")]
         schema_version: u32,
+        /// The highest version number given so far.
+        #[serde(rename = "lastVersion", default)]
+        last_version: u32,
     },
     Commit {
         step: Step,
@@ -386,6 +434,11 @@ enum Line {
     CheckpointDelete {
         id: String,
     },
+    /// What the agent said about version `version`.
+    VersionNote {
+        version: u32,
+        note: VersionNote,
+    },
 }
 
 /// The undo and redo stacks as steps; the documents stay on disk until one is needed.
@@ -408,6 +461,9 @@ pub struct History {
     /// The agent whose coming run already has its checkpoint: the calls before its first step
     /// (transcribing, say) change things but should not each save another.
     run_saved_for: Option<String>,
+    /// The highest version number given, so a number is never used twice.
+    last_version: u32,
+    version_notes: BTreeMap<u32, VersionNote>,
 }
 
 impl History {
@@ -479,6 +535,100 @@ impl History {
                         (now - at.with_timezone(&chrono::Utc)).num_seconds() < RUN_GAP_SECONDS
                     })
             })
+    }
+
+    /// The versions still in the history, newest first.
+    pub fn versions(&self) -> Vec<VersionView> {
+        let mut out: Vec<VersionView> = Vec::new();
+        let steps = self
+            .undo
+            .iter()
+            .map(|s| (s, false))
+            .chain(self.redo.iter().rev().map(|s| (s, true)));
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for (step, undone) in steps {
+            let Some(number) = step.version else { continue };
+            if out.last().map(|v| v.number) != Some(number) {
+                counts.clear();
+                out.push(VersionView {
+                    number,
+                    agent: step.agent.clone(),
+                    note: self.version_notes.get(&number).cloned().unwrap_or_default(),
+                    ended_at: String::new(),
+                    changes: Vec::new(),
+                    back_to: step.back_to,
+                    current: false,
+                    undone,
+                });
+            }
+            match counts.iter_mut().find(|(label, _)| *label == step.label) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((step.label.clone(), 1)),
+            }
+            let version = out.last_mut().expect("pushed above");
+            version.ended_at = step.at.clone();
+            version.undone = undone;
+            version.current = !undone && self.current.as_deref() == Some(step.after.as_str());
+            version.changes = counts
+                .iter()
+                .map(|(label, n)| match n {
+                    1 => label.clone(),
+                    n => format!("{label} ({n} times)"),
+                })
+                .collect();
+        }
+        out.reverse();
+        out
+    }
+
+    /// Keeps what `agent` says about its newest run. Parts left out stay as they were.
+    pub fn note_version(
+        &mut self,
+        root: &Path,
+        agent: &str,
+        note: VersionNote,
+    ) -> Result<u32, String> {
+        let version = self
+            .undo
+            .iter()
+            .rev()
+            .find(|s| s.run.is_some() && s.agent.as_deref() == Some(agent))
+            .and_then(|s| s.version)
+            .ok_or("You have changed nothing yet, so there is no version to describe")?;
+        let clean = |text: Option<String>| {
+            text.map(|t| {
+                t.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(MAX_NOTE_CHARS)
+                    .collect::<String>()
+            })
+            .filter(|t| !t.is_empty())
+        };
+        let kept = self.version_notes.entry(version).or_default();
+        for (part, said) in [
+            (&mut kept.words, note.words),
+            (&mut kept.model, note.model),
+            (&mut kept.summary, note.summary),
+        ] {
+            if let Some(said) = clean(said) {
+                *part = Some(said);
+            }
+        }
+        let note = kept.clone();
+        self.append(root, &Line::VersionNote { version, note });
+        Ok(version)
+    }
+
+    /// The edit's state as version `number` left it.
+    pub fn version_state(&self, number: u32) -> Result<String, String> {
+        self.undo
+            .iter()
+            .chain(self.redo.iter().rev())
+            .rfind(|s| s.version == Some(number))
+            .map(|s| s.after.clone())
+            .ok_or_else(|| format!("No version {number} in the history any more"))
     }
 
     /// Whether `agent`'s coming run already has its checkpoint.
@@ -744,6 +894,8 @@ impl History {
                             batch: None,
                             run: None,
                             undoes_run: None,
+                            version: None,
+                            back_to: None,
                             revision: current.revision,
                             at: now(),
                             group: None,
@@ -776,8 +928,11 @@ impl History {
     }
 
     fn replay(&mut self, line: Line) {
+        if let Line::Commit { step } | Line::Join { step } = &line {
+            self.last_version = self.last_version.max(step.version.unwrap_or(0));
+        }
         match line {
-            Line::Header { .. } => {}
+            Line::Header { last_version, .. } => self.last_version = last_version,
             Line::Commit { step } => {
                 self.current = Some(step.after.clone());
                 self.undo.push(step);
@@ -815,6 +970,9 @@ impl History {
                 }
             }
             Line::CheckpointDelete { id } => self.checkpoints.retain(|c| c.id != id),
+            Line::VersionNote { version, note } => {
+                self.version_notes.insert(version, note);
+            }
         }
     }
 
@@ -858,8 +1016,17 @@ impl History {
         revision: u64,
         label: impl FnOnce() -> String,
     ) {
-        let run = (meta.by == Author::Agent && meta.joins_run)
-            .then(|| self.run_for(meta.agent.as_deref()));
+        let joins_run = meta.by == Author::Agent && meta.joins_run;
+        let same = (joins_run && self.continues_run(meta.agent.as_deref()))
+            .then(|| self.undo.last().and_then(|s| s.version))
+            .flatten();
+        let run = joins_run.then(|| self.run_for(meta.agent.as_deref()));
+        let version = (joins_run || meta.back_to.is_some()).then(|| {
+            same.unwrap_or_else(|| {
+                self.last_version += 1;
+                self.last_version
+            })
+        });
         self.run_saved_for = None;
         if meta.by == Author::User {
             self.run_ended = false;
@@ -890,6 +1057,8 @@ impl History {
             batch: meta.batch,
             run,
             undoes_run: meta.undoes_run,
+            version,
+            back_to: meta.back_to,
             revision,
             at: now(),
             group: meta.group,
@@ -1011,6 +1180,7 @@ impl History {
     fn compact(&self, root: &Path) -> Result<(), String> {
         let mut text = line_text(&Line::Header {
             schema_version: LOG_SCHEMA_VERSION,
+            last_version: self.last_version,
         })?;
         // Commit every step in order, then undo back to where the edit is now.
         for step in self.undo.iter().chain(self.redo.iter().rev()) {
@@ -1023,6 +1193,14 @@ impl History {
             text.push_str(&line_text(&Line::Checkpoint {
                 checkpoint: checkpoint.clone(),
             })?);
+        }
+        for (version, note) in &self.version_notes {
+            if self.version_state(*version).is_ok() {
+                text.push_str(&line_text(&Line::VersionNote {
+                    version: *version,
+                    note: note.clone(),
+                })?);
+            }
         }
         ensure_dirs(root)?;
         let path = safe_path(root, LOG_FILE)?;
@@ -1237,6 +1415,7 @@ fn append_line(root: &Path, line: &Line) -> Result<(), String> {
     if fresh {
         text.push_str(&line_text(&Line::Header {
             schema_version: LOG_SCHEMA_VERSION,
+            last_version: 0,
         })?);
     }
     text.push_str(&line_text(line)?);
@@ -1265,7 +1444,7 @@ fn read_log(root: &Path) -> Result<Option<Vec<Line>>, String> {
     let count = raw.len();
     for (i, text) in raw.into_iter().enumerate() {
         match serde_json::from_str::<Line>(&text) {
-            Ok(Line::Header { schema_version }) if schema_version != LOG_SCHEMA_VERSION => {
+            Ok(Line::Header { schema_version, .. }) if schema_version != LOG_SCHEMA_VERSION => {
                 return Err(format!("unsupported version {schema_version}"));
             }
             Ok(line) => lines.push(line),

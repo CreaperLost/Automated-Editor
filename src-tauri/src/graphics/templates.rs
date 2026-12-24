@@ -79,6 +79,20 @@ impl Template {
         }
     }
 
+    /// Where the Graphics page shows it (KIT-14): `teaching`, `gaming` or `overlay` (asks and
+    /// names over the picture, on a page of their own). What it is found by is its tags.
+    pub fn group(&self) -> &'static str {
+        match self.name {
+            "like" | "subscribe" | "comment" | "follow" | "share" | "next-video"
+            | "channel-name" | "socials" | "progress-bar" => "overlay",
+            "myth-card" | "myth-verdict" | "check-verdict" | "swoosh-title" | "sticker"
+            | "lightning" | "flash-cut" | "energy-burst" | "scratch-hit" | "pad-buttons" => {
+                "gaming"
+            }
+            _ => "teaching",
+        }
+    }
+
     /// Its texts say what they should as they are ("Like", "Send it to a friend"): left alone, they are not
     /// an example someone forgot to change.
     pub fn says_what_it_should(&self) -> bool {
@@ -618,6 +632,8 @@ pub struct TemplateView {
     pub label: String,
     /// Its one job ([`Template::job`]).
     pub job: String,
+    /// [`Template::group`].
+    pub group: String,
     pub description: String,
     pub tags: Vec<String>,
     pub length_us: u64,
@@ -647,6 +663,7 @@ pub fn views() -> Vec<TemplateView> {
             name: t.name.into(),
             label: t.label.into(),
             job: t.job().into(),
+            group: t.group().into(),
             description: t.description.into(),
             tags: t.tags().iter().map(|t| t.to_string()).collect(),
             length_us: t.length_us,
@@ -658,6 +675,33 @@ pub fn views() -> Vec<TemplateView> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KIT-14: three groups, and what a preset's kinds name is on the Graphics page.
+    #[test]
+    fn every_graphic_a_preset_names_is_in_its_group() {
+        let group = |name: &str| find(name).unwrap().group();
+        for (preset, wanted) in [
+            (crate::preset::DEFAULT, "teaching"),
+            (crate::preset::FACELESS_LONG, "teaching"),
+            (crate::preset::FACELESS_SHORT, "teaching"),
+            (crate::preset::GTA6, "gaming"),
+        ] {
+            let preset = crate::preset::builtin()
+                .into_iter()
+                .find(|p| p.name == preset)
+                .unwrap();
+            assert!(!preset.kinds.is_empty());
+            for name in preset.kinds.iter().flat_map(|k| &k.graphics) {
+                assert_eq!(group(name), wanted, "{name}");
+            }
+        }
+        let overlays = all().iter().filter(|t| t.group() == "overlay").count();
+        assert_eq!(overlays, 9);
+        assert_eq!(
+            ["headline", "quote", "rank", "arrow"].map(group),
+            ["teaching"; 4]
+        );
+    }
 
     /// KIT-15: a new template names a job of its own.
     #[test]

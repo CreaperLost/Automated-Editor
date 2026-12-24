@@ -1,10 +1,10 @@
 use crate::dsp::{SilenceConfig, SilenceDetectionResult};
-use crate::media::{EncoderGate, MediaInteropStatus, MediaParityReport};
+use crate::media::EncoderGate;
 use crate::playback::{
     self, PlaybackOwner, PlaybackStatus, PreviewHitMode, PreviewOwner, PreviewStatus,
     PreviewViewport,
 };
-use crate::project::{OpenedProject, ProjectReader, SegmentPage, WaveformTrackContext};
+use crate::project::{OpenedProject, ProjectReader, WaveformTrackContext};
 use crate::sequence::edit::SequenceEdit;
 use crate::sequence::{Role, StreamKind};
 use parking_lot::Mutex;
@@ -352,18 +352,11 @@ fn detect_combined_silence(
     track_ids: Option<&[String]>,
     short: Option<&str>,
 ) -> Result<SilenceDetectionResult, String> {
-    let (sounds, revision, input_bursts) = {
+    let (sounds, revision) = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         require_handle(reader, project_handle)?;
         let document = target_document(reader, short)?;
-        let bursts = if track_ids.is_some()
-            && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
-        {
-            recording_action_bursts(&document, config.action_sensitivity.unwrap_or(0.5))
-        } else {
-            Vec::new()
-        };
         let selected = if let Some(keys) = track_ids {
             keys.iter()
                 .map(|key| {
@@ -401,116 +394,10 @@ fn detect_combined_silence(
                 ))
             })
             .collect::<Result<Vec<_>, String>>()
-            .map(|sounds| (sounds, document.revision, bursts))?
+            .map(|sounds| (sounds, document.revision))?
     };
     if sounds.is_empty() {
         return Err("Nothing on the timeline is marked as speech: choose a sound to scan".into());
-    }
-    if track_ids.is_some()
-        && config.secondary_guard == Some(crate::dsp::SecondaryGuardMode::KeepGameMoments)
-    {
-        let (primary_ctx, primary_clips, primary_transcript) = &sounds[0];
-        let (secondary_ctx, secondary_clips, secondary_transcript) = &sounds[1];
-        let ((primary_result, primary_edges), secondary_scan) = std::thread::scope(|scope| {
-            let p = scope.spawn(|| {
-                crate::project::silence::detect_track_silence_with_words(
-                    primary_ctx,
-                    config,
-                    primary_transcript.as_ref(),
-                )
-            });
-            let sensitivity = config.action_sensitivity.unwrap_or(0.5);
-            let s = scope.spawn(move || {
-                crate::project::silence::scan_secondary_game_moments(
-                    secondary_ctx,
-                    sensitivity,
-                    secondary_transcript.as_ref(),
-                )
-            });
-            let primary = p
-                .join()
-                .unwrap_or_else(|_| Err("Silence detection failed".into()))?;
-            let secondary = s
-                .join()
-                .unwrap_or_else(|_| Err("Game audio scan failed".into()))?;
-            Ok::<_, String>((primary, secondary))
-        })?;
-        let mut primary_pauses: Vec<(u64, u64)> = primary_clips
-            .iter()
-            .flat_map(|clip| {
-                primary_result
-                    .suggestions
-                    .iter()
-                    .filter_map(|p| clip.timeline_range(p.start_us, p.end_us))
-                    .chain(
-                        primary_edges
-                            .iter()
-                            .filter_map(|&(a, b)| clip.timeline_range(a, b)),
-                    )
-            })
-            .collect();
-        primary_pauses = crate::ranges::merge(primary_pauses);
-        let burst_refs: Vec<(&[crate::sequence::Clip], Vec<(u64, u64)>)> = input_bursts
-            .iter()
-            .map(|(clips, bursts)| (clips.as_slice(), bursts.clone()))
-            .collect();
-        let (pauses, kept_moments) = crate::project::silence::apply_keep_game_moments(
-            primary_pauses,
-            secondary_clips,
-            &secondary_scan,
-            &burst_refs,
-            config.min_duration_ms,
-        );
-        let mut diagnostics = primary_result.diagnostics.clone();
-        for line in &secondary_scan.diagnostics {
-            if !diagnostics.contains(line) {
-                diagnostics.push(line.clone());
-            }
-        }
-        let dialogue_count = kept_moments
-            .iter()
-            .filter(|m| m.reason == "game dialogue")
-            .count();
-        let action_count = kept_moments.iter().filter(|m| m.reason == "action").count();
-        diagnostics.push(format!(
-            "Keep game moments checked {}: kept {dialogue_count} game dialogue and {action_count} action stretch(es); cut only dead time.",
-            secondary_ctx.track_id
-        ));
-        let dependencies = sounds
-            .iter()
-            .map(|(ctx, _, transcript)| {
-                transcript.as_ref().map(|t| t.dependency()).unwrap_or(
-                    crate::transcript::TranscriptDependency {
-                        track_id: ctx.track_id.clone(),
-                        word_stamp: None,
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        transcript_pauses::validate_analysis(state, project_handle, revision, &dependencies)?;
-        return Ok(SilenceDetectionResult {
-            track_id: ALL_SPEECH.into(),
-            sample_rate: primary_result.sample_rate,
-            channels: primary_result.channels,
-            channel_policy: primary_result.channel_policy,
-            suggestions: pauses
-                .into_iter()
-                .enumerate()
-                .map(|(i, (start_us, end_us))| crate::dsp::SilenceCutInterval {
-                    id: format!("silence-{}", i + 1),
-                    start_us,
-                    end_us,
-                    duration_ms: (end_us - start_us) / 1_000,
-                    selected: true,
-                    source_start_us: start_us,
-                    source_end_us: end_us,
-                })
-                .collect(),
-            diagnostics,
-            thresholds: primary_result.thresholds,
-            transcript_dependencies: dependencies,
-            kept_moments,
-        });
     }
     // Each sound is read on a thread of its own.
     let found = std::thread::scope(|scope| {
@@ -610,14 +497,12 @@ fn detect_combined_silence(
             .flat_map(|result| result.thresholds.clone())
             .collect(),
         transcript_dependencies: dependencies,
-        kept_moments: Vec::new(),
     })
 }
 
 /// Source-time keyboard/mouse action bursts paired with the timeline clips for each recording.
 pub(crate) fn recording_action_bursts(
     document: &crate::project::revision::EditDocument,
-    sensitivity: f32,
 ) -> Vec<(Vec<crate::sequence::Clip>, Vec<(u64, u64)>)> {
     document
         .assets
@@ -626,7 +511,7 @@ pub(crate) fn recording_action_bursts(
         .filter_map(|asset| {
             let activity =
                 crate::telemetry::activity::recording_activity(std::path::Path::new(&asset.path));
-            let bursts = activity.action_bursts(sensitivity);
+            let bursts = activity.action_bursts();
             if bursts.is_empty() {
                 return None;
             }
@@ -1218,19 +1103,6 @@ pub fn close_project_impl(state: &AppState, project_handle: String) -> Result<()
     state.playback.lock().close();
     state.waveform_epoch.fetch_add(1, Ordering::SeqCst);
     Ok(())
-}
-
-pub fn project_segments_impl(
-    state: &AppState,
-    project_handle: String,
-    track_id: String,
-    offset: usize,
-    limit: usize,
-) -> Result<SegmentPage, String> {
-    let opened = state.opened_project.lock();
-    let reader = opened.as_ref().ok_or("No opened project")?;
-    require_handle(reader, &project_handle)?;
-    reader.page(&track_id, offset, limit)
 }
 
 /// A sound's whole waveform (`<asset>.<stream>`), fine enough to see pauses, on its own time:
@@ -3320,16 +3192,6 @@ pub fn preview_layout_impl(
     state.preview.lock().layout(viewport)
 }
 
-pub fn preview_present_fixed_impl(
-    state: &AppState,
-    r: f32,
-    g: f32,
-    b: f32,
-    generation: u64,
-) -> Result<PreviewStatus, String> {
-    state.preview.lock().present_fixed(r, g, b, generation)
-}
-
 pub fn preview_status_impl(state: &AppState) -> PreviewStatus {
     state.preview.lock().status()
 }
@@ -3354,10 +3216,6 @@ pub fn preview_quality_set_impl(
     Ok(quality)
 }
 
-pub fn preview_hit_test_impl(state: &AppState, x: f64, y: f64) -> bool {
-    state.preview.lock().hit_test(x, y)
-}
-
 pub fn preview_detach_impl(
     state: &AppState,
     window_label: String,
@@ -3370,25 +3228,6 @@ pub fn preview_detach_impl(
     }
     preview.detach();
     Ok(preview.status())
-}
-
-pub fn media_interop_status_impl(state: &AppState) -> MediaInteropStatus {
-    let _ = state;
-    crate::media::interop_status(
-        None,
-        vec![
-            "FFmpeg is not pinned; VideoToolbox implements the decoder/encoder contract".into(),
-            "WGPU uses a CPU upload/readback fallback; Metal texture interop is untested".into(),
-        ],
-    )
-}
-
-pub fn media_run_parity_impl(state: &AppState) -> Result<MediaParityReport, String> {
-    let dir = std::env::temp_dir().join(format!("aeroedits-f2-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let report = crate::render::run_parity(&dir, &state.encoder_gate);
-    let _ = std::fs::remove_dir_all(&dir);
-    report
 }
 
 /// Exports the video, or with `queue` queues it behind the export running (without it a busy

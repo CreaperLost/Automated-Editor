@@ -1291,7 +1291,13 @@ impl EditHistory {
             return Err("Nothing to import".into());
         }
         let mut next = self.current.clone();
+        let first_recording = !next.assets.iter().any(|a| a.is_recording());
         next.assets.extend(assets);
+        if first_recording
+            && next.layout.screen_crop_bottom == EditLayout::default().screen_crop_bottom
+        {
+            crate::preset::show_the_dock(&mut next);
+        }
         self.commit_next(expected_revision, persist_root, next)
     }
 
@@ -1515,6 +1521,28 @@ impl EditHistory {
         self.next_step = Some(meta);
         self.commit_next(expected_revision, persist_root, previous)?;
         Ok(run)
+    }
+
+    /// Goes back to version `number` as one new step, a version of its own (AGT-7).
+    pub fn go_to_version(
+        &mut self,
+        expected_revision: u64,
+        persist_root: &Path,
+        number: u32,
+    ) -> Result<(), String> {
+        self.check(expected_revision)?;
+        let state = self.log.version_state(number)?;
+        if self.log.current_state(persist_root, &self.current)? == state {
+            return Err(format!("The edit is V{number} as it is"));
+        }
+        let document = self.log.load_state(persist_root, &state)?;
+        let mut meta = StepMeta::for_this_thread();
+        meta.joins_run = false;
+        meta.back_to = Some(number);
+        meta.label = Some(format!("Back to V{number}"));
+        self.next_step = Some(meta);
+        self.commit_next(expected_revision, persist_root, document)?;
+        Ok(())
     }
 
     /// Saves a checkpoint of the edit, the graphics and the caption marks as they are now. An

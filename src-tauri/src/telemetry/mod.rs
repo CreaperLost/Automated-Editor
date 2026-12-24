@@ -1,5 +1,6 @@
 pub mod activity;
 pub mod event;
+pub mod fit;
 pub mod keys;
 pub mod native;
 pub mod reader;

@@ -1,5 +1,7 @@
 import { useSaveStatusStore } from "../stores/saveStatusStore";
 import {
+  LiveGraphicPage,
+  LiveGraphicWaiting,
   BackgroundJob,
   JobAsk,
   CheckFinding,
@@ -34,7 +36,6 @@ import {
   FacelessIdeas,
   FacelessMade,
   FacelessProduction,
-  SegmentPage,
   WaveformOverview,
   FaceTrackStatus,
   PlaybackStatus,
@@ -45,15 +46,14 @@ import {
   NoteView,
   Licence,
   SearchResults,
-  EditCut,
   PreviewQuality,
   PreviewStatus,
   SequenceEdit,
   PreviewViewport,
   PreviewHitMode,
+  ClipColour,
+  ColourFrom,
   MeasuredColour,
-  MediaInteropStatus,
-  MediaParityReport,
   ExportFileKind,
   ExportSettings,
   ExportStatus,
@@ -139,7 +139,6 @@ import {
   GraphicLibraryItem,
   GraphicLibrarySave,
   GraphicLibrarySaved,
-  GateReport,
   TakeShortMade,
   FootageChange,
   ShortGraphicFrom,
@@ -211,8 +210,6 @@ export const PREVIEW_FRAME_HEADER = 16;
 export const api = {
   openProject: (path: string) => invokeTauri<OpenedProject>("open_project", { path }),
   closeProject: (projectHandle: string) => invokeTauri<void>("close_project", { projectHandle }),
-  projectSegments: (projectHandle: string, trackId: string, offset = 0, limit = 100) =>
-    invokeTauri<SegmentPage>("project_segments", { projectHandle, trackId, offset, limit }),
   /** A sound's whole waveform (`<asset>.<stream>`), a bar every 20 ms or so, on its own time;
    *  each clip draws its part. */
   projectWaveformOverview: (projectHandle: string, trackId: string) =>
@@ -322,16 +319,6 @@ export const api = {
       expectedRevision,
       captions,
     }),
-  projectRippleCuts: (
-    projectHandle: string,
-    expectedRevision: number,
-    cuts: EditCut[],
-  ) =>
-    invokeTauri<OpenedProject>("project_ripple_cuts", {
-      projectHandle,
-      expectedRevision,
-      cuts,
-    }),
   /** One timeline edit, in this window's timeline (the video's, or a short's own). */
   projectSequenceEdit: (projectHandle: string, expectedRevision: number, edit: SequenceEdit) =>
     invokeTauri<OpenedProject>("project_sequence_edit", { projectHandle, expectedRevision, edit, shortId: editTarget }),
@@ -377,8 +364,6 @@ export const api = {
     invokeTauri<PreviewStatus>("preview_attach", { windowLabel, hitMode }),
   previewLayout: (viewport: PreviewViewport) =>
     invokeTauri<PreviewStatus>("preview_layout", { viewport }),
-  previewPresentFixed: (r: number, g: number, b: number, generation = 0) =>
-    invokeTauri<PreviewStatus>("preview_present_fixed", { r, g, b, generation }),
   previewStatus: () => invokeTauri<PreviewStatus>("preview_status"),
   /**
    * Latest webview preview frame after `after`: 8-byte LE sequence number, 8-byte LE playback
@@ -390,11 +375,8 @@ export const api = {
   previewQuality: () => invokeTauri<PreviewQuality>("preview_quality"),
   previewQualitySet: (quality: PreviewQuality) =>
     invokeTauri<PreviewQuality>("preview_quality_set", { quality }),
-  previewHitTest: (x: number, y: number) => invokeTauri<boolean>("preview_hit_test", { x, y }),
   previewDetach: (windowLabel: string, generation?: number) =>
     invokeTauri<PreviewStatus>("preview_detach", { windowLabel, generation }),
-  mediaInteropStatus: () => invokeTauri<MediaInteropStatus>("media_interop_status"),
-  mediaRunParity: () => invokeTauri<MediaParityReport>("media_run_parity"),
   /** Exports the video; with `queue` it waits behind the export running (else a busy export refuses it). */
   exportStart: (projectHandle: string, settings: ExportSettings, queue = false) =>
     invokeTauri<ExportStatus>("export_start", { projectHandle, settings, queue }),
@@ -468,8 +450,6 @@ export const api = {
   transcriptRun: (projectHandle: string, trackId: string) =>
     invokeTauri<TranscriptRunResult>("transcript_run", { projectHandle, trackId }),
   transcriptCancel: () => invokeTauri<void>("transcript_cancel"),
-  transcriptDelete: (projectHandle: string, trackId: string) =>
-    invokeTauri<void>("transcript_delete", { projectHandle, trackId }),
   transcriptSuggestions: (projectHandle: string, trackId: string) =>
     invokeTauri<TranscriptCutSuggestion[]>("transcript_suggestions", { projectHandle, trackId, shortId: editTarget }),
   /** Sends the kept words to the chosen AI provider; progress arrives as `transcript-progress`. */
@@ -525,6 +505,8 @@ export const api = {
     invokeTauri<HistoryView>("checkpoint_delete", { projectHandle, id }),
   checkpointRestore: (projectHandle: string, expectedRevision: number, id: string) =>
     invokeTauri<CheckpointRestoreOutcome>("checkpoint_restore", { projectHandle, expectedRevision, id }),
+  versionRestore: (projectHandle: string, expectedRevision: number, number: number) =>
+    invokeTauri<CheckpointRestoreOutcome>("version_restore", { projectHandle, expectedRevision, number }),
   aiSettingsGet: () => invokeTauri<AiSettingsView>("ai_settings_get"),
   aiSettingsSet: (settings: AiSettings) => invokeTauri<AiSettingsView>("ai_settings_set", { settings }),
   aiSetApiKey: (provider: AiProvider, key: string) =>
@@ -680,6 +662,9 @@ export const api = {
   pickWallpaperSource: () => invokeTauri<string | null>("pick_wallpaper_source"),
   pickLutSource: () => invokeTauri<string | null>("pick_lut_source"),
   /** Measures what the camera footage needs; changes nothing. Takes a few seconds. */
+  /** A clip's colour as it looks now, as its footage needs it, or matched to the main camera. Changes nothing. */
+  clipColour: (projectHandle: string, clipId: string, from: ColourFrom) =>
+    invokeTauri<ClipColour>("clip_colour", { projectHandle, clipId, from }),
   cameraColour: (projectHandle: string) => invokeTauri<MeasuredColour>("camera_colour", { projectHandle }),
   /** Copies a .cube LUT into the open project; answers its name there. */
   lutImport: (projectHandle: string, path: string) => invokeTauri<string>("lut_import", { projectHandle, path }),
@@ -727,6 +712,14 @@ export const api = {
       atUs: Math.max(0, Math.round(atUs)),
       lengthUs: options.lengthUs ?? null,
     }),
+  /** Graphics whose own page can play over the preview while their video is drawn (GFX-13). */
+  graphicLiveWaiting: (projectHandle: string) =>
+    invokeTauri<LiveGraphicWaiting[]>("graphic_live_waiting", { projectHandle }),
+  graphicLiveOpen: (projectHandle: string, clipId: string) =>
+    invokeTauri<LiveGraphicPage>("graphic_live_open", { projectHandle, clipId }),
+  /** Which graphic's page is on screen, so the preview draws nothing in its place. */
+  graphicLiveShow: (clipId: string | null) => invokeTauri<void>("graphic_live_show", { clipId }),
+  graphicLiveClose: () => invokeTauri<void>("graphic_live_close"),
   projectGraphicGet: (projectHandle: string, assetId: string) =>
     invokeTauri<GraphicView>("project_graphic_get", { projectHandle, assetId }),
   projectGraphicsList: (projectHandle: string) =>
@@ -862,9 +855,6 @@ export const api = {
   graphicsLibraryRemove: (id: string) => invokeTauri<void>("graphics_library_remove", { id }),
   /** A library item's contact sheet from the gate, as a data URL. */
   graphicsLibrarySheet: (id: string) => invokeTauri<string | null>("graphics_library_sheet", { id }),
-  /** Runs the library's gate on a project graphic; progress comes as "graphics-check-progress". */
-  projectGraphicCheck: (projectHandle: string, assetId: string) =>
-    invokeTauri<GateReport>("project_graphic_check", { projectHandle, assetId }),
   /** Runs the gate and, if it passes (or `asIs`), saves the graphic to the app's library. */
   projectGraphicLibrarySave: (projectHandle: string, request: GraphicLibrarySave) =>
     invokeTauri<GraphicLibrarySaved>("project_graphic_library_save", { projectHandle, request }),
@@ -937,13 +927,6 @@ export const api = {
   soundLibraryPreview: (id: string) => invokeTauri<string>("sound_library_preview", { id }),
   soundLibraryAdd: (path: string, name: string | null, tags: string[], licence: Licence) =>
     invokeTauri<LibrarySound>("sound_library_add", { path, name, tags, licence }),
-  soundLibraryUpdate: (id: string, change: { name?: string; tags?: string[]; licence?: Licence }) =>
-    invokeTauri<LibrarySound>("sound_library_update", {
-      id,
-      name: change.name ?? null,
-      tags: change.tags ?? null,
-      licence: change.licence ?? null,
-    }),
   soundLibraryRemove: (id: string) => invokeTauri<void>("sound_library_remove", { id }),
   /** Places a library sound at `atUs` on an effects track of the timeline shown (a short's own when one is): one undo step. */
   projectSoundPlace: (projectHandle: string, expectedRevision: number, soundId: string, atUs: number) =>
@@ -996,8 +979,6 @@ export const api = {
     invokeTauri<OpenedProject>("project_effects_set", { projectHandle, expectedRevision, effects }),
   /** The music library, or the tracks matching `query`. */
   musicLibraryList: (query?: string) => invokeTauri<LibraryTrack[]>("music_library_list", { query: query || null }),
-  /** A library track's file on disk, downloading a built-in one the first time. */
-  musicLibraryFetch: (id: string) => invokeTauri<LibraryTrack>("music_library_fetch", { id }),
   /** A library track as a data URL to play (downloading a built-in one the first time). */
   musicLibraryPreview: (id: string) => invokeTauri<string>("music_library_preview", { id }),
   /** Refused unless the licence needs no credit and allows monetised use. */
