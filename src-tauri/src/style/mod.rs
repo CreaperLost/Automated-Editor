@@ -39,6 +39,10 @@ pub struct Style {
     pub name: String,
     /// The parts it joins: one palette, one type and surface, one motion pack.
     pub parts: parts::PartNames,
+    /// The one colour set it is made for (a dark room has no light set): its videos are drawn
+    /// in it whatever the project's own set is. Absent, the project's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_set: Option<parts::ColorSet>,
     /// A logo file in the style's folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
@@ -207,6 +211,25 @@ pub struct Fonts {
     /// Labels, numbers and attribution (a monospace, say); an empty family takes the body's.
     #[serde(skip_serializing_if = "Font::is_empty")]
     pub data: Font,
+    /// The one marked word of a title or a caption (a slanted serif, say); an empty family
+    /// takes the title's.
+    #[serde(skip_serializing_if = "Font::is_empty")]
+    pub marked: Font,
+}
+
+impl Fonts {
+    pub fn each(&self) -> [&Font; 4] {
+        [&self.title, &self.body, &self.data, &self.marked]
+    }
+
+    pub fn each_mut(&mut self) -> [&mut Font; 4] {
+        [
+            &mut self.title,
+            &mut self.body,
+            &mut self.data,
+            &mut self.marked,
+        ]
+    }
 }
 
 impl Font {
@@ -507,6 +530,7 @@ impl Default for Style {
         Self {
             name: DEFAULT.into(),
             parts: parts::PartNames::default(),
+            color_set: None,
             logo: None,
             graphics: Look::default(),
             captions: CaptionsLook::default(),
@@ -525,7 +549,13 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    vec![Style::default(), broadsheet(), gta6()]
+    vec![
+        Style::default(),
+        broadsheet(),
+        gta6(),
+        afterglow(AFTERGLOW, "afterglow-green"),
+        afterglow(AFTERGLOW_ORANGE, "afterglow-orange"),
+    ]
 }
 
 /// The name of the GTA 6 style.
@@ -589,6 +619,74 @@ fn gta6() -> Style {
             gap_s: 1.0,
             ..StyleSound::default()
         },
+        ..Style::default()
+    }
+}
+
+/// The name of the dark style for long explainers, in green.
+pub const AFTERGLOW: &str = "Afterglow";
+/// The same in orange.
+pub const AFTERGLOW_ORANGE: &str = "Afterglow Orange";
+
+/// A dark room that lights up (STY-2), in palette `colours`: Inter with one slanted Newsreader
+/// word, and a glow from below that rises with each finished part ([`crate::graphics::place`]
+/// works out how far). Its `design` says the rest.
+fn afterglow(name: &str, colours: &str) -> Style {
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    Style {
+        name: name.into(),
+        parts: parts::PartNames {
+            colours: colours.into(),
+            type_: "afterglow".into(),
+            motion: "ember".into(),
+        },
+        color_set: Some(parts::ColorSet::Dark),
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Static,
+            weight: 600,
+            soft_shade: true,
+            text_color: "#F7F4F0".into(),
+            // Off a full camera there is no soft shade: a thin edge keeps the words readable.
+            outline_width: 0.6,
+            ..CaptionsLook::default()
+        },
+        frame: Frame {
+            background: Background {
+                kind: "solid".into(),
+                color_start: "#0B0C0D".into(),
+                color_end: "#0B0C0D".into(),
+                ..Background::default()
+            },
+            camera: CameraLook {
+                border_width: 0,
+                ..CameraLook::default()
+            },
+            ..Frame::default()
+        },
+        motion: lines(&[
+            "Things come up out of the dark: they fade in, sharpen and settle. Nothing slides far, nothing bounces.",
+            "The glow rises once, as a part is finished; it never pulses.",
+            "Hold still while the viewer reads.",
+        ]),
+        rules: lines(&[
+            "The glow says how far the video is: the app works it out from the chapters. Never draw a second one.",
+            "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
+            "The accent is for the glow, what is lit and the marked word. Parts still to come are grey.",
+            "Real screens as proof, in a dark window with a thin edge.",
+            "No white cards, white flashes or hard shadows.",
+        ]),
+        sound: StyleSound {
+            policy: "The music stays at least 13 dB under the voice. A soft swell suits the glow \
+                     rising, only when sounds are wanted."
+                .into(),
+            ..StyleSound::default()
+        },
+        thumbnail: lines(&[
+            "Near-black, one glow from the bottom edge in the accent, one real subject lit by it.",
+            "At most four words in heavy white Inter, one of them slanted in a serif and in the paler accent.",
+            "No white background, no arrows, no second glow.",
+        ]),
+        design: include_str!("../../graphics/styles/afterglow.md").trim().into(),
         ..Style::default()
     }
 }
@@ -874,9 +972,14 @@ impl Style {
         parts::Kit::of(&self.parts)
     }
 
-    /// Its colour roles in colour set `set`.
+    /// The colour set it is drawn in, in a project that wears `project`'s.
+    pub fn set(&self, project: parts::ColorSet) -> parts::ColorSet {
+        self.color_set.unwrap_or(project)
+    }
+
+    /// Its colour roles in a project that wears colour set `set`.
     pub fn roles(&self, set: parts::ColorSet) -> parts::Roles {
-        self.kit().colours.set(set).clone()
+        self.kit().colours.set(self.set(set)).clone()
     }
 
     /// The graphics look on a canvas of this shape.
@@ -1114,6 +1217,32 @@ mod tests {
         .unwrap();
         assert_eq!(old.parts, parts::PartNames::default());
         assert_eq!(old.graphics.size, 1.1);
+    }
+
+    /// STY-2: Afterglow is dark in every project, marks one word in Newsreader, and its glow
+    /// waits for how far the video is. No other style's page changes.
+    #[test]
+    fn afterglow_is_always_dark_and_marks_a_word_its_own_way() {
+        for (name, accent) in [(AFTERGLOW, "#2EC4B6"), (AFTERGLOW_ORANGE, "#FF7A3D")] {
+            let style = store::load(name).unwrap();
+            for set in [parts::ColorSet::Light, parts::ColorSet::Dark] {
+                assert_eq!(style.set(set), parts::ColorSet::Dark);
+                assert_eq!(style.roles(set).accent, accent);
+            }
+            let css = style
+                .graphics
+                .css(&style.kit(), parts::ColorSet::Dark, &Default::default());
+            assert!(css.contains("--type-font-marked: \"Newsreader\", \"Inter Display\""));
+            assert!(css.contains("--color-marked: var(--color-accent-2)"));
+            assert!(css.contains("--progress: "));
+            assert!(!style.design.is_empty());
+        }
+        let app = Style::default();
+        let css = app
+            .graphics
+            .css(&app.kit(), parts::ColorSet::Light, &Default::default());
+        assert!(!css.contains("marked") && !css.contains("--progress"));
+        assert_eq!(app.set(parts::ColorSet::Light), parts::ColorSet::Light);
     }
 
     #[test]

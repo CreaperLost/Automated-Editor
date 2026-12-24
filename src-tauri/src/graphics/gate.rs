@@ -199,9 +199,10 @@ impl Cell {
             std::sync::LazyLock::new(crate::style::builtin);
         let mut out: Vec<[Cell; 2]> = Vec::new();
         for style in BUILTIN.iter() {
+            // A style made for one colour set is drawn in that one only.
             let light = Cell {
                 colours: &style.parts.colours,
-                set: ColorSet::Light,
+                set: style.set(ColorSet::Light),
                 motion: &style.parts.motion,
                 type_: &style.parts.type_,
             };
@@ -209,7 +210,7 @@ impl Cell {
                 out.push([
                     light,
                     Cell {
-                        set: ColorSet::Dark,
+                        set: style.set(ColorSet::Dark),
                         ..light
                     },
                 ]);

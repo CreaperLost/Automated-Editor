@@ -1,0 +1,28 @@
+{
+  "label": "Afterglow green",
+  "description": "Near-black with a green glow, and a paler green for the marked word.",
+  "light": {
+    "ground": "#F1F7F6",
+    "surface": "#FFFFFF",
+    "ink": "#0C1718",
+    "muted": "#55696B",
+    "line": "#D5E0DF",
+    "accent": "#0B7F75",
+    "accent-2": "#0A5F58",
+    "on-accent": "#FFFFFF",
+    "good": "#15803D",
+    "bad": "#C62828"
+  },
+  "dark": {
+    "ground": "#090D0E",
+    "surface": "#111819",
+    "ink": "#EDF6F4",
+    "muted": "#93A7A8",
+    "line": "#263032",
+    "accent": "#2EC4B6",
+    "accent-2": "#8FE9DD",
+    "on-accent": "#04201D",
+    "good": "#B7E36C",
+    "bad": "#FF7070"
+  }
+}

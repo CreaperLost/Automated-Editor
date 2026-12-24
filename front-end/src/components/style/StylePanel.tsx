@@ -466,7 +466,7 @@ export const StylePanel: React.FC = () => {
     );
   };
   // The parts it joins (KIT-1): a palette, a type and surface, a motion pack.
-  const colorSet: ColorSet = view.colorSet ?? "light";
+  const colorSet: ColorSet = s.colorSet ?? view.colorSet ?? "light";
   const palette = view.parts.colours.find((p) => p.name === s.parts.colours);
   const roles = palette?.part[colorSet];
   const typePart = view.parts.type.find((p) => p.name === s.parts.type);
@@ -575,7 +575,7 @@ export const StylePanel: React.FC = () => {
             size="sm"
             label="Play this style's graphics: its chapter title and a card coming in"
             disabled={moving === null}
-            onClick={() => void playGraphics(current.name, view.colorSet ?? "light")}
+            onClick={() => void playGraphics(current.name, colorSet)}
           />
         </div>
         {fromReferences && <StyleFromReferences onClose={() => setFromReferences(false)} />}
@@ -612,17 +612,21 @@ export const StylePanel: React.FC = () => {
 
       <InspectorSection id="style-parts" title="Parts" icon={Palette}>
         {partRow("colours", "Colours")}
-        <Segmented
-          label="Colour set"
-          size="sm"
-          className="w-full"
-          value={colorSet}
-          onChange={(v) => void useColorSet(v as ColorSet)}
-          options={[
-            { value: "light", label: "Light", title: "This project, its shorts and clips wear the palette's light set" },
-            { value: "dark", label: "Dark", title: "This project, its shorts and clips wear the palette's dark set" },
-          ]}
-        />
+        {s.colorSet ? (
+          <p className="text-meta text-studio-500 leading-relaxed">This style is always {s.colorSet}.</p>
+        ) : (
+          <Segmented
+            label="Colour set"
+            size="sm"
+            className="w-full"
+            value={colorSet}
+            onChange={(v) => void useColorSet(v as ColorSet)}
+            options={[
+              { value: "light", label: "Light", title: "This project, its shorts and clips wear the palette's light set" },
+              { value: "dark", label: "Dark", title: "This project, its shorts and clips wear the palette's dark set" },
+            ]}
+          />
+        )}
         {roles && (
           <MoreSettings>
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">

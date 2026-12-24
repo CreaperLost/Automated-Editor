@@ -1,0 +1,21 @@
+{
+  "label": "Ember",
+  "description": "Slow and soft: things come up out of the dark, sharpen and settle; nothing slides far or bounces.",
+  "duration": 860,
+  "out": 380,
+  "stagger": 110,
+  "ease": "power3.out",
+  "easeIn": "power2.in",
+  "cssEase": "cubic-bezier(0.215, 0.61, 0.355, 1)",
+  "entry": "blur",
+  "distance": 1.0,
+  "blur": 0.5,
+  "overshoot": 1,
+  "emphasis": 1.04,
+  "draw": 1000,
+  "count": 1300,
+  "turn": 1500,
+  "turnDeg": 18,
+  "idle": 0,
+  "idlePeriod": 3600
+}

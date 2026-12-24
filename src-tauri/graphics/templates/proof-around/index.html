@@ -258,6 +258,7 @@
       const said = words.textContent;
       const at = marked ? said.toLowerCase().indexOf(marked.toLowerCase()) : -1;
       if (at >= 0) words.replaceChildren(said.slice(0, at), make("mark", "", said.slice(at, at + marked.length)), said.slice(at + marked.length));
+      AeroMotion.marked(words.querySelector("mark"));
       fit(words);
       const files = lines("pictures", 6);
       while (files.length < 3) files.push("");

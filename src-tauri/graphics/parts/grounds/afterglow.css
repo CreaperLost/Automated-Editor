@@ -1,0 +1,1 @@
+radial-gradient(65% 60% at 50% calc(143% - 41% * var(--progress)), color-mix(in srgb, var(--color-accent) calc(95% * var(--progress)), transparent), color-mix(in srgb, var(--color-accent) calc(38% * var(--progress)), transparent) 45%, transparent), linear-gradient(to top, color-mix(in srgb, var(--color-accent) calc(55% * var(--progress)), transparent), transparent 6%)

@@ -16,6 +16,7 @@
     m.turn("#phone", 0.2);                    // a 3D turn to face the viewer
     m.idle("#badge", 1.0);                    // a slight float until the exit
     m.exit("#card", m.length - m.n.out / 1000);
+    AeroMotion.marked(word);                  // the marked word, in the look's own way
     m.done();                                 // registers it; HyperFrames seeks it
 
   Times are seconds from the graphic's start. Every verb returns the time it ends, so the next
@@ -155,6 +156,24 @@
     },
   };
 
+  /** The one marked word of a title. A look may give it a font of its own (a slanted serif):
+   *  it takes that, if the font has its letters. A word with others (Greek) keeps the title's
+   *  font, slanted, so it is never drawn in two fonts. Without such a font nothing changes. */
+  function marked(el) {
+    if (!el) return;
+    const look = getComputedStyle(el);
+    if (!look.getPropertyValue("--type-font-marked").trim()) return;
+    el.style.color = "var(--color-marked)";
+    el.style.fontStyle = "italic";
+    if (/^[\p{Script=Latin}\p{Script=Common}]*$/u.test(el.textContent)) {
+      el.style.fontFamily = "var(--type-font-marked)";
+      el.style.fontWeight = "var(--type-marked-weight)";
+      el.style.fontSize = "var(--type-marked-size)";
+      el.style.letterSpacing = "-0.01em";
+      el.style.lineHeight = "1";
+    }
+  }
+
   // A word of an alphabet, up to 30 letters: longer ones (links, keys) may break.
   const WORD = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{M}\d.,'\u2019;:!?]+/gu;
   const box = (node) => {
@@ -239,6 +258,8 @@
     }
     /** Pads the timeline to the clip's length and registers it for HyperFrames. */
     done() {
+      // Greek capitals drop their accents, which a page only does when it says it is Greek.
+      if (/\p{Script=Greek}/u.test(document.body.textContent)) document.documentElement.lang = "el";
       this.tl.set({}, {}, this.length);
       window.__timelines = window.__timelines || {};
       window.__timelines[this.id] = this.tl;
@@ -248,6 +269,7 @@
   window.AeroMotion = {
     timeline: (options) => new Motion(options),
     numbers,
+    marked,
     verbs: ["enter", "exit", "reveal", "emphasize", "stagger", "count", "draw", "turn", "idle"],
   };
 })();

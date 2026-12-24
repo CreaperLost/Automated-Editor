@@ -1554,7 +1554,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
             // A family the style carries as a file is loaded by the render.
             let kit = crate::style::store::resolve(&style_name).kit();
             let fonts = &kit.type_.fonts;
-            if [&fonts.title, &fonts.body]
+            if fonts
+                .each()
                 .iter()
                 .any(|f| f.family.eq_ignore_ascii_case(&family) && f.file.is_some())
             {
@@ -1644,9 +1645,17 @@ fn graphic_sample_text(out: &mut Builder, root: &Path, document: &EditDocument) 
             continue;
         }
         seen.push(&asset.id);
-        let Some(left) = template_example_left(&crate::graphics::folder(root, &asset.id)) else {
+        let dir = crate::graphics::folder(root, &asset.id);
+        let Some(left) = template_example_left(&dir) else {
             continue;
         };
+        // Its words are the video's own chapters.
+        let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).unwrap_or_default();
+        if crate::graphics::read_source(&dir)
+            .is_ok_and(|s| crate::graphics::place::fills_parts(&html, &s.variables, document))
+        {
+            continue;
+        }
         out.push(
             Kind::GraphicSampleText,
             Severity::Warning,

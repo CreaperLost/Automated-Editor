@@ -70,6 +70,8 @@ pub struct Spec {
     /// How it shows (`data-mode` on its root): `full`, `split` beside the face in a short, or
     /// `over` a picture that shows through.
     pub mode: &'static str,
+    /// Where it is in the video, for a look or a graphic that shows that ([`super::place`]).
+    pub place: Option<super::place::Place>,
 }
 
 /// The size a graphic renders at for a canvas of `width` x `height` (preview canvases are
@@ -128,6 +130,7 @@ impl Spec {
                 .motion
                 .script_block(1.0, 1.0),
             mode: "full",
+            place: None,
         }
     }
 
@@ -161,11 +164,14 @@ impl Spec {
         // it unless its composition says it is an overlay.
         spec.entrance =
             super::entrance_for(full_camera, clip, || whole_frame && !overlay_of(&spec.dir));
-        spec.dress(
-            &crate::style::of(document),
-            crate::style::is_portrait(document),
-            document.color_set,
-        );
+        let style = crate::style::of(document);
+        let portrait = crate::style::is_portrait(document);
+        spec.dress(&style, portrait, document.color_set);
+        // Read again only when a source changed: this is asked for every frame.
+        if super::place::asks(&spec.look, &page_of(&spec.dir)) {
+            spec.place = Some(super::place::of(document, clip.start_us, clip.end_us()));
+            spec.dress(&style, portrait, document.color_set);
+        }
         // At the frame rate the export settings ask for, the draft too: a 1080p export then
         // plays the preview's render instead of making its own.
         let fps = match quality {
@@ -215,11 +221,17 @@ impl Spec {
                 kit.motion = pack;
             }
         }
-        let own = source.map(|s| s.look).unwrap_or_default();
+        let (own, values) = source.map(|s| (s.look, s.variables)).unwrap_or_default();
         let tune = style.graphics_for(portrait);
+        let set = style.set(set);
         self.color_set = set;
         self.look = tune.css(&kit, set, &own);
         self.motion = kit.motion.script_block(tune.speed, tune.energy);
+        if let Some(place) = &self.place {
+            self.look.push_str(&place.css());
+            self.motion
+                .push_str(&place.script(&page_of(&self.dir), &values));
+        }
         self.style_name = style.name.clone();
         self.style_json = serde_json::to_string(&style).unwrap_or_default();
     }
@@ -669,18 +681,30 @@ pub fn meets_ranges(ranges: &[(u64, u64)], start: u64, end: u64) -> bool {
 }
 
 fn overlay_of(dir: &Path) -> bool {
-    static OVERLAYS: OnceLock<Mutex<(u64, HashMap<PathBuf, bool>)>> = OnceLock::new();
+    super::is_overlay(&page_of(dir))
+}
+
+/// The page of the graphic in `dir`, read once per generation; empty when it can't be read.
+fn page_of(dir: &Path) -> Arc<str> {
+    type Pages = (u64, HashMap<PathBuf, Arc<str>>);
+    static PAGES: OnceLock<Mutex<Pages>> = OnceLock::new();
     let now = generation();
-    let mut overlays = OVERLAYS
+    let mut pages = PAGES
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if overlays.0 != now {
-        *overlays = (now, HashMap::new());
+    if pages.0 != now {
+        *pages = (now, HashMap::new());
     }
-    *overlays.1.entry(dir.to_path_buf()).or_insert_with(|| {
-        std::fs::read_to_string(dir.join(super::ENTRY)).is_ok_and(|html| super::is_overlay(&html))
-    })
+    pages
+        .1
+        .entry(dir.to_path_buf())
+        .or_insert_with(|| {
+            std::fs::read_to_string(dir.join(super::ENTRY))
+                .unwrap_or_default()
+                .into()
+        })
+        .clone()
 }
 
 /// The name `spec`'s render will have, while it is not made yet.
@@ -2029,6 +2053,7 @@ mod tests {
             look: String::new(),
             motion: String::new(),
             mode: "full",
+            place: None,
         }
     }
 
@@ -2056,7 +2081,9 @@ mod tests {
     /// with the one of the same name there and must be within the compositor's mean tolerance.
     /// `KIT4_ONLY=a,b` checks only those templates. `KIT4_VARS=<json file>` gives them other words
     /// (`{"title": {"title": "..."}}`; the Greek ones are `test/fixtures/greek-graphics.json`)
-    /// and `KIT4_TYPE=bold` another type part.
+    /// and `KIT4_TYPE=bold` another type part. `KIT4_STYLE=Afterglow` draws them in that style,
+    /// `KIT4_SET=dark` in that colour set, and `KIT4_CHAPTERS="Plan|Build|Show"` in a video with
+    /// those chapters, a minute each, at second `KIT4_AT`.
     #[test]
     #[ignore]
     fn template_stills_real() {
@@ -2071,6 +2098,23 @@ mod tests {
             crate::style::parts::type_part(&name).unwrap();
             style.parts.type_ = name;
         }
+        if let Ok(name) = std::env::var("KIT4_STYLE") {
+            style = crate::style::store::load(&name).unwrap();
+        }
+        let set = match std::env::var("KIT4_SET").as_deref() {
+            Ok("dark") => crate::style::parts::ColorSet::Dark,
+            _ => Default::default(),
+        };
+        let place = std::env::var("KIT4_CHAPTERS").ok().map(|names| {
+            let chapters: Vec<_> = names
+                .split('|')
+                .enumerate()
+                .map(|(i, name)| (i as u64 * 60_000_000, name.to_string()))
+                .collect();
+            let at = std::env::var("KIT4_AT").map_or(0, |s| s.parse::<u64>().unwrap());
+            let length = chapters.len() as u64 * 60_000_000;
+            super::super::place::at(&chapters, at * 1_000_000, length)
+        });
         let words: serde_json::Map<String, serde_json::Value> = std::env::var_os("KIT4_VARS")
             .map(|file| serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
             .unwrap_or_default();
@@ -2095,7 +2139,8 @@ mod tests {
                 let mut spec = spec(&dir, &cache, 4_000_000);
                 spec.width = width;
                 spec.height = height;
-                spec.dress(&style, height > width, Default::default());
+                spec.place = place.clone();
+                spec.dress(&style, height > width, set);
                 let name = format!("{}-{shape}.png", template.name);
                 let png = match still(&spec, 2.5, &cancel) {
                     Ok(png) => png,

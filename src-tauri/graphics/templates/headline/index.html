@@ -324,6 +324,7 @@
       const headline = document.getElementById("headline");
       const em = mark(headline, text("headline", "A coding agent shipped adware to a million machines"), text("emphasis", "adware").trim(), "em");
       let strike = null;
+      AeroMotion.marked(em);
       if (em) {
         strike = document.createElement("span");
         strike.className = "strike";
