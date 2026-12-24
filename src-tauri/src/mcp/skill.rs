@@ -311,6 +311,7 @@ pub struct PresetArgs {
 
 fn preset_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: PresetArgs = params(args)?;
+    super::actions::forget_listed(&ctx.agent);
     // A workflow begins: what the agent changes from here is a new run, undone on its own.
     let following = match ctx.state.opened_project.lock().as_mut() {
         Some(reader) => {

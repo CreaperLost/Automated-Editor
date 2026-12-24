@@ -2769,44 +2769,90 @@ fn fillers(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// The most pairs of [`said_twice`] listed at once.
 const MAX_SAID_TWICE: usize = 25;
 
+/// What `fillers` last listed of one sound to one agent, so the run that cuts says only what is
+/// new: the whole list twice was most of its answer.
+struct Listed {
+    handle: String,
+    agent: String,
+    key: String,
+    short: Option<String>,
+    /// The word ids of each suggestion.
+    cuts: Vec<Vec<String>>,
+    /// The pairs of [`said_twice`], by their number: the words of each sentence.
+    pairs: Vec<[Vec<String>; 2]>,
+}
+
+static LISTED: std::sync::Mutex<Vec<Listed>> = std::sync::Mutex::new(Vec::new());
+
+/// A new edit starts (`preset`): `agent` may be another conversation, which has read no list.
+pub(super) fn forget_listed(agent: &str) {
+    if let Ok(mut listed) = LISTED.lock() {
+        listed.retain(|l| l.agent != agent);
+    }
+}
+
 /// Neighbouring sentences that may say the same thing, both texts and times, for a decision.
-fn said_twice(heard: &[crate::script::Heard]) -> Option<String> {
-    use crate::said_twice::{find, text};
-    let pairs = find(heard);
-    if pairs.is_empty() {
-        return None;
+/// Of the pairs in `known` (listed before, by number) only where they are now, as a cut moved
+/// them; the ones not there join it.
+fn said_twice(heard: &[crate::script::Heard], known: &mut Vec<[Vec<String>; 2]>) -> Option<String> {
+    use crate::said_twice::{find, text, Sentence};
+    // Word ids repeat between recordings, so a word is its id and its text.
+    let words = |s: Sentence| -> Vec<String> {
+        heard[s.from..=s.to]
+            .iter()
+            .map(|w| format!("{} {}", w.id, w.text))
+            .collect()
+    };
+    // A cut may take a filler out of a sentence: half its words are enough to know it.
+    let same = |a: &[String], b: &[String]| {
+        2 * a.iter().filter(|w| b.contains(w)).count() >= a.len().min(b.len())
+    };
+    let times = |s: Sentence| format!("[{}-{}]", heard[s.from].start_us, heard[s.to].end_us);
+    let (mut fresh, mut before) = (Vec::new(), Vec::new());
+    let mut left = 0;
+    for (a, b) in find(heard) {
+        let said = [words(a), words(b)];
+        if let Some(n) = known
+            .iter()
+            .position(|k| same(&said[0], &k[0]) && same(&said[1], &k[1]))
+        {
+            before.push(format!("{} {} / {}", n + 1, times(a), times(b)));
+        } else if fresh.len() == MAX_SAID_TWICE {
+            left += 1;
+        } else {
+            known.push(said);
+            let side = |s| format!("{} \"{}\"", times(s), text(heard, s));
+            fresh.push(format!(
+                "\n{}. {} {} / {} {}",
+                known.len(),
+                clock(heard[a.from].start_us),
+                side(a),
+                clock(heard[b.from].start_us),
+                side(b)
+            ));
+        }
     }
-    let mut out = format!(
-        "{} of sentences may say the same thing twice; none is cut. Read each: when the two \
-         mean the same, show the user both texts and ask which goes, then cut it with \
-         `propose_cuts`. A new step, a verdict or a recap stays.",
-        plural(pairs.len(), "neighbouring pair")
-    );
-    for &(a, b) in pairs.iter().take(MAX_SAID_TWICE) {
-        let side = |s| {
-            let crate::said_twice::Sentence { from, to } = s;
-            format!(
-                "[{}-{}] \"{}\"",
-                heard[from].start_us,
-                heard[to].end_us,
-                text(heard, s)
-            )
-        };
-        out.push_str(&format!(
-            "\n- {} {} / {} {}",
-            clock(heard[a.from].start_us),
-            side(a),
-            clock(heard[b.from].start_us),
-            side(b)
+    let mut out = Vec::new();
+    if !fresh.is_empty() {
+        out.push(format!(
+            "{} of sentences may say the same thing twice; none is cut. Read each: when the two \
+             mean the same, show the user both texts and ask which goes, then cut it with \
+             `propose_cuts`. A new step, a verdict or a recap stays.{}{}",
+            plural(fresh.len() + left, "neighbouring pair"),
+            fresh.concat(),
+            match left {
+                0 => String::new(),
+                n => format!("\n- and {n} more: decide these first, then run it again."),
+            }
         ));
     }
-    if pairs.len() > MAX_SAID_TWICE {
-        out.push_str(&format!(
-            "\n- and {} more: decide these first, then run it again.",
-            pairs.len() - MAX_SAID_TWICE
+    if !before.is_empty() {
+        out.push(format!(
+            "Still in the edit of the pairs listed before, at their times now: {}.",
+            before.join("; ")
         ));
     }
-    Some(out)
+    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
@@ -2994,14 +3040,22 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
                 .into(),
         );
     }
-    let examples: Vec<String> = chosen
-        .iter()
-        .take(6)
-        .map(|s| format!("{} \"{}\"", clock(s.edited_start_us), s.text))
-        .collect();
-    if !examples.is_empty() {
-        lines.push(format!("For example: {}.", examples.join("; ")));
-    }
+    // What this agent was last told of this sound.
+    let mut listed = Listed {
+        handle: before.handle.clone(),
+        agent: ctx.agent.clone(),
+        key: key.clone(),
+        short: cut_on.clone(),
+        cuts: Vec::new(),
+        pairs: Vec::new(),
+    };
+    let last = LISTED.lock().ok().and_then(|mut all| {
+        let at = all.iter().position(|l| {
+            (&l.handle, &l.agent, &l.key, &l.short)
+                == (&listed.handle, &listed.agent, &listed.key, &listed.short)
+        })?;
+        Some(all.swap_remove(at))
+    });
     let mut ids: Vec<String> = chosen.iter().flat_map(|s| s.word_ids.clone()).collect();
     ids.sort();
     ids.dedup();
@@ -3049,7 +3103,50 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     if let Some(line) = &hold {
         lines.push(line.clone());
     }
-    if args.apply.unwrap_or(true) && hold.is_none() && !chosen.is_empty() {
+    let cuts = args.apply.unwrap_or(true) && hold.is_none();
+    // A run that cuts names only what no list has shown; one that only lists names them all.
+    let last = last.filter(|_| cuts);
+    let example = |s: &&crate::transcript::edit::TranscriptCutSuggestion| {
+        format!("{} \"{}\"", clock(s.edited_start_us), s.text)
+    };
+    match &last {
+        Some(last) if !last.cuts.is_empty() => {
+            let new: Vec<_> = chosen
+                .iter()
+                .filter(|s| !last.cuts.contains(&s.word_ids))
+                .collect();
+            if !new.is_empty() {
+                lines.push(format!(
+                    "{} not in the list before: {}{}.",
+                    new.len(),
+                    new.iter()
+                        .take(12)
+                        .map(|s| example(s))
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                    if new.len() > 12 { "; ..." } else { "" }
+                ));
+            }
+        }
+        _ if !chosen.is_empty() => lines.push(format!(
+            "For example: {}.",
+            chosen
+                .iter()
+                .take(6)
+                .map(example)
+                .collect::<Vec<_>>()
+                .join("; ")
+        )),
+        _ => {}
+    }
+    if let Some(last) = last {
+        listed.cuts = last.cuts;
+        listed.pairs = last.pairs;
+    }
+    listed
+        .cuts
+        .extend(chosen.iter().map(|s| s.word_ids.clone()));
+    if cuts && !chosen.is_empty() {
         let (_, removed) = tc::transcript_cut_words_pass_impl(
             ctx.state,
             before.handle.clone(),
@@ -3072,11 +3169,14 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     // take has its own review.
     if cut_on.is_none() && kinds.contains(&TranscriptSuggestionKind::Retake) {
         lines.extend(with_reader(ctx.state, |reader| {
-            Ok(said_twice(&crate::check::heard_words(
-                reader.root(),
-                reader.document(),
-            )))
+            Ok(said_twice(
+                &crate::check::heard_words(reader.root(), reader.document()),
+                &mut listed.pairs,
+            ))
         })?);
+    }
+    if let Ok(mut all) = LISTED.lock() {
+        all.push(listed);
     }
     applied(ctx, "fillers", &before, lines)
 }
@@ -8311,6 +8411,15 @@ mod tests {
 
         let before = length(&ctx);
         let done = call(&ctx, "fillers", json!({})).unwrap();
+        // The dry run listed them: the cut gives the count and the time, not the list again.
+        assert!(
+            done.starts_with("Found 2 fillers") && done.contains("They cut "),
+            "{done}"
+        );
+        assert!(
+            !done.contains("For example") && !done.contains("not in the list"),
+            "{done}"
+        );
         assert!(
             done.contains("Cut them all.") && done.contains("Length 0:04.00 →"),
             "{done}"
@@ -8326,6 +8435,94 @@ mod tests {
         let undone = call(&ctx, "undo", json!({})).unwrap();
         assert!(undone.starts_with("Undid \"Cut "), "{undone}");
         assert_eq!(length(&ctx), before);
+    }
+
+    #[test]
+    fn a_cut_names_what_no_dry_run_listed() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let stamp =
+            review_stamp(&call(&ctx, "fillers_review", json!({ "review": "thorough" })).unwrap());
+        // A dry run of another kind lists nothing of this one, and an empty list is no list.
+        call(
+            &ctx,
+            "fillers",
+            json!({ "apply": false, "kinds": ["retake"] }),
+        )
+        .unwrap();
+        let first = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(
+            first.contains("For example: 0:00.32 \"um\""),
+            "no list before: {first}"
+        );
+        call(&ctx, "undo", json!({})).unwrap();
+
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        // Found after the dry run: only that one is named.
+        call(
+            &ctx,
+            "fillers_review",
+            json!({ "cuts": [{ "type": "filler", "from": 6, "to": 6 }], "stamp": stamp }),
+        )
+        .unwrap();
+        let more = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(
+            more.contains("1 not in the list before: ") && more.contains("\"now.\""),
+            "{more}"
+        );
+        assert!(!more.contains("\"um\""), "{more}");
+        call(&ctx, "undo", json!({})).unwrap();
+
+        // Another agent, or a new edit, has read no list.
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        let other = Ctx::new(&host, "codex", false);
+        let theirs = call(&other, "fillers", json!({})).unwrap();
+        assert!(theirs.contains("For example"), "{theirs}");
+        call(&ctx, "undo", json!({})).unwrap();
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        call(&ctx, "preset", json!({ "name": "tutorial" })).unwrap();
+        let fresh = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(fresh.contains("For example"), "{fresh}");
+    }
+
+    #[test]
+    fn sentences_said_twice_are_listed_once_then_only_where_they_moved() {
+        let heard = |shift: u64, um: bool| -> Vec<crate::script::Heard> {
+            [
+                "Let's", "um", "hear", "the", "engine", "sound.", "Let's", "hear", "the", "engine",
+                "outside.",
+            ]
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| um || **w != "um")
+            .map(|(i, w)| crate::script::Heard {
+                id: format!("w-{i}"),
+                text: w.to_string(),
+                start_us: shift + i as u64 * 200_000,
+                end_us: shift + i as u64 * 200_000 + 150_000,
+            })
+            .collect()
+        };
+        let mut known = Vec::new();
+        let first = said_twice(&heard(5_000_000, true), &mut known).unwrap();
+        assert!(first.contains("1 neighbouring pair") && first.contains("\n1. 0:05.00"));
+        // After a cut before it and in it: its number and its new times, no text.
+        let then = said_twice(&heard(3_000_000, false), &mut known).unwrap();
+        assert_eq!(
+            then,
+            "Still in the edit of the pairs listed before, at their times now: \
+             1 [3000000-4150000] / [4200000-5150000]."
+        );
+        assert_eq!(known.len(), 1);
+        // A pair no list had is whole, with the next number.
+        let mut others = vec![[vec!["w-90 x".to_string()], vec!["w-91 y".to_string()]]];
+        let new = said_twice(&heard(0, true), &mut others).unwrap();
+        assert!(new.contains("\n2. 0:00.00"), "{new}");
+        assert!(said_twice(&[], &mut others).is_none());
     }
 
     #[test]
