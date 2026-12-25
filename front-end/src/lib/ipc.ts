@@ -9,6 +9,7 @@ import {
   PresetVersion,
   PresetWorkflow,
   OpenedProject,
+  HomeVideo,
   ColorSet,
   PublishAccounts,
   PublishPackage,
@@ -209,6 +210,10 @@ export const PREVIEW_FRAME_HEADER = 16;
 // One wrapper per command registered in src-tauri/src/lib.rs.
 export const api = {
   openProject: (path: string) => invokeTauri<OpenedProject>("open_project", { path }),
+  /** Home's videos, each with its stage; `recent` adds projects kept outside the usual folders. */
+  homeVideos: (recent: string[]) => invokeTauri<HomeVideo[]>("home_videos", { recent }),
+  /** A project's or a recording's picture as a data URL, or null. */
+  homePicture: (path: string) => invokeTauri<string | null>("home_picture", { path }),
   closeProject: (projectHandle: string) => invokeTauri<void>("close_project", { projectHandle }),
   /** A sound's whole waveform (`<asset>.<stream>`), a bar every 20 ms or so, on its own time;
    *  each clip draws its part. */

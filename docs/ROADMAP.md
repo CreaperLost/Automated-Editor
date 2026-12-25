@@ -21,14 +21,14 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 6. Editing extras | [GRD-1](#grd-1) |
-| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 7. Aero Studio: recording in the app, the two channels, the name | **Begun 25 Dec on George's go**, branch `claude/aero-studio`: [what is left](#aero-studio). Then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
 | 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
-**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
-app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
+**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
+([STU-11](transition-to-aero-studio.md#stu-11), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
 
 Any time, outside the order: [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
@@ -202,7 +202,11 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 
 One app for ideas, recording, live, editing, thumbnails and publishing. The plan, steps and the
 [Research tab](transition-to-aero-studio.md#trk) are in [Transition to Aero Studio](transition-to-aero-studio.md).
-Building waits for George's word.
+George's go came on 25 December: first the menu, then recording in the app.
+
+- <a id="aero-studio"></a>**Aero Studio, begun 25 Dec** on the branch `claude/aero-studio`, not merged. The side bar and Home
+  ([STU-2](architecture.md#stu-2-built)) are built. Next: the Record page ([STU-4](transition-to-aero-studio.md#stu-4),
+  [STU-5](transition-to-aero-studio.md#stu-5)).
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio (M-L). Talk first.** George: "simple and fast to use and focuses on the essence".
   In go pictures of who or what is in it, reference thumbnails whose style is copied (never their words or
@@ -359,4 +363,8 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
+What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
+
+- **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
+  click the house in the side bar, then the scissors: is the edit exactly as you left it?
+  [Where each old button went](transition-to-aero-studio.md#where-it-went).

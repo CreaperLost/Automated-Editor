@@ -2,9 +2,11 @@
 
 Asked by George on 23 Dec 2026. AeroEdits edits videos. Aero Studio would cover the whole job:
 the idea, the recording, the edit, the thumbnail and the upload, for several channels, in every
-format, and live. This file owns the plan (work IDs `STU-1` to `STU-12`, and `TRK` for [Ideas](#trk)). Nothing here is built
-yet. The name "Aero Studio" and the mockup are OK
-(George, 23 Dec); building waits for his word. George added channels, formats and the Live section the
+format, and live. This file owns the plan (work IDs `STU-1` to `STU-12`, and `TRK` for [Ideas](#trk)). The name "Aero
+Studio" and the mockup are OK (George, 23 Dec). **George's go, 25 Dec 2026:** "it should begin making
+the AeroStudio application. First the general menu structure, and then bring in the recording
+(AeroShoot) in the application." So STU-2 comes first, then STU-4 and STU-5, which was under "later".
+What is built is in [Architecture](architecture.md#stu-2-built). George added channels, formats and the Live section the
 same night, after the first mockup.
 
 **The look** ([all 8 screens](images/aero-studio-look.jpg)): George made these with an image tool from
@@ -155,7 +157,7 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 | ID | Work | Done when | Time |
 |---|---|---|---|
 | <a id="stu-1"></a>STU-1 | **Mockup.** The home screen and the sections as pictures, in the UI-13 look, with a real video in each stage | Done: George picked the look above | 45 min |
-| <a id="stu-2"></a>STU-2 | **Shell and home.** A side bar with the sections and the channel switcher, open with no project. Home lists videos with their stage (idea, recorded, editing, ready, published), next step and thumbnail. The stage is worked out from what the project holds, never typed in | Every project opens from Home in the right section; Edit starts no slower than before | 1.5–2 h |
+| <a id="stu-2"></a>STU-2 | **[Built 25 Dec](architecture.md#stu-2-built), but for the channel switcher (STU-9).** **Shell and home.** A side bar with the sections and the channel switcher, open with no project. Home lists videos with their stage (idea, recorded, editing, ready, published), next step and thumbnail. The stage is worked out from what the project holds, never typed in | Every project opens from Home in the right section; Edit starts no slower than before | 1.5–2 h |
 | <a id="stu-9"></a>STU-9 | **Channels: The Aero and Aero.** Add, edit, switch, "All channels"; a new video takes the channel's preset, style, language, research profile and accounts; every video, idea and post stores its channel; existing projects are sorted once by George | A new video in each starts with the right look, and neither shows the other's ideas or videos | 2–3 h |
 | <a id="stu-3"></a>STU-3 | **Thumbnails and Publish pages.** Thumbnails: the video's drawings side by side, photos, redraw with a note, choose one, see it at phone size. Publish: title, description, chapters, channel, private or scheduled, and past uploads with their state | Both do all that Export does, on the same saved package; no paid call without a click and its price | 3–4 h |
 | <a id="stu-10"></a>STU-10 | **Formats and places.** Posts per video; TikTok and Instagram through Zernio; a caption per place; the checks per place | One short goes to three places from one page with mocked replies; a real one only when George says so | 3–4 h |
@@ -181,6 +183,35 @@ Sizes, in the first plan's groups:
   STU-5's connection to the recorder.
 
 The GTA 6 video comes first: it is the real test of Edit.
+
+<a id="where-it-went"></a>
+## Where today's functions went
+
+George sees this list before a screen changes. Checked against the code on 25 Dec.
+
+**The start screen became Home** (STU-2):
+
+| Before | Now |
+|---|---|
+| Edit a recording, Start an empty project, Faceless video, Open a project or recording folder | Home › New video, all four. With no videos yet they are large buttons on the page |
+| Recent projects: open one | Home lists every project in `Documents\AeroEdits` and its `Faceless` folder, and recent ones kept elsewhere. Click the picture or the name |
+| Remove one from the list | ⋮ on its line › Take off Home. "Show … taken off Home" under the list brings it back |
+| Clear list | Edit › File › Open recent › Clear this list. It clears that menu; Home reads the folders |
+| A project whose folder is gone | Last in the list, greyed, with ⋮ › Take off the list |
+
+**The top bar with no project open** is gone, since the side bar and Home hold what it had:
+
+| Before | Now |
+|---|---|
+| Open, New project | Home › New video |
+| File › New, Open, Open recent | The same, and in File once a video is open |
+| File › Settings, Keyboard shortcuts, AI agents, Accounts | Settings at the foot of the side bar, each a page there. "No agent connected" opens AI agents |
+| File › Advanced settings | Settings › General, and in File once a video is open |
+
+**With a video open** nothing moved: File, the preset, the name, Saved, undo, redo, history, Edit, Shorts,
+Clips, Faceless, the agent's pill, Export and Back to editing are where they were. The app's name went from
+the top bar to the side bar. Closing a project goes to Home. The video stays open, paused, while another
+section shows; the bar at the bottom still tells exports and background work.
 
 <a id="trk"></a>
 ## The Ideas section in detail (TRK)

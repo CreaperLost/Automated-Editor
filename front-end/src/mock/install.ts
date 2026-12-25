@@ -37,5 +37,5 @@ Object.assign(window, {
   },
 });
 
-// The start screen lists the canned project as a recent one.
+// File › Open recent lists the canned project as a recent one.
 useProjectStore.setState({ recentProjects: [PROJECT_PATH] });

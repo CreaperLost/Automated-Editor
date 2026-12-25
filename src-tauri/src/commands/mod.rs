@@ -19,6 +19,7 @@ pub mod effects;
 pub mod faceless;
 pub mod graphics;
 pub mod history;
+pub mod home;
 pub mod images;
 pub mod memes;
 pub mod music;

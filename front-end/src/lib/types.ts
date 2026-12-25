@@ -3099,6 +3099,29 @@ export interface ToolGroup {
   tools: { name: string; summary: string; online: boolean }[];
 }
 
+/** How far a video is, worked out from its project. */
+export type VideoStage = "idea" | "recorded" | "editing" | "ready" | "published";
+
+/** One project as Home lists it. */
+export interface HomeVideo {
+  path: string;
+  name: string;
+  stage: VideoStage;
+  /** Its folder is gone. */
+  missing: boolean;
+  changedAtMs: number;
+  durationUs: number;
+  /** The recording folders it uses. */
+  recordings: string[];
+  shorts: number;
+  clips: number;
+  exportedAt?: string;
+  changedSinceExport: boolean;
+  upload?: "published" | "scheduled" | "submitted" | "submitting";
+  visibility?: string;
+  faceless?: "long" | "short";
+}
+
 export interface McpStatus {
   enabled: boolean;
   /** Agents' proposals are accepted as they arrive. */

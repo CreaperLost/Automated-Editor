@@ -30,6 +30,7 @@ pub mod fixtures;
 pub mod graphic_cues;
 pub mod graphic_sounds;
 pub mod graphics;
+pub mod home;
 pub mod hype;
 pub mod ids;
 pub mod image_library;
@@ -816,6 +817,41 @@ async fn publish_refresh(
 #[tauri::command]
 fn faceless_status(state: tauri::State<'_, AppState>) -> Option<faceless::ProductionSummary> {
     commands::faceless::faceless_status_impl(&state)
+}
+
+/// Home's videos, each with its stage (STU-2).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn home_videos(recent: Vec<String>) -> Result<Vec<home::HomeVideo>, String> {
+    blocking(move || Ok(commands::home::home_videos_impl(recent))).await
+}
+
+/// A small picture of a project or a recording; nothing when it has none.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn home_picture(path: String) -> Result<Option<String>, String> {
+    blocking(move || commands::home::home_picture_impl(&path)).await
+}
+
+/// The recordings AeroShoot saved, newest first (STU-4).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recordings_list() -> Result<Vec<home::Recording>, String> {
+    blocking(move || Ok(commands::home::recordings_list_impl())).await
+}
+
+/// Puts a recording at the end of the open video.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_recording_add(
+    app: tauri::AppHandle,
+    project_handle: String,
+    path: String,
+) -> Result<project::OpenedProject, String> {
+    blocking(move || {
+        commands::home::project_recording_add_impl(&app.state::<AppState>(), project_handle, path)
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4399,6 +4435,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_project,
+            home_videos,
+            home_picture,
+            recordings_list,
+            project_recording_add,
             jobs_list,
             jobs_ask,
             graphics_runtime_status,

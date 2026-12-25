@@ -23,6 +23,32 @@ export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
 const answers = data as Record<string, unknown>;
 
+const DAY = 86_400_000;
+const video = (name: string, stage: string, daysAgo: number, more: object = {}) => ({
+  path: `/home/george/AeroEdits/${name}`,
+  name,
+  stage,
+  missing: false,
+  changedAtMs: Date.now() - daysAgo * DAY,
+  durationUs: 0,
+  recordings: [],
+  shorts: 0,
+  clips: 0,
+  changedSinceExport: false,
+  ...more,
+});
+/** Home (STU-2): a video in every stage, and one whose folder is gone. */
+const HOME_VIDEOS = [
+  video("Smoke", "editing", 0, { durationUs: 6_000_000, recordings: ["/home/george/Smoke.aero"], shorts: 1, clips: 2 }),
+  video("GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2", "ready", 1, { durationUs: 322_000_000, exportedAt: "2026-12-24 01:03", clips: 2 }),
+  video("Build an agent that books meetings", "recorded", 2, { durationUs: 1_052_000_000, recordings: ["/a", "/b"] }),
+  video("How your heart valves work", "idea", 4, { faceless: "short" }),
+  video("Claude Code from your phone", "published", 9, { durationUs: 668_000_000, upload: "published", visibility: "private" }),
+  video("Rob every bank", "idea", 12),
+  video("Old laptop project", "idea", 0, { missing: true, changedAtMs: 0 }),
+];
+const HOME_PICTURES: Record<string, string> = { Smoke: frameUrl, "GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2": keyPoint2, "Build an agent that books meetings": quote1, "Claude Code from your phone": keyPoint0 };
+
 /** Commands answered with another's canned answer. */
 const SAME_AS: Record<string, string> = {
   preview_layout: "preview_attach",
@@ -596,6 +622,8 @@ function packageOf(target: string, next?: object) {
 }
 
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
+  if (cmd === "home_picture") return HOME_PICTURES[String(args.path).split("/").pop() ?? ""] ?? null;
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "short_preview_frame") return fetch(frameUrl).then((r) => r.arrayBuffer());
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));

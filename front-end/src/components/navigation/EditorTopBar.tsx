@@ -1,4 +1,4 @@
-import React, { Suspense, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   ArrowLeft,
@@ -45,9 +45,6 @@ import { PresetMenu } from "../presets/PresetMenu";
 import { HistoryPopover } from "./HistoryPopover";
 import { Button, IconButton, Menu, MenuButton, Tabs, cn, type MenuEntry } from "../ui";
 
-// Loaded when first opened.
-const SettingsWindow = React.lazy(() => import("../settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
-
 interface EditorTopBarProps {
   onOpenExport: () => void;
   exportJob?: ExportStatus;
@@ -78,11 +75,12 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   onShowInFinder,
   onError,
 }) => {
-  const { project, projectPath, recentProjects } = useProjectStore(
+  const { project, projectPath, recentProjects, clearRecentProjects } = useProjectStore(
     useShallow((s) => ({
       project: s.openedProject,
       projectPath: s.projectPath,
       recentProjects: s.recentProjects,
+      clearRecentProjects: s.clearRecentProjects,
     })),
   );
   const workspace = useWorkspaceStore((s) => s.workspace);
@@ -94,8 +92,6 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
   const bindings = useHotkeyStore((s) => s.bindings);
   const advancedSettings = useUiMode((s) => s.advanced);
   const setAdvancedSettings = useUiMode((s) => s.setAdvanced);
-  // The Agent panel and the Preset menu open it too.
-  const settingsOpen = useSettingsWindow((s) => s.page !== null);
   const openSettings = useSettingsWindow((s) => s.openSettings);
 
   const shortcut = (action: "undo" | "redo") => (bindings[action][0] ? formatBinding(bindings[action][0]) : undefined);
@@ -115,11 +111,11 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
       label: "Open recent",
       icon: Clock,
       disabled: recentProjects.length === 0,
-      entries: recentProjects.slice(0, 10).map((path) => ({
-        label: folderName(path),
-        hint: undefined,
-        onSelect: () => onOpenRecent(path),
-      })),
+      entries: [
+        ...recentProjects.slice(0, 10).map((path): MenuEntry => ({ label: folderName(path), onSelect: () => onOpenRecent(path) })),
+        { kind: "separator" },
+        { label: "Clear this list", onSelect: clearRecentProjects },
+      ],
     },
     { kind: "separator" },
     {
@@ -157,14 +153,8 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
 
   return (
     <header className="h-header shrink-0 z-30 flex items-center gap-2 border-b border-studio-800 bg-studio-900 px-3 select-none">
-      {/* Brand and File */}
+      {/* File; the app's name is on the side bar */}
       <div className="flex items-center gap-1 shrink-0">
-        <div className="flex items-center gap-2 pr-2">
-          <img src="/aeroedits-icon.svg" alt="" className="w-7 h-7" draggable={false} />
-          <span className="hidden lg:inline font-display text-body font-semibold text-studio-100 tracking-tight">
-            AeroEdits
-          </span>
-        </div>
         <Menu
           label="File"
           entries={fileMenu}
@@ -236,7 +226,7 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
 
       {/* Actions */}
       <div className="flex items-center gap-2 shrink-0">
-        {project ? (
+        {project && (
           <>
             <AgentPill />
             {exportPage ? (
@@ -256,20 +246,8 @@ export const EditorTopBar: React.FC<EditorTopBarProps> = ({
             </Button>
             )}
           </>
-        ) : (
-          <>
-            <Button variant="secondary" icon={FolderOpen} onClick={onOpenFolder} disabled={busy}>
-              Open
-            </Button>
-            <Button variant="primary" icon={FilePlus2} onClick={onNewProject} disabled={busy}>
-              New project
-            </Button>
-          </>
         )}
       </div>
-      <Suspense fallback={null}>
-        {settingsOpen && <SettingsWindow onError={onError} />}
-      </Suspense>
     </header>
   );
 };
