@@ -18,7 +18,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [ORG-2](#org-2), [RES-2](#res) |
+| 3. Styles, and copying them from videos | [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GAM-1](#gam-1): George looks at new clips, [HYP-1](#hyp-1) |
 | 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
@@ -91,9 +91,6 @@ likes at least as much, with a test for each rule moved.
 <a id="style-copying"></a>
 ## Styles
 
-- <a id="sty-2"></a><a id="kit-5"></a><a id="kit-10"></a>**STY-2 / KIT-5, two new styles for long explainers.**
-  [Built](architecture.md#sty-2-built) 25 Dec. George likes Afterglow in green ("afterglow is good"). Left: his yes to
-  Workbench and to Afterglow Orange, from the samples.
 - <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
   - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
     instead of 10, no `sounds` and an older method. `My tutorial` is Tutorial with an older method. `Story Gameplay` stands in
