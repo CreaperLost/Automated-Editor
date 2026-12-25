@@ -1804,11 +1804,14 @@ impl Scene {
     ) -> Result<(), String> {
         const DIM: f32 = 0.62;
         let (x, y, w, h) = words;
-        let pad = (h as f32 * 0.7).min(self.height as f32 * 0.06) as u32;
-        let (mut left, mut top) = (x.saturating_sub(pad), y.saturating_sub(pad));
+        // Wide, and fading all the way from the words out: a narrow fade looked like a grey box
+        // (25 Dec).
+        let line = (h as f32).min(self.height as f32 * 0.09);
+        let (wide, tall) = ((line * 1.9) as u32, (line * 1.3) as u32);
+        let (mut left, mut top) = (x.saturating_sub(wide), y.saturating_sub(tall));
         let (mut right, mut low) = (
-            (x + w + pad).min(self.width),
-            (y + h + pad).min(self.height),
+            (x + w + wide).min(self.width),
+            (y + h + tall).min(self.height),
         );
         for camera in self
             .layers
@@ -1837,18 +1840,19 @@ impl Scene {
         for layer in &mut self.layers[before..] {
             // A side the screen itself ends at is not faded.
             let (lw, lh) = (layer.width as f32, layer.height as f32);
-            let edge = |here: bool, size: f32| {
+            let edge = |here: bool, pad: u32, size: f32| {
                 if here {
-                    (pad as f32 / size).min(0.5)
+                    // A little under the words too, so there is no flat part to see.
+                    (pad as f32 * 1.15 / size).min(0.5)
                 } else {
                     0.0
                 }
             };
             let edges = [
-                edge(layer.x == left, lw),
-                edge(layer.y == top, lh),
-                edge(layer.x + layer.width == right, lw),
-                edge(layer.y + layer.height == low, lh),
+                edge(layer.x == left, wide, lw),
+                edge(layer.y == top, tall, lh),
+                edge(layer.x + layer.width == right, wide, lw),
+                edge(layer.y + layer.height == low, tall, lh),
             ];
             if let LayerEffect::Blur { soft, dim, .. } = &mut layer.effect {
                 *soft = edges;

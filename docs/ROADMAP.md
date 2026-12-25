@@ -225,8 +225,9 @@ Building waits for George's word.
 
 - Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
   run would tell whether that slow creep is real.
-- White captions over a white page look hollow, only their outline shows (seen in one Afterglow frame, 24 Dec). Afterglow is fixed with
-  [STY-2](#sty-2); look at the other styles on a white page too.
+- White captions over a white page look hollow in the App style: only their thin outline shows (looked at in every built-in
+  style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
+  one setting (`softShade`), but it changes the look of George's own style, so he says.
 
 ## Later
 
