@@ -317,7 +317,7 @@ export stay with the agent and the user.
   `--surface-*`, `--ground`, `--motion-*`) and nothing else (KIT-4 removed the `--look-*` tokens
   and the `background`/`text`/`accent` colour variables); part of the render hash. Find the root by `graphics::root_at` (the attribute with a
   value), never the first `data-composition-id` in the file: the look's selector comes first.
-- **Styles** (`src-tauri/src/style/`): built in (App, Broadsheet) or app-level
+- **Styles** (`src-tauri/src/style/`): built in (App, GTA 6, Afterglow, Afterglow Orange, Workbench) or app-level
   `<config>/AeroEdits/styles/<name>/` (`style.json`, `design.md`, logo). A style names one of
   each part (`style/parts.rs`, KIT-1): a palette (`parts/colours/<n>.json`: ten roles, a light
   and a dark set; the project stores which set it wears in `colorSet`, its shorts and clips
@@ -362,8 +362,8 @@ export stay with the agent and the user.
   by source hash; pass → "template", fail → only "as is" at the user's word. A graphic written
   on the parts (it loads `motion.js` or uses `var(--color-*)`) also goes through the matrix
   (KIT-2): every copy is staged in a cell (palette set × motion pack, App parts), and its 16:9
-  and 9:16 copies render again in dark/calm, light/snappy and dark/snappy with Broadsheet's
-  type (a serif, square corners, no shadow; and its split part in that last cell when
+  and 9:16 copies render again in dark/calm, light/snappy and dark/snappy with Workbench's
+  type (typewriter labels, tight corners; and its split part in that last cell when
   `graphic.json` lists `split`), checked for contrast, overflow and
   runtime errors and the 8 s copies for timing; its 8 s copies may change at most 0.2% of the
   frame between 4 s and 6 s (`hold`; skipped when it calls `idle`); a raw colour (hex,
@@ -383,9 +383,10 @@ Still pictures for graphics, built into the app (`src-tauri/src/image_library.rs
   picture its look, what it depicts, where it goes, size and licence. `build.rs` embeds every
   file. The repo is the only copy; `LICENSES.md` says where each set came from.
 - **Looks:** one set per look, because a video keeps one look (GFX-5): `broadsheet` (faceless
-  explainers, 245), `light`, `dark`, `editorial`, `neon` (the same 60 subjects each), and
+  explainers in any style, 245; `look_of`), `light`, `dark`, `editorial`, `neon` (the same 60 subjects each), and
   `sourced` (real flags, maps, wordmarks, portraits; shown with every look, marked `*`). A style
   takes the look whose `styles` list names it, else the nearest by background and accent colour.
+  The ink pictures are dark lines on nothing, so on a dark ground `AeroMotion.print` puts them on a pale card.
 - **Images page** (`ImagesPage.tsx`, a page of the Media panel after Media and Graphics): the project's look (or another)
   by group, the sourced set after it, search, and a picture's details, licence and Copy id. The
   agent puts a picture into a graphic; the panel doesn't. Commands `image_library_list`,
@@ -463,8 +464,8 @@ The Python Explainer repository informed the port; AeroEdits does not run it or 
   an entry in its `pictures.json` (origin, credit, brief, model, cost) in the same undo step, and
   becomes the `picture` of a picture part. `check` warns when a credit is missing from the
   description or a drawn picture is in a video whose package has AI disclosure off.
-- **Broadsheet:** paper/ink/vermilion, Newsreader and IBM Plex Mono, square corners and restrained
-  motion; seven dedicated parts (`headline`, `quote`, `verdict`, `bars`, `dates`, `chart`, `picture`) plus
+- **Look:** both Faceless presets wear [Afterglow](#sty-2-built); the pictures stay the ink engravings, on a
+  pale card. Seven dedicated parts (`headline`, `quote`, `verdict`, `bars`, `dates`, `chart`, `picture`) plus
   existing templates or agent-authored parts. Image look follows the style. The old explainer's
   twelve kinds are not twelve templates here; the rest are listed under FCL-5.
 
@@ -941,7 +942,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
   grounds as files, motion packs (calm, snappy, firm) read by `motion.js`'s verbs; parts saved
   with `library` `op: part` or `style_part_save`; `design.md` up to 12k characters; 24 kinds, each
   listing up to 8 graphics; graphic manifests (layouts, verbs, signature). Built-in styles are
-  App (parts app/app/calm) and Broadsheet (broadsheet/broadsheet/firm); Light and Dark are gone
+  App (parts app/app/calm) and Broadsheet (gone since [KIT-14](#kit-14-built)); Light and Dark are gone
   (a dark video picks the dark set). `blank` is written on the contract; the acceptance test
   `a_graphic_on_the_contract_swaps_palette_and_motion_with_no_edit` stages it under four kits.
 - <a id="kit-2"></a>**KIT-2:** The matrix gate. Built 7 Dec (`graphics/gate.rs`): a graphic
@@ -955,7 +956,7 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="kit-4"></a>**KIT-4:** The templates on roles and verbs. Built 7 Dec: all 23 templates
   take colours as roles, type and surface as `--type-*`/`--surface-*` and move with
   `motion.js` (the six Web Animations templates now use GSAP through it). Shipped parts: motion
-  packs calm, snappy, firm and kinetic; palettes App, Broadsheet and Slate; grounds plain, wash,
+  packs calm, snappy, firm and kinetic; palettes App, Broadsheet and Slate (the last two gone since [KIT-14](#kit-14-built)); grounds plain, wash,
   dot-grid and glow. The legacy `--look-*` tokens, the `--brand-*` colours and fonts, and the
   `background`/`text`/`accent` colour variables the brand filled are gone; the gate fails a
   graphic not on the parts and `restyle` rewrites onto the roles. George's four white library
@@ -1109,6 +1110,12 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="gen-3-built"></a>**GEN-3:** Shot-maker contract over today's makers. Built 14 Dec (`faceless/shots.rs`). A `ShotMaker` takes a `ShotSpec` (a script's shot: what, characters, camera, seconds, plus its start and each character's library block for that maker, from the cast) and gives a `VideoGraphic`, the clip `project_graphics_add_impl` places. `graphics` makes the shot's `template` (not `blank` or `picture`) with the shot's `what` in its main text and its other example text cleared, so none of the template's example words show (14 Dec dogfood; `a_graphics_shot_leaves_no_template_example_text`), rewritten after with `graphic_set`; `still` makes the `picture` template with no example label or caption and the FCL-11 depth `push` from the camera (held/still 0, slow 0.5, fast 1.5, else the template's 1); the picture comes in through `library` `kind: image`. Both ignore character blocks. `stickman`, `scene3d` and `aivideo` refuse as not built yet; a maker the genre doesn't list is refused. A shot gains `maker` (default the genre's first) and `template`; the script check refuses a maker the genre doesn't list. `faceless` `op: shots` with `scenes` (default all) places the planned shots back to back from each scene's first word (the first at 0:00), a shot with no seconds taking the middle of the pace, in one undo step. The visuals check reads the genre: no change for longer than 1.5 times its longest shot (the explainer's 8 s keeps the 12 s it had; a style's measured reference, FCL-14, still wins), a shot (not an overlay) under half its shortest (2.5 s for the explainer, a new note), a graphic by a maker it doesn't list (a `picture` graphic is a still, the rest graphics). Tests: `faceless::shots::tests` (`graphics_and_still_makers_give_clips_for_shot_specs`, `a_scenes_shots_go_back_to_back_from_where_it_is_said`, `an_unbuilt_or_unlisted_maker_is_refused`, `the_pace_check_comes_from_the_genre`), `faceless::visuals::tests::the_genres_pace_and_makers_are_checked`.
 - <a id="gta-2-greek-built"></a>**GTA-2, Greek text in every graphic.** Built 24 Dec. All 47 built-in graphics that show words were drawn with real Greek (`test/fixtures/greek-graphics.json`) in 16:9 and 9:16 in the App type, and a part of them in Bold and Broadsheet: no missing accents or wrong letters. Fixed: a long word split over two lines ("Ανακεφαλαίωσ/η") now shrinks, with the texts like it, down to half size (`keepWords` in `graphics/motion.js`); "Up next", "Step 3 of 5" and "3 of 5" are Greek on a Greek page; month names under a chart shrink together before they touch; in 9:16 `this-or-that`'s VS no longer covers a label and `app-click`'s result no longer covers its text; `follow`'s tick keeps clear of the words. The renderer's own sans has no Greek at weights 400, 700 and 900 and fell to another font there, so a Greek page asks for 401, 701 and 899 (`greek_weights` in `graphics/render.rs`). Built-in Greek words in a template are written as `\u` escapes, or every render would count as Greek. Newsreader (Broadsheet's title font) has no Greek: those titles show in the sans. To look again: `KIT4_VARS=<that file> KIT4_TYPE=<type part>` with the ignored test `template_stills_real`.
 - <a id="kit-14-built"></a>**KIT-14, part 1:** Fewer things to look through. Built 24 Dec. Each built-in graphic is in one group (`Template::group`: teaching, gaming or overlay). The Graphics page opens on what the project's preset uses (the graphics its `kinds` name), with "All" for the rest under group headings, and "Mine"; a preset that names none opens on All. Overlays keep their own page. The High energy preset and style are gone: what GTA 6 took from them is written in `preset::gta6`, and `gta_6_is_what_it_was_on_the_high_energy_preset` compares its values, choices and style with how they were (`test/fixtures/gta6-preset.json`; a wanted change to GTA 6 changes that file too). What else nothing uses is [listed in the roadmap](ROADMAP.md#kit-14-list).
+- <a id="kit-14-part-2"></a>**KIT-14, part 2:** Broadsheet is gone. Built 25 Dec: the style, its type part and its palette, and the palette `slate` (no style used it; its teal is close to Afterglow's green). Both Faceless presets wear Afterglow. A project, preset or saved style naming a style or part that is gone takes App's (`a_style_or_part_that_is_gone_falls_back_to_app`). The ink pictures stay, under the look name `broadsheet`: 245 subjects the four sets of 60 do not have. A faceless video keeps them in any style (`image_library::look_of`).
+- <a id="sty-2-built"></a>**STY-2 / KIT-5, two styles for long explainers.** Built 25 Dec ([where the ideas come from](style-references.md#suggested-styles-our-own-blends)).
+  - **Afterglow** (dark, green) and **Afterglow Orange:** Inter with one slanted Newsreader word, near-black, a glow from below. A style can be made for one colour set (`Style::color_set`): these are dark in every project. The marked word (`AeroMotion.marked`, `CaptionLook::marked`) is Newsreader for Latin letters; Newsreader has no Greek, so a Greek word keeps Inter, slanted. Own graphics: `glow-path`, `glow-line`, `glow-proof`.
+  - **Workbench** (light): squared paper, white cards held by tape, typewriter labels (IBM Plex Mono), indigo for what matters now. Own graphics: `bench-board` (map and recap), `bench-compare`, `bench-note`.
+  - **Worked out from the chapters** (`graphics/place.rs`, each time a graphic is drawn, part of its hash): the chapter under the graphic's middle is the current part; the board's filled places, the path's lit steps, the step bar and the glow (30%, rising by an equal step with each finished part to 100% in the second half of the last one) follow. With no chapters the glow follows the place in the video, in steps of 10%. `parts` or `current` set by hand win.
+  - **Soft shade:** captions in a style with `softShade` get a soft dark blur behind them on any footage (`Scene::push_word_shade`), so white words read on a white page. It stops at the camera.
 
 ## Recorder contracts
 

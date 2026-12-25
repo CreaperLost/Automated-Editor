@@ -17,7 +17,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
 | 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
 | 6. Editing extras | [GRD-1](#grd-1) |
@@ -95,28 +95,15 @@ likes at least as much, with a test for each rule moved.
 <a id="style-copying"></a>
 ## Styles
 
-- <a id="sty-2"></a><a id="kit-5"></a>**STY-2 / KIT-5, two new styles for long explainers (M).** Workbench (light) and
-  Afterglow (dark), picked by George on 23 Dec: [what each holds](style-references.md#suggested-styles-our-own-blends).
-  Gaming needs no new style. Steps: palette, type, motion and `design.md`; one sample on a real take
-  with the face, captions and sound; George's yes; then the rest, at most four graphics of its own.
-  Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
-  Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
-  parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
-  Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
-  from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
-  those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
-  <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
-- <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
-  [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
-  ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
-  stay, if a faceless video rendered in Afterglow looks right with them. Done when a faceless video renders
-  without Broadsheet and every preset finds its graphics. No graphics are joined, and George's own files are never touched.
+- <a id="sty-2"></a><a id="kit-5"></a><a id="kit-10"></a>**STY-2 / KIT-5, two new styles for long explainers.**
+  [Built](architecture.md#sty-2-built) 25 Dec. George likes Afterglow in green ("afterglow is good"). Left: his yes to
+  Workbench and to Afterglow Orange, from the samples.
+- <a id="kit-14"></a>**KIT-14, the clean-up.** [Part 1](architecture.md#kit-14-built) and
+  [part 2](architecture.md#kit-14-part-2) (Broadsheet goes) are built.
   <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
   - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
     them, but the agent and George can add them, and each does something no other does.
   - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
-  - **Remove in part 2:** the Broadsheet style, its type part and its palette.
-  - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
   - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
     together). They repeat the same things on purpose, one set for each kind of look.
 
