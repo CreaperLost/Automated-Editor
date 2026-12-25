@@ -3,7 +3,7 @@
 use super::tools::{clock, params, text, with_reader, Ctx, Output, RangeParams};
 use crate::proposals::{self, ItemState, Status};
 use crate::telemetry::reader::CanonicalKind;
-use crate::transcript::{edit as words, store};
+use crate::transcript::speech::Speech;
 use image::{Rgba, RgbaImage};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -207,7 +207,7 @@ pub struct ViewParams {
     /// Image width in pixels, 640 to 2400. Default 1600.
     #[serde(default)]
     pub width: Option<u32>,
-    /// The sound to draw and read words from. Default: the first transcribed one.
+    /// Only this sound's waveform and words. Default: everything said in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// Instead: the range (20 s at most) as a `video` or `sound` file to watch or hear yourself.
@@ -258,39 +258,52 @@ pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         if to <= from {
             return Err("toUs must come after fromUs, inside the timeline".into());
         }
-        let stream = super::tools::transcribed_stream(reader, args.stream.clone()).ok();
+        let speech = Speech::read(reader.root(), document, args.stream.as_deref()).ok();
         let canvas = document.layout.preview_dimensions()?;
-        let wave = stream.as_deref().and_then(|key| {
-            let context = crate::commands::sound_context(reader, key, true).ok()?;
-            crate::project::waveform::query_waveform(
+        let mut keys: Vec<String> = speech
+            .iter()
+            .flat_map(Speech::read_voices)
+            .map(|v| v.key.clone())
+            .collect();
+        // A sound asked for is drawn though it has no words.
+        if let (true, Some(key)) = (keys.is_empty(), &args.stream) {
+            keys.push(key.clone());
+        }
+        // The loudest of the voices at each moment.
+        let mut wave: Option<crate::project::waveform::WaveformPage> = None;
+        for key in &keys {
+            let Ok(context) = crate::commands::sound_context(reader, key, true) else {
+                continue;
+            };
+            let Ok(page) = crate::project::waveform::query_waveform(
                 &context,
                 from,
                 to,
                 (width as usize).min(crate::project::waveform::MAX_QUERY_BUCKETS),
                 &|| false,
-            )
-            .ok()
-        });
-        let spoken = match &stream {
-            Some(key) => match store::load_transcript(reader.root(), key)? {
-                Some(transcript) => {
-                    let view = words::view(
-                        &transcript,
-                        &document.transcript_clock(key)?,
-                        document.revision,
-                    );
-                    view.words
-                        .into_iter()
-                        .filter_map(|w| {
-                            let (a, b) = (w.edited_start_us?, w.edited_end_us?);
-                            (b > from && a < to).then_some((a, b, w.word.id, w.word.text))
-                        })
-                        .collect()
+            ) else {
+                continue;
+            };
+            match &mut wave {
+                Some(all) => {
+                    for (into, add) in all.buckets.iter_mut().zip(&page.buckets) {
+                        into.peak = into.peak.max(add.peak);
+                        into.rms = into.rms.max(add.rms);
+                        into.gap &= add.gap;
+                    }
                 }
-                None => Vec::new(),
-            },
-            None => Vec::new(),
-        };
+                None => wave = Some(page),
+            }
+        }
+        let spoken: Vec<_> = speech
+            .iter()
+            .flat_map(|speech| speech.kept())
+            .flat_map(|(_, words)| words)
+            .filter_map(|w| {
+                let (a, b) = (w.edited_start_us?, w.edited_end_us?);
+                (b > from && a < to).then_some((a, b, w.word.id, w.word.text))
+            })
+            .collect();
         let view = proposals::view(reader, &proposals::load(reader.root()).unwrap_or_default());
         let cuts: Vec<(u64, u64, String)> = view
             .batches
@@ -315,21 +328,22 @@ pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             from,
             to,
             canvas,
-            stream,
+            keys,
             wave,
             (spoken, speeds),
             cuts,
             document.revision,
         ))
     })?;
-    let (from, to, canvas, stream, wave, (spoken, speeds), cuts, revision) = gathered;
+    let (from, to, canvas, keys, wave, (spoken, speeds), cuts, revision) = gathered;
     // GAM-6: inputs, the game sound's level and what the game says in the range.
     let game_note = with_reader(ctx.state, |reader| {
-        let mut facts =
-            super::storyboard::Facts::gather(reader.document(), reader.root(), stream.as_deref());
-        if let Some(game) = super::storyboard::game_context(reader, None) {
-            facts.measure_game(&game, from, to);
-        }
+        let mut facts = super::storyboard::Facts::gather(
+            reader.document(),
+            reader.root(),
+            args.stream.as_deref(),
+        );
+        facts.measure_game(&super::storyboard::game_context(reader, None), from, to);
         let mut note = String::new();
         let activity = facts.activity(from, to);
         if !activity.is_empty() {
@@ -480,7 +494,10 @@ pub fn timeline_view(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 clock(from),
                 clock(to),
                 moments.join(", "),
-                stream.as_deref().unwrap_or("no transcribed sound"),
+                match keys.is_empty() {
+                    true => "no transcribed sound".to_string(),
+                    false => keys.join(", "),
+                },
                 spoken.len(),
                 cuts.len(),
                 if cuts.len() == 1 { "" } else { "s" },

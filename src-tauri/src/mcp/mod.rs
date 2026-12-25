@@ -8,6 +8,8 @@
 //! touches files outside the project. It is off until the user turns it on.
 mod actions;
 mod activity;
+#[cfg(test)]
+mod any_recordings_tests;
 pub mod bridge;
 pub mod cli;
 pub mod clients;

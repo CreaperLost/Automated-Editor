@@ -4931,7 +4931,7 @@ mod tests {
         assert_eq!(style_at(&document, 0), ("rec".into(), 5.0, 90.0));
     }
 
-    /// Two recordings one after the other: each is captioned from its own transcript.
+    /// Recordings one after the other: each is captioned from its own transcript.
     #[test]
     fn captions_read_every_recording_on_the_timeline() {
         use crate::project::revision::EditDocument;

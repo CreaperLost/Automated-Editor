@@ -532,6 +532,7 @@ mod tests {
                 edited_end_us: i as u64 * 5 * S + 4 * S,
                 source_end_us: i as u64 * 5 * S + 4 * S,
                 text: text.to_string(),
+                media: "rec".into(),
             })
             .collect()
     }

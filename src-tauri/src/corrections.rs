@@ -202,6 +202,8 @@ mod tests {
         CutItem {
             id: "c-1".into(),
             kind,
+            stream: None,
+            word_stamp: None,
             first_word_id: None,
             last_word_id: None,
             start_us: Some(0),
@@ -236,8 +238,6 @@ mod tests {
             batches: vec![
                 batch(
                     Change::Cuts {
-                        stream: "rec.mic".into(),
-                        words: None,
                         items: vec![
                             item(Kind::Filler, "um", ItemState::Accepted),
                             item(Kind::Filler, "so", ItemState::Rejected),

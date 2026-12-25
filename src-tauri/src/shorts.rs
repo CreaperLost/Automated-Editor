@@ -590,7 +590,7 @@ pub fn caption_spot_beside(spot: CaptionSpot, filled: Option<GraphicSlot>) -> Ca
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortPiece {
-    /// The recording it is from, when that is not the clip's own (a video of two recordings).
+    /// The recording it is from, when that is not the clip's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<String>,
     pub source_start_us: u64,
@@ -674,43 +674,83 @@ pub fn new_look(document: &EditDocument, take: bool) -> (ShortLayout, crate::lay
     (layout, layouts)
 }
 
-/// The project's shorts with the clips `found` in the transcript of `track_id` added after
-/// them, each with the clips' look and an id of its own. A found clip that overlaps one already
+/// The recordings that play over `from..to` of the edit, in play order, each with its stretch
+/// of its own time; `prefer` where several play at once. `None` when there is a moment none of
+/// them plays.
+pub fn recordings_over(
+    document: &EditDocument,
+    prefer: &str,
+    from: u64,
+    to: u64,
+) -> Option<Vec<(String, u64, u64)>> {
+    use crate::sequence::Role;
+    let speaks = |a: &crate::sequence::Asset| {
+        a.is_recording()
+            || a.streams
+                .iter()
+                .any(|s| matches!(s.role, Role::Screen | Role::Webcam | Role::Mic))
+    };
+    let clocks: Vec<(&str, TimelineMapper)> = document
+        .assets
+        .iter()
+        .filter(|a| a.id == prefer || speaks(a))
+        .map(|a| (a.id.as_str(), document.asset_clock(&a.id)))
+        .collect();
+    let mut cuts: Vec<u64> = document.sequence.edges();
+    cuts.retain(|&at| at > from && at < to);
+    cuts.insert(0, from);
+    cuts.push(to);
+    let mut out: Vec<(String, u64, u64)> = Vec::new();
+    for pair in cuts.windows(2).filter(|p| p[1] > p[0]) {
+        let now = out.last().map(|p| p.0.clone());
+        let (asset, start, end) = clocks
+            .iter()
+            .filter_map(|(id, clock)| {
+                let start = clock.edited_to_source_us(pair[0])?;
+                let end = clock.edited_to_source_us(pair[1] - 1)? + 1;
+                (end > start).then_some((*id, start, end))
+            })
+            .min_by_key(|(id, ..)| (*id != prefer, now.as_deref() != Some(*id)))?;
+        match out.last_mut() {
+            Some(last) if last.0 == asset && start >= last.2 => last.2 = end,
+            _ => out.push((asset.to_string(), start, end)),
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The project's shorts with the clips `found` in the edit's speech added after them, each with the clips' look and an id of its own. A found clip that overlaps one already
 /// made is left out; shorts made from a take are never touched.
 pub fn with_found_clips(
     document: &EditDocument,
-    track_id: &str,
     found: Vec<crate::ai::shorts::Found>,
 ) -> Result<Vec<Short>, String> {
-    // The words' times are their recording's or file's own.
-    let media = crate::sequence::StreamRef::parse(track_id)
-        .map(|r| r.asset)
-        .or_else(|| document.clock_asset(None).map(String::from))
-        .ok_or("This transcript plays no recording")?;
     let mut shorts = document.shorts.clone();
     let mut added = 0;
     for pick in found {
-        let Some((&(start, end), rest)) = pick.pieces.split_first() else {
+        let Some(((media, start, end), rest)) = pick.pieces.split_first() else {
             continue;
         };
+        let start = *start;
         let overlaps = shorts.iter().any(|s| {
             s.take.is_none()
-                && document.clock_asset(s.media.as_deref()) == Some(media.as_str())
-                && stretches(s)
-                    .iter()
-                    .any(|&(a, b)| pick.pieces.iter().any(|&(c, d)| a < d && c < b))
+                && stretches(document, s).iter().any(|(own, a, b)| {
+                    pick.pieces
+                        .iter()
+                        .any(|(media, c, d)| own == media && a < d && c < b)
+                })
         });
         if overlaps {
             continue;
         }
-        let mut clip = new_clip(document, media.clone(), start, end, pick.title);
+        let mut clip = new_clip(document, media.clone(), start, *end, pick.title);
         clip.idea = pick.idea;
         clip.reason = pick.reason;
         // A gathered pick plays its pieces one after another, as the video has them now; one
         // a later edit cut is left out.
         if rest
             .iter()
-            .any(|&(a, b)| add_piece(document, &mut clip, &media, a, b).is_err())
+            .any(|(media, a, b)| add_piece(document, &mut clip, media, *a, *b).is_err())
         {
             continue;
         }
@@ -726,18 +766,23 @@ pub fn with_found_clips(
     Ok(shorts)
 }
 
-/// The source stretches a clip plays: its pieces, or its one stretch.
-fn stretches(short: &Short) -> Vec<(u64, u64)> {
+/// The source stretches a clip plays, each with its recording: its pieces, or its one stretch.
+pub fn stretches(document: &EditDocument, short: &Short) -> Vec<(String, u64, u64)> {
+    let own = document.clock_asset(short.media.as_deref());
     if short.pieces.is_empty() {
-        vec![(short.source_start_us, short.source_end_us)]
-    } else {
-        short
-            .pieces
-            .iter()
-            .filter(|p| p.media.is_none())
-            .map(|p| (p.source_start_us, p.source_end_us))
-            .collect()
+        return own
+            .map(|own| (own.to_string(), short.source_start_us, short.source_end_us))
+            .into_iter()
+            .collect();
     }
+    short
+        .pieces
+        .iter()
+        .filter_map(|p| {
+            let asset = p.media.as_deref().or(own)?;
+            Some((asset.to_string(), p.source_start_us, p.source_end_us))
+        })
+        .collect()
 }
 
 /// The recording `piece` of `short` is from.
@@ -1379,35 +1424,146 @@ pub fn arrange_pieces(
         return Err("That leaves less than 3 s; keep more of it".into());
     }
     let noise_mutes = own.noise_mutes.clone();
-    let mut pieces: Vec<ShortPiece> = order.iter().map(|&i| clip.pieces[i].clone()).collect();
+    clip.pieces = order.iter().map(|&i| clip.pieces[i].clone()).collect();
+    clip.edit = Some(ShortEdit {
+        sequence,
+        noise_mutes,
+    });
+    settle_pieces(clip);
+    Ok(())
+}
+
+/// After `clip`'s pieces changed: its own recording and the stretch of it that they play.
+fn settle_pieces(clip: &mut Short) {
     // With none left of the clip's own recording, the first piece's becomes its own.
-    if pieces.iter().all(|p| p.media.is_some()) {
-        clip.media = pieces[0].media.clone();
-        for piece in &mut pieces {
+    if clip.pieces.iter().all(|p| p.media.is_some()) {
+        clip.media = clip.pieces[0].media.clone();
+        for piece in &mut clip.pieces {
             if piece.media == clip.media {
                 piece.media = None;
             }
         }
     }
-    clip.pieces = pieces;
-    clip.source_start_us = clip
+    let own = || clip.pieces.iter().filter(|p| p.media.is_none());
+    let start = own().map(|p| p.source_start_us).min().unwrap_or(0);
+    let end = own().map(|p| p.source_end_us).max().unwrap_or(0);
+    (clip.source_start_us, clip.source_end_us) = (start, end);
+}
+
+/// [`add_piece`], playing as piece `at` (from 0) with the ones from there on after it.
+pub fn insert_piece(
+    document: &EditDocument,
+    clip: &mut Short,
+    media: &str,
+    (start, end): (u64, u64),
+    at: usize,
+) -> Result<(), String> {
+    let count = clip.pieces.len().max(1);
+    if at > count {
+        return Err(format!("This clip has {}", pieces_text(count)));
+    }
+    add_piece(document, clip, media, start, end)?;
+    if at == count {
+        return Ok(());
+    }
+    let mut order: Vec<usize> = (0..count).collect();
+    order.insert(at, count);
+    arrange_pieces(document, clip, &order)
+}
+
+fn pieces_text(count: usize) -> String {
+    match count {
+        1 => "1 piece".into(),
+        n => format!("{n} pieces"),
+    }
+}
+
+/// Piece `at` (from 0) of a gathered clip plays `start..end` of recording `media` instead, in
+/// the same place. Inside what it plays now the clip's own cuts, framing and graphics stay;
+/// anything more comes from the video as it is now. The other pieces are not touched.
+pub fn trim_piece(
+    document: &EditDocument,
+    clip: &mut Short,
+    at: usize,
+    media: &str,
+    (start, end): (u64, u64),
+) -> Result<(), String> {
+    let spans = piece_spans(clip, document)?;
+    let piece = clip
         .pieces
-        .iter()
-        .filter(|p| p.media.is_none())
-        .map(|p| p.source_start_us)
-        .min()
-        .unwrap_or(0);
-    clip.source_end_us = clip
-        .pieces
-        .iter()
-        .filter(|p| p.media.is_none())
-        .map(|p| p.source_end_us)
-        .max()
-        .unwrap_or(0);
+        .get(at)
+        .ok_or_else(|| format!("This clip has {}", pieces_text(clip.pieces.len())))?;
+    let was = piece_asset(document, clip, piece).ok_or("This clip plays no recording")?;
+    let home = document
+        .clock_asset(clip.media.as_deref())
+        .ok_or("This clip plays no recording")?;
+    let taken = clip.pieces.iter().enumerate().any(|(i, p)| {
+        i != at
+            && piece_asset(document, clip, p) == Some(media)
+            && start < p.source_end_us
+            && p.source_start_us < end
+    });
+    if taken {
+        return Err("Another piece of this clip already plays some of that".into());
+    }
+    let own = clip
+        .edit
+        .as_ref()
+        .ok_or("This clip has no timeline of its own")?;
+    // Shorter: the part of the clip's own timeline that plays it.
+    let inside = (was == media && start >= piece.source_start_us && end <= piece.source_end_us)
+        .then(|| {
+            let (from, to) = spans[at]?;
+            let shown: Vec<(u64, u64)> = crate::sequence::clock::asset_clock(&own.sequence, media)
+                .source_range_to_edited(start, end)
+                .into_iter()
+                .map(|(a, b)| (a.max(from), b.min(to)))
+                .filter(|(a, b)| b > a)
+                .collect();
+            let first = shown.iter().map(|r| r.0).min()?;
+            Some((first, shown.iter().map(|r| r.1).max()?))
+        })
+        .flatten();
+    let fresh = match inside {
+        Some(_) => None,
+        None => Some(
+            edited_span(&document.asset_clock(media), start, end)
+                .ok_or("A word at one end was cut from the video; pick words that are kept")?,
+        ),
+    };
+    let mut sequence = own.sequence.clone();
+    for track in &mut sequence.tracks {
+        track.clips.clear();
+    }
+    for (i, span) in spans.iter().enumerate() {
+        let (source, range) = match (i == at, inside, fresh, span) {
+            (true, Some(range), _, _) => (&own.sequence, range),
+            (true, None, Some(range), _) => (&document.sequence, range),
+            (false, _, _, Some(range)) => (&own.sequence, *range),
+            _ => continue,
+        };
+        sequence = append_slices(sequence, source, &document.assets, &[range]);
+    }
+    let length = sequence.duration_us();
+    if !(MIN_SHORT_US..=MAX_SHORT_US).contains(&length) {
+        return Err(format!(
+            "That makes it {:.1} s; a clip is 3 s to 3 min",
+            length as f64 / 1e6
+        ));
+    }
+    let noise_mutes = own.noise_mutes.clone();
+    let other = (media != home).then(|| media.to_string());
+    clip.pieces[at] = ShortPiece {
+        media: other,
+        source_start_us: start,
+        source_end_us: end,
+        edited_start_us: None,
+    };
     clip.edit = Some(ShortEdit {
         sequence,
         noise_mutes,
     });
+    settle_pieces(clip);
     Ok(())
 }
 
@@ -1826,13 +1982,15 @@ pub(crate) mod tests {
             title: "Found".into(),
             idea: "An idea".into(),
             reason: String::new(),
-            pieces,
+            pieces: pieces
+                .into_iter()
+                .map(|(a, b)| ("rec".to_string(), a, b))
+                .collect(),
         };
         // One overlaps the clip made (left out); the other is new, with an id of its own and
         // the clips' look. The take short stays though it covers the same time.
         let shorts = with_found_clips(
             &document,
-            "rec.mic",
             vec![found(vec![(15 * S, 25 * S)]), found(vec![(30 * S, 45 * S)])],
         )
         .unwrap();
@@ -1845,14 +2003,11 @@ pub(crate) mod tests {
         assert_eq!(shorts[2].idea, "An idea");
         assert!(shorts[2].edit.is_none());
         // Nothing new: refused, so the list is never emptied or replaced.
-        assert!(
-            with_found_clips(&document, "rec.mic", vec![found(vec![(12 * S, 18 * S)])]).is_err()
-        );
+        assert!(with_found_clips(&document, vec![found(vec![(12 * S, 18 * S)])]).is_err());
         // A gathered pick plays its pieces in its order on its own timeline; one that takes a
         // piece of a clip made is left out, though its other piece is free.
         let shorts = with_found_clips(
             &document,
-            "rec.mic",
             vec![
                 found(vec![(40 * S, 50 * S), (25 * S, 30 * S)]),
                 found(vec![(52 * S, 58 * S), (18 * S, 22 * S)]),

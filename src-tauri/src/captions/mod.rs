@@ -2114,7 +2114,7 @@ mod tests {
 
     #[test]
     fn key_lines_only_reads_each_recordings_own_marks() {
-        // Two recordings with the same word ids: only the marked one's line shows.
+        // Recordings repeat word ids: only the marked one's line shows.
         let first = transcript(&[("Same", 0, 200), ("words.", 250, 450)]);
         let mut second = first.clone();
         second.track_id = "other.mic".into();

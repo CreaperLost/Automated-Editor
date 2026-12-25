@@ -12,6 +12,7 @@ use crate::project::revision::EditDocument;
 use crate::ranges::merge;
 use crate::sequence::edit::SequenceEdit;
 use crate::transcript::edit::{word_cuts, ProposalRef, SuggestionSource};
+use crate::transcript::speech::Speech;
 use crate::transcript::{store, Transcript, TranscriptCutSuggestion, TranscriptSuggestionKind};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -70,11 +71,6 @@ pub struct Batch {
 pub enum Change {
     /// Time cut out of every track, as word cuts are.
     Cuts {
-        stream: String,
-        /// The word stamp of the transcript its word items name (`Transcript::dependency`).
-        /// Retranscribing reuses word ids, so words are only looked up while it still holds.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        words: Option<String>,
         items: Vec<CutItem>,
         /// A take short whose own timeline is cut (its times, its words); else the video's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,7 +123,15 @@ pub struct CutItem {
     /// `c-<n>`, within its batch.
     pub id: String,
     pub kind: TranscriptSuggestionKind,
-    /// The words from `first_word_id` to `last_word_id` in the recording...
+    /// The sound its words are from, `<asset>.<stream>`; the items of a batch can each be from
+    /// another recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
+    /// The word stamp of that sound's transcript (`Transcript::dependency`). Retranscribing
+    /// reuses word ids, so words are only looked up while it still holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub word_stamp: Option<String>,
+    /// The words from `first_word_id` to `last_word_id` in that recording...
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_word_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -409,19 +413,35 @@ fn span_text(transcript: &Transcript, ids: &[String]) -> String {
     }
 }
 
+/// The transcripts the items of a batch name words of, each read once.
+#[derive(Default)]
+struct Transcripts(std::collections::HashMap<String, Option<Transcript>>);
+
+impl Transcripts {
+    /// The transcript `item` names words of, while its ids still name the same words.
+    fn of(&mut self, root: &Path, item: &CutItem) -> Option<&Transcript> {
+        let stream = item.stream.as_deref()?;
+        self.0
+            .entry(stream.to_string())
+            .or_insert_with(|| store::load_transcript(root, stream).ok().flatten())
+            .as_ref()
+            .filter(|t| words_stamp(t) == item.word_stamp)
+    }
+}
+
 /// Where the items would cut the edit as it is now; `None` for items with nothing left to cut.
 /// Range items count only while the edit is still at `base_revision`.
 fn item_cuts(
     document: &EditDocument,
     transcript: Option<&Transcript>,
-    stream: &str,
     base_revision: u64,
     item: &CutItem,
 ) -> Result<Option<Vec<(u64, u64)>>, String> {
     if let Some((first, last)) = item.words() {
         let transcript = transcript.ok_or("The transcript is gone")?;
         let ids = span_ids(transcript, first, last)?;
-        return Ok(word_cuts(transcript, &ids, &document.transcript_clock(stream)?).ok());
+        let clock = document.transcript_clock(&transcript.track_id)?;
+        return Ok(word_cuts(transcript, &ids, &clock).ok());
     }
     match (item.start_us, item.end_us) {
         (Some(start), Some(end)) => {
@@ -455,15 +475,16 @@ fn cuts_timeline<'a>(
     Ok(Cow::Owned(crate::shorts::short_timeline(document, short)?))
 }
 
-fn load_stream_transcript(root: &Path, stream: &str) -> Result<Transcript, String> {
-    store::load_transcript(root, stream)?.ok_or_else(|| format!("{stream} has no transcript"))
-}
-
 fn words_stamp(transcript: &Transcript) -> Option<String> {
     transcript.dependency().word_stamp
 }
 
-fn cuts_summary(document: &EditDocument, items: &[CutItem], removed: &[(u64, u64)]) -> Vec<String> {
+fn cuts_summary(
+    document: &EditDocument,
+    speech: Option<&Speech>,
+    items: &[CutItem],
+    removed: &[(u64, u64)],
+) -> Vec<String> {
     let total: u64 = removed.iter().map(|(a, b)| b - a).sum();
     let duration = document.duration_us();
     let mut lines = vec![format!(
@@ -475,9 +496,14 @@ fn cuts_summary(document: &EditDocument, items: &[CutItem], removed: &[(u64, u64
         clock(duration.saturating_sub(total)),
     )];
     lines.extend(items.iter().take(MAX_SUMMARY_LINES).map(|item| {
+        let sound = item
+            .stream
+            .as_ref()
+            .filter(|_| speech.is_some_and(Speech::several))
+            .map_or(String::new(), |stream| format!("{stream}:"));
         let place = match item.words() {
-            Some((a, b)) if a == b => a.to_string(),
-            Some((a, b)) => format!("{a}..{b}"),
+            Some((a, b)) if a == b => format!("{sound}{a}"),
+            Some((a, b)) => format!("{sound}{a}..{b}"),
             None => format!(
                 "{}-{}",
                 clock(item.start_us.unwrap_or(0)),
@@ -493,7 +519,8 @@ fn cuts_summary(document: &EditDocument, items: &[CutItem], removed: &[(u64, u64
 }
 
 /// Checks the cuts against the edit (take short `short`'s own timeline, with one) and stores
-/// them as a pending batch.
+/// them as a pending batch. Words are of any recording in the edit, or only of sound `stream`
+/// when it is not empty.
 #[allow(clippy::too_many_arguments)]
 pub fn propose_cuts(
     reader: &ProjectReader,
@@ -514,10 +541,16 @@ pub fn propose_cuts(
     if inputs.len() > MAX_ITEMS {
         return Err(format!("At most {MAX_ITEMS} cuts in one batch"));
     }
-    // Cuts by time alone name no sound when nothing is transcribed.
-    let transcript = match stream {
-        "" => None,
-        stream => store::load_transcript(reader.root(), stream)?,
+    // Cuts by time alone need no transcript.
+    let speech = match inputs.iter().any(|i| i.from_word.is_some()) {
+        true => {
+            let only = (!stream.is_empty()).then_some(stream);
+            Some(
+                Speech::read(reader.root(), document, only)
+                    .map_err(|e| format!("{e} Or cut by range."))?,
+            )
+        }
+        false => None,
     };
     let mut items = Vec::with_capacity(inputs.len());
     let mut ranges = Vec::new();
@@ -526,6 +559,8 @@ pub fn propose_cuts(
         let mut item = CutItem {
             id: id.clone(),
             kind: input.kind.unwrap_or(TranscriptSuggestionKind::Cut),
+            stream: None,
+            word_stamp: None,
             first_word_id: None,
             last_word_id: None,
             start_us: None,
@@ -535,19 +570,28 @@ pub fn propose_cuts(
             state: ItemState::Pending,
             revision: None,
         };
+        let mut transcript = None;
         match (input.from_word, input.start_us, input.end_us) {
             (Some(first), None, None) => {
-                let transcript = transcript
-                    .as_ref()
-                    .ok_or_else(|| format!("{stream} has no transcript, so cut by range"))?;
+                let speech = speech.as_ref().ok_or(crate::transcript::speech::NOTHING)?;
                 let last = input.to_word.unwrap_or_else(|| first.clone());
+                let (first, last) = speech
+                    .find_span(&first, &last)
+                    .map_err(|e| format!("Cut {}: {e}", index + 1))?;
+                let voice = first.voice;
+                let (first, last) = (first.word().id.clone(), last.word().id.clone());
+                let words = &voice.transcript;
+                transcript = Some(words);
+                item.stream = Some(voice.key.clone());
+                item.word_stamp = words_stamp(words);
+                let transcript = words;
                 let ids = span_ids(transcript, &first, &last)?;
                 // What would be cut: the words of the span still in the edit.
-                let clock = document.transcript_clock(stream)?;
+                let clock = &voice.clock;
                 let kept: Vec<String> = transcript
                     .words
                     .iter()
-                    .filter(|w| ids.contains(&w.id) && crate::transcript::edit::kept(w, &clock))
+                    .filter(|w| ids.contains(&w.id) && crate::transcript::edit::kept(w, clock))
                     .map(|w| w.id.clone())
                     .collect();
                 item.text = span_text(transcript, if kept.is_empty() { &ids } else { &kept });
@@ -573,23 +617,13 @@ pub fn propose_cuts(
                 ))
             }
         }
-        let cuts = item_cuts(
-            document,
-            transcript.as_ref(),
-            stream,
-            expected_revision,
-            &item,
-        )?
-        .ok_or_else(|| format!("Cut {} ({}) is already cut", index + 1, item.text))?;
+        let cuts = item_cuts(document, transcript, expected_revision, &item)?
+            .ok_or_else(|| format!("Cut {} ({}) is already cut", index + 1, item.text))?;
         ranges.extend(cuts);
         items.push(item);
     }
     let removed = merge(ranges);
-    let summary = cuts_summary(document, &items, &removed);
-    let words = transcript
-        .as_ref()
-        .filter(|_| items.iter().any(|i| i.words().is_some()))
-        .and_then(words_stamp);
+    let summary = cuts_summary(document, speech.as_ref(), &items, &removed);
     proposals.add(Batch {
         id: String::new(),
         agent: agent.to_string(),
@@ -597,8 +631,6 @@ pub fn propose_cuts(
         created_at: now(),
         base_revision: expected_revision,
         change: Change::Cuts {
-            stream: stream.to_string(),
-            words,
             items,
             short: short.map(str::to_string),
         },
@@ -1159,12 +1191,7 @@ pub fn accept(
                 }
             }
         }
-        Change::Cuts {
-            stream,
-            words,
-            items,
-            short,
-        } => {
+        Change::Cuts { items, short } => {
             let timeline = cuts_timeline(document, short.as_deref())?;
             let chosen: Vec<&CutItem> = items
                 .iter()
@@ -1179,24 +1206,18 @@ pub fn accept(
             if chosen.is_empty() {
                 return Err(format!("{id} has nothing waiting to accept"));
             }
-            let transcript = if chosen.iter().any(|i| i.words().is_some()) {
-                let transcript = load_stream_transcript(reader.root(), stream)?;
-                if words_stamp(&transcript) != *words {
-                    return Err(format!(
-                        "{id} names words of an older transcript of {stream}: it was \
-                         retranscribed or its words changed since. Ask the agent to propose it \
-                         again."
-                    ));
-                }
-                Some(transcript)
-            } else {
-                None
-            };
+            let mut transcripts = Transcripts::default();
             let mut ranges = Vec::new();
             for item in &chosen {
-                if let Some(cuts) =
-                    item_cuts(&timeline, transcript.as_ref(), stream, base_revision, item)?
-                {
+                let transcript = transcripts.of(reader.root(), item);
+                if item.words().is_some() && transcript.is_none() {
+                    return Err(format!(
+                        "{id} names words of an older transcript of {}: it was retranscribed or \
+                         its words changed since. Ask the agent to propose it again.",
+                        item.stream.as_deref().unwrap_or("a sound that is gone")
+                    ));
+                }
+                if let Some(cuts) = item_cuts(&timeline, transcript, base_revision, item)? {
                     ranges.extend(cuts);
                 }
             }
@@ -1502,6 +1523,9 @@ pub struct ItemView {
     pub text: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The sound its words are from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub first_word_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1533,8 +1557,6 @@ pub struct BatchView {
     pub auto: bool,
     pub applied_revision: Option<u64>,
     pub summary: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stream: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edits: Option<Vec<SequenceEdit>>,
     /// For an action the agent ran: which (`silence`, `fillers`, ...).
@@ -1572,8 +1594,7 @@ pub struct ProposalsView {
 
 pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
     let document = reader.document();
-    let mut transcripts: std::collections::HashMap<String, (Option<Transcript>, Option<String>)> =
-        Default::default();
+    let mut transcripts = Transcripts::default();
     let batches = proposals
         .batches
         .iter()
@@ -1591,7 +1612,6 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
                 auto: batch.auto,
                 applied_revision: batch.applied_revision,
                 summary: batch.summary.clone(),
-                stream: None,
                 edits: None,
                 action: None,
                 short: None,
@@ -1620,30 +1640,19 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
                     out.stale =
                         batch.status == Status::Pending && batch.base_revision != document.revision;
                 }
-                Change::Cuts {
-                    stream,
-                    words,
-                    items,
-                    short,
-                } => {
+                Change::Cuts { items, short } => {
                     out.kind = "cuts";
-                    out.stream = Some(stream.clone());
                     out.short = short.clone();
                     // A removed short leaves its cuts nothing to cut.
                     let timeline = cuts_timeline(document, short.as_deref());
                     let on = timeline.as_deref().unwrap_or(document);
-                    let (transcript, stamp) =
-                        transcripts.entry(stream.clone()).or_insert_with(|| {
-                            let transcript =
-                                store::load_transcript(reader.root(), stream).ok().flatten();
-                            let stamp = transcript.as_ref().and_then(words_stamp);
-                            (transcript, stamp)
-                        });
                     // Word items of an older transcript go stale: its ids name other words now.
-                    let transcript = transcript.as_ref().filter(|_| stamp == words);
                     out.items = items
                         .iter()
-                        .map(|item| item_view(on, transcript, stream, batch.base_revision, item))
+                        .map(|item| {
+                            let transcript = transcripts.of(reader.root(), item);
+                            item_view(on, transcript, batch.base_revision, item)
+                        })
                         .collect();
                     let waiting: Vec<_> = out
                         .items
@@ -1669,7 +1678,6 @@ pub fn view(reader: &ProjectReader, proposals: &Proposals) -> ProposalsView {
 fn item_view(
     document: &EditDocument,
     transcript: Option<&Transcript>,
-    stream: &str,
     base_revision: u64,
     item: &CutItem,
 ) -> ItemView {
@@ -1679,6 +1687,7 @@ fn item_view(
         state: item.state,
         text: item.text.clone(),
         reason: item.reason.clone(),
+        stream: item.stream.clone(),
         first_word_id: item.first_word_id.clone(),
         last_word_id: item.last_word_id.clone(),
         word_ids: Vec::new(),
@@ -1690,7 +1699,7 @@ fn item_view(
     if let (Some((first, last)), Some(transcript)) = (item.words(), transcript) {
         if let (Ok(ids), Ok(clock)) = (
             span_ids(transcript, first, last),
-            document.transcript_clock(stream),
+            document.transcript_clock(&transcript.track_id),
         ) {
             view.word_ids = ids
                 .into_iter()
@@ -1704,7 +1713,7 @@ fn item_view(
                 .collect();
         }
     }
-    match item_cuts(document, transcript, stream, base_revision, item) {
+    match item_cuts(document, transcript, base_revision, item) {
         Ok(Some(cuts)) => {
             view.edited_start_us = cuts.first().map(|c| c.0);
             view.edited_end_us = cuts.last().map(|c| c.1);
@@ -1731,33 +1740,21 @@ pub fn transcript_suggestions(
     let stamp = words_stamp(transcript);
     let mut out = Vec::new();
     for batch in &proposals.batches {
-        let Change::Cuts {
-            stream: s,
-            words,
-            items,
-            short: on,
-        } = &batch.change
-        else {
+        let Change::Cuts { items, short: on } = &batch.change else {
             continue;
         };
-        // A batch about an older transcript's words would mark other words now.
-        if s != stream || on.as_deref() != short || batch.status == Status::Withdrawn {
-            continue;
-        }
-        if *words != stamp {
+        if on.as_deref() != short || batch.status == Status::Withdrawn {
             continue;
         }
         for item in items {
             if item.state == ItemState::Accepted || item.words().is_none() {
                 continue;
             }
-            let view = item_view(
-                &document,
-                Some(transcript),
-                stream,
-                batch.base_revision,
-                item,
-            );
+            // Another recording's words, or an older transcript's: they would mark other words.
+            if item.stream.as_deref() != Some(stream) || item.word_stamp != stamp {
+                continue;
+            }
+            let view = item_view(&document, Some(transcript), batch.base_revision, item);
             let (Some(start), Some(end)) = (view.edited_start_us, view.edited_end_us) else {
                 continue;
             };

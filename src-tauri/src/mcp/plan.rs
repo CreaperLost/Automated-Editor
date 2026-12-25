@@ -2,9 +2,7 @@
 //! planned and what the user locked survives between turns and chats (PLAN-1). Rows name
 //! moments by word ids; reading the plan says where each of those words plays now, so a later
 //! cut moves the row without the file changing.
-use super::actions::{pick_sound, Want};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
-use crate::transcript::store;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -137,21 +135,53 @@ fn id_at(plan: &str, at: usize) -> Option<&str> {
     (digits > 0 && ends_word).then(|| &plan[at..end + digits])
 }
 
+/// Where the name of the word id at `at` starts: at its sound (`rec.mic:w-12`) when it has one.
+fn name_from(plan: &str, at: usize) -> usize {
+    let Some(before) = plan[..at].strip_suffix(':') else {
+        return at;
+    };
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    let key = &before[before.trim_end_matches(part).len()..];
+    // "a..b.mic:w-1" is a range's end: only what follows the dots is the sound.
+    let key = key.rsplit("..").next().unwrap_or(key);
+    match key.split_once('.') {
+        Some((asset, stream)) if !asset.is_empty() && !stream.is_empty() => at - 1 - key.len(),
+        _ => at,
+    }
+}
+
+/// The word named from byte `from` on, with or without its sound.
+fn named_at(plan: &str, from: usize) -> Option<&str> {
+    if let Some(id) = id_at(plan, from) {
+        return Some(id);
+    }
+    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    let key = plan[from..].len() - plan[from..].trim_start_matches(part).len();
+    let at = from + key + 1;
+    if key == 0 || plan.as_bytes().get(from + key) != Some(&b':') || !plan.is_char_boundary(at) {
+        return None;
+    }
+    let id = id_at(plan, at)?;
+    (name_from(plan, at) == from).then(|| &plan[from..at + id.len()])
+}
+
 /// The words a plan names, each once, in the order they first appear: a range `w-1..w-12`
-/// as `("w-1", Some("w-12"))`, a lone id as `("w-40", None)`.
+/// as `("w-1", Some("w-12"))`, a lone id as `("w-40", None)`, each with its sound where the
+/// plan gives it.
 pub fn word_refs(plan: &str) -> Vec<(&str, Option<&str>)> {
     let mut out: Vec<(&str, Option<&str>)> = Vec::new();
     let mut i = 0;
     while let Some(found) = plan[i..].find("w-") {
         let at = i + found;
         i = at + 2;
-        let Some(first) = id_at(plan, at) else {
+        let Some(id) = id_at(plan, at) else {
             continue;
         };
-        let after = at + first.len();
+        let after = at + id.len();
+        let first = &plan[name_from(plan, at)..after];
         let last = plan[after..]
             .strip_prefix("..")
-            .and_then(|_| id_at(plan, after + 2));
+            .and_then(|_| named_at(plan, after + 2));
         if let Some(last) = last {
             i = after + 2 + last.len();
         }
@@ -208,28 +238,21 @@ fn read(ctx: &Ctx, plan: Option<String>) -> Result<Vec<Output>, String> {
     if refs.is_empty() {
         return text(out);
     }
-    // Where its words play now, from the transcribed speech.
-    let places = pick_sound(ctx, None, Want::Transcribed).and_then(|key| {
-        with_reader(ctx.state, |reader| {
-            let document = reader.document();
-            let transcript =
-                store::load_transcript(reader.root(), &key)?.ok_or("Not transcribed")?;
-            let clock_of = document.transcript_clock(&key)?;
-            let at = |id: &str| transcript.words.iter().position(|w| w.id == id);
-            Ok(refs
-                .iter()
-                .map(|&(first, last)| {
-                    let name = last.map_or(first.to_string(), |last| format!("{first}..{last}"));
-                    let words = match (at(first), last.map(at)) {
-                        (Some(a), None) => &transcript.words[a..=a],
-                        (Some(a), Some(Some(b))) if a <= b => &transcript.words[a..=b],
-                        (Some(_), Some(Some(_))) => return format!("{name} out of order"),
-                        _ => return format!("{name} not in the transcript"),
-                    };
-                    format!("{name} {}", place(words, &clock_of))
-                })
-                .collect::<Vec<_>>())
-        })
+    // Where its words play now.
+    let places = super::actions::speech(ctx, None).map(|speech| {
+        refs.iter()
+            .map(|&(first, last)| {
+                let name = last.map_or(first.to_string(), |last| format!("{first}..{last}"));
+                match speech.find_span(first, last.unwrap_or(first)) {
+                    Ok((a, b)) if a.index <= b.index => {
+                        let words = &a.voice.transcript.words[a.index..=b.index];
+                        format!("{name} {}", place(words, &a.voice.clock))
+                    }
+                    Ok(_) => format!("{name} out of order"),
+                    Err(why) => format!("{name}: {why}"),
+                }
+            })
+            .collect::<Vec<_>>()
     });
     if let Ok(places) = places {
         out.push_str(&format!(
@@ -322,6 +345,18 @@ mod tests {
         assert_eq!(
             word_refs(plan),
             vec![("w-1", Some("w-12")), ("w-c3", None), ("w-40", None)]
+        );
+        // With their sounds, in an edit of several recordings.
+        assert_eq!(
+            word_refs(
+                "| rec-1.mic:w-3..w-9 | rec-2.mic:w-3 | rec-3.mic:w-1..rec-3.mic:w-4; see:w-8"
+            ),
+            vec![
+                ("rec-1.mic:w-3", Some("w-9")),
+                ("rec-2.mic:w-3", None),
+                ("rec-3.mic:w-1", Some("rec-3.mic:w-4")),
+                ("w-8", None)
+            ]
         );
         assert!(word_refs("").is_empty());
         assert_eq!(word_refs("w-9"), vec![("w-9", None)]);

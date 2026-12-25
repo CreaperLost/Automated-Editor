@@ -1,10 +1,10 @@
 //! `parts` (AUTO-4): the list of the video's parts, from the agent. Words become times here (a
 //! cut one moves to the next kept word); `commands::parts` places what the preset gives each.
-use super::actions::{applied, opened, pick_sound, Want};
+use super::actions::{applied, opened};
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
 use crate::commands::parts::{project_parts_place_impl, PartPlaced};
 use crate::parts::{AnswerInput, PartInput, PartKind, SAME_US};
-use crate::transcript::{kept::next_kept, store, Transcript};
+use crate::transcript::{kept::next_kept, speech::Speech};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -28,7 +28,7 @@ pub struct PartsArgs {
     /// Every part of the video, in order.
     #[serde(default)]
     pub parts: Option<Vec<PartArg>>,
-    /// The sound the words are from; default the speech that is transcribed.
+    /// Only this sound's words; default everything said in the edit.
     #[serde(default)]
     pub stream: Option<String>,
 }
@@ -83,23 +83,22 @@ struct At {
 }
 
 fn at(
-    speech: Option<&(Transcript, crate::timeline::TimelineMapper)>,
+    speech: Option<&Speech>,
     word: Option<&str>,
     us: Option<u64>,
 ) -> Result<Option<(At, String)>, String> {
     match (word, us) {
         (None, Some(us)) => Ok(Some((At { us, moved: None }, String::new()))),
         (Some(word), None) => {
-            let (transcript, clock_of) = speech.ok_or("That sound is not transcribed")?;
-            let Some(kept) = next_kept(transcript, clock_of, word)? else {
+            let speech = speech.ok_or(crate::transcript::speech::NOTHING)?;
+            let asked = speech.find(word)?;
+            let voice = asked.voice;
+            let Some(kept) = next_kept(&voice.transcript, &voice.clock, &asked.word().id)? else {
                 return Ok(None);
             };
-            let found = &transcript.words[kept.index];
-            let said = transcript
-                .words
-                .iter()
-                .find(|w| w.id == word)
-                .map_or(0, |w| w.source_start_us);
+            let found = &voice.transcript.words[kept.index];
+            // Where the cut word would have been, to tell which of two marks was said first.
+            let said = asked.word().source_start_us;
             Ok(Some((
                 At {
                     us: kept.start_us,
@@ -107,7 +106,8 @@ fn at(
                 },
                 format!(
                     "{word} was cut, so it is at the next word kept, {} \"{}\"",
-                    found.id, found.text
+                    speech.name(voice, &found.id),
+                    found.text
                 ),
             )))
         }
@@ -127,16 +127,7 @@ fn on_the_timeline(
             || p.answers.iter().any(|a| a.at_word.is_some())
     });
     let speech = match by_word {
-        true => {
-            let key = pick_sound(ctx, stream, Want::Transcribed)?;
-            Some(with_reader(ctx.state, |reader| {
-                Ok((
-                    store::load_transcript(reader.root(), &key)?
-                        .ok_or("That sound is not transcribed")?,
-                    reader.document().transcript_clock(&key)?,
-                ))
-            })?)
-        }
+        true => Some(super::actions::speech(ctx, stream.as_deref())?),
         false => None,
     };
     let speech = speech.as_ref();

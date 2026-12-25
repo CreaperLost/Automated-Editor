@@ -160,7 +160,9 @@ how a cut sounds; never slice a whole recording.
 ## Beyond the passes, and corrections
 
 Cuts the passes don't make (a tangent, a take the rules missed): read `transcript_get`, then
-`propose_cuts` by word id with a reason; the user accepts them in the Agent panel. To fix what
+`propose_cuts` by word id with a reason; the user accepts them in the Agent panel. An edit can hold
+any number of recordings, and each has a `w-12` of its own: use the full names `transcript_get`
+gives (`rec-1.mic:w-12`), in every tool. To fix what
 you made: `graphic_set` (`moveToWord`, `remove`), `zooms` (`op: list`, then `update`, `remove`,
 `create`), `clips` (`op: range`, `op: rename`, `op: remove`), `shorts` (`op: rename`,
 `op: remove`), `transcript_fix` for a misheard word, `export`

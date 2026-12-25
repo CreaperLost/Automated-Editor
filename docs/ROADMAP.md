@@ -17,10 +17,10 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece), then [REC-1](#rec-1) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece) |
 | 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
+| 5. Gaming | [GAM-1](#gam-1): George looks at new clips, [HYP-1](#hyp-1) |
 | 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
@@ -141,19 +141,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
-- <a id="rec-1"></a>**REC-1, edits made from any number of recordings (M).** Asked by George, 24 Dec. On 25 Dec: an edit "might be over 5-6"
-  recordings, so nothing is written for one or two: "make it general and extendable".
-  - **One way to read an edit's speech**, used by every pass: all kept words of every recording on the timeline, in the order they
-    play, each with its recording. A new pass gets every recording by using it. A pass never picks "the" transcript by itself.
-  - **One way to name a word:** ids repeat across recordings, so a word is named with its recording (`<asset>.<stream>:w-12`) wherever the
-    edit has more than one voice. A bare id that fits several is refused with the choices, never guessed.
-  - Then move over every caller of `pick_sound` with `Want::Transcribed`, `transcribed_stream` and `also_spoken`: `transcript_get`,
-    `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` (`find`, `lively`, words from several recordings in one
-    call), `check` `retention`, `parts`, `plan`, `propose_edit`, and the spoken words and `atWord` of graphics. `stream` stays, to
-    narrow a pass to one recording. The same for the layout picks, which read one recording's mouse and voice.
-  - A test fails when a new caller takes a single transcript. Words said by two microphones at once are listed once each, with their recording.
-  - Done when each pass, on a made-up edit of six recordings in mixed order, finds something planted in every one, and on a copy of
-    George's GTA 6 edit. Its time on six recordings is measured, so a long edit stays quick.
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -172,10 +159,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="hyp-1"></a>**HYP-1, the moment finder on another gameplay video (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
   tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
   Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
-- <a id="gam-1"></a>**GAM-1, clips from gameplay (S-M).** Framing works (George, 24 Dec). Two clips of three myths each were made from the GTA 6
-  edit; his notes on them are [fixed](architecture.md#gam-1-built) in the code and wait for a new build and his look. Left, from the same run:
-  - A clip's piece can't be trimmed or put in between: it is dropped, added and re-ordered.
-  - Layout sections are picked for the clip's main recording only; the pieces of any other keep the clip's base layout ([REC-1](#rec-1)).
+- <a id="gam-1"></a>**GAM-1, clips from gameplay.** Framing works (George, 24 Dec), and everything found on the two clips of three myths
+  is [built](architecture.md#gam-1-built), changing one piece of a clip included. Left: George's look, on a new build.
 
 <a id="fcl"></a>
 ## Faceless videos

@@ -167,7 +167,7 @@ export const ChaptersPanel: React.FC = () => {
   if (!openedProject) return null;
 
   const findWithAi = () =>
-    speechKey && void run("Finding chapters", (project) => api.projectChaptersGenerate(project.projectHandle, speechKey));
+    speechKey && void run("Finding chapters", (project) => api.projectChaptersGenerate(project.projectHandle));
   const total = Math.max(durationUs, 1);
 
   return (

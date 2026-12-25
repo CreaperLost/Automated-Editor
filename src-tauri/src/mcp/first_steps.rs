@@ -405,7 +405,7 @@ pub fn plan_open(host: &dyn super::Host, online: bool) -> Result<Plan, String> {
             crate::telemetry::reader::read_telemetry(std::path::Path::new(&a.path))
                 .is_ok_and(|t| !t.events.is_empty())
         });
-        let transcribed = crate::commands::has_speech_transcript(reader);
+        let transcribed = crate::commands::speech_all_transcribed(reader);
         Ok((crate::preset::of(reader.document()), mouse, transcribed))
     })?;
     let mut choices = preset.choices.clone();
