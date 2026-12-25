@@ -236,9 +236,14 @@ pub fn video(root: &Path) -> Option<HomeVideo> {
     })
 }
 
-/// The same folder written two ways (`C:/a` and `c:\A\`) is one.
+/// The same folder written two ways (`C:/a` and `c:\A\`, a link, a Windows short name) is one.
 fn key(path: &Path) -> String {
-    let text = path.to_string_lossy().replace('\\', "/");
+    let real = dunce::canonicalize(path);
+    let text = real
+        .as_deref()
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/");
     let text = text.trim_end_matches('/');
     if cfg!(windows) {
         text.to_lowercase()
@@ -427,7 +432,7 @@ pub fn picture(cache: &Path, folder: &Path) -> Result<Option<Vec<u8>>, String> {
     let size = std::fs::metadata(file).map_err(|e| e.to_string())?.len();
     let stamp = format!(
         "v1\n{}\n{size}\n{:?}\n{at_us}",
-        file.display(),
+        key(file),
         modified_ms(file)
     );
     let name: String = Sha256::digest(stamp.as_bytes())[..12]
