@@ -2,7 +2,7 @@
 // the UI runs in a plain browser with a canned project. Not part of the app's build.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
-import { answer, PROJECT_PATH, setAgentScene, setPlayhead, type AgentScene } from "./backend";
+import { answer, PROJECT_PATH, setAgentScene, setPlayhead, setRecorderScene, type AgentScene } from "./backend";
 import clipUrl from "../../../test/fixtures/clip.mp4";
 import { useProjectStore } from "../stores/projectStore";
 
@@ -30,6 +30,7 @@ Object.assign(window, {
       return emit("aeroedits-agent-activity");
     },
     emit,
+    recorder: setRecorderScene,
     playhead: (currentTimeUs: number) => {
       setPlayhead(currentTimeUs);
       useProjectStore.setState({ currentTimeUs });
@@ -37,5 +38,5 @@ Object.assign(window, {
   },
 });
 
-// The start screen lists the canned project as a recent one.
+// File › Open recent lists the canned project as a recent one.
 useProjectStore.setState({ recentProjects: [PROJECT_PATH] });

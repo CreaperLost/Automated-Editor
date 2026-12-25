@@ -1,0 +1,28 @@
+{
+  "label": "Afterglow orange",
+  "description": "Warm near-black with an orange glow, and a paler orange for the marked word.",
+  "light": {
+    "ground": "#FBF5F0",
+    "surface": "#FFFFFF",
+    "ink": "#1B120D",
+    "muted": "#6E5D53",
+    "line": "#E9DDD3",
+    "accent": "#C24A12",
+    "accent-2": "#8F3308",
+    "on-accent": "#FFFFFF",
+    "good": "#2F7D3B",
+    "bad": "#C4262E"
+  },
+  "dark": {
+    "ground": "#0E0B0A",
+    "surface": "#191412",
+    "ink": "#F6EFE8",
+    "muted": "#AB9C92",
+    "line": "#2F2723",
+    "accent": "#FF7A3D",
+    "accent-2": "#FFB27A",
+    "on-accent": "#1C0E06",
+    "good": "#8BD494",
+    "bad": "#FF5F73"
+  }
+}

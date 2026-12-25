@@ -263,7 +263,7 @@ fn playing(document: &EditDocument, role: Role, at_us: u64) -> Option<&crate::se
 }
 
 /// The hits for `moments` on `document`: at most `per_minute` in each minute of the edit and
-/// `gap_us` apart, the strongest first; none inside a graphic over a recording or past the
+/// `gap_us` apart, the strongest first; none on an unsure moment, inside a graphic over a recording or past the
 /// end. `words` (spoken, edited time) get the voice effects.
 pub fn plan(
     document: &EditDocument,
@@ -278,7 +278,7 @@ pub fn plan(
     let greek = spoken_in_greek(words);
     let mut wanted: Vec<&Moment> = moments
         .iter()
-        .filter(|m| m.at_us < end && !(recording && in_graphic(document, m.at_us)))
+        .filter(|m| !m.unsure && m.at_us < end && !(recording && in_graphic(document, m.at_us)))
         .collect();
     wanted.sort_by(|a, b| {
         b.strength
@@ -574,6 +574,7 @@ mod tests {
             strength,
             why: Vec::new(),
             text: String::new(),
+            unsure: false,
         }
     }
 

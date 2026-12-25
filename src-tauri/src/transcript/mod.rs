@@ -7,11 +7,13 @@
 pub mod audio;
 pub mod edit;
 pub mod elevenlabs;
+pub mod kept;
 pub mod language;
 pub mod parakeet;
 pub mod pauses;
 pub mod provider;
 pub mod settings;
+pub mod speech;
 pub mod store;
 pub mod vocabulary;
 

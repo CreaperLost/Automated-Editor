@@ -1,6 +1,7 @@
 import React from "react";
 import { CheckCircle2, Folder, Loader2, XCircle } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
+import { useSection } from "../../stores/sectionStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { formatBinding, useHotkeyStore, type HotkeyAction } from "../../stores/hotkeyStore";
 import type { ExportStatus } from "../../lib/types";
@@ -43,6 +44,8 @@ export const StatusBar: React.FC<{
   const project = useProjectStore((s) => s.openedProject);
   const aspect = useSettingsStore((s) => s.canvas.aspectRatio);
   const bindings = useHotkeyStore((s) => s.bindings);
+  // The shortcuts are the editor's: they do nothing in the other sections.
+  const editing = useSection((s) => s.section === "edit");
   if (!project) return null;
 
   const running = exportJob?.state === "queued" || exportJob?.state === "running";
@@ -92,7 +95,7 @@ export const StatusBar: React.FC<{
 
       <span className="flex-1" />
       <span className="hidden lg:flex items-center gap-3">
-        {HINTS.map(({ action, label }) =>
+        {editing && HINTS.map(({ action, label }) =>
           bindings[action][0] ? (
             <span key={action} className="flex items-center gap-1.5">
               <Kbd>{formatBinding(bindings[action][0])}</Kbd>

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Inter Display (SIL Open Font License, `assets/fonts/LICENSE-Inter.txt`), by weight.
-const BUNDLED: [(u16, &[u8]); 4] = [
+pub(crate) const BUNDLED: [(u16, &[u8]); 4] = [
     (
         500,
         include_bytes!("../../assets/fonts/InterDisplay-Medium.ttf"),
@@ -96,6 +96,14 @@ impl Typeface {
         }
     }
 
+    /// `font` for every letter it has, this typeface for the rest.
+    pub fn with(&self, font: Arc<fontdue::Font>) -> Self {
+        Self {
+            primary: Some(font),
+            ..self.clone()
+        }
+    }
+
     /// The font whose line height and spacing a caption takes.
     pub fn main(&self) -> &fontdue::Font {
         self.primary.as_deref().unwrap_or(self.fallback)
@@ -120,6 +128,28 @@ impl Typeface {
 pub fn resolve(kit: &crate::style::parts::Kit, weight: u16) -> Typeface {
     let folder = kit.type_folder().unwrap_or_default();
     resolve_in(&kit.type_.fonts.title, &folder, &kit.type_.name, weight)
+}
+
+/// How far a word leans when it has to stand in for a slanted one: about 11 degrees.
+pub const SLANT: f32 = 0.2;
+
+/// The font of a caption's marked word, when `kit`'s type part names one for it.
+pub fn marked(kit: &crate::style::parts::Kit) -> Option<Arc<fontdue::Font>> {
+    let font = &kit.type_.fonts.marked;
+    if let Some(file) = &font.file {
+        return load(&kit.type_folder()?.join(file));
+    }
+    let faces = crate::style::brand::shipped(&font.family);
+    let face = faces.iter().find(|f| f.italic).or(faces.first())?;
+    static SHIPPED: OnceLock<Mutex<HashMap<&'static str, Arc<fontdue::Font>>>> = OnceLock::new();
+    let mut kept = SHIPPED.get_or_init(Default::default).lock().ok()?;
+    if let Some(font) = kept.get(face.file) {
+        return Some(font.clone());
+    }
+    let bytes = unpacked(face.bytes.to_vec())?;
+    let font = Arc::new(fontdue::Font::from_bytes(bytes, fontdue::FontSettings::default()).ok()?);
+    kept.insert(face.file, font.clone());
+    Some(font)
 }
 
 /// The typeface for `font` (its file in `folder`) of style `owner` at `weight`.

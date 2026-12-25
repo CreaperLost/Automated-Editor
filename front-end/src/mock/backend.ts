@@ -23,6 +23,77 @@ export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
 const answers = data as Record<string, unknown>;
 
+const DAY = 86_400_000;
+const video = (name: string, stage: string, daysAgo: number, more: object = {}) => ({
+  path: `/home/george/AeroEdits/${name}`,
+  name,
+  stage,
+  missing: false,
+  changedAtMs: Date.now() - daysAgo * DAY,
+  durationUs: 0,
+  recordings: [],
+  shorts: 0,
+  clips: 0,
+  changedSinceExport: false,
+  ...more,
+});
+/** Home (STU-2): a video in every stage, and one whose folder is gone. */
+const HOME_VIDEOS = [
+  video("Smoke", "editing", 0, { durationUs: 6_000_000, recordings: ["/home/george/Smoke.aero"], shorts: 1, clips: 2 }),
+  video("GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2", "ready", 1, { durationUs: 322_000_000, exportedAt: "2026-12-24 01:03", clips: 2 }),
+  video("Build an agent that books meetings", "recorded", 2, { durationUs: 1_052_000_000, recordings: ["/a", "/b"] }),
+  video("How your heart valves work", "idea", 4, { faceless: "short" }),
+  video("Claude Code from your phone", "published", 9, { durationUs: 668_000_000, upload: "published", visibility: "private" }),
+  video("Rob every bank", "idea", 12),
+  video("Old laptop project", "idea", 0, { missing: true, changedAtMs: 0 }),
+];
+const HOME_PICTURES: Record<string, string> = { Smoke: frameUrl, "GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2": keyPoint2, "Build an agent that books meetings": quote1, "Claude Code from your phone": keyPoint0 };
+
+/** The Record page (STU-4, STU-5): AeroShoot as a stand-in, `window.__mock.recorder` sets how it is. */
+const RECORDING_FILES = ["GTA 6 - Part 3", "GTA 6 - Part 2", "smoke", "Untitled 10 Dec 2026"].map((name, i) => ({
+  path: `/home/george/Documents/AeroShootRec/${name}.aero`,
+  name,
+  createdAtMs: Date.now() - i * DAY,
+  durationUs: [860_000_000, 346_000_000, 6_000_000, 792_000_000][i],
+  finished: true,
+  screen: true,
+  camera: i !== 2,
+  microphone: true,
+  computerSound: true,
+}));
+const DEVICES = {
+  sources: [
+    { id: "display:1", name: "Display 1", sourceType: "display", width: 2560, height: 1440 },
+    { id: "display:2", name: "Display 2", sourceType: "display", width: 1920, height: 1080 },
+    { id: "window:7", name: "Grand Theft Auto VI", sourceType: "window", width: 2560, height: 1440 },
+  ],
+  cameras: [{ id: "cam1", name: "Logitech Brio", isDefault: true }],
+  mics: [{ id: "mic1", name: "Microphone (Shure MV7)", isDefault: true }],
+};
+export type RecorderScene = "ready" | "recording" | "old";
+let recorderScene: RecorderScene = "ready";
+export const setRecorderScene = (scene: RecorderScene) => {
+  recorderScene = scene;
+};
+const recorderSession = () => ({
+  state: recorderScene === "recording" ? "recording" : "idle",
+  elapsedUs: recorderScene === "recording" ? 83_000_000 : 0,
+  projectPath: recorderScene === "recording" ? "/home/george/Documents/AeroShootRec/Smoke - Part 1.aero" : null,
+  window: false,
+  armed: false,
+  keys: true,
+  problem: null,
+  finished: null,
+});
+const recorderView = () =>
+  recorderScene === "old" ? { installed: true, version: "0.1.0", driven: false } : { installed: true, version: "0.2.0", driven: true, session: recorderSession() };
+function recorderAnswer(cmd: string): unknown {
+  if (cmd === "devices") return DEVICES;
+  if (cmd === "start") recorderScene = "recording";
+  if (cmd === "stop") recorderScene = "ready";
+  return recorderSession();
+}
+
 /** Commands answered with another's canned answer. */
 const SAME_AS: Record<string, string> = {
   preview_layout: "preview_attach",
@@ -393,7 +464,17 @@ function project(): unknown {
     transition: "auto",
     editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
   });
-  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
+}
+
+/** Two myths of the canned project (AUTO-4), the first one answered. */
+function parts(opened: MockProject): unknown[] {
+  const media = (opened.assets[0] as { id: string }).id;
+  const at = (us: number) => ({ media, sourceUs: us, editedUs: us });
+  return [
+    { id: "p1", kind: "myth", number: 3, title: "Υπάρχει τέρας στη λίμνη", at: at(200_000), answers: [{ at: at(2_600_000), isTrue: false }] },
+    { id: "p2", kind: "myth", number: 4, title: "Τα τρένα σταματάνε", at: at(3_800_000), answers: [] },
+  ];
 }
 
 /** What the agent is doing (AGT-6), picked by the screenshots through `window.__mock.agent`:
@@ -596,6 +677,12 @@ function packageOf(target: string, next?: object) {
 }
 
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
+  if (cmd === "recordings_list") return structuredClone(RECORDING_FILES);
+  if (cmd === "recorder_view" || cmd === "recorder_connect") return recorderView();
+  if (cmd === "recorder_ask") return recorderAnswer(String((args.request as { cmd: string }).cmd));
+  if (cmd === "recorder_let_go" || cmd === "recorder_open") return null;
+  if (cmd === "home_picture") return HOME_PICTURES[String(args.path).split("/").pop() ?? ""] ?? null;
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "short_preview_frame") return fetch(frameUrl).then((r) => r.arrayBuffer());
   if (cmd === "preview_frame") return previewFrame(Number(args.after ?? 0), Number(args.waitMs ?? 0));
@@ -675,7 +762,28 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project") return project();
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
-  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (["project_clip_frame", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (cmd === "project_parts_place")
+    return {
+      project: { ...(project() as object), revision: Number(args.expectedRevision) + 1 },
+      parts: [
+        {
+          label: "Μύθος #3",
+          title: "Υπάρχει τέρας στη λίμνη",
+          atUs: 200_000,
+          pieces: ["opener", "card", "build-up", "riser", "verdict busted", "chapter"].map((name) => ({ name, atUs: 200_000, kept: false })),
+          notes: [],
+        },
+        {
+          label: "Μύθος #4",
+          title: "Τα τρένα σταματάνε",
+          atUs: 3_800_000,
+          pieces: ["opener", "chapter"].map((name) => ({ name, atUs: 3_800_000, kept: false })),
+          notes: ["no card: only 0.9 s between its opening and the next part"],
+        },
+      ],
+      notes: [],
+    };
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
     // Named as the short it is, as the app does: the page asks again for a view that is not.

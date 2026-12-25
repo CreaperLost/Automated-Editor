@@ -65,6 +65,12 @@ impl Template {
             "levels" => "Show levels or places",
             "labelled-picture" => "Name the parts of a picture",
             "video-map" => "Show the video's parts and where we are",
+            "glow-path" => "Show the video's parts as a lit path",
+            "bench-board" => "Show the video's parts on one board",
+            "bench-compare" => "Compare two things point by point",
+            "bench-note" => "Pin one sentence to remember",
+            "glow-line" => "Land the result",
+            "glow-proof" => "Prove it with a real screen",
             "this-or-that" => "Set two things side by side",
             "pad-buttons" => "Show which controller buttons to press",
             "proof-around" => "Back a claim with many examples",
@@ -146,6 +152,12 @@ impl Template {
             "levels" => &["tutorial", "explainer", "levels", "ranking", "3d"],
             "labelled-picture" => &["tutorial", "explainer", "picture", "labels"],
             "video-map" => &["tutorial", "explainer", "map", "list", "step"],
+            "glow-path" => &["tutorial", "explainer", "map", "step", "glow"],
+            "bench-board" => &["tutorial", "explainer", "map", "step", "ending", "board"],
+            "bench-compare" => &["tutorial", "explainer", "story", "comparison", "board"],
+            "bench-note" => &["tutorial", "explainer", "card", "text", "board"],
+            "glow-line" => &["tutorial", "explainer", "text", "number", "glow"],
+            "glow-proof" => &["tutorial", "explainer", "picture", "proof", "glow"],
             "this-or-that" => &["tutorial", "explainer", "story", "comparison", "picture"],
             "pad-buttons" => &["gaming", "controller", "buttons", "tutorial"],
             "proof-around" => &["tutorial", "explainer", "story", "picture", "proof"],
@@ -526,6 +538,51 @@ static TEMPLATES: &[Template] = &[
         "The parts of the video as cards on a road. `current` 0 lays out the whole list, \
          early on; back at each part with its number, the one before is ticked and it lights \
          up on `cue`. The same `parts` each time."
+    ),
+    template!(
+        "glow-path",
+        "Glow path",
+        5000,
+        "Afterglow's map: the video's parts on one lit line, and the glow rises a step on \
+         `cue`. With chapters, leave `parts` and `current` out: the app fills them and keeps \
+         them right after a cut. `current` 0 shows the whole list."
+    ),
+    template!(
+        "glow-line",
+        "Glow line",
+        4000,
+        "Afterglow's result or key point: one short line (`words`) with one word marked \
+         (`emphasis`), a lit line under it on `cue`, `label` above, `detail` below."
+    ),
+    template!(
+        "glow-proof",
+        "Glow proof",
+        5000,
+        "Afterglow's picture: a real screen in a dark window with a line under it. `library` \
+         `kind: image` `use` sets `picture`. With chapters, the app shows the step on a bar."
+    ),
+    template!(
+        "bench-board",
+        "Bench board",
+        5000,
+        "Workbench's map and recap: one board with a place for each part of the video, filled \
+         as it is explained; the camera goes to the part that starts, whose card lands on `cue`, \
+         and stands back at the end. With chapters, leave `parts` and `current` out: the app \
+         fills them and keeps them right after a cut. `current` 0 shows the whole board."
+    ),
+    template!(
+        "bench-compare",
+        "Bench compare",
+        6000,
+        "Workbench's comparison: two paper cards (`a`, `b`) whose points (`pointsA`, `pointsB`, \
+         one per line, in the same order) land in pairs; `winner` is ringed at `decide`."
+    ),
+    template!(
+        "bench-note",
+        "Bench note",
+        4500,
+        "Workbench's key point: one sentence on a taped card, a marker stripe behind its key \
+         word (`emphasis`) on `cue`."
     ),
     template!(
         "this-or-that",

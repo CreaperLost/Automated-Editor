@@ -31,6 +31,52 @@ pub struct Line {
     pub edited_end_us: u64,
     pub source_end_us: u64,
     pub text: String,
+    /// The recording or file its words are from, whose time `source_us` is.
+    pub media: String,
+}
+
+/// The lines of every voice of the edit together, in the order they play. Two people talking at
+/// once keep a line each.
+pub fn lines_of(speech: &crate::transcript::speech::Speech) -> Vec<Line> {
+    let lines = crate::transcript::speech::in_order(
+        speech
+            .kept()
+            .into_iter()
+            .map(|(voice, words)| lines(&words, &voice.asset)),
+        |line| line.edited_us,
+    );
+    fewer(lines, MAX_LINES)
+}
+
+/// `lines` with neighbours of one recording joined until at most `most` are left, or none can
+/// be joined any more.
+fn fewer(mut lines: Vec<Line>, most: usize) -> Vec<Line> {
+    while lines.len() > most {
+        let before = lines.len();
+        let mut out: Vec<Line> = Vec::with_capacity(before);
+        let mut joined = false;
+        for line in lines {
+            match out.last_mut() {
+                Some(last)
+                    if !joined && last.media == line.media && line.source_us >= last.source_us =>
+                {
+                    last.edited_end_us = line.edited_end_us;
+                    last.source_end_us = line.source_end_us;
+                    last.text = format!("{} {}", last.text, line.text);
+                    joined = true;
+                }
+                _ => {
+                    out.push(line);
+                    joined = false;
+                }
+            }
+        }
+        lines = out;
+        if lines.len() == before {
+            break;
+        }
+    }
+    lines
 }
 
 fn format_time(us: u64) -> String {
@@ -43,8 +89,8 @@ fn format_time(us: u64) -> String {
     }
 }
 
-/// Lines from the kept words of a transcript view (already in playback order).
-pub fn lines(words: &[TranscriptViewWord]) -> Vec<Line> {
+/// Lines from the kept words of one voice of `media` (already in playback order).
+fn lines(words: &[TranscriptViewWord], media: &str) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut count = 0usize;
     let mut last_end: Option<u64> = None;
@@ -72,6 +118,7 @@ pub fn lines(words: &[TranscriptViewWord]) -> Vec<Line> {
                 edited_end_us: end,
                 source_end_us: w.word.source_end_us,
                 text: String::new(),
+                media: media.to_string(),
             });
             count = 0;
         }
@@ -85,22 +132,6 @@ pub fn lines(words: &[TranscriptViewWord]) -> Vec<Line> {
         count += 1;
         last_end = Some(end);
         last_text = w.word.text.clone();
-    }
-    while out.len() > MAX_LINES {
-        out = out
-            .chunks(2)
-            .map(|pair| Line {
-                edited_us: pair[0].edited_us,
-                source_us: pair[0].source_us,
-                edited_end_us: pair[pair.len() - 1].edited_end_us,
-                source_end_us: pair[pair.len() - 1].source_end_us,
-                text: pair
-                    .iter()
-                    .map(|l| l.text.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            })
-            .collect();
     }
     out
 }
@@ -157,11 +188,13 @@ pub fn parse_chapters(reply: &Value, lines: &[Line], end_us: u64) -> Vec<Chapter
         }
         last_at = Some(if chapters.is_empty() { 0 } else { at });
         chapters.push(Chapter {
-            id: format!("ch-{}", lines[line].source_us),
+            // Recordings can each have a line at the same moment of their own time.
+            id: crate::ids::free_id(&format!("ch-{}", lines[line].source_us), |id| {
+                chapters.iter().any(|c| c.id == id)
+            }),
             source_us: lines[line].source_us,
             title,
-            // The caller knows whose words these are.
-            media: None,
+            media: Some(lines[line].media.clone()),
             edited_us: None,
         });
         if chapters.len() == MAX_AI_CHAPTERS {
@@ -173,15 +206,14 @@ pub fn parse_chapters(reply: &Value, lines: &[Line], end_us: u64) -> Vec<Chapter
 
 pub fn suggest(
     model: &mut dyn JsonModel,
-    words: &[TranscriptViewWord],
+    lines: &[Line],
     end_us: u64,
 ) -> Result<Vec<Chapter>, String> {
-    let lines = lines(words);
     if lines.len() < 2 {
         return Err("The transcript is too short for chapters".into());
     }
-    let reply = model.complete_json(SYSTEM_PROMPT, &prompt(&lines))?;
-    let chapters = parse_chapters(&reply, &lines, end_us);
+    let reply = model.complete_json(SYSTEM_PROMPT, &prompt(lines))?;
+    let chapters = parse_chapters(&reply, lines, end_us);
     if chapters.is_empty() {
         return Err("The AI did not suggest any usable chapters".into());
     }
@@ -231,7 +263,7 @@ mod tests {
     #[test]
     fn lines_break_at_pauses_and_show_times() {
         let words = view(&["Hello", "there.", "Now", "we", "build"], &[2]);
-        let lines = lines(&words);
+        let lines = lines(&words, "rec");
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].text, "Hello there.");
         assert_eq!(lines[1].edited_us, 3 * S);
@@ -252,6 +284,7 @@ mod tests {
                 edited_end_us: i * 8 * S + 7 * S,
                 source_end_us: 2_000 + i,
                 text: format!("line {i}"),
+                media: "rec".into(),
             })
             .collect();
         let reply = json!({ "chapters": [
@@ -280,6 +313,43 @@ mod tests {
     }
 
     #[test]
+    fn six_recordings_give_a_chapter_each_with_its_own_clock() {
+        // Six takes in the edit, each starting at 0 s of its own file.
+        let lines: Vec<Line> = (0..6)
+            .map(|i| Line {
+                edited_us: i * 20 * S,
+                source_us: 0,
+                edited_end_us: i * 20 * S + 9 * S,
+                source_end_us: 9 * S,
+                text: format!("line {i}"),
+                media: format!("take-{i}"),
+            })
+            .collect();
+        let picks: Vec<_> = (0..6)
+            .map(|i| json!({ "line": i, "title": format!("Part {i}") }))
+            .collect();
+        let chapters = parse_chapters(&json!({ "chapters": picks }), &lines, 120 * S);
+        let media: Vec<_> = chapters.iter().filter_map(|c| c.media.clone()).collect();
+        assert_eq!(
+            media,
+            (0..6).map(|i| format!("take-{i}")).collect::<Vec<_>>()
+        );
+        crate::chapters::validate(&chapters).unwrap();
+        // A line is never joined with another recording's to make the request shorter.
+        assert_eq!(fewer(lines.clone(), 3), lines);
+        let one: Vec<Line> = lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, l)| Line {
+                media: "take".into(),
+                source_us: i as u64 * 20 * S,
+                ..l
+            })
+            .collect();
+        assert_eq!(fewer(one, 3).len(), 3);
+    }
+
+    #[test]
     fn the_last_chapter_lasts_ten_seconds() {
         let lines: Vec<Line> = (0..4)
             .map(|i| Line {
@@ -288,6 +358,7 @@ mod tests {
                 edited_end_us: i * 12 * S + 11 * S,
                 source_end_us: 2_000 + i,
                 text: format!("line {i}"),
+                media: "rec".into(),
             })
             .collect();
         let reply = json!({ "chapters": [

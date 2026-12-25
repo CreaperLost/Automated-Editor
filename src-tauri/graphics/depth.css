@@ -11,7 +11,8 @@
                   colour, `--thick` how thick. Tilt its parent, or give it `.aero-tilt`
     .aero-tile    a rounded icon tile, lit from above; `--solid` its colour
     .aero-tilt    turned a little away from the viewer
-    .aero-light   two soft lights in opposite corners, the accents' colours, over the ground
+    .aero-light   two soft lights in opposite corners, the accents' colours, over the ground; none on a
+                  ground that is itself a light (Afterglow's glow)
 */
 .aero-stage { perspective: 170vmin; perspective-origin: 50% 30%; }
 .aero-solid {
@@ -51,8 +52,8 @@
 .aero-tilt { transform: perspective(170vmin) rotateX(5deg) rotateY(-13deg); }
 .aero-light {
   background:
-    radial-gradient(60vmax 46vmax at -6% 108%, color-mix(in srgb, var(--color-accent) 24%, transparent), transparent 68%),
-    radial-gradient(54vmax 42vmax at 106% 104%, color-mix(in srgb, var(--color-accent-2) 20%, transparent), transparent 66%),
+    radial-gradient(60vmax 46vmax at -6% 108%, color-mix(in srgb, var(--color-accent) var(--corner-light, 24%), transparent), transparent 68%),
+    radial-gradient(54vmax 42vmax at 106% 104%, color-mix(in srgb, var(--color-accent-2) var(--corner-light, 20%), transparent), transparent 66%),
     var(--ground);
   background-color: var(--color-ground);
 }

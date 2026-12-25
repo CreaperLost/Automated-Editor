@@ -587,9 +587,12 @@ pub fn caption_spot_beside(spot: CaptionSpot, filled: Option<GraphicSlot>) -> Ca
 }
 
 /// One stretch of a source a clip plays, in the source's own time.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShortPiece {
+    /// The recording it is from, when that is not the clip's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<String>,
     pub source_start_us: u64,
     pub source_end_us: u64,
     /// Where it starts in the video now; absent when cut from it since. Filled in for the UI
@@ -671,43 +674,83 @@ pub fn new_look(document: &EditDocument, take: bool) -> (ShortLayout, crate::lay
     (layout, layouts)
 }
 
-/// The project's shorts with the clips `found` in the transcript of `track_id` added after
-/// them, each with the clips' look and an id of its own. A found clip that overlaps one already
+/// The recordings that play over `from..to` of the edit, in play order, each with its stretch
+/// of its own time; `prefer` where several play at once. `None` when there is a moment none of
+/// them plays.
+pub fn recordings_over(
+    document: &EditDocument,
+    prefer: &str,
+    from: u64,
+    to: u64,
+) -> Option<Vec<(String, u64, u64)>> {
+    use crate::sequence::Role;
+    let speaks = |a: &crate::sequence::Asset| {
+        a.is_recording()
+            || a.streams
+                .iter()
+                .any(|s| matches!(s.role, Role::Screen | Role::Webcam | Role::Mic))
+    };
+    let clocks: Vec<(&str, TimelineMapper)> = document
+        .assets
+        .iter()
+        .filter(|a| a.id == prefer || speaks(a))
+        .map(|a| (a.id.as_str(), document.asset_clock(&a.id)))
+        .collect();
+    let mut cuts: Vec<u64> = document.sequence.edges();
+    cuts.retain(|&at| at > from && at < to);
+    cuts.insert(0, from);
+    cuts.push(to);
+    let mut out: Vec<(String, u64, u64)> = Vec::new();
+    for pair in cuts.windows(2).filter(|p| p[1] > p[0]) {
+        let now = out.last().map(|p| p.0.clone());
+        let (asset, start, end) = clocks
+            .iter()
+            .filter_map(|(id, clock)| {
+                let start = clock.edited_to_source_us(pair[0])?;
+                let end = clock.edited_to_source_us(pair[1] - 1)? + 1;
+                (end > start).then_some((*id, start, end))
+            })
+            .min_by_key(|(id, ..)| (*id != prefer, now.as_deref() != Some(*id)))?;
+        match out.last_mut() {
+            Some(last) if last.0 == asset && start >= last.2 => last.2 = end,
+            _ => out.push((asset.to_string(), start, end)),
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The project's shorts with the clips `found` in the edit's speech added after them, each with the clips' look and an id of its own. A found clip that overlaps one already
 /// made is left out; shorts made from a take are never touched.
 pub fn with_found_clips(
     document: &EditDocument,
-    track_id: &str,
     found: Vec<crate::ai::shorts::Found>,
 ) -> Result<Vec<Short>, String> {
-    // The words' times are their recording's or file's own.
-    let media = crate::sequence::StreamRef::parse(track_id)
-        .map(|r| r.asset)
-        .or_else(|| document.clock_asset(None).map(String::from))
-        .ok_or("This transcript plays no recording")?;
     let mut shorts = document.shorts.clone();
     let mut added = 0;
     for pick in found {
-        let Some((&(start, end), rest)) = pick.pieces.split_first() else {
+        let Some(((media, start, end), rest)) = pick.pieces.split_first() else {
             continue;
         };
+        let start = *start;
         let overlaps = shorts.iter().any(|s| {
             s.take.is_none()
-                && document.clock_asset(s.media.as_deref()) == Some(media.as_str())
-                && stretches(s)
-                    .iter()
-                    .any(|&(a, b)| pick.pieces.iter().any(|&(c, d)| a < d && c < b))
+                && stretches(document, s).iter().any(|(own, a, b)| {
+                    pick.pieces
+                        .iter()
+                        .any(|(media, c, d)| own == media && a < d && c < b)
+                })
         });
         if overlaps {
             continue;
         }
-        let mut clip = new_clip(document, media.clone(), start, end, pick.title);
+        let mut clip = new_clip(document, media.clone(), start, *end, pick.title);
         clip.idea = pick.idea;
         clip.reason = pick.reason;
         // A gathered pick plays its pieces one after another, as the video has them now; one
         // a later edit cut is left out.
         if rest
             .iter()
-            .any(|&(a, b)| add_piece(document, &mut clip, a, b).is_err())
+            .any(|(media, a, b)| add_piece(document, &mut clip, media, *a, *b).is_err())
         {
             continue;
         }
@@ -723,17 +766,62 @@ pub fn with_found_clips(
     Ok(shorts)
 }
 
-/// The source stretches a clip plays: its pieces, or its one stretch.
-fn stretches(short: &Short) -> Vec<(u64, u64)> {
+/// The source stretches a clip plays, each with its recording: its pieces, or its one stretch.
+pub fn stretches(document: &EditDocument, short: &Short) -> Vec<(String, u64, u64)> {
+    let own = document.clock_asset(short.media.as_deref());
     if short.pieces.is_empty() {
-        vec![(short.source_start_us, short.source_end_us)]
-    } else {
-        short
-            .pieces
-            .iter()
-            .map(|p| (p.source_start_us, p.source_end_us))
-            .collect()
+        return own
+            .map(|own| (own.to_string(), short.source_start_us, short.source_end_us))
+            .into_iter()
+            .collect();
     }
+    short
+        .pieces
+        .iter()
+        .filter_map(|p| {
+            let asset = p.media.as_deref().or(own)?;
+            Some((asset.to_string(), p.source_start_us, p.source_end_us))
+        })
+        .collect()
+}
+
+/// The recording `piece` of `short` is from.
+pub fn piece_asset<'a>(
+    document: &'a EditDocument,
+    short: &'a Short,
+    piece: &'a ShortPiece,
+) -> Option<&'a str> {
+    piece
+        .media
+        .as_deref()
+        .or_else(|| document.clock_asset(short.media.as_deref()))
+}
+
+/// The source stretch from `first` to `last` (two words, start and end) without what the edit
+/// trimmed off its ends: a word can be kept in part. Which one was cut whole, when one was.
+pub fn kept_ends(
+    mapper: &TimelineMapper,
+    first: (u64, u64),
+    last: (u64, u64),
+) -> Result<(u64, u64), End> {
+    let kept = |(a, b): (u64, u64)| {
+        let shown = mapper.source_range_to_edited(a, b);
+        let from = shown.iter().map(|r| r.0).min()?;
+        let to = shown.iter().map(|r| r.1).filter(|&to| to > from).max()?;
+        let start = mapper.edited_to_source_us(from)?;
+        let end = mapper.edited_to_source_us(to - 1)? + 1;
+        Some((start.clamp(a, b), end.clamp(a, b)))
+    };
+    let start = kept(first).ok_or(End::First)?.0;
+    let end = kept(last).ok_or(End::Last)?.1;
+    Ok((start, end))
+}
+
+/// One end of a stretch of words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    First,
+    Last,
 }
 
 /// Caption marks by transcript (`<asset>.<stream>`), then word id. A mark all off still
@@ -881,6 +969,32 @@ pub fn join_slices(
     append_slices(empty, sequence, assets, ranges)
 }
 
+/// `start..end` without the slivers of clips at its ends that [`slice_sequence`] leaves out:
+/// their time would play as an empty (black) frame.
+fn without_slivers(sequence: &Sequence, mut start: u64, mut end: u64) -> (u64, u64) {
+    let sliver = |a: u64, b: u64| b > a && b - a < crate::sequence::MIN_PIECE_US;
+    // One sliver can uncover another track's; a few rounds are enough.
+    for _ in 0..4 {
+        let (from, to) = (start, end);
+        for (_, clip) in sequence.clips() {
+            if clip.start_us <= start && sliver(start, clip.end_us()) {
+                start = clip.end_us();
+            }
+            if clip.end_us() >= end && sliver(clip.start_us, end) {
+                end = clip.start_us;
+            }
+        }
+        if (from, to) == (start, end) {
+            break;
+        }
+    }
+    if end > start {
+        (start, end)
+    } else {
+        (start, start)
+    }
+}
+
 /// `onto` with stretches of `source` (the edited timeline) played after what it has, every
 /// track by its id (a track the video gained since is added). A clip sliced again gets a new
 /// id (and link), as the stretches no longer move together.
@@ -894,6 +1008,7 @@ pub fn append_slices(
         onto.clips().map(|(_, c)| c.id.clone()).collect();
     let mut offset = onto.duration_us();
     for &(start, end) in ranges {
+        let (start, end) = without_slivers(source, start, end);
         let slice = slice_sequence(source, assets, start, end);
         for sliced in slice.tracks {
             let at = match onto.tracks.iter().position(|t| t.id == sliced.id) {
@@ -963,13 +1078,14 @@ pub fn new_clip(
     }
 }
 
-/// Adds the source stretch `start..end` (on the clip's media clock) to the end of `clip`, as
+/// Adds the source stretch `start..end` of recording `media` to the end of `clip`, as
 /// the video has it now. What the clip plays so far stays as it is, its own cuts too; its first
 /// stretch becomes its first piece. Refused when the stretch was cut from the video, overlaps
 /// a piece it has, or makes it longer than a clip may be.
 pub fn add_piece(
     document: &EditDocument,
     clip: &mut Short,
+    media: &str,
     start: u64,
     end: u64,
 ) -> Result<(), String> {
@@ -980,7 +1096,8 @@ pub fn add_piece(
         .clock_asset(clip.media.as_deref())
         .ok_or("This clip plays no recording")?
         .to_string();
-    let mapper = document.asset_clock(&asset);
+    let own = (media != asset).then(|| media.to_string());
+    let mapper = document.asset_clock(media);
     let range = edited_span(&mapper, start, end)
         .ok_or("A word at one end was cut from the video; pick words that are kept")?;
     let had = match &clip.edit {
@@ -989,6 +1106,7 @@ pub fn add_piece(
     };
     if clip.pieces.is_empty() {
         clip.pieces.push(ShortPiece {
+            media: None,
             source_start_us: clip.source_start_us,
             source_end_us: clip.source_end_us,
             edited_start_us: None,
@@ -997,7 +1115,7 @@ pub fn add_piece(
     if clip
         .pieces
         .iter()
-        .any(|p| start < p.source_end_us && p.source_start_us < end)
+        .any(|p| p.media == own && start < p.source_end_us && p.source_start_us < end)
     {
         return Err("Those words are already in this clip".into());
     }
@@ -1009,13 +1127,17 @@ pub fn add_piece(
             length as f64 / 1e6
         ));
     }
+    // The clip's own stretch is on its own recording's clock.
+    if own.is_none() {
+        clip.source_start_us = clip.source_start_us.min(start);
+        clip.source_end_us = clip.source_end_us.max(end);
+    }
     clip.pieces.push(ShortPiece {
+        media: own,
         source_start_us: start,
         source_end_us: end,
         edited_start_us: None,
     });
-    clip.source_start_us = clip.source_start_us.min(start);
-    clip.source_end_us = clip.source_end_us.max(end);
     let noise_mutes = clip.edit.as_ref().map_or_else(
         || document.noise_mutes.clone(),
         |own| own.noise_mutes.clone(),
@@ -1040,15 +1162,11 @@ pub fn piece_spans(
         .as_ref()
         .filter(|_| clip.pieces.len() > 1)
         .ok_or("This clip is one stretch: there are no pieces to arrange")?;
-    let asset = document
-        .clock_asset(clip.media.as_deref())
-        .ok_or("This clip plays no recording")?;
-    let mapper = crate::sequence::clock::asset_clock(&own.sequence, asset);
     let starts: Vec<Option<u64>> = clip
         .pieces
         .iter()
         .map(|p| {
-            mapper
+            crate::sequence::clock::asset_clock(&own.sequence, piece_asset(document, clip, p)?)
                 .source_range_to_edited(p.source_start_us, p.source_end_us)
                 .iter()
                 .map(|r| r.0)
@@ -1075,65 +1193,6 @@ pub fn piece_spans(
         }));
     }
     Ok(spans)
-}
-
-/// `sequence` with `from..to` played again right after `to`, at `speed` (0.25 to 1) and with
-/// no sound of its own: a stunt's landing in slow motion (GAM-1). What came after moves along.
-/// The clips there keep their ids; also returns each new clip's id with the one it copies.
-pub fn insert_replay(
-    sequence: &Sequence,
-    assets: &[crate::sequence::Asset],
-    from: u64,
-    to: u64,
-    speed: f64,
-) -> Result<(Sequence, Vec<(String, String)>), String> {
-    let length = sequence.duration_us();
-    if !(crate::sequence::MIN_SPEED..=1.0).contains(&speed) {
-        return Err("A replay plays at 0.25x to 1x".into());
-    }
-    if to <= from || to > length || to - from < 500_000 {
-        return Err("Replay at least 0.5 s of what the clip plays".into());
-    }
-    let had: std::collections::HashSet<String> =
-        sequence.clips().map(|(_, c)| c.id.clone()).collect();
-    let mut copies: Vec<(String, String)> = Vec::new();
-    let mut replay = slice_sequence(sequence, assets, from, to);
-    for track in &mut replay.tracks {
-        if track.kind == crate::sequence::TrackKind::Audio {
-            track.clips.clear();
-            continue;
-        }
-        for clip in &mut track.clips {
-            // A still has no speed: it only holds longer.
-            if !assets.iter().any(|a| a.id == clip.asset && a.is_still()) {
-                clip.speed *= speed;
-            }
-            clip.start_us = (clip.start_us as f64 / speed).round() as u64;
-            clip.duration_us = (clip.duration_us as f64 / speed).round() as u64;
-            clip.link = None;
-            // A fresh id, so what plays after the replay keeps its own.
-            let id = crate::ids::free_id(&format!("{}-replay", clip.id), |id| {
-                had.contains(id) || copies.iter().any(|(new, _)| new == id)
-            });
-            copies.push((id.clone(), std::mem::replace(&mut clip.id, id)));
-        }
-    }
-    let replayed = ((to - from) as f64 / speed).round() as u64;
-    let out = join_slices(sequence, assets, &[(0, to)]);
-    let out = append_slices(out, &replay, assets, &[(0, replayed)]);
-    let out = append_slices(out, sequence, assets, &[(to, length)]);
-    if out.duration_us() > MAX_SHORT_US {
-        return Err("That makes it longer than 3 min".into());
-    }
-    // A clip going on past `to` is cut there; its rest is `<id>-p<n>` (see `append_slices`).
-    for (_, clip) in out.clips() {
-        if !had.contains(&clip.id) && !copies.iter().any(|(new, _)| *new == clip.id) {
-            if let Some((origin, _)) = clip.id.rsplit_once("-p") {
-                copies.push((clip.id.clone(), origin.to_string()));
-            }
-        }
-    }
-    Ok((out, copies))
 }
 
 /// Two stretches of the edited video, `a` and `b` (start, end), stacked: `a` in the top half,
@@ -1274,37 +1333,6 @@ pub fn frame_clip(
     Ok((i, ids.len()))
 }
 
-/// Plays the last `seconds` (0.5 to 10) of clip `id` (or of its `piece`, from 1) again right
-/// after, at `speed` and with no sound (GAM-1). Returns the clip's index and the stretch of
-/// its own timeline replayed.
-pub fn replay_clip(
-    document: &EditDocument,
-    shorts: &mut [Short],
-    id: &str,
-    piece: Option<usize>,
-    seconds: f64,
-    speed: f64,
-) -> Result<(usize, (u64, u64)), String> {
-    if !(0.5..=10.0).contains(&seconds) {
-        return Err("Replay 0.5 to 10 s".into());
-    }
-    let (i, (from, to)) = own_span(document, shorts, id, piece)?;
-    let start = to.saturating_sub((seconds * 1e6) as u64).max(from);
-    let short = &mut shorts[i];
-    let own = short.edit.as_mut().ok_or("This clip has no timeline")?;
-    let (sequence, copies) = insert_replay(&own.sequence, &document.assets, start, to, speed)?;
-    own.sequence = sequence;
-    // The replay keeps its pictures' framing.
-    let framed = &mut short.layout.screen_clips;
-    for (new, origin) in copies {
-        if let Some(f) = framed.get(&origin).copied() {
-            framed.insert(new, f);
-        }
-    }
-    short.layout.validate()?;
-    Ok((i, (start, to)))
-}
-
 /// A new clip `title` of two stretches of the edited video stacked (see [`stack_sequence`]),
 /// on `asset`'s clock. Returns it and the two stretches as played.
 pub fn stacked_clip(
@@ -1349,9 +1377,7 @@ pub fn part_edited_range(
         .checked_sub(1)
         .and_then(|i| short.pieces.get(i))
         .ok_or_else(|| format!("\"{}\" has no piece {n}", short.title))?;
-    let asset = document
-        .clock_asset(short.media.as_deref())
-        .ok_or("This clip plays no recording")?;
+    let asset = piece_asset(document, short, p).ok_or("This clip plays no recording")?;
     let kept = document
         .asset_clock(asset)
         .source_range_to_edited(p.source_start_us, p.source_end_us);
@@ -1397,24 +1423,147 @@ pub fn arrange_pieces(
     if sequence.duration_us() < MIN_SHORT_US {
         return Err("That leaves less than 3 s; keep more of it".into());
     }
-    clip.pieces = order.iter().map(|&i| clip.pieces[i]).collect();
-    clip.source_start_us = clip
-        .pieces
-        .iter()
-        .map(|p| p.source_start_us)
-        .min()
-        .unwrap_or(0);
-    clip.source_end_us = clip
-        .pieces
-        .iter()
-        .map(|p| p.source_end_us)
-        .max()
-        .unwrap_or(0);
     let noise_mutes = own.noise_mutes.clone();
+    clip.pieces = order.iter().map(|&i| clip.pieces[i].clone()).collect();
     clip.edit = Some(ShortEdit {
         sequence,
         noise_mutes,
     });
+    settle_pieces(clip);
+    Ok(())
+}
+
+/// After `clip`'s pieces changed: its own recording and the stretch of it that they play.
+fn settle_pieces(clip: &mut Short) {
+    // With none left of the clip's own recording, the first piece's becomes its own.
+    if clip.pieces.iter().all(|p| p.media.is_some()) {
+        clip.media = clip.pieces[0].media.clone();
+        for piece in &mut clip.pieces {
+            if piece.media == clip.media {
+                piece.media = None;
+            }
+        }
+    }
+    let own = || clip.pieces.iter().filter(|p| p.media.is_none());
+    let start = own().map(|p| p.source_start_us).min().unwrap_or(0);
+    let end = own().map(|p| p.source_end_us).max().unwrap_or(0);
+    (clip.source_start_us, clip.source_end_us) = (start, end);
+}
+
+/// [`add_piece`], playing as piece `at` (from 0) with the ones from there on after it.
+pub fn insert_piece(
+    document: &EditDocument,
+    clip: &mut Short,
+    media: &str,
+    (start, end): (u64, u64),
+    at: usize,
+) -> Result<(), String> {
+    let count = clip.pieces.len().max(1);
+    if at > count {
+        return Err(format!("This clip has {}", pieces_text(count)));
+    }
+    add_piece(document, clip, media, start, end)?;
+    if at == count {
+        return Ok(());
+    }
+    let mut order: Vec<usize> = (0..count).collect();
+    order.insert(at, count);
+    arrange_pieces(document, clip, &order)
+}
+
+fn pieces_text(count: usize) -> String {
+    match count {
+        1 => "1 piece".into(),
+        n => format!("{n} pieces"),
+    }
+}
+
+/// Piece `at` (from 0) of a gathered clip plays `start..end` of recording `media` instead, in
+/// the same place. Inside what it plays now the clip's own cuts, framing and graphics stay;
+/// anything more comes from the video as it is now. The other pieces are not touched.
+pub fn trim_piece(
+    document: &EditDocument,
+    clip: &mut Short,
+    at: usize,
+    media: &str,
+    (start, end): (u64, u64),
+) -> Result<(), String> {
+    let spans = piece_spans(clip, document)?;
+    let piece = clip
+        .pieces
+        .get(at)
+        .ok_or_else(|| format!("This clip has {}", pieces_text(clip.pieces.len())))?;
+    let was = piece_asset(document, clip, piece).ok_or("This clip plays no recording")?;
+    let home = document
+        .clock_asset(clip.media.as_deref())
+        .ok_or("This clip plays no recording")?;
+    let taken = clip.pieces.iter().enumerate().any(|(i, p)| {
+        i != at
+            && piece_asset(document, clip, p) == Some(media)
+            && start < p.source_end_us
+            && p.source_start_us < end
+    });
+    if taken {
+        return Err("Another piece of this clip already plays some of that".into());
+    }
+    let own = clip
+        .edit
+        .as_ref()
+        .ok_or("This clip has no timeline of its own")?;
+    // Shorter: the part of the clip's own timeline that plays it.
+    let inside = (was == media && start >= piece.source_start_us && end <= piece.source_end_us)
+        .then(|| {
+            let (from, to) = spans[at]?;
+            let shown: Vec<(u64, u64)> = crate::sequence::clock::asset_clock(&own.sequence, media)
+                .source_range_to_edited(start, end)
+                .into_iter()
+                .map(|(a, b)| (a.max(from), b.min(to)))
+                .filter(|(a, b)| b > a)
+                .collect();
+            let first = shown.iter().map(|r| r.0).min()?;
+            Some((first, shown.iter().map(|r| r.1).max()?))
+        })
+        .flatten();
+    let fresh = match inside {
+        Some(_) => None,
+        None => Some(
+            edited_span(&document.asset_clock(media), start, end)
+                .ok_or("A word at one end was cut from the video; pick words that are kept")?,
+        ),
+    };
+    let mut sequence = own.sequence.clone();
+    for track in &mut sequence.tracks {
+        track.clips.clear();
+    }
+    for (i, span) in spans.iter().enumerate() {
+        let (source, range) = match (i == at, inside, fresh, span) {
+            (true, Some(range), _, _) => (&own.sequence, range),
+            (true, None, Some(range), _) => (&document.sequence, range),
+            (false, _, _, Some(range)) => (&own.sequence, *range),
+            _ => continue,
+        };
+        sequence = append_slices(sequence, source, &document.assets, &[range]);
+    }
+    let length = sequence.duration_us();
+    if !(MIN_SHORT_US..=MAX_SHORT_US).contains(&length) {
+        return Err(format!(
+            "That makes it {:.1} s; a clip is 3 s to 3 min",
+            length as f64 / 1e6
+        ));
+    }
+    let noise_mutes = own.noise_mutes.clone();
+    let other = (media != home).then(|| media.to_string());
+    clip.pieces[at] = ShortPiece {
+        media: other,
+        source_start_us: start,
+        source_end_us: end,
+        edited_start_us: None,
+    };
+    clip.edit = Some(ShortEdit {
+        sequence,
+        noise_mutes,
+    });
+    settle_pieces(clip);
     Ok(())
 }
 
@@ -1452,14 +1601,11 @@ pub fn video_sequence(short: &Short, document: &EditDocument) -> Result<Sequence
             end,
         ));
     }
-    let asset = document
-        .clock_asset(short.media.as_deref())
-        .ok_or("This clip plays no recording")?;
-    let mapper = document.asset_clock(asset);
     let ranges: Vec<(u64, u64)> = short
         .pieces
         .iter()
         .filter_map(|p| {
+            let mapper = document.asset_clock(piece_asset(document, short, p)?);
             let kept = mapper.source_range_to_edited(p.source_start_us, p.source_end_us);
             let start = kept.iter().map(|r| r.0).min()?;
             let end = kept.iter().map(|r| r.1).max()?;
@@ -1605,11 +1751,12 @@ pub fn attach_edited(shorts: &mut [Short], document: &EditDocument) {
             short.edited_start_us = None;
             short.edited_end_us = None;
             // A gathered clip's pieces: where each is in the video now.
-            if let Some(asset) = document.clock_asset(short.media.as_deref()) {
-                let clock = clocks
-                    .entry(asset.to_string())
-                    .or_insert_with(|| document.asset_clock(asset));
+            if let Some(own) = document.clock_asset(short.media.as_deref()) {
                 for piece in &mut short.pieces {
+                    let asset = piece.media.as_deref().unwrap_or(own);
+                    let clock = clocks
+                        .entry(asset.to_string())
+                        .or_insert_with(|| document.asset_clock(asset));
                     piece.edited_start_us =
                         edited_span(clock, piece.source_start_us, piece.source_end_us).map(|r| r.0);
                 }
@@ -1835,13 +1982,15 @@ pub(crate) mod tests {
             title: "Found".into(),
             idea: "An idea".into(),
             reason: String::new(),
-            pieces,
+            pieces: pieces
+                .into_iter()
+                .map(|(a, b)| ("rec".to_string(), a, b))
+                .collect(),
         };
         // One overlaps the clip made (left out); the other is new, with an id of its own and
         // the clips' look. The take short stays though it covers the same time.
         let shorts = with_found_clips(
             &document,
-            "rec.mic",
             vec![found(vec![(15 * S, 25 * S)]), found(vec![(30 * S, 45 * S)])],
         )
         .unwrap();
@@ -1854,14 +2003,11 @@ pub(crate) mod tests {
         assert_eq!(shorts[2].idea, "An idea");
         assert!(shorts[2].edit.is_none());
         // Nothing new: refused, so the list is never emptied or replaced.
-        assert!(
-            with_found_clips(&document, "rec.mic", vec![found(vec![(12 * S, 18 * S)])]).is_err()
-        );
+        assert!(with_found_clips(&document, vec![found(vec![(12 * S, 18 * S)])]).is_err());
         // A gathered pick plays its pieces in its order on its own timeline; one that takes a
         // piece of a clip made is left out, though its other piece is free.
         let shorts = with_found_clips(
             &document,
-            "rec.mic",
             vec![
                 found(vec![(40 * S, 50 * S), (25 * S, 30 * S)]),
                 found(vec![(52 * S, 58 * S), (18 * S, 22 * S)]),
@@ -2361,45 +2507,42 @@ pub(crate) mod tests {
         }
     }
 
+    /// 24 Dec, a clip of the GTA 6 edit: a piece ended 6 ms into the next shot, and its last
+    /// frame was black.
     #[test]
-    fn a_replay_leaves_the_ids_of_what_follows_alone() {
-        let base = doc(60 * S);
+    fn a_piece_ending_just_past_a_cut_leaves_no_empty_frame() {
+        let mut base = doc(60 * S);
+        base.sequence = crate::sequence::edit::apply(
+            &base.sequence,
+            &base.assets,
+            &crate::sequence::edit::SequenceEdit::DeleteRange {
+                ranges: vec![crate::zoom::EditedRange {
+                    start_us: 10 * S,
+                    end_us: 12 * S,
+                }],
+                ripple: Some(true),
+            },
+        )
+        .unwrap()
+        .0;
+        // 6 ms past the cut at 10 s at its end; the next starts 4 ms before it.
         let joined = join_slices(
             &base.sequence,
             &base.assets,
-            &[(10 * S, 14 * S), (40 * S, 44 * S)],
+            &[(5 * S, 10 * S + 6_000), (10 * S - 4_000, 15 * S)],
         );
-        let ids = |sequence: &Sequence| -> Vec<(String, u64)> {
-            sequence
-                .clips()
-                .map(|(_, c)| (c.id.clone(), c.start_us))
-                .collect()
-        };
-        let had = ids(&joined);
-        let (out, copies) = insert_replay(&joined, &base.assets, 2 * S, 4 * S, 0.5).unwrap();
-        assert_eq!(out.duration_us(), 12 * S);
-        // Every clip keeps its id, the second piece 4 s later; the replay's are new.
-        let now = ids(&out);
-        for (id, start) in &had {
-            let moved = if *start >= 4 * S {
-                start + 4 * S
-            } else {
-                *start
-            };
-            assert!(now.contains(&(id.clone(), moved)), "{id} {now:?}");
+        assert_eq!(joined.duration_us(), 10 * S);
+        for track in joined.tracks.iter().filter(|t| !t.clips.is_empty()) {
+            let mut at = 0;
+            for clip in &track.clips {
+                assert_eq!(clip.start_us, at, "no hole on {}", track.id);
+                at = clip.end_us();
+            }
+            assert_eq!(at, 10 * S);
         }
-        let video: Vec<&(String, String)> = copies
-            .iter()
-            .filter(|(new, _)| {
-                out.clips()
-                    .any(|(t, c)| c.id == *new && t.kind == crate::sequence::TrackKind::Video)
-            })
-            .collect();
-        assert!(!video.is_empty(), "{copies:?}");
-        for (new, origin) in video {
-            assert!(had.iter().any(|(id, _)| id == origin), "{origin}");
-            assert!(!had.iter().any(|(id, _)| id == new), "{new}");
-        }
+        // A cut further in than a sliver stays where it was asked.
+        let whole = join_slices(&base.sequence, &base.assets, &[(5 * S, 10 * S + 40_000)]);
+        assert_eq!(whole.duration_us(), 5 * S + 40_000);
     }
 
     #[test]
@@ -2417,7 +2560,7 @@ pub(crate) mod tests {
             sequence: own,
             ..Default::default()
         });
-        add_piece(&base, &mut clip, 40 * S, 44 * S).unwrap();
+        add_piece(&base, &mut clip, "rec", 40 * S, 44 * S).unwrap();
         let own = &clip.edit.as_ref().unwrap().sequence;
         assert_eq!(
             own.duration_us(),
@@ -2428,16 +2571,85 @@ pub(crate) mod tests {
         assert_eq!((clip.source_start_us, clip.source_end_us), (10 * S, 44 * S));
         crate::sequence::validate_sequence(own, &base.assets).unwrap();
         // The same words again, or words inside it, are refused.
-        assert!(add_piece(&base, &mut clip, 41 * S, 42 * S).is_err());
-        assert!(add_piece(&base, &mut clip, 12 * S, 14 * S).is_err());
+        assert!(add_piece(&base, &mut clip, "rec", 41 * S, 42 * S).is_err());
+        assert!(add_piece(&base, &mut clip, "rec", 12 * S, 14 * S).is_err());
+    }
+
+    /// 24 Dec: `clips add` with the second recording's words put in the first one's footage and
+    /// said it worked.
+    #[test]
+    fn a_clip_gathers_pieces_of_two_recordings() {
+        let mut base = doc(60 * S);
+        // The second half of the video is another recording, from its own start.
+        let mut second = base.assets[0].clone();
+        second.id = "rec2".into();
+        base.assets.push(second);
+        base.sequence = join_slices(
+            &base.sequence,
+            &base.assets,
+            &[(0, 30 * S), (30 * S, 60 * S)],
+        );
+        for clip in base.sequence.tracks.iter_mut().flat_map(|t| &mut t.clips) {
+            if clip.start_us >= 30 * S && clip.asset == "rec" {
+                clip.asset = "rec2".into();
+                clip.in_us -= 30 * S;
+            }
+        }
+        let plays = |clip: &Short| -> Vec<(String, u64)> {
+            clip.edit.as_ref().unwrap().sequence.tracks[0]
+                .clips
+                .iter()
+                .map(|c| (c.asset.clone(), c.in_us))
+                .collect()
+        };
+        let mut clip = short(10 * S, 14 * S);
+        // The same seconds of the other recording: not the words it has.
+        add_piece(&base, &mut clip, "rec2", 10 * S, 15 * S).unwrap();
+        assert_eq!(
+            plays(&clip),
+            [("rec".to_string(), 10 * S), ("rec2".to_string(), 10 * S)]
+        );
+        assert_eq!((clip.source_start_us, clip.source_end_us), (10 * S, 14 * S));
+        assert!(add_piece(&base, &mut clip, "rec2", 11 * S, 12 * S).is_err());
+        assert_eq!(video_sequence(&clip, &base).unwrap().duration_us(), 9 * S);
+        let mut listed = vec![clip.clone()];
+        attach_edited(&mut listed, &base);
+        assert_eq!(listed[0].pieces[1].edited_start_us, Some(40 * S));
+
+        arrange_pieces(&base, &mut clip, &[1, 0]).unwrap();
+        assert_eq!(plays(&clip)[0].0, "rec2");
+        // Only the other recording left: the clip is that one's now.
+        arrange_pieces(&base, &mut clip, &[0]).unwrap();
+        assert_eq!(clip.media.as_deref(), Some("rec2"));
+        assert_eq!((clip.source_start_us, clip.source_end_us), (10 * S, 15 * S));
+        assert_eq!(video_sequence(&clip, &base).unwrap().duration_us(), 5 * S);
+    }
+
+    #[test]
+    fn a_word_kept_in_part_still_ends_a_piece() {
+        let base = doc(60 * S);
+        let mut cut = base.clone();
+        cut.sequence = join_slices(
+            &base.sequence,
+            &base.assets,
+            &[(0, 10 * S), (11 * S, 60 * S)],
+        );
+        let clock = cut.asset_clock("rec");
+        // The first word starts inside the cut and ends after it.
+        let word = (10 * S + 800_000, 11 * S + 200_000);
+        let (a, b) = kept_ends(&clock, word, (14 * S, 15 * S)).unwrap();
+        assert_eq!((a, b), (11 * S, 15 * S));
+        let gone = (10 * S + 100_000, 10 * S + 500_000);
+        assert_eq!(kept_ends(&clock, gone, (14 * S, 15 * S)), Err(End::First));
+        assert_eq!(kept_ends(&clock, (5 * S, 6 * S), gone), Err(End::Last));
     }
 
     #[test]
     fn pieces_move_and_go_with_what_their_stretch_holds() {
         let base = doc(60 * S);
         let mut clip = short(10 * S, 20 * S);
-        add_piece(&base, &mut clip, 40 * S, 44 * S).unwrap();
-        add_piece(&base, &mut clip, 30 * S, 33 * S).unwrap();
+        add_piece(&base, &mut clip, "rec", 40 * S, 44 * S).unwrap();
+        add_piece(&base, &mut clip, "rec", 30 * S, 33 * S).unwrap();
         let spans = piece_spans(&clip, &base).unwrap();
         assert_eq!(
             spans,
@@ -2472,7 +2684,7 @@ pub(crate) mod tests {
         let mut history = EditHistory::new(doc(60 * S));
         let mut clip = short(40 * S, 50 * S);
         clip.media = Some("rec".into());
-        add_piece(&history.current, &mut clip, 10 * S, 20 * S).unwrap();
+        add_piece(&history.current, &mut clip, "rec", 10 * S, 20 * S).unwrap();
         history.set_shorts(0, vec![clip], dir.path()).unwrap();
         // The video then loses 12-14 s (inside the second piece) and 42-44 s (inside the
         // first); the clip's own timeline keeps them until it takes the video's cuts again.

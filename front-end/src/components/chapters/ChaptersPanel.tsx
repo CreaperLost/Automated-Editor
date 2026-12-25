@@ -22,6 +22,7 @@ import {
   useListKeysFor,
 } from "../ui";
 import { requestPanel } from "../layout/dockLayout";
+import { PartsList } from "./PartsList";
 
 /** YouTube's rules for description chapters. */
 const YOUTUBE_MIN_CHAPTERS = 3;
@@ -65,7 +66,7 @@ export const ChaptersPanel: React.FC = () => {
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [titles, setTitles] = useState<Record<string, string>>({});
-  const [chosenPage, setPage] = useState<"chapters" | "markers">("chapters");
+  const [chosenPage, setPage] = useState<"chapters" | "parts" | "markers">("chapters");
 
   const chapters = openedProject?.chapters ?? [];
   // Unfinished titles survive unrelated revisions (GAP-036): a draft goes when another project
@@ -158,12 +159,15 @@ export const ChaptersPanel: React.FC = () => {
     onRemove: ({ chapter }) => !busy && void save(chapters.filter((c) => c.id !== chapter.id)),
   });
   const markers = openedProject?.markers ?? [];
-  const page = markers.length > 0 ? chosenPage : "chapters";
+  const parts = openedProject?.parts ?? [];
+  // Parts show for a preset that places something for them (GTA 6: its myths).
+  const hasParts = parts.length > 0 || (openedProject?.partKinds ?? []).length > 0;
+  const page = (chosenPage === "markers" && markers.length > 0) || (chosenPage === "parts" && hasParts) ? chosenPage : "chapters";
 
   if (!openedProject) return null;
 
   const findWithAi = () =>
-    speechKey && void run("Finding chapters", (project) => api.projectChaptersGenerate(project.projectHandle, speechKey));
+    speechKey && void run("Finding chapters", (project) => api.projectChaptersGenerate(project.projectHandle));
   const total = Math.max(durationUs, 1);
 
   return (
@@ -190,15 +194,16 @@ export const ChaptersPanel: React.FC = () => {
             </>
           }
         >
-          {markers.length > 0 && (
-            <Tabs<"chapters" | "markers">
-              label="Chapters or markers"
+          {(markers.length > 0 || hasParts) && (
+            <Tabs<"chapters" | "parts" | "markers">
+              label="Chapters, parts or markers"
               size="sm"
               value={page}
               onChange={setPage}
               items={[
                 { value: "chapters", label: `Chapters ${placed.length}` },
-                { value: "markers", label: `Markers ${markers.length}` },
+                ...(hasParts ? [{ value: "parts" as const, label: `Parts ${parts.length}` }] : []),
+                ...(markers.length > 0 ? [{ value: "markers" as const, label: `Markers ${markers.length}` }] : []),
               ]}
             />
           )}
@@ -236,7 +241,9 @@ export const ChaptersPanel: React.FC = () => {
           {error}
         </p>
       )}
-      {page === "markers" ? (
+      {page === "parts" ? (
+        <PartsList seek={seek} />
+      ) : page === "markers" ? (
         <MarkerNotes markers={markers} busy={!!busy} run={run} seek={seek} />
       ) : chapters.length === 0 ? (
         speechKey ? (

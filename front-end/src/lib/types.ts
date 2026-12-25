@@ -1079,7 +1079,7 @@ export interface Palette {
 export interface TypePart {
   label: string;
   description: string;
-  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont };
+  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont; marked?: StyleFont };
   ground: string;
   [token: string]: unknown;
 }
@@ -1128,6 +1128,8 @@ export interface StyleFont {
 export interface Style {
   /** The parts it joins, by name. */
   parts: { colours: string; type: string; motion: string };
+  /** The one colour set it is made for; absent, the project's own. */
+  colorSet?: ColorSet | null;
   /** The style's own logo file, or a full path to copy in when saving. */
   logo?: string | null;
   graphics: GraphicsLook;
@@ -2254,6 +2256,10 @@ export interface OpenedProject {
   /** Timeline markers, with where they play now. */
   markers?: Marker[];
   shorts?: Short[];
+  /** The video's parts (AUTO-4), with where each moment plays now. */
+  parts?: VideoPart[];
+  /** The kinds of parts its preset places something for. */
+  partKinds?: PartKind[];
   /** Screen effects (blur, hide, spotlight, magnifier, dim or blur behind a graphic). */
   effects?: ScreenEffect[];
   /** Auto-zoom settings; absent: the defaults. */
@@ -2821,6 +2827,51 @@ export interface Chapter {
   editedUs?: number | null;
 }
 
+/** A moment of a recording, so it stays on it through cuts. */
+export interface MediaMoment {
+  media: string;
+  sourceUs: number;
+  /** Where it plays; absent when cut. Filled in by the backend. */
+  editedUs?: number | null;
+}
+
+export type PartKind = "myth" | "mission" | "step";
+
+/** One of the video's parts (AUTO-4): where it starts and, for a myth, where it is answered. */
+export interface VideoPart {
+  id: string;
+  kind: PartKind;
+  number: number;
+  title: string;
+  at: MediaMoment;
+  /** Where its title is said, when that is after the start. */
+  said?: MediaMoment;
+  answers?: { at: MediaMoment; isTrue: boolean; quick?: boolean }[];
+}
+
+/** A part as the app takes it: times on the edited timeline. */
+export interface PartInput {
+  kind: PartKind;
+  number: number | null;
+  title: string;
+  atUs: number;
+  saidUs: number | null;
+  answers: { atUs: number; isTrue: boolean; quick: boolean }[];
+}
+
+/** What placing the parts did. */
+export interface PartsPlaced {
+  project: OpenedProject;
+  parts: {
+    label: string;
+    title: string;
+    atUs: number;
+    pieces: { name: string; atUs: number; sound?: string; kept: boolean }[];
+    notes: string[];
+  }[];
+  notes: string[];
+}
+
 /** A timeline marker to come back to (UI-2), anchored in source time so it follows cuts. */
 export interface Marker {
   id: string;
@@ -2958,7 +3009,7 @@ export interface Short {
   /** What it is about: the premise a clip gathered from anywhere serves. */
   idea?: string;
   /** A clip gathered from several stretches of the video, in play order (source time). */
-  pieces?: { sourceStartUs: number; sourceEndUs: number; /** Where it starts in the video now; absent when cut from it since. */ editedStartUs?: number }[];
+  pieces?: { /** The recording it is from, when not the clip's own. */ media?: string; sourceStartUs: number; sourceEndUs: number; /** Where it starts in the video now; absent when cut from it since. */ editedStartUs?: number }[];
   /** How long it plays now. */
   lengthUs?: number;
   /** Absent when an end was cut from the video. Filled in by the backend. */
@@ -3097,6 +3148,78 @@ export interface McpAppState {
 export interface ToolGroup {
   group: string;
   tools: { name: string; summary: string; online: boolean }[];
+}
+
+/** How far a video is, worked out from its project. */
+export type VideoStage = "idea" | "recorded" | "editing" | "ready" | "published";
+
+/** One project as Home lists it. */
+export interface HomeVideo {
+  path: string;
+  name: string;
+  stage: VideoStage;
+  /** Its folder is gone. */
+  missing: boolean;
+  changedAtMs: number;
+  durationUs: number;
+  /** The recording folders it uses. */
+  recordings: string[];
+  shorts: number;
+  clips: number;
+  exportedAt?: string;
+  changedSinceExport: boolean;
+  upload?: "published" | "scheduled" | "submitted" | "submitting";
+  visibility?: string;
+  faceless?: "long" | "short";
+}
+
+/** A recording made with AeroShoot. */
+export interface RecordingFile {
+  path: string;
+  name: string;
+  createdAtMs: number;
+  durationUs: number;
+  /** It ended as it should. */
+  finished: boolean;
+  screen: boolean;
+  camera: boolean;
+  microphone: boolean;
+  computerSound: boolean;
+}
+
+/** What AeroShoot can record (its `devices` answer). */
+export interface RecorderDevices {
+  sources: { id: string; name: string; sourceType: "display" | "window" | "application"; width: number; height: number }[];
+  cameras: { id: string; name: string; isDefault: boolean; formats?: { width: number; height: number; fps: number }[] }[];
+  mics: { id: string; name: string; isDefault: boolean }[];
+}
+
+/** How AeroShoot's session stands (its `status` answer); absent values come as null. */
+export interface RecorderSession {
+  state: "idle" | "preparing" | "recording" | "paused" | "stopping" | "completed" | "error";
+  elapsedUs: number;
+  projectPath?: string | null;
+  firstTerminalError?: { message: string } | null;
+  micLastSampleAgeMs?: number | null;
+  cameraLastSampleAgeMs?: number | null;
+  /** Its own window is open. */
+  window: boolean;
+  /** Page Up starts what is chosen. */
+  armed: boolean;
+  /** Page Up and Page Down belong to this recording. */
+  keys: boolean;
+  problem?: string | null;
+  /** The recording that ended last. */
+  finished?: { projectPath: string; durationUs: number } | null;
+}
+
+export interface RecorderView {
+  installed: boolean;
+  version?: string;
+  /** It can be driven from the Record page; else it is only opened. */
+  driven: boolean;
+  /** While connected. */
+  session?: RecorderSession;
 }
 
 export interface McpStatus {

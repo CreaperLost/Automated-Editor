@@ -74,8 +74,8 @@ Treat as settled; don't ask again.
   larger plans (7 Dec).
 - App first: improve the app, exposing each feature as an MCP tool or action as it is built.
 - Rules with a fixed number or order go into the app's code, not into prompts (23 Dec). The review
-  of the whole agent side ([AUTO-4](ROADMAP.md#auto-4)) is discussed with George before anything of
-  it is built.
+  of the whole agent side ([AUTO-4](ROADMAP.md#auto-4)) is discussed with George before more of it
+  is built than [the four pieces of 24 Dec](architecture.md#auto-4-built).
 - **No chat inside the app.** A chat on the user's ChatGPT plan was planned and dropped the same
   day (23 Dec). The user's own agent over MCP is the way, through `aeroedits --mcp-stdio` and a
   per-user pipe or socket; no HTTP mode.
@@ -106,7 +106,7 @@ Treat as settled; don't ask again.
 - Styles are our own (23 Dec): each blends ideas from several creators and adds something new, never
   a copy of one. A style is not tied to a channel: any channel can use any style. A style is only the
   look; the preset says which graphics a genre uses and when ([KIT-15](architecture.md#kit-15-built)). No
-  graphics are joined because they look alike: each is unique to George ([KIT-14](ROADMAP.md#kit-14)).
+  graphics are joined because they look alike: each is unique to George ([KIT-14](architecture.md#kit-14-built)).
 - Copying graphics (8 Dec): reasons first. Why each graphic shows is kept in the preset as a
   playbook; saved graphics are examples under each reason ([KIT-13](architecture.md#kit-13)).
   Proposed graphics are shown as a picture board first ([KIT-12](ROADMAP.md#kit-12)). A style
@@ -227,6 +227,5 @@ and audio paths, installers and real recordings need their target computer.
 
 None of these blocks other work.
 
-1. **[AUTO-4](ROADMAP.md#auto-4):** the talk about the agent side. Explained to him on 24 Dec; the
-   [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read. Decided: the list of parts is general. Open: the
-   order, and what each kind of part gets.
+1. **[AUTO-4](ROADMAP.md#auto-4):** what missions and steps get from the [list of parts](ROADMAP.md#auto-4-parts), and which
+   piece is next. The [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read.

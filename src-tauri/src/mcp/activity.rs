@@ -97,6 +97,7 @@ fn sentence(tool: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) 
         },
         "captions" => "Editing the captions",
         "chapters" => "Making chapters",
+        "parts" => "Placing the video's parts",
         "effects" => match op {
             "list" => "Looking at the effects",
             "remove" => "Removing an effect",

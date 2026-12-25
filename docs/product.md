@@ -36,8 +36,8 @@ cost per accepted video, including rendering, corrections and human review.
 | Agent activity | The Agent panel and a pill in the top bar say in plain words what the user's agent is doing and for how long, when a step may be stuck, and how far its plan is; a rewritten graphic is announced over the preview ([AGT-6](architecture.md#agt-6)). |
 | Preset Run | The app runs initial scan/transcription/cleanup steps on request, guarded, with local steps by default and online steps only when allowed for the run. For a faceless production it runs the app-owned steps of its stage (reading the reports, the visuals check, opening sound and music) and never a paid one. It stops where the method asks or the agent takes over; it does not start an agent session. |
 
-Faceless production, research/watchlist/demand, script/review validation, narration, Broadsheet
-style/image library and visual coverage checks are implemented. App-wide packages include
+Faceless production, research/watchlist/demand, script/review validation, narration, the ink
+image library and visual coverage checks are implemented. App-wide packages include
 title, description, tags, disclosure, chapters and image/frame thumbnails; Zernio requests
 private, scheduled or draft uploads with a retry journal. What is left is in the
 [Roadmap](ROADMAP.md#fcl). Architecture owns the [implementation](architecture.md#faceless-productions-and-publishing).
@@ -126,7 +126,8 @@ measured evidence that AeroEdits lacks something.
 
 ## Out of scope
 
-No second renderer, public marketplace, screen recorder inside the editor, automatic folder
+No second renderer, public marketplace, recording in the editor's own process (AeroShoot records,
+[driven from the Record page](architecture.md#stu-5-built)), automatic folder
 watch, automatic secret detection or translated subtitles (DLV-4, dropped 1 Nov). Avatars, live collaboration, cloud rendering and an expanded model
 catalogue are deferred. Re-voicing/lip sync stay paused until a suitable local, commercially
 licensed stack exists. After Effects integration is not scheduled.

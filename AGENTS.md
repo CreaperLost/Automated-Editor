@@ -37,6 +37,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
+| `src-tauri/src/home.rs`, `recorder.rs` | Home's videos and their stages, the recordings list; driving AeroShoot from the Record page |
 | `src-tauri/src/jobs.rs`, `tied.rs` | The list of background work every slow task reports to; child programs that end with the app |
 | `src-tauri/src/check.rs`, `check/` | `check`: what is wrong with an edit before export |
 | `src-tauri/src/effects.rs`, `hype.rs`, `moments.rs` | Screen effects; the hype pass; finding jokes, fails and wins |
@@ -73,6 +74,7 @@ bash scripts/test-all.sh         # everything below
 | Clippy (gate) | `cd src-tauri && cargo clippy --lib -- -D warnings` (no warnings; four style lints are allowed crate-wide in `lib.rs`) |
 | Desktop shell compiles | `cd src-tauri && cargo check --features tauri-app` (needs `front-end/dist`, i.e. `npm run build`, and the WebKitGTK libs) |
 | Doc links | `python3 scripts/check_doc_links.py --all` |
+| Roadmap kept up (gate) | `python3 scripts/roadmap_status.py --check` |
 
 You cannot run the GUI in a cloud session. The smoke test plus frame snapshots are how you
 show that a pipeline change works; describe what the frames show in the PR.
@@ -114,6 +116,11 @@ show that a pipeline change works; describe what the frames show in the PR.
   (screenshots, frames); a CI artifact is a zip and hard to open on a phone.
 - Anything the next session must know goes into the repository (HANDOFF for decisions, ROADMAP for
   work, ARCHITECTURE for what was built). Memory notes on George's PC don't exist in the cloud.
+- **The roadmap never falls behind the work** (George, 25 Dec). Before saying what is done or next, or starting an
+  item, run `python scripts/roadmap_status.py` (`python3` on Linux and Mac): work on other branches and in other
+  folders is not on your copy of the roadmap. A commit that changes the app updates `docs/ROADMAP.md` in the same
+  commit, or says why not in its message (`Roadmap: a bug fix, no item`). When work stops half way, its item says
+  so, with the branch. `test-all.sh` and every PR check this.
 - Work in batches: 2 or 3 heavy features on one branch, then one PR. Once a PR is open only fixes for
   it go in; new notes and features go to the next batch, on a new branch. At most one PR open and one
   batch in progress (George, 23 Dec). Never push to `main`, never force-push, never

@@ -9,6 +9,9 @@ import {
   PresetVersion,
   PresetWorkflow,
   OpenedProject,
+  HomeVideo,
+  RecorderView,
+  RecordingFile,
   ColorSet,
   PublishAccounts,
   PublishPackage,
@@ -79,6 +82,8 @@ import {
   TranscriptCutSuggestion,
   AiProvider,
   Chapter,
+  PartInput,
+  PartsPlaced,
   Marker,
   SpendView,
   Short,
@@ -209,6 +214,23 @@ export const PREVIEW_FRAME_HEADER = 16;
 // One wrapper per command registered in src-tauri/src/lib.rs.
 export const api = {
   openProject: (path: string) => invokeTauri<OpenedProject>("open_project", { path }),
+  /** Home's videos, each with its stage; `recent` adds projects kept outside the usual folders. */
+  homeVideos: (recent: string[]) => invokeTauri<HomeVideo[]>("home_videos", { recent }),
+  /** A project's or a recording's picture as a data URL, or null. */
+  homePicture: (path: string) => invokeTauri<string | null>("home_picture", { path }),
+  /** The recordings AeroShoot saved, newest first. */
+  recordingsList: () => invokeTauri<RecordingFile[]>("recordings_list"),
+  /** Puts a recording at the end of the open video. */
+  projectRecordingAdd: (projectHandle: string, path: string) => invokeTauri<OpenedProject>("project_recording_add", { projectHandle, path }),
+  /** How AeroShoot stands, without starting it. */
+  recorderView: () => invokeTauri<RecorderView>("recorder_view"),
+  /** Connects to AeroShoot, starting it without a window if needed. */
+  recorderConnect: () => invokeTauri<RecorderView>("recorder_connect"),
+  recorderAsk: <T>(request: { cmd: string } & Record<string, unknown>) => invokeTauri<T>("recorder_ask", { request }),
+  /** The Record page closed: an idle recorder may quit. */
+  recorderLetGo: () => invokeTauri<void>("recorder_let_go"),
+  /** Opens AeroShoot's own window. */
+  recorderOpen: () => invokeTauri<void>("recorder_open"),
   closeProject: (projectHandle: string) => invokeTauri<void>("close_project", { projectHandle }),
   /** A sound's whole waveform (`<asset>.<stream>`), a bar every 20 ms or so, on its own time;
    *  each clip draws its part. */
@@ -1008,9 +1030,11 @@ export const api = {
       expectedRevision,
       chapters: chapters.map(({ id, sourceUs, title, media }) => ({ id, sourceUs, title, media })),
     }),
-  /** Asks the AI provider for chapters from a track's transcript. */
-  projectChaptersGenerate: (projectHandle: string, trackId: string) =>
-    invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle, trackId }),
+  /** Places what the preset gives each part of the video, in place of what the last list placed (one undo step). */
+  projectPartsPlace: (projectHandle: string, expectedRevision: number, parts: PartInput[]) =>
+    invokeTauri<PartsPlaced>("project_parts_place", { projectHandle, expectedRevision, parts }),
+  /** Asks the AI provider for chapters from everything said in the edit, in every recording. */
+  projectChaptersGenerate: (projectHandle: string) => invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle }),
   /** The check before export, of the edit as it is now (or of a short, as its export plays it). */
   projectCheck: (projectHandle: string, shortId?: string) => invokeTauri<CheckReport>("project_check", { projectHandle, shortId }),
   /** What the graphics' frames show: slower than the check, as it draws them (and waits for their renders). */
@@ -1029,9 +1053,6 @@ export const api = {
   /** Frames a clip's screen (or a piece's, from 1) by hand; `framing` null goes back to the clip's own (GAM-1). */
   projectClipFrame: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, framing: ScreenFraming | null) =>
     invokeTauri<OpenedProject>("project_clip_frame", { projectHandle, expectedRevision, clip, piece, framing }),
-  /** Plays the last `seconds` of a clip (or a piece) again right after, at `speed`, with no sound (GAM-1). */
-  projectClipReplay: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, seconds: number, speed: number) =>
-    invokeTauri<OpenedProject>("project_clip_replay", { projectHandle, expectedRevision, clip, piece, seconds, speed }),
   /** A new clip of two clips or pieces stacked, top and bottom, lined up on a moment in each (GAM-1). */
   projectClipStack: (projectHandle: string, expectedRevision: number, title: string, top: StackPart, bottom: StackPart) =>
     invokeTauri<OpenedProject>("project_clip_stack", { projectHandle, expectedRevision, title, top, bottom }),
@@ -1042,8 +1063,7 @@ export const api = {
       shorts: shorts.map(({ editedStartUs: _s, editedEndUs: _e, ...short }) => short),
     }),
   /** Asks the AI provider for moments that work as shorts; replaces the shorts list. */
-  projectShortsGenerate: (projectHandle: string, trackId: string) =>
-    invokeTauri<OpenedProject>("project_shorts_generate", { projectHandle, trackId }),
+  projectShortsGenerate: (projectHandle: string) => invokeTauri<OpenedProject>("project_shorts_generate", { projectHandle }),
   projectShortExport: (projectHandle: string, shortId: string, settings: ExportSettings, queue = false) =>
     invokeTauri<ExportStatus>("project_short_export", { projectHandle, shortId, settings, queue }),
   /** Exports the whole video as a 9:16 version: stacked as a short, the screen following the work. */

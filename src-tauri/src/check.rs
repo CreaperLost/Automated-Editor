@@ -16,6 +16,8 @@ mod said_shown;
 
 /// A gap in the picture shorter than this (a frame at 30 fps) never reaches a frame.
 const BLACK_MIN_US: u64 = 34_000;
+/// A hole in the picture this short still shows as a black flash when a frame falls in it.
+const HOLE_MIN_US: u64 = 1_000;
 /// A piece of the edit between two cuts shorter than this, with no word in it, is a blip.
 const FRAGMENT_MAX_US: u64 = 300_000;
 /// Without a transcript only a piece too short to hold a word counts as a blip.
@@ -385,6 +387,19 @@ fn missing_media(out: &mut Builder, document: &EditDocument, missing: &[&str]) {
     }
 }
 
+/// `report` with only the fixes a clip can take: those on its own timeline (`own_timeline`), or
+/// none (the video's 9:16 version). The others change the whole video.
+pub fn with_clip_fixes(mut report: CheckReport, own_timeline: bool) -> CheckReport {
+    for finding in &mut report.findings {
+        let there = matches!(finding.fix, Some(Fix::Cut { .. } | Fix::HoldClip { .. }));
+        if !(own_timeline && there) {
+            finding.fix = None;
+            finding.fix_label = None;
+        }
+    }
+    report
+}
+
 /// Stretches where no visible video track shows anything: black frames.
 fn picture_gaps(out: &mut Builder, document: &EditDocument) {
     let duration = document.duration_us();
@@ -409,7 +424,7 @@ fn picture_gaps(out: &mut Builder, document: &EditDocument) {
     if cursor < duration {
         gaps.push((cursor, duration));
     }
-    for (a, b) in gaps.into_iter().filter(|(a, b)| b - a >= BLACK_MIN_US) {
+    for (a, b) in gaps.into_iter().filter(|(a, b)| b - a >= HOLE_MIN_US) {
         let empty = document.sequence.tracks.iter().all(|t| t.is_free(a, b));
         let finding = out.push(
             Kind::BlackFrames,
@@ -503,33 +518,56 @@ pub(crate) fn pieces(clock: &TimelineMapper) -> Vec<Piece> {
     out
 }
 
-/// The clock the cuts are counted on, with its sound's key: the first speech on the timeline,
-/// else the first recording's picture.
-pub(crate) fn edit_clock(document: &EditDocument) -> Option<(Option<String>, TimelineMapper)> {
-    let mic = document.sequence.audio_tracks().find_map(|track| {
-        track.clips.iter().find(|clip| {
-            crate::sequence::clip_role(&document.assets, track, clip) == Some(Role::Mic)
-        })
-    });
-    if let Some(clip) = mic {
-        return Some((
-            Some(clip.source().key()),
-            document.stream_clock(&clip.source()),
-        ));
+/// The clocks the cuts are counted on, each with its sound's key: every voice's on the
+/// timeline, in the order they are first heard, else every recording's picture.
+pub(crate) fn edit_clocks(document: &EditDocument) -> Vec<(Option<String>, TimelineMapper)> {
+    let mut voices: Vec<(u64, crate::sequence::StreamRef)> = Vec::new();
+    for track in document.sequence.audio_tracks() {
+        for clip in &track.clips {
+            if crate::sequence::clip_role(&document.assets, track, clip) != Some(Role::Mic) {
+                continue;
+            }
+            match voices.iter_mut().find(|(_, s)| *s == clip.source()) {
+                Some(known) => known.0 = known.0.min(clip.start_us),
+                None => voices.push((clip.start_us, clip.source())),
+            }
+        }
     }
-    let recording = document.assets.iter().find(|a| a.is_recording())?;
-    Some((None, document.picture_clock(&recording.id)))
+    voices.sort_by_key(|v| v.0);
+    if !voices.is_empty() {
+        return voices
+            .into_iter()
+            .map(|(_, source)| (Some(source.key()), document.stream_clock(&source)))
+            .collect();
+    }
+    document
+        .assets
+        .iter()
+        .filter(|a| a.is_recording())
+        .map(|a| (None, document.picture_clock(&a.id)))
+        .collect()
 }
 
 fn cuts(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, TimelineMapper)]) {
-    let Some((key, mapper)) = edit_clock(document) else {
-        return;
-    };
-    let pieces = pieces(&mapper);
+    // Two microphones of one recording have the same cuts: each blip is said once.
+    let mut told: Vec<(u64, u64)> = Vec::new();
+    for (key, mapper) in edit_clocks(document) {
+        cuts_of(out, &mut told, key.as_deref(), &pieces(&mapper), speech);
+    }
+}
+
+/// The cuts of one voice.
+fn cuts_of(
+    out: &mut Builder,
+    told: &mut Vec<(u64, u64)>,
+    key: Option<&str>,
+    pieces: &[Piece],
+    speech: &[(Transcript, TimelineMapper)],
+) {
     // The words of that sound, when it is transcribed.
     let texts: Option<Vec<(u64, u64, &str)>> = speech
         .iter()
-        .find(|(t, _)| key.as_deref() == Some(t.track_id.as_str()))
+        .find(|(t, _)| key == Some(t.track_id.as_str()))
         .map(|(t, _)| {
             t.words
                 .iter()
@@ -538,7 +576,7 @@ fn cuts(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
                 .collect()
         });
     if let Some(texts) = &texts {
-        said_twice(out, &pieces, texts);
+        said_twice(out, pieces, texts);
     }
     let words: Option<Vec<(u64, u64)>> = texts
         .as_ref()
@@ -555,7 +593,26 @@ fn cuts(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
             }
             None => length < FRAGMENT_NO_WORDS_MAX_US,
         };
-        if blip {
+        // Someone else talks there: no blip.
+        let others = || {
+            speech
+                .iter()
+                .filter(|(t, _)| key != Some(t.track_id.as_str()))
+                .any(|(t, mapper)| {
+                    t.words
+                        .iter()
+                        .filter(|w| w.kind == WordKind::Word)
+                        .filter_map(|w| {
+                            mapper.source_to_edited_us(
+                                w.source_start_us + (w.source_end_us - w.source_start_us) / 2,
+                            )
+                        })
+                        .any(|at| (piece.edited_start..piece.edited_end).contains(&at))
+                })
+        };
+        let at = (piece.edited_start, piece.edited_end);
+        if blip && !told.contains(&at) && !others() {
+            told.push(at);
             out.push(
                 Kind::Fragment,
                 Severity::Warning,
@@ -590,7 +647,15 @@ fn comparable(text: &str) -> String {
         .collect()
 }
 
-/// Whether the words up to here are a finished sentence, so the same words after it were most
+/// Words people say twice on purpose ("πω πω", "ωχ ωχ", "σιγά σιγά", "no no"), as
+/// [`crate::transcript::edit::normalize`] writes them: 10 of 12 warnings on a Greek edit were
+/// these (24 Dec).
+const SAID_IN_PAIRS: &str =
+    "πω ωχ ωπ ωπα οπα ω ωω α αχ χα χι χο μπα βου μπαμ σιγα λιγο πολυ γρηγορα \
+    ελα αντε παμε ναι οχι καλα πρωτα ισα μολις μπραβο ωραια \
+    no yes yeah oh wow ha haha hey bye okay ok go very really boom";
+
+/// The words up to here are a finished sentence, so the same words after it were most
 /// likely meant ("It caught fire. It caught fire!", "No? No, only...").
 fn ends_sentence(text: &str) -> bool {
     let text = text.trim_end_matches(|c: char| c.is_whitespace() || "\"'”’»)".contains(c));
@@ -627,6 +692,14 @@ fn said_twice(out: &mut Builder, pieces: &[Piece], words: &[(u64, u64, &str)]) {
         let Some(n) = longest else {
             continue;
         };
+        // "Πω ‖ πω": a pause between the two was cut, not a false start.
+        let in_pairs = |word: &String| {
+            let word = crate::transcript::edit::normalize(word);
+            SAID_IN_PAIRS.split_whitespace().any(|w| w == word)
+        };
+        if after[..n].iter().all(in_pairs) {
+            continue;
+        }
         let phrase = after[..n].join(" ");
         out.push(
             Kind::SaidTwice,
@@ -660,9 +733,6 @@ pub(crate) fn blips_after(
     if max_us == 0 {
         return Vec::new();
     }
-    let Some((_, mapper)) = edit_clock(document) else {
-        return Vec::new();
-    };
     let speech = speech_transcripts(root, document);
     let max_us = match speech.is_empty() {
         true => max_us.min(FRAGMENT_NO_WORDS_MAX_US),
@@ -682,9 +752,23 @@ pub(crate) fn blips_after(
         })
         .collect();
     let cuts = crate::ranges::merge(cuts.iter().copied().filter(|(a, b)| a < b).collect());
+    let blips = edit_clocks(document)
+        .iter()
+        .flat_map(|(_, mapper)| blips_between(&pieces(mapper), &cuts, max_us, &kept))
+        .collect();
+    crate::ranges::merge(blips)
+}
+
+/// Those of one voice, whose `pieces` play now: `kept` are the words of every voice.
+fn blips_between(
+    pieces: &[Piece],
+    cuts: &[(u64, u64)],
+    max_us: u64,
+    kept: &[(u64, u64)],
+) -> Vec<(u64, u64)> {
     // What plays once the cuts are made, with whether a cut comes right before and after it.
     let mut left: Vec<(u64, u64, bool, bool)> = Vec::new();
-    for piece in pieces(&mapper) {
+    for piece in pieces {
         let (from, to) = (piece.edited_start, piece.edited_end);
         let mut start = from;
         let mut cut_before = piece.cut_before || cuts.iter().any(|&(_, b)| b == from);
@@ -806,7 +890,7 @@ fn pace_choices(document: &EditDocument) -> (Option<u64>, Option<u64>) {
 /// video tracks coming and going (graphics, B-roll, camera) and layout switches. Sorted.
 fn picture_changes(document: &EditDocument) -> Vec<u64> {
     let mut at: Vec<u64> = Vec::new();
-    if let Some((_, clock)) = edit_clock(document) {
+    for (_, clock) in edit_clocks(document) {
         at.extend(
             pieces(&clock)
                 .iter()
@@ -1401,12 +1485,10 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
         seen.push(&asset.id);
         let dir = crate::graphics::folder(root, &asset.id);
         // One look per video (GFX-5): pictures drawn for another look than the graphic's style.
-        let style_name = crate::graphics::read_source(&dir)
+        let own = crate::graphics::read_source(&dir)
             .ok()
-            .and_then(|s| s.style)
-            .unwrap_or_else(|| document.style.clone());
-        let style = crate::style::store::resolve(&style_name);
-        let look = crate::image_library::look_for(&style, document.color_set);
+            .and_then(|s| s.style);
+        let look = crate::image_library::look_of(document, own.as_deref());
         let strangers = crate::image_library::other_looks_in(&dir, &look.id);
         if !strangers.is_empty() {
             let names: Vec<String> = strangers.iter().map(|i| i.file_name()).collect();
@@ -1415,11 +1497,10 @@ fn image_licences(out: &mut Builder, root: &Path, document: &EditDocument) {
                 Severity::Warning,
                 format!("\"{}\" mixes in another look's pictures", asset.name),
                 format!(
-                    "{} {} drawn for another look than style {}'s ({}). Swap {} for the {} \
+                    "{} {} drawn for another look than this video's ({}). Swap {} for the {} \
                      look's.",
                     names.join(", "),
                     if names.len() == 1 { "is" } else { "are" },
-                    style.name,
                     look.id,
                     if names.len() == 1 { "it" } else { "them" },
                     look.id
@@ -1554,7 +1635,8 @@ fn graphic_fonts(out: &mut Builder, root: &Path, document: &EditDocument) {
             // A family the style carries as a file is loaded by the render.
             let kit = crate::style::store::resolve(&style_name).kit();
             let fonts = &kit.type_.fonts;
-            if [&fonts.title, &fonts.body]
+            if fonts
+                .each()
                 .iter()
                 .any(|f| f.family.eq_ignore_ascii_case(&family) && f.file.is_some())
             {
@@ -1644,9 +1726,17 @@ fn graphic_sample_text(out: &mut Builder, root: &Path, document: &EditDocument) 
             continue;
         }
         seen.push(&asset.id);
-        let Some(left) = template_example_left(&crate::graphics::folder(root, &asset.id)) else {
+        let dir = crate::graphics::folder(root, &asset.id);
+        let Some(left) = template_example_left(&dir) else {
             continue;
         };
+        // Its words are the video's own chapters.
+        let html = std::fs::read_to_string(dir.join(crate::graphics::ENTRY)).unwrap_or_default();
+        if crate::graphics::read_source(&dir)
+            .is_ok_and(|s| crate::graphics::place::fills_parts(&html, &s.variables, document))
+        {
+            continue;
+        }
         out.push(
             Kind::GraphicSampleText,
             Severity::Warning,
@@ -1892,8 +1982,8 @@ const REPEAT_MIN_US: u64 = 1_000_000;
 
 /// The same part of one recording or video shown twice, at different moments: a viewer sees the
 /// scene again. Stills and graphics repeat freely; two copies on screen at once (a background
-/// copy under the picture) are a look, not a repeat; nor is a copy played slower, a replay
-/// (GAM-1); nor is an opening teaser, the hook the retention review copies to the start (RET-2).
+/// copy under the picture) are a look, not a repeat; nor is a copy played slower
+/// (slow motion); nor is an opening teaser, the hook the retention review copies to the start (RET-2).
 /// The screen and the camera of one moment are one repeat, not two.
 fn repeated_footage(out: &mut Builder, document: &EditDocument) {
     let mut shown: std::collections::BTreeMap<(&str, &str), Vec<&crate::sequence::Clip>> =
@@ -2283,7 +2373,7 @@ mod tests {
             "{}",
             repeats[0].detail
         );
-        // Played again slower, it is a replay.
+        // Played again slower, it is slow motion on purpose.
         let last = doc.sequence.tracks[video].clips.len() - 1;
         doc.sequence.tracks[video].clips[last].speed = 0.5;
         doc.sequence.tracks[video].clips[last].duration_us = 8 * S;
@@ -2540,6 +2630,11 @@ mod tests {
             (["Λοιπόν", "όχι;"], ["Όχι,", "μόνο"], false),
             (["it", "was"], ["it", "was"], true),
             (["I", "was..."], ["I", "was"], true),
+            // Said in pairs, however it is written.
+            (["και", "πω,"], ["πω", "φίλε"], false),
+            (["πάμε", "Σιγά"], ["σιγά,", "εδώ"], false),
+            (["and", "no"], ["no,", "wait"], false),
+            (["every", "single"], ["single", "one"], true),
         ] {
             let dir = tempfile::tempdir().unwrap();
             save_words(
@@ -2625,6 +2720,39 @@ mod tests {
                 end_us: 6 * S
             })
         );
+    }
+
+    /// 24 Dec: a 6 ms hole between two pieces of a clip flashed black and `check` was silent.
+    #[test]
+    fn a_hole_shorter_than_a_frame_is_told_and_a_clip_can_close_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = document(20);
+        doc.audio.normalize = false;
+        let edit = SequenceEdit::DeleteRange {
+            ranges: vec![EditedRange {
+                start_us: 5 * S,
+                end_us: 5 * S + 6_000,
+            }],
+            ripple: Some(false),
+        };
+        doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &edit)
+            .unwrap()
+            .0;
+        let report = run(dir.path(), &doc, &[]);
+        let fixes = |report: &CheckReport| -> Vec<Fix> {
+            report
+                .findings
+                .iter()
+                .filter_map(|f| f.fix.clone())
+                .collect()
+        };
+        let hole = Fix::Cut {
+            start_us: 5 * S,
+            end_us: 5 * S + 6_000,
+        };
+        assert!(fixes(&report).contains(&hole));
+        assert_eq!(fixes(&with_clip_fixes(report.clone(), true)), [hole]);
+        assert!(fixes(&with_clip_fixes(report, false)).is_empty());
     }
 
     #[test]

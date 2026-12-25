@@ -297,21 +297,9 @@ pub(crate) fn game_sounds(document: &EditDocument) -> Vec<String> {
     keys.into_iter().map(|k| k.1).collect()
 }
 
-/// The words of `key`'s transcript that are kept, on `document`'s timeline, in order.
-fn edited_words(
-    document: &EditDocument,
-    root: &std::path::Path,
-    key: &str,
-) -> Vec<(u64, u64, String)> {
-    let transcript = crate::transcript::store::load_transcript(root, key)
-        .ok()
-        .flatten();
-    let (Some(transcript), Ok(clock)) = (transcript, document.transcript_clock(key)) else {
-        return Vec::new();
-    };
-    let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-    let mut words: Vec<(u64, u64, String)> = view
-        .words
+/// The kept words among `words`, as the board shows them: start, end and text.
+fn shown(words: Vec<crate::transcript::edit::TranscriptViewWord>) -> Vec<(u64, u64, String)> {
+    words
         .into_iter()
         .filter_map(|w| {
             Some((
@@ -320,9 +308,7 @@ fn edited_words(
                 w.word.text.trim().into(),
             ))
         })
-        .collect();
-    words.sort_by_key(|w| w.0);
-    words
+        .collect()
 }
 
 fn db(level: f32) -> f32 {
@@ -414,16 +400,24 @@ impl Facts {
         }
         facts.graphics.sort_by_key(|g| g.0);
         facts.chapters = crate::chapters::timeline(&document.chapters, document);
-        if let Some(key) = stream {
-            facts.words = edited_words(document, root, key);
+        // Everything said on this timeline, by every voice, or only by sound `stream`.
+        let speech = crate::transcript::speech::Speech::read(root, document, stream).ok();
+        if let Some(speech) = &speech {
+            facts.words = crate::transcript::speech::in_order(
+                speech.kept().into_iter().map(|(_, words)| shown(words)),
+                |w| w.0,
+            );
+            // GAM-6: what the game says, in every recording whose game sound is transcribed.
+            let games = game_sounds(document);
+            facts.game_words = crate::transcript::speech::in_order(
+                speech
+                    .voices
+                    .iter()
+                    .filter(|v| !v.read && games.contains(&v.key))
+                    .map(|v| shown(speech.view(v))),
+                |w| w.0,
+            );
         }
-        // GAM-6: what the game says, when its sound is transcribed.
-        facts.game_words = game_sounds(document)
-            .iter()
-            .filter(|key| Some(key.as_str()) != stream)
-            .map(|key| edited_words(document, root, key))
-            .find(|words| !words.is_empty())
-            .unwrap_or_default();
         // And the player's inputs, from each recording's telemetry.
         for asset in document
             .assets
@@ -459,26 +453,30 @@ impl Facts {
         facts
     }
 
-    /// Measures the game sound over `from..to` on the video's timeline (GAM-6).
+    /// Measures every recording's game sound over `from..to` on the video's timeline (GAM-6).
     pub fn measure_game(
         &mut self,
-        context: &crate::project::waveform::WaveformTrackContext,
+        contexts: &[crate::project::waveform::WaveformTrackContext],
         from: u64,
         to: u64,
     ) {
         let buckets = ((to.saturating_sub(from)) / 250_000)
             .clamp(1, crate::project::waveform::MAX_QUERY_BUCKETS as u64)
             as usize;
-        if let Ok(page) =
-            crate::project::waveform::query_waveform(context, from, to, buckets, &|| false)
-        {
-            self.game_levels = page
-                .buckets
-                .iter()
-                .filter(|b| !b.gap)
-                .map(|b| (b.start_us, b.end_us, b.rms, b.peak))
-                .collect();
-        }
+        self.game_levels = crate::transcript::speech::in_order(
+            contexts.iter().map(|context| {
+                crate::project::waveform::query_waveform(context, from, to, buckets, &|| false)
+                    .map(|page| {
+                        page.buckets
+                            .iter()
+                            .filter(|b| !b.gap)
+                            .map(|b| (b.start_us, b.end_us, b.rms, b.peak))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            }),
+            |level| level.0,
+        );
     }
 
     /// Inputs and the game sound's level over `a..b`: "3 clicks, 40 keys; game -30 dB, peak
@@ -700,13 +698,13 @@ fn grid(canvas: (u32, u32)) -> (u32, u32) {
 }
 
 /// Builds the storyboard of the open project, or of one of its shorts.
-/// The words a board reads: a take short's are its take's voice (the video's speech is not
-/// on its timeline), anything else the project's transcribed speech.
+/// The one sound a board reads the words of: a take short's voice (the video's speech is not on
+/// its timeline). `None` for anything else, which reads everything said.
 pub(super) fn spoken_stream(
     reader: &crate::project::ProjectReader,
     short: Option<&str>,
 ) -> Option<String> {
-    let take = short.and_then(|wanted| {
+    short.and_then(|wanted| {
         let shorts = &reader.document().shorts;
         shorts
             .iter()
@@ -718,15 +716,14 @@ pub(super) fn spoken_stream(
             })
             .and_then(|s| s.take.as_ref())
             .map(|t| t.voice.clone())
-    });
-    take.or_else(|| super::tools::transcribed_stream(reader, None).ok())
+    })
 }
 
-/// Where the game sound's level is read, on the timeline of the video or of `short` (GAM-6).
+/// Where each recording's game sound level is read, on the timeline of the video or of `short` (GAM-6).
 pub(super) fn game_context(
     reader: &crate::project::ProjectReader,
     short: Option<&str>,
-) -> Option<crate::project::waveform::WaveformTrackContext> {
+) -> Vec<crate::project::waveform::WaveformTrackContext> {
     let base = reader.document();
     let own;
     let timeline = match short {
@@ -735,15 +732,28 @@ pub(super) fn game_context(
                 base.shorts
                     .iter()
                     .find(|s| s.title.eq_ignore_ascii_case(wanted.trim()))
-            })?;
-            own = crate::shorts::short_timeline(base, short).ok()?;
+            });
+            match short.and_then(|s| crate::shorts::short_timeline(base, s).ok()) {
+                Some(timeline) => own = timeline,
+                None => return Vec::new(),
+            }
             &own
         }
         _ => base,
     };
     game_sounds(base)
         .iter()
-        .find_map(|key| crate::commands::sound_context_in(reader, timeline, key, true).ok())
+        .filter(|key| {
+            crate::sequence::StreamRef::parse(key).is_some_and(|r| {
+                timeline
+                    .sequence
+                    .clips_of(&r.asset, &r.stream)
+                    .next()
+                    .is_some()
+            })
+        })
+        .filter_map(|key| crate::commands::sound_context_in(reader, timeline, key, true).ok())
+        .collect()
 }
 
 pub fn build(
@@ -782,9 +792,7 @@ pub fn build(
                 return Err("toUs must come after fromUs, inside the timeline".into());
             }
             let mut facts = Facts::gather(document, &root, stream.as_deref());
-            if let Some(game) = &game {
-                facts.measure_game(game, from, to);
-            }
+            facts.measure_game(&game, from, to);
             let ranges = split(from, to, &facts.marks(), max_tiles);
             let mut frames = Vec::with_capacity(ranges.len());
             let mut tiles = Vec::with_capacity(ranges.len());
@@ -1006,9 +1014,7 @@ pub(crate) fn boards(
             return Err("toUs must come after fromUs, inside the timeline".into());
         }
         let mut facts = Facts::gather(document, &root, stream.as_deref());
-        if let Some(game) = &game {
-            facts.measure_game(game, from, to);
-        }
+        facts.measure_game(&game, from, to);
         let every = density.every_us();
         let plan = board_plan(from, to, every, density.per_image(), density.most_images());
         let total: usize = plan.iter().map(Vec::len).sum();
@@ -1367,7 +1373,7 @@ mod tests {
         )
         .unwrap();
         let facts = with_reader(state, |reader| {
-            let game = game_context(reader, Some(&clip.id)).unwrap();
+            let game = game_context(reader, Some(&clip.id));
             let mut facts = Facts::default();
             facts.measure_game(&game, 0, 1_500_000);
             Ok(facts)
@@ -1387,7 +1393,7 @@ mod tests {
         assert!(facts.activity(0, S).starts_with("game "));
         assert!(with_reader(state, |r| Ok(game_context(r, Some("nope"))))
             .unwrap()
-            .is_none());
+            .is_empty());
     }
 
     #[test]

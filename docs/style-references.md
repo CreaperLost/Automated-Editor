@@ -1,7 +1,7 @@
 # Style references
 
-What to keep from George's eleven reference videos (studied 23 December 2026) for the styles still to be made
-([STY-2](ROADMAP.md#sty-2)). Style only: nothing is copied. The measurements and frame boards are on the MacBook, in the app's
+What to keep from George's eleven reference videos (studied 23 December 2026) for the styles made from them
+([STY-2](architecture.md#sty-2-built)). Style only: nothing is copied. The measurements and frame boards are on the MacBook, in the app's
 research folder; the full notes are in `git show 7cc6d76:docs/style-references.md`.
 
 ## Gaming shorts

@@ -1,0 +1,400 @@
+<!doctype html>
+<!--
+  Bench board: an AeroEdits graphic (a HyperFrames composition), the Workbench style's map and
+  recap. One board with a place for each part of the video: an empty outline until its part is
+  explained, then a card. The camera travels to the part that starts now, whose card lands on
+  `cue`; with `current` 0, and at the end of the video, it stands back and shows everything. In
+  a video with chapters the app fills `parts` and `current` itself, each time it draws.
+  Every change is a tween or a set on a paused GSAP timeline, so any seek draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "title", "type": "string", "label": "Title", "default": "What this video covers"},
+    {"id": "parts", "type": "string", "label": "Parts of the video (one per line, up to 6; empty takes the chapters)", "default": "Pick the idea\nWrite the plan\nBuild it\nShow it"},
+    {"id": "current", "type": "number", "label": "Part that starts now (0 shows the whole board)", "default": 0, "min": 0, "max": 60},
+    {"id": "cue", "type": "number", "label": "Its card lands at (s)", "default": 0.7, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Bench board</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        /* The script measures its boxes, so they need the frame's height from the start. */
+        height: 100%;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      .title {
+        margin: 0;
+        font-size: var(--type-title);
+        font-family: var(--type-font-title);
+        font-weight: var(--type-title-weight);
+        letter-spacing: var(--type-title-tracking);
+        line-height: var(--type-leading);
+        overflow-wrap: anywhere;
+      }
+      .title em {
+        font-style: normal;
+        color: var(--color-accent);
+      }
+      .label {
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        letter-spacing: var(--type-label-tracking);
+        text-transform: var(--type-label-case);
+        line-height: 1.3;
+        color: var(--color-muted);
+      }
+      .label:empty,
+      .muted:empty,
+      .title:empty {
+        display: none;
+      }
+      #layout {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+      }
+      /* The board and its paper move together, as one thing under the camera. */
+      #board {
+        position: absolute;
+        inset: 0;
+        transform-origin: 0 0;
+      }
+      #paper {
+        position: absolute;
+        inset: -60%;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      #title {
+        position: absolute;
+        left: var(--surface-margin);
+        right: var(--surface-margin);
+        top: 7vh;
+        font-size: calc(var(--type-title) * 0.8);
+        max-height: calc(var(--type-title) * 0.8 * var(--type-leading) * 2);
+      }
+      #way {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+      }
+      #way path {
+        fill: none;
+        stroke: var(--color-muted);
+        stroke-width: 0.3vmin;
+        stroke-linecap: round;
+        stroke-dasharray: 0.1vmin 1.3vmin;
+      }
+      .place {
+        position: absolute;
+        box-sizing: border-box;
+      }
+      .outline,
+      .card {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        padding: 3vmin 2.6vmin 2vmin;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1vmin;
+        border-radius: var(--surface-radius);
+      }
+      .outline {
+        border: calc(var(--surface-border) * 1.6) dashed color-mix(in srgb, var(--color-ink) 34%, var(--color-ground));
+        background: var(--color-ground);
+      }
+      .paper {
+        position: relative;
+        box-sizing: border-box;
+        background: var(--color-surface);
+        border-radius: var(--surface-radius);
+        border: var(--surface-border) solid var(--color-line);
+        box-shadow: var(--surface-shadow);
+      }
+      .tape {
+        position: absolute;
+        left: 50%;
+        top: -1.5vmin;
+        width: 11vmin;
+        height: 3vmin;
+        margin-left: -5.5vmin;
+        background: color-mix(in srgb, var(--color-accent-2) 38%, var(--color-surface));
+        opacity: 0.92;
+      }
+      .card.paper {
+        position: absolute;
+      }
+      .now {
+        position: absolute;
+        inset: -0.35vmin;
+        border: 0.7vmin solid var(--color-accent);
+        border-radius: calc(var(--surface-radius) * 1.3);
+      }
+      .label {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .card .label {
+        color: var(--color-accent);
+        font-weight: 700;
+      }
+      .tick {
+        width: 3.4vmin;
+        height: 3.4vmin;
+      }
+      .tick path {
+        fill: none;
+        stroke: var(--color-good);
+        stroke-width: 3.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .name {
+        font-family: var(--type-font-title);
+        font-size: calc(var(--type-text) * 1.12);
+        font-weight: var(--type-title-weight);
+        letter-spacing: -0.02em;
+        line-height: 1.14;
+        max-height: calc(var(--type-text) * 1.12 * 1.14 * 3);
+        overflow-wrap: break-word;
+      }
+      .outline .name {
+        color: var(--color-muted);
+      }
+      @media (orientation: portrait) {
+        #title {
+          top: 9vh;
+          font-size: calc(var(--type-title) * 1.1);
+          max-height: calc(var(--type-title) * 1.1 * var(--type-leading) * 3);
+        }
+      }
+      [data-mode="over"] #card-back {
+        display: none;
+      }
+      [data-mode="over"] #layout {
+        inset: 56% 6% 8% 6%;
+        border-radius: calc(var(--surface-radius) * 1.3);
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="6"
+      data-chapters
+    >
+      <div id="card-back"></div>
+      <div id="layout">
+        <div id="board" data-layout-allow-overflow>
+          <div id="paper" data-layout-allow-overflow></div>
+          <h1 class="title" id="title">What this video covers</h1>
+          <svg id="way" aria-hidden="true" data-layout-allow-overflow></svg>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 6;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      const text = (id) => String(vars[id] ?? "").trim();
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const lines = (id, most) =>
+        text(id)
+          .split(/\r?\n|\|/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, most);
+      const make = (tag, className, words) => {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (words != null) el.textContent = words;
+        return el;
+      };
+      // The video's motion pack (motion.js): its numbers, verbs and one paused timeline.
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const seconds = m.n.duration / 1000;
+      const smooth = (t) => t * t * (3 - 2 * t);
+      const portrait = matchMedia("(orientation: portrait)").matches;
+      // Text a long value would push out of its box gets smaller until it fits; what spills
+      // after that is the letters themselves, and the box grows to hold them.
+      function fit(el, wide = false) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        const over = () =>
+          el.scrollHeight - el.clientHeight > size * 0.5 ||
+          (wide && el.scrollWidth > el.clientWidth + 1);
+        for (let n = 0; n < 45 && over(); n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+        if (el.scrollHeight > el.clientHeight + 1) el.style.maxHeight = `${el.scrollHeight}px`;
+      }
+      const cue = Math.min(Math.max(num("cue", 0.7), 0.3), Math.max(0.3, length * 0.35));
+      // The app fills the parts from the video's chapters, and says which one plays now.
+      const given = window.__aeroChapters || {};
+      const first = given.first || 0;
+      const names = (given.parts || lines("parts", 6)).slice(0, 6);
+      const n = Math.max(1, names.length);
+      const count = given.count || n;
+      const now = Math.min(count, Math.max(0, Math.round(given.current ?? num("current", 0))));
+      const done = !!given.done;
+      const board = document.getElementById("board");
+      const title = document.getElementById("title");
+      // Over the face there is room for the places only.
+      title.textContent = root.dataset.mode === "over" ? "" : text("title");
+      fit(title);
+      // Where each place is on the board: rows of up to three across, two at 9:16, read left to
+      // right. Six parts and two parts both fill the board.
+      const W = board.clientWidth;
+      const H = board.clientHeight;
+      const vmin = Math.min(innerWidth, innerHeight) / 100;
+      const over = root.dataset.mode === "over" || root.dataset.mode === "split";
+      const tall = H > W;
+      const columns = tall ? (n > 3 ? 2 : 1) : n > 4 ? 3 : Math.min(n, n === 4 ? 2 : 3);
+      const rows = Math.ceil(n / columns);
+      const close = root.dataset.mode === "over" ? 0.5 : 1;
+      const side = (tall ? 8 : 9) * vmin * close;
+      const upper = title.textContent ? title.offsetTop + title.offsetHeight + (tall ? 7 : 5) * vmin : 8 * vmin;
+      const bottom = tall && !over ? H * 0.2 : 6 * vmin;
+      const gapX = (tall ? 6 : 9) * vmin * close;
+      const gapY = (tall ? 8 : 6) * vmin;
+      const width = Math.min((W - side * 2 - gapX * (columns - 1)) / columns, 62 * vmin);
+      const height = Math.min((H - upper - bottom - gapY * (rows - 1)) / rows, (tall ? 34 : 30) * vmin);
+      const left = (W - width * columns - gapX * (columns - 1)) / 2;
+      const down = upper + (H - upper - bottom - height * rows - gapY * (rows - 1)) / 2;
+      const TICK = '<svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.8l4.6 4.6L19.4 7"/></svg>';
+      const places = names.map((words, i) => {
+        const row = Math.floor(i / columns);
+        // A last row with fewer places stands in the middle.
+        const inRow = Math.min(columns, n - row * columns);
+        const x = left + ((columns - inRow) * (width + gapX)) / 2 + (i % columns) * (width + gapX);
+        const y = down + row * (height + gapY);
+        const place = make("div", "place");
+        place.style.cssText = `left:${x}px;top:${y}px;width:${width}px;height:${height}px`;
+        const side = (className) => {
+          const el = make("div", className);
+          el.setAttribute("data-layout-allow-overlap", "");
+          const label = make("div", "label", String(first + i + 1).padStart(2, "0"));
+          const name = make("div", "name", words);
+          el.append(label, name);
+          place.append(el);
+          return { el, label, name };
+        };
+        const outline = side("outline");
+        const card = side("card paper");
+        card.label.insertAdjacentHTML("beforeend", TICK);
+        const now = make("i", "now");
+        card.el.append(now, make("i", "tape"));
+        board.append(place);
+        return { place, outline, card, now, tick: card.label.querySelector(".tick"), x, y, k: first + i + 1 };
+      });
+      places.forEach(({ outline, card }) => {
+        fit(card.name, true);
+        outline.name.style.fontSize = card.name.style.fontSize;
+        outline.name.style.maxHeight = card.name.style.maxHeight;
+      });
+      // The way from place to place.
+      places.slice(1).forEach((to, i) => {
+        const from = places[i];
+        const [ax, ay, bx, by] = [from.x + width / 2, from.y + height / 2, to.x + width / 2, to.y + height / 2];
+        const path = document.createElementNS(document.getElementById("way").namespaceURI, "path");
+        const bend = from.y === to.y ? 0 : (by - ay) / 2;
+        path.setAttribute("d", bend ? `M${ax} ${ay}C${ax} ${ay + bend} ${bx} ${by - bend} ${bx} ${by}` : `M${ax} ${ay}L${bx} ${by}`);
+        document.getElementById("way").append(path);
+      });
+      // The camera: over a place, close enough to read it first, or back over everything.
+      const near = tall ? (columns > 1 ? 1.5 : 1.1) : 1.4;
+      const shot = (place) => {
+        if (!place) return { scale: 1, x: 0, y: 0 };
+        // Never past the board's own edges, so there is always more of it to see.
+        const within = (at, size) => Math.min(0, Math.max(size - size * near, at));
+        return {
+          scale: near,
+          x: within(W / 2 - (place.x + width / 2) * near, W),
+          y: within(H * (tall && !over ? 0.45 : 0.5) - (place.y + height / 2) * near, H),
+        };
+      };
+      const current = done ? null : places.find((p) => p.k === now);
+      const before = places.find((p) => p.k === (done ? now : now - 1));
+      const travel = Math.min(1, length * 0.3);
+      const start = shot(now ? before : null);
+      const end = shot(current);
+      tl.set(board, start, 0);
+      if (now) tl.to(board, { ...end, duration: travel, ease: smooth }, 0.15);
+      const whole = !current;
+      if (!now) m.enter(title, 0);
+      else tl.fromTo(title, { opacity: before ? 0 : 1 }, { opacity: whole ? 1 : 0, duration: 0.4 }, before ? 0.6 : 0.15);
+      const land = (p, at) => {
+        tl.fromTo(p.card.el, { opacity: 0, y: -vmin * 3 }, { opacity: 1, y: 0, duration: Math.min(0.45, seconds), ease: m.n.ease }, at);
+        tl.to(p.outline.el, { opacity: 0, duration: 0.15 }, at + 0.1);
+      };
+      // A name the frame's edge would cut is not shown while the camera is that close.
+      const cut = (p, at) => p.x * at.scale + at.x < 0 || (p.x + width) * at.scale + at.x > W || (p.y + height) * at.scale + at.y > H;
+      if (now) places.forEach((p) => {
+        const words = [p.card.name, p.outline.name];
+        const [was, will] = [cut(p, start) ? 0 : 1, cut(p, end) ? 0 : 1];
+        if (was === will) tl.set(words, { opacity: will }, 0);
+        else tl.fromTo(words, { opacity: was }, { opacity: will, duration: 0.25 }, 0.15 + (will ? travel - 0.3 : 0.1));
+      });
+      places.forEach((p, i) => {
+        const filled = done || (now > 0 && p.k < now);
+        const isNow = p === current;
+        if (filled) {
+          tl.set(p.card.el, { opacity: 1 }, 0);
+          tl.set(p.outline.el, { opacity: 0 }, 0);
+        } else if (isNow) land(p, cue);
+        else tl.set(p.card.el, { opacity: 0 }, 0);
+        // The whole board, early on: its places drawn one after another.
+        if (!now) m.enter(p.place, 0.15 + (i / n) * Math.min(1, length * 0.3), { entry: "fade" });
+        const ticks = filled && p === before;
+        if (ticks) tl.fromTo(p.tick, { opacity: 0, scale: 0.4 }, { opacity: 1, scale: 1, duration: 0.25, ease: m.n.ease }, 0.1);
+        else tl.set(p.tick, { opacity: filled ? 1 : 0 }, 0);
+        if (isNow) tl.fromTo(p.now, { opacity: 0 }, { opacity: 1, duration: 0.25 }, cue + 0.3);
+        else tl.set(p.now, { opacity: 0 }, 0);
+      });
+      // Full screen: cut in and out unless AeroEdits asks for an ease.
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>

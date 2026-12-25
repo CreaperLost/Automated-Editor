@@ -70,6 +70,8 @@ pub struct Spec {
     /// How it shows (`data-mode` on its root): `full`, `split` beside the face in a short, or
     /// `over` a picture that shows through.
     pub mode: &'static str,
+    /// Where it is in the video, for a look or a graphic that shows that ([`super::place`]).
+    pub place: Option<super::place::Place>,
 }
 
 /// The size a graphic renders at for a canvas of `width` x `height` (preview canvases are
@@ -128,6 +130,7 @@ impl Spec {
                 .motion
                 .script_block(1.0, 1.0),
             mode: "full",
+            place: None,
         }
     }
 
@@ -161,11 +164,14 @@ impl Spec {
         // it unless its composition says it is an overlay.
         spec.entrance =
             super::entrance_for(full_camera, clip, || whole_frame && !overlay_of(&spec.dir));
-        spec.dress(
-            &crate::style::of(document),
-            crate::style::is_portrait(document),
-            document.color_set,
-        );
+        let style = crate::style::of(document);
+        let portrait = crate::style::is_portrait(document);
+        spec.dress(&style, portrait, document.color_set);
+        // Read again only when a source changed: this is asked for every frame.
+        if super::place::asks(&spec.look, &page_of(&spec.dir)) {
+            spec.place = Some(super::place::of(document, clip.start_us, clip.end_us()));
+            spec.dress(&style, portrait, document.color_set);
+        }
         // At the frame rate the export settings ask for, the draft too: a 1080p export then
         // plays the preview's render instead of making its own.
         let fps = match quality {
@@ -215,11 +221,17 @@ impl Spec {
                 kit.motion = pack;
             }
         }
-        let own = source.map(|s| s.look).unwrap_or_default();
+        let (own, values) = source.map(|s| (s.look, s.variables)).unwrap_or_default();
         let tune = style.graphics_for(portrait);
+        let set = style.set(set);
         self.color_set = set;
         self.look = tune.css(&kit, set, &own);
         self.motion = kit.motion.script_block(tune.speed, tune.energy);
+        if let Some(place) = &self.place {
+            self.look.push_str(&place.css());
+            self.motion
+                .push_str(&place.script(&page_of(&self.dir), &values));
+        }
         self.style_name = style.name.clone();
         self.style_json = serde_json::to_string(&style).unwrap_or_default();
     }
@@ -657,6 +669,34 @@ pub fn whole_frame_ranges(
     merged
 }
 
+/// Where the captions give way to graphics, in order: in a short or clip under every graphic a
+/// viewer reads (George, 24 Dec: both at once is too much on a phone), in the video only where
+/// one fills the frame.
+pub fn caption_free_ranges(
+    root: &Path,
+    document: &crate::project::revision::EditDocument,
+) -> Vec<(u64, u64)> {
+    /// A shorter graphic is a flash: captions blinking off for it would be worse.
+    const READ_US: u64 = 800_000;
+    /// Captions don't come back for less than this between two graphics.
+    const GAP_US: u64 = 400_000;
+    let mut ranges = whole_frame_ranges(root, document);
+    if document.short_layout.is_none() {
+        return ranges;
+    }
+    for track in document.sequence.video_tracks().filter(|t| !t.hidden) {
+        ranges.extend(
+            track
+                .clips
+                .iter()
+                .filter(|c| c.end_us() >= c.start_us + READ_US)
+                .filter(|c| document.asset(&c.asset).is_some_and(|a| a.is_graphic()))
+                .map(|c| (c.start_us, c.end_us())),
+        );
+    }
+    crate::ranges::merge_near(ranges, GAP_US)
+}
+
 /// Whether `at` falls in one of `ranges` (sorted, from [`whole_frame_ranges`]).
 pub fn in_ranges(ranges: &[(u64, u64)], at: u64) -> bool {
     let i = ranges.partition_point(|r| r.0 <= at);
@@ -669,18 +709,30 @@ pub fn meets_ranges(ranges: &[(u64, u64)], start: u64, end: u64) -> bool {
 }
 
 fn overlay_of(dir: &Path) -> bool {
-    static OVERLAYS: OnceLock<Mutex<(u64, HashMap<PathBuf, bool>)>> = OnceLock::new();
+    super::is_overlay(&page_of(dir))
+}
+
+/// The page of the graphic in `dir`, read once per generation; empty when it can't be read.
+fn page_of(dir: &Path) -> Arc<str> {
+    type Pages = (u64, HashMap<PathBuf, Arc<str>>);
+    static PAGES: OnceLock<Mutex<Pages>> = OnceLock::new();
     let now = generation();
-    let mut overlays = OVERLAYS
+    let mut pages = PAGES
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if overlays.0 != now {
-        *overlays = (now, HashMap::new());
+    if pages.0 != now {
+        *pages = (now, HashMap::new());
     }
-    *overlays.1.entry(dir.to_path_buf()).or_insert_with(|| {
-        std::fs::read_to_string(dir.join(super::ENTRY)).is_ok_and(|html| super::is_overlay(&html))
-    })
+    pages
+        .1
+        .entry(dir.to_path_buf())
+        .or_insert_with(|| {
+            std::fs::read_to_string(dir.join(super::ENTRY))
+                .unwrap_or_default()
+                .into()
+        })
+        .clone()
 }
 
 /// The name `spec`'s render will have, while it is not made yet.
@@ -1648,21 +1700,51 @@ pub fn stills_over(
 
 /// How long renders take on this computer (KIT-12): the plan board says what each graphic will
 /// cost before it is added. Kept as render seconds per second of graphic at 1920x1080 and 30
-/// fps, a running average over the renders made here.
+/// fps, for the last renders made here. What counts is the middle one: an average told 50 min
+/// for a 7 min job after a few renders on a busy computer (24 Dec).
 pub mod speed {
     use super::Spec;
     use serde::{Deserialize, Serialize};
 
     /// Before any render was timed here: two templates on George's PC took 5.6 and 7.5 (9 Dec).
     const GUESS: f64 = 6.0;
-    /// The weight a new render has in the average.
-    const WEIGHT: f64 = 0.3;
+    /// How many renders are kept: enough for a few slow ones not to matter, few enough to
+    /// follow a faster renderer.
+    const KEPT: usize = 15;
 
     #[derive(Default, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Speed {
-        seconds_per_second: f64,
-        renders: u64,
+        /// Seconds of rendering per second of graphic, the newest last.
+        #[serde(default)]
+        last: Vec<f64>,
+    }
+
+    impl Speed {
+        fn add(&mut self, rate: f64) {
+            self.last.push(rate);
+            let old = self.last.len().saturating_sub(KEPT);
+            self.last.drain(..old);
+        }
+
+        fn rate(&self) -> Option<f64> {
+            let mut sorted = self.last.clone();
+            sorted.sort_by(f64::total_cmp);
+            sorted.get(sorted.len() / 2).copied()
+        }
+    }
+
+    #[test]
+    fn a_few_slow_renders_do_not_change_what_is_told() {
+        let mut speed = Speed::default();
+        assert_eq!(speed.rate(), None);
+        (0..10).for_each(|_| speed.add(4.0));
+        // The computer was busy.
+        (0..4).for_each(|_| speed.add(40.0));
+        assert_eq!(speed.rate(), Some(4.0));
+        // A faster renderer is followed.
+        (0..8).for_each(|_| speed.add(2.0));
+        assert_eq!((speed.rate(), speed.last.len()), (Some(2.0), KEPT));
     }
 
     fn file() -> std::path::PathBuf {
@@ -1686,12 +1768,7 @@ pub mod speed {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        speed.seconds_per_second = if speed.renders == 0 {
-            rate
-        } else {
-            speed.seconds_per_second * (1.0 - WEIGHT) + rate * WEIGHT
-        };
-        speed.renders += 1;
+        speed.add(rate);
         if let Ok(json) = serde_json::to_vec(&speed) {
             let _ = std::fs::write(file(), json);
         }
@@ -1703,8 +1780,8 @@ pub mod speed {
         let measured = std::fs::read(file())
             .ok()
             .and_then(|b| serde_json::from_slice::<Speed>(&b).ok())
-            .filter(|s| s.renders > 0 && s.seconds_per_second > 0.0);
-        let rate = measured.as_ref().map_or(GUESS, |s| s.seconds_per_second);
+            .and_then(|s| s.rate());
+        let rate = measured.unwrap_or(GUESS);
         (work(spec) * rate, measured.is_some())
     }
 }
@@ -2029,6 +2106,7 @@ mod tests {
             look: String::new(),
             motion: String::new(),
             mode: "full",
+            place: None,
         }
     }
 
@@ -2056,7 +2134,9 @@ mod tests {
     /// with the one of the same name there and must be within the compositor's mean tolerance.
     /// `KIT4_ONLY=a,b` checks only those templates. `KIT4_VARS=<json file>` gives them other words
     /// (`{"title": {"title": "..."}}`; the Greek ones are `test/fixtures/greek-graphics.json`)
-    /// and `KIT4_TYPE=bold` another type part.
+    /// and `KIT4_TYPE=bold` another type part. `KIT4_STYLE=Afterglow` draws them in that style,
+    /// `KIT4_SET=dark` in that colour set, and `KIT4_CHAPTERS="Plan|Build|Show"` in a video with
+    /// those chapters, a minute each, at second `KIT4_AT`.
     #[test]
     #[ignore]
     fn template_stills_real() {
@@ -2071,6 +2151,23 @@ mod tests {
             crate::style::parts::type_part(&name).unwrap();
             style.parts.type_ = name;
         }
+        if let Ok(name) = std::env::var("KIT4_STYLE") {
+            style = crate::style::store::load(&name).unwrap();
+        }
+        let set = match std::env::var("KIT4_SET").as_deref() {
+            Ok("dark") => crate::style::parts::ColorSet::Dark,
+            _ => Default::default(),
+        };
+        let place = std::env::var("KIT4_CHAPTERS").ok().map(|names| {
+            let chapters: Vec<_> = names
+                .split('|')
+                .enumerate()
+                .map(|(i, name)| (i as u64 * 60_000_000, name.to_string()))
+                .collect();
+            let at = std::env::var("KIT4_AT").map_or(0, |s| s.parse::<u64>().unwrap());
+            let length = chapters.len() as u64 * 60_000_000;
+            super::super::place::at(&chapters, at * 1_000_000, length)
+        });
         let words: serde_json::Map<String, serde_json::Value> = std::env::var_os("KIT4_VARS")
             .map(|file| serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap())
             .unwrap_or_default();
@@ -2090,12 +2187,22 @@ mod tests {
                 .unwrap_or_default();
             let asset = super::super::create(root.path(), template.name, None, &own).unwrap();
             let dir = super::super::folder(root.path(), &asset.id);
+            // `GATE_LIVE=1` draws the file as it is on disk now, so a fix needs no new build.
+            if std::env::var_os("GATE_LIVE").is_some() {
+                let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("graphics/templates")
+                    .join(template.name)
+                    .join("index.html");
+                let html = std::fs::read(file).unwrap();
+                super::super::write_file(&dir, "index.html", &html).unwrap();
+            }
             let cache = super::super::cache_folder(root.path(), &asset.id);
             for (shape, (width, height)) in [("wide", (1920, 1080)), ("tall", (1080, 1920))] {
                 let mut spec = spec(&dir, &cache, 4_000_000);
                 spec.width = width;
                 spec.height = height;
-                spec.dress(&style, height > width, Default::default());
+                spec.place = place.clone();
+                spec.dress(&style, height > width, set);
                 let name = format!("{}-{shape}.png", template.name);
                 let png = match still(&spec, 2.5, &cancel) {
                     Ok(png) => png,
@@ -2273,7 +2380,7 @@ mod tests {
             std::fs::read_to_string(stage.path().join(super::super::ENTRY)).unwrap()
         };
         let app = crate::style::Style::default();
-        let paper = crate::style::builtin().remove(1);
+        let paper = crate::style::store::load(crate::style::WORKBENCH).unwrap();
         let snappy = app
             .patched(&serde_json::json!({ "parts": { "motion": "snappy" } }))
             .unwrap();
@@ -2281,8 +2388,10 @@ mod tests {
         assert!(a.contains("--color-ground: #FFFFFF;") && a.contains("\"ease\":\"expo.out\""));
         let b = staged(&paper, ColorSet::Light);
         assert!(
-            b.contains("--color-ground: #F0E9DA;")
-                && b.contains("--type-font-title: \"Newsreader\"")
+            b.contains(&format!(
+                "--color-ground: {};",
+                paper.roles(ColorSet::Light).ground
+            )) && b.contains("--type-font-title: \"Inter Display\"")
         );
         let c = staged(&app, ColorSet::Dark);
         assert!(c.contains("--color-ground: #111114;"));
@@ -2431,7 +2540,7 @@ mod tests {
         let mut a = spec(dir.path(), &dir.path().join("cache"), 4_000_000);
         use crate::style::parts::ColorSet;
         let light = a.hash().unwrap();
-        let paper = crate::style::builtin().remove(1);
+        let paper = crate::style::store::load(crate::style::WORKBENCH).unwrap();
         a.dress(&paper, false, ColorSet::Light);
         let papered = a.hash().unwrap();
         assert_ne!(papered, light);

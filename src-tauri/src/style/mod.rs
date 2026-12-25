@@ -39,6 +39,10 @@ pub struct Style {
     pub name: String,
     /// The parts it joins: one palette, one type and surface, one motion pack.
     pub parts: parts::PartNames,
+    /// The one colour set it is made for (a dark room has no light set): its videos are drawn
+    /// in it whatever the project's own set is. Absent, the project's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_set: Option<parts::ColorSet>,
     /// A logo file in the style's folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
@@ -207,6 +211,25 @@ pub struct Fonts {
     /// Labels, numbers and attribution (a monospace, say); an empty family takes the body's.
     #[serde(skip_serializing_if = "Font::is_empty")]
     pub data: Font,
+    /// The one marked word of a title or a caption (a slanted serif, say); an empty family
+    /// takes the title's.
+    #[serde(skip_serializing_if = "Font::is_empty")]
+    pub marked: Font,
+}
+
+impl Fonts {
+    pub fn each(&self) -> [&Font; 4] {
+        [&self.title, &self.body, &self.data, &self.marked]
+    }
+
+    pub fn each_mut(&mut self) -> [&mut Font; 4] {
+        [
+            &mut self.title,
+            &mut self.body,
+            &mut self.data,
+            &mut self.marked,
+        ]
+    }
 }
 
 impl Font {
@@ -241,8 +264,8 @@ pub struct CaptionsLook {
     pub emphasis_size: f32,
     /// A pill in the emphasis colour behind the emphasis word.
     pub emphasis_pill: bool,
-    /// Where the camera fills the frame, the picture behind the words softly blurred and
-    /// darkened, and the words kept off the face.
+    /// The picture behind the words softly blurred and darkened; where the camera fills the
+    /// frame, the words are also kept off the face.
     pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words get a line of their own
     /// at this multiple of the caption's size (1 to 2.2); 1 is off.
@@ -507,6 +530,7 @@ impl Default for Style {
         Self {
             name: DEFAULT.into(),
             parts: parts::PartNames::default(),
+            color_set: None,
             logo: None,
             graphics: Look::default(),
             captions: CaptionsLook::default(),
@@ -525,7 +549,13 @@ impl Default for Style {
 
 /// The styles the app ships. They are read-only: changing one saves a copy.
 pub fn builtin() -> Vec<Style> {
-    vec![Style::default(), broadsheet(), gta6()]
+    vec![
+        Style::default(),
+        gta6(),
+        afterglow(AFTERGLOW, "afterglow-green"),
+        afterglow(AFTERGLOW_ORANGE, "afterglow-orange"),
+        workbench(),
+    ]
 }
 
 /// The name of the GTA 6 style.
@@ -593,57 +623,166 @@ fn gta6() -> Style {
     }
 }
 
-/// The name of the faceless channel's style.
-pub const BROADSHEET: &str = "Broadsheet";
+/// Graphics a style brings of its own: for each of a preset's kinds, a template.
+fn own_graphics(own: &[(&str, &str)]) -> Vec<OwnGraphic> {
+    own.iter()
+        .map(|(kind, graphic)| OwnGraphic {
+            kind: kind.to_string(),
+            graphic: graphic.to_string(),
+        })
+        .collect()
+}
 
-/// The explainer's one style (its `style/frame.md`): a printed newspaper that moves. Paper,
-/// ink and one vermilion; Newsreader for what is said, IBM Plex Mono for data (both shipped);
-/// square corners, ink rules, no shadows; things land hard and never bounce.
-fn broadsheet() -> Style {
+/// The name of the dark style for long explainers, in green.
+pub const AFTERGLOW: &str = "Afterglow";
+/// The same in orange.
+pub const AFTERGLOW_ORANGE: &str = "Afterglow Orange";
+
+/// A dark room that lights up (STY-2), in palette `colours`: Inter with one slanted Newsreader
+/// word, and a glow from below that rises with each finished part ([`crate::graphics::place`]
+/// works out how far). Its `design` says the rest.
+fn afterglow(name: &str, colours: &str) -> Style {
     let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     Style {
-        name: BROADSHEET.into(),
+        name: name.into(),
         parts: parts::PartNames {
-            colours: "broadsheet".into(),
-            type_: "broadsheet".into(),
-            motion: "firm".into(),
+            colours: colours.into(),
+            type_: "afterglow".into(),
+            motion: "ember".into(),
         },
-        graphics: Look::default(),
+        color_set: Some(parts::ColorSet::Dark),
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Static,
+            weight: 600,
+            soft_shade: true,
+            text_color: "#F7F4F0".into(),
+            // A thin edge as well as the soft shade: words that lie on the camera get no shade.
+            outline_width: 0.6,
+            ..CaptionsLook::default()
+        },
         frame: Frame {
             background: Background {
                 kind: "solid".into(),
-                color_start: "#F0E9DA".into(),
-                color_end: "#F0E9DA".into(),
+                color_start: "#0B0C0D".into(),
+                color_end: "#0B0C0D".into(),
                 ..Background::default()
+            },
+            camera: CameraLook {
+                border_width: 0,
+                ..CameraLook::default()
             },
             ..Frame::default()
         },
         motion: lines(&[
-            "Never slides: things land hard, get struck out, fall away. Text never bounces or floats.",
-            "Every cue lands on a spoken word: a part enters on its entry word and acts on its action word (its `cue`).",
-            "Hold still while the viewer reads; a slow drift between reading holds never counts as a beat.",
-            "A meaningful visual change every 5 to 8 seconds, never more than 12 seconds without one.",
+            "Things come up out of the dark: they fade in, sharpen and settle. Nothing slides far, nothing bounces.",
+            "The glow rises once, as a part is finished; it never pulses.",
+            "Hold still while the viewer reads.",
+        ]),
+        own_graphics: own_graphics(&[
+            ("map", "glow-path"),
+            ("key point", "glow-line"),
+            ("consequence", "glow-line"),
+            ("proof", "glow-proof"),
         ]),
         rules: lines(&[
-            "Paper ground always, ink for text; vermilion is the only accent, for the one thing that matters in a frame, never decoration.",
-            "Newsreader for what is said, one word in red italic for emphasis; IBM Plex Mono for data, labels and attribution. No other fonts.",
-            "Square corners, ink rules, no shadows, no gradients.",
-            "A source tag only where a specific claim, number or quote is on screen; scenes that only explain carry none.",
-            "Real material wherever possible: real logos, screenshots and product shapes. Every name and number comes from a checked fact.",
-            "A card shows what the sentence says, never merely names the topic; with the text removed, the motion still says something.",
-            "Allow about three words a second of reading time.",
+            "The glow says how far the video is: the app works it out from the chapters. Never draw a second one.",
+            "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
+            "The accent is for the glow, what is lit and the marked word. Parts still to come are grey.",
+            "Real screens as proof, in a dark window with a thin edge.",
+            "No white cards (only an ink picture has a pale one, which the app gives it), white flashes or hard shadows.",
         ]),
         sound: StyleSound {
-            policy: "Quiet and in the background: a subtle opening whoosh or pop and one slow \
-                     tech beat well under the voice. No sounds on graphics."
+            policy: "The music stays at least 13 dB under the voice. A soft swell suits the glow \
+                     rising, only when sounds are wanted."
                 .into(),
             ..StyleSound::default()
         },
         thumbnail: lines(&[
-            "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
-            "At most four words, huge, filling the left half; one real subject (the product, the person, the object) on the right.",
-            "No gradients, glow, emoji, arrows or shocked faces; square edges, a thin ink rule at most.",
+            "Near-black, one glow from the bottom edge in the accent, one real subject lit by it.",
+            "At most four words in heavy white Inter, one of them slanted in a serif and in the paler accent.",
+            "No white background, no arrows, no second glow.",
         ]),
+        design: include_str!("../../graphics/styles/afterglow.md").trim().into(),
+        ..Style::default()
+    }
+}
+
+/// The name of the light style for long explainers.
+pub const WORKBENCH: &str = "Workbench";
+
+/// One big board on squared paper (STY-2): each part of the video has its place on it and
+/// fills in as it is explained ([`crate::graphics::place`] works out which). Inter, with small
+/// typewriter labels. Its `design` says the rest.
+fn workbench() -> Style {
+    let lines = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    Style {
+        name: WORKBENCH.into(),
+        parts: parts::PartNames {
+            colours: "workbench".into(),
+            type_: "workbench".into(),
+            motion: "firm".into(),
+        },
+        captions: CaptionsLook {
+            style: crate::captions::CaptionStyle::Static,
+            weight: 700,
+            text_color: "#20242B".into(),
+            outline: false,
+            boxed: CaptionBox {
+                on: true,
+                color: "#FFFFFF".into(),
+                opacity: 0.94,
+            },
+            ..CaptionsLook::default()
+        },
+        frame: Frame {
+            background: Background {
+                kind: "solid".into(),
+                color_start: "#F2EFE7".into(),
+                color_end: "#F2EFE7".into(),
+                ..Background::default()
+            },
+            screen: ScreenLook {
+                corner_radius_px: 10,
+                shadow_blur_px: 14,
+                shadow_opacity: 0.22,
+                ..ScreenLook::default()
+            },
+            camera: CameraLook {
+                border_color: "#FFFFFF".into(),
+                border_width: MAX_BORDER_WIDTH,
+                ..CameraLook::default()
+            },
+        },
+        motion: lines(&[
+            "The camera travels over the board; the cards themselves stay where they are.",
+            "A card lands on its word and stays. Nothing bounces, tilts or floats.",
+            "At the end the camera stands back and shows the whole board.",
+        ]),
+        own_graphics: own_graphics(&[
+            ("map", "bench-board"),
+            ("recap", "bench-board"),
+            ("comparison", "bench-compare"),
+            ("key point", "bench-note"),
+        ]),
+        rules: lines(&[
+            "The board comes in for a map, a comparison or a recap, then the normal picture returns. Never the background of a whole video.",
+            "Which places are filled is worked out by the app from the chapters: never fill them by hand.",
+            "Indigo is for the part or word that matters now; green ticks what is done; amber is only tape.",
+            "Typewriter labels name real things: a file, a price, a part number. Never a sentence.",
+            "Cards lie straight, on squared paper, with tight corners.",
+        ]),
+        sound: StyleSound {
+            policy: "The music stays at least 13 dB under the voice. A paper tap suits a card \
+                     landing, only when sounds are wanted."
+                .into(),
+            ..StyleSound::default()
+        },
+        thumbnail: lines(&[
+            "Squared warm paper, one white card held by amber tape, one real subject beside it.",
+            "At most four words in heavy dark Inter, one on an indigo marker stripe.",
+            "No gradients, no glow, no tilted cards.",
+        ]),
+        design: include_str!("../../graphics/styles/workbench.md").trim().into(),
         ..Style::default()
     }
 }
@@ -874,9 +1013,14 @@ impl Style {
         parts::Kit::of(&self.parts)
     }
 
-    /// Its colour roles in colour set `set`.
+    /// The colour set it is drawn in, in a project that wears `project`'s.
+    pub fn set(&self, project: parts::ColorSet) -> parts::ColorSet {
+        self.color_set.unwrap_or(project)
+    }
+
+    /// Its colour roles in a project that wears colour set `set`.
     pub fn roles(&self, set: parts::ColorSet) -> parts::Roles {
-        self.kit().colours.set(set).clone()
+        self.kit().colours.set(self.set(set)).clone()
     }
 
     /// The graphics look on a canvas of this shape.
@@ -1104,7 +1248,7 @@ mod tests {
             parts::motion(&style.parts.motion).unwrap();
         }
         assert_eq!(Style::default().name, DEFAULT);
-        assert!(is_builtin("app") && is_builtin("Broadsheet") && !is_builtin("Mine"));
+        assert!(is_builtin("app") && is_builtin("workbench") && !is_builtin("Mine"));
         // An old style's fields are dropped, not migrated.
         let old: Style = serde_json::from_value(serde_json::json!({
             "brand": { "colors": { "accent": "#FF0000" } },
@@ -1114,6 +1258,32 @@ mod tests {
         .unwrap();
         assert_eq!(old.parts, parts::PartNames::default());
         assert_eq!(old.graphics.size, 1.1);
+    }
+
+    /// STY-2: Afterglow is dark in every project, marks one word in Newsreader, and its glow
+    /// waits for how far the video is. No other style's page changes.
+    #[test]
+    fn afterglow_is_always_dark_and_marks_a_word_its_own_way() {
+        for (name, accent) in [(AFTERGLOW, "#2EC4B6"), (AFTERGLOW_ORANGE, "#FF7A3D")] {
+            let style = store::load(name).unwrap();
+            for set in [parts::ColorSet::Light, parts::ColorSet::Dark] {
+                assert_eq!(style.set(set), parts::ColorSet::Dark);
+                assert_eq!(style.roles(set).accent, accent);
+            }
+            let css = style
+                .graphics
+                .css(&style.kit(), parts::ColorSet::Dark, &Default::default());
+            assert!(css.contains("--type-font-marked: \"Newsreader\", \"Inter Display\""));
+            assert!(css.contains("--color-marked: var(--color-accent-2)"));
+            assert!(css.contains("--progress: "));
+            assert!(!style.design.is_empty());
+        }
+        let app = Style::default();
+        let css = app
+            .graphics
+            .css(&app.kit(), parts::ColorSet::Light, &Default::default());
+        assert!(!css.contains("marked") && !css.contains("--progress"));
+        assert_eq!(app.set(parts::ColorSet::Light), parts::ColorSet::Light);
     }
 
     #[test]
@@ -1147,12 +1317,12 @@ mod tests {
         let style = Style::default();
         let dark = style
             .patched(&serde_json::json!({
-                "parts": { "colours": "broadsheet" },
+                "parts": { "colours": "workbench" },
                 "captions": { "box": { "on": true, "color": "#ff0000" } },
                 "portrait": { "captionStyle": "pop" }
             }))
             .unwrap();
-        assert_eq!(dark.parts.colours, "broadsheet");
+        assert_eq!(dark.parts.colours, "workbench");
         assert_eq!(dark.parts.motion, style.parts.motion);
         assert_eq!(dark.captions.boxed.color, "#FF0000");
         assert!(dark.captions.boxed.on);
@@ -1267,8 +1437,14 @@ mod tests {
                 .unwrap()
                 .contains("the style's file")
         );
-        // Broadsheet's fonts are shipped.
-        assert!(builtin()[1].fonts_status().iter().all(|(_, s)| s.is_ok()));
+        // Every built-in style's fonts are shipped.
+        for style in builtin() {
+            assert!(
+                style.fonts_status().iter().all(|(_, s)| s.is_ok()),
+                "{}",
+                style.name
+            );
+        }
     }
 
     #[test]

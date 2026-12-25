@@ -1,7 +1,7 @@
 //! The tools that change things. An agent never edits directly: it proposes a batch, the app
 //! checks it on a copy of the edit, and the user accepts it in the Agent panel (or autopilot
 //! does). Proposing leaves the edit's revision as it was.
-use super::tools::{params, pretty, text, transcribed_stream, Ctx, Output};
+use super::tools::{params, pretty, text, Ctx, Output};
 use crate::commands::proposals::with_proposals;
 use crate::project::ProjectReader;
 use crate::proposals::{self, CutInput, Proposals, ProposalsView, Status};
@@ -18,8 +18,8 @@ pub struct CutsParams {
     /// What the batch is for, in a sentence the user reads, such as "Remove fillers and the
     /// false start at 2:10".
     pub reason: String,
-    /// Stream key such as `rec-1234.mic` whose word ids the cuts use. Default: the first
-    /// transcribed one, as in transcript_get.
+    /// Only this sound's words (`rec-1234.mic`). Default: any in the edit, by the names
+    /// transcript_get gives; one batch can cut in several recordings.
     #[serde(default)]
     pub stream: Option<String>,
     /// A take short (id or title): cut its own timeline.
@@ -461,16 +461,20 @@ pub fn propose_cuts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         (stream, _) => stream,
     };
     propose(ctx, |reader, proposals| {
-        let stream = transcribed_stream(reader, stream).or_else(|e| {
-            match args.cuts.iter().all(|c| c.from_word.is_none()) {
-                // Ranges alone need no transcript.
-                true => Ok(String::new()),
-                false => Err(e),
-            }
-        })?;
+        // Not named: words of any recording in the edit.
+        let stream = stream.unwrap_or_default();
         // A take only the short plays is cut there even unnamed.
+        let voice = match stream.is_empty() {
+            false => Some(stream.clone()),
+            true => crate::transcript::speech::Speech::read(reader.root(), reader.document(), None)
+                .ok()
+                .and_then(|speech| {
+                    let mut voices = speech.read_voices().map(|v| v.key.clone());
+                    voices.next().filter(|_| voices.next().is_none())
+                }),
+        };
         let short = short.map(|s| s.id).or_else(|| {
-            crate::shorts::take_short_of(reader.document(), &stream).map(|s| s.id.clone())
+            crate::shorts::take_short_of(reader.document(), &voice?).map(|s| s.id.clone())
         });
         proposals::propose_cuts(
             reader,

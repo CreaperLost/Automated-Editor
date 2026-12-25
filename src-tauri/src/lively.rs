@@ -11,6 +11,7 @@ const AROUND_US: u64 = 5 * 60 * 1_000_000;
 /// A pause this long, or a sentence end after a few words, starts a new line.
 const PAUSE_US: u64 = 700_000;
 const MAX_LINE_US: u64 = 12_000_000;
+/// Reactions, English then Greek; lower case, Greek with no accents (see [`plain`]).
 const PHRASES: &[&str] = &[
     "no way",
     "oh my god",
@@ -26,6 +27,25 @@ const PHRASES: &[&str] = &[
     "oh no",
     "look at this",
     "check this out",
+    "ουαου",
+    "πω πω",
+    "απιστευτο",
+    "δεν το πιστευω",
+    "παναγια μου",
+    "θεε μου",
+    "χριστε μου",
+    "ακραιο",
+    "τρελο",
+    "τι φαση",
+    "οχι ρε",
+    "ναι ρε",
+    "τα καταφερα",
+    "τα καταφεραμε",
+    "ωχ",
+    "αμαν",
+    "πεθανα",
+    "κοιτα εδω",
+    "δειτε εδω",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -39,6 +59,8 @@ pub struct Moment {
     pub over_db: Option<f64>,
     /// The reaction phrase it has, if any.
     pub phrase: Option<&'static str>,
+    /// Where that phrase starts (edited time): often well after its line does.
+    pub phrase_us: Option<u64>,
 }
 
 struct Line {
@@ -110,23 +132,45 @@ pub fn spoken_lines(words: &[TranscriptViewWord]) -> Vec<SpokenLine> {
         .collect()
 }
 
-/// The reaction phrase in `text`, if any.
-pub fn phrase_in(text: &str) -> Option<&'static str> {
+/// `text` in lower case, words only, one space between them; Greek without accents and with
+/// one sigma, so "Ουάου!" and "ουαου" are the same word.
+fn plain(text: &str) -> String {
     let plain: String = text
         .to_lowercase()
         .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '\'' {
-                c
-            } else {
-                ' '
-            }
+        .map(|c| match c {
+            'ά' => 'α',
+            'έ' => 'ε',
+            'ή' => 'η',
+            'ί' | 'ϊ' | 'ΐ' => 'ι',
+            'ό' => 'ο',
+            'ύ' | 'ϋ' | 'ΰ' => 'υ',
+            'ώ' => 'ω',
+            'ς' => 'σ',
+            c if c.is_alphanumeric() || c == '\'' => c,
+            _ => ' ',
         })
         .collect();
-    let plain = format!(
-        " {} ",
-        plain.split_whitespace().collect::<Vec<_>>().join(" ")
-    );
+    plain.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The reaction phrase of `line` and the index in `words` it starts at.
+fn phrase_at(words: &[TranscriptViewWord], line: &Line) -> Option<(&'static str, usize)> {
+    // Picked from the whole line: "oh no way" is "no way", not "oh no".
+    let phrase = phrase_in(&line.text)?;
+    let mut said = String::new();
+    let last = line.words.iter().position(|&i| {
+        said.push(' ');
+        said.push_str(&words[i].word.text);
+        format!(" {} ", plain(&said)).contains(&format!(" {phrase} "))
+    })?;
+    let from = (last + 1).saturating_sub(phrase.split(' ').count());
+    Some((phrase, line.words[from]))
+}
+
+/// The reaction phrase in `text`, if any.
+pub fn phrase_in(text: &str) -> Option<&'static str> {
+    let plain = format!(" {} ", plain(text));
     PHRASES
         .iter()
         .find(|p| plain.contains(&format!(" {p} ")))
@@ -174,7 +218,7 @@ pub fn moments(
             }
             _ => None,
         };
-        let phrase = phrase_in(&line.text);
+        let (phrase, phrase_word) = phrase_at(words, line).unzip();
         if over.is_some_and(|o| o >= LOUD_DB) || phrase.is_some() {
             let last = *line.words.last().unwrap();
             out.push(Moment {
@@ -185,17 +229,23 @@ pub fn moments(
                 text: line.text.clone(),
                 over_db: over,
                 phrase,
+                phrase_us: phrase_word.and_then(|i| words[i].edited_start_us),
             });
         }
     }
-    out.sort_by(|a, b| {
+    loudest_first(&mut out);
+    out.truncate(at_most);
+    out
+}
+
+/// Loudest first, then the reaction phrases in the order they play.
+pub fn loudest_first(moments: &mut [Moment]) {
+    moments.sort_by(|a, b| {
         let loud = |m: &Moment| m.over_db.filter(|o| *o >= LOUD_DB).unwrap_or(f64::MIN);
         loud(b)
             .total_cmp(&loud(a))
             .then(a.edited_us.cmp(&b.edited_us))
     });
-    out.truncate(at_most);
-    out
 }
 
 /// A hook opens on this much of the loudest speech.
@@ -204,53 +254,59 @@ pub const HOOK_US: u64 = 3_000_000;
 /// as half a sentence.
 pub const HOOK_LINE_US: u64 = 6_000_000;
 
-/// The loudest stretch of about [`HOOK_US`] in `words` (the clip's kept words, in play order)
-/// that sits inside one line, widened to the whole line when that is at most
-/// [`HOOK_LINE_US`], as its first and last word ids; `None` when nothing was measured or the
-/// hook is already where the clip starts.
+/// The loudest stretch of about [`HOOK_US`] in a clip's `pieces` (the kept words of each, in
+/// play order; one recording each) that sits inside one line, widened to the whole line when
+/// that is at most [`HOOK_LINE_US`]: its piece and its first and last word ids. `level` gives
+/// the mean square over a stretch of a piece's source time. `None` when nothing was measured or
+/// the hook is already where the clip starts.
 pub fn hook(
-    words: &[TranscriptViewWord],
-    level: impl Fn(u64, u64) -> Option<f64>,
-) -> Option<(String, String)> {
-    let mut best: Option<(f64, usize, usize)> = None;
+    pieces: &[Vec<TranscriptViewWord>],
+    level: impl Fn(usize, u64, u64) -> Option<f64>,
+) -> Option<(usize, String, String)> {
+    let mut best: Option<(f64, usize, usize, usize)> = None;
     let mut first_word = None;
-    for line in lines(words) {
-        first_word.get_or_insert(line.words[0]);
-        for (a, &start) in line.words.iter().enumerate() {
-            let from = words[start].word.source_start_us;
-            let (mut energy, mut time, mut end) = (0.0, 0.0, None);
-            for &i in &line.words[a..] {
-                let w = &words[i].word;
-                if w.source_end_us.saturating_sub(from) > HOOK_US && end.is_some() {
-                    break;
+    for (piece, words) in pieces.iter().enumerate() {
+        for line in lines(words) {
+            first_word.get_or_insert((piece, line.words[0]));
+            for (a, &start) in line.words.iter().enumerate() {
+                let from = words[start].word.source_start_us;
+                let (mut energy, mut time, mut end) = (0.0, 0.0, None);
+                for &i in &line.words[a..] {
+                    let w = &words[i].word;
+                    if w.source_end_us.saturating_sub(from) > HOOK_US && end.is_some() {
+                        break;
+                    }
+                    let len = w.source_end_us.saturating_sub(w.source_start_us) as f64;
+                    if let Some(ms) = level(piece, w.source_start_us, w.source_end_us) {
+                        energy += ms * len;
+                        time += len;
+                    }
+                    end = Some(i);
                 }
-                let len = w.source_end_us.saturating_sub(w.source_start_us) as f64;
-                if let Some(ms) = level(w.source_start_us, w.source_end_us) {
-                    energy += ms * len;
-                    time += len;
+                let (Some(end), true) = (end, time > 0.0) else {
+                    continue;
+                };
+                let mean = energy / time;
+                if best.is_none_or(|(b, ..)| mean > b) {
+                    let (first, last) = (line.words[0], *line.words.last().unwrap());
+                    let whole = words[last]
+                        .word
+                        .source_end_us
+                        .saturating_sub(words[first].word.source_start_us);
+                    best = Some(if whole <= HOOK_LINE_US {
+                        (mean, piece, first, last)
+                    } else {
+                        (mean, piece, start, end)
+                    });
                 }
-                end = Some(i);
-            }
-            let (Some(end), true) = (end, time > 0.0) else {
-                continue;
-            };
-            let mean = energy / time;
-            if best.is_none_or(|(b, _, _)| mean > b) {
-                let (first, last) = (line.words[0], *line.words.last().unwrap());
-                let whole = words[last]
-                    .word
-                    .source_end_us
-                    .saturating_sub(words[first].word.source_start_us);
-                best = Some(if whole <= HOOK_LINE_US {
-                    (mean, first, last)
-                } else {
-                    (mean, start, end)
-                });
             }
         }
     }
-    let (_, start, end) = best?;
-    (Some(start) != first_word).then(|| (words[start].word.id.clone(), words[end].word.id.clone()))
+    let (_, piece, start, end) = best?;
+    (Some((piece, start)) != first_word).then(|| {
+        let id = |i: usize| pieces[piece][i].word.id.clone();
+        (piece, id(start), id(end))
+    })
 }
 
 #[cfg(test)]
@@ -311,6 +367,25 @@ mod tests {
     }
 
     #[test]
+    fn greek_reactions_are_found_where_they_are_said() {
+        assert_eq!(phrase_in("Ουάου! Έχει όντως εσωτερικό."), Some("ουαου"));
+        assert_eq!(phrase_in("ΑΚΡΑΊΟ."), Some("ακραιο"));
+        assert_eq!(phrase_in("Πω, πω!"), Some("πω πω"));
+        assert_eq!(phrase_in("Ο ήχος δεν είναι πολύ διαφορετικός."), None);
+        // Part of a longer word is not the phrase.
+        assert_eq!(phrase_in("ωχρός"), None);
+        let words: Vec<_> = ["Πόσο", "μέσα", "μπορώ", "να", "μπω;", "Ουάου!"]
+            .iter()
+            .enumerate()
+            .map(|(i, t)| word(i, t, 10.0 + i as f64 * 0.4))
+            .collect();
+        let found = moments(&words, |_, _| None, 10);
+        let last = found.last().unwrap();
+        assert_eq!(last.phrase, Some("ουαου"));
+        assert_eq!(last.phrase_us, Some(12_000_000));
+    }
+
+    #[test]
     fn the_hook_is_the_loudest_three_seconds_and_none_when_it_already_opens_there() {
         // One word every 0.4 s for 20 s, as lines of four.
         let words: Vec<_> = (0..50)
@@ -320,7 +395,7 @@ mod tests {
             })
             .collect();
         let loud_from = |start_us: u64| {
-            move |from: u64, _| {
+            move |_, from: u64, _| {
                 Some(if from >= start_us && from < start_us + 1_600_000 {
                     10.0
                 } else {
@@ -330,12 +405,16 @@ mod tests {
         };
         // Words 24..27 (9.6 s to 11.2 s) are loud.
         assert_eq!(
-            hook(&words, loud_from(9_600_000)),
-            Some(("w-24".into(), "w-27".into()))
+            hook(std::slice::from_ref(&words), loud_from(9_600_000)),
+            Some((0, "w-24".into(), "w-27".into()))
         );
         // Loudest at the start: no hook.
-        assert_eq!(hook(&words, loud_from(0)), None);
-        assert_eq!(hook(&words, |_, _| None), None);
+        assert_eq!(hook(std::slice::from_ref(&words), loud_from(0)), None);
+        assert_eq!(hook(std::slice::from_ref(&words), |_, _, _| None), None);
+        // The same words from six recordings, the fourth's loud: the hook is that piece's.
+        let pieces = vec![words.clone(); 6];
+        let loud = |piece: usize, _, _| Some(if piece == 3 { 10.0 } else { 1.0 });
+        assert_eq!(hook(&pieces, loud).unwrap().0, 3);
     }
 
     #[test]
@@ -347,25 +426,28 @@ mod tests {
         words.extend(
             (4..15).map(|i| word(i, if i == 14 { "end." } else { "word" }, i as f64 * 0.4)),
         );
-        let loud = |from: u64, _| {
+        let loud = |_, from: u64, _| {
             Some(if (3_200_000..4_400_000).contains(&from) {
                 10.0
             } else {
                 1.0
             })
         };
-        assert_eq!(hook(&words, loud), Some(("w-4".into(), "w-14".into())));
+        assert_eq!(
+            hook(std::slice::from_ref(&words), loud),
+            Some((0, "w-4".into(), "w-14".into()))
+        );
         // One 20 s line: the loudest 3 s only.
         let mut long: Vec<_> = (0..50).map(|i| word(i, "word", i as f64 * 0.4)).collect();
         long[49].word.text = "end.".into();
-        let loud = |from: u64, _| {
+        let loud = |_, from: u64, _| {
             Some(if (9_600_000..11_200_000).contains(&from) {
                 10.0
             } else {
                 1.0
             })
         };
-        let (from, to) = hook(&long, loud).unwrap();
+        let (_, from, to) = hook(&[long], loud).unwrap();
         let n = |id: &str| id[2..].parse::<usize>().unwrap();
         // About 3 s (eight words) around the loud ones, not the whole line.
         assert!(

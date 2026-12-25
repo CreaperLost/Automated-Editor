@@ -27,7 +27,7 @@ Start with [docs/](docs/README.md) for product direction, architecture and the r
 - Gaming presets: moment finder, hype effects, memes, sounds and ready GTA 6 graphics.
 - Timed notes and spoken directions for the agent, and `check`, which looks for mistakes before export.
 - Styles copied from videos you like, and presets that remember how you want each kind of video.
-- Faceless researched explainers with generated narration, Broadsheet graphics and an image library.
+- Faceless researched explainers with generated narration, graphics in the Afterglow style and an image library.
 - Video/subtitle/transcript/audio export, delivery history, YouTube packages and Zernio uploads.
 
 The [Product](docs/product.md#what-is-built) document owns current capabilities and constraints;

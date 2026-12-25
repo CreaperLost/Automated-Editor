@@ -28,7 +28,7 @@ const library: ImageLibraryView = {
   projectLook: "light",
   catalog: {
     looks: [
-      { id: "broadsheet", description: "Ink", ground: "#f4efe4", accent: "#c8361b", styles: ["Broadsheet"] },
+      { id: "broadsheet", description: "Ink", ground: "#f4efe4", accent: "#c8361b", styles: [] },
       { id: "light", description: "Flat", ground: "#ffffff", accent: "#0071e3", styles: ["Light"] },
       { id: "sourced", description: "Real", ground: "", accent: "", styles: [] },
     ],

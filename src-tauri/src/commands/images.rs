@@ -27,18 +27,14 @@ pub struct ImagePicture {
 pub const MAX_PICTURES: usize = 60;
 
 pub fn image_library_list_impl(state: &AppState) -> ImageLibraryView {
-    let style = state
+    let project_look = state
         .opened_project
         .lock()
         .as_ref()
-        .map(|reader| (reader.document().style.clone(), reader.document().color_set));
+        .map(|reader| library::look_of(reader.document(), None).id.clone());
     ImageLibraryView {
         catalog: library::catalog(),
-        project_look: style.map(|(name, set)| {
-            library::look_for(&crate::style::store::resolve(&name), set)
-                .id
-                .clone()
-        }),
+        project_look,
     }
 }
 

@@ -174,7 +174,7 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
         }
     }
     let (clips, shorts) = changed_kinds(&before.shorts, &after.shorts);
-    let named: [(bool, &str); 16] = [
+    let named: [(bool, &str); 17] = [
         (!placed && before.assets != after.assets, "Media"),
         (before.noise_mutes != after.noise_mutes, "Mouth noises"),
         (
@@ -189,6 +189,7 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
         (before.captions != after.captions, "Captions"),
         (before.chapters != after.chapters, "Chapters"),
         (before.markers != after.markers, "Markers"),
+        (before.parts != after.parts, "Parts"),
         (clips, "Clips"),
         (shorts, "Shorts"),
         (before.style != after.style, "Style"),

@@ -74,6 +74,9 @@ pub struct EditDocument {
     /// anchored in a screen recording's own picture and time.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::effects::ScreenEffect>,
+    /// The video's parts (AUTO-4), each with what was placed for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<crate::parts::VideoPart>,
     /// Pop words (HYP-4), anchored in an asset's time like markers.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pop_words: Vec<crate::captions::pop::PopWord>,
@@ -166,6 +169,7 @@ impl Default for EditDocument {
             markers: Vec::new(),
             shorts: Vec::new(),
             effects: Vec::new(),
+            parts: Vec::new(),
             pop_words: Vec::new(),
             short_layout: None,
             zoom_settings: Default::default(),

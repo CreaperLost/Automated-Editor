@@ -12,23 +12,23 @@ Sizes: S is about two days, M a week, L more than a week. The longer specs this 
 Gone through item by item with George on 24 December.
 
 Take the first block that is not done. **Talk** means: talk with George before building.
+**First run `python scripts/roadmap_status.py`:** it lists the work on other branches that this page can't show yet.
 
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [RES-2](#res) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece) |
+| 3. Styles, and copying them from videos | [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 6. Editing extras | [GRD-1](#grd-1) |
-| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
-| 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
+| 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
+| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
-**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
-app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
+**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
+([STU-11](transition-to-aero-studio.md#stu-11), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
 
 Any time, outside the order: [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
@@ -55,9 +55,11 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     follows the playhead and gives way to the finished video in the same place (24 Dec, M1).
 
 <a id="auto-4"></a>
-## AUTO-4: the AI side, for tokens and reliability (L). Talk first
+## AUTO-4: the AI side, for tokens and reliability (L). Four pieces built, talk before more
 
-George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is built before the talk.
+George, 23 Dec: "We need to discuss it. We need to do it right." After the talk on 24 Dec he had four pieces built:
+[the short graphics guide, retakes listed once, chapters on cut words and the list of parts](architecture.md#auto-4-built). Nothing else here is
+built before he picks it.
 
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
@@ -68,22 +70,16 @@ decides. Codex has no numbers yet.
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
 
-1. <a id="auto-4-parts"></a>**One call with the list of the video's parts** places everything each part gets. General, not only for GTA 6
-   (George, 24 Dec).
-   - **Parts:** myths in a GTA 6 video, missions in story gameplay, steps in a tutorial.
-   - **The agent** makes the list from the transcript: each part's title and where it starts, and for a myth where the
-     answer comes and whether it is true.
-   - **The preset** says what a part gets. A myth: swoosh, card, build-up, verdict, sound and chapter. A tutorial step: perhaps
-     only a chapter and a small title. What missions and steps get is not decided yet.
-   - **The app** places it all as one undo step and answers with what went where, so George can spot a misread part.
-   - Suggested by Claude: GTA 6 myths are the first kind built, on the general version.
+1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
+   myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
+   chapter and a small title). Until then the app says that the preset gives them nothing.
 2. The template names its own sound and level.
 3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
-8. The app knows what a cut made stale, and says so or redoes it.
+8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
 10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 
@@ -95,30 +91,22 @@ likes at least as much, with a test for each rule moved.
 <a id="style-copying"></a>
 ## Styles
 
-- <a id="sty-2"></a><a id="kit-5"></a>**STY-2 / KIT-5, two new styles for long explainers (M).** Workbench (light) and
-  Afterglow (dark), picked by George on 23 Dec: [what each holds](style-references.md#suggested-styles-our-own-blends).
-  Gaming needs no new style. Steps: palette, type, motion and `design.md`; one sample on a real take
-  with the face, captions and sound; George's yes; then the rest, at most four graphics of its own.
-  Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
-  Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
-  parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
-  Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
-  from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
-  those two palettes and no rose. Next is the sample. Check the slanted letters in Greek.
-  <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
-- <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
-  [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
-  ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
-  stay, if a faceless video rendered in Afterglow looks right with them. Done when a faceless video renders
-  without Broadsheet and every preset finds its graphics. No graphics are joined, and George's own files are never touched.
-  <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
-  - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
-    them, but the agent and George can add them, and each does something no other does.
-  - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
-  - **Remove in part 2:** the Broadsheet style, its type part and its palette.
-  - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
-  - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
-    together). They repeat the same things on purpose, one set for each kind of look.
+- <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
+  - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
+    instead of 10, no `sounds` and an older method. `My tutorial` is Tutorial with an older method. `Story Gameplay` stands in
+    for Gaming but follows Tutorial's method; it alone has captions on, at 6.5%. Back them up, then remove them, once George
+    says yes to each. His GTA 6 project uses `My gta 6`: move it, and any other project on a removed preset, to the built-in one,
+    with the edit unchanged.
+  - **Faceless long and Faceless short** leave the normal preset lists (the preset menu, Settings, what the agent is offered) and
+    show only on the Faceless screen; they move into the faceless tab when that is made.
+  - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
+    `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
+  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
+    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
+  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
+    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
+  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
+  - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 
 <a id="res"></a>
 ### What video research still misses
@@ -135,8 +123,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 - <a id="eval-1"></a>**EVAL-1, what is left of the test edits (S).** Run 24 Dec on copies, Opus 5.6 on George's Claude plan (about 20% of a
   5-hour window; Claude Code's estimate $0.39 to $0.86 a run, not money), then stopped by him. The tutorial (8 Dec, 17:32 to 11:08) was finished in the
-  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
-  his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
+  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. The test projects were
+  deleted on 25 Dec with the other copies (George). **From now on test edits are done in the chat**; the runner only when he asks, and never on
   paid API calls without his go.
   - Found: drawing a 5 s graphic took about 2 minutes with tests running beside it.
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
@@ -155,20 +143,11 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
 
-## Picture and sound
-
-- <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
-  [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
-  matching tried on a real second camera once he has one.
-
 ## Gaming
 
-- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec. The first part, Greek text, is
-  [built](architecture.md#gta-2-greek-built).
-  - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
-    George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
-- <a id="hyp-1"></a>A real GTA 6 recording still has to tune the moment finder (HYP-1) and
-  <a id="gam-1"></a>check the gameplay clips (GAM-1).
+- <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
+  video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
+  because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -202,7 +181,15 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 
 One app for ideas, recording, live, editing, thumbnails and publishing. The plan, steps and the
 [Research tab](transition-to-aero-studio.md#trk) are in [Transition to Aero Studio](transition-to-aero-studio.md).
-Building waits for George's word.
+George's go came on 25 December: first the menu, then recording in the app.
+
+- <a id="aero-studio"></a>**STU-5, the rest of recording in the app (S-M).** The side bar, Home, the Record page and recording from it
+  on Windows are [built](architecture.md#stu-5-built). It needs AeroShoot 0.2.0: the branch `claude/studio-control` in its
+  repository, not merged and not installed. Left:
+  - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
+  - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
+  - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
+  - The Mac: the page opens AeroShoot there, and can't drive it.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio (M-L). Talk first.** George: "simple and fast to use and focuses on the essence".
   In go pictures of who or what is in it, reference thumbnails whose style is copied (never their words or
@@ -231,14 +218,21 @@ Building waits for George's word.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
+- **Cleaned voice files stay in the Temp folder** (found 25 Dec: 861 files, 3.8 GB in a week). `media/declick.rs` deletes them only
+  when the app's window closes the normal way (`declick::shutdown`); `serve`, `render`, the tests and a forced close leave theirs. Clear
+  the old ones at start, leaving alone those another running copy uses.
 - Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
   run would tell whether that slow creep is real.
-- `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
-  24 Dec test edit.
-- The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
+- White captions over a white page look hollow in the App style: only their thin outline shows (looked at in every built-in
+  style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
+  one setting (`softShade`), but it changes the look of George's own style, so he says.
+- Eleven graphics draw a flat background instead of the style's (`--ground`): crossed-out, in-and-out, labelled-picture, levels, picture,
+  profile-card, proof-around, share-grid, table, this-or-that and video-map. In Afterglow they have no glow beside graphics that do
+  (seen 25 Dec). One line each, but it changes them in every style, App too, so each goes through the full check again.
 
 ## Later
 
+- Matching a second camera's colour ([built](architecture.md#grd-1-built)) was never tried on a real one: look when George has one.
 - <a id="cut-1"></a>**CUT-1, the AI makes the cuts knowing everything (size open). Talk first.** Moved here by George, 24 Dec: "We need a way for
   the AI to do the cuts given the video/audio/transcript/topic. So it's aware of everything." So a cut is decided from the
   picture, the sound, the words and what the video is about together, not from one rule about silences.
@@ -359,4 +353,16 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
+What he still judges is with its item: [GFX-13](#gfx-13).
+
+- **Recording from the app (STU-5).** Needs AeroShoot 0.2.0. Side bar › **Record** › **Tutorial**, pick the screen, camera and
+  microphone › **Start recording**, talk for a minute › **End recording** › **Make a video**. Are picture, camera and sound
+  there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
+  minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
+  **Page Down**. Is the whole recording under **Your recordings**?
+- **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
+  click the house in the side bar, then the scissors: is the edit exactly as you left it?
+  [Where each old button went](transition-to-aero-studio.md#where-it-went).
+- <a id="gam-1"></a>**Clips from gameplay (GAM-1).** Everything found on the two clips of three myths is
+  [built](architecture.md#gam-1-built). Ask your agent for a new clip of three myths from the GTA 6 edit. Are they numbered 1, 2, 3,
+  is what he talks about in the picture, and is there no black moment?

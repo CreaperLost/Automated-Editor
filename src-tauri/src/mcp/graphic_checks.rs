@@ -360,6 +360,11 @@ fn look_at(
     } else {
         FACE_HIDDEN
     };
+    // Captions a short puts on the split line cross it by choice.
+    let on_the_line = document
+        .short_layout
+        .as_ref()
+        .is_some_and(|l| l.caption_spot == crate::shorts::CaptionSpot::Seam);
     let mut seen = Seen::default();
     for &at in moments {
         let scene = evaluator.scene_at(at)?;
@@ -437,7 +442,7 @@ fn look_at(
             {
                 seen.captions_hidden.push(at);
             }
-            if portrait {
+            if portrait && !on_the_line {
                 if let Some(y) = split_line(&scene) {
                     let slack = scene.height as f64 * 0.01;
                     if line.1 < y - slack

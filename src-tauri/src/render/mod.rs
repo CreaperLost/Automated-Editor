@@ -1681,6 +1681,18 @@ impl Scene {
         amount: f32,
         weight: f32,
     ) -> Result<(), String> {
+        self.blur_pictures(rect, amount, weight, false)
+    }
+
+    /// [`Self::push_blur_behind`]; `screen_only` leaves the camera out, and takes a part of a
+    /// rounded screen when it keeps clear of the round corners.
+    fn blur_pictures(
+        &mut self,
+        rect: (u32, u32, u32, u32),
+        amount: f32,
+        weight: f32,
+        screen_only: bool,
+    ) -> Result<(), String> {
         let (rx, ry, rw, rh) = rect;
         if rw == 0 || rh == 0 || weight <= 0.0 {
             return Ok(());
@@ -1690,7 +1702,7 @@ impl Scene {
         let pictures: Vec<usize> = (0..self.layers.len())
             .filter(|&i| {
                 let l = &self.layers[i];
-                matches!(l.role, LayerRole::Screen | LayerRole::Webcam)
+                (l.role == LayerRole::Screen || (l.role == LayerRole::Webcam && !screen_only))
                     && l.effect == LayerEffect::None
                     && l.width > 0
                     && l.height > 0
@@ -1716,7 +1728,15 @@ impl Scene {
                     source.y + source.height,
                 );
             if !whole && source.clip != ClipMode::None {
-                continue;
+                let corner = source.radius_px.ceil() as u32 + 1;
+                let (right, low) = (source.x + source.width, source.y + source.height);
+                let across = x0 >= source.x + corner && x1 + corner <= right;
+                let down = y0 >= source.y + corner && y1 + corner <= low;
+                let flat = matches!(source.clip, ClipMode::RoundedRect | ClipMode::Squircle)
+                    && (across || down);
+                if !(screen_only && flat) {
+                    continue;
+                }
             }
             let (sw, sh) = (source.width as f32, source.height as f32);
             let mut layer = Layer::placed(source.frame.clone(), x0, y0, x1 - x0, y1 - y0)
@@ -1765,6 +1785,74 @@ impl Scene {
                 edge(layer.y > 0),
                 edge(layer.x + layer.width < cw),
                 edge(layer.y + layer.height < ch),
+            ];
+            if let LayerEffect::Blur { soft, dim, .. } = &mut layer.effect {
+                *soft = edges;
+                *dim = DIM;
+            }
+        }
+        Ok(())
+    }
+
+    /// Blurs and darkens the screen softly under `words` (a caption's rect), fading out all
+    /// round it, so light words read on a white page. On a dark ground it does not show. It
+    /// stops at the camera, which it never touches. `weight` (0 to 1) fades the whole of it.
+    pub fn push_word_shade(
+        &mut self,
+        words: (u32, u32, u32, u32),
+        weight: f32,
+    ) -> Result<(), String> {
+        const DIM: f32 = 0.62;
+        let (x, y, w, h) = words;
+        // Wide, and fading all the way from the words out: a narrow fade looked like a grey box
+        // (25 Dec).
+        let line = (h as f32).min(self.height as f32 * 0.09);
+        let (wide, tall) = ((line * 1.9) as u32, (line * 1.3) as u32);
+        let (mut left, mut top) = (x.saturating_sub(wide), y.saturating_sub(tall));
+        let (mut right, mut low) = (
+            (x + w + wide).min(self.width),
+            (y + h + tall).min(self.height),
+        );
+        for camera in self
+            .layers
+            .iter()
+            .filter(|l| l.role == LayerRole::Webcam && l.opacity > 0.0)
+        {
+            let (cx, cy) = (camera.x, camera.y);
+            let (cr, cl) = (cx + camera.width, cy + camera.height);
+            if cx >= right || cr <= left || cy >= low || cl <= top {
+                continue;
+            }
+            if cx >= x + w {
+                right = right.min(cx);
+            } else if cr <= x {
+                left = left.max(cr);
+            } else if cy >= y + h {
+                low = low.min(cy);
+            } else if cl <= y {
+                top = top.max(cl);
+            } else {
+                return Ok(());
+            }
+        }
+        let before = self.layers.len();
+        self.blur_pictures((left, top, right - left, low - top), 0.3, weight, true)?;
+        for layer in &mut self.layers[before..] {
+            // A side the screen itself ends at is not faded.
+            let (lw, lh) = (layer.width as f32, layer.height as f32);
+            let edge = |here: bool, pad: u32, size: f32| {
+                if here {
+                    // A little under the words too, so there is no flat part to see.
+                    (pad as f32 * 1.15 / size).min(0.5)
+                } else {
+                    0.0
+                }
+            };
+            let edges = [
+                edge(layer.x == left, wide, lw),
+                edge(layer.y == top, tall, lh),
+                edge(layer.x + layer.width == right, wide, lw),
+                edge(layer.y + layer.height == low, tall, lh),
             ];
             if let LayerEffect::Blur { soft, dim, .. } = &mut layer.effect {
                 *soft = edges;
@@ -5108,6 +5196,47 @@ mod tests {
         (screen.uv_x, screen.uv_y, screen.uv_w, screen.uv_h) = (0.25, 0.25, 0.5, 0.5);
         scene.layers.push(screen);
         scene
+    }
+
+    /// Light words on a white page: the page is dark behind them, untouched away from them,
+    /// and the camera beside them is never touched.
+    #[test]
+    fn a_word_shade_darkens_the_page_and_stops_at_the_camera() {
+        let mut scene = Scene {
+            width: 200,
+            height: 100,
+            background: [0.0, 0.0, 0.0, 1.0],
+            layers: vec![Layer::placed(
+                VideoFrame::solid(64, 32, 255, 255, 255, 0).unwrap(),
+                0,
+                0,
+                200,
+                100,
+            )
+            .with_clip(ClipMode::RoundedRect, 6.0)],
+        };
+        scene.layers.push(
+            Layer::placed(
+                VideoFrame::solid(8, 8, 200, 100, 50, 0).unwrap(),
+                142,
+                0,
+                50,
+                100,
+            )
+            .with_role(LayerRole::Webcam),
+        );
+        let bare = Compositor::composite_cpu(&scene).unwrap();
+        scene.push_word_shade((60, 60, 80, 16), 1.0).unwrap();
+        let shaded = Compositor::composite_cpu(&scene).unwrap();
+        let red = |f: &VideoFrame, x: u32, y: u32| f.data[(y * f.stride + x * 4 + 2) as usize];
+        assert!(red(&shaded, 100, 68) < 120, "{}", red(&shaded, 100, 68));
+        for (x, y) in [(100, 20), (20, 68), (143, 68), (170, 68)] {
+            assert_eq!(red(&shaded, x, y), red(&bare, x, y), "{x},{y}");
+        }
+        // Words that lie on the camera get no shade.
+        let layers = scene.layers.len();
+        scene.push_word_shade((120, 60, 60, 16), 1.0).unwrap();
+        assert_eq!(scene.layers.len(), layers);
     }
 
     #[test]

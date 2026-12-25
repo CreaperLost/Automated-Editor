@@ -164,28 +164,27 @@ fn playhead(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// proposes its fixes as one batch.
 pub(super) fn retention(ctx: &Ctx) -> Result<Vec<Output>, String> {
     use crate::ai::retention;
-    let key = super::actions::pick_sound(ctx, None, super::actions::Want::Transcribed)?;
+    let speech = super::actions::speech(ctx, None)?;
     // Missing settings or key fail here, before anything is sent.
     let mut client = crate::ai::client_from_settings(&ctx.host.config_dir())?
         .with_cancel(ctx.host.transcripts().cancel.clone());
     let (root, lines, pace, revision) = with_reader(ctx.state, |reader| {
         let document = reader.document();
-        let transcript = crate::transcript::store::load_transcript(reader.root(), &key)?
-            .ok_or("Transcribe the voice first")?;
-        let words = crate::transcript::edit::view(
-            &transcript,
-            &document.transcript_clock(&key)?,
-            document.revision,
-        )
-        .words;
-        let lines = crate::ai::chapters::lines(&words);
+        let lines = crate::ai::chapters::lines_of(&speech);
         let pace = retention::pace(document, &lines);
         Ok((reader.root().to_path_buf(), lines, pace, document.revision))
     })?;
     ctx.progress(0.1, "Asking the AI pass where viewers may leave");
     let found = retention::review(&mut client, &lines, &pace);
     let provider = client.provider_label();
-    crate::spend::record_pass(&root, "Retention review", provider, client.spent(), &key);
+    let sounds: Vec<&str> = speech.read_voices().map(|v| v.key.as_str()).collect();
+    crate::spend::record_pass(
+        &root,
+        "Retention review",
+        provider,
+        client.spent(),
+        &sounds.join(", "),
+    );
     let points = found?;
     if points.is_empty() {
         return text("The AI pass found no place a viewer is likely to leave.");
