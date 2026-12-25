@@ -79,6 +79,8 @@ import {
   TranscriptCutSuggestion,
   AiProvider,
   Chapter,
+  PartInput,
+  PartsPlaced,
   Marker,
   SpendView,
   Short,
@@ -1008,6 +1010,9 @@ export const api = {
       expectedRevision,
       chapters: chapters.map(({ id, sourceUs, title, media }) => ({ id, sourceUs, title, media })),
     }),
+  /** Places what the preset gives each part of the video, in place of what the last list placed (one undo step). */
+  projectPartsPlace: (projectHandle: string, expectedRevision: number, parts: PartInput[]) =>
+    invokeTauri<PartsPlaced>("project_parts_place", { projectHandle, expectedRevision, parts }),
   /** Asks the AI provider for chapters from a track's transcript. */
   projectChaptersGenerate: (projectHandle: string, trackId: string) =>
     invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle, trackId }),
@@ -1029,9 +1034,6 @@ export const api = {
   /** Frames a clip's screen (or a piece's, from 1) by hand; `framing` null goes back to the clip's own (GAM-1). */
   projectClipFrame: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, framing: ScreenFraming | null) =>
     invokeTauri<OpenedProject>("project_clip_frame", { projectHandle, expectedRevision, clip, piece, framing }),
-  /** Plays the last `seconds` of a clip (or a piece) again right after, at `speed`, with no sound (GAM-1). */
-  projectClipReplay: (projectHandle: string, expectedRevision: number, clip: string, piece: number | null, seconds: number, speed: number) =>
-    invokeTauri<OpenedProject>("project_clip_replay", { projectHandle, expectedRevision, clip, piece, seconds, speed }),
   /** A new clip of two clips or pieces stacked, top and bottom, lined up on a moment in each (GAM-1). */
   projectClipStack: (projectHandle: string, expectedRevision: number, title: string, top: StackPart, bottom: StackPart) =>
     invokeTauri<OpenedProject>("project_clip_stack", { projectHandle, expectedRevision, title, top, bottom }),

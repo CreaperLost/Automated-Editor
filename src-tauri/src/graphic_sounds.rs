@@ -16,8 +16,8 @@ const AFTER_US: u64 = 1_200_000;
 /// A graphic held longer than this (a progress bar) is part of the picture, not a moment.
 const LONGEST_US: u64 = 30_000_000;
 /// Under the voice: a verdict and the biggest hits less so.
-const GAIN_DB: f32 = -8.0;
-const HIT_GAIN_DB: f32 = -4.0;
+pub const GAIN_DB: f32 = -8.0;
+pub const HIT_GAIN_DB: f32 = -4.0;
 
 /// The sound of a graphic: one of the library's, or one for a job ([`library::JOBS`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,6 +68,33 @@ fn heard_near(document: &EditDocument, at_us: u64) -> bool {
         })
 }
 
+/// The sound for `job` this video used least so far, in the library's order.
+pub fn for_job(
+    document: &EditDocument,
+    sounds: &Path,
+    job: &str,
+) -> Result<library::Sound, String> {
+    let all = library::list(sounds)?;
+    let ids = library::by_job(&all)
+        .into_iter()
+        .find(|(j, _)| *j == job)
+        .map(|(_, ids)| ids)
+        .unwrap_or_default();
+    let used = |id: &str| {
+        let name = all.iter().find(|s| s.id == id).map(|s| s.name.as_str());
+        document
+            .sequence
+            .clips()
+            .filter(|(_, c)| document.asset(&c.asset).map(|a| a.name.as_str()) == name)
+            .count()
+    };
+    let id = ids
+        .iter()
+        .min_by_key(|id| used(id))
+        .ok_or_else(|| format!("No sound for {job}"))?;
+    library::find(sounds, id)
+}
+
 /// `document` with the sound of the graphic just placed as clip `clip_id` at `at_us`, and that
 /// sound's name; none when its preset wants none, the graphic has none, or an effect plays there
 /// already. The sound follows the graphic from then on.
@@ -94,28 +121,7 @@ pub fn with_sound(
     }
     let sound = match pick {
         Pick::One(id) => library::find(sounds, id)?,
-        Pick::Job(job) => {
-            let all = library::list(sounds)?;
-            let ids = library::by_job(&all)
-                .into_iter()
-                .find(|(j, _)| *j == job)
-                .map(|(_, ids)| ids)
-                .unwrap_or_default();
-            // The one used least so far, in the library's order.
-            let used = |id: &str| {
-                let name = all.iter().find(|s| s.id == id).map(|s| s.name.as_str());
-                document
-                    .sequence
-                    .clips()
-                    .filter(|(_, c)| document.asset(&c.asset).map(|a| a.name.as_str()) == name)
-                    .count()
-            };
-            let id = ids
-                .iter()
-                .min_by_key(|id| used(id))
-                .ok_or_else(|| format!("No sound for {job}"))?;
-            library::find(sounds, id)?
-        }
+        Pick::Job(job) => for_job(document, sounds, job)?,
     };
     let (asset, _) = library::asset_for(document, root, &sound)?;
     let taken: Vec<String> = document.track_ids_in_use().map(String::from).collect();

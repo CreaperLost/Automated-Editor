@@ -12,6 +12,10 @@ const FILE: &str = "moments.json";
 pub const MERGE_US: u64 = 1_000_000;
 /// An input burst this close to a moment makes it stronger.
 const BURST_NEAR_US: u64 = 500_000;
+/// The speaker reacts to a game sound within this long after it.
+const REACTS_US: u64 = 2_500_000;
+/// A game sound nothing backs is at most this strong.
+const UNSURE_STRENGTH: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -91,14 +95,22 @@ pub struct Moment {
     /// What is said there, if anything.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Only a loud game sound: no word, laugh or key press goes with it. As often an engine or
+    /// a door as a moment (GTA 6, 24 Dec), so the hype pass leaves it alone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
 }
 
 /// The kind a reaction phrase says.
 fn phrase_kind(phrase: &str) -> Kind {
     match phrase {
-        "let's go" | "lets go" | "finally" => Kind::Win,
-        "oh no" => Kind::Fail,
-        "look at this" | "check this out" => Kind::Reaction,
+        "let's go" | "lets go" | "finally" | "ναι ρε" | "τα καταφερα" | "τα καταφεραμε" => {
+            Kind::Win
+        }
+        "oh no" | "ωχ" | "αμαν" | "πεθανα" => Kind::Fail,
+        "look at this" | "check this out" | "κοιτα εδω" | "δειτε εδω" => {
+            Kind::Reaction
+        }
         _ => Kind::Shock,
     }
 }
@@ -124,7 +136,7 @@ pub fn from_lines(found: &[crate::lively::Moment]) -> Vec<Signal> {
             };
             Signal {
                 source: Source::Line,
-                at_us: m.edited_us,
+                at_us: m.phrase_us.unwrap_or(m.edited_us),
                 from_us: m.edited_us,
                 to_us: m.edited_end_us,
                 line_us: Some(m.edited_us),
@@ -215,9 +227,15 @@ pub fn from_events(words: &[crate::transcript::edit::TranscriptViewWord]) -> Vec
 /// or on the same line are one moment. Its beat is the most exact signal's; its kind the AI's,
 /// else laughter's, else a phrase's; a loud line alone is a reaction, a spike alone a shock.
 /// Each signal past the first adds 0.1 to the strongest one's strength, and so does an input
-/// burst (edited time) at the beat.
+/// burst (edited time) at the beat. A game sound with no burst, and no reaction from just before
+/// it to [`REACTS_US`] after, is `unsure` and weak.
 pub fn combine(mut signals: Vec<Signal>, bursts: &[(u64, u64)]) -> Vec<Moment> {
     signals.sort_by_key(|s| s.at_us);
+    let reactions: Vec<u64> = signals
+        .iter()
+        .filter(|s| matches!(s.source, Source::Line | Source::Ai | Source::Laugh))
+        .map(|s| s.at_us)
+        .collect();
     let mut groups: Vec<Vec<Signal>> = Vec::new();
     for signal in signals {
         let joins = groups.iter_mut().rev().take(8).find(|g| {
@@ -263,12 +281,20 @@ pub fn combine(mut signals: Vec<Signal>, bursts: &[(u64, u64)]) -> Vec<Moment> {
             }
             let mut strength = group.iter().map(|s| s.strength).fold(0.0, f32::max)
                 + 0.1 * (group.len() - 1) as f32;
-            if bursts
+            let pressed = bursts
                 .iter()
-                .any(|&(a, b)| at + BURST_NEAR_US >= a && at <= b + BURST_NEAR_US)
-            {
+                .any(|&(a, b)| at + BURST_NEAR_US >= a && at <= b + BURST_NEAR_US);
+            if pressed {
                 strength += 0.1;
                 why.push("inputs".into());
+            }
+            let unsure = !pressed
+                && group.iter().all(|s| s.source == Source::Spike)
+                && !reactions
+                    .iter()
+                    .any(|&r| r + MERGE_US >= at && r <= at + REACTS_US);
+            if unsure {
+                strength = strength.min(UNSURE_STRENGTH);
             }
             let text = group
                 .iter()
@@ -284,17 +310,24 @@ pub fn combine(mut signals: Vec<Signal>, bursts: &[(u64, u64)]) -> Vec<Moment> {
                 strength: (strength.min(1.0) * 100.0).round() / 100.0,
                 why,
                 text,
+                unsure,
             }
         })
         .collect()
 }
 
+/// One transcribed sound: its words and how loud they are.
+pub struct Speech<'a> {
+    /// Its kept words, in play order.
+    pub words: &'a [crate::transcript::edit::TranscriptViewWord],
+    /// The mean square over a stretch of its source time, if measured.
+    pub level: &'a dyn Fn(u64, u64) -> Option<f64>,
+}
+
 /// What the moment finder reads, all in edited time but the words' loudness.
 pub struct Inputs<'a> {
-    /// The speech's kept words, in play order.
-    pub words: &'a [crate::transcript::edit::TranscriptViewWord],
-    /// The mean square of the speech over a stretch of its source time, if measured.
-    pub level: &'a dyn Fn(u64, u64) -> Option<f64>,
+    /// Each recording's speech.
+    pub speech: Vec<Speech<'a>>,
     /// Game loudness spikes: start and dB over the game's normal level.
     pub spikes: Vec<(u64, f32)>,
     /// Sudden quiet in the game sound.
@@ -309,14 +342,20 @@ pub fn find(
     inputs: &Inputs,
     model: Option<&mut dyn crate::ai::client::JsonModel>,
 ) -> (Vec<Moment>, Option<String>) {
-    let lines = crate::lively::moments(inputs.words, inputs.level, usize::MAX);
-    let mut signals = from_lines(&lines);
-    signals.extend(from_events(inputs.words));
+    let mut signals = Vec::new();
+    let mut lines = Vec::new();
+    for speech in &inputs.speech {
+        let lively = crate::lively::moments(speech.words, speech.level, usize::MAX);
+        signals.extend(from_lines(&lively));
+        signals.extend(from_events(speech.words));
+        lines.extend(crate::lively::spoken_lines(speech.words));
+    }
+    lines.sort_by_key(|l| l.edited_us);
     signals.extend(from_spikes(&inputs.spikes));
     signals.extend(from_quiet(&inputs.quiet));
     let mut failed = None;
     if let Some(model) = model {
-        match crate::ai::moments::find(model, crate::lively::spoken_lines(inputs.words)) {
+        match crate::ai::moments::find(model, lines) {
             Ok(found) => signals.extend(found),
             Err(e) => failed = Some(e),
         }
@@ -424,7 +463,11 @@ pub fn status_line(stored: &Stored) -> String {
         Kind::Shock,
         Kind::Reaction,
     ] {
-        let n = stored.moments.iter().filter(|m| m.kind == kind).count();
+        let n = stored
+            .moments
+            .iter()
+            .filter(|m| m.kind == kind && !m.unsure)
+            .count();
         if n > 0 {
             let s = if n == 1 { "" } else { "s" };
             counts.push(format!("{n} {}{s}", kind.label()));
@@ -456,7 +499,31 @@ mod tests {
             text: "a line".into(),
             over_db: over,
             phrase,
+            phrase_us: phrase.map(|_| at),
         }
+    }
+
+    /// 24 Dec, the GTA 6 edit: engines and lift doors were listed as strong as the explosion.
+    #[test]
+    fn a_game_sound_nothing_backs_is_unsure_and_weak() {
+        // Alone; said "ουάου" 2 s after; 4 s after, too late; with key presses.
+        let mut signals = from_spikes(&[
+            (10 * S, 20.0),
+            (30 * S, 20.0),
+            (50 * S, 20.0),
+            (70 * S, 20.0),
+        ]);
+        signals.extend(from_lines(&[
+            line(32.0, None, Some("ουαου")),
+            line(54.0, None, Some("ουαου")),
+        ]));
+        let found = combine(signals, &[(70 * S, 71 * S)]);
+        let at = |s: u64| found.iter().find(|m| m.at_us == s * S).unwrap();
+        assert!(at(10).unsure && at(50).unsure, "{found:?}");
+        assert!(at(10).strength <= UNSURE_STRENGTH);
+        assert!(!at(30).unsure && !at(70).unsure, "{found:?}");
+        assert!(at(30).strength >= 0.9);
+        assert!(!at(32).unsure && !at(54).unsure, "a reaction is a moment");
     }
 
     #[test]
@@ -626,8 +693,10 @@ mod tests {
             });
         }
         let inputs = Inputs {
-            words: &words,
-            level: &level,
+            speech: vec![Speech {
+                words: &words,
+                level: &level,
+            }],
             spikes: scan
                 .spikes
                 .iter()

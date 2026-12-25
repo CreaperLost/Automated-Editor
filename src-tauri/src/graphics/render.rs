@@ -669,6 +669,34 @@ pub fn whole_frame_ranges(
     merged
 }
 
+/// Where the captions give way to graphics, in order: in a short or clip under every graphic a
+/// viewer reads (George, 24 Dec: both at once is too much on a phone), in the video only where
+/// one fills the frame.
+pub fn caption_free_ranges(
+    root: &Path,
+    document: &crate::project::revision::EditDocument,
+) -> Vec<(u64, u64)> {
+    /// A shorter graphic is a flash: captions blinking off for it would be worse.
+    const READ_US: u64 = 800_000;
+    /// Captions don't come back for less than this between two graphics.
+    const GAP_US: u64 = 400_000;
+    let mut ranges = whole_frame_ranges(root, document);
+    if document.short_layout.is_none() {
+        return ranges;
+    }
+    for track in document.sequence.video_tracks().filter(|t| !t.hidden) {
+        ranges.extend(
+            track
+                .clips
+                .iter()
+                .filter(|c| c.end_us() >= c.start_us + READ_US)
+                .filter(|c| document.asset(&c.asset).is_some_and(|a| a.is_graphic()))
+                .map(|c| (c.start_us, c.end_us())),
+        );
+    }
+    crate::ranges::merge_near(ranges, GAP_US)
+}
+
 /// Whether `at` falls in one of `ranges` (sorted, from [`whole_frame_ranges`]).
 pub fn in_ranges(ranges: &[(u64, u64)], at: u64) -> bool {
     let i = ranges.partition_point(|r| r.0 <= at);

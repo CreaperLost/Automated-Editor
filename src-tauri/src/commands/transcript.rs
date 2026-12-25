@@ -1548,7 +1548,7 @@ fn caption_track(
             }
             None => timeline.clone(),
         };
-    let free = crate::graphics::render::whole_frame_ranges(reader.root(), &shown);
+    let free = crate::graphics::render::caption_free_ranges(reader.root(), &shown);
     let cues = cues
         .into_iter()
         .map(|(track_id, cue)| CaptionCueView {

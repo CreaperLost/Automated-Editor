@@ -46,6 +46,7 @@ pub mod moments;
 pub mod music_library;
 pub mod notes;
 pub mod own_library;
+pub mod parts;
 mod perf;
 pub mod photo_library;
 pub mod playback;
@@ -2164,6 +2165,23 @@ fn project_chapters_set(
     commands::project_chapters_set_impl(&state, project_handle, expected_revision, chapters)
 }
 
+/// Places what the preset gives each part of the video (AUTO-4), as one undo step.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_parts_place(
+    app: tauri::AppHandle,
+    project_handle: String,
+    expected_revision: u64,
+    parts: Vec<parts::PartInput>,
+) -> Result<commands::parts::PartsPlaced, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        commands::parts::project_parts_place_impl(&state, project_handle, expected_revision, parts)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn project_markers_set(
@@ -2210,7 +2228,7 @@ fn project_check_fix(
     expected_revision: u64,
     ids: Vec<String>,
 ) -> Result<project::OpenedProject, String> {
-    commands::project_check_fix_impl(&state, project_handle, expected_revision, ids)
+    commands::project_check_fix_impl(&state, project_handle, expected_revision, ids, None)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -2291,28 +2309,6 @@ fn project_clip_frame(
         clip,
         piece,
         framing,
-    )
-}
-
-#[cfg(feature = "tauri-app")]
-#[tauri::command]
-fn project_clip_replay(
-    state: State<'_, AppState>,
-    project_handle: String,
-    expected_revision: u64,
-    clip: String,
-    piece: Option<usize>,
-    seconds: f64,
-    speed: f64,
-) -> Result<project::OpenedProject, String> {
-    commands::project_clip_replay_impl(
-        &state,
-        project_handle,
-        expected_revision,
-        clip,
-        piece,
-        seconds,
-        speed,
     )
 }
 
@@ -4595,6 +4591,7 @@ pub fn run() {
             ai_set_api_key,
             transcript_ai_suggest,
             project_chapters_set,
+            project_parts_place,
             project_markers_set,
             project_check,
             project_check_frames,
@@ -4604,7 +4601,6 @@ pub fn run() {
             project_clip_add_words,
             project_clip_arrange,
             project_clip_frame,
-            project_clip_replay,
             project_clip_stack,
             project_short_from_take,
             project_short_footage,

@@ -393,7 +393,17 @@ function project(): unknown {
     transition: "auto",
     editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
   });
-  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS) };
+  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
+}
+
+/** Two myths of the canned project (AUTO-4), the first one answered. */
+function parts(opened: MockProject): unknown[] {
+  const media = (opened.assets[0] as { id: string }).id;
+  const at = (us: number) => ({ media, sourceUs: us, editedUs: us });
+  return [
+    { id: "p1", kind: "myth", number: 3, title: "Υπάρχει τέρας στη λίμνη", at: at(200_000), answers: [{ at: at(2_600_000), isTrue: false }] },
+    { id: "p2", kind: "myth", number: 4, title: "Τα τρένα σταματάνε", at: at(3_800_000), answers: [] },
+  ];
 }
 
 /** What the agent is doing (AGT-6), picked by the screenshots through `window.__mock.agent`:
@@ -675,7 +685,28 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project") return project();
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
-  if (["project_clip_frame", "project_clip_replay", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (["project_clip_frame", "project_clip_stack", "project_current"].includes(cmd)) return project();
+  if (cmd === "project_parts_place")
+    return {
+      project: { ...(project() as object), revision: Number(args.expectedRevision) + 1 },
+      parts: [
+        {
+          label: "Μύθος #3",
+          title: "Υπάρχει τέρας στη λίμνη",
+          atUs: 200_000,
+          pieces: ["opener", "card", "build-up", "riser", "verdict busted", "chapter"].map((name) => ({ name, atUs: 200_000, kept: false })),
+          notes: [],
+        },
+        {
+          label: "Μύθος #4",
+          title: "Τα τρένα σταματάνε",
+          atUs: 3_800_000,
+          pieces: ["opener", "chapter"].map((name) => ({ name, atUs: 3_800_000, kept: false })),
+          notes: ["no card: only 0.9 s between its opening and the next part"],
+        },
+      ],
+      notes: [],
+    };
   if (cmd === "project_short_view") {
     const project = structuredClone(answers.open_project as { layout: object });
     // Named as the short it is, as the app does: the page asks again for a view that is not.

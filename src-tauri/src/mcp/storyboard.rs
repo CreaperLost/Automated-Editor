@@ -297,6 +297,17 @@ pub(crate) fn game_sounds(document: &EditDocument) -> Vec<String> {
     keys.into_iter().map(|k| k.1).collect()
 }
 
+/// The project's voices (`<asset>.<stream>`).
+fn voices(document: &EditDocument) -> impl Iterator<Item = String> + '_ {
+    document.assets.iter().flat_map(|asset| {
+        asset
+            .streams
+            .iter()
+            .filter(|s| s.role == crate::sequence::Role::Mic)
+            .map(move |s| format!("{}.{}", asset.id, s.id))
+    })
+}
+
 /// The words of `key`'s transcript that are kept, on `document`'s timeline, in order.
 fn edited_words(
     document: &EditDocument,
@@ -416,6 +427,11 @@ impl Facts {
         facts.chapters = crate::chapters::timeline(&document.chapters, document);
         if let Some(key) = stream {
             facts.words = edited_words(document, root, key);
+            // A video of two recordings has a voice in each.
+            for other in voices(document).filter(|other| other != key) {
+                facts.words.extend(edited_words(document, root, &other));
+            }
+            facts.words.sort_by_key(|w| w.0);
         }
         // GAM-6: what the game says, when its sound is transcribed.
         facts.game_words = game_sounds(document)

@@ -41,7 +41,10 @@ the idea sits in one place. Each clip:
   (`create` with `hook: true` moves its loudest sentence (or 3 s of a long one) to the front when it has none);
 - runs 20 to 60 seconds; every piece starts and ends on whole sentences, the last on the payoff;
 - shows something on screen while they talk, when there is a choice;
-- uses each word once, and doesn't repeat the clips already made.
+- uses each word once, and doesn't repeat the clips already made;
+- when it gathers myths or claims, mixes the answers (one true between two false, or the other
+  way round), so the viewer can't guess the next, and has at least one that is really surprising
+  or fun: when two are weak, add a stronger one.
 
 Show them as a numbered list: the idea, its pieces (time in the video, first words), length,
 a catchy title (under 60 characters, it is also the file name) and one line on why it works.
@@ -70,7 +73,11 @@ that shows the wrong part. If the clip shows captions, shape them (`more` `tool:
 `short`: the clip's id, which lists its lines): `emphasis`, per line the one word that makes a
 viewer keep watching, never a small word, none on a flat line; `split` a line that reads as
 two thoughts, `join` a line too short to read alone, `hide` a stray word. These stay the
-clip's own: the video's captions don't change. Then report.
+clip's own: the video's captions don't change; an emphasis brought from the video that says the
+opposite of the clip comes off. Then take out every graphic that is not about the clip's idea
+(`graphic_set` with `short` and `remove`: from the clip only; `variables` changes one there
+only). The app numbers a clip's myths 1, 2, 3 in its own order and hides captions while a graphic
+shows. Last, `check` with `short`, and `fix` what it can. Then report.
 
 ## Gameplay clips (GAM-1)
 
@@ -78,8 +85,7 @@ When the video is gameplay (the Gaming preset, or game sound beside the voice), 
 has no words: give pieces by time (`fromUs`/`toUs`, edited microseconds) from `storyboard`
 `board: fine` (its inputs and game sound show where the action is). Formats, each one idea:
 - **Stunt attempts:** a piece per attempt, split where the game restarts; fails first, the
-  landing last; `replay` with `clip` and `piece` (the landing) plays its last seconds again
-  slowly (`replayS` 2-4, `speed` 0.5).
+  landing last.
 - **Two at once:** `stack` with `title` and two `pieces`, `alignUs` a moment in each (the jump,
   the shot): top and bottom play in step, the top one heard. For a race, before and after, two
   routes.

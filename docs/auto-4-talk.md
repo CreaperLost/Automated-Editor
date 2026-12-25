@@ -1,8 +1,8 @@
 # AUTO-4: one page for the talk
 
 Measured 24 December 2026 from the four recorded [EVAL-1](architecture.md#agent-edit-evaluation-eval-1) runs (Opus 5.6 in Claude Code):
-the tutorial in two parts, the GTA edit and the short. Nothing is built from this page before George
-and Claude have talked. The plan it serves: [AUTO-4](ROADMAP.md#auto-4).
+the tutorial in two parts, the GTA edit and the short. The first four proposals are
+[built](architecture.md#auto-4-built) since; the rest wait for George. The plan it serves: [AUTO-4](ROADMAP.md#auto-4).
 
 ## What an edit costs now
 

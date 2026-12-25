@@ -3,7 +3,8 @@
 //! once per recording from its telemetry, the way a camera operator would: it holds still
 //! while the work stays well inside the view, moves (eased, briefly) when it leaves, gets there
 //! a moment before a click or typing, and holds at least `HOLD_US` after each move so what is
-//! on screen can be read. Clicks and the typing caret count before the pointer.
+//! on screen can be read. Clicks and the typing caret count before the pointer. While a game
+//! hides the pointer it says nothing of where the play is: the view stays in the middle.
 use crate::telemetry::activity::RecordingActivity;
 
 /// The view is there this long before the action it moves for.
@@ -136,6 +137,8 @@ pub fn plan(
     if !narrow.0 && !narrow.1 {
         return ViewPath::default();
     }
+    let game = activity.plays_a_game();
+    let playing = |t: u64| game && activity.hidden.iter().any(|&(a, b)| a <= t && t < b);
     let ends = [
         activity.pointer.first().map(|p| p.0),
         activity.presses.first().map(|p| p.t_us),
@@ -163,10 +166,14 @@ pub fn plan(
         }
     };
     let place = |x: f64, y: f64| (fit(x, cx, cw, window.0), fit(y, cy, ch, window.1));
-    let Some((x0, y0, _)) = work_at(activity, start + LEAD_US, window) else {
+    let middle = place(cx + cw / 2.0, cy + ch / 2.0);
+    let mut at = if playing(start + LEAD_US) {
+        middle
+    } else if let Some((x, y, _)) = work_at(activity, start + LEAD_US, window) {
+        place(x, y)
+    } else {
         return ViewPath::default();
     };
-    let mut at = place(x0, y0);
     let mut keys = vec![(start, at.0 as f32, at.1 as f32)];
     let mut busy_until = start;
     let mut out_since: Option<u64> = None;
@@ -176,14 +183,20 @@ pub fn plan(
             t += STEP_US;
             continue;
         }
-        let Some((x, y, strong)) = work_at(activity, t + LEAD_US, window) else {
+        // Never past the recording, where nothing hides the pointer any more.
+        let play = playing((t + LEAD_US).min(end.saturating_sub(1)));
+        let work = match play {
+            true => Some((middle.0, middle.1, true)),
+            false => work_at(activity, t + LEAD_US, window),
+        };
+        let Some((x, y, strong)) = work else {
             t += STEP_US;
             continue;
         };
         let (dx, dy) = ((x - at.0).abs(), (y - at.1).abs());
         let inside = |d: f64, w: f64, narrow: bool| !narrow || d <= w / 2.0 * (1.0 - 2.0 * EDGE);
         let in_view = |d: f64, w: f64, narrow: bool| !narrow || d <= w / 2.0;
-        if inside(dx, window.0, narrow.0) && inside(dy, window.1, narrow.1) {
+        if !play && inside(dx, window.0, narrow.0) && inside(dy, window.1, narrow.1) {
             out_since = None;
             t += STEP_US;
             continue;
@@ -289,6 +302,29 @@ mod tests {
         for w in path.keys.windows(2).filter(|w| w[0].1 != w[1].1) {
             assert!(w[1].0 - w[0].0 <= MAX_MOVE_US);
         }
+    }
+
+    /// 24 Dec, a clip of the GTA 6 edit: the hidden pointer lay in a corner of the screen, and
+    /// the view with it, so the player's character was out of the picture.
+    #[test]
+    fn while_a_game_hides_the_pointer_the_view_stays_in_the_middle() {
+        let mut pointer = Vec::new();
+        glide(&mut pointer, 0, 20 * S, 0.99, 0.99);
+        // A map from 20 s to 25 s: the pointer shows and works on the left.
+        glide(&mut pointer, 20 * S, 25 * S, 0.1, 0.1);
+        glide(&mut pointer, 25 * S, 60 * S, 0.0, 0.0);
+        let activity = RecordingActivity {
+            pointer,
+            hidden: vec![(0, 20 * S), (25 * S, 60 * S)],
+            end_us: 60 * S,
+            ..Default::default()
+        };
+        let path = plan(&activity, WINDOW, CROP);
+        for t in [0, 5 * S, 19 * S, 28 * S, 59 * S] {
+            assert_eq!(path.at(t).unwrap().0, 0.5, "at {t}");
+        }
+        assert!(path.at(23 * S).unwrap().0 < 0.2, "on the map it follows");
+        assert_eq!(path.moves(), 2);
     }
 
     #[test]

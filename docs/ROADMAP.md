@@ -12,20 +12,20 @@ Sizes: S is about two days, M a week, L more than a week. The longer specs this 
 Gone through item by item with George on 24 December.
 
 Take the first block that is not done. **Talk** means: talk with George before building.
+**First run `python scripts/roadmap_status.py`:** it lists the work on other branches that this page can't show yet.
 
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then **talk** ([the page](auto-4-talk.md)), then [AUTO-4](#auto-4) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [RES-2](#res) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece), then [REC-1](#rec-1) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GTA-2](#gta-2): George watches EVAL-1's GTA edit |
-| 6. Editing extras | [GRD-1](#grd-1) |
-| 7. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
-| 8. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 9. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 10. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
-| 11. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
+| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
+| 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
 app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
@@ -55,9 +55,11 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
     follows the playhead and gives way to the finished video in the same place (24 Dec, M1).
 
 <a id="auto-4"></a>
-## AUTO-4: the AI side, for tokens and reliability (L). Talk first
+## AUTO-4: the AI side, for tokens and reliability (L). Four pieces built, talk before more
 
-George, 23 Dec: "We need to discuss it. We need to do it right." Nothing is built before the talk.
+George, 23 Dec: "We need to discuss it. We need to do it right." After the talk on 24 Dec he had four pieces built:
+[the short graphics guide, retakes listed once, chapters on cut words and the list of parts](architecture.md#auto-4-built). Nothing else here is
+built before he picks it.
 
 **Decided, 24 Dec:** the app places things without asking first: everything from one call is one undo step, and
 the answer is a short list of what it placed and where. Exports and uploads still wait for George's go.
@@ -68,22 +70,16 @@ decides. Codex has no numbers yet.
 **The line:** a rule with a number or a fixed order is code. The agent says what a moment means.
 First candidates to move into the app:
 
-1. <a id="auto-4-parts"></a>**One call with the list of the video's parts** places everything each part gets. General, not only for GTA 6
-   (George, 24 Dec).
-   - **Parts:** myths in a GTA 6 video, missions in story gameplay, steps in a tutorial.
-   - **The agent** makes the list from the transcript: each part's title and where it starts, and for a myth where the
-     answer comes and whether it is true.
-   - **The preset** says what a part gets. A myth: swoosh, card, build-up, verdict, sound and chapter. A tutorial step: perhaps
-     only a chapter and a small title. What missions and steps get is not decided yet.
-   - **The app** places it all as one undo step and answers with what went where, so George can spot a misread part.
-   - Suggested by Claude: GTA 6 myths are the first kind built, on the general version.
+1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
+   myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
+   chapter and a small title). Until then the app says that the preset gives them nothing.
 2. The template names its own sound and level.
 3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
-8. The app knows what a cut made stale, and says so or redoes it.
+8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
 10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 
@@ -98,6 +94,22 @@ likes at least as much, with a test for each rule moved.
 - <a id="sty-2"></a><a id="kit-5"></a><a id="kit-10"></a>**STY-2 / KIT-5, two new styles for long explainers.**
   [Built](architecture.md#sty-2-built) 25 Dec. George likes Afterglow in green ("afterglow is good"). Left: his yes to
   Workbench and to Afterglow Orange, from the samples.
+- <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
+  - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
+    instead of 10, no `sounds` and an older method. `My tutorial` is Tutorial with an older method. `Story Gameplay` stands in
+    for Gaming but follows Tutorial's method; it alone has captions on, at 6.5%. Back them up, then remove them, once George
+    says yes to each. His GTA 6 project uses `My gta 6`: move it, and any other project on a removed preset, to the built-in one,
+    with the edit unchanged.
+  - **Faceless long and Faceless short** leave the normal preset lists (the preset menu, Settings, what the agent is offered) and
+    show only on the Faceless screen; they move into the faceless tab when that is made.
+  - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
+    `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
+  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
+    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
+  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
+    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
+  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
+  - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 - <a id="kit-14"></a>**KIT-14, the clean-up.** [Part 1](architecture.md#kit-14-built) and
   [part 2](architecture.md#kit-14-part-2) (Broadsheet goes) are built.
   <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
@@ -129,6 +141,19 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
+- <a id="rec-1"></a>**REC-1, edits made from any number of recordings (M).** Asked by George, 24 Dec. On 25 Dec: an edit "might be over 5-6"
+  recordings, so nothing is written for one or two: "make it general and extendable".
+  - **One way to read an edit's speech**, used by every pass: all kept words of every recording on the timeline, in the order they
+    play, each with its recording. A new pass gets every recording by using it. A pass never picks "the" transcript by itself.
+  - **One way to name a word:** ids repeat across recordings, so a word is named with its recording (`<asset>.<stream>:w-12`) wherever the
+    edit has more than one voice. A bare id that fits several is refused with the choices, never guessed.
+  - Then move over every caller of `pick_sound` with `Want::Transcribed`, `transcribed_stream` and `also_spoken`: `transcript_get`,
+    `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` (`find`, `lively`, words from several recordings in one
+    call), `check` `retention`, `parts`, `plan`, `propose_edit`, and the spoken words and `atWord` of graphics. `stream` stays, to
+    narrow a pass to one recording. The same for the layout picks, which read one recording's mouse and voice.
+  - A test fails when a new caller takes a single transcript. Words said by two microphones at once are listed once each, with their recording.
+  - Done when each pass, on a made-up edit of six recordings in mixed order, finds something planted in every one, and on a copy of
+    George's GTA 6 edit. Its time on six recordings is measured, so a long edit stays quick.
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -142,20 +167,15 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   graphics checks the boards. All reviews run on one version and are fixed in one pass, leaving alone what
   the user changed. Done when fewer planted faults are missed for at most 15% more cost.
 
-## Picture and sound
-
-- <a id="grd-1"></a>**GRD-1, colour (S). George looks.** Auto, a colour per clip and matching a second camera are
-  [built](architecture.md#grd-1-built). Left: a gentle default look, which is a matter of taste (George picks from pictures), and
-  matching tried on a real second camera once he has one.
-
 ## Gaming
 
-- <a id="gta-2"></a>**GTA-2, the GTA 6 preset on another edit (S-M).** Agreed 24 Dec. The first part, Greek text, is
-  [built](architecture.md#gta-2-greek-built).
-  - **Pace and amounts, after EVAL-1:** no run of its own. EVAL-1's GTA edit (10 Dec, a story, not myths) is watched by
-    George: too fast, too busy or too empty? Then the numbers are set (about 3 graphics and 12 sounds a minute).
-- <a id="hyp-1"></a>A real GTA 6 recording still has to tune the moment finder (HYP-1) and
-  <a id="gam-1"></a>check the gameplay clips (GAM-1).
+- <a id="hyp-1"></a>**HYP-1, the moment finder on another gameplay video (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
+  tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
+  Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
+- <a id="gam-1"></a>**GAM-1, clips from gameplay (S-M).** Framing works (George, 24 Dec). Two clips of three myths each were made from the GTA 6
+  edit; his notes on them are [fixed](architecture.md#gam-1-built) in the code and wait for a new build and his look. Left, from the same run:
+  - A clip's piece can't be trimmed or put in between: it is dropped, added and re-ordered.
+  - Layout sections are picked for the clip's main recording only; the pieces of any other keep the clip's base layout ([REC-1](#rec-1)).
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -222,10 +242,13 @@ Building waits for George's word.
   run would tell whether that slow creep is real.
 - `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
   24 Dec test edit.
+- White captions over a white page look hollow, only their outline shows (seen in one Afterglow frame, 24 Dec). Afterglow is fixed with
+  [STY-2](#sty-2); look at the other styles on a white page too.
 - The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
 
 ## Later
 
+- Matching a second camera's colour ([built](architecture.md#grd-1-built)) was never tried on a real one: look when George has one.
 - <a id="cut-1"></a>**CUT-1, the AI makes the cuts knowing everything (size open). Talk first.** Moved here by George, 24 Dec: "We need a way for
   the AI to do the cuts given the video/audio/transcript/topic. So it's aware of everything." So a cut is decided from the
   picture, the sound, the words and what the video is about together, not from one rule about silences.
@@ -346,4 +369,4 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
+No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13).

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Crosshair, Layers, Repeat, RotateCcw, ScanSearch } from "lucide-react";
+import { Crosshair, Layers, RotateCcw, ScanSearch } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { useProjectStore } from "../../stores/projectStore";
 import { runShorts, selectShort } from "../../stores/shortsStore";
@@ -60,8 +60,8 @@ const PieceSelect: React.FC<{ clip: Short; value: number; onChange: (piece: numb
 };
 
 /**
- * A clip's gameplay tools (GAM-1): framing its screen by hand (keep a HUD out of 9:16), a slow
- * replay of its end, and a new clip of it stacked with another, as sections of its Look panel.
+ * A clip's gameplay tools (GAM-1): framing its screen by hand (keep a HUD out of 9:16), and a
+ * new clip of it stacked with another, as sections of its Look panel.
  * Each change is one undo step.
  */
 export const ClipTools: React.FC<{ clip: Short; clips: Short[]; disabled: boolean }> = ({ clip, clips, disabled }) => {
@@ -70,9 +70,6 @@ export const ClipTools: React.FC<{ clip: Short; clips: Short[]; disabled: boolea
   const [focusX, setFocusX] = useState(framed?.focusX ?? 0.5);
   const [focusY, setFocusY] = useState(framed?.focusY ?? 0.5);
   const [zoom, setZoom] = useState(framed?.zoom ?? 1);
-  const [replayPiece, setReplayPiece] = useState(0);
-  const [replayS, setReplayS] = useState(3);
-  const [speed, setSpeed] = useState(0.5);
 
   const parts = stackParts(clips);
   const mine = parts.filter((p) => p.clip.id === clip.id);
@@ -95,8 +92,6 @@ export const ClipTools: React.FC<{ clip: Short; clips: Short[]; disabled: boolea
     setZoom(1);
     frame(null);
   };
-  const replay = () =>
-    void runShorts("Adding a slow replay", (p) => api.projectClipReplay(p.projectHandle, p.revision, clip.id, piece(replayPiece), replayS, speed));
   const stack = async () => {
     if (!top || !bottom) return;
     const half = (part: Part, atS: number): StackPart => ({ clip: part.clip.id, piece: part.piece, alignUs: Math.round(atS * 1e6) });
@@ -132,15 +127,6 @@ export const ClipTools: React.FC<{ clip: Short; clips: Short[]; disabled: boolea
             Reset
           </Button>
         </div>
-      </InspectorSection>
-      <InspectorSection id="clip-replay" title="Slow replay" icon={Repeat}>
-        <PieceSelect clip={clip} value={replayPiece} onChange={setReplayPiece} label="Replay which part" />
-        <SliderField label="Replay" value={replayS} min={0.5} max={10} step={0.5} unit="s" onChange={setReplayS} help="How much of the end plays again" />
-        <SliderField label="Speed" value={speed} min={0.25} max={1} step={0.05} unit="x" onChange={setSpeed} format={(v) => v.toFixed(2)} />
-        <p className="text-meta text-studio-500">The end plays again right after, slower and with no sound. The clip gets longer.</p>
-        <Button size="sm" variant="secondary" icon={Repeat} disabled={disabled} onClick={replay} className="w-full">
-          Add slow replay
-        </Button>
       </InspectorSection>
       <InspectorSection id="clip-stack" title="Stack with…" icon={Layers}>
         {!top || !bottom ? (

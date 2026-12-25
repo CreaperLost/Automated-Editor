@@ -10,7 +10,8 @@ use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDe
 use crate::commands::{self, proposals::with_proposals, transcript as tc};
 use crate::project::ProjectReader;
 use crate::sequence::{Role, StreamKind};
-use crate::transcript::{store, SuggestionSource, TranscriptSuggestionKind};
+use crate::transcript::kept::{next_kept, Kept};
+use crate::transcript::{store, SuggestionSource, Transcript, TranscriptSuggestionKind};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -203,7 +204,8 @@ pub static ACTIONS: [ToolDef; 37] = [
     ToolDef {
         name: "chapters",
         description: "YouTube chapters. With `set` (a list of `title` + `atWord` or `atUs`) \
-            the chapters you wrote replace the project's; without it the app's AI pass makes \
+            the chapters you wrote replace the project's (one on a cut word moves to the next \
+            kept one); without it the app's AI pass makes \
             them (the user's OpenAI/OpenRouter key). Run it last, after every cut and right \
             before export: cuts made after it can leave chapters titled for talk that is gone. \
             YouTube needs at least 3, each 10 s or longer, the first at 0:00. `status` says \
@@ -661,6 +663,24 @@ pub(super) fn pick_sound(ctx: &Ctx, stream: Option<String>, want: Want) -> Resul
                 Want::Speech => "The project has no sound.".into(),
             })
     })
+}
+
+/// Every transcribed speech on the timeline (an edit of two recordings has two), else what
+/// [`pick_sound`] takes; none when nothing is transcribed.
+pub(super) fn transcribed_speech(ctx: &Ctx) -> Result<Vec<String>, String> {
+    let placed = with_reader(ctx.state, |reader| {
+        Ok(sounds(reader)
+            .into_iter()
+            .filter(|s| s.transcribed && s.speech && s.placed)
+            .map(|s| s.key)
+            .collect::<Vec<_>>())
+    })?;
+    if placed.is_empty() {
+        return Ok(pick_sound(ctx, None, Want::Transcribed)
+            .into_iter()
+            .collect());
+    }
+    Ok(placed)
 }
 
 /// Merges JSON `patch` into `base`: objects field by field, anything else replaced.
@@ -2769,44 +2789,90 @@ fn fillers(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// The most pairs of [`said_twice`] listed at once.
 const MAX_SAID_TWICE: usize = 25;
 
+/// What `fillers` last listed of one sound to one agent, so the run that cuts says only what is
+/// new: the whole list twice was most of its answer.
+struct Listed {
+    handle: String,
+    agent: String,
+    key: String,
+    short: Option<String>,
+    /// The word ids of each suggestion.
+    cuts: Vec<Vec<String>>,
+    /// The pairs of [`said_twice`], by their number: the words of each sentence.
+    pairs: Vec<[Vec<String>; 2]>,
+}
+
+static LISTED: std::sync::Mutex<Vec<Listed>> = std::sync::Mutex::new(Vec::new());
+
+/// A new edit starts (`preset`): `agent` may be another conversation, which has read no list.
+pub(super) fn forget_listed(agent: &str) {
+    if let Ok(mut listed) = LISTED.lock() {
+        listed.retain(|l| l.agent != agent);
+    }
+}
+
 /// Neighbouring sentences that may say the same thing, both texts and times, for a decision.
-fn said_twice(heard: &[crate::script::Heard]) -> Option<String> {
-    use crate::said_twice::{find, text};
-    let pairs = find(heard);
-    if pairs.is_empty() {
-        return None;
+/// Of the pairs in `known` (listed before, by number) only where they are now, as a cut moved
+/// them; the ones not there join it.
+fn said_twice(heard: &[crate::script::Heard], known: &mut Vec<[Vec<String>; 2]>) -> Option<String> {
+    use crate::said_twice::{find, text, Sentence};
+    // Word ids repeat between recordings, so a word is its id and its text.
+    let words = |s: Sentence| -> Vec<String> {
+        heard[s.from..=s.to]
+            .iter()
+            .map(|w| format!("{} {}", w.id, w.text))
+            .collect()
+    };
+    // A cut may take a filler out of a sentence: half its words are enough to know it.
+    let same = |a: &[String], b: &[String]| {
+        2 * a.iter().filter(|w| b.contains(w)).count() >= a.len().min(b.len())
+    };
+    let times = |s: Sentence| format!("[{}-{}]", heard[s.from].start_us, heard[s.to].end_us);
+    let (mut fresh, mut before) = (Vec::new(), Vec::new());
+    let mut left = 0;
+    for (a, b) in find(heard) {
+        let said = [words(a), words(b)];
+        if let Some(n) = known
+            .iter()
+            .position(|k| same(&said[0], &k[0]) && same(&said[1], &k[1]))
+        {
+            before.push(format!("{} {} / {}", n + 1, times(a), times(b)));
+        } else if fresh.len() == MAX_SAID_TWICE {
+            left += 1;
+        } else {
+            known.push(said);
+            let side = |s| format!("{} \"{}\"", times(s), text(heard, s));
+            fresh.push(format!(
+                "\n{}. {} {} / {} {}",
+                known.len(),
+                clock(heard[a.from].start_us),
+                side(a),
+                clock(heard[b.from].start_us),
+                side(b)
+            ));
+        }
     }
-    let mut out = format!(
-        "{} of sentences may say the same thing twice; none is cut. Read each: when the two \
-         mean the same, show the user both texts and ask which goes, then cut it with \
-         `propose_cuts`. A new step, a verdict or a recap stays.",
-        plural(pairs.len(), "neighbouring pair")
-    );
-    for &(a, b) in pairs.iter().take(MAX_SAID_TWICE) {
-        let side = |s| {
-            let crate::said_twice::Sentence { from, to } = s;
-            format!(
-                "[{}-{}] \"{}\"",
-                heard[from].start_us,
-                heard[to].end_us,
-                text(heard, s)
-            )
-        };
-        out.push_str(&format!(
-            "\n- {} {} / {} {}",
-            clock(heard[a.from].start_us),
-            side(a),
-            clock(heard[b.from].start_us),
-            side(b)
+    let mut out = Vec::new();
+    if !fresh.is_empty() {
+        out.push(format!(
+            "{} of sentences may say the same thing twice; none is cut. Read each: when the two \
+             mean the same, show the user both texts and ask which goes, then cut it with \
+             `propose_cuts`. A new step, a verdict or a recap stays.{}{}",
+            plural(fresh.len() + left, "neighbouring pair"),
+            fresh.concat(),
+            match left {
+                0 => String::new(),
+                n => format!("\n- and {n} more: decide these first, then run it again."),
+            }
         ));
     }
-    if pairs.len() > MAX_SAID_TWICE {
-        out.push_str(&format!(
-            "\n- and {} more: decide these first, then run it again.",
-            pairs.len() - MAX_SAID_TWICE
+    if !before.is_empty() {
+        out.push(format!(
+            "Still in the edit of the pairs listed before, at their times now: {}.",
+            before.join("; ")
         ));
     }
-    Some(out)
+    (!out.is_empty()).then(|| out.join("\n"))
 }
 
 fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
@@ -2994,14 +3060,22 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
                 .into(),
         );
     }
-    let examples: Vec<String> = chosen
-        .iter()
-        .take(6)
-        .map(|s| format!("{} \"{}\"", clock(s.edited_start_us), s.text))
-        .collect();
-    if !examples.is_empty() {
-        lines.push(format!("For example: {}.", examples.join("; ")));
-    }
+    // What this agent was last told of this sound.
+    let mut listed = Listed {
+        handle: before.handle.clone(),
+        agent: ctx.agent.clone(),
+        key: key.clone(),
+        short: cut_on.clone(),
+        cuts: Vec::new(),
+        pairs: Vec::new(),
+    };
+    let last = LISTED.lock().ok().and_then(|mut all| {
+        let at = all.iter().position(|l| {
+            (&l.handle, &l.agent, &l.key, &l.short)
+                == (&listed.handle, &listed.agent, &listed.key, &listed.short)
+        })?;
+        Some(all.swap_remove(at))
+    });
     let mut ids: Vec<String> = chosen.iter().flat_map(|s| s.word_ids.clone()).collect();
     ids.sort();
     ids.dedup();
@@ -3049,7 +3123,50 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     if let Some(line) = &hold {
         lines.push(line.clone());
     }
-    if args.apply.unwrap_or(true) && hold.is_none() && !chosen.is_empty() {
+    let cuts = args.apply.unwrap_or(true) && hold.is_none();
+    // A run that cuts names only what no list has shown; one that only lists names them all.
+    let last = last.filter(|_| cuts);
+    let example = |s: &&crate::transcript::edit::TranscriptCutSuggestion| {
+        format!("{} \"{}\"", clock(s.edited_start_us), s.text)
+    };
+    match &last {
+        Some(last) if !last.cuts.is_empty() => {
+            let new: Vec<_> = chosen
+                .iter()
+                .filter(|s| !last.cuts.contains(&s.word_ids))
+                .collect();
+            if !new.is_empty() {
+                lines.push(format!(
+                    "{} not in the list before: {}{}.",
+                    new.len(),
+                    new.iter()
+                        .take(12)
+                        .map(|s| example(s))
+                        .collect::<Vec<_>>()
+                        .join("; "),
+                    if new.len() > 12 { "; ..." } else { "" }
+                ));
+            }
+        }
+        _ if !chosen.is_empty() => lines.push(format!(
+            "For example: {}.",
+            chosen
+                .iter()
+                .take(6)
+                .map(example)
+                .collect::<Vec<_>>()
+                .join("; ")
+        )),
+        _ => {}
+    }
+    if let Some(last) = last {
+        listed.cuts = last.cuts;
+        listed.pairs = last.pairs;
+    }
+    listed
+        .cuts
+        .extend(chosen.iter().map(|s| s.word_ids.clone()));
+    if cuts && !chosen.is_empty() {
         let (_, removed) = tc::transcript_cut_words_pass_impl(
             ctx.state,
             before.handle.clone(),
@@ -3072,11 +3189,14 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     // take has its own review.
     if cut_on.is_none() && kinds.contains(&TranscriptSuggestionKind::Retake) {
         lines.extend(with_reader(ctx.state, |reader| {
-            Ok(said_twice(&crate::check::heard_words(
-                reader.root(),
-                reader.document(),
-            )))
+            Ok(said_twice(
+                &crate::check::heard_words(reader.root(), reader.document()),
+                &mut listed.pairs,
+            ))
         })?);
+    }
+    if let Ok(mut all) = LISTED.lock() {
+        all.push(listed);
     }
     applied(ctx, "fillers", &before, lines)
 }
@@ -3719,7 +3839,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
         true => Some(pick_sound(ctx, args.stream, Want::Transcribed)?),
         false => None,
     };
-    let chapters = with_reader(ctx.state, |reader| {
+    let (chapters, notes) = with_reader(ctx.state, |reader| {
         let document = reader.document();
         let transcript = match &key {
             Some(key) => Some(
@@ -3729,6 +3849,9 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
             None => None,
         };
         let mut chapters = Vec::new();
+        // Of each chapter whose word was cut: where that word was said and what to tell.
+        let mut moved: Vec<Option<(u64, String)>> = Vec::new();
+        let mut notes = Vec::new();
         for (n, input) in wanted.iter().enumerate() {
             let title = input.title.trim();
             if title.is_empty() {
@@ -3739,11 +3862,25 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                     let (Some(key), Some(transcript)) = (&key, &transcript) else {
                         unreachable!()
                     };
-                    let found = transcript
-                        .words
-                        .iter()
-                        .find(|w| &w.id == word)
-                        .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
+                    let clock_of = document.transcript_clock(key)?;
+                    let Some(kept) = next_kept(transcript, &clock_of, word)? else {
+                        notes.push(format!(
+                            "Left out \"{title}\": {word} was cut and nothing said after it is kept."
+                        ));
+                        continue;
+                    };
+                    let found = &transcript.words[kept.index];
+                    moved.push(kept.moved.then(|| {
+                        let asked = transcript.words.iter().find(|w| &w.id == word);
+                        (
+                            asked.map_or(0, |w| w.source_start_us),
+                            format!(
+                                "\"{title}\" moved: {word} was cut, so it starts at the next word \
+                                 kept, {} \"{}\".",
+                                found.id, found.text
+                            ),
+                        )
+                    }));
                     (document.stream_ref(key)?.asset, found.source_start_us)
                 }
                 (None, Some(at)) => {
@@ -3760,6 +3897,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                         .ok_or_else(|| {
                             format!("Nothing plays at {} for chapter {}", clock(at), n + 1)
                         })?;
+                    moved.push(None);
                     (clip.asset.clone(), clip.local_us(at).unwrap_or(clip.in_us))
                 }
                 _ => return Err(format!("Chapter {}: give one of `atWord` or `atUs`", n + 1)),
@@ -3772,7 +3910,35 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                 edited_us: None,
             });
         }
-        Ok(chapters)
+        // Where a moved one lands on another, what it was about is gone: the other stays; of two
+        // that moved, the one said last is the nearest to what is kept.
+        let starts: Vec<_> = chapters
+            .iter()
+            .map(|c| (c.media.clone(), c.source_us))
+            .collect();
+        let mut stays = vec![true; chapters.len()];
+        for (n, was) in moved.iter().enumerate() {
+            let Some((said, line)) = was else { continue };
+            let other = (0..starts.len()).find(|&o| {
+                o != n
+                    && starts[o] == starts[n]
+                    && moved[o].as_ref().is_none_or(|(other, _)| other > said)
+            });
+            stays[n] = other.is_none();
+            notes.push(match other {
+                Some(o) => format!(
+                    "Left out \"{}\": what it starts was cut, up to where \"{}\" starts.",
+                    chapters[n].title, chapters[o].title
+                ),
+                None => line.clone(),
+            });
+        }
+        let mut stays = stays.into_iter();
+        chapters.retain(|_| stays.next() == Some(true));
+        if chapters.is_empty() && !wanted.is_empty() {
+            return Err(format!("No chapter was set. {}", notes.join(" ")));
+        }
+        Ok((chapters, notes))
     })?;
     let project = commands::project_chapters_set_impl(
         ctx.state,
@@ -3785,6 +3951,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
         plural(project.chapters.len(), "chapter")
     )];
     lines.extend(chapter_lines(&project.chapters));
+    lines.extend(notes);
     let answer = applied(ctx, "chapters", before, lines)?;
     if let Ok(now) = current(ctx) {
         chapters_made(&now);
@@ -4685,18 +4852,15 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if args.retention {
         return super::review::retention(ctx);
     }
+    let mut on = None;
     if let Some(wanted) = &args.short {
-        if args.fix.as_ref().is_some_and(|ids| !ids.is_empty()) {
+        let fixing = args.fix.as_ref().is_some_and(|ids| !ids.is_empty());
+        if fixing {
             if crate::shorts::is_vertical(wanted) {
                 return Err("The 9:16 version is the video's edit: fix it on the video \
                      (`check` with `fix`, no `short`), then check the 9:16 version again"
                     .into());
             }
-            return Err(
-                "A short's findings are fixed on its own timeline, with the tools that \
-                 take `short`; `fix` is for the video"
-                    .into(),
-            );
         }
         if crate::shorts::is_vertical(wanted) {
             let report = commands::project_check_whole(
@@ -4710,18 +4874,22 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             ));
         }
         let short = short_named(ctx, wanted)?;
-        let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
-        return text(format!(
-            "\"{}\": {}",
-            short.title,
-            crate::check::report_text(&report)
-        ));
+        if !fixing {
+            let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
+            return text(format!(
+                "\"{}\": {}",
+                short.title,
+                crate::check::report_text(&report)
+            ));
+        }
+        on = Some(short.id);
     }
+    let on = on.as_deref();
     let Some(ids) = args.fix.filter(|ids| !ids.is_empty()) else {
         let report = commands::project_check_whole(ctx.state, before.handle, None)?;
         return text(crate::check::report_text(&report));
     };
-    let report = commands::project_check_impl(ctx.state, before.handle.clone())?;
+    let report = commands::project_check_of(ctx.state, before.handle.clone(), on)?;
     let all = ids.iter().any(|id| id == "all");
     let fixed: Vec<String> = report
         .findings
@@ -4733,8 +4901,8 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .map(|label| format!("{} ({label})", f.id))
         })
         .collect();
-    commands::project_check_fix_impl(ctx.state, before.handle.clone(), before.revision, ids)?;
-    let after = commands::project_check_whole(ctx.state, before.handle.clone(), None)?;
+    commands::project_check_fix_impl(ctx.state, before.handle.clone(), before.revision, ids, on)?;
+    let after = commands::project_check_whole(ctx.state, before.handle.clone(), on)?;
     let mut lines = vec![format!(
         "Fixed {}, each its own undo step: {}.",
         plural(fixed.len(), "finding"),
@@ -5145,17 +5313,63 @@ pub struct GraphicsArgs {
     /// false: without the rules (read before in this conversation).
     #[serde(default)]
     pub rules: Option<bool>,
-    /// Only those with these words or tags (`gta myth`).
+    /// Only those with these words or tags (`gta myth`), of every one.
     #[serde(default)]
     pub query: Option<String>,
+    /// Every template, not only the preset's.
+    #[serde(default)]
+    pub all: bool,
+    /// Only the rules for writing one of your own.
+    #[serde(default)]
+    pub own: bool,
+}
+
+/// One template or library item in the list, whole.
+fn graphic_line(name: &str, about: &str, variables: &[crate::graphics::VariableDecl]) -> String {
+    format!("- {name}: {about} {}", variable_list(variables))
+}
+
+/// The graphics the open project's preset uses (its kinds', its style's own for them and the
+/// templates its method names), and the preset's name; none without a project or when the
+/// preset names none.
+fn preset_graphics(ctx: &Ctx) -> Option<(String, Vec<String>)> {
+    let (preset, style) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok((crate::preset::of(document), crate::style::of(document)))
+    })
+    .ok()?;
+    let named: Vec<String> = preset
+        .kinds
+        .iter()
+        .flat_map(|k| style.own_for(&k.name).chain(&k.graphics))
+        .cloned()
+        .chain(
+            crate::graphics::templates::all()
+                .iter()
+                .filter(|t| preset.method.contains(&format!("`{}`", t.name)))
+                .map(|t| t.name.to_string()),
+        )
+        .collect();
+    (!named.is_empty()).then_some((preset.name, named))
 }
 
 fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicsArgs = params(args)?;
     let runtime = crate::graphics::runtime::status();
-    let query = args.query.as_deref().unwrap_or_default();
+    if args.own {
+        return text(super::skill::own_graphic_guide());
+    }
+    let query = args.query.as_deref().unwrap_or_default().trim();
     let mut templates = crate::graphics::templates::views();
     templates.retain(|t| t.matches(query));
+    // Asked for by word, or all: whole. Else only what the preset uses, the rest by name: the
+    // whole list is the longest answer there is, and an edit uses a few of them.
+    let whole = args.all || !query.is_empty();
+    let ours = preset_graphics(ctx);
+    let is_ours = |names: &[&str]| {
+        ours.as_ref()
+            .is_some_and(|(_, ours)| ours.iter().any(|o| names.iter().any(|n| o == n)))
+    };
     let in_project = match current(ctx) {
         Ok(open) => commands::graphics::project_graphics_list_impl(ctx.state, open.handle)?,
         Err(_) => Vec::new(),
@@ -5192,53 +5406,92 @@ fn graphics_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             "not installed: ask the user, then call graphics_install".to_string()
         }
     )];
-    lines.push(
-        "Templates (name [tags], length: what it is; its variables and their defaults; besides these, \
-         each takes the colours `background`, `text`, `accent`, which the style sets):"
-            .into(),
-    );
-    lines.extend(templates.iter().map(|t| {
-        format!(
-            "- {} [{}], {}: {}. {} {}",
-            t.name,
-            t.tags.join(" "),
-            seconds(t.length_us),
-            t.job,
-            t.description,
-            variable_list(&t.variables)
+    let (shown, others): (Vec<_>, Vec<_>) = templates
+        .iter()
+        .partition(|t| whole || is_ours(&[t.name.as_str()]));
+    if !shown.is_empty() {
+        lines.push(format!(
+            "{} (name [tags], length: what it is; its variables and their defaults; besides \
+             these, each takes the colours `background`, `text`, `accent`, which the style sets):",
+            match &ours {
+                Some((preset, _)) if !whole => format!("Templates the preset {preset} uses"),
+                _ => "Templates".into(),
+            }
+        ));
+    }
+    lines.extend(shown.iter().map(|t| {
+        graphic_line(
+            &format!(
+                "{} [{}], {}",
+                t.name,
+                t.tags.join(" "),
+                seconds(t.length_us)
+            ),
+            &format!("{}. {}", t.job, t.description),
+            &t.variables,
         )
     }));
+    if !others.is_empty() {
+        const HOW: &str =
+            "`query` with a name or a word gives its variables, `all: true` every one";
+        // A preset with no kinds says nothing about which fit: what each is for, in a few words.
+        lines.push(match shown.is_empty() {
+            true => format!(
+                "The preset names no graphics of its own. Every template and its job ({HOW}): {}.",
+                others
+                    .iter()
+                    .map(|t| format!("{} ({})", t.name, t.job.to_lowercase()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            false => format!(
+                "Also in the app ({HOW}): {}.",
+                others
+                    .iter()
+                    .map(|t| t.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        });
+    }
     let mut library = crate::graphics::library::list(&crate::graphics::library::dir());
     library.retain(|item| item.matches(query));
     if library.is_empty() {
-        lines.push(if query.trim().is_empty() {
+        lines.push(if query.is_empty() {
             "Library: empty.".into()
         } else {
             format!("Library: nothing for \"{query}\".")
         });
     } else {
         lines.push(
-            "Library (name and id [tags], length: when to use it; its variables and their defaults):"
+            "Library (name and id [tags], length: when to use it; its variables and their \
+             defaults, or how to get them):"
                 .into(),
         );
         lines.extend(library.iter().map(|item| {
-            format!(
-                "- {} ({}){}, {}{}: {} {}",
-                item.item.name,
-                item.id,
-                if item.item.tags.is_empty() {
-                    String::new()
-                } else {
-                    format!(" [{}]", item.item.tags.join(" "))
-                },
-                seconds(item.item.length_us),
-                if item.item.general {
-                    ""
-                } else {
-                    ", as is (not general)"
-                },
-                sentence(&item.item.use_when),
-                variable_list(&item.variables)
+            let about = sentence(&item.item.use_when);
+            if !(whole || is_ours(&[item.id.as_str(), item.item.name.as_str()])) {
+                return format!("- {} ({}): {about} (`query`)", item.item.name, item.id);
+            }
+            graphic_line(
+                &format!(
+                    "{} ({}){}, {}{}",
+                    item.item.name,
+                    item.id,
+                    if item.item.tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" [{}]", item.item.tags.join(" "))
+                    },
+                    seconds(item.item.length_us),
+                    if item.item.general {
+                        ""
+                    } else {
+                        ", as is (not general)"
+                    }
+                ),
+                &about,
+                &item.variables,
             )
         }));
     }
@@ -5433,20 +5686,7 @@ fn spoken_from(ctx: &Ctx, stream: Option<String>, at_us: u64, span_us: u64) -> S
             .collect::<Vec<_>>())
     })
     .unwrap_or_default();
-    spoken_text(&words, at_us, span_us)
-}
-
-/// `words` (edited start, text) said from `at_us` for `span_us`, as `word@seconds|...`.
-fn spoken_text(words: &[(u64, String)], at_us: u64, span_us: u64) -> String {
-    words
-        .iter()
-        .filter(|(t, _)| (at_us..at_us + span_us).contains(t))
-        .map(|(t, w)| {
-            let word: String = w.chars().filter(|c| !matches!(c, '|' | '@')).collect();
-            format!("{}@{:.2}", word.trim(), (t - at_us) as f64 / 1e6)
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+    crate::graphics::spoken_text(&words, at_us, span_us)
 }
 
 /// `item`'s own composition, if it has one: only on `blank`.
@@ -5546,6 +5786,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     }
     let several = items.len() > 1;
+    let mut moved = Vec::new();
     let mut graphics = Vec::with_capacity(items.len());
     for (n, item) in items.into_iter().enumerate() {
         let at = |error: String| {
@@ -5557,7 +5798,9 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         };
         let at_us = match (item.at_us, &item.at_word) {
             (Some(at), None) => at,
-            (None, Some(word)) => word_edited_us(ctx, args.stream.clone(), word).map_err(at)?,
+            (None, Some(word)) => {
+                graphic_word_us(ctx, args.stream.clone(), word, &mut moved).map_err(at)?
+            }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
         let html = own_html(&item).map_err(at)?;
@@ -5614,6 +5857,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             )
         })
         .collect();
+    lines.extend(moved);
     let (width, height) = with_reader(ctx.state, |reader| {
         Ok(crate::graphics::video_canvas(reader.document()))
     })?;
@@ -5869,11 +6113,14 @@ fn graphic_plan(
     ];
     let mut spans: Vec<(u64, u64)> = Vec::new();
     let mut planned = Vec::with_capacity(items.len());
+    let mut moved = Vec::new();
     for (n, item) in items.iter().enumerate() {
         let at = |error: String| format!("Graphic {}: {error}", n + 1);
         let start = match (item.at_us, &item.at_word) {
             (Some(us), None) => us,
-            (None, Some(word)) => word_edited_us(ctx, stream.clone(), word).map_err(at)?,
+            (None, Some(word)) => {
+                graphic_word_us(ctx, stream.clone(), word, &mut moved).map_err(at)?
+            }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
         let (from, length, source) = match (&item.template, &item.library) {
@@ -5973,6 +6220,7 @@ fn graphic_plan(
             }),
         ));
     }
+    rows.extend(moved);
     if let Some(allowed) = allowed {
         rows.push(format!(
             "The preset allows these placements: {}.",
@@ -6046,7 +6294,8 @@ pub struct GraphicSetArgs {
     /// role as `color-accent`: #RRGGBB); null takes one back.
     #[serde(default)]
     pub look: std::collections::BTreeMap<String, Option<String>>,
-    /// A short or clip (id or title) for `slot`; in a take short, moves and lengths are on its
+    /// A short or clip (id or title) for `slot`; in a clip, `variables` and `remove` are for that
+    /// clip only; in a take short, moves and lengths are on its
     /// own timeline (`moveToWord` a word of the take).
     #[serde(default)]
     pub short: Option<String>,
@@ -6094,19 +6343,55 @@ pub(super) fn word_edited_span(
     with_reader(ctx.state, |reader| {
         let transcript =
             store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
-        let found = transcript
-            .words
-            .iter()
-            .find(|w| w.id == word)
-            .ok_or_else(|| format!("No word {word} in the transcript of {key}"))?;
-        let clock = reader.document().transcript_clock(&key)?;
-        let start = clock
-            .source_to_edited_us(found.source_start_us)
-            .ok_or_else(|| format!("Word {word} was cut from the video"))?;
-        let end = clock
-            .source_to_edited_us(found.source_end_us.saturating_sub(1))
-            .map_or(start + 1, |end| end + 1);
-        Ok((start, end.max(start + 1)))
+        let clock_of = reader.document().transcript_clock(&key)?;
+        match next_kept(&transcript, &clock_of, word)? {
+            Some(kept) if !kept.moved => Ok((kept.start_us, kept.end_us)),
+            next => Err(cut_word(&transcript, word, next)),
+        }
+    })
+}
+
+/// What to say of a mark on a cut word that can't move by itself: the word to use instead.
+fn cut_word(transcript: &Transcript, word: &str, next: Option<Kept>) -> String {
+    let next = next.map_or(" and nothing said after it is kept".to_string(), |k| {
+        let found = &transcript.words[k.index];
+        format!(
+            "; the next one kept is {} \"{}\" at {}",
+            found.id,
+            found.text,
+            clock(k.start_us)
+        )
+    });
+    format!("Word {word} was cut from the video{next}")
+}
+
+/// Where a graphic set on `word` starts: on a cut word, the next kept one of its sentence (it
+/// still shows what is being said), told in `notes`. In another sentence it would show the
+/// wrong thing: an error.
+fn graphic_word_us(
+    ctx: &Ctx,
+    stream: Option<String>,
+    word: &str,
+    notes: &mut Vec<String>,
+) -> Result<u64, String> {
+    let key = pick_sound(ctx, stream, Want::Transcribed)?;
+    with_reader(ctx.state, |reader| {
+        let transcript =
+            store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
+        let clock_of = reader.document().transcript_clock(&key)?;
+        match next_kept(&transcript, &clock_of, word)? {
+            Some(kept) if kept.same_sentence => {
+                if kept.moved {
+                    let found = &transcript.words[kept.index];
+                    notes.push(format!(
+                        "{word} was cut: moved to the next word kept, {} \"{}\".",
+                        found.id, found.text
+                    ));
+                }
+                Ok(kept.start_us)
+            }
+            next => Err(cut_word(&transcript, word, next)),
+        }
     })
 }
 
@@ -6119,6 +6404,51 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicSetArgs = params(args)?;
     let before = opened(ctx)?;
     let dir = graphic_folder(ctx, &args.graphic)?;
+    // A clip plays the video's graphics: a change there is for that clip only.
+    let clip = match &args.short {
+        Some(wanted) => Some(short_named(ctx, wanted)?).filter(|s| s.take.is_none()),
+        None => None,
+    };
+    if let (Some(clip), true) = (&clip, args.remove) {
+        commands::clip_graphics::project_clip_graphic_remove_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            clip.id.clone(),
+            args.graphic.clone(),
+        )?;
+        let line = format!(
+            "Took graphic {} out of clip \"{}\"; the video keeps it.",
+            args.graphic, clip.title
+        );
+        return text(applied(ctx, "graphic_set", &before, vec![line])?);
+    }
+    if let (Some(clip), false) = (&clip, args.variables.is_empty()) {
+        if args.slot.is_some()
+            || args.name.is_some()
+            || args.style.is_some()
+            || !args.look.is_empty()
+        {
+            return Err(
+                "In a clip, change `variables` on their own, then the rest on the copy it answers \
+                 with"
+                    .into(),
+            );
+        }
+        let (_, copy) = commands::clip_graphics::project_clip_graphic_set_impl(
+            ctx.state,
+            before.handle.clone(),
+            before.revision,
+            clip.id.clone(),
+            args.graphic.clone(),
+            args.variables.clone(),
+        )?;
+        let line = format!(
+            "Clip \"{}\" plays {copy}, a copy of {} with that change; the video keeps its own.",
+            clip.title, args.graphic
+        );
+        return text(applied(ctx, "graphic_set", &before, vec![line])?);
+    }
     if args.remove {
         commands::project_media_remove_impl(
             ctx.state,
@@ -6214,6 +6544,7 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })
         })
     };
+    let mut moved = Vec::new();
     let target = match (args.move_to_us, &args.move_to_word, &take) {
         (Some(at), None, _) => Some(at),
         (None, Some(word), Some(short)) => Some(with_reader(ctx.state, |reader| {
@@ -6223,7 +6554,9 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })?;
             Ok(crate::take_short::words_at(short, &transcript, word, word)?.0)
         })?),
-        (None, Some(word), None) => Some(word_edited_us(ctx, args.stream.clone(), word)?),
+        (None, Some(word), None) => {
+            Some(graphic_word_us(ctx, args.stream.clone(), word, &mut moved)?)
+        }
         (None, None, _) => None,
         _ => return Err("Give one of `moveToUs` or `moveToWord`".into()),
     };
@@ -6250,6 +6583,7 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 args.graphic,
                 clock(target)
             ));
+            lines.append(&mut moved);
         }
         if !args.variables.is_empty() || args.name.is_some() || args.style.is_some() {
             let now = current(ctx)?;
@@ -8226,6 +8560,15 @@ mod tests {
 
         let before = length(&ctx);
         let done = call(&ctx, "fillers", json!({})).unwrap();
+        // The dry run listed them: the cut gives the count and the time, not the list again.
+        assert!(
+            done.starts_with("Found 2 fillers") && done.contains("They cut "),
+            "{done}"
+        );
+        assert!(
+            !done.contains("For example") && !done.contains("not in the list"),
+            "{done}"
+        );
         assert!(
             done.contains("Cut them all.") && done.contains("Length 0:04.00 →"),
             "{done}"
@@ -8241,6 +8584,94 @@ mod tests {
         let undone = call(&ctx, "undo", json!({})).unwrap();
         assert!(undone.starts_with("Undid \"Cut "), "{undone}");
         assert_eq!(length(&ctx), before);
+    }
+
+    #[test]
+    fn a_cut_names_what_no_dry_run_listed() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let stamp =
+            review_stamp(&call(&ctx, "fillers_review", json!({ "review": "thorough" })).unwrap());
+        // A dry run of another kind lists nothing of this one, and an empty list is no list.
+        call(
+            &ctx,
+            "fillers",
+            json!({ "apply": false, "kinds": ["retake"] }),
+        )
+        .unwrap();
+        let first = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(
+            first.contains("For example: 0:00.32 \"um\""),
+            "no list before: {first}"
+        );
+        call(&ctx, "undo", json!({})).unwrap();
+
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        // Found after the dry run: only that one is named.
+        call(
+            &ctx,
+            "fillers_review",
+            json!({ "cuts": [{ "type": "filler", "from": 6, "to": 6 }], "stamp": stamp }),
+        )
+        .unwrap();
+        let more = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(
+            more.contains("1 not in the list before: ") && more.contains("\"now.\""),
+            "{more}"
+        );
+        assert!(!more.contains("\"um\""), "{more}");
+        call(&ctx, "undo", json!({})).unwrap();
+
+        // Another agent, or a new edit, has read no list.
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        let other = Ctx::new(&host, "codex", false);
+        let theirs = call(&other, "fillers", json!({})).unwrap();
+        assert!(theirs.contains("For example"), "{theirs}");
+        call(&ctx, "undo", json!({})).unwrap();
+        call(&ctx, "fillers", json!({ "apply": false })).unwrap();
+        call(&ctx, "preset", json!({ "name": "tutorial" })).unwrap();
+        let fresh = call(&ctx, "fillers", json!({})).unwrap();
+        assert!(fresh.contains("For example"), "{fresh}");
+    }
+
+    #[test]
+    fn sentences_said_twice_are_listed_once_then_only_where_they_moved() {
+        let heard = |shift: u64, um: bool| -> Vec<crate::script::Heard> {
+            [
+                "Let's", "um", "hear", "the", "engine", "sound.", "Let's", "hear", "the", "engine",
+                "outside.",
+            ]
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| um || **w != "um")
+            .map(|(i, w)| crate::script::Heard {
+                id: format!("w-{i}"),
+                text: w.to_string(),
+                start_us: shift + i as u64 * 200_000,
+                end_us: shift + i as u64 * 200_000 + 150_000,
+            })
+            .collect()
+        };
+        let mut known = Vec::new();
+        let first = said_twice(&heard(5_000_000, true), &mut known).unwrap();
+        assert!(first.contains("1 neighbouring pair") && first.contains("\n1. 0:05.00"));
+        // After a cut before it and in it: its number and its new times, no text.
+        let then = said_twice(&heard(3_000_000, false), &mut known).unwrap();
+        assert_eq!(
+            then,
+            "Still in the edit of the pairs listed before, at their times now: \
+             1 [3000000-4150000] / [4200000-5150000]."
+        );
+        assert_eq!(known.len(), 1);
+        // A pair no list had is whole, with the next number.
+        let mut others = vec![[vec!["w-90 x".to_string()], vec!["w-91 y".to_string()]]];
+        let new = said_twice(&heard(0, true), &mut others).unwrap();
+        assert!(new.contains("\n2. 0:00.00"), "{new}");
+        assert!(said_twice(&[], &mut others).is_none());
     }
 
     #[test]
@@ -8417,10 +8848,108 @@ mod tests {
         );
     }
 
-    /// GAM-1: gameplay clips by time, framed by hand, with a slow replay, two stacked, and a
+    /// 24 Dec: a clip counts its own myths, and its graphics change without the video's.
+    #[test]
+    fn a_clips_graphics_change_in_the_clip_only() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let myth = |n: u32, at: u64| {
+            json!({ "template": "myth-verdict", "atUs": at, "lengthUs": 1_000_000,
+                    "variables": { "label": format!("Myth #{n}") } })
+        };
+        call(
+            &ctx,
+            "graphic_add",
+            json!({ "items": [myth(6, 200_000), myth(2, 2_200_000)] }),
+        )
+        .unwrap();
+        // The label each graphic of a timeline shows, as they play.
+        let labels = |title: Option<&str>| -> Vec<(String, String)> {
+            with_reader(ctx.state, |r| {
+                let document = r.document();
+                let sequence = match title {
+                    Some(title) => {
+                        let clip = document.shorts.iter().find(|s| s.title == title).unwrap();
+                        &clip.edit.as_ref().unwrap().sequence
+                    }
+                    None => &document.sequence,
+                };
+                let mut clips: Vec<_> = sequence
+                    .clips()
+                    .filter(|(_, c)| document.asset(&c.asset).is_some_and(|a| a.is_graphic()))
+                    .map(|(_, c)| (c.start_us, c.asset.clone()))
+                    .collect();
+                clips.sort();
+                Ok(clips
+                    .into_iter()
+                    .map(|(_, id)| {
+                        let dir = crate::graphics::folder(r.root(), &id);
+                        let source = crate::graphics::read_source(&dir).unwrap();
+                        (id, source.variables["label"].as_str().unwrap().to_string())
+                    })
+                    .collect())
+            })
+            .unwrap()
+        };
+        let revision = opened(&ctx).unwrap().revision;
+        let made = call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "Two myths", "scenes": false, "pieces": [
+                { "fromUs": 2_000_000, "toUs": 4_000_000 },
+                { "fromUs": 0, "toUs": 1_500_000 },
+            ] }),
+        )
+        .unwrap();
+        assert!(made.contains("the video keeps its own numbers"), "{made}");
+        let now = opened(&ctx).unwrap().revision;
+        assert!(
+            now > revision && made.contains(&format!("Revision {now};")),
+            "{made}"
+        );
+        let names = |labels: &[(String, String)]| -> Vec<String> {
+            labels.iter().map(|l| l.1.clone()).collect()
+        };
+        let own = labels(Some("Two myths"));
+        assert_eq!(names(&own), ["Myth #1", "Myth #2"]);
+        let video = labels(None);
+        assert_eq!(names(&video), ["Myth #6", "Myth #2"]);
+
+        // Its words, and taking one out, for the clip only.
+        let changed = call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": own[0].0, "short": "Two myths", "variables": { "label": "First" } }),
+        )
+        .unwrap();
+        assert!(changed.contains("the video keeps its own"), "{changed}");
+        let own = labels(Some("Two myths"));
+        assert_eq!(names(&own), ["First", "Myth #2"]);
+        call(
+            &ctx,
+            "graphic_set",
+            json!({ "graphic": own[1].0, "short": "Two myths", "remove": true }),
+        )
+        .unwrap();
+        assert_eq!(names(&labels(Some("Two myths"))), ["First"]);
+        assert_eq!(labels(None), video);
+        let again = call(
+            &ctx,
+            "clips",
+            json!({ "op": "number", "clip": "Two myths" }),
+        )
+        .unwrap();
+        assert!(again.contains("already count"), "{again}");
+    }
+
+    /// GAM-1: gameplay clips by time, framed by hand, two stacked, and a
     /// ranking card on a clip's own timeline.
     #[test]
-    fn gameplay_clips_take_time_framing_replays_stacks_and_cards() {
+    fn gameplay_clips_take_time_framing_stacks_and_cards() {
         if !crate::media::ffmpeg::available() {
             return;
         }
@@ -8471,8 +9000,6 @@ mod tests {
             })
             .unwrap()
         };
-        let length =
-            |clip: &crate::shorts::Short| clip.edit.as_ref().unwrap().sequence.duration_us();
 
         let made = call(
             &ctx,
@@ -8535,25 +9062,8 @@ mod tests {
         )
         .is_err());
 
-        let before = length(&stunts);
-        let replayed = call(
-            &ctx,
-            "clips",
-            json!({ "op": "replay", "clip": "Stunts", "piece": 2, "replayS": 1.0 }),
-        )
-        .unwrap();
-        assert!(replayed.contains("at 0.5x"), "{replayed}");
-        let after = length(&clip_of("Stunts"));
-        assert!(
-            (after as i64 - (before + 2_000_000) as i64).abs() < 50_000,
-            "{before} -> {after}"
-        );
-        // The replay keeps the piece's framing.
-        let slow = screen_uv(after - 1_000_000);
-        assert!((slow.1 - close.1).abs() < 0.02, "{close:?} {slow:?}");
         let listed = call(&ctx, "clips", json!({})).unwrap();
         assert!(listed.contains(", framed by hand "), "{listed}");
-        assert!(listed.contains(", replay 0:03.50-0:05.50"), "{listed}");
         let unframed = call(&ctx, "clips", json!({ "op": "frame", "clip": "Stunts" })).unwrap();
         assert!(unframed.contains("own framing again"), "{unframed}");
         assert!(clip_of("Stunts").layout.screen_clips.is_empty());
@@ -8640,33 +9150,6 @@ mod tests {
             .screen_clips
             .values()
             .all(|f| f.zoom == 2.0 && f.focus_x == 0.2));
-        let before = length(&clip_of("Stunts"));
-        let replayed = commands::project_clip_replay_impl(
-            ctx.state,
-            open.handle.clone(),
-            framed.revision,
-            id_of("Stunts"),
-            Some(1),
-            1.0,
-            0.25,
-        )
-        .unwrap();
-        let after = length(&clip_of("Stunts"));
-        assert!(
-            (after as i64 - (before + 4_000_000) as i64).abs() < 50_000,
-            "{before} -> {after}"
-        );
-        assert!(commands::project_clip_replay_impl(
-            ctx.state,
-            open.handle.clone(),
-            replayed.revision,
-            id_of("Stunts"),
-            None,
-            20.0,
-            0.5,
-        )
-        .unwrap_err()
-        .contains("0.5 to 10 s"));
         let whole = |title: &str, at: u64| commands::StackPart {
             clip: id_of(title),
             piece: None,
@@ -8675,7 +9158,7 @@ mod tests {
         let stacked = commands::project_clip_stack_impl(
             ctx.state,
             open.handle.clone(),
-            replayed.revision,
+            framed.revision,
             "Twice".into(),
             whole("Both", 0),
             whole("Both", 0),
@@ -9790,12 +10273,87 @@ mod tests {
         let full = call(&ctx, "graphics", json!({})).unwrap();
         let list = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
         let rules = super::super::skill::graphics_guide(false);
+        // How to write one of your own comes only when asked for, and is not lost.
+        let own = call(&ctx, "graphics", json!({ "own": true })).unwrap();
+        for said in [
+            "AeroMotion.timeline()",
+            "three passes",
+            "graphic_templatize",
+        ] {
+            assert!(own.contains(said) && !full.contains(said), "{said}");
+        }
+        assert!(full.contains("`own: true`") && !own.contains("Renderer:"));
         assert!(full.starts_with(&rules[..200]));
         assert!(
             !list.contains(&rules[..200]) && list.starts_with("Renderer:"),
             "{list}"
         );
         assert!(list.len() + rules.len() <= full.len() + 2);
+    }
+
+    /// AUTO-4: the list is the preset's graphics; the rest by name, and whole when asked.
+    /// `cargo test --lib graphics_are_listed_for -- --nocapture` prints the sizes.
+    #[test]
+    fn graphics_are_listed_for_the_preset_and_every_one_when_asked() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let wear = |preset: &str| {
+            let open = opened(&ctx).unwrap();
+            commands::preset::project_preset_set_impl(
+                ctx.state,
+                open.handle,
+                open.revision,
+                preset.into(),
+                commands::preset::PresetTarget::Video,
+            )
+            .unwrap();
+        };
+        let line = |name: &str| format!("\n- {name} [");
+        for preset in ["GTA 6", "Tutorial", "Gaming"] {
+            wear(preset);
+            let first = call(&ctx, "graphics", json!({})).unwrap();
+            let all = call(&ctx, "graphics", json!({ "all": true })).unwrap();
+            eprintln!("{preset}: {} characters, all {}", first.len(), all.len());
+            for t in crate::graphics::templates::all() {
+                assert!(all.contains(&line(t.name)), "{} in the full list", t.name);
+                // Nothing is hidden: at least its name.
+                assert!(first.contains(t.name), "{preset}: {}", t.name);
+            }
+            assert!(first.contains("`all: true`"));
+            assert!(first.len() * 3 < all.len() * 2, "{preset}");
+        }
+        // No kinds: every template by its job, none whole.
+        let gaming = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(
+            gaming.contains("names no graphics of its own")
+                && gaming.contains("count-up (pin one number)")
+                && !gaming.contains("Variables:"),
+            "{gaming}"
+        );
+        // A word finds any of them, whole, whatever the preset.
+        let found = call(
+            &ctx,
+            "graphics",
+            json!({ "rules": false, "query": "count-up" }),
+        )
+        .unwrap();
+        assert!(found.contains(&line("count-up")) && !found.contains(&line("title")));
+        wear("GTA 6");
+        let gta = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(
+            gta.contains("the preset GTA 6 uses")
+                && gta.contains(&line("myth-card"))
+                && !gta.contains(&line("count-up")),
+            "{gta}"
+        );
+        // What the method names is there too, kind or not.
+        wear("Tutorial");
+        let tutorial = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
+        assert!(tutorial.contains(&line("video-map")) && tutorial.contains(&line("app-click")));
     }
 
     #[test]
@@ -10949,6 +11507,73 @@ mod tests {
         let error = call(&ctx, "settings", mix(json!({ "volumDb": -3.0 }))).unwrap_err();
         assert!(error.contains("Unknown audio setting tracks."), "{error}");
         assert!(error.contains("volumDb"), "{error}");
+    }
+
+    #[test]
+    fn a_chapter_on_a_cut_word_starts_at_the_next_kept_one() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(&ctx, "fillers", json!({})).unwrap(); // cuts w-1 "um"
+        let set = |chapters: Value| call(&ctx, "chapters", json!({ "set": chapters }));
+        let out = set(json!([
+            { "title": "Hello", "atWord": "w-0" },
+            { "title": "There", "atWord": "w-1" },
+            { "title": "Next", "atWord": "w-4" },
+        ]))
+        .unwrap();
+        assert!(out.starts_with("Set 3 chapters:"), "{out}");
+        assert!(
+            out.contains("\"There\" moved: w-1 was cut")
+                && out.contains("next word kept, w-2 \"there.\""),
+            "{out}"
+        );
+        assert_eq!(out.matches("moved:").count(), 1, "{out}");
+        // Onto another chapter: that one stays, in whichever order they came.
+        for list in [
+            json!([{ "title": "Um", "atWord": "w-1" }, { "title": "There", "atWord": "w-2" }]),
+            json!([{ "title": "There", "atWord": "w-2" }, { "title": "Um", "atWord": "w-1" }]),
+        ] {
+            let out = set(list).unwrap();
+            assert!(out.starts_with("Set 1 chapter:"), "{out}");
+            assert!(
+                out.contains("Left out \"Um\"") && out.contains("where \"There\" starts"),
+                "{out}"
+            );
+        }
+        // Nothing kept after the word: left out, and alone it changes nothing.
+        let now = current(&ctx).unwrap();
+        let end = with_reader(ctx.state, |r| Ok(r.document().duration_us())).unwrap();
+        let from = word_edited_us(&ctx, None, "w-6").unwrap() - 100_000;
+        commands::project_ripple_cuts_impl(
+            ctx.state,
+            now.handle,
+            now.revision,
+            vec![commands::EditCut {
+                start_us: from,
+                end_us: end,
+            }],
+        )
+        .unwrap();
+        let out = set(json!([
+            { "title": "Start", "atWord": "w-0" },
+            { "title": "Now", "atWord": "w-6" },
+        ]))
+        .unwrap();
+        assert!(out.starts_with("Set 1 chapter:"), "{out}");
+        assert!(
+            out.contains("Left out \"Now\": w-6 was cut and nothing"),
+            "{out}"
+        );
+        let error = set(json!([{ "title": "Now", "atWord": "w-6" }])).unwrap_err();
+        assert!(error.contains("No chapter was set."), "{error}");
+        let kept = with_reader(ctx.state, |r| Ok(r.document().chapters.clone())).unwrap();
+        assert_eq!(kept[0].title, "Start", "the chapters that were there stay");
+        // Clearing them still works.
+        assert!(set(json!([])).unwrap().starts_with("Set 0 chapters"));
     }
 
     #[test]
