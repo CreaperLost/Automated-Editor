@@ -123,8 +123,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 - <a id="eval-1"></a>**EVAL-1, what is left of the test edits (S).** Run 24 Dec on copies, Opus 5.6 on George's Claude plan (about 20% of a
   5-hour window; Claude Code's estimate $0.39 to $0.86 a run, not money), then stopped by him. The tutorial (8 Dec, 17:32 to 11:08) was finished in the
-  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. Projects stay on
-  his PC in a temporary folder. **From now on test edits are done in the chat**; the runner only when he asks, and never on
+  chat, the GTA edit (10 Dec, 13:12 to 3:50) and the short (83 s of the 8 Dec recording, 43 s) by the headless runner. The test projects were
+  deleted on 25 Dec with the other copies (George). **From now on test edits are done in the chat**; the runner only when he asks, and never on
   paid API calls without his go.
   - Found: drawing a 5 s graphic took about 2 minutes with tests running beside it.
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
