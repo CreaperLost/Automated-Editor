@@ -1,8 +1,7 @@
 //! AI clip suggestions: the model reads the time-stamped transcript lines and picks ideas
 //! that work on their own as vertical clips, each from one stretch or a few gathered pieces.
-use super::chapters::{lines, prompt, Line};
+use super::chapters::{prompt, Line};
 use super::client::JsonModel;
-use crate::transcript::edit::TranscriptViewWord;
 use serde_json::Value;
 
 const MIN_US: u64 = 15_000_000;
@@ -18,14 +17,32 @@ Each clip should be 20 to 60 seconds long in all, every piece start and end on w
 Answer with a JSON object only: {\"shorts\":[{\"idea\":\"<the premise, one sentence>\",\"pieces\":[{\"from\":<first line>,\"to\":<last line>}],\"title\":\"<catchy title, under 60 characters>\",\"why\":\"<one short sentence>\"}]}. \
 Use {\"shorts\":[]} when nothing stands on its own.";
 
-/// One idea the model picked: its pieces as source stretches on the transcript's clock, in
-/// play order.
+/// One idea the model picked: its pieces in play order, each a recording and a stretch of its
+/// own time.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub title: String,
     pub idea: String,
     pub reason: String,
-    pub pieces: Vec<(u64, u64)>,
+    pub pieces: Vec<(String, u64, u64)>,
+}
+
+/// The stretch lines `from..=to` play, a piece for each recording it runs over. A line said
+/// over another recording's is heard with it, so it makes no piece of its own.
+fn pieces(lines: &[Line]) -> Vec<(String, u64, u64)> {
+    let mut out: Vec<(String, u64, u64)> = Vec::new();
+    let mut until = 0;
+    for line in lines {
+        match out.last_mut() {
+            Some(last) if last.0 == line.media && line.source_end_us > last.1 => {
+                last.2 = last.2.max(line.source_end_us)
+            }
+            Some(_) if line.edited_us < until => continue,
+            _ => out.push((line.media.clone(), line.source_us, line.source_end_us)),
+        }
+        until = until.max(line.edited_end_us);
+    }
+    out
 }
 
 /// The valid picks: known lines in order within each piece, 15 to 90 s in all, no line used
@@ -67,7 +84,7 @@ pub fn parse_shorts(reply: &Value, lines: &[Line]) -> Vec<Found> {
                 let overlaps = |&(a, b): &(usize, usize)| from <= b && a <= to;
                 if from > to
                     || to >= lines.len()
-                    || lines[to].source_end_us <= lines[from].source_us
+                    || lines[to].edited_end_us <= lines[from].edited_us
                     || ranges[..n].iter().any(overlaps)
                     || taken.iter().any(overlaps)
                 {
@@ -92,7 +109,7 @@ pub fn parse_shorts(reply: &Value, lines: &[Line]) -> Vec<Found> {
             reason,
             pieces: ranges
                 .iter()
-                .map(|&(from, to)| (lines[from].source_us, lines[to].source_end_us))
+                .flat_map(|&(from, to)| pieces(&lines[from..=to]))
                 .collect(),
         });
         if out.len() == MAX_PICKS {
@@ -102,16 +119,12 @@ pub fn parse_shorts(reply: &Value, lines: &[Line]) -> Vec<Found> {
     out
 }
 
-pub fn suggest(
-    model: &mut dyn JsonModel,
-    words: &[TranscriptViewWord],
-) -> Result<Vec<Found>, String> {
-    let lines = lines(words);
+pub fn suggest(model: &mut dyn JsonModel, lines: &[Line]) -> Result<Vec<Found>, String> {
     if lines.len() < 2 {
         return Err("The transcript is too short to pick clips from".into());
     }
-    let reply = model.complete_json(SYSTEM_PROMPT, &prompt(&lines))?;
-    let found = parse_shorts(&reply, &lines);
+    let reply = model.complete_json(SYSTEM_PROMPT, &prompt(lines))?;
+    let found = parse_shorts(&reply, lines);
     if found.is_empty() {
         return Err("The AI found no moment that works as a clip on its own".into());
     }
@@ -125,6 +138,42 @@ mod tests {
 
     const S: u64 = 1_000_000;
 
+    fn rec(from_s: u64, to_s: u64) -> (String, u64, u64) {
+        ("rec".into(), from_s * S, to_s * S)
+    }
+
+    #[test]
+    fn a_pick_over_several_recordings_has_a_piece_of_each() {
+        // Six recordings one after another, two lines each, all from 0 s of their own time.
+        let line = |media: usize, n: u64, edited: u64| Line {
+            edited_us: edited * S,
+            source_us: n * 5 * S,
+            edited_end_us: (edited + 4) * S,
+            source_end_us: (n * 5 + 4) * S,
+            text: "line".into(),
+            media: format!("rec-{media}"),
+        };
+        let mut lines: Vec<Line> = (0..6)
+            .flat_map(|m| (0..2).map(move |n| (m, n)))
+            .map(|(m, n)| line(m, n, m as u64 * 10 + n * 5))
+            .collect();
+        let reply = json!({ "shorts": [{ "title": "Across", "from": 3, "to": 8 }] });
+        let piece = |m: usize, a: u64, b: u64| (format!("rec-{m}"), a * S, b * S);
+        assert_eq!(
+            parse_shorts(&reply, &lines)[0].pieces,
+            [
+                piece(1, 5, 9),
+                piece(2, 0, 9),
+                piece(3, 0, 9),
+                piece(4, 0, 4)
+            ]
+        );
+        // Said over another recording's line: heard with it, so no piece of its own.
+        lines.insert(4, line(5, 0, 16));
+        lines[4].edited_end_us = 18 * S;
+        assert_eq!(parse_shorts(&reply, &lines)[0].pieces.len(), 3);
+    }
+
     fn ten_lines() -> Vec<Line> {
         // Ten lines of 10 s each.
         (0..10)
@@ -134,6 +183,7 @@ mod tests {
                 edited_end_us: i * 10 * S + 9 * S,
                 source_end_us: 500 * S + i * 10 * S + 9 * S,
                 text: format!("line {i}"),
+                media: "rec".into(),
             })
             .collect()
     }
@@ -151,15 +201,15 @@ mod tests {
             { "from": 6, "to": 7, "title": "Ending" },
         ]});
         let found = parse_shorts(&reply, &lines);
-        let summary: Vec<(&str, Vec<(u64, u64)>)> = found
+        let summary: Vec<(&str, Vec<(String, u64, u64)>)> = found
             .iter()
             .map(|f| (f.title.as_str(), f.pieces.clone()))
             .collect();
         assert_eq!(
             summary,
             vec![
-                ("The trick", vec![(510 * S, 539 * S)]),
-                ("Ending", vec![(560 * S, 579 * S)])
+                ("The trick", vec![rec(510, 539)]),
+                ("Ending", vec![rec(560, 579)])
             ]
         );
         assert_eq!(found[0].reason, "clear tip");
@@ -181,14 +231,8 @@ mod tests {
         let found = parse_shorts(&reply, &lines);
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].idea, "It pays off");
-        assert_eq!(
-            found[0].pieces,
-            vec![(580 * S, 589 * S), (510 * S, 529 * S)]
-        );
+        assert_eq!(found[0].pieces, vec![rec(580, 589), rec(510, 529)]);
         assert_eq!(found[1].title, "Spread out");
-        assert_eq!(
-            found[1].pieces,
-            vec![(560 * S, 569 * S), (540 * S, 549 * S)]
-        );
+        assert_eq!(found[1].pieces, vec![rec(560, 569), rec(540, 549)]);
     }
 }

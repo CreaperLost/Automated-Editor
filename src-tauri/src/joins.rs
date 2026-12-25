@@ -111,7 +111,7 @@ pub fn save(root: &Path, joins: &Joins) -> Result<(), String> {
 // ---------------------------------------------------------------------------------------
 // Where joins are.
 
-/// The edit's cuts, as `check` counts them: the clock's sound key and its pieces.
+/// The cuts of one voice in the edit, as `check` counts them: its sound key and its pieces.
 struct Cuts {
     clock: Option<String>,
     mapper: crate::timeline::TimelineMapper,
@@ -119,14 +119,16 @@ struct Cuts {
 }
 
 impl Cuts {
-    fn of(document: &EditDocument) -> Option<Self> {
-        let (clock, mapper) = check::edit_clock(document)?;
-        let pieces = check::pieces(&mapper);
-        Some(Self {
-            clock,
-            mapper,
-            pieces,
-        })
+    /// Every voice's.
+    fn of(document: &EditDocument) -> Vec<Self> {
+        check::edit_clocks(document)
+            .into_iter()
+            .map(|(clock, mapper)| Self {
+                pieces: check::pieces(&mapper),
+                clock,
+                mapper,
+            })
+            .collect()
     }
 
     /// The joins: (index of the piece after it).
@@ -149,20 +151,35 @@ impl Cuts {
             .map(|i| self.pieces[i].edited_start)
     }
 
-    /// The cut nearest edited moment `at_us`, within [`SNAP_US`]; else the moment itself.
-    fn anchor(&self, at_us: u64) -> Result<(u64, u64), String> {
-        let nearest = self
-            .joins()
-            .min_by_key(|&i| self.pieces[i].edited_start.abs_diff(at_us))
-            .filter(|&i| self.pieces[i].edited_start.abs_diff(at_us) <= SNAP_US);
-        if let Some(i) = nearest {
-            return Ok((self.pieces[i - 1].source_end, self.pieces[i].source_start));
+    /// The cut nearest edited moment `at_us`, within [`SNAP_US`], and how far it is.
+    fn nearest(&self, at_us: u64) -> Option<(u64, (u64, u64))> {
+        self.joins()
+            .map(|i| {
+                (
+                    self.pieces[i].edited_start.abs_diff(at_us),
+                    (self.pieces[i - 1].source_end, self.pieces[i].source_start),
+                )
+            })
+            .min()
+            .filter(|(far, _)| *far <= SNAP_US)
+    }
+
+    /// The voice and place of edited moment `at_us`: the cut nearest to it in any recording,
+    /// else the moment itself.
+    fn anchor(all: &[Self], at_us: u64) -> Result<(&Self, (u64, u64)), String> {
+        let nearest = all
+            .iter()
+            .filter_map(|cuts| Some((cuts, cuts.nearest(at_us)?)))
+            .min_by_key(|(_, (far, _))| *far);
+        if let Some((cuts, (_, at))) = nearest {
+            return Ok((cuts, at));
         }
-        let source = self
-            .mapper
-            .edited_to_source_us(at_us)
-            .ok_or_else(|| format!("Nothing of the recording plays at {}.", clock(at_us)))?;
-        Ok((source, source))
+        all.iter()
+            .find_map(|cuts| {
+                let source = cuts.mapper.edited_to_source_us(at_us)?;
+                Some((cuts, (source, source)))
+            })
+            .ok_or_else(|| format!("Nothing of a recording plays at {}.", clock(at_us)))
     }
 }
 
@@ -178,7 +195,7 @@ pub fn view(document: &EditDocument, joins: &Joins) -> JoinsView {
     let cuts = Cuts::of(document);
     let mut out = JoinsView::default();
     for join in &joins.items {
-        let at_us = cuts.as_ref().and_then(|c| c.at(join));
+        let at_us = cuts.iter().find_map(|c| c.at(join));
         match (at_us, join.mark) {
             (None, _) => out.changed += 1,
             (_, None) => out.unheard += 1,
@@ -212,10 +229,13 @@ pub fn add(
     by: &str,
     moments: &[(u64, String)],
 ) -> Result<usize, String> {
-    let cuts = Cuts::of(document).ok_or("The edit has no recording to listen to.")?;
+    let all = Cuts::of(document);
+    if all.is_empty() {
+        return Err("The edit has no recording to listen to.".into());
+    }
     let mut new = 0;
     for (at_us, reason) in moments {
-        let (before_us, after_us) = cuts.anchor(*at_us)?;
+        let (cuts, (before_us, after_us)) = Cuts::anchor(&all, *at_us)?;
         let reason = trimmed(reason, MAX_REASON_CHARS);
         if let Some(known) = joins
             .items
@@ -275,9 +295,28 @@ pub fn mark(
 /// Long cuts (retakes), words cut into or ending right at a cut, words the transcriber was
 /// unsure of next to one, cuts mid-sentence, and `check`'s blips and clipped words.
 pub fn risky(root: &Path, document: &EditDocument, max: usize) -> Vec<(u64, String)> {
-    let Some(cuts) = Cuts::of(document) else {
-        return Vec::new();
-    };
+    let findings: Vec<(u64, u64, String)> = check::run(root, document, &[])
+        .findings
+        .into_iter()
+        .filter(|f| matches!(f.kind, Kind::ClippedWord | Kind::Fragment | Kind::SaidTwice))
+        .filter_map(|f| Some((f.start_us?, f.end_us?, f.title)))
+        .collect();
+    let mut scored: Vec<(u32, u64, String)> = Cuts::of(document)
+        .iter()
+        .flat_map(|cuts| risky_in(root, cuts, &findings))
+        .collect();
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    // Two microphones of one recording share its cuts: each once, for its worst reason.
+    let mut seen = std::collections::HashSet::new();
+    scored.retain(|(_, at, _)| seen.insert(*at));
+    scored.truncate(max);
+    let mut out: Vec<(u64, String)> = scored.into_iter().map(|(_, at, why)| (at, why)).collect();
+    out.sort_by_key(|(at, _)| *at);
+    out
+}
+
+/// The cuts of one voice that may sound wrong, each with how likely: (score, edited time, why).
+fn risky_in(root: &Path, cuts: &Cuts, findings: &[(u64, u64, String)]) -> Vec<(u32, u64, String)> {
     let words: Vec<TranscriptWord> = cuts
         .clock
         .as_deref()
@@ -290,13 +329,6 @@ pub fn risky(root: &Path, document: &EditDocument, max: usize) -> Vec<(u64, Stri
         })
         .unwrap_or_default();
     let punctuated = words.iter().any(|w| ends_sentence(&w.text));
-    let findings: Vec<(u64, u64, String)> = check::run(root, document, &[])
-        .findings
-        .into_iter()
-        .filter(|f| matches!(f.kind, Kind::ClippedWord | Kind::Fragment | Kind::SaidTwice))
-        .filter_map(|f| Some((f.start_us?, f.end_us?, f.title)))
-        .collect();
-
     let mut scored: Vec<(u32, u64, String)> = Vec::new();
     for i in cuts.joins() {
         let (prev, next) = (&cuts.pieces[i - 1], &cuts.pieces[i]);
@@ -371,7 +403,7 @@ pub fn risky(root: &Path, document: &EditDocument, max: usize) -> Vec<(u64, Stri
         }
         let near =
             prev.edited_end.saturating_sub(FINDING_NEAR_US)..=next.edited_start + FINDING_NEAR_US;
-        for (start, end, title) in &findings {
+        for (start, end, title) in findings {
             if near.contains(start) || near.contains(end) {
                 say(3, title.to_lowercase());
             }
@@ -380,11 +412,7 @@ pub fn risky(root: &Path, document: &EditDocument, max: usize) -> Vec<(u64, Stri
             scored.push((score, next.edited_start, why.join("; ")));
         }
     }
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    scored.truncate(max);
-    let mut out: Vec<(u64, String)> = scored.into_iter().map(|(_, at, why)| (at, why)).collect();
-    out.sort_by_key(|(at, _)| *at);
-    out
+    scored
 }
 
 fn ends_sentence(text: &str) -> bool {
@@ -481,10 +509,11 @@ mod tests {
     #[test]
     fn a_moment_snaps_to_the_cut_near_it() {
         // Kept 0-4 s and 10-20 s: one cut, at 4 s on the edited timeline.
-        let cuts = cuts(&[(0, 4 * S), (10 * S, 20 * S)]);
-        assert_eq!(cuts.anchor(4 * S + 900_000).unwrap(), (4 * S, 10 * S));
+        let all = [cuts(&[(0, 4 * S), (10 * S, 20 * S)])];
+        let anchor = |at| Cuts::anchor(&all, at).unwrap().1;
+        assert_eq!(anchor(4 * S + 900_000), (4 * S, 10 * S));
         // Too far from it: the moment itself, as recording time.
-        assert_eq!(cuts.anchor(9 * S).unwrap(), (15 * S, 15 * S));
+        assert_eq!(anchor(9 * S), (15 * S, 15 * S));
     }
 
     #[test]

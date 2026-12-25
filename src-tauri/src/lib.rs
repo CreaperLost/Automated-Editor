@@ -2236,14 +2236,13 @@ fn project_check_fix(
 async fn project_chapters_generate(
     app: tauri::AppHandle,
     project_handle: String,
-    track_id: String,
 ) -> Result<project::OpenedProject, String> {
     blocking(move || {
         commands::transcript::project_chapters_generate_impl(
             &app.state::<AppState>(),
             &app.state::<commands::transcript::TranscriptState>(),
             project_handle,
-            track_id,
+            None,
         )
     })
     .await
@@ -2381,14 +2380,13 @@ fn project_short_footage(
 async fn project_shorts_generate(
     app: tauri::AppHandle,
     project_handle: String,
-    track_id: String,
 ) -> Result<project::OpenedProject, String> {
     blocking(move || {
         commands::transcript::project_shorts_generate_impl(
             &app.state::<AppState>(),
             &app.state::<commands::transcript::TranscriptState>(),
             project_handle,
-            track_id,
+            None,
         )
     })
     .await

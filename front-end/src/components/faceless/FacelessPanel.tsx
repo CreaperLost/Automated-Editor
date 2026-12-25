@@ -40,7 +40,7 @@ const STAGE_TEXT: Record<FacelessStageId, { what: string; who: string; item: str
     item: "FCL-4",
   },
   visuals: {
-    what: "Graphics on the timeline in the Broadsheet style, each landing on a spoken word; gaps, pacing, reading time and repeated kinds checked.",
+    what: "Graphics on the timeline in the Afterglow style, each landing on a spoken word; gaps, pacing, reading time and repeated kinds checked.",
     who: "Your agent places them; the app checks",
     item: "FCL-5, FCL-6",
   },

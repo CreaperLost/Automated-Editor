@@ -15,7 +15,7 @@ import { Badge, Button, IconButton } from "../ui";
 function sampleLook(view: StylesView, style: StyleView): SampleLook {
   const palette = view.parts.colours.find((p) => p.name === style.style.parts.colours);
   const type = view.parts.type.find((p) => p.name === style.style.parts.type);
-  return { roles: palette?.part[view.colorSet ?? "light"], fonts: type?.part.fonts };
+  return { roles: palette?.part[style.style.colorSet ?? view.colorSet ?? "light"], fonts: type?.part.fonts };
 }
 
 /** Stills already drawn, by style, its contents and colour set. */
@@ -55,7 +55,7 @@ function useStyleStills(style: StyleView, colorSet: ColorSet) {
 
 /** A card's picture: the style's chapter title as rendered, else the sketch of its look. */
 const StylePicture: React.FC<{ view: StylesView; style: StyleView }> = ({ view, style }) => {
-  const stills = useStyleStills(style, view.colorSet ?? "light");
+  const stills = useStyleStills(style, style.style.colorSet ?? view.colorSet ?? "light");
   const title = stills?.graphics[0];
   return title ? (
     <img src={title.image} alt={`${style.name}: ${title.label.toLowerCase()}`} className="w-full aspect-video rounded-sm object-cover" />
@@ -303,7 +303,7 @@ const StyleDetail: React.FC<{
   const type = view.parts.type.find((p) => p.name === s.parts.type);
   const caption = s.captions;
   const isProjects = style.name === view.projectStyle;
-  const colorSet = view.colorSet ?? "light";
+  const colorSet = style.style.colorSet ?? view.colorSet ?? "light";
   const stills = useStyleStills(style, colorSet);
   const [playing, setPlaying] = useState<Playing | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);

@@ -212,7 +212,7 @@ mod tests {
     }
     #[test]
     fn options_are_another_palette_then_an_unusual_pair() {
-        let palettes = ["app", "broadsheet", "slate"].map(String::from);
+        let palettes = ["app", "workbench", "gta6"].map(String::from);
         let packs = ["calm", "snappy", "firm", "kinetic"].map(String::from);
         let unlike = |name: &str| match name {
             "kinetic" => 3.0,
@@ -220,7 +220,7 @@ mod tests {
             _ => 1.0,
         };
         let palette_unlike = |name: &str| match name {
-            "broadsheet" => 5.0,
+            "workbench" => 5.0,
             _ => 1.0,
         };
         let three = option_parts("app", "calm", &palettes, &packs, palette_unlike, unlike, 3);
@@ -228,19 +228,16 @@ mod tests {
             three,
             [
                 OptionParts {
-                    colours: Some("slate".into()),
+                    colours: Some("gta6".into()),
                     motion: None
                 },
                 OptionParts {
-                    colours: Some("broadsheet".into()),
+                    colours: Some("workbench".into()),
                     motion: Some("kinetic".into())
                 },
             ]
         );
-        assert_eq!(
-            three[1].note(),
-            "option: palette broadsheet, motion kinetic"
-        );
+        assert_eq!(three[1].note(), "option: palette workbench, motion kinetic");
         let four = option_parts("App", "calm", &palettes, &packs, palette_unlike, unlike, 4);
         assert_eq!(four[2].motion.as_deref(), Some("snappy"));
         assert!(four[2].colours.is_none());

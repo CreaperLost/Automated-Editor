@@ -1135,14 +1135,8 @@ fn picture_target(
     require_handle(reader, project_handle)?;
     let asset = graphic_asset(reader, asset_id)?;
     let dir = graphics::folder(reader.root(), &asset.id);
-    let style_name = graphics::read_source(&dir)
-        .ok()
-        .and_then(|s| s.style)
-        .unwrap_or_else(|| reader.document().style.clone());
-    let look = crate::image_library::look_for(
-        &crate::style::store::resolve(&style_name),
-        reader.document().color_set,
-    );
+    let own = graphics::read_source(&dir).ok().and_then(|s| s.style);
+    let look = crate::image_library::look_of(reader.document(), own.as_deref());
     let aspect = reader.document().layout.aspect_ratio.clone();
     Ok((dir, look, aspect, reader.root().to_path_buf()))
 }
@@ -2391,7 +2385,8 @@ pub(crate) mod tests {
     }
 
     /// Draws the shipped card pictures that are missing (delete a template's to draw it again
-    /// after changing it): the gaming ones in the GTA 6 style, the rest in the App style.
+    /// after changing it): the gaming ones in the GTA 6 style, a style's own graphics in that
+    /// style, the rest in the App style.
     #[test]
     #[ignore = "needs the graphics renderer; writes front-end/public/graphic-cards"]
     fn draw_shipped_card_pictures() {
@@ -2409,12 +2404,15 @@ pub(crate) mod tests {
                         continue;
                     }
                     let gta = template.tags().contains(&"gta");
-                    let style = if gta { "GTA 6" } else { "App" };
-                    let look = (
-                        crate::style::store::load(style).unwrap(),
-                        *tall,
-                        crate::style::parts::ColorSet::Light,
-                    );
+                    let style = crate::style::builtin()
+                        .into_iter()
+                        .find(|s| s.own_graphics.iter().any(|o| o.graphic == template.name))
+                        .unwrap_or_else(|| {
+                            let style = if gta { "GTA 6" } else { "App" };
+                            crate::style::store::load(style).unwrap()
+                        });
+                    let set = style.set(crate::style::parts::ColorSet::Light);
+                    let look = (style, *tall, set);
                     CardJob::new(&look, template.name, false)
                         .and_then(|job| job.draw(&shipped_cards(), name))
                         .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -2498,7 +2496,7 @@ pub(crate) mod tests {
         let grey = image::Rgb(STYLE_STILL_FOOTAGE);
         let drawn = caption.pixels().filter(|p| **p != grey).count();
         assert!(drawn > 500, "{drawn} pixels of caption");
-        let other = style_stills_impl("Broadsheet".into(), ColorSet::Light).unwrap();
+        let other = style_stills_impl("Workbench".into(), ColorSet::Light).unwrap();
         assert_ne!(
             other.caption, light.caption,
             "each style's own caption look"

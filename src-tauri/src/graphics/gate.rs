@@ -16,7 +16,7 @@
 //!   ones;
 //! - for a graphic written on the parts (KIT-1), the matrix (KIT-2): its 16:9 and 9:16 copies
 //!   again under the palette's dark set and a second motion pack (light and dark × calm and
-//!   snappy, the last with Broadsheet's type, and its split part when it declares one), each
+//!   snappy, the last with Workbench's type, and its split part when it declares one), each
 //!   checked for contrast, overflow and
 //!   timing; its 8 s copies still between 4 s and 6 s (every move done before the hold); and
 //!   no colour, font or ease of its own outside the signature marks in `graphic.json`.
@@ -182,12 +182,12 @@ impl Cell {
         ),
         (
             "ds",
-            // Another type too: a serif with square corners and no shadow.
+            // Another type too: typewriter labels and tight corners.
             Cell {
                 colours: "app",
                 set: ColorSet::Dark,
                 motion: "snappy",
-                type_: "broadsheet",
+                type_: "workbench",
             },
         ),
     ];
@@ -199,9 +199,10 @@ impl Cell {
             std::sync::LazyLock::new(crate::style::builtin);
         let mut out: Vec<[Cell; 2]> = Vec::new();
         for style in BUILTIN.iter() {
+            // A style made for one colour set is drawn in that one only.
             let light = Cell {
                 colours: &style.parts.colours,
-                set: ColorSet::Light,
+                set: style.set(ColorSet::Light),
                 motion: &style.parts.motion,
                 type_: &style.parts.type_,
             };
@@ -209,7 +210,7 @@ impl Cell {
                 out.push([
                     light,
                     Cell {
-                        set: ColorSet::Dark,
+                        set: style.set(ColorSet::Dark),
                         ..light
                     },
                 ]);
@@ -3559,7 +3560,7 @@ window.addEventListener("hf-seek", (e) => draw(e.detail.time));</script>"#;
                 let image = crate::image_library::catalog()
                     .images
                     .iter()
-                    .find(|i| i.look == "broadsheet")
+                    .find(|i| i.look == crate::image_library::INK)
                     .unwrap();
                 let shot = image::RgbImage::from_fn(1600, 1000, |x, y| {
                     image::Rgb(if y < 80 {

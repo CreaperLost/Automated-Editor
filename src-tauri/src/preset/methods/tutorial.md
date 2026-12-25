@@ -43,7 +43,7 @@ looks wrong (step 4). The review is fast unless the choices say thorough.
   transcribe: the presenter's (default), or all of them (the gap pass then cuts only where
   none of them speaks).
 <!-- /steps -->
-- `transcribe` (with `stream` for each microphone). It can take a few minutes, so tell the
+- `transcribe` (every recording on the timeline; `stream` for one microphone only). It can take a few minutes, so tell the
   user, and pass on the language it heard.
 
 ## 3. Cleanup, one pass at a time

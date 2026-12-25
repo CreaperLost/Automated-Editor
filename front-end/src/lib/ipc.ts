@@ -1013,9 +1013,8 @@ export const api = {
   /** Places what the preset gives each part of the video, in place of what the last list placed (one undo step). */
   projectPartsPlace: (projectHandle: string, expectedRevision: number, parts: PartInput[]) =>
     invokeTauri<PartsPlaced>("project_parts_place", { projectHandle, expectedRevision, parts }),
-  /** Asks the AI provider for chapters from a track's transcript. */
-  projectChaptersGenerate: (projectHandle: string, trackId: string) =>
-    invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle, trackId }),
+  /** Asks the AI provider for chapters from everything said in the edit, in every recording. */
+  projectChaptersGenerate: (projectHandle: string) => invokeTauri<OpenedProject>("project_chapters_generate", { projectHandle }),
   /** The check before export, of the edit as it is now (or of a short, as its export plays it). */
   projectCheck: (projectHandle: string, shortId?: string) => invokeTauri<CheckReport>("project_check", { projectHandle, shortId }),
   /** What the graphics' frames show: slower than the check, as it draws them (and waits for their renders). */
@@ -1044,8 +1043,7 @@ export const api = {
       shorts: shorts.map(({ editedStartUs: _s, editedEndUs: _e, ...short }) => short),
     }),
   /** Asks the AI provider for moments that work as shorts; replaces the shorts list. */
-  projectShortsGenerate: (projectHandle: string, trackId: string) =>
-    invokeTauri<OpenedProject>("project_shorts_generate", { projectHandle, trackId }),
+  projectShortsGenerate: (projectHandle: string) => invokeTauri<OpenedProject>("project_shorts_generate", { projectHandle }),
   projectShortExport: (projectHandle: string, shortId: string, settings: ExportSettings, queue = false) =>
     invokeTauri<ExportStatus>("project_short_export", { projectHandle, shortId, settings, queue }),
   /** Exports the whole video as a 9:16 version: stacked as a short, the screen following the work. */

@@ -16,6 +16,7 @@ pub mod library;
 pub mod live;
 pub mod look;
 pub mod pictures;
+pub mod place;
 pub mod render;
 pub mod restyle;
 pub mod runtime;

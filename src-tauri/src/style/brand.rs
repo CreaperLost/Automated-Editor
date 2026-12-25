@@ -11,7 +11,8 @@ pub const STAGE_DIR: &str = "aeroedits-brand";
 pub struct Face {
     pub file: &'static str,
     pub family: &'static str,
-    pub weight: u16,
+    /// Its weight in CSS: one, or the range it stands for.
+    pub weight: &'static str,
     pub italic: bool,
     pub bytes: &'static [u8],
 }
@@ -28,14 +29,29 @@ macro_rules! face {
     };
 }
 
-/// Newsreader and IBM Plex Mono (SIL Open Font License, `assets/fonts/LICENSE-*.txt`): the
-/// Broadsheet style's type, from the explainer.
-static SHIPPED: [Face; 5] = [
-    face!("newsreader-400-normal.woff2", "Newsreader", 400, false),
-    face!("newsreader-400-italic.woff2", "Newsreader", 400, true),
-    face!("newsreader-700-normal.woff2", "Newsreader", 700, false),
-    face!("IBMPlexMono-Regular.woff2", "IBM Plex Mono", 400, false),
-    face!("IBMPlexMono-Bold.woff2", "IBM Plex Mono", 700, false),
+/// Inter Display at one of the captions' weights, standing for every weight near it.
+const fn inter(at: usize, file: &'static str, weight: &'static str) -> Face {
+    Face {
+        file,
+        family: crate::captions::fonts::BUNDLED_FAMILY,
+        weight,
+        italic: false,
+        bytes: crate::captions::fonts::BUNDLED[at].1,
+    }
+}
+
+/// Newsreader, IBM Plex Mono and Inter Display (SIL Open Font License,
+/// `assets/fonts/LICENSE-*.txt`). Only Inter has Greek letters.
+static SHIPPED: [Face; 9] = [
+    face!("newsreader-400-normal.woff2", "Newsreader", "400", false),
+    face!("newsreader-400-italic.woff2", "Newsreader", "400", true),
+    face!("newsreader-700-normal.woff2", "Newsreader", "700", false),
+    face!("IBMPlexMono-Regular.woff2", "IBM Plex Mono", "400", false),
+    face!("IBMPlexMono-Bold.woff2", "IBM Plex Mono", "700", false),
+    inter(0, "InterDisplay-Medium.ttf", "100 549"),
+    inter(1, "InterDisplay-SemiBold.ttf", "550 649"),
+    inter(2, "InterDisplay-Bold.ttf", "650 749"),
+    inter(3, "InterDisplay-ExtraBold.ttf", "750 900"),
 ];
 
 /// The faces the app ships for `family` (none for most).
@@ -48,9 +64,8 @@ pub fn shipped(family: &str) -> Vec<&'static Face> {
 
 /// The shipped faces a type part uses: its fonts that name a shipped family and no file.
 fn shipped_faces(kit: &Kit) -> Vec<&'static Face> {
-    let f = &kit.type_.fonts;
     let mut out: Vec<&'static Face> = Vec::new();
-    for font in [&f.title, &f.body, &f.data] {
+    for font in kit.type_.fonts.each() {
         if font.file.is_none() {
             for face in shipped(&font.family) {
                 if !out.iter().any(|o| std::ptr::eq(*o, face)) {
@@ -70,6 +85,7 @@ pub fn css(style: &Style, kit: &Kit) -> String {
         (&fonts.title, "title"),
         (&fonts.body, "body"),
         (&fonts.data, "data"),
+        (&fonts.marked, "marked"),
     ] {
         if let (Some(file), false) = (&font.file, font.family.is_empty()) {
             css.push_str(&format!(
@@ -128,10 +144,11 @@ fn inject_depth(html: &str) -> String {
 
 /// The type part's font files, by name in its folder.
 fn font_files(kit: &Kit) -> impl Iterator<Item = &String> {
-    let f = &kit.type_.fonts;
-    [&f.title.file, &f.body.file, &f.data.file]
+    kit.type_
+        .fonts
+        .each()
         .into_iter()
-        .flatten()
+        .filter_map(|font| font.file.as_ref())
 }
 
 /// Copies the parts' and style's files into a render's staged composition and adds the style

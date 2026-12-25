@@ -1,0 +1,20 @@
+# How many places in each file read one transcript by the name of its sound (REC-1). A pass over
+# what is said in the edit reads transcript/speech.rs instead: an edit has any number of recordings.
+1 check/said_shown.rs
+3 check.rs
+5 commands/faceless.rs
+6 commands/mod.rs
+1 commands/noises.rs
+9 commands/transcript.rs
+1 commands/transcript_pauses.rs
+1 directions.rs
+2 export/mod.rs
+1 joins.rs
+8 mcp/actions.rs
+1 mcp/look_check.rs
+1 mcp/propose.rs
+1 mcp/tools.rs
+2 project/checkpoint.rs
+1 proposals.rs
+1 source_search.rs
+1 transcript/speech.rs

@@ -115,6 +115,22 @@ fn phrase_kind(phrase: &str) -> Kind {
     }
 }
 
+/// A line that is only louder, with no reaction in its words and nothing else at its time, is a
+/// moment from this much over the talk around it. On two gameplay videos (GTA 6 and 10 Dec) five
+/// of the six lines under it read as plain talk; from it up most did not.
+const LOUD_ALONE_DB: f64 = 4.5;
+
+fn loud_strength(db: f64) -> f32 {
+    0.4 + (db as f32 - crate::lively::LOUD_DB as f32) / 16.0
+}
+
+/// Only a slightly louder line: it backs another signal, but is no moment by itself.
+fn only_louder(signal: &Signal) -> bool {
+    signal.source == Source::Line
+        && signal.kind.is_none()
+        && signal.strength < loud_strength(LOUD_ALONE_DB)
+}
+
 /// Signals from CLIP-2's loud lines and phrases.
 pub fn from_lines(found: &[crate::lively::Moment]) -> Vec<Signal> {
     found
@@ -122,7 +138,7 @@ pub fn from_lines(found: &[crate::lively::Moment]) -> Vec<Signal> {
         .map(|m| {
             let loud = m.over_db.filter(|o| *o >= crate::lively::LOUD_DB);
             let mut strength: f32 = match loud {
-                Some(db) => 0.4 + (db as f32 - crate::lively::LOUD_DB as f32) / 16.0,
+                Some(db) => loud_strength(db),
                 None => 0.45,
             };
             if loud.is_some() && m.phrase.is_some() {
@@ -249,8 +265,14 @@ pub fn combine(mut signals: Vec<Signal>, bursts: &[(u64, u64)]) -> Vec<Moment> {
             None => groups.push(vec![signal]),
         }
     }
+    let pressed_at = |at: u64| {
+        bursts
+            .iter()
+            .any(|&(a, b)| at + BURST_NEAR_US >= a && at <= b + BURST_NEAR_US)
+    };
     groups
         .into_iter()
+        .filter(|group| !group.iter().all(only_louder) || pressed_at(group[0].at_us))
         .map(|group| {
             let lead = group
                 .iter()
@@ -281,9 +303,7 @@ pub fn combine(mut signals: Vec<Signal>, bursts: &[(u64, u64)]) -> Vec<Moment> {
             }
             let mut strength = group.iter().map(|s| s.strength).fold(0.0, f32::max)
                 + 0.1 * (group.len() - 1) as f32;
-            let pressed = bursts
-                .iter()
-                .any(|&(a, b)| at + BURST_NEAR_US >= a && at <= b + BURST_NEAR_US);
+            let pressed = pressed_at(at);
             if pressed {
                 strength += 0.1;
                 why.push("inputs".into());
@@ -504,6 +524,36 @@ mod tests {
     }
 
     /// 24 Dec, the GTA 6 edit: engines and lift doors were listed as strong as the explosion.
+    /// HYP-1, 25 Dec: a line 4 dB up is him talking; it still backs a loud game sound.
+    #[test]
+    fn a_line_only_a_little_louder_is_no_moment_by_itself() {
+        let line = |at: u64, db: f64, phrase: Option<&'static str>| crate::lively::Moment {
+            from_word: "w-0".into(),
+            to_word: "w-3".into(),
+            edited_us: at,
+            edited_end_us: at + 2_000_000,
+            text: "This is the bar".into(),
+            over_db: Some(db),
+            phrase,
+            phrase_us: None,
+        };
+        let signals = from_lines(&[
+            line(10_000_000, 4.2, None),
+            line(30_000_000, 5.0, None),
+            line(50_000_000, 4.2, Some("wow")),
+            line(70_000_000, 4.2, None),
+        ]);
+        let at = |spikes: &[(u64, f32)], bursts: &[(u64, u64)]| -> Vec<u64> {
+            let mut all = signals.clone();
+            all.extend(from_spikes(spikes));
+            let found = combine(all, bursts);
+            found.iter().map(|m| m.at_us / 1_000_000).collect()
+        };
+        assert_eq!(at(&[], &[]), [30, 50]);
+        assert_eq!(at(&[(70_200_000, 15.0)], &[]), [30, 50, 70]);
+        assert_eq!(at(&[], &[(10_000_000, 11_000_000)]), [10, 30, 50]);
+    }
+
     #[test]
     fn a_game_sound_nothing_backs_is_unsure_and_weak() {
         // Alone; said "ουάου" 2 s after; 4 s after, too late; with key presses.

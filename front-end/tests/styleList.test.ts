@@ -25,7 +25,7 @@ const parts = {
 
 const all = [
   style("App", true),
-  style("Broadsheet", true, "# Broadsheet\n\nA newspaper page. Red marks the word that matters."),
+  style("Afterglow", true, "# Afterglow\n\nA dark room that lights up. The glow is the progress."),
   style("Gaming neon", false, "Dark with neon green. Big captions.", {
     ownGraphics: [{ kind: "number", graphic: "kill-count" }],
     sound: { cues: [{ role: "pop", sound: "pop-1" }, { role: "whoosh", sound: "w-2" }] },
@@ -33,7 +33,7 @@ const all = [
 ];
 
 test("UI-17: a style's description is its design's first sentence, else its palette's", () => {
-  assert.equal(styleDescription(all[1], parts), "A newspaper page.");
+  assert.equal(styleDescription(all[1], parts), "A dark room that lights up.");
   assert.equal(styleDescription(all[2], parts), "Dark with neon green.");
   assert.equal(styleDescription(all[0], parts), "White and near-black with one blue.");
   assert.equal(styleDescription(all[0]), "");
@@ -47,15 +47,15 @@ test("UI-17: counts name own graphics and sounds only when there are some", () =
 test("UI-17: styles split into the user's own and built-ins; search reads names and descriptions", () => {
   const groups = styleGroups(all, "", parts);
   assert.deepEqual(groups.own.map((s) => s.name), ["Gaming neon"]);
-  assert.deepEqual(groups.builtin.map((s) => s.name), ["App", "Broadsheet"]);
-  assert.deepEqual(styleGroups(all, " NEWSPAPER ", parts).builtin.map((s) => s.name), ["Broadsheet"]);
+  assert.deepEqual(groups.builtin.map((s) => s.name), ["App", "Afterglow"]);
+  assert.deepEqual(styleGroups(all, " LIGHTS UP ", parts).builtin.map((s) => s.name), ["Afterglow"]);
   assert.deepEqual(styleGroups(all, "one blue", parts).builtin.map((s) => s.name), ["App"]);
   const none = styleGroups(all, "nothing like this", parts);
   assert.equal(none.own.length + none.builtin.length, 0);
 });
 
 test("UI-17: a copy's name is free", () => {
-  assert.equal(freeStyleName(all, "Broadsheet own"), "Broadsheet own");
+  assert.equal(freeStyleName(all, "Afterglow own"), "Afterglow own");
   assert.equal(freeStyleName(all, "gaming NEON"), "gaming NEON 2");
 });
 

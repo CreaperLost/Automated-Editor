@@ -1079,7 +1079,7 @@ export interface Palette {
 export interface TypePart {
   label: string;
   description: string;
-  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont };
+  fonts?: { title?: StyleFont; body?: StyleFont; data?: StyleFont; marked?: StyleFont };
   ground: string;
   [token: string]: unknown;
 }
@@ -1128,6 +1128,8 @@ export interface StyleFont {
 export interface Style {
   /** The parts it joins, by name. */
   parts: { colours: string; type: string; motion: string };
+  /** The one colour set it is made for; absent, the project's own. */
+  colorSet?: ColorSet | null;
   /** The style's own logo file, or a full path to copy in when saving. */
   logo?: string | null;
   graphics: GraphicsLook;

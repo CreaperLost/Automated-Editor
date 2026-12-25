@@ -10,7 +10,7 @@ Six documents, each with one job. Start with [Handoff](HANDOFF.md), then take th
 | [Product](product.md) | What the app is for, what it does, what stays out |
 | [Architecture](architecture.md) | How it is built, features built since 21 Nov, recorder files, measuring, dependency reviews, bug numbers (GAP) |
 | [Transition to Aero Studio](transition-to-aero-studio.md) | The plan for one app (STU) and its Ideas section, the Research tab (TRK) |
-| [Style references](style-references.md) | What to take from George's reference videos for the two styles to come (STY-2) |
+| [Style references](style-references.md) | What to take from George's reference videos and what Workbench and Afterglow were made from (STY-2) |
 
 Build/setup is in the [root README](../README.md#development) and [AGENTS.md](../AGENTS.md).
 The shipped editing instructions live in `src-tauri/src/mcp/skill/` and `preset/methods/`;

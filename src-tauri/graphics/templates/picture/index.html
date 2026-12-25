@@ -361,6 +361,7 @@
         // A screenshot or a picture of the user's (not drawn for the look) gets a hairline
         // edge, so a white page doesn't run into the ground.
         if (/(^|\/)own-/.test(file)) root.dataset.edged = "";
+        AeroMotion.print(frame, file);
         picture.src = file;
       } else {
         missing();

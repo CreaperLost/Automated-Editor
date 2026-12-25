@@ -8,7 +8,7 @@ use crate::commands::AppState;
 use crate::project::ProjectReader;
 use crate::render::LayerRole;
 use crate::sequence::StreamKind;
-use crate::transcript::{edit::TranscriptViewWord, store, WordKind};
+use crate::transcript::{edit::TranscriptViewWord, speech::Speech, store, WordKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -526,8 +526,9 @@ static TOOLS: [ToolDef; 14] = [
         name: "transcript_get",
         description: "What is said, as lines of phrases on the edited timeline: \
             `[start-end] w-<first>..w-<last> text`. Word ids are stable, so graphics and cuts \
-            can refer to them. Gaps longer than a second are shown. Words already cut out are \
-            left out. Without `stream`, the first transcribed stream is used.",
+            can refer to them. Every recording in the edit is read, in play order; with several, a \
+            word is named with its own (`rec-1.mic:w-12`), here and in every tool that takes a \
+            word. Gaps longer than a second are shown; words already cut are left out.",
         schema: schema::<TranscriptParams>,
         read_only: true,
         run: transcript_get,
@@ -771,7 +772,8 @@ fn project_info(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptParams {
-    /// Stream key such as `rec-1234.mic`, from project_info. Default: the first transcribed one.
+    /// Stream key such as `rec-1234.mic`, from project_info, to read that
+    /// sound alone. Default: everything said in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// Only words from here on (edited microseconds).
@@ -792,41 +794,9 @@ const LINE_MAX_WORDS: usize = 18;
 /// Pauses this long get a line of their own.
 const SHOWN_GAP_US: u64 = 1_000_000;
 
-/// `stream`, or the first transcribed sound of the project.
-pub(super) fn transcribed_stream(
-    reader: &ProjectReader,
-    stream: Option<String>,
-) -> Result<String, String> {
-    if let Some(key) = stream {
-        return Ok(key);
-    }
-    reader
-        .history()
-        .current
-        .assets
-        .iter()
-        .flat_map(|asset| {
-            asset
-                .streams
-                .iter()
-                .filter(|s| s.kind == StreamKind::Sound)
-                .map(move |s| format!("{}.{}", asset.id, s.id))
-        })
-        .find(|key| {
-            store::load_transcript(reader.root(), key)
-                .ok()
-                .flatten()
-                .is_some()
-        })
-        .ok_or_else(|| {
-            "Nothing is transcribed yet. Ask the user to transcribe the microphone.".into()
-        })
-}
-
 fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let state = ctx.state;
     let args: TranscriptParams = params(args)?;
-    let named = args.stream.is_some() || args.short.is_some();
     // A short by id or title; a take short's words are its voice's unless a stream is named.
     let asked = args
         .short
@@ -839,89 +809,111 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .and_then(|s| s.take.as_ref())
             .map(|t| t.voice.clone())
     });
-    let (key, view, on_short, others, also_short) = with_reader(state, |reader| {
+    let (speech, on_short, also_short, revision) = with_reader(state, |reader| {
         let document = &reader.history().current;
-        let key = transcribed_stream(reader, stream)?;
-        let transcript = store::load_transcript(reader.root(), &key)?
-            .ok_or_else(|| format!("{key} has no transcript"))?;
-        // A short's timeline: the one named, else the take short this is the voice of.
-        let short = match &asked {
-            Some(asked) => Some(
+        let root = reader.root();
+        // A sound with a transcript that plays only in a take short is read there (AGT-9); one
+        // the video plays is read there, a take short of it or not.
+        let take_of = |key: &str| {
+            document
+                .shorts
+                .iter()
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
+        };
+        let mut speech = Speech::read(root, document, stream.as_deref())?;
+        let one = match speech.read_voices().collect::<Vec<_>>().as_slice() {
+            [voice] => Some((
+                voice.key.clone(),
+                voice.clock.total_edited_duration_us() > 0,
+            )),
+            _ => None,
+        };
+        let short = match (&asked, &one) {
+            (Some(asked), _) => Some(
                 document
                     .shorts
                     .iter()
                     .find(|s| s.id == asked.id)
                     .ok_or_else(|| format!("No short {}", asked.id))?,
             ),
-            // A recording that plays in the video is read there, a take short of it or not
-            // (AGT-9); words in the short are asked for by the short.
-            None if document.transcript_clock(&key)?.total_edited_duration_us() > 0 => None,
-            None => document
-                .shorts
-                .iter()
-                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key)),
+            (None, Some((key, false))) => take_of(key),
+            _ => None,
         };
-        let also_short = match short {
-            Some(_) => None,
-            None => document
-                .shorts
-                .iter()
-                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
-                .map(|s| s.id.clone()),
+        let also_short = match (short, &one) {
+            (None, Some((key, _))) => take_of(key).map(|s| s.id.clone()),
+            _ => None,
         };
-        let clock = match short {
-            Some(short) => {
-                crate::shorts::short_timeline(document, short)?.transcript_clock(&key)?
-            }
-            None => document.transcript_clock(&key)?,
-        };
-        let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-        let others = match named {
-            true => Vec::new(),
-            false => super::actions::also_spoken(reader, &key),
-        };
-        Ok((key, view, short.map(|s| s.id.clone()), others, also_short))
+        if let Some(short) = short {
+            let own = crate::shorts::short_timeline(document, short)?;
+            let only = stream.clone().or(one.map(|(key, _)| key));
+            speech = Speech::read(
+                root,
+                &own,
+                only.as_deref()
+                    .filter(|_| stream.is_some() || short.take.is_some()),
+            )?;
+        }
+        Ok((
+            speech,
+            short.map(|s| s.id.clone()),
+            also_short,
+            document.revision,
+        ))
     })?;
     let from = args.from_us.unwrap_or(0);
     let to = args.to_us.unwrap_or(u64::MAX);
-    let words: Vec<&TranscriptViewWord> = view
-        .words
-        .iter()
-        .filter(|w| w.edited_start_us.is_some_and(|s| s >= from && s < to))
-        .collect();
-    let cut = view
-        .words
-        .iter()
-        .filter(|w| w.edited_start_us.is_none())
-        .count();
+    let mut cut = 0;
+    let mut lines: Vec<SaidLine> = Vec::new();
+    let mut shown = 0;
+    for voice in speech.read_voices() {
+        let view = speech.view(voice);
+        cut += view.iter().filter(|w| w.edited_start_us.is_none()).count();
+        let words: Vec<&TranscriptViewWord> = view
+            .iter()
+            .filter(|w| w.edited_start_us.is_some_and(|s| s >= from && s < to))
+            .collect();
+        shown += words.len();
+        lines.extend(said_lines(&words));
+    }
+    let keys: Vec<&str> = speech.read_voices().map(|v| v.key.as_str()).collect();
     let mut out = format!(
-        "Transcript of {key}{}, revision {}. {} words shown, {cut} cut out. \
-         Lines: [start-end] first..last word id, text.\n",
+        "Transcript of {}{}, revision {revision}. {shown} words shown, {cut} cut out. \
+         Lines: [start-end] first..last word id, text.{}\n",
+        match keys.as_slice() {
+            [key] => key.to_string(),
+            several => format!("{} recordings ({})", several.len(), several.join(", ")),
+        },
         on_short
             .map(|id| format!(" on short {id}'s timeline"))
             .unwrap_or_default(),
-        view.revision,
-        words.len()
+        match speech.several() {
+            true =>
+                " A word is named with its recording, `<sound>:w-1`: each has a w-1 of its \
+                     own. In a line the last word is of the same one.",
+            false => "",
+        }
     );
-    out.push_str(&pack_lines(&words));
+    out.push_str(&pack_lines(lines));
     if let Some(id) = also_short {
         out.push_str(&format!(
             "These are its words in the video; short {id} is made from it too (give `short`).\n"
         ));
     }
-    if !others.is_empty() {
-        out.push_str(&format!(
-            "Also said on the timeline, each with its own transcript (give `stream`): {}.\n",
-            others.join(", ")
-        ));
-    }
     text(out)
 }
 
-fn pack_lines(words: &[&TranscriptViewWord]) -> String {
-    let mut out = String::new();
+/// A line of the transcript as it is shown.
+struct SaidLine {
+    start_us: u64,
+    end_us: u64,
+    text: String,
+}
+
+/// One voice's kept `words`, in lines.
+fn said_lines(words: &[&TranscriptViewWord]) -> Vec<SaidLine> {
+    let mut out: Vec<SaidLine> = Vec::new();
     let mut line: Vec<&TranscriptViewWord> = Vec::new();
-    let flush = |line: &mut Vec<&TranscriptViewWord>, out: &mut String| {
+    let flush = |line: &mut Vec<&TranscriptViewWord>, out: &mut Vec<SaidLine>| {
         let (Some(first), Some(last)) = (line.first(), line.last()) else {
             return;
         };
@@ -934,14 +926,21 @@ fn pack_lines(words: &[&TranscriptViewWord]) -> String {
                 }
             })
             .collect();
-        out.push_str(&format!(
-            "[{}-{}] {}..{} {}\n",
-            clock(first.edited_start_us.unwrap_or(0)),
-            clock(last.edited_end_us.unwrap_or(0)),
-            first.word.id,
-            last.word.id,
-            text.join(" ")
-        ));
+        let (start_us, end_us) = (
+            first.edited_start_us.unwrap_or(0),
+            last.edited_end_us.unwrap_or(0),
+        );
+        out.push(SaidLine {
+            start_us,
+            end_us,
+            text: format!(
+                "[{}-{}] {} {}\n",
+                clock(start_us),
+                clock(end_us),
+                crate::transcript::speech::span(&first.word.id, &last.word.id),
+                text.join(" ")
+            ),
+        });
         line.clear();
     };
     for word in words {
@@ -953,14 +952,29 @@ fn pack_lines(words: &[&TranscriptViewWord]) -> String {
             let sentence = previous.word.text.trim_end().ends_with(['.', '?', '!']);
             if gap >= LINE_PAUSE_US || sentence || line.len() >= LINE_MAX_WORDS {
                 flush(&mut line, &mut out);
-                if gap >= SHOWN_GAP_US {
-                    out.push_str(&format!("  (pause {:.1}s)\n", gap as f64 / 1e6));
-                }
             }
         }
         line.push(word);
     }
     flush(&mut line, &mut out);
+    out
+}
+
+/// Every voice's lines in the order they play, with the pauses in which nobody speaks.
+fn pack_lines(mut lines: Vec<SaidLine>) -> String {
+    lines.sort_by_key(|l| l.start_us);
+    let mut out = String::new();
+    let mut said_until: Option<u64> = None;
+    for line in &lines {
+        if let Some(until) = said_until {
+            let gap = line.start_us.saturating_sub(until);
+            if gap >= SHOWN_GAP_US {
+                out.push_str(&format!("  (pause {:.1}s)\n", gap as f64 / 1e6));
+            }
+        }
+        out.push_str(&line.text);
+        said_until = said_until.max(Some(line.end_us));
+    }
     out
 }
 
@@ -1556,7 +1570,7 @@ mod tests {
         ];
         let refs: Vec<&TranscriptViewWord> = words.iter().collect();
         assert_eq!(
-            pack_lines(&refs),
+            pack_lines(said_lines(&refs)),
             "[0:00.00-0:00.70] w-0..w-1 Hello there.\n\
              [0:00.80-0:01.30] w-2..w-3 Today we\n  (pause 1.3s)\n\
              [0:02.60-0:03.00] w-4..w-4 start\n"

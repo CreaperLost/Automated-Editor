@@ -17,10 +17,10 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | Block | Items |
 |---|---|
 | 1. A graphic plays the moment it is added (needs the PC) | [GFX-13](#gfx-13) |
-| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece), then [REC-1](#rec-1) |
-| 3. Styles, and copying them from videos | [STY-2](#sty-2), [KIT-14](#kit-14) part 2, [ORG-2](#org-2), [RES-2](#res) |
+| 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece) |
+| 3. Styles, and copying them from videos | [STY-2](#sty-2): George watches the samples; [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GAM-1](#gam-1): two clips from the GTA 6 edit, [HYP-1](#hyp-1) |
+| 5. Gaming | [GAM-1](#gam-1): George looks at new clips, [HYP-1](#hyp-1) |
 | 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
@@ -91,20 +91,9 @@ likes at least as much, with a test for each rule moved.
 <a id="style-copying"></a>
 ## Styles
 
-- <a id="sty-2"></a><a id="kit-5"></a>**STY-2 / KIT-5, two new styles for long explainers (M).** Workbench (light) and
-  Afterglow (dark), picked by George on 23 Dec: [what each holds](style-references.md#suggested-styles-our-own-blends).
-  Gaming needs no new style. Steps: palette, type, motion and `design.md`; one sample on a real take
-  with the face, captions and sound; George's yes; then the rest, at most four graphics of its own.
-  Decided 24 Dec: Afterglow first (KIT-14 needs it), then Workbench; the sample can use any project (a copy).
-  Suggested by Claude: still pictures for George's yes before the sample, and the app works out Workbench's filled
-  parts and Afterglow's glow from the chapters, so a cut or a move never breaks them.
-  Afterglow stills shown 24 Dec (not in the repository): Inter with one slanted Newsreader word, near-black, and a glow
-  from below that rises with each step. George finds it beautiful and likes the green (teal) and the orange most, so it gets
-  those two palettes and no rose. **The green sample is good (George, 24 Dec)**, movement and glow included: keep the look.
-  **Where it is (25 Dec):** all on the branch `claude/styles-afterglow-workbench`, not merged. Afterglow itself is done there.
-  Its three graphics and all of Workbench are half done: never compiled to the end, no card pictures, and `glow-path` fails its checks.
-  Left: the hollow white captions over a white page, the new graphics' checks, 9:16, and the slanted letters in Greek.
-  <a id="kit-10"></a>This is also the first full run of copying a style ([KIT-10](architecture.md#kit-10)).
+- <a id="sty-2"></a><a id="kit-5"></a><a id="kit-10"></a>**STY-2 / KIT-5, two new styles for long explainers.**
+  [Built](architecture.md#sty-2-built) 25 Dec. George likes Afterglow in green ("afterglow is good"). Left: his yes to
+  Workbench and to Afterglow Orange, from the samples.
 - <a id="org-2"></a>**ORG-2, clear up presets and styles (S, needs the PC).** Asked by George, 24 Dec: too many, with duplicates.
   - **His saved presets are older copies of built-in ones** (compared 24 Dec). `My gta 6` is GTA 6 with 3 graphics a minute
     instead of 10, no `sounds` and an older method. `My tutorial` is Tutorial with an older method. `Story Gameplay` stands in
@@ -121,17 +110,12 @@ likes at least as much, with a test for each rule moved.
     built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
   - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
-- <a id="kit-14"></a>**KIT-14, part 2: Broadsheet goes, and the clean-up (M).** Part 1 is
-  [built](architecture.md#kit-14-built) (the Graphics page in three groups, High energy gone). After Afterglow
-  ([STY-2](#sty-2)) both Faceless presets move to it, then the Broadsheet style, type and palette go. Its ink pictures
-  stay, if a faceless video rendered in Afterglow looks right with them. Done when a faceless video renders
-  without Broadsheet and every preset finds its graphics. No graphics are joined, and George's own files are never touched.
+- <a id="kit-14"></a>**KIT-14, the clean-up.** [Part 1](architecture.md#kit-14-built) and
+  [part 2](architecture.md#kit-14-part-2) (Broadsheet goes) are built.
   <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
   - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
     them, but the agent and George can add them, and each does something no other does.
   - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
-  - **Remove in part 2:** the Broadsheet style, its type part and its palette.
-  - **Decide in part 2:** the palette `slate`. No style uses it; it is only one of the choices when the agent offers another look.
   - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
     together). They repeat the same things on purpose, one set for each kind of look.
 
@@ -157,19 +141,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   - Still to see: <a id="kit-9"></a>KIT-9 (the look is asked once), <a id="kit-12"></a>KIT-12 (an agent shows the picture board
     before adding: neither the GTA edit nor the short did, both were automatic), <a id="note-1"></a>NOTE-1 (two notes, one with a circle, solved in one run) and
     <a id="cost-3"></a>COST-3 (the cheaper reviewer on the English cases).
-- <a id="rec-1"></a>**REC-1, edits made from any number of recordings (M).** Asked by George, 24 Dec. On 25 Dec: an edit "might be over 5-6"
-  recordings, so nothing is written for one or two: "make it general and extendable".
-  - **One way to read an edit's speech**, used by every pass: all kept words of every recording on the timeline, in the order they
-    play, each with its recording. A new pass gets every recording by using it. A pass never picks "the" transcript by itself.
-  - **One way to name a word:** ids repeat across recordings, so a word is named with its recording (`<asset>.<stream>:w-12`) wherever the
-    edit has more than one voice. A bare id that fits several is refused with the choices, never guessed.
-  - Then move over every caller of `pick_sound` with `Want::Transcribed`, `transcribed_stream` and `also_spoken`: `transcript_get`,
-    `fillers`, `fillers_review`, `silence` `mode: gaps`, the `chapters` AI pass, `clips` (`find`, `lively`, words from several recordings in one
-    call), `check` `retention`, `parts`, `plan`, `propose_edit`, and the spoken words and `atWord` of graphics. `stream` stays, to
-    narrow a pass to one recording. The same for the layout picks, which read one recording's mouse and voice.
-  - A test fails when a new caller takes a single transcript. Words said by two microphones at once are listed once each, with their recording.
-  - Done when each pass, on a made-up edit of six recordings in mixed order, finds something planted in every one, and on a copy of
-    George's GTA 6 edit. Its time on six recordings is measured, so a long edit stays quick.
 - <a id="hear-1"></a>**HEAR-1, listen to the edit without the transcript (S-M). Talk first: the model.** A model that hears writes down every word
   of the finished speech, and the app compares it with the kept words. Broken-off words and repeats the
   transcript hides become findings. The model is never told what to look for; the price is shown first.
@@ -185,13 +156,11 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="hyp-1"></a>**HYP-1, the moment finder on another gameplay video (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
-  tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
-  Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
-- <a id="gam-1"></a>**GAM-1, clips from gameplay (S-M).** Framing works (George, 24 Dec). Two clips of three myths each were made from the GTA 6
-  edit; his notes on them are [fixed](architecture.md#gam-1-built) in the code and wait for a new build and his look. Left, from the same run:
-  - A clip's piece can't be trimmed or put in between: it is dropped, added and re-ordered.
-  - Layout sections are picked for the clip's main recording only; the pieces of any other keep the clip's base layout ([REC-1](#rec-1)).
+- <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
+  video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
+  because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
+- <a id="gam-1"></a>**GAM-1, clips from gameplay.** Framing works (George, 24 Dec), and everything found on the two clips of three myths
+  is [built](architecture.md#gam-1-built), changing one piece of a clip included. Left: George's look, on a new build.
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -256,11 +225,12 @@ Building waits for George's word.
 
 - Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
   run would tell whether that slow creep is real.
-- `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
-  24 Dec test edit.
-- White captions over a white page look hollow, only their outline shows (seen in one Afterglow frame, 24 Dec). Afterglow is fixed with
-  [STY-2](#sty-2); look at the other styles on a white page too.
-- The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
+- White captions over a white page look hollow in the App style: only their thin outline shows (looked at in every built-in
+  style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
+  one setting (`softShade`), but it changes the look of George's own style, so he says.
+- Eleven graphics draw a flat background instead of the style's (`--ground`): crossed-out, in-and-out, labelled-picture, levels, picture,
+  profile-card, proof-around, share-grid, table, this-or-that and video-map. In Afterglow they have no glow beside graphics that do
+  (seen 25 Dec). One line each, but it changes them in every style, App too, so each goes through the full check again.
 
 ## Later
 

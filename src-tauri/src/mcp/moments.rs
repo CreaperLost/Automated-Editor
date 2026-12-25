@@ -1,7 +1,7 @@
 //! `moments`: the moment finder pass (HYP-1). Finds the jokes, fails, wins, shocks and
 //! reactions of the edit and keeps them in the project for the hype pass; changes nothing in
 //! the edit.
-use super::actions::{plural, transcribed_speech};
+use super::actions::plural;
 use super::tools::{clock, params, schema, text, with_reader, Ctx, Output, ToolDef};
 use crate::moments::{Inputs, Moment, Speech, Stored};
 use crate::sequence::Role;
@@ -69,18 +69,21 @@ fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
     let sounds = crate::sound_library::list(&crate::sound_library::dir())?;
     let agent = ctx.agent.clone();
     // The speech's words, for voice effects; none when nothing is transcribed.
-    let speech = transcribed_speech(ctx)?;
+    let words: Vec<crate::hype::Word> = super::actions::speech(ctx, None)
+        .map(|speech| speech.words())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(from_us, to_us, _, text)| crate::hype::Word {
+            from_us,
+            to_us,
+            text,
+        })
+        .collect();
     super::propose::propose(ctx, |reader, proposals| {
         let document = reader.document();
         let stored = crate::moments::load(reader.root(), document)
             .ok_or("No moments kept for this edit: `op: find` first.")?;
         let sound = crate::style::of(document).sound;
-        let mut words: Vec<_> = speech
-            .iter()
-            .filter_map(|key| spoken(reader, key))
-            .flatten()
-            .collect();
-        words.sort_by_key(|w| w.from_us);
         let hits = crate::hype::plan(
             document,
             &stored.moments,
@@ -101,27 +104,6 @@ fn hype(ctx: &Ctx) -> Result<Vec<Output>, String> {
         );
         crate::proposals::propose_hype(reader, proposals, &agent, hits, &reason)
     })
-}
-
-/// The words of transcribed sound `key` still in the edit, on the edited timeline.
-fn spoken(reader: &crate::project::ProjectReader, key: &str) -> Option<Vec<crate::hype::Word>> {
-    let document = reader.document();
-    let transcript = crate::transcript::store::load_transcript(reader.root(), key).ok()??;
-    let clock = document.transcript_clock(key).ok()?;
-    let view = crate::transcript::edit::view(&transcript, &clock, document.revision);
-    Some(
-        view.words
-            .into_iter()
-            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
-            .filter_map(|w| {
-                Some(crate::hype::Word {
-                    from_us: w.edited_start_us?,
-                    to_us: w.edited_end_us?,
-                    text: w.word.text,
-                })
-            })
-            .collect(),
-    )
 }
 
 /// A game sound to scan: its waveform and its clips.
@@ -190,10 +172,13 @@ fn find(ctx: &Ctx, args: MomentsArgs) -> Result<Vec<Output>, String> {
                 .filter_map(|&at| crate::moments::on_timeline(clips, at)),
         );
     }
-    let speech = transcribed_speech(ctx)?
+    // None when nothing is transcribed: the game sound and the mouse still have moments.
+    let said = super::actions::speech(ctx, None).ok();
+    let speech = said
         .iter()
-        .map(|key| super::clips::speech(ctx, key))
-        .collect::<Result<Vec<_>, _>>()?;
+        .flat_map(|said| said.kept())
+        .map(|(voice, words)| Ok((words, super::clips::loudness(ctx, voice)?)))
+        .collect::<Result<Vec<_>, String>>()?;
     let levels: Vec<_> = speech
         .iter()
         .map(|(_, l)| move |from, to| l.level(from, to))

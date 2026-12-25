@@ -267,7 +267,7 @@ pub fn builtin() -> Vec<Preset> {
             description: "A faceless long video (16:9, 5 to 8 minutes) made from one story: \
                 checked research, a reviewed script, generated narration and graphics."
                 .into(),
-            style: crate::style::BROADSHEET.into(),
+            style: crate::style::AFTERGLOW.into(),
             values: object(serde_json::json!({ "audio": faceless_audio() })),
             short: Map::new(),
             choices: faceless_choices(),
@@ -282,7 +282,7 @@ pub fn builtin() -> Vec<Preset> {
             description: "A faceless short (9:16, 30 to 58 seconds): one surprising idea from \
                 checked research, generated narration, graphics and captions."
                 .into(),
-            style: crate::style::BROADSHEET.into(),
+            style: crate::style::AFTERGLOW.into(),
             values: object(serde_json::json!({
                 "layout": { "aspectRatio": "9:16" },
                 "captions": { "enabled": true, "maxWords": 3 },

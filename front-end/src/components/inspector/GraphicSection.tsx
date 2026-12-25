@@ -105,9 +105,10 @@ export const GraphicSection: React.FC = () => {
   };
   // The style this graphic takes its colours from: its own, else the project's.
   const styleName = graphic?.style ?? styles?.projectStyle ?? null;
-  // Its palette's roles in the project's colour set.
-  const paletteName = styles?.styles.find((s) => s.name === styleName)?.style.parts.colours;
-  const roles = styles?.parts.colours.find((p) => p.name === paletteName)?.part[styles?.colorSet ?? "light"];
+  // Its palette's roles in the colour set it is drawn in.
+  const itsStyle = styles?.styles.find((s) => s.name === styleName)?.style;
+  const paletteName = itsStyle?.parts.colours;
+  const roles = styles?.parts.colours.find((p) => p.name === paletteName)?.part[itsStyle?.colorSet ?? styles?.colorSet ?? "light"];
   /** Sets (or with null takes back) look tokens of its own: a role is `color-<role>`. */
   const setLook = (tokens: Record<string, string | null>) => {
     if (!graphic) return;

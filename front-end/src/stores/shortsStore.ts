@@ -293,10 +293,8 @@ export function newShortFromRange(startUs: number, endUs: number) {
 /** Asks the AI provider for moments that work on their own and adds them as clips (shorts from a take and the clips made stay). */
 export function findShorts() {
   const project = useProjectStore.getState().openedProject;
-  // Speech on the timeline first, the recording's or an imported file's.
-  const speech = soundSources(project).find((sound) => sound.placed) ?? soundSources(project)[0];
-  if (!speech) return;
-  void runShorts("Finding clips", (p) => api.projectShortsGenerate(p.projectHandle, speech.key));
+  if (!project || soundSources(project).length === 0) return;
+  void runShorts("Finding clips", (p) => api.projectShortsGenerate(p.projectHandle));
 }
 
 /**

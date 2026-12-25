@@ -32,7 +32,7 @@ FIGURE_GROUPS = {"operator", "reviewer", "executive", "humanoid", "people"}
 # A new look needs an entry here: its ground and accent let styles no look names find it.
 LOOKS = {
     "broadsheet": {"description": "Engraved ink illustrations on cream newsprint, for faceless explainers.",
-                   "ground": "#F0E9DA", "accent": "#C8321F", "styles": ["Broadsheet"]},
+                   "ground": "#F0E9DA", "accent": "#C8321F", "styles": []},
     "light": {"description": "Charcoal monoline product sketches with pale-blue fills, on white.",
               "ground": "#FFFFFF", "accent": "#0071E3", "styles": ["Light", "My library", "Word Sync"]},
     "dark": {"description": "Soft-white monoline sketches with blue accents, on near-black.",

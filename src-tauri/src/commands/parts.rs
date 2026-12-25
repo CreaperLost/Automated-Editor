@@ -825,7 +825,11 @@ fn over_the_choice(work: &Work) -> Option<String> {
                 .is_some_and(|a| a.is_graphic())
         })
         .count();
-    let minutes = (work.document.duration_us() as f64 / 60e6).max(1.0);
+    pace_note(graphics, work.document.duration_us(), wanted)
+}
+
+fn pace_note(graphics: usize, duration_us: u64, wanted: f64) -> Option<String> {
+    let minutes = (duration_us as f64 / 60e6).max(1.0);
     let rate = graphics as f64 / minutes;
     (rate > wanted).then(|| {
         format!(
@@ -1165,17 +1169,17 @@ mod tests {
         let stale = project_parts_place_impl(&video.state, handle, revision - 1, one());
         assert!(stale.is_err());
         assert_eq!(folders(), 0);
-        // Under a minute, three graphics are at the preset's 3 a minute; two myths go over.
-        let mut two = one();
-        two.push(myth("Δεύτερος", 18_500_000, None));
-        let placed = video.place(two).unwrap();
+        // At the preset's pace nothing is said; over it, the answer says nothing was left out.
+        assert_eq!(pace_note(10, 60 * S, 10.0), None);
+        assert_eq!(
+            pace_note(10, 20 * S, 10.0),
+            None,
+            "under a minute counts as one"
+        );
+        let over = pace_note(22, 120 * S, 10.0).unwrap();
         assert!(
-            placed
-                .notes
-                .iter()
-                .any(|n| n.contains("Nothing was left out for it")),
-            "{:?}",
-            placed.notes
+            over.contains("11.0 graphics a minute") && over.contains("Nothing was left out for it"),
+            "{over}"
         );
     }
 

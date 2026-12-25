@@ -1467,79 +1467,74 @@ pub fn layouts_store_impl(
     })
 }
 
-/// What the pick rules find on the video or a short, without storing it.
-pub fn layouts_find_impl(
-    state: &AppState,
-    project_handle: &str,
-    short: Option<&str>,
-    settings: Option<crate::layouts::pick::PickSettings>,
-) -> Result<LayoutsFound, String> {
-    use crate::layouts::pick::{self, PickInput};
-    // What to read, worked out under the lock.
-    struct Plan {
-        settings: pick::PickSettings,
-        media: String,
-        folder: std::path::PathBuf,
-        range: (u64, u64),
-        /// The stretches to pick in: a gathered clip's pieces, else the range.
-        pieces: Vec<(u64, u64)>,
-        hand: Vec<crate::layouts::LayoutSection>,
-        move_us: u64,
-        /// Where the recording plays in the edit: picks are as long as the cuts leave them.
-        clock: Option<crate::timeline::TimelineMapper>,
-        /// Speech from the transcript's words, or the mic to scan for it.
-        words: Option<Vec<(u64, u64)>>,
-        mic: Option<WaveformTrackContext>,
+/// What the picking of one recording's layouts reads, worked out while the project is locked.
+struct PickPlan {
+    settings: crate::layouts::pick::PickSettings,
+    media: String,
+    folder: std::path::PathBuf,
+    range: (u64, u64),
+    /// The stretches to pick in: a gathered clip's pieces of this recording, else the range.
+    pieces: Vec<(u64, u64)>,
+    hand: Vec<crate::layouts::LayoutSection>,
+    move_us: u64,
+    /// Where the recording plays in the edit: picks are as long as the cuts leave them.
+    clock: Option<crate::timeline::TimelineMapper>,
+    /// Speech from the transcript's words, or the mic to scan for it.
+    words: Option<Vec<(u64, u64)>>,
+    mic: Option<WaveformTrackContext>,
+}
+
+/// The recordings whose layouts are picked, in the order they first play, each with its
+/// stretches in the recording's time: a clip's pieces, or everything the video has of it.
+type PickedFrom = Vec<(String, Vec<(u64, u64)>)>;
+
+fn recordings_of_video(document: &crate::project::revision::EditDocument) -> PickedFrom {
+    let first = |asset: &crate::sequence::Asset| {
+        document
+            .sequence
+            .clips()
+            .filter(|(_, c)| c.asset == asset.id)
+            .map(|(_, c)| c.start_us)
+            .min()
+    };
+    let mut playing: Vec<_> = document
+        .assets
+        .iter()
+        .filter(|a| a.is_recording())
+        .filter_map(|a| Some((first(a)?, a)))
+        .collect();
+    playing.sort_by_key(|(at, _)| *at);
+    playing
+        .into_iter()
+        .map(|(_, a)| (a.id.clone(), vec![(0, a.duration_us)]))
+        .collect()
+}
+
+fn recordings_of_clip(
+    document: &crate::project::revision::EditDocument,
+    short: &crate::shorts::Short,
+) -> PickedFrom {
+    let mut out: PickedFrom = Vec::new();
+    for (media, start, end) in crate::shorts::stretches(document, short) {
+        match out.iter_mut().find(|(known, _)| *known == media) {
+            Some((_, pieces)) => pieces.push((start, end)),
+            None => out.push((media, vec![(start, end)])),
+        }
     }
-    let plan = {
-        let opened = state.opened_project.lock();
-        let reader = opened.as_ref().ok_or("No opened project")?;
-        require_handle(reader, project_handle)?;
+    out
+}
+
+impl PickPlan {
+    /// `opens`: this recording is what the clip or video opens on, so it gets the hook.
+    fn of(
+        reader: &ProjectReader,
+        short: Option<&crate::shorts::Short>,
+        (media, pieces): (String, Vec<(u64, u64)>),
+        settings: &crate::layouts::pick::PickSettings,
+        opens: bool,
+    ) -> Result<Self, String> {
         let document = reader.document();
-        let mut pieces = Vec::new();
-        let (track, media, range) = match short {
-            Some(id) => {
-                let short = document
-                    .shorts
-                    .iter()
-                    .find(|s| s.id == id)
-                    .ok_or("That short no longer exists")?;
-                // A take: the camera fills the frame wherever no footage plays.
-                if short.take.is_some() {
-                    return Ok(LayoutsFound {
-                        sections: crate::take_short::camera_sections(short)?,
-                        settings: settings.unwrap_or_else(|| short.layouts.pick.clone()),
-                        diagnostics: Vec::new(),
-                    });
-                }
-                let media = document
-                    .clock_asset(short.media.as_deref())
-                    .ok_or("This short plays no recording")?;
-                // A piece of another recording keeps the clip's own layout.
-                pieces = short
-                    .pieces
-                    .iter()
-                    .filter(|p| p.media.is_none())
-                    .map(|p| (p.source_start_us, p.source_end_us))
-                    .collect();
-                (
-                    &short.layouts,
-                    media.to_string(),
-                    (short.source_start_us, short.source_end_us),
-                )
-            }
-            None => {
-                // The recording with a camera, else the first.
-                let recordings = || document.assets.iter().filter(|a| a.is_recording());
-                let asset = recordings()
-                    .find(|a| a.streams.iter().any(|s| s.role == Role::Webcam))
-                    .or_else(|| recordings().next())
-                    .ok_or("Layouts are picked from a recording's mouse data")?;
-                (&document.layouts, asset.id.clone(), (0, asset.duration_us))
-            }
-        };
-        let settings = settings.unwrap_or_else(|| track.pick.clone());
-        settings.validate()?;
+        let track = short.map_or(&document.layouts, |s| &s.layouts);
         let asset = document
             .asset(&media)
             .filter(|a| a.is_recording())
@@ -1547,6 +1542,14 @@ pub fn layouts_find_impl(
         if !asset.streams.iter().any(|s| s.role == Role::Webcam) {
             return Err("This recording has no camera, so it shows the screen throughout".into());
         }
+        let range = (
+            pieces.iter().map(|p| p.0).min().unwrap_or(0),
+            pieces
+                .iter()
+                .map(|p| p.1)
+                .max()
+                .unwrap_or(asset.duration_us),
+        );
         let mic = asset.streams.iter().find(|s| s.role == Role::Mic);
         let key = mic.map(|s| crate::sequence::StreamRef::new(&asset.id, &s.id).key());
         // A short reads its words; the video scans the mic, as the speech threshold says.
@@ -1574,79 +1577,189 @@ pub fn layouts_find_impl(
             (true, Some(key)) => Some(sound_context(reader, key, false)?),
             (false, _) => None,
         };
-        let clock = match short.and_then(|id| document.shorts.iter().find(|s| s.id == id)) {
+        let clock = match short {
             Some(short) => {
                 crate::shorts::short_timeline(document, short)?.anchor_clock(Some(&media))
             }
             None => document.anchor_clock(Some(&media)),
         };
-        Plan {
+        Ok(Self {
+            settings: crate::layouts::pick::PickSettings {
+                hook: settings.hook && opens,
+                ..settings.clone()
+            },
             clock,
             move_us: track.transition_ms as u64 * 1_000,
             hand: track.sections.iter().filter(|s| !s.auto).cloned().collect(),
-            settings,
-            media,
             folder: std::path::PathBuf::from(&asset.path),
-            pieces: if pieces.is_empty() {
-                vec![range]
-            } else {
-                pieces
-            },
+            media,
+            pieces,
             range,
             words,
             mic,
+        })
+    }
+
+    /// The sections of this recording, in its own time.
+    fn pick(
+        &self,
+        diagnostics: &mut Vec<String>,
+    ) -> Result<Vec<crate::layouts::LayoutSection>, String> {
+        use crate::layouts::pick::{self, PickInput};
+        let settings = &self.settings;
+        let speech: Vec<(u64, u64)> = if !settings.require_speech && !settings.quiet {
+            vec![self.range]
+        } else if let Some(words) = &self.words {
+            // Nothing transcribed in it: all of it counts as speech.
+            if words.is_empty() {
+                vec![self.range]
+            } else {
+                pick::speech_from_words(words)
+            }
+        } else if let Some(ctx) = &self.mic {
+            let silence = SilenceConfig {
+                threshold_db: settings.speech_threshold_db,
+                min_duration_ms: settings.pause_tolerance_ms,
+                padding_ms: 0,
+                ..SilenceConfig::default()
+            };
+            let scan = crate::project::silence::scan_track_silence(ctx, &silence)?;
+            diagnostics.extend(scan.diagnostics.iter().cloned());
+            pick::speech_ranges(&scan.covered, &scan.source_ranges)
+        } else {
+            vec![self.range]
+        };
+        let telemetry = crate::telemetry::reader::read_telemetry(&self.folder)?;
+        if telemetry.events.is_empty() {
+            diagnostics.push(if settings.require_speech {
+                "No mouse activity was recorded, so speech alone decides the layout".into()
+            } else {
+                "No mouse activity was recorded, so the whole recording counts as idle".into()
+            });
         }
+        // Sections are in the recording's time, so a gathered clip's pieces each get their own.
+        let sections = pick::pick_pieces(&self.pieces, settings, |start_us, end_us| PickInput {
+            start_us,
+            end_us,
+            media: Some(self.media.clone()),
+            telemetry: &telemetry,
+            speech: &speech,
+            move_us: self.move_us,
+            clock: self.clock.as_ref(),
+        });
+        // What stays once the sections made by hand take their time (LAY-7), as storing them does.
+        Ok(if settings.paced {
+            pick::beside_manual(sections, &self.hand, settings, self.clock.as_ref())
+        } else {
+            sections
+        })
+    }
+}
+
+/// For tests: the recordings layouts are picked in, and how many sections each gets when nobody
+/// touches the mouse and all of it counts as speech.
+#[cfg(test)]
+pub(crate) fn picked_in(
+    document: &crate::project::revision::EditDocument,
+    short: Option<&crate::shorts::Short>,
+) -> Vec<(String, usize)> {
+    let from = match short {
+        Some(short) => recordings_of_clip(document, short),
+        None => recordings_of_video(document),
+    };
+    let own = short.map(|s| crate::shorts::short_timeline(document, s).unwrap());
+    let empty = tempfile::tempdir().unwrap();
+    from.into_iter()
+        .map(|(media, pieces)| {
+            let plan = PickPlan {
+                settings: crate::layouts::pick::PickSettings {
+                    require_speech: false,
+                    quiet: false,
+                    ..Default::default()
+                },
+                clock: own.as_ref().unwrap_or(document).anchor_clock(Some(&media)),
+                folder: empty.path().to_path_buf(),
+                range: (pieces[0].0, pieces[pieces.len() - 1].1),
+                media: media.clone(),
+                pieces,
+                hand: Vec::new(),
+                move_us: 0,
+                words: None,
+                mic: None,
+            };
+            let sections = plan.pick(&mut Vec::new()).unwrap();
+            assert!(sections
+                .iter()
+                .all(|s| s.media.as_deref() == Some(media.as_str())));
+            (media, sections.len())
+        })
+        .collect()
+}
+
+/// What the pick rules find on the video or a short, without storing it: in every recording it
+/// plays that has a camera.
+pub fn layouts_find_impl(
+    state: &AppState,
+    project_handle: &str,
+    short: Option<&str>,
+    settings: Option<crate::layouts::pick::PickSettings>,
+) -> Result<LayoutsFound, String> {
+    let (plans, settings) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, project_handle)?;
+        let document = reader.document();
+        let short = short
+            .map(|id| {
+                document
+                    .shorts
+                    .iter()
+                    .find(|s| s.id == id)
+                    .ok_or("That short no longer exists")
+            })
+            .transpose()?;
+        let track = short.map_or(&document.layouts, |s| &s.layouts);
+        let settings = settings.unwrap_or_else(|| track.pick.clone());
+        // A take: the camera fills the frame wherever no footage plays.
+        if let Some(short) = short.filter(|s| s.take.is_some()) {
+            return Ok(LayoutsFound {
+                sections: crate::take_short::camera_sections(short)?,
+                settings,
+                diagnostics: Vec::new(),
+            });
+        }
+        settings.validate()?;
+        let from = match short {
+            Some(short) => recordings_of_clip(document, short),
+            None => recordings_of_video(document),
+        };
+        let mut plans = Vec::new();
+        let mut why_not = None;
+        for (n, one) in from.into_iter().enumerate() {
+            match PickPlan::of(reader, short, one, &settings, n == 0) {
+                Ok(plan) => plans.push(plan),
+                Err(why) => {
+                    why_not.get_or_insert(why);
+                }
+            }
+        }
+        // One with no camera shows its screen; it is only an error when none has one.
+        if plans.is_empty() {
+            return Err(why_not
+                .unwrap_or_else(|| "Layouts are picked from a recording's mouse data".into()));
+        }
+        (plans, settings)
     };
     let mut diagnostics = Vec::new();
-    let speech: Vec<(u64, u64)> = if !plan.settings.require_speech && !plan.settings.quiet {
-        vec![plan.range]
-    } else if let Some(words) = &plan.words {
-        // Nothing transcribed in it: all of it counts as speech.
-        if words.is_empty() {
-            vec![plan.range]
-        } else {
-            pick::speech_from_words(words)
-        }
-    } else if let Some(ctx) = &plan.mic {
-        let silence = SilenceConfig {
-            threshold_db: plan.settings.speech_threshold_db,
-            min_duration_ms: plan.settings.pause_tolerance_ms,
-            padding_ms: 0,
-            ..SilenceConfig::default()
-        };
-        let scan = crate::project::silence::scan_track_silence(ctx, &silence)?;
-        diagnostics.extend(scan.diagnostics.iter().cloned());
-        pick::speech_ranges(&scan.covered, &scan.source_ranges)
-    } else {
-        vec![plan.range]
-    };
-    let telemetry = crate::telemetry::reader::read_telemetry(&plan.folder)?;
-    if telemetry.events.is_empty() {
-        diagnostics.push(if plan.settings.require_speech {
-            "No mouse activity was recorded, so speech alone decides the layout".into()
-        } else {
-            "No mouse activity was recorded, so the whole recording counts as idle".into()
-        });
+    let mut sections = Vec::new();
+    for plan in &plans {
+        sections.extend(plan.pick(&mut diagnostics)?);
     }
-    // Sections are in the recording's time, so a gathered clip's pieces each get their own.
-    let sections = pick::pick_pieces(&plan.pieces, &plan.settings, |start_us, end_us| PickInput {
-        start_us,
-        end_us,
-        media: Some(plan.media.clone()),
-        telemetry: &telemetry,
-        speech: &speech,
-        move_us: plan.move_us,
-        clock: plan.clock.as_ref(),
-    });
-    // What stays once the sections made by hand take their time (LAY-7), as storing them does.
-    let sections = if plan.settings.paced {
-        pick::beside_manual(sections, &plan.hand, &plan.settings, plan.clock.as_ref())
-    } else {
-        sections
-    };
+    diagnostics.sort();
+    diagnostics.dedup();
     Ok(LayoutsFound {
         sections,
-        settings: plan.settings,
+        settings,
         diagnostics,
     })
 }
@@ -2123,6 +2236,17 @@ pub(crate) fn has_speech_transcript(reader: &crate::project::ProjectReader) -> b
         || crate::export::caption_candidates(document)
             .iter()
             .any(|key| has(key))
+}
+
+/// Whether every recording heard in the edit is transcribed, so a pass on the words misses none.
+pub(crate) fn speech_all_transcribed(reader: &crate::project::ProjectReader) -> bool {
+    let keys = crate::transcript::speech::speech_keys(reader.document());
+    match crate::transcript::speech::Speech::read(reader.root(), reader.document(), None) {
+        Ok(speech) => keys
+            .iter()
+            .all(|key| speech.voices.iter().any(|v| v.key == *key)),
+        Err(_) => false,
+    }
 }
 
 /// One preview frame of a short, `offset_us` into it, drawn with `layout` (which may not be

@@ -106,9 +106,9 @@ impl ColorSet {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PartNames {
-    /// A palette: `app`, `broadsheet` or one of the user's.
+    /// A palette: `app`, `workbench` or one of the user's.
     pub colours: String,
-    /// A type and surface: `app`, `bold`, `broadsheet` or one of the user's.
+    /// A type and surface: `app`, `bold`, `workbench` or one of the user's.
     #[serde(rename = "type")]
     pub type_: String,
     /// A motion pack: `calm`, `snappy`, `firm` or one of the user's.
@@ -265,7 +265,7 @@ pub struct TypePart {
 }
 
 fn fonts_empty(fonts: &Fonts) -> bool {
-    fonts.title.is_empty() && fonts.body.is_empty() && fonts.data.is_empty()
+    fonts.each().into_iter().all(super::Font::is_empty)
 }
 
 impl TypePart {
@@ -276,6 +276,7 @@ impl TypePart {
             ("title", &self.fonts.title),
             ("body", &self.fonts.body),
             ("data", &self.fonts.data),
+            ("marked", &self.fonts.marked),
         ] {
             super::family(what, &font.family)?;
             if let Some(file) = &font.file {
@@ -493,7 +494,18 @@ impl Kit {
         };
         [title, body, data]
     }
+
+    /// The font stack of a title's marked word, when the type part gives it a font of its own.
+    pub fn marked_stack(&self) -> Option<String> {
+        let marked = &self.type_.fonts.marked.family;
+        (!marked.trim().is_empty())
+            .then(|| format!("\"{}\", {}", marked.trim(), self.font_stacks()[0]))
+    }
 }
+
+/// A marked word in a slanted serif is drawn this much bigger than its title, so it looks as
+/// big as the sans beside it.
+pub const MARKED_SIZE: f32 = 1.12;
 
 /// Each system's own sans: San Francisco on a Mac, Segoe UI on Windows. Only families
 /// HyperFrames resolves by itself, or its check stops the render ("SF Pro Display" and
@@ -597,13 +609,14 @@ macro_rules! files {
     };
 }
 
-static BUILTIN_COLOURS: &[(&str, &str)] =
-    files!("colours": "app.json", "broadsheet.json", "slate.json", "gta6.json");
-static BUILTIN_TYPE: &[(&str, &str)] = files!("type": "app.json", "bold.json", "broadsheet.json");
+static BUILTIN_COLOURS: &[(&str, &str)] = files!("colours": "app.json", "gta6.json",
+        "afterglow-green.json", "afterglow-orange.json",
+        "workbench.json");
+static BUILTIN_TYPE: &[(&str, &str)] =
+    files!("type": "app.json", "bold.json", "afterglow.json", "workbench.json");
 static BUILTIN_MOTION: &[(&str, &str)] =
-    files!("motion": "calm.json", "snappy.json", "firm.json", "kinetic.json");
-static BUILTIN_GROUNDS: &[(&str, &str)] =
-    files!("grounds": "plain.css", "wash.css", "dot-grid.css", "glow.css");
+    files!("motion": "calm.json", "snappy.json", "firm.json", "kinetic.json", "ember.json");
+static BUILTIN_GROUNDS: &[(&str, &str)] = files!("grounds": "plain.css", "wash.css", "dot-grid.css", "glow.css", "afterglow.css", "squares.css");
 
 fn builtin_file(files: &[(&str, &'static str)], name: &str, ext: &str) -> Option<&'static str> {
     let wanted = format!("{}.{ext}", name.trim().to_ascii_lowercase());
@@ -760,6 +773,7 @@ pub fn type_part(name: &str) -> Result<TypePart, String> {
     part.fonts.title.family = part.fonts.title.family.trim().into();
     part.fonts.body.family = part.fonts.body.family.trim().into();
     part.fonts.data.family = part.fonts.data.family.trim().into();
+    part.fonts.marked.family = part.fonts.marked.family.trim().into();
     part.validate()
         .map_err(|e| format!("Type \"{name}\": {e}"))?;
     Ok(part)
@@ -912,6 +926,7 @@ pub fn save(input: &PartInput) -> Result<String, String> {
                 ("title-font", &mut fonts.title),
                 ("body-font", &mut fonts.body),
                 ("data-font", &mut fonts.data),
+                ("marked-font", &mut fonts.marked),
             ] {
                 font.file = super::store::take_part_file(font.file.as_deref(), &folder, stem)?;
             }
@@ -1026,6 +1041,19 @@ pub fn contract(kit: &Kit, set: ColorSet, values: &BTreeMap<&'static str, String
     ] {
         css.push_str(&format!("  --{name}: {value};\n"));
     }
+    // A title's one marked word in a font of its own, in the second accent; without one the
+    // word keeps the title's font and takes the accent (each graphic's own fallback).
+    if let Some(marked) = kit.marked_stack() {
+        css.push_str(&format!(
+            "  --type-font-marked: {marked};\n  --type-marked-weight: 400;\n  \
+             --type-marked-size: {MARKED_SIZE}em;\n  --color-marked: var(--color-accent-2);\n"
+        ));
+    }
+    // A ground that shows how far along the video is: a middling value until a clip gives its
+    // own (`graphics::place`). It is the light, so graphics add none in the corners.
+    if kit.ground.css.contains("--progress") {
+        css.push_str("  --progress: 0.6;\n  --corner-light: 0%;\n");
+    }
     css
 }
 
@@ -1115,11 +1143,11 @@ mod tests {
         for name in names(Kind::Ground) {
             ground(&name).unwrap();
         }
-        assert_eq!(names(Kind::Colours)[..2], ["app", "broadsheet"]);
+        assert_eq!(names(Kind::Colours)[..2], ["app", "gta6"]);
         assert_eq!(names(Kind::Motion)[..3], ["calm", "snappy", "firm"]);
         assert!(palette("neon")
             .unwrap_err()
-            .contains("there are: app, broadsheet"));
+            .contains("there are: app, gta6"));
     }
 
     #[test]

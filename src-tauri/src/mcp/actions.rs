@@ -11,7 +11,8 @@ use crate::commands::{self, proposals::with_proposals, transcript as tc};
 use crate::project::ProjectReader;
 use crate::sequence::{Role, StreamKind};
 use crate::transcript::kept::{next_kept, Kept};
-use crate::transcript::{store, SuggestionSource, Transcript, TranscriptSuggestionKind};
+use crate::transcript::speech::{Speech, Voice};
+use crate::transcript::{store, SuggestionSource, TranscriptSuggestionKind};
 use schemars::JsonSchema;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -97,8 +98,8 @@ pub static ACTIONS: [ToolDef; 37] = [
         description: "Transcribes a sound. By default (`provider: auto`) online with Scribe, \
             which detects the language (English, Greek, ...): ElevenLabs first, OpenRouter when \
             ElevenLabs has no key or credits. `parakeet` is local and free, English only. The \
-            answer says the language heard; the later passes follow it. Default sound: the \
-            speech on the timeline. Skips a sound already transcribed unless `force`. Takes a \
+            answer says the language heard; the later passes follow it. Default: all \
+            speech on the timeline, one recording after another. Skips a sound already transcribed unless `force`. Takes a \
             while; reports progress.",
         schema: schema::<TranscribeArgs>,
         read_only: false,
@@ -578,7 +579,7 @@ pub(super) fn applied(
     Ok(lines.join("\n"))
 }
 
-/// A sound of the project, for choosing what to scan.
+/// A sound of the project, for saying what there is.
 struct Sound {
     key: String,
     speech: bool,
@@ -592,12 +593,6 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
     for asset in &document.assets {
         for stream in asset.streams.iter().filter(|s| s.kind == StreamKind::Sound) {
             let key = format!("{}.{}", asset.id, stream.id);
-            let placed = document
-                .sequence
-                .tracks
-                .iter()
-                .flat_map(|t| &t.clips)
-                .any(|c| c.asset == asset.id && c.stream == stream.id);
             let transcribed = store::load_transcript(reader.root(), &key)
                 .ok()
                 .flatten()
@@ -605,7 +600,11 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
-                placed,
+                placed: document
+                    .sequence
+                    .clips_of(&asset.id, &stream.id)
+                    .next()
+                    .is_some(),
                 transcribed,
             });
         }
@@ -613,74 +612,86 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
     out
 }
 
-/// Other transcribed speech playing on the timeline than `key`: a video put together from
-/// several takes has a transcript per take, and a pass on one leaves the others.
-pub(super) fn also_spoken(reader: &ProjectReader, key: &str) -> Vec<String> {
-    sounds(reader)
-        .into_iter()
-        .filter(|s| s.placed && s.transcribed && s.speech && s.key != key)
-        .map(|s| s.key)
-        .collect()
-}
-
-pub(super) enum Want {
-    /// Speech on the timeline, else any sound there.
-    Speech,
-    /// A transcribed sound, speech on the timeline first.
-    Transcribed,
-}
-
-pub(super) fn pick_sound(ctx: &Ctx, stream: Option<String>, want: Want) -> Result<String, String> {
+/// The speech of the edit on the video's timeline, every recording's, or only `stream`'s.
+pub(super) fn speech(ctx: &Ctx, stream: Option<&str>) -> Result<Speech, String> {
     with_reader(ctx.state, |reader| {
-        let all = sounds(reader);
-        if let Some(key) = stream {
-            return if all.iter().any(|s| s.key == key) {
-                Ok(key)
-            } else {
-                Err(format!(
-                    "No sound {key}. Sounds: {}",
-                    all.iter()
-                        .map(|s| s.key.as_str())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ))
-            };
-        }
-        let rank = |s: &Sound| match want {
-            Want::Speech => (!s.placed, !s.speech),
-            Want::Transcribed => (!s.speech, !s.placed),
-        };
-        let mut candidates: Vec<&Sound> = all
-            .iter()
-            .filter(|s| !matches!(want, Want::Transcribed) || s.transcribed)
-            .collect();
-        candidates.sort_by_key(|s| rank(s));
-        candidates
-            .first()
-            .map(|s| s.key.clone())
-            .ok_or_else(|| match want {
-                Want::Transcribed => "Nothing is transcribed yet: run `transcribe` first.".into(),
-                Want::Speech => "The project has no sound.".into(),
-            })
+        Speech::read(reader.root(), reader.document(), stream)
     })
 }
 
-/// Every transcribed speech on the timeline (an edit of two recordings has two), else what
-/// [`pick_sound`] takes; none when nothing is transcribed.
-pub(super) fn transcribed_speech(ctx: &Ctx) -> Result<Vec<String>, String> {
-    let placed = with_reader(ctx.state, |reader| {
-        Ok(sounds(reader)
-            .into_iter()
-            .filter(|s| s.transcribed && s.speech && s.placed)
-            .map(|s| s.key)
-            .collect::<Vec<_>>())
-    })?;
-    if placed.is_empty() {
-        return Ok(pick_sound(ctx, None, Want::Transcribed)
-            .into_iter()
-            .collect());
+/// The sounds a pass on the transcripts runs on: every voice of the edit, or only `stream`.
+fn spoken_keys(ctx: &Ctx, stream: Option<&str>) -> Result<Vec<String>, String> {
+    Ok(speech(ctx, stream)?
+        .read_voices()
+        .map(|v| v.key.clone())
+        .collect())
+}
+
+/// The sounds a pass that listens runs on, transcribed or not: `stream`, else every sound the
+/// timeline plays as speech, else the first sound there is.
+fn heard_keys(ctx: &Ctx, stream: Option<String>) -> Result<Vec<String>, String> {
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let keys = || {
+            document.assets.iter().flat_map(|asset| {
+                asset
+                    .streams
+                    .iter()
+                    .filter(|s| s.kind == StreamKind::Sound)
+                    .map(move |s| (asset, s, format!("{}.{}", asset.id, s.id)))
+            })
+        };
+        if let Some(wanted) = stream {
+            return if keys().any(|(_, _, key)| key == wanted) {
+                Ok(vec![wanted])
+            } else {
+                Err(format!(
+                    "No sound {wanted}. Sounds: {}",
+                    keys().map(|(_, _, key)| key).collect::<Vec<_>>().join(", ")
+                ))
+            };
+        }
+        let spoken = crate::transcript::speech::speech_keys(document);
+        if !spoken.is_empty() {
+            return Ok(spoken);
+        }
+        keys()
+            .min_by_key(|(asset, s, _)| {
+                let placed = document
+                    .sequence
+                    .clips_of(&asset.id, &s.id)
+                    .next()
+                    .is_some();
+                (!placed, s.role != Role::Mic)
+            })
+            .map(|(_, _, key)| vec![key])
+            .ok_or_else(|| "The project has no sound.".into())
+    })
+}
+
+/// Runs `pass` on each of `keys`, as one undo step, and joins what each says. One that fails
+/// doesn't stop the others: it says so in its place.
+fn on_each(
+    keys: &[String],
+    mut pass: impl FnMut(&str) -> Result<Vec<String>, String>,
+) -> Result<Vec<String>, String> {
+    if let [key] = keys {
+        return pass(key);
     }
-    Ok(placed)
+    crate::project::history::as_one_step(|| {
+        let (mut lines, mut failed) = (Vec::new(), Vec::new());
+        for key in keys {
+            match pass(key) {
+                Ok(said) => lines.extend(said),
+                Err(why) => failed.push(format!("{key}: {why}")),
+            }
+        }
+        if failed.len() == keys.len() {
+            return Err(failed.join("\n"));
+        }
+        lines.extend(failed);
+        Ok(lines)
+    })
 }
 
 /// Merges JSON `patch` into `base`: objects field by field, anything else replaced.
@@ -1843,7 +1854,7 @@ fn undone(ctx: &Ctx, before: &Open, what: &str) -> Result<Vec<Output>, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct TranscribeArgs {
-    /// Sound key such as `rec-1.mic` (see status). Default: the speech on the timeline.
+    /// Sound key such as `rec-1.mic` (see status). Default: all speech on the timeline.
     #[serde(default)]
     pub stream: Option<String>,
     /// Transcribe again even if it already is.
@@ -1910,8 +1921,17 @@ fn transcribe(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 }
 
 fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
+    let keys = heard_keys(ctx, args.stream.clone())?;
+    let lines = on_each(&keys, |key| {
+        // Stopped: the recordings done so far keep their words.
+        ctx.stop_point()?;
+        transcribe_one(ctx, key.to_string(), &args).map(|line| vec![line])
+    })?;
+    Ok(lines.join("\n"))
+}
+
+fn transcribe_one(ctx: &Ctx, key: String, args: &TranscribeArgs) -> Result<String, String> {
     let open = opened(ctx)?;
-    let key = pick_sound(ctx, args.stream, Want::Speech)?;
     let existing = with_reader(ctx.state, |reader| {
         store::load_transcript(reader.root(), &key)
     })?;
@@ -1963,6 +1983,11 @@ fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
     let mixed = crate::transcript::language::mixed_alphabet_words(
         result.view.words.iter().map(|w| w.word.text.as_str()),
     );
+    let speech = speech(ctx, Some(&key))?;
+    let named = |id: &str| match speech.read_voices().next() {
+        Some(voice) => speech.name(voice, id),
+        None => id.to_string(),
+    };
     if !mixed.is_empty() {
         const SHOWN: usize = 10;
         let mut listed: Vec<String> = mixed
@@ -1974,7 +1999,7 @@ fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
                     "\"{}\" {} ({})",
                     w.text,
                     super::tools::clock(w.source_start_us),
-                    w.id
+                    named(&w.id)
                 )
             })
             .collect();
@@ -1992,7 +2017,7 @@ fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NoiseArgs {
-    /// Sound key. Default: the speech on the timeline.
+    /// Sound key. Default: all speech on the timeline.
     #[serde(default)]
     pub stream: Option<String>,
     /// 0 finds only obvious noises, 1 faint ones too. Default 0.5.
@@ -2104,11 +2129,17 @@ fn take_voice(ctx: &Ctx, short: Option<&str>) -> Result<Option<String>, String> 
 
 fn run_noises(ctx: &Ctx, args: NoiseArgs) -> Result<String, String> {
     let before = opened(ctx)?;
-    let stream = match args.stream {
-        Some(stream) => Some(stream),
+    let stream = match &args.stream {
+        Some(stream) => Some(stream.clone()),
         None => take_voice(ctx, args.short.as_deref())?,
     };
-    let key = pick_sound(ctx, stream, Want::Speech)?;
+    let keys = heard_keys(ctx, stream)?;
+    let lines = on_each(&keys, |key| noises_in(ctx, key.to_string(), &args))?;
+    applied(ctx, "mouth_noises", &before, lines)
+}
+
+fn noises_in(ctx: &Ctx, key: String, args: &NoiseArgs) -> Result<Vec<String>, String> {
+    let before = opened(ctx)?;
     ctx.progress(0.1, &format!("Listening for mouth noises in {key}"));
     let scan = commands::noises::detect_mouth_noises_impl(
         ctx.state,
@@ -2195,7 +2226,7 @@ fn run_noises(ctx: &Ctx, args: NoiseArgs) -> Result<String, String> {
         ));
     }
     lines.extend(scan.diagnostics);
-    applied(ctx, "mouth_noises", &before, lines)
+    Ok(lines)
 }
 
 /// How hard jump cuts cut. The same values as the Jump cuts dialog
@@ -2287,8 +2318,7 @@ pub struct SilenceArgs {
     #[serde(default)]
     pub keep_sound_events: Option<bool>,
     /// Sound key to listen to, or `speech` for every microphone (cut only where all are quiet;
-    /// gaps then need each transcribed). Default: all speech on the timeline (silence) or the
-    /// transcribed speech (gaps).
+    /// gaps then need each transcribed). Default: all speech on the timeline.
     #[serde(default)]
     pub stream: Option<String>,
     /// A second sound to keep: cut only where it is quiet too (music, game or video sound).
@@ -2321,6 +2351,14 @@ fn silence(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 
 /// Every sound the timeline plays as speech, scanned together (the backend's `ALL_SPEECH`).
 const ALL_SPEECH: &str = "speech";
+
+/// `keys` as the silence passes name them: one sound, or all the speech together.
+fn one_or_all(mut keys: Vec<String>) -> String {
+    match keys.len() {
+        1 => keys.remove(0),
+        _ => ALL_SPEECH.to_string(),
+    }
+}
 
 fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
     let before = opened(ctx)?;
@@ -2379,20 +2417,8 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
             };
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
-                Some(key) => pick_sound(ctx, Some(key), Want::Speech)?,
                 None if short.is_some() => ALL_SPEECH.to_string(),
-                None => with_reader(ctx.state, |reader| {
-                    let speech = sounds(reader)
-                        .into_iter()
-                        .filter(|s| s.placed && s.speech)
-                        .count();
-                    Ok(if speech >= 2 {
-                        Some(ALL_SPEECH.to_string())
-                    } else {
-                        None
-                    })
-                })?
-                .map_or_else(|| pick_sound(ctx, None, Want::Speech), Ok)?,
+                stream => one_or_all(heard_keys(ctx, stream)?),
             };
             let described = format!(
                 "{} below {} dB, at least {:.2} s, {} ms room",
@@ -2437,7 +2463,9 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
             let key = match args.stream {
                 Some(key) if key == ALL_SPEECH => key,
                 None if short.is_some() => ALL_SPEECH.to_string(),
-                stream => pick_sound(ctx, stream, Want::Transcribed)?,
+                Some(key) => one_or_all(spoken_keys(ctx, Some(&key))?),
+                // Every voice, transcribed or not: the pass says which still needs it.
+                None => one_or_all(heard_keys(ctx, None)?),
             };
             let described = format!(
                 "{key} gaps without words of at least {:.2} s, {} ms room",
@@ -2539,7 +2567,7 @@ fn run_silence(ctx: &Ctx, args: SilenceArgs) -> Result<String, String> {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct FillerArgs {
-    /// Sound key of a transcript. Default: the transcribed speech.
+    /// Only this sound. Default: all the speech in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// Which to cut: `filler`, `retake`, `drink` (a drinking sound the transcriber tagged; online
@@ -2582,7 +2610,7 @@ pub enum FillerReview {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewArgs {
-    /// Sound key of a transcript. Default: the transcribed speech.
+    /// Only this sound. Default: all the speech in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// What the pages show. `candidates` (default): windows around what the app's local pass
@@ -2635,13 +2663,61 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Some(stream) => Some(stream),
         None => take_voice(ctx, args.short.as_deref())?,
     };
-    let key = pick_sound(ctx, stream, Want::Transcribed)?;
+    // Read one recording after another: each has its own pages, indexes and stamp.
+    let keys = spoken_keys(ctx, stream.as_deref())?;
+    let key = match (&args.cuts, &args.stamp) {
+        // The cuts say by their stamp which recording's pages they are from.
+        (Some(_), Some(stamp)) if keys.len() > 1 => {
+            let of = |key: &String| {
+                tc::transcript_review_stamp(ctx.state, &handle, key, args.short.as_deref())
+            };
+            let mut found = None;
+            for key in &keys {
+                if of(key).as_ref() == Ok(stamp) {
+                    found = Some(key.clone());
+                }
+            }
+            found.ok_or(
+                "That `stamp` is none of the recordings' now: read the pages again, or give \
+                 `stream`",
+            )?
+        }
+        _ => keys.first().ok_or(NOTHING_SAID)?.clone(),
+    };
+    // What comes after this recording, when the edit has more.
+    let after = spoken_keys(ctx, None)?;
+    let following = after
+        .iter()
+        .position(|k| *k == key)
+        .filter(|_| after.len() > 1 && args.short.is_none())
+        .and_then(|at| after.get(at + 1).cloned());
+    let which = after
+        .iter()
+        .position(|k| *k == key)
+        .filter(|_| after.len() > 1 && args.short.is_none())
+        .map(|at| format!(" (recording {} of {})", at + 1, after.len()))
+        .unwrap_or_default();
+    let of_stream = match which.is_empty() {
+        true => String::new(),
+        false => format!("`stream: \"{key}\"`, "),
+    };
     let short = args
         .short
         .as_deref()
         .map(|s| take_short_id(ctx, s))
         .transpose()?;
     let in_short = short
+        .as_deref()
+        .map(|id| format!("`short: \"{id}\"`, "))
+        .unwrap_or(of_stream);
+    // The next recording's pages, or the cutting once every one was read.
+    let then = match &following {
+        Some(next) => format!(
+            "`fillers_review` with `stream: \"{next}\"` reads the next recording; after the last"
+        ),
+        None => "Then".to_string(),
+    };
+    let in_all = short
         .as_deref()
         .map(|id| format!("`short: \"{id}\"`, "))
         .unwrap_or_default();
@@ -2663,8 +2739,8 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 format!(
                     "That was the last page. Now call `fillers_review` once with {in_short}all \
                      your cuts (`[{{\"type\": \"filler\"|\"retake\", \"from\": i, \"to\": j, \
-                     \"why\": \"...\"}}]`) and `stamp: \"{stamp}\"`; then `fillers` \
-                     ({in_short}`apply: false` first) lists and cuts them."
+                     \"why\": \"...\"}}]`) and `stamp: \"{stamp}\"`. {then}, `fillers` \
+                     ({in_all}`apply: false` first) lists and cuts them."
                 )
             }
         };
@@ -2677,7 +2753,7 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 page,
             )?;
             return text(format!(
-                "In-house review of {key}: page {} of {} ({} kept words, stamp {}). Pages \
+                "In-house review of {key}{which}: page {} of {} ({} kept words, stamp {}). Pages \
                  overlap a little; indexes count over all of them.\n\n{}\n{}\n\n{}",
                 page.page,
                 page.pages,
@@ -2702,8 +2778,8 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         );
         if page.pages == 0 {
             return text(format!(
-                "In-house review of {key}, candidates only (stamp {}): the app's local pass \
-                 flagged nothing in the {} kept words. {settled} Nothing to read: go on to \
+                "In-house review of {key}{which}, candidates only (stamp {}): the app's local pass \
+                 flagged nothing in the {} kept words. {settled} Nothing to read here. {then}, \
                  `fillers` (`apply: false` first), or read every word with `review: \
                  \"thorough\"`.",
                 page.stamp, page.words
@@ -2729,7 +2805,7 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             String::new()
         };
         return text(format!(
-            "In-house review of {key}, candidates only: page {} of {} (stamp {}). Indexes count \
+            "In-house review of {key}{which}, candidates only: page {} of {} (stamp {}). Indexes count \
              over the whole transcript.\n{head}\n{}\n\n{}",
             page.page,
             page.pages,
@@ -2767,11 +2843,18 @@ fn fillers_review(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .into(),
         );
     }
-    lines.push(format!(
-        "Next: `fillers` with {in_short}`apply: false` lists everything to cut; then `fillers`."
-    ));
+    lines.push(match &following {
+        Some(_) => format!(
+            "Next: {then}, `fillers` with `apply: false` lists everything to cut in all of them."
+        ),
+        None => format!(
+            "Next: `fillers` with {in_all}`apply: false` lists everything to cut; then `fillers`."
+        ),
+    });
     text(lines.join("\n"))
 }
+
+const NOTHING_SAID: &str = crate::transcript::speech::NOTHING;
 
 /// An AI key is set for the AI provider chosen in the settings.
 pub(super) fn ai_key_ready() -> bool {
@@ -2875,41 +2958,47 @@ fn said_twice(heard: &[crate::script::Heard], known: &mut Vec<[Vec<String>; 2]>)
     (!out.is_empty()).then(|| out.join("\n"))
 }
 
-fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
-    let before = opened(ctx)?;
-    let named = args.stream.is_some() || args.short.is_some();
-    let stream = match args.stream {
-        Some(stream) => Some(stream),
-        None => take_voice(ctx, args.short.as_deref())?,
-    };
-    let key = pick_sound(ctx, stream, Want::Transcribed)?;
-    // Found, timed and cut on the short's own timeline: a take the video also plays would
-    // otherwise be cut from the video.
-    let short = args
-        .short
-        .as_deref()
-        .map(|s| take_short_id(ctx, s))
-        .transpose()?;
-    // A take's own words are cut on its short even when only its voice was named.
-    let cut_on = match &short {
-        Some(id) => Some(id.clone()),
-        None => with_reader(ctx.state, |reader| {
-            Ok(reader
-                .document()
-                .shorts
-                .iter()
-                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == key))
-                .map(|s| s.id.clone()))
-        })?,
-    };
-    let before = before.on_short(ctx, cut_on.as_deref())?;
-    let kinds = args.kinds.unwrap_or_else(|| {
-        vec![
-            TranscriptSuggestionKind::Filler,
-            TranscriptSuggestionKind::Retake,
-            TranscriptSuggestionKind::Drink,
-        ]
-    });
+/// What `fillers` would cut in one recording.
+struct FoundFillers {
+    key: String,
+    chosen: Vec<crate::transcript::TranscriptCutSuggestion>,
+    /// Only the rules looked.
+    unreviewed: bool,
+    lines: Vec<String>,
+}
+
+impl FoundFillers {
+    fn ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .chosen
+            .iter()
+            .flat_map(|s| s.word_ids.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// The words of each find, told apart from another recording's of the same ids.
+    fn words(&self) -> Vec<Vec<String>> {
+        let named = |id: &String| format!("{}:{id}", self.key);
+        self.chosen
+            .iter()
+            .map(|s| s.word_ids.iter().map(named).collect())
+            .collect()
+    }
+}
+
+/// The fillers, retakes and drinks of recording `key`.
+fn find_fillers(
+    ctx: &Ctx,
+    before: &Open,
+    args: &FillerArgs,
+    key: String,
+    short: Option<&String>,
+    kinds: &[TranscriptSuggestionKind],
+) -> Result<FoundFillers, String> {
+    let short = short.cloned();
     // Rules and AI together by default: the rules alone miss most fillers and retakes.
     let review = args.review.unwrap_or_default();
     use crate::ai::FillerEngine;
@@ -2985,7 +3074,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     };
     // Rejected ones stay rejected, and agents' own proposals are decided in the Agent panel.
     let chosen: Vec<_> = found
-        .iter()
+        .into_iter()
         .filter(|s| !s.dismissed && s.source != SuggestionSource::Agent && kinds.contains(&s.kind))
         .collect();
     let count = |kind| chosen.iter().filter(|s| s.kind == kind).count();
@@ -3034,37 +3123,90 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
             " (the rules only)".to_string()
         },
     )];
-    let others = match named {
-        true => Vec::new(),
-        false => with_reader(ctx.state, |reader| Ok(also_spoken(reader, &key)))?,
-    };
-    if !others.is_empty() {
-        lines.push(format!(
-            "Also said on the timeline, each with its own transcript: {}. Run `fillers` with \
-             `stream` for each.",
-            others.join(", ")
-        ));
-    }
     if let Some(error) = fallback {
         lines.push(format!(
             "The {} could not run ({error}), so the in-house review was used.",
             name.trim_start_matches("the ")
         ));
     }
-    if !use_ai && from_ai == 0 && saved.is_none() {
-        lines.push(
-            "The rules alone miss most fillers and retakes. Review the transcript in-house \
+    Ok(FoundFillers {
+        unreviewed: !use_ai && from_ai == 0 && saved.is_none(),
+        key,
+        chosen,
+        lines,
+    })
+}
+
+fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
+    let before = opened(ctx)?;
+    let stream = match &args.stream {
+        Some(stream) => Some(stream.clone()),
+        None => take_voice(ctx, args.short.as_deref())?,
+    };
+    let keys = spoken_keys(ctx, stream.as_deref())?;
+    // Found, timed and cut on the short's own timeline: a take the video also plays would
+    // otherwise be cut from the video.
+    let short = args
+        .short
+        .as_deref()
+        .map(|s| take_short_id(ctx, s))
+        .transpose()?;
+    // A take's own words are cut on its short even when only its voice was named.
+    let cut_on = match (&short, keys.as_slice()) {
+        (Some(id), _) => Some(id.clone()),
+        (None, [key]) => with_reader(ctx.state, |reader| {
+            Ok(reader
+                .document()
+                .shorts
+                .iter()
+                .find(|s| s.take.as_ref().is_some_and(|t| t.voice == *key))
+                .map(|s| s.id.clone()))
+        })?,
+        (None, _) => None,
+    };
+    let before = before.on_short(ctx, cut_on.as_deref())?;
+    let kinds = args.kinds.clone().unwrap_or_else(|| {
+        vec![
+            TranscriptSuggestionKind::Filler,
+            TranscriptSuggestionKind::Retake,
+            TranscriptSuggestionKind::Drink,
+        ]
+    });
+    let keys_in = |ctx: &Ctx| {
+        keys.iter()
+            .map(|key| find_fillers(ctx, &before, &args, key.clone(), short.as_ref(), &kinds))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let found = keys_in(ctx)?;
+    let mut lines: Vec<String> = found.iter().flat_map(|f| f.lines.clone()).collect();
+    let unreviewed: Vec<&str> = found
+        .iter()
+        .filter(|f| f.unreviewed)
+        .map(|f| f.key.as_str())
+        .collect();
+    if !unreviewed.is_empty() {
+        lines.push(format!(
+            "The rules alone miss most fillers and retakes. Review the transcript{} in-house \
              first, unless it flagged nothing: `fillers_review` pages you through the words \
              around what the app flagged (every word with `review: \"thorough\"`) and saves \
-             your cuts (nothing is sent to OpenRouter)."
-                .into(),
-        );
+             your cuts (nothing is sent to OpenRouter).",
+            match found.len() {
+                1 => String::new(),
+                _ => format!(" of {}", unreviewed.join(", ")),
+            }
+        ));
     }
+    let nothing = found.iter().all(|f| f.chosen.is_empty());
+    let mut chosen: Vec<_> = found
+        .iter()
+        .flat_map(|f| f.chosen.iter().zip(f.words()))
+        .collect();
+    chosen.sort_by_key(|(s, _)| s.edited_start_us);
     // What this agent was last told of this sound.
     let mut listed = Listed {
         handle: before.handle.clone(),
         agent: ctx.agent.clone(),
-        key: key.clone(),
+        key: keys.join(" "),
         short: cut_on.clone(),
         cuts: Vec::new(),
         pairs: Vec::new(),
@@ -3076,32 +3218,32 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         })?;
         Some(all.swap_remove(at))
     });
-    let mut ids: Vec<String> = chosen.iter().flat_map(|s| s.word_ids.clone()).collect();
-    ids.sort();
-    ids.dedup();
     // What the cuts take, with the blips they would leave between them.
-    let (cut, blips) = match chosen.is_empty() {
-        true => (0, Vec::new()),
-        false => tc::transcript_cut_words_pass_impl(
+    let (mut cut, mut blips) = (0, Vec::new());
+    for one in found.iter().filter(|f| !f.chosen.is_empty()) {
+        let (took, left) = tc::transcript_cut_words_pass_impl(
             ctx.state,
             before.handle.clone(),
             before.revision,
-            key.clone(),
-            ids.clone(),
+            one.key.clone(),
+            one.ids(),
             short.clone(),
             false,
         )
         // Estimated from the suggestions when the words can't be timed; cutting says why.
         .unwrap_or_else(|_| {
-            let cut = chosen
+            let cut = one
+                .chosen
                 .iter()
                 .map(|s| s.edited_end_us.saturating_sub(s.edited_start_us))
                 .sum();
             (cut, Vec::new())
-        }),
-    };
+        });
+        cut += took;
+        blips.extend(left);
+    }
     let blip_us: u64 = blips.iter().map(|r| r.end_us - r.start_us).sum();
-    if !chosen.is_empty() {
+    if !nothing {
         lines.push(format!(
             "They cut {:.1} s{}.",
             (cut + blip_us) as f64 / 1e6,
@@ -3115,9 +3257,16 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
         ));
     }
     // A short's take is cut much tighter than a video: the guard is for the video.
-    let hold = match args.guard && short.is_none() && !chosen.is_empty() {
-        true => cut_looks_wrong(ctx, &before, cut + blip_us, false, Some(&key))?
-            .map(|reason| held(&reason)),
+    let hold = match args.guard && short.is_none() && !nothing {
+        true => cut_looks_wrong(
+            ctx,
+            &before,
+            cut + blip_us,
+            false,
+            // One voice alone may be a take's.
+            keys.first().filter(|_| keys.len() == 1).map(String::as_str),
+        )?
+        .map(|reason| held(&reason)),
         false => None,
     };
     if let Some(line) = &hold {
@@ -3126,14 +3275,14 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     let cuts = args.apply.unwrap_or(true) && hold.is_none();
     // A run that cuts names only what no list has shown; one that only lists names them all.
     let last = last.filter(|_| cuts);
-    let example = |s: &&crate::transcript::edit::TranscriptCutSuggestion| {
+    let example = |s: &crate::transcript::TranscriptCutSuggestion| {
         format!("{} \"{}\"", clock(s.edited_start_us), s.text)
     };
     match &last {
         Some(last) if !last.cuts.is_empty() => {
             let new: Vec<_> = chosen
                 .iter()
-                .filter(|s| !last.cuts.contains(&s.word_ids))
+                .filter(|(_, words)| !last.cuts.contains(words))
                 .collect();
             if !new.is_empty() {
                 lines.push(format!(
@@ -3141,7 +3290,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
                     new.len(),
                     new.iter()
                         .take(12)
-                        .map(|s| example(s))
+                        .map(|(s, _)| example(s))
                         .collect::<Vec<_>>()
                         .join("; "),
                     if new.len() > 12 { "; ..." } else { "" }
@@ -3153,7 +3302,7 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
             chosen
                 .iter()
                 .take(6)
-                .map(example)
+                .map(|(s, _)| example(s))
                 .collect::<Vec<_>>()
                 .join("; ")
         )),
@@ -3165,21 +3314,36 @@ fn run_fillers(ctx: &Ctx, args: FillerArgs) -> Result<String, String> {
     }
     listed
         .cuts
-        .extend(chosen.iter().map(|s| s.word_ids.clone()));
-    if cuts && !chosen.is_empty() {
-        let (_, removed) = tc::transcript_cut_words_pass_impl(
-            ctx.state,
-            before.handle.clone(),
-            before.revision,
-            key,
-            ids,
-            short.clone(),
-            true,
-        )?;
+        .extend(chosen.iter().map(|(_, words)| words.clone()));
+    if cuts && !nothing {
+        let with: Vec<&FoundFillers> = found.iter().filter(|f| !f.chosen.is_empty()).collect();
+        let keys: Vec<String> = with.iter().map(|f| f.key.clone()).collect();
+        let mut removed = Vec::new();
+        let failed = on_each(&keys, |key| {
+            let one = with.iter().find(|f| f.key == key).ok_or(NOTHING_SAID)?;
+            let (_, blips) = tc::transcript_cut_words_pass_impl(
+                ctx.state,
+                before.handle.clone(),
+                // The recording before this one was cut since.
+                current(ctx)?.revision,
+                one.key.clone(),
+                one.ids(),
+                short.clone(),
+                true,
+            )?;
+            removed.extend(blips);
+            Ok(Vec::new())
+        })?;
+        lines.extend(failed.iter().map(|why| format!("Not cut: {why}")));
+        let done = if failed.is_empty() {
+            "Cut them all"
+        } else {
+            "Cut the others"
+        };
         lines.push(match &short {
-            Some(id) => format!("Cut them all from short {id}."),
+            Some(id) => format!("{done} from short {id}."),
             None if mutes_only(ctx)? => MUTED_ONLY.into(),
-            None => "Cut them all.".into(),
+            None => format!("{done}."),
         });
         if !removed.is_empty() {
             lines.push(format!("Removed {}.", commands::blips_text(&removed)));
@@ -3823,7 +3987,7 @@ pub struct ChapterInput {
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ChaptersArgs {
-    /// Sound key of a transcript. Default: the transcribed speech.
+    /// Only this sound. Default: all the speech in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// The chapters you wrote, in order: they replace the project's chapters and no AI pass
@@ -3835,19 +3999,12 @@ pub struct ChaptersArgs {
 /// Chapters written by the agent, anchored where they start in the recording.
 fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Output>, String> {
     let wanted = args.set.unwrap_or_default();
-    let key = match wanted.iter().any(|c| c.at_word.is_some()) {
-        true => Some(pick_sound(ctx, args.stream, Want::Transcribed)?),
+    let speech = match wanted.iter().any(|c| c.at_word.is_some()) {
+        true => Some(speech(ctx, args.stream.as_deref())?),
         false => None,
     };
     let (chapters, notes) = with_reader(ctx.state, |reader| {
         let document = reader.document();
-        let transcript = match &key {
-            Some(key) => Some(
-                store::load_transcript(reader.root(), key)?
-                    .ok_or("That sound is not transcribed")?,
-            ),
-            None => None,
-        };
         let mut chapters = Vec::new();
         // Of each chapter whose word was cut: where that word was said and what to tell.
         let mut moved: Vec<Option<(u64, String)>> = Vec::new();
@@ -3859,21 +4016,20 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
             }
             let (media, source_us) = match (&input.at_word, input.at_us) {
                 (Some(word), None) => {
-                    let (Some(key), Some(transcript)) = (&key, &transcript) else {
-                        unreachable!()
-                    };
-                    let clock_of = document.transcript_clock(key)?;
-                    let Some(kept) = next_kept(transcript, &clock_of, word)? else {
+                    let asked = speech.as_ref().ok_or(NOTHING_SAID)?;
+                    let asked = asked.find(word).map_err(|e| format!("\"{title}\": {e}"))?;
+                    let voice = asked.voice;
+                    let id = &asked.word().id;
+                    let Some(kept) = next_kept(&voice.transcript, &voice.clock, id)? else {
                         notes.push(format!(
                             "Left out \"{title}\": {word} was cut and nothing said after it is kept."
                         ));
                         continue;
                     };
-                    let found = &transcript.words[kept.index];
+                    let found = &voice.transcript.words[kept.index];
                     moved.push(kept.moved.then(|| {
-                        let asked = transcript.words.iter().find(|w| &w.id == word);
                         (
-                            asked.map_or(0, |w| w.source_start_us),
+                            asked.word().source_start_us,
                             format!(
                                 "\"{title}\" moved: {word} was cut, so it starts at the next word \
                                  kept, {} \"{}\".",
@@ -3881,7 +4037,7 @@ fn set_chapters(ctx: &Ctx, before: &Open, args: ChaptersArgs) -> Result<Vec<Outp
                             ),
                         )
                     }));
-                    (document.stream_ref(key)?.asset, found.source_start_us)
+                    (voice.asset.clone(), found.source_start_us)
                 }
                 (None, Some(at)) => {
                     // Anchored to what plays there: the top picture, else any clip.
@@ -3982,14 +4138,13 @@ fn chapters(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if args.set.is_some() {
         return set_chapters(ctx, &before, args);
     }
-    let key = pick_sound(ctx, args.stream, Want::Transcribed)?;
     ctx.progress(0.1, "Asking the AI pass for chapters");
     let project = ctx.transcript_job(|| {
         tc::project_chapters_generate_impl(
             ctx.state,
             ctx.host.transcripts(),
             before.handle.clone(),
-            key,
+            args.stream,
         )
     })?;
     let mut lines = vec![format!(
@@ -4700,22 +4855,25 @@ fn put_under(
             let video_us = match (&item.source_word, item.video_s) {
                 _ if item.media.is_some() => to_us(item.media_s.unwrap_or(0.0))?,
                 (Some(word), _) => {
-                    let key = match &item.source_stream {
-                        Some(key) => key.clone(),
-                        None => video_speech(reader, &take.voice)?,
-                    };
-                    let transcript = store::load_transcript(reader.root(), &key)?
-                        .ok_or_else(|| format!("{key} is not transcribed"))?;
-                    let source = transcript
-                        .words
-                        .iter()
-                        .find(|w| &w.id == word)
-                        .ok_or_else(|| at(format!("no word {word} in {key}")))?;
+                    let speech = Speech::read(
+                        reader.root(),
+                        reader.document(),
+                        item.source_stream.as_deref(),
+                    )?;
+                    // Only the take is transcribed: its words are not the video's.
+                    if item.source_stream.is_none()
+                        && speech.read_voices().all(|v| v.key == take.voice)
+                    {
+                        return Err(at(
+                            "the video is not transcribed: `transcribe` it first".into()
+                        ));
+                    }
+                    let source = speech.find(word).map_err(at)?;
                     // Only what the video keeps: the word must be on its timeline.
-                    reader
-                        .document()
-                        .transcript_clock(&key)?
-                        .source_to_edited_us(source.source_start_us)
+                    source
+                        .voice
+                        .clock
+                        .source_to_edited_us(source.word().source_start_us)
                         .ok_or_else(|| {
                             at(format!(
                                 "word {word} was cut from the video; pick one it keeps"
@@ -4821,16 +4979,6 @@ fn take_short_id(ctx: &Ctx, wanted: &str) -> Result<String, String> {
     Ok(short.id)
 }
 
-/// The video's transcribed speech: the first transcribed sound on the main timeline that is
-/// not the take's voice.
-fn video_speech(reader: &ProjectReader, take_voice: &str) -> Result<String, String> {
-    sounds(reader)
-        .into_iter()
-        .filter(|s| s.key != take_voice && s.transcribed)
-        .min_by_key(|s| (!s.placed, !s.speech))
-        .map(|s| s.key)
-        .ok_or_else(|| "The video is not transcribed: `transcribe` it first".into())
-}
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckArgs {
@@ -4855,12 +5003,10 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let mut on = None;
     if let Some(wanted) = &args.short {
         let fixing = args.fix.as_ref().is_some_and(|ids| !ids.is_empty());
-        if fixing {
-            if crate::shorts::is_vertical(wanted) {
-                return Err("The 9:16 version is the video's edit: fix it on the video \
-                     (`check` with `fix`, no `short`), then check the 9:16 version again"
-                    .into());
-            }
+        if fixing && crate::shorts::is_vertical(wanted) {
+            return Err("The 9:16 version is the video's edit: fix it on the video \
+                 (`check` with `fix`, no `short`), then check the 9:16 version again"
+                .into());
         }
         if crate::shorts::is_vertical(wanted) {
             let report = commands::project_check_whole(
@@ -5664,28 +5810,15 @@ fn spoken_span(item: &GraphicItem, html: Option<&str>) -> Option<u64> {
 
 /// The words said from `at_us` for `span_us` of the edit, as [`SPOKEN`] wants them; empty
 /// without a transcript.
-fn spoken_from(ctx: &Ctx, stream: Option<String>, at_us: u64, span_us: u64) -> String {
-    let Ok(key) = pick_sound(ctx, stream, Want::Transcribed) else {
+fn spoken_from(ctx: &Ctx, stream: Option<&str>, at_us: u64, span_us: u64) -> String {
+    let Ok(speech) = speech(ctx, stream) else {
         return String::new();
     };
-    let words = with_reader(ctx.state, |reader| {
-        let document = reader.document();
-        let Some(transcript) = store::load_transcript(reader.root(), &key)? else {
-            return Ok(Vec::new());
-        };
-        let view = crate::transcript::edit::view(
-            &transcript,
-            &document.transcript_clock(&key)?,
-            document.revision,
-        );
-        Ok(view
-            .words
-            .into_iter()
-            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
-            .filter_map(|w| Some((w.edited_start_us?, w.word.text)))
-            .collect::<Vec<_>>())
-    })
-    .unwrap_or_default();
+    let words: Vec<(u64, String)> = speech
+        .words()
+        .into_iter()
+        .map(|(start, _, _, text)| (start, text))
+        .collect();
     crate::graphics::spoken_text(&words, at_us, span_us)
 }
 
@@ -5709,7 +5842,7 @@ pub struct GraphicAddArgs {
     /// The graphics to add, in one undo step: send them all in one call.
     #[serde(default)]
     pub items: Vec<GraphicItem>,
-    /// The sound whose transcript `atWord` is from; default the transcribed speech.
+    /// The sound bare words are from. Default: any in the edit.
     #[serde(default)]
     pub stream: Option<String>,
     /// A clip's id or title: on its own timeline, `atUs` on it. (Take shorts: `short_footage`.)
@@ -5799,7 +5932,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         let at_us = match (item.at_us, &item.at_word) {
             (Some(at), None) => at,
             (None, Some(word)) => {
-                graphic_word_us(ctx, args.stream.clone(), word, &mut moved).map_err(at)?
+                graphic_word_us(ctx, args.stream.as_deref(), word, &mut moved).map_err(at)?
             }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
@@ -5807,12 +5940,12 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         let span = spoken_span(&item, html.as_deref());
         let mut variables = item.variables;
         if let Some(word) = &item.action_word {
-            let action = word_edited_us(ctx, args.stream.clone(), word).map_err(at)?;
+            let action = word_edited_us(ctx, args.stream.as_deref(), word).map_err(at)?;
             variables.insert("cue".into(), cue_value(at_us, action).map_err(at)?);
         }
         if !variables.contains_key(SPOKEN) {
             if let Some(span) = span {
-                let said = spoken_from(ctx, args.stream.clone(), at_us, span);
+                let said = spoken_from(ctx, args.stream.as_deref(), at_us, span);
                 if !said.is_empty() {
                     variables.insert(SPOKEN.into(), Value::String(said));
                 }
@@ -6079,27 +6212,12 @@ fn graphic_plan(
     stream: Option<String>,
     allowed: Option<&[String]>,
 ) -> Result<Vec<Output>, String> {
-    let key = pick_sound(ctx, stream.clone(), Want::Transcribed).ok();
-    let words: Vec<(u64, String)> = match &key {
-        Some(key) => with_reader(ctx.state, |reader| {
-            let document = reader.document();
-            let Some(transcript) = store::load_transcript(reader.root(), key)? else {
-                return Ok(Vec::new());
-            };
-            let view = crate::transcript::edit::view(
-                &transcript,
-                &document.transcript_clock(key)?,
-                document.revision,
-            );
-            Ok(view
-                .words
-                .into_iter()
-                .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
-                .filter_map(|w| Some((w.edited_start_us?, w.word.text)))
-                .collect())
-        })?,
-        None => Vec::new(),
-    };
+    let words: Vec<(u64, String)> = speech(ctx, stream.as_deref())
+        .map(|speech| speech.words())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(start, _, _, text)| (start, text))
+        .collect();
     let library = crate::graphics::library::dir();
     let (preset, length) = with_reader(ctx.state, |reader| {
         Ok((
@@ -6119,7 +6237,7 @@ fn graphic_plan(
         let start = match (item.at_us, &item.at_word) {
             (Some(us), None) => us,
             (None, Some(word)) => {
-                graphic_word_us(ctx, stream.clone(), word, &mut moved).map_err(at)?
+                graphic_word_us(ctx, stream.as_deref(), word, &mut moved).map_err(at)?
             }
             _ => return Err(at("give one of `atUs` or `atWord`".into())),
         };
@@ -6152,7 +6270,7 @@ fn graphic_plan(
         };
         let mut variables = item.variables.clone();
         if let Some(word) = &item.action_word {
-            let action = word_edited_us(ctx, stream.clone(), word).map_err(at)?;
+            let action = word_edited_us(ctx, stream.as_deref(), word).map_err(at)?;
             variables.insert("cue".into(), cue_value(start, action).map_err(at)?);
         }
         let end = start + length;
@@ -6323,41 +6441,38 @@ pub struct GraphicSetArgs {
     /// ...or at this word (id from `transcript_get`).
     #[serde(default)]
     pub move_to_word: Option<String>,
-    /// The sound `moveToWord` is from; default the speech that is transcribed.
+    /// The sound `moveToWord` is from. Default: any in the edit.
     #[serde(default)]
     pub stream: Option<String>,
 }
 
-/// Where word `word` of the transcript of `stream` starts on the edited timeline.
-pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<String>, word: &str) -> Result<u64, String> {
+/// Where word `word` (of `stream`, else of any recording) starts on the edited timeline.
+pub(super) fn word_edited_us(ctx: &Ctx, stream: Option<&str>, word: &str) -> Result<u64, String> {
     word_edited_span(ctx, stream, word).map(|(start, _)| start)
 }
 
 /// Where word `word` starts and ends in the edit.
 pub(super) fn word_edited_span(
     ctx: &Ctx,
-    stream: Option<String>,
+    stream: Option<&str>,
     word: &str,
 ) -> Result<(u64, u64), String> {
-    let key = pick_sound(ctx, stream, Want::Transcribed)?;
-    with_reader(ctx.state, |reader| {
-        let transcript =
-            store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
-        let clock_of = reader.document().transcript_clock(&key)?;
-        match next_kept(&transcript, &clock_of, word)? {
-            Some(kept) if !kept.moved => Ok((kept.start_us, kept.end_us)),
-            next => Err(cut_word(&transcript, word, next)),
-        }
-    })
+    let speech = speech(ctx, stream)?;
+    let asked = speech.find(word)?;
+    let voice = asked.voice;
+    match next_kept(&voice.transcript, &voice.clock, &asked.word().id)? {
+        Some(kept) if !kept.moved => Ok((kept.start_us, kept.end_us)),
+        next => Err(cut_word(&speech, voice, word, next)),
+    }
 }
 
 /// What to say of a mark on a cut word that can't move by itself: the word to use instead.
-fn cut_word(transcript: &Transcript, word: &str, next: Option<Kept>) -> String {
+fn cut_word(speech: &Speech, voice: &Voice, word: &str, next: Option<Kept>) -> String {
     let next = next.map_or(" and nothing said after it is kept".to_string(), |k| {
-        let found = &transcript.words[k.index];
+        let found = &voice.transcript.words[k.index];
         format!(
             "; the next one kept is {} \"{}\" at {}",
-            found.id,
+            speech.name(voice, &found.id),
             found.text,
             clock(k.start_us)
         )
@@ -6370,29 +6485,27 @@ fn cut_word(transcript: &Transcript, word: &str, next: Option<Kept>) -> String {
 /// wrong thing: an error.
 fn graphic_word_us(
     ctx: &Ctx,
-    stream: Option<String>,
+    stream: Option<&str>,
     word: &str,
     notes: &mut Vec<String>,
 ) -> Result<u64, String> {
-    let key = pick_sound(ctx, stream, Want::Transcribed)?;
-    with_reader(ctx.state, |reader| {
-        let transcript =
-            store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
-        let clock_of = reader.document().transcript_clock(&key)?;
-        match next_kept(&transcript, &clock_of, word)? {
-            Some(kept) if kept.same_sentence => {
-                if kept.moved {
-                    let found = &transcript.words[kept.index];
-                    notes.push(format!(
-                        "{word} was cut: moved to the next word kept, {} \"{}\".",
-                        found.id, found.text
-                    ));
-                }
-                Ok(kept.start_us)
+    let speech = speech(ctx, stream)?;
+    let asked = speech.find(word)?;
+    let voice = asked.voice;
+    match next_kept(&voice.transcript, &voice.clock, &asked.word().id)? {
+        Some(kept) if kept.same_sentence => {
+            if kept.moved {
+                let found = &voice.transcript.words[kept.index];
+                notes.push(format!(
+                    "{word} was cut: moved to the next word kept, {} \"{}\".",
+                    speech.name(voice, &found.id),
+                    found.text
+                ));
             }
-            next => Err(cut_word(&transcript, word, next)),
+            Ok(kept.start_us)
         }
-    })
+        next => Err(cut_word(&speech, voice, word, next)),
+    }
 }
 
 fn graphic_set(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -6554,9 +6667,12 @@ fn graphic_set_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             })?;
             Ok(crate::take_short::words_at(short, &transcript, word, word)?.0)
         })?),
-        (None, Some(word), None) => {
-            Some(graphic_word_us(ctx, args.stream.clone(), word, &mut moved)?)
-        }
+        (None, Some(word), None) => Some(graphic_word_us(
+            ctx,
+            args.stream.as_deref(),
+            word,
+            &mut moved,
+        )?),
         (None, None, _) => None,
         _ => return Err("Give one of `moveToUs` or `moveToWord`".into()),
     };
@@ -7251,7 +7367,7 @@ pub struct WordFix {
 #[serde(rename_all = "camelCase")]
 pub struct TranscriptFixArgs {
     pub fixes: Vec<WordFix>,
-    /// Sound key of the transcript. Default: the transcribed speech.
+    /// The sound bare words are from. Default: any in the edit.
     #[serde(default)]
     pub stream: Option<String>,
 }
@@ -7262,40 +7378,46 @@ fn transcript_fix(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if args.fixes.is_empty() {
         return Err("Give `fixes`: `word` and `text` for each".into());
     }
-    let key = pick_sound(ctx, args.stream, Want::Transcribed)?;
-    let old = with_reader(ctx.state, |reader| {
-        let transcript =
-            store::load_transcript(reader.root(), &key)?.ok_or("That sound is not transcribed")?;
-        args.fixes
+    // Every word is found first: a wrong name changes nothing.
+    let speech = speech(ctx, args.stream.as_deref())?;
+    let mut by_sound: std::collections::BTreeMap<&str, Vec<(String, String)>> = Default::default();
+    let mut lines = Vec::with_capacity(args.fixes.len());
+    for fix in &args.fixes {
+        let found = speech.find(&fix.word)?;
+        let (word, sound) = (found.word(), found.voice);
+        lines.push(format!(
+            "{}: \"{}\" -> \"{}\"",
+            speech.name(sound, &word.id),
+            word.text,
+            fix.text.trim()
+        ));
+        by_sound
+            .entry(&sound.key)
+            .or_default()
+            .push((word.id.clone(), fix.text.clone()));
+    }
+    // Checked whole before anything is saved, as each transcript is a file of its own.
+    for (key, fixes) in &by_sound {
+        let mut trial = speech
+            .voices
             .iter()
-            .map(|fix| {
-                transcript
-                    .words
-                    .iter()
-                    .find(|w| w.id == fix.word)
-                    .map(|w| w.text.clone())
-                    .ok_or_else(|| format!("No word {} in the transcript of {key}", fix.word))
-            })
-            .collect::<Result<Vec<_>, _>>()
-    })?;
-    // One load and one save for the whole batch: every fix goes in, or none does.
-    let fixes: Vec<(String, String)> = args
-        .fixes
-        .iter()
-        .map(|fix| (fix.word.clone(), fix.text.clone()))
-        .collect();
-    crate::commands::transcript::transcript_set_words_text_impl(
-        ctx.state,
-        &open.handle,
-        &key,
-        &fixes,
-    )?;
-    let lines: Vec<String> = args
-        .fixes
-        .iter()
-        .zip(old)
-        .map(|(fix, old)| format!("{}: \"{old}\" -> \"{}\"", fix.word, fix.text.trim()))
-        .collect();
+            .find(|v| v.key == *key)
+            .ok_or(NOTHING_SAID)?
+            .transcript
+            .clone();
+        for (word, text) in fixes {
+            trial.set_word_text(word, text)?;
+        }
+    }
+    // One load and one save for all of a recording's fixes.
+    for (key, fixes) in &by_sound {
+        crate::commands::transcript::transcript_set_words_text_impl(
+            ctx.state,
+            &open.handle,
+            key,
+            fixes,
+        )?;
+    }
     ctx.changed_project();
     text(format!(
         "Fixed {}:\n{}",
@@ -8282,21 +8404,17 @@ mod tests {
                 (length + 2_550_000, 900_000, 2_150_000, id_of("take 2")),
             ]
         );
-        // Dogfood 19 Dec: a pass on the recording's words names the takes' transcripts too.
+        // Dogfood 19 Dec: a pass on the edit's words reads every take's.
         let takes: Vec<&str> = ids.iter().map(|i| i.2.as_str()).collect();
         for (tool, args) in [
             ("transcript_get", json!({})),
             ("fillers", json!({ "apply": false, "review": "in-house" })),
         ] {
             let answer = call(&ctx, tool, args).unwrap();
-            assert!(
-                answer.contains("Also said on the timeline")
-                    && takes.iter().all(|t| answer.contains(t)),
-                "{tool}: {answer}"
-            );
+            assert!(takes.iter().all(|t| answer.contains(t)), "{tool}: {answer}");
         }
         let answer = call(&ctx, "transcript_get", json!({ "stream": takes[0] })).unwrap();
-        assert!(!answer.contains("Also said"), "{answer}");
+        assert!(!answer.contains(takes[1]), "{answer}");
     }
 
     #[test]
@@ -10062,7 +10180,7 @@ mod tests {
         let (host, _) = lesson(dir.path());
         let ctx = Ctx::new(&host, "claude-code", false);
         let words = |ctx: &Ctx| {
-            let key = pick_sound(ctx, None, Want::Transcribed).unwrap();
+            let key = spoken_keys(ctx, None).unwrap().remove(0);
             with_reader(ctx.state, |reader| {
                 let transcript = store::load_transcript(reader.root(), &key)?.unwrap();
                 Ok(transcript
@@ -10377,12 +10495,20 @@ mod tests {
         // The lesson's 4 s and the clip's few seconds: each check measures its own length.
         let length = |report: &str| report.contains("0:04");
         assert!(length(&video) && !length(&short), "{video}\n{short}");
-        let refused = call(
+        // Its fixes are made on its own timeline: the video keeps its cuts.
+        let sequence =
+            || with_reader(ctx.state, |reader| Ok(reader.document().sequence.clone())).unwrap();
+        let had = sequence();
+        let fixed = call(
             &ctx,
             "check",
             json!({ "short": "Next step", "fix": ["all"] }),
         );
-        assert!(refused.unwrap_err().contains("own timeline"));
+        assert!(
+            fixed.as_ref().is_ok() || fixed.as_ref().is_err_and(|e| e == "Nothing to fix"),
+            "{fixed:?}"
+        );
+        assert_eq!(sequence(), had);
     }
 
     #[test]
@@ -10769,10 +10895,10 @@ mod tests {
         let own = call(
             &ctx,
             "graphic_set",
-            json!({ "graphic": id, "style": "Broadsheet" }),
+            json!({ "graphic": id, "style": "Workbench" }),
         )
         .unwrap();
-        assert!(own.contains("style Broadsheet"), "{own}");
+        assert!(own.contains("style Workbench"), "{own}");
         let missing = call(
             &ctx,
             "library",
@@ -10783,11 +10909,11 @@ mod tests {
         let project = call(
             &ctx,
             "library",
-            json!({ "kind": "style", "op": "use", "name": "broadsheet", "colorSet": "dark" }),
+            json!({ "kind": "style", "op": "use", "name": "workbench", "colorSet": "dark" }),
         )
         .unwrap();
         assert!(
-            project.contains("dressed in style Broadsheet") && project.contains("dark colour set"),
+            project.contains("dressed in style Workbench") && project.contains("dark colour set"),
             "{project}"
         );
         assert_eq!(history(&ctx)[0].action.as_deref(), Some("library"));
@@ -10795,10 +10921,10 @@ mod tests {
             Ok((r.document().style.clone(), r.document().color_set))
         })
         .unwrap();
-        assert_eq!(ours, "Broadsheet");
+        assert_eq!(ours, "Workbench");
         assert_eq!(set, crate::style::parts::ColorSet::Dark);
         let listed = call(&ctx, "graphics", json!({})).unwrap();
-        assert!(listed.contains("\"style\":\"Broadsheet\""), "{listed}");
+        assert!(listed.contains("\"style\":\"Workbench\""), "{listed}");
         // The graphics rules come with the list, once, instead of in every edit's rules.
         assert!(listed.starts_with("# Graphics"), "{listed}");
         call(
@@ -10811,9 +10937,9 @@ mod tests {
         // A style: shown, never changed when built in, copied and changed app-wide.
         let shown = call(&ctx, "library", json!({ "kind": "style", "op": "show" })).unwrap();
         assert!(
-            shown.starts_with("# Style Broadsheet (built in)")
-                && shown.contains("Parts: colours broadsheet, type broadsheet, motion firm")
-                && shown.contains("Dark: ground #1C1A16")
+            shown.starts_with("# Style Workbench (built in)")
+                && shown.contains("Parts: colours workbench, type workbench, motion firm")
+                && shown.contains("Dark: ground #1B1E24")
                 && shown.contains("radius"),
             "{shown}"
         );

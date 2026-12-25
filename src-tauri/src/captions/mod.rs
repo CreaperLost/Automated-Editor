@@ -177,8 +177,8 @@ pub struct CaptionSettings {
     /// on-accent colour.
     #[serde(skip)]
     pub emphasis_pill: bool,
-    /// Where the camera fills the frame, the picture behind the words softly blurred and
-    /// darkened, and the words kept off the face.
+    /// The picture behind the words softly blurred and darkened; where the camera fills the
+    /// frame, the words are also kept off the face.
     #[serde(skip)]
     pub soft_shade: bool,
     /// Stacked lines of different sizes: above 1, the emphasis words take a line of their own
@@ -317,6 +317,8 @@ impl CaptionSettings {
 #[derive(Clone)]
 pub struct CaptionLook {
     pub face: Typeface,
+    /// The emphasis word's own typeface, when the type part gives marked words one.
+    pub marked: Option<Typeface>,
     /// The emphasis colour, `#RRGGBB`.
     pub accent: String,
     /// The letters on the emphasis pill, `#RRGGBB`: the palette's on-accent.
@@ -350,18 +352,31 @@ impl CaptionLook {
                 .unwrap_or(700)
         }
         .clamp(fonts::WEIGHT_RANGE.0, fonts::WEIGHT_RANGE.1);
+        let set = style.set(set);
+        let face = fonts::resolve(&kit, weight);
+        let marked = fonts::marked(&kit).map(|font| face.with(font));
         let accent = if !settings.emphasis_color.is_empty() {
             settings.emphasis_color.clone()
         } else {
-            Some(kit.colours.set(set).accent.clone())
-                .filter(|a| parse_hex_rgb(a).is_ok())
-                .unwrap_or_else(|| crate::graphics::look::ACCENT.into())
+            // A marked word in a font of its own takes the second accent, as in the graphics.
+            let roles = kit.colours.set(set);
+            Some(
+                if marked.is_some() {
+                    &roles.accent_2
+                } else {
+                    &roles.accent
+                }
+                .clone(),
+            )
+            .filter(|a| parse_hex_rgb(a).is_ok())
+            .unwrap_or_else(|| crate::graphics::look::ACCENT.into())
         };
         let on_accent = Some(kit.colours.set(set).on_accent.clone())
             .filter(|a| parse_hex_rgb(a).is_ok())
             .unwrap_or_else(|| "#FFFFFF".into());
         Self {
-            face: fonts::resolve(&kit, weight),
+            face,
+            marked,
             accent,
             on_accent,
             weight,
@@ -369,6 +384,19 @@ impl CaptionLook {
             rise_us: kit.motion.duration.max(60.0) * 1000.0 / look.speed.max(0.1),
             rise_energy: look.energy.clamp(0.0, 2.0),
             pop_from: (1.0 - 0.15 * look.energy).clamp(0.6, 1.0),
+        }
+    }
+
+    /// The typeface `text` is drawn in, how much bigger, and how far it leans; `marked` for an
+    /// emphasis word. One whose letters the marked font lacks (Greek, in Newsreader) keeps the
+    /// caption's own font, slanted, so a word is never drawn in two fonts.
+    fn drawn(&self, text: &str, marked: bool) -> (&Typeface, f32, f32) {
+        match &self.marked {
+            Some(font) if marked && font.borrowed(text).is_empty() => {
+                (font, crate::style::parts::MARKED_SIZE, 0.0)
+            }
+            Some(_) if marked => (&self.face, 1.0, fonts::SLANT),
+            _ => (&self.face, 1.0, 0.0),
         }
     }
 
@@ -1264,7 +1292,8 @@ fn fit_cue(
     // An emphasis word may be bigger, and have a pill with room either side.
     let standout = |word: &CueWord| settings.emphasis && word.emphasis;
     let size_of = |word: &CueWord| {
-        if !standout(word) {
+        let own = look.drawn(&word.text, standout(word)).1;
+        own * if !standout(word) {
             1.0
         } else if stacked {
             settings
@@ -1284,7 +1313,10 @@ fn fit_cue(
         }
     };
     let slot = |word: &CueWord, px: f32| {
-        word_width(face, &word.text, px * size_of(word)) + 2.0 * pad_of(word, px)
+        let (font, _, slant) = look.drawn(&word.text, standout(word));
+        // A leaning word's last letter reaches past its own width.
+        let lean = px * size_of(word) * slant * 0.5;
+        word_width(font, &word.text, px * size_of(word)) + lean + 2.0 * pad_of(word, px)
     };
     // Stacked, a line ends where the words change between emphasis and not.
     let breaks_before = |index: usize| {
@@ -1428,11 +1460,12 @@ pub fn rasterize_cue(
         width,
         height,
     } = fit_cue(cue, settings, look, canvas_w, canvas_h)?;
-    let face = &look.face;
     let mut words = Vec::with_capacity(placed.len());
     for word in &placed {
+        let said = &cue.words[word.index];
+        let (face, _, slant) = look.drawn(&said.text, settings.emphasis && said.emphasis);
         // Each word's box holds its outline (or its pill) and a little more.
-        let margin = outline_px.ceil().max(word.pad.ceil()) + 2.0;
+        let margin = outline_px.ceil().max(word.pad.ceil()) + (word.px * slant).ceil() + 2.0;
         let px = word.px;
         let line_w = line_widths[word.line];
         let origin_x = (width as f32 - line_w) / 2.0 + word.x + word.pad;
@@ -1449,7 +1482,7 @@ pub fn rasterize_cue(
         let mut fill = vec![0u8; (bw * bh) as usize];
         let mut pen = ink_x;
         let mut previous: Option<(char, *const fontdue::Font)> = None;
-        for ch in cue.words[word.index].text.chars() {
+        for ch in said.text.chars() {
             let font = face.font_for(ch);
             if let Some((prev, prev_font)) = previous {
                 if std::ptr::eq(prev_font, font) {
@@ -1464,12 +1497,19 @@ pub fn rasterize_cue(
                 if y < 0 || y >= bh as i64 {
                     continue;
                 }
-                for col in 0..metrics.width {
-                    let x = gx + col as i64;
+                // Leaning, a row moves right by its height over the baseline, between pixels.
+                let lean = (baseline - y as f32 - 0.5) * slant;
+                let (shift, part) = (lean.floor(), lean - lean.floor());
+                let ink = |col: i64| match usize::try_from(col) {
+                    Ok(col) if col < metrics.width => bitmap[row * metrics.width + col] as f32,
+                    _ => 0.0,
+                };
+                for col in 0..=metrics.width as i64 {
+                    let x = gx + col + shift as i64;
                     if x < 0 || x >= bw as i64 {
                         continue;
                     }
-                    let coverage = bitmap[row * metrics.width + col];
+                    let coverage = (ink(col) * (1.0 - part) + ink(col - 1) * part).round() as u8;
                     let i = y as usize * bw as usize + x as usize;
                     if coverage > fill[i] {
                         fill[i] = coverage;
@@ -1506,7 +1546,7 @@ pub fn rasterize_cue(
             outline,
             ink_x,
             ink_w: word.ink_w.max(1.0),
-            emphasis: cue.words[word.index].emphasis,
+            emphasis: said.emphasis,
             pill,
             line_h: line_height,
             line: word.line,
@@ -2074,7 +2114,7 @@ mod tests {
 
     #[test]
     fn key_lines_only_reads_each_recordings_own_marks() {
-        // Two recordings with the same word ids: only the marked one's line shows.
+        // Recordings repeat word ids: only the marked one's line shows.
         let first = transcript(&[("Same", 0, 200), ("words.", 250, 450)]);
         let mut second = first.clone();
         second.track_id = "other.mic".into();
@@ -2680,21 +2720,79 @@ mod tests {
         let frame = colorize(&raster, &plain, &look, &states);
         assert_eq!(count(&frame, [255, 0, 0]), 0);
         // Without its own colour, the emphasis is the style's accent.
-        let style = crate::style::builtin().remove(1);
+        let style = crate::style::store::load(crate::style::WORKBENCH).unwrap();
+        let light = style.roles(Default::default()).accent;
         let look = CaptionLook::new(
             &CaptionSettings::default(),
             &style,
             &Default::default(),
             Default::default(),
         );
-        assert_eq!(look.accent, "#C8321F");
+        assert_eq!(look.accent, light);
         let dark = CaptionLook::new(
             &CaptionSettings::default(),
             &style,
             &Default::default(),
             crate::style::parts::ColorSet::Dark,
         );
-        assert_eq!(dark.accent, "#E0533E");
+        assert_eq!(
+            dark.accent,
+            style.roles(crate::style::parts::ColorSet::Dark).accent
+        );
+        assert_ne!(dark.accent, light);
+    }
+
+    /// Afterglow: the key word is the slanted serif in the paler accent. Newsreader has no
+    /// Greek letters, so a Greek word leans in the caption's own font, never in two fonts.
+    #[test]
+    fn a_marked_word_is_slanted_and_a_greek_one_keeps_the_captions_font() {
+        let style = crate::style::store::load(crate::style::AFTERGLOW).unwrap();
+        let settings = CaptionSettings {
+            style: CaptionStyle::Static,
+            outline: false,
+            ..Default::default()
+        };
+        let look = CaptionLook::new(
+            &settings,
+            &style,
+            &Default::default(),
+            crate::style::parts::ColorSet::Light,
+        );
+        assert_eq!(look.accent, "#8FE9DD", "dark, whatever the project wears");
+        let (font, size, slant) = look.drawn("anything", true);
+        assert!(std::ptr::eq(font, look.marked.as_ref().unwrap()));
+        assert!(size > 1.0 && slant == 0.0);
+        for greek in [
+            "\u{3ce}\u{3c1}\u{3b5}\u{3c2}",
+            "AI-\u{3b5}\u{3c1}\u{3b3}\u{3b1}\u{3bb}\u{3b5}\u{3af}\u{3bf}",
+        ] {
+            let (font, size, slant) = look.drawn(greek, true);
+            assert!(std::ptr::eq(font, &look.face), "{greek}");
+            assert!(size == 1.0 && slant > 0.0);
+        }
+        let (font, _, slant) = look.drawn("anything", false);
+        assert!(std::ptr::eq(font, &look.face) && slant == 0.0);
+        // Leaning, the word's top is to the right of where it stands upright.
+        let width_at = |emphasis: bool| {
+            let mut t = transcript(&[("\u{399}\u{399}\u{399}", 0, 600)]);
+            t.set_caption_mark("w-0", |m| m.emphasis = true).unwrap();
+            let settings = CaptionSettings {
+                emphasis,
+                ..settings.clone()
+            };
+            let cues = build_cues(&t, &mapper(&[(0, 1000)]), &settings);
+            let raster = rasterize_cue(&cues[0], &settings, &look, 1280, 720).unwrap();
+            let states = word_states(&cues[0], settings.style, &look, 0);
+            let frame = colorize(&raster, &settings, &look, &states);
+            let columns: Vec<u32> = (0..frame.width)
+                .filter(|x| {
+                    (0..frame.height)
+                        .any(|y| frame.data[((y * frame.width + x) * 4 + 3) as usize] > 60)
+                })
+                .collect();
+            columns.last().unwrap() - columns[0]
+        };
+        assert!(width_at(true) > width_at(false) + 4);
     }
 
     #[test]

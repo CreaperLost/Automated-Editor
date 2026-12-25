@@ -1442,6 +1442,11 @@ impl SceneEvaluator {
             };
             if let Some((part, weight)) = shaded {
                 scene.push_soft_shade(part, weight)?;
+            } else if self.document.captions.soft_shade {
+                let cues = self.caption_cues.get().map_or(&[][..], |c| c.as_slice());
+                let weight = crate::captions::cue_at(cues, edited_us)
+                    .map_or(1.0, |i| crate::captions::shade_weight(cues, i, edited_us));
+                scene.push_word_shade((x, y, caption.width, caption.height), weight)?;
             }
             scene.push_caption(caption, x, y);
         }
@@ -4926,7 +4931,7 @@ mod tests {
         assert_eq!(style_at(&document, 0), ("rec".into(), 5.0, 90.0));
     }
 
-    /// Two recordings one after the other: each is captioned from its own transcript.
+    /// Recordings one after the other: each is captioned from its own transcript.
     #[test]
     fn captions_read_every_recording_on_the_timeline() {
         use crate::project::revision::EditDocument;

@@ -127,7 +127,7 @@ fn bundle_part(kind: Kind, name: &str) -> Result<BundledPart, String> {
         Kind::Type => {
             let part = parts::type_part(name)?;
             let folder = parts::type_folder(name).ok_or("A built-in has no folder")?;
-            for font in [&part.fonts.title, &part.fonts.body, &part.fonts.data] {
+            for font in part.fonts.each() {
                 if let Some(file) = &font.file {
                     let bytes = read_small(&folder.join(file), &format!("font {file}"))?;
                     files.insert(file.clone(), b64().encode(bytes));
@@ -391,8 +391,7 @@ pub fn import(path: &Path) -> Result<Imported, String> {
             if let Some(ground) = renamed.get(&("ground", type_part.ground.clone())) {
                 type_part.ground = ground.clone();
             }
-            let fonts = &mut type_part.fonts;
-            for font in [&mut fonts.title, &mut fonts.body, &mut fonts.data] {
+            for font in type_part.fonts.each_mut() {
                 if let Some(file) = &font.file {
                     let path = files
                         .get(file)
