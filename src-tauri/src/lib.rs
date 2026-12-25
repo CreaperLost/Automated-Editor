@@ -30,6 +30,7 @@ pub mod fixtures;
 pub mod graphic_cues;
 pub mod graphic_sounds;
 pub mod graphics;
+pub mod home;
 pub mod hype;
 pub mod ids;
 pub mod image_library;
@@ -57,6 +58,7 @@ pub mod project;
 pub mod proposals;
 pub mod publish;
 pub mod ranges;
+pub mod recorder;
 pub mod reframe;
 pub mod render;
 pub mod render_cli;
@@ -817,6 +819,76 @@ async fn publish_refresh(
 #[tauri::command]
 fn faceless_status(state: tauri::State<'_, AppState>) -> Option<faceless::ProductionSummary> {
     commands::faceless::faceless_status_impl(&state)
+}
+
+/// Home's videos, each with its stage (STU-2).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn home_videos(recent: Vec<String>) -> Result<Vec<home::HomeVideo>, String> {
+    blocking(move || Ok(commands::home::home_videos_impl(recent))).await
+}
+
+/// A small picture of a project or a recording; nothing when it has none.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn home_picture(path: String) -> Result<Option<String>, String> {
+    blocking(move || commands::home::home_picture_impl(&path)).await
+}
+
+/// The recordings AeroShoot saved, newest first (STU-4).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recordings_list() -> Result<Vec<home::Recording>, String> {
+    blocking(move || Ok(commands::home::recordings_list_impl())).await
+}
+
+/// How AeroShoot stands, without starting it (STU-4).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recorder_view() -> Result<recorder::RecorderView, String> {
+    Ok(recorder::view().await)
+}
+
+/// Connects to AeroShoot, starting it without a window if needed (STU-5).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recorder_connect() -> Result<recorder::RecorderView, String> {
+    recorder::connect().await
+}
+
+/// A request to AeroShoot, as its `docs/editor-control.md` writes them.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recorder_ask(request: serde_json::Value) -> Result<serde_json::Value, String> {
+    recorder::ask(request).await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recorder_let_go() -> Result<(), String> {
+    recorder::let_go().await;
+    Ok(())
+}
+
+/// Opens AeroShoot's own window.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recorder_open() -> Result<(), String> {
+    blocking(recorder::open_window).await
+}
+
+/// Puts a recording at the end of the open video.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_recording_add(
+    app: tauri::AppHandle,
+    project_handle: String,
+    path: String,
+) -> Result<project::OpenedProject, String> {
+    blocking(move || {
+        commands::home::project_recording_add_impl(&app.state::<AppState>(), project_handle, path)
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4393,6 +4465,15 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             open_project,
+            home_videos,
+            home_picture,
+            recordings_list,
+            project_recording_add,
+            recorder_view,
+            recorder_connect,
+            recorder_ask,
+            recorder_let_go,
+            recorder_open,
             jobs_list,
             jobs_ask,
             graphics_runtime_status,

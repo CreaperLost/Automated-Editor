@@ -1,0 +1,407 @@
+import React, { useEffect, useState } from "react";
+import { Check, Circle, EllipsisVertical, ExternalLink, FilePlus2, Folder, Gamepad2, House, Loader2, Mic, Monitor, MonitorPlay, Pause, Play, RefreshCw, Scissors, Square, Video, Volume2, type LucideIcon } from "lucide-react";
+import { api } from "../../lib/ipc";
+import { dayText, lengthText, samePath } from "../../lib/home";
+import { errorMessage } from "../../lib/format";
+import { FILE_MANAGER } from "../../lib/projectActions";
+import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, recordingWarning, resolved, takeOf, type Pick, type RecordMode } from "../../lib/recording";
+import type { OpenedProject, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
+import { useProjectStore } from "../../stores/projectStore";
+import { activeSession, useRecorder } from "../../stores/recorderStore";
+import { FolderPicture } from "../home/FolderPicture";
+import { Card, Page } from "../navigation/Page";
+import { Badge, Button, Fold, IconButton, Menu, Notice, Segmented, Switch, cn } from "../ui";
+
+const MODES: { id: RecordMode; label: string; detail: string; icon: LucideIcon }[] = [
+  { id: "gaming", label: "Gaming", detail: "Lightest on the game", icon: Gamepad2 },
+  { id: "tutorial", label: "Tutorial", detail: "Follows clicks and keys", icon: MonitorPlay },
+];
+
+/** One thing to record: on or off, and which one. */
+const SourceRow: React.FC<{
+  icon: LucideIcon;
+  label: string;
+  pick: Pick;
+  /** The one used now. */
+  using?: string;
+  none: string;
+  groups: { label?: string; items: { id: string; name: string }[] }[];
+  onChange: (pick: Pick) => void;
+}> = ({ icon: Icon, label, pick, using, none, groups, onChange }) => {
+  const empty = groups.every((g) => g.items.length === 0);
+  const options = (items: { id: string; name: string }[]) =>
+    items.map((item) => (
+      <option key={item.id} value={item.id}>
+        {item.name}
+      </option>
+    ));
+  return (
+    <div className="flex items-center gap-3">
+      <Icon className={cn("h-5 w-5 shrink-0", pick.on && !empty ? "text-accent-fg" : "text-studio-500")} aria-hidden />
+      <span className="w-24 shrink-0 text-label text-studio-200">{label}</span>
+      <select
+        aria-label={label}
+        className="ui-field min-w-0 flex-1"
+        disabled={!pick.on || empty}
+        value={using ?? ""}
+        onChange={(e) => onChange({ on: true, id: e.target.value })}
+      >
+        {!using && <option value="">{empty ? none : "Off"}</option>}
+        {groups.map((g, i) => (g.label ? <optgroup key={i} label={g.label}>{options(g.items)}</optgroup> : <React.Fragment key={i}>{options(g.items)}</React.Fragment>))}
+      </select>
+      <Switch checked={pick.on && !empty} disabled={empty} onChange={(on) => onChange({ ...pick, on })} title={`Record the ${label.toLowerCase()}`} />
+    </div>
+  );
+};
+
+const Setting: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <span className="text-label text-studio-300">{label}</span>
+    {children}
+  </div>
+);
+
+/** What to record and how, then the button (STU-5). */
+const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> = ({ devices, ownWindow }) => {
+  const { choices, choose, setMode, start, doing, openWindow } = useRecorder();
+  const settings = choices.modes[choices.mode];
+  const using = resolved(choices, devices);
+  const reason = cannotRecord(choices, devices);
+  const starting = doing === "starting";
+  return (
+    <div className="space-y-5">
+      <div role="radiogroup" aria-label="What kind of recording" className="grid grid-cols-2 gap-3">
+        {MODES.map(({ id, label, detail, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={choices.mode === id}
+            disabled={starting}
+            onClick={() => choose({ mode: id })}
+            className={cn(
+              "flex flex-col items-center gap-1 rounded-control border px-3 py-3.5 text-center transition-colors",
+              choices.mode === id ? "border-accent-hover bg-accent/10" : "border-studio-700 bg-studio-850 hover:border-studio-600",
+            )}
+          >
+            <Icon className={cn("h-6 w-6", choices.mode === id ? "text-accent-fg" : "text-studio-300")} aria-hidden />
+            <span className="text-body font-semibold text-studio-100">{label}</span>
+            <span className="text-meta text-studio-400">
+              {detail}, {choices.modes[id].fps} fps
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-2.5">
+        <SourceRow
+          icon={Monitor}
+          label="Screen"
+          pick={choices.screen}
+          using={using.screen?.id}
+          none="No screen found"
+          groups={[
+            { label: "Screens", items: devices.sources.filter((s) => s.sourceType === "display").map((s) => ({ id: s.id, name: `${s.name} (${s.width}×${s.height})` })) },
+            { label: "Windows", items: devices.sources.filter((s) => s.sourceType !== "display") },
+          ]}
+          onChange={(screen) => choose({ screen })}
+        />
+        <SourceRow icon={Video} label="Camera" pick={choices.camera} using={using.camera?.id} none="No camera found" groups={[{ items: devices.cameras }]} onChange={(camera) => choose({ camera })} />
+        <SourceRow icon={Mic} label="Microphone" pick={choices.mic} using={using.mic?.id} none="No microphone found" groups={[{ items: devices.mics }]} onChange={(mic) => choose({ mic })} />
+        <div className="flex items-center gap-3">
+          <Volume2 className={cn("h-5 w-5 shrink-0", choices.computerSound ? "text-accent-fg" : "text-studio-500")} aria-hidden />
+          <span className="min-w-0 flex-1 text-label text-studio-200">Computer sound</span>
+          <Switch checked={choices.computerSound} onChange={(computerSound) => choose({ computerSound })} title="Record what the computer plays" />
+        </div>
+      </div>
+
+      <Fold title="More settings" value={`${settings.size}, ${settings.fps} fps, ${settings.countdown ? `${settings.countdown} s countdown` : "no countdown"}`}>
+        <div className="space-y-3 pb-3 pt-1">
+          <Setting label="Picture size">
+            <Segmented label="Picture size" value={settings.size} onChange={(size) => setMode({ size })} options={SIZES.map((v) => ({ value: v, label: v }))} />
+          </Setting>
+          <Setting label="Frames a second">
+            <Segmented label="Frames a second" value={String(settings.fps)} onChange={(v) => setMode({ fps: Number(v) as 30 | 60 })} options={RATES.map((v) => ({ value: String(v), label: String(v) }))} />
+          </Setting>
+          <Setting label="Quality">
+            <Segmented
+              label="Quality"
+              value={String(settings.mbps)}
+              onChange={(v) => setMode({ mbps: Number(v) as 10 | 20 | 30 })}
+              options={MBPS.map((v, i) => ({ value: String(v), label: ["Small file", "Good", "Best"][i], title: `${v} Mbps, about ${Math.round((v * 60) / 8)} MB a minute` }))}
+            />
+          </Setting>
+          <Setting label="Camera size">
+            <Segmented label="Camera size" value={settings.cameraSize} onChange={(cameraSize) => setMode({ cameraSize })} options={CAMERA_SIZES.map((v) => ({ value: v, label: v }))} />
+          </Setting>
+          <Setting label="Camera frames a second">
+            <Segmented label="Camera frames a second" value={String(settings.cameraFps)} onChange={(v) => setMode({ cameraFps: Number(v) as 30 | 60 })} options={RATES.map((v) => ({ value: String(v), label: String(v) }))} />
+          </Setting>
+          <Setting label={`Microphone level: ${choices.micGainDb > 0 ? "+" : ""}${choices.micGainDb} dB`}>
+            <input type="range" aria-label="Microphone level" min={-GAIN_LIMIT_DB} max={GAIN_LIMIT_DB} step={1} value={choices.micGainDb} onChange={(e) => choose({ micGainDb: Number(e.target.value) })} className="w-44 accent-accent-hover" />
+          </Setting>
+          <Setting label="Countdown">
+            <Segmented label="Countdown" value={String(settings.countdown)} onChange={(v) => setMode({ countdown: Number(v) as 0 | 3 | 5 })} options={COUNTDOWNS.map((v) => ({ value: String(v), label: v ? `${v} s` : "Off" }))} />
+          </Setting>
+          <Switch checked={settings.keys} onChange={(keys) => setMode({ keys })} label="Page Up and Page Down record from any app" />
+          <Switch checked={settings.mouse} onChange={(mouse) => setMode({ mouse })} label="Follow the mouse, for zooms" />
+          <Switch checked={settings.keyboard} onChange={(keyboard) => setMode({ keyboard })} label="Note shortcuts, never what you type" />
+        </div>
+      </Fold>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="primary" size="lg" icon={starting ? Loader2 : Circle} disabled={!!reason || !!doing} onClick={() => void start()} className="[&>svg]:fill-current">
+          {starting ? "Starting…" : "Start recording"}
+        </Button>
+        <p className="min-w-0 flex-1 basis-56 text-label text-studio-400">
+          {reason ??
+            (settings.keys && !ownWindow
+              ? "While this page is open, Page Up starts it from any app with no countdown. Then Page Up pauses and Page Down ends."
+              : `${settings.countdown ? `It counts down ${settings.countdown} seconds first. ` : ""}You end it here.`)}
+        </p>
+      </div>
+      <Button variant="ghost" size="sm" icon={ExternalLink} className="-ml-2.5" onClick={() => void openWindow()} title="AeroShoot's own window, with a live preview">
+        See yourself first, in AeroShoot's window
+      </Button>
+    </div>
+  );
+};
+
+/** The recording being made. */
+const Running: React.FC<{ session: RecorderSession }> = ({ session }) => {
+  const { doing, pauseOrResume, end } = useRecorder();
+  const paused = session.state === "paused";
+  const warning = recordingWarning(session);
+  const name = session.projectPath?.split(/[/\\]/).filter(Boolean).pop()?.replace(/\.aero$/, "");
+  const waiting = session.state === "preparing" || session.state === "stopping" || !!doing;
+  return (
+    <div className="space-y-4" role="status" aria-label="Recording">
+      <div className="flex items-center gap-4">
+        <span className={cn("h-4 w-4 shrink-0 rounded-full", session.state === "recording" ? "animate-pulse bg-danger" : "bg-studio-500")} aria-hidden />
+        <div className="min-w-0">
+          <p className="font-display text-display tabular-nums text-studio-100">{lengthText(session.elapsedUs)}</p>
+          <p className="truncate text-label text-studio-400">
+            {session.state === "preparing" ? "Counting down…" : session.state === "stopping" || doing === "ending" ? "Finishing the files…" : paused ? "Paused" : "Recording"}
+            {name && `: ${name}`}
+          </p>
+        </div>
+      </div>
+      {warning && (
+        <Notice tone="suggest" className="rounded-control border">
+          {warning}
+        </Notice>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="lg" icon={paused ? Play : Pause} disabled={waiting} onClick={() => void pauseOrResume()}>
+          {paused ? "Carry on" : "Pause"}
+        </Button>
+        <Button size="lg" variant="danger" icon={doing === "ending" ? Loader2 : Square} disabled={waiting} onClick={() => void end()}>
+          End recording
+        </Button>
+      </div>
+      <p className="text-label text-studio-400">
+        {session.keys ? "Page Up pauses, Page Down ends it, from any app. " : ""}You can go on working here, or close this app: the recording runs on its own.
+      </p>
+    </div>
+  );
+};
+
+/** AeroShoot is missing, too old to be driven, or on a Mac: what can be done instead. */
+const OnlyOpened: React.FC = () => {
+  const { view, openWindow } = useRecorder();
+  if (!view?.installed)
+    return <p className="text-body text-studio-400">AeroShoot, the recorder, is not installed on this computer. Install it, then open this page again. Recordings already made can still be used.</p>;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="primary" size="lg" icon={ExternalLink} onClick={() => void openWindow()}>
+          Open recorder
+        </Button>
+        <p className="min-w-0 flex-1 basis-56 text-label text-studio-400">Then record in its window. In its Gaming mode, Page Up starts and pauses, Page Down ends. Come back here when it is done.</p>
+      </div>
+      {view.version && (
+        <p className="text-label text-studio-500">This is AeroShoot {view.version}. From 0.2.0 on you choose the screen, camera and microphone here, and start from this page.</p>
+      )}
+    </div>
+  );
+};
+
+/** What Page Up starts follows the page: armed while it can record, with what is chosen now. */
+function useArmed(session: RecorderSession | undefined, devices: RecorderDevices | null, video: string | undefined) {
+  const choices = useRecorder((s) => s.choices);
+  const ready = !!session && !session.window && !!devices && !cannotRecord(choices, devices) && choices.modes[choices.mode].keys;
+  const take = ready ? JSON.stringify(takeOf(choices, devices, video)) : "";
+  useEffect(() => {
+    if (!session) return;
+    void api
+      .recorderAsk(take ? { cmd: "arm", ...JSON.parse(take) } : { cmd: "disarm" })
+      .catch((err) => useRecorder.setState({ error: errorMessage(err) }));
+    // Again when the recorder is a new one.
+  }, [take, !session]);
+}
+
+/**
+ * Record (STU-4, STU-5): choose what to record, start, pause and end it, and put a recording in
+ * the open video or in a new one. AeroShoot records, in a process of its own.
+ */
+export const RecordPage: React.FC<{
+  onChangeVideo: () => void;
+  onOpenEdit: () => void;
+  onOpened: (project: OpenedProject) => void;
+  onShowFolder: (path: string) => void;
+}> = ({ onChangeVideo, onOpenEdit, onOpened, onShowFolder }) => {
+  const { view, devices, recordings, doing, error, fresh, enter, leave, connect, readRecordings } = useRecorder();
+  const project = useProjectStore((s) => s.openedProject);
+  const [adding, setAdding] = useState<string>();
+  const [problem, setProblem] = useState<string>();
+  const running = activeSession(view);
+
+  useEffect(() => {
+    enter();
+    // Back from AeroShoot's window: its recording is in the list.
+    window.addEventListener("focus", readRecordings);
+    return () => {
+      window.removeEventListener("focus", readRecordings);
+      leave();
+    };
+  }, [enter, leave, readRecordings]);
+  useArmed(view?.session, devices, project?.name);
+
+  const playing = new Set(project?.sequence.tracks.flatMap((t) => t.clips.map((c) => c.asset)) ?? []);
+  const inVideo = (recording: RecordingFile) => !!project?.assets.some((a) => a.kind === "recording" && playing.has(a.id) && samePath(a.path, recording.path));
+  const act = async (recording: RecordingFile, work: () => Promise<void>) => {
+    setAdding(recording.path);
+    setProblem(undefined);
+    try {
+      await work();
+    } catch (err) {
+      setProblem(errorMessage(err));
+    } finally {
+      setAdding(undefined);
+    }
+  };
+  const useIt = (recording: RecordingFile) =>
+    act(recording, async () => {
+      const handle = useProjectStore.getState().openedProject?.projectHandle;
+      if (handle) await useProjectStore.getState().applyOpenedProject(await api.projectRecordingAdd(handle, recording.path));
+    });
+  const makeVideo = (recording: RecordingFile) => act(recording, async () => onOpened(await api.projectCreate(recording.name, undefined, recording.path)));
+
+  return (
+    <Page
+      title="Record"
+      detail={project ? <>For: {project.name}</> : "No video is open. A recording can become a new one."}
+      actions={
+        <>
+          {project && (
+            <Button icon={Scissors} onClick={onOpenEdit}>
+              Go to the edit
+            </Button>
+          )}
+          <Button icon={House} onClick={onChangeVideo}>
+            {project ? "Change video" : "Pick a video"}
+          </Button>
+        </>
+      }
+    >
+      <div className="mt-6 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <Card title={running ? "Recording now" : "New recording"}>
+          {error && (
+            <Notice
+              tone="danger"
+              className="mb-4 rounded-control border"
+              action={
+                !running && view?.driven ? (
+                  <Button size="sm" onClick={() => void connect()}>
+                    Try again
+                  </Button>
+                ) : undefined
+              }
+            >
+              {error}
+            </Notice>
+          )}
+          {running ? (
+            <Running session={running} />
+          ) : view && !view.driven ? (
+            <OnlyOpened />
+          ) : view?.session && devices ? (
+            <NewRecording devices={devices} ownWindow={view.session.window} />
+          ) : !view || doing === "connecting" ? (
+            <p className="flex items-center gap-2 text-body text-studio-400">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Getting the recorder ready…
+            </p>
+          ) : (
+            !error && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="primary" size="lg" onClick={() => void connect()}>
+                  Get the recorder ready
+                </Button>
+                <p className="text-label text-studio-400">AeroShoot was closed.</p>
+              </div>
+            )
+          )}
+        </Card>
+
+        <Card title="Your recordings" actions={<IconButton icon={RefreshCw} label="Read the list again" onClick={() => void readRecordings()} />}>
+          {problem && (
+            <Notice tone="danger" className="mb-3 rounded-control border" onDismiss={() => setProblem(undefined)}>
+              {problem}
+            </Notice>
+          )}
+          {recordings === null ? (
+            <p className="text-body text-studio-400">Reading the list…</p>
+          ) : recordings.length === 0 ? (
+            <p className="text-body text-studio-400">None yet. They are kept in Documents, in AeroShootRec.</p>
+          ) : (
+            <ul className="divide-y divide-studio-800">
+              {recordings.map((recording) => {
+                const busy = adding === recording.path;
+                const used = inVideo(recording);
+                const now = !!running?.projectPath && samePath(running.projectPath, recording.path);
+                return (
+                  <li key={recording.path} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                    <FolderPicture path={recording.path} className="w-20 sm:w-24" />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-2">
+                        <span className="truncate text-body font-semibold text-studio-100" title={recording.path}>
+                          {recording.name}
+                        </span>
+                        {fresh.some((path) => samePath(path, recording.path)) && <Badge tone="accent">New</Badge>}
+                      </p>
+                      <p className="truncate text-label text-studio-400">
+                        {now
+                          ? "Recording now"
+                          : [dayText(recording.createdAtMs), recording.finished ? lengthText(recording.durationUs) : "did not end properly", recording.camera && "camera", !recording.microphone && "no microphone"]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </p>
+                    </div>
+                    {now ? null : used ? (
+                      <span className="flex shrink-0 items-center gap-1.5 text-label text-accent-fg">
+                        <Check className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">In this video</span>
+                      </span>
+                    ) : (
+                      <Button icon={busy ? Loader2 : undefined} disabled={!!adding} onClick={() => void (project ? useIt(recording) : makeVideo(recording))}>
+                        {project ? "Use in this video" : "Make a video"}
+                      </Button>
+                    )}
+                    <Menu
+                      label={`More for ${recording.name}`}
+                      align="right"
+                      entries={[
+                        { label: "Make a new video from it", icon: FilePlus2, onSelect: () => void makeVideo(recording), disabled: !!adding || now },
+                        { label: `Show in ${FILE_MANAGER}`, icon: Folder, onSelect: () => onShowFolder(recording.path) },
+                      ]}
+                      trigger={({ open, toggle, ref }) => <IconButton ref={ref} icon={EllipsisVertical} label={`More for ${recording.name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </Page>
+  );
+};

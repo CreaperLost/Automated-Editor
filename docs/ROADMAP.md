@@ -20,15 +20,15 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 2. Reliable agent, fewer tokens | In order: [EVAL-1](#eval-1), then what is left of [AUTO-4](#auto-4) (**talk**: George picks the next piece) |
 | 3. Styles, and copying them from videos | [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
-| 5. Gaming | [GAM-1](#gam-1): George looks at new clips, [HYP-1](#hyp-1) |
-| 6. Aero Studio: recorder link, home, the two channels, the name | [STU-4](transition-to-aero-studio.md#stu-4), [STU-2](transition-to-aero-studio.md#stu-2), [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
+| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
 | 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
-**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming and the recorder inside the
-app ([STU-11](transition-to-aero-studio.md#stu-11), [STU-5](transition-to-aero-studio.md#stu-5), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
+**Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
+([STU-11](transition-to-aero-studio.md#stu-11), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
 
 Any time, outside the order: [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
@@ -107,14 +107,6 @@ likes at least as much, with a test for each rule moved.
     built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
   - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
-- <a id="kit-14"></a>**KIT-14, the clean-up.** [Part 1](architecture.md#kit-14-built) and
-  [part 2](architecture.md#kit-14-part-2) (Broadsheet goes) are built.
-  <a id="kit-14-list"></a>**What nothing uses, or repeats another** (looked up 24 Dec in the code, the presets and the names of George's saved styles):
-  - **Keep:** the nine overlays, `rank`, `arrow`, `app-click`, `device`, `shortcut` and `timeline-cut`. No preset names
-    them, but the agent and George can add them, and each does something no other does.
-  - **Keep, already hidden:** `blank`, the start for a graphic written by hand.
-  - **Keep:** the grounds `dot-grid` and `glow` (under 1 KB) and the four picture sets of 60 (light, dark, editorial, neon; 6 MB
-    together). They repeat the same things on purpose, one set for each kind of look.
 
 <a id="res"></a>
 ### What video research still misses
@@ -156,8 +148,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
-- <a id="gam-1"></a>**GAM-1, clips from gameplay.** Framing works (George, 24 Dec), and everything found on the two clips of three myths
-  is [built](architecture.md#gam-1-built), changing one piece of a clip included. Left: George's look, on a new build.
 
 <a id="fcl"></a>
 ## Faceless videos
@@ -191,7 +181,15 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 
 One app for ideas, recording, live, editing, thumbnails and publishing. The plan, steps and the
 [Research tab](transition-to-aero-studio.md#trk) are in [Transition to Aero Studio](transition-to-aero-studio.md).
-Building waits for George's word.
+George's go came on 25 December: first the menu, then recording in the app.
+
+- <a id="aero-studio"></a>**STU-5, the rest of recording in the app (S-M).** The side bar, Home, the Record page and recording from it
+  on Windows are [built](architecture.md#stu-5-built). It needs AeroShoot 0.2.0: the branch `claude/studio-control` in its
+  repository, not merged and not installed. Left:
+  - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
+  - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
+  - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
+  - The Mac: the page opens AeroShoot there, and can't drive it.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio (M-L). Talk first.** George: "simple and fast to use and focuses on the essence".
   In go pictures of who or what is in it, reference thumbnails whose style is copied (never their words or
@@ -352,4 +350,16 @@ No new app code is expected.
 Built and tested; each needs his eyes, ears or PC, on one new installer. They block nothing. New checks go here
 with their click path. "Ask your agent" means Claude Code or Codex with the app open.
 
-No check is waiting. What he still judges is with its item: [GFX-13](#gfx-13).
+What he still judges is with its item: [GFX-13](#gfx-13).
+
+- **Recording from the app (STU-5).** Needs AeroShoot 0.2.0. Side bar › **Record** › **Tutorial**, pick the screen, camera and
+  microphone › **Start recording**, talk for a minute › **End recording** › **Make a video**. Are picture, camera and sound
+  there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
+  minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
+  **Page Down**. Is the whole recording under **Your recordings**?
+- **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
+  click the house in the side bar, then the scissors: is the edit exactly as you left it?
+  [Where each old button went](transition-to-aero-studio.md#where-it-went).
+- <a id="gam-1"></a>**Clips from gameplay (GAM-1).** Everything found on the two clips of three myths is
+  [built](architecture.md#gam-1-built). Ask your agent for a new clip of three myths from the GTA 6 edit. Are they numbered 1, 2, 3,
+  is what he talks about in the picture, and is there no black moment?
