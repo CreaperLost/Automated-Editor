@@ -647,7 +647,15 @@ fn comparable(text: &str) -> String {
         .collect()
 }
 
-/// Whether the words up to here are a finished sentence, so the same words after it were most
+/// Words people say twice on purpose ("πω πω", "ωχ ωχ", "σιγά σιγά", "no no"), as
+/// [`crate::transcript::edit::normalize`] writes them: 10 of 12 warnings on a Greek edit were
+/// these (24 Dec).
+const SAID_IN_PAIRS: &str =
+    "πω ωχ ωπ ωπα οπα ω ωω α αχ χα χι χο μπα βου μπαμ σιγα λιγο πολυ γρηγορα \
+    ελα αντε παμε ναι οχι καλα πρωτα ισα μολις μπραβο ωραια \
+    no yes yeah oh wow ha haha hey bye okay ok go very really boom";
+
+/// The words up to here are a finished sentence, so the same words after it were most
 /// likely meant ("It caught fire. It caught fire!", "No? No, only...").
 fn ends_sentence(text: &str) -> bool {
     let text = text.trim_end_matches(|c: char| c.is_whitespace() || "\"'”’»)".contains(c));
@@ -684,6 +692,14 @@ fn said_twice(out: &mut Builder, pieces: &[Piece], words: &[(u64, u64, &str)]) {
         let Some(n) = longest else {
             continue;
         };
+        // "Πω ‖ πω": a pause between the two was cut, not a false start.
+        let in_pairs = |word: &String| {
+            let word = crate::transcript::edit::normalize(word);
+            SAID_IN_PAIRS.split_whitespace().any(|w| w == word)
+        };
+        if after[..n].iter().all(in_pairs) {
+            continue;
+        }
         let phrase = after[..n].join(" ");
         out.push(
             Kind::SaidTwice,
@@ -2614,6 +2630,11 @@ mod tests {
             (["Λοιπόν", "όχι;"], ["Όχι,", "μόνο"], false),
             (["it", "was"], ["it", "was"], true),
             (["I", "was..."], ["I", "was"], true),
+            // Said in pairs, however it is written.
+            (["και", "πω,"], ["πω", "φίλε"], false),
+            (["πάμε", "Σιγά"], ["σιγά,", "εδώ"], false),
+            (["and", "no"], ["no,", "wait"], false),
+            (["every", "single"], ["single", "one"], true),
         ] {
             let dir = tempfile::tempdir().unwrap();
             save_words(

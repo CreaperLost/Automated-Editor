@@ -1700,21 +1700,51 @@ pub fn stills_over(
 
 /// How long renders take on this computer (KIT-12): the plan board says what each graphic will
 /// cost before it is added. Kept as render seconds per second of graphic at 1920x1080 and 30
-/// fps, a running average over the renders made here.
+/// fps, for the last renders made here. What counts is the middle one: an average told 50 min
+/// for a 7 min job after a few renders on a busy computer (24 Dec).
 pub mod speed {
     use super::Spec;
     use serde::{Deserialize, Serialize};
 
     /// Before any render was timed here: two templates on George's PC took 5.6 and 7.5 (9 Dec).
     const GUESS: f64 = 6.0;
-    /// The weight a new render has in the average.
-    const WEIGHT: f64 = 0.3;
+    /// How many renders are kept: enough for a few slow ones not to matter, few enough to
+    /// follow a faster renderer.
+    const KEPT: usize = 15;
 
     #[derive(Default, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Speed {
-        seconds_per_second: f64,
-        renders: u64,
+        /// Seconds of rendering per second of graphic, the newest last.
+        #[serde(default)]
+        last: Vec<f64>,
+    }
+
+    impl Speed {
+        fn add(&mut self, rate: f64) {
+            self.last.push(rate);
+            let old = self.last.len().saturating_sub(KEPT);
+            self.last.drain(..old);
+        }
+
+        fn rate(&self) -> Option<f64> {
+            let mut sorted = self.last.clone();
+            sorted.sort_by(f64::total_cmp);
+            sorted.get(sorted.len() / 2).copied()
+        }
+    }
+
+    #[test]
+    fn a_few_slow_renders_do_not_change_what_is_told() {
+        let mut speed = Speed::default();
+        assert_eq!(speed.rate(), None);
+        (0..10).for_each(|_| speed.add(4.0));
+        // The computer was busy.
+        (0..4).for_each(|_| speed.add(40.0));
+        assert_eq!(speed.rate(), Some(4.0));
+        // A faster renderer is followed.
+        (0..8).for_each(|_| speed.add(2.0));
+        assert_eq!((speed.rate(), speed.last.len()), (Some(2.0), KEPT));
     }
 
     fn file() -> std::path::PathBuf {
@@ -1738,12 +1768,7 @@ pub mod speed {
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        speed.seconds_per_second = if speed.renders == 0 {
-            rate
-        } else {
-            speed.seconds_per_second * (1.0 - WEIGHT) + rate * WEIGHT
-        };
-        speed.renders += 1;
+        speed.add(rate);
         if let Ok(json) = serde_json::to_vec(&speed) {
             let _ = std::fs::write(file(), json);
         }
@@ -1755,8 +1780,8 @@ pub mod speed {
         let measured = std::fs::read(file())
             .ok()
             .and_then(|b| serde_json::from_slice::<Speed>(&b).ok())
-            .filter(|s| s.renders > 0 && s.seconds_per_second > 0.0);
-        let rate = measured.as_ref().map_or(GUESS, |s| s.seconds_per_second);
+            .and_then(|s| s.rate());
+        let rate = measured.unwrap_or(GUESS);
         (work(spec) * rate, measured.is_some())
     }
 }

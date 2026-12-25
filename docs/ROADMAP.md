@@ -156,9 +156,9 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="hyp-1"></a>**HYP-1, the moment finder on another gameplay video (S).** [Built](architecture.md#hyp-1-built) and tuned on one video, so it is
-  tried on George's next gameplay recording: does the key press rule hold (a real game moment has key presses or a reaction near it)?
-  Four of 16 moments on the GTA 6 edit were only him talking a bit louder: see whether 4 dB (`lively.rs` `LOUD_DB`) is too low.
+- <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
+  video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
+  because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
 - <a id="gam-1"></a>**GAM-1, clips from gameplay.** Framing works (George, 24 Dec), and everything found on the two clips of three myths
   is [built](architecture.md#gam-1-built), changing one piece of a clip included. Left: George's look, on a new build.
 
@@ -225,11 +225,8 @@ Building waits for George's word.
 
 - Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
   run would tell whether that slow creep is real.
-- `check` calls everyday Greek doubles ("πω πω", "ωχ ωχ", "σιγά σιγά") a word said twice at a cut: 10 of its 12 warnings on the
-  24 Dec test edit.
 - White captions over a white page look hollow, only their outline shows (seen in one Afterglow frame, 24 Dec). Afterglow is fixed with
   [STY-2](#sty-2); look at the other styles on a white page too.
-- The time given for drawing graphics can be far too long: 50 min said, 6 min 49 s taken (24 Dec, nine graphics, a busy computer).
 
 ## Later
 
