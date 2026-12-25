@@ -228,6 +228,9 @@ Building waits for George's word.
 - White captions over a white page look hollow in the App style: only their thin outline shows (looked at in every built-in
   style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
   one setting (`softShade`), but it changes the look of George's own style, so he says.
+- Eleven graphics draw a flat background instead of the style's (`--ground`): crossed-out, in-and-out, labelled-picture, levels, picture,
+  profile-card, proof-around, share-grid, table, this-or-that and video-map. In Afterglow they have no glow beside graphics that do
+  (seen 25 Dec). One line each, but it changes them in every style, App too, so each goes through the full check again.
 
 ## Later
 
