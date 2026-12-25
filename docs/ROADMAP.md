@@ -218,6 +218,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 <a id="small-leftovers"></a>
 ## Small leftovers
 
+- **Cleaned voice files stay in the Temp folder** (found 25 Dec: 861 files, 3.8 GB in a week). `media/declick.rs` deletes them only
+  when the app's window closes the normal way (`declick::shutdown`); `serve`, `render`, the tests and a forced close leave theirs. Clear
+  the old ones at start, leaving alone those another running copy uses.
 - Memory: no big leak in two hours of heavy use (24 Dec), but the app's average rose about 27 MB an hour, give or take 30. A longer
   run would tell whether that slow creep is real.
 - White captions over a white page look hollow in the App style: only their thin outline shows (looked at in every built-in
