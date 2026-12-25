@@ -10377,12 +10377,20 @@ mod tests {
         // The lesson's 4 s and the clip's few seconds: each check measures its own length.
         let length = |report: &str| report.contains("0:04");
         assert!(length(&video) && !length(&short), "{video}\n{short}");
-        let refused = call(
+        // Its fixes are made on its own timeline: the video keeps its cuts.
+        let sequence =
+            || with_reader(ctx.state, |reader| Ok(reader.document().sequence.clone())).unwrap();
+        let had = sequence();
+        let fixed = call(
             &ctx,
             "check",
             json!({ "short": "Next step", "fix": ["all"] }),
         );
-        assert!(refused.unwrap_err().contains("own timeline"));
+        assert!(
+            fixed.as_ref().is_ok() || fixed.as_ref().is_err_and(|e| e == "Nothing to fix"),
+            "{fixed:?}"
+        );
+        assert_eq!(sequence(), had);
     }
 
     #[test]

@@ -243,7 +243,10 @@ pub const INK: &str = "broadsheet";
 
 /// The look a graphic's pictures take in `document`: its own style's when it wears one, the ink
 /// engravings in a faceless video (they are drawn for its subjects), else the project style's.
-pub fn look_of(document: &crate::project::EditDocument, own_style: Option<&str>) -> &'static Look {
+pub fn look_of(
+    document: &crate::project::revision::EditDocument,
+    own_style: Option<&str>,
+) -> &'static Look {
     if own_style.is_none() && crate::preset::of(document).faceless.is_some() {
         if let Some(ink) = look(INK) {
             return ink;
@@ -562,7 +565,7 @@ mod tests {
         assert_eq!(look_for(&glow, light).id, "dark");
         // A faceless video takes the engravings in any style; a graphic with a style of its
         // own takes that one's look.
-        let mut document = crate::project::EditDocument {
+        let mut document = crate::project::revision::EditDocument {
             style: crate::style::AFTERGLOW.into(),
             preset: crate::preset::FACELESS_SHORT.into(),
             ..Default::default()

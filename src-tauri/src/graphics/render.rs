@@ -2162,6 +2162,15 @@ mod tests {
                 .unwrap_or_default();
             let asset = super::super::create(root.path(), template.name, None, &own).unwrap();
             let dir = super::super::folder(root.path(), &asset.id);
+            // `GATE_LIVE=1` draws the file as it is on disk now, so a fix needs no new build.
+            if std::env::var_os("GATE_LIVE").is_some() {
+                let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("graphics/templates")
+                    .join(template.name)
+                    .join("index.html");
+                let html = std::fs::read(file).unwrap();
+                super::super::write_file(&dir, "index.html", &html).unwrap();
+            }
             let cache = super::super::cache_folder(root.path(), &asset.id);
             for (shape, (width, height)) in [("wide", (1920, 1080)), ("tall", (1080, 1920))] {
                 let mut spec = spec(&dir, &cache, 4_000_000);

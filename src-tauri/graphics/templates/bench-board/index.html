@@ -24,6 +24,8 @@
       html,
       body {
         margin: 0;
+        /* The script measures its boxes, so they need the frame's height from the start. */
+        height: 100%;
         background: transparent;
       }
       #root {
@@ -331,7 +333,7 @@
       places.slice(1).forEach((to, i) => {
         const from = places[i];
         const [ax, ay, bx, by] = [from.x + width / 2, from.y + height / 2, to.x + width / 2, to.y + height / 2];
-        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const path = document.createElementNS(document.getElementById("way").namespaceURI, "path");
         const bend = from.y === to.y ? 0 : (by - ay) / 2;
         path.setAttribute("d", bend ? `M${ax} ${ay}C${ax} ${ay + bend} ${bx} ${by - bend} ${bx} ${by}` : `M${ax} ${ay}L${bx} ${by}`);
         document.getElementById("way").append(path);
