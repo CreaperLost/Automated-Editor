@@ -301,6 +301,20 @@ pub fn graphic_spans(sequence: &Sequence, assets: &[Asset]) -> Vec<(u64, u64)> {
     )
 }
 
+/// What cutting `ranges` really takes out: a cut never goes through a graphic.
+pub fn cut_outside_graphics(
+    sequence: &Sequence,
+    assets: &[Asset],
+    ranges: &[(u64, u64)],
+) -> Vec<(u64, u64)> {
+    let spans = graphic_spans(sequence, assets);
+    let mut kept = crate::ranges::subtract(ranges, &spans);
+    if kept != ranges {
+        kept.retain(|(a, b)| b - a >= super::MIN_PIECE_US);
+    }
+    kept
+}
+
 /// A cut that reaches into a graphic keeps only what lies outside every graphic.
 fn around_graphics(
     sequence: &Sequence,
@@ -310,15 +324,13 @@ fn around_graphics(
     let SequenceEdit::DeleteRange { ranges, ripple } = edit else {
         return Ok(None);
     };
-    let spans = graphic_spans(sequence, assets);
     let asked: Vec<(u64, u64)> = ranges.iter().map(|r| (r.start_us, r.end_us)).collect();
-    let kept = crate::ranges::subtract(&asked, &spans);
+    let kept = cut_outside_graphics(sequence, assets, &asked);
     if kept == asked {
         return Ok(None);
     }
     let kept: Vec<EditedRange> = kept
         .into_iter()
-        .filter(|(a, b)| b - a >= super::MIN_PIECE_US)
         .map(|(start_us, end_us)| EditedRange { start_us, end_us })
         .collect();
     if kept.is_empty() {
@@ -2089,7 +2101,11 @@ mod tests {
         // Wholly inside: refused.
         let inside = apply(&seq, &assets, &cut(&[(4 * S + 200_000, 5 * S)])).unwrap_err();
         assert_eq!(inside, GRAPHIC_IN_THE_WAY);
-        // Across both edges: only the parts outside go.
+        // Across both edges: only the parts outside go, and that is what is said beforehand.
+        assert_eq!(
+            cut_outside_graphics(&seq, &assets, &[(3 * S, 7 * S)]),
+            [(3 * S, 4 * S), (6 * S, 7 * S)]
+        );
         let seq = run(&seq, &assets, cut(&[(3 * S, 7 * S)]));
         assert_eq!(seq.duration_us(), 8 * S);
         let (_, clip) = seq.clip(&graphic).unwrap();

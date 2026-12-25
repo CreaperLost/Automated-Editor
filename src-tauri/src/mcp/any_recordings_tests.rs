@@ -155,6 +155,31 @@ fn one_batch_cuts_words_of_several_recordings() {
     assert!(left.iter().all(|w| w.3 != "next"), "{left:?}");
 }
 
+/// 25 Dec: a cut over graphics said 0:37 and left 2:46, as it never goes through one.
+#[test]
+fn a_cut_over_a_graphic_says_what_it_really_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((host, _)) = six(dir.path()) else {
+        return;
+    };
+    let ctx = Ctx::new(&host, "test", true);
+    let graphic = json!({ "template": "key-point", "atUs": 5 * S, "lengthUs": 2 * S });
+    call(&ctx, "graphic_add", json!({ "items": [graphic] })).unwrap();
+    let before = length(&ctx);
+    let said = call(
+        &ctx,
+        "propose_cuts",
+        json!({ "expectedRevision": revision(&ctx), "reason": "r",
+                "cuts": [{ "startUs": 4 * S, "endUs": 12 * S }] }),
+    )
+    .unwrap();
+    assert!(
+        said.contains("6.0 s shorter") && said.contains("2.0 s of that stays"),
+        "{said}"
+    );
+    assert_eq!(length(&ctx), before - 6 * S);
+}
+
 #[test]
 fn chapters_fixes_and_the_plan_take_words_of_every_recording() {
     let dir = tempfile::tempdir().unwrap();

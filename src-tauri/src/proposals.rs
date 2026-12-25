@@ -622,8 +622,22 @@ pub fn propose_cuts(
         ranges.extend(cuts);
         items.push(item);
     }
-    let removed = merge(ranges);
-    let summary = cuts_summary(document, speech.as_ref(), &items, &removed);
+    let asked = merge(ranges);
+    let removed =
+        crate::sequence::edit::cut_outside_graphics(&document.sequence, &document.assets, &asked);
+    let mut summary = cuts_summary(document, speech.as_ref(), &items, &removed);
+    let length = |cuts: &[(u64, u64)]| cuts.iter().map(|(a, b)| b - a).sum::<u64>();
+    let stays = length(&asked) - length(&removed);
+    if stays > 0 {
+        summary.insert(
+            1,
+            format!(
+                "{:.1} s of that stays, where a graphic plays: a cut never goes through one. \
+                 Move or remove the graphic first to cut it.",
+                stays as f64 / 1e6
+            ),
+        );
+    }
     proposals.add(Batch {
         id: String::new(),
         agent: agent.to_string(),
