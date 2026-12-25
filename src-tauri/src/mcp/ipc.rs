@@ -20,7 +20,7 @@ impl std::fmt::Display for Endpoint {
 pub trait Stream: AsyncRead + AsyncWrite + Send + Unpin + 'static {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin + 'static> Stream for T {}
 
-pub use imp::{connect, default_endpoint, Listener};
+pub use imp::{account_endpoint, connect, default_endpoint, Listener};
 
 /// Debug builds only: `AEROEDITS_MCP_DEV=<name>` gives a development copy (and the bridge
 /// agents start from it) an endpoint of its own, so it runs beside the installed app, which
@@ -126,6 +126,12 @@ mod imp {
             UserSid::current()?.text()?,
             super::dev_suffix()
         )))
+    }
+
+    /// The pipe `name` of this account: AeroShoot's, which this app connects to as a client.
+    pub fn account_endpoint(name: &str) -> Result<Endpoint, String> {
+        let account = UserSid::current()?.text()?;
+        Ok(Endpoint(format!(r"\\.\pipe\{name}-{account}")))
     }
 
     /// Security attributes that let only this account open the pipe: no one else, not even
@@ -281,6 +287,11 @@ mod imp {
         let dir = crate::transcript::settings::config_dir().join("agents");
         let name = format!("mcp{}.sock", super::dev_suffix());
         Ok(Endpoint(dir.join(name).to_string_lossy().into_owned()))
+    }
+
+    /// Only on Windows so far: AeroShoot listens for this app there.
+    pub fn account_endpoint(_name: &str) -> Result<Endpoint, String> {
+        Err("AeroShoot can only be driven on Windows".into())
     }
 
     fn private_dir(dir: &Path) -> Result<(), String> {

@@ -9,6 +9,8 @@ import { StatusBar } from "./components/navigation/StatusBar";
 import { SideBar } from "./components/navigation/SideBar";
 import { OverEditor, Page } from "./components/navigation/Page";
 import { HomePage, NewVideoMenu, type NewVideoActions } from "./components/home/HomePage";
+import { RecordingPill } from "./components/record/RecordingPill";
+import { followRecorder } from "./stores/recorderStore";
 import { Button, Notice, cn } from "./components/ui";
 import { followJobs } from "./stores/jobsStore";
 import { finishBeforeClosing, watchChanges } from "./lib/closing";
@@ -41,6 +43,7 @@ type UploadAsk = { projectHandle: string; target: string; file: string; release:
 
 const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
+const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
 );
@@ -81,6 +84,7 @@ export const App: React.FC = () => {
   const [exportDestination, setExportDestination] = useState("");
   const [exportJob, setExportJob] = useState<ExportStatus>();
   useEffect(followJobs, []);
+  useEffect(followRecorder, []);
   // Closing the window saves what is still being changed first.
   useEffect(() => {
     const stops = [watchChanges(), listenTo("aeroedits-closing", () => void finishBeforeClosing().finally(() => api.windowClose()))];
@@ -217,7 +221,7 @@ export const App: React.FC = () => {
     if (!(open.openedProject && open.projectPath && samePath(open.projectPath, video.path)) && !(await openPath(video.path))) return;
     const handle = useProjectStore.getState().openedProject?.projectHandle;
     if (goes === "upload" && handle) useExportPage.getState().show(handle, ["video"], 2);
-    go("edit");
+    go(goes === "record" ? "record" : "edit");
   };
 
   const handleOpenFolder = async () => {
@@ -338,7 +342,9 @@ export const App: React.FC = () => {
 
   return (
     <div className="relative flex h-screen w-screen flex-col-reverse overflow-hidden bg-studio-950 text-studio-100 select-none sm:flex-row sm:pl-14">
-      <SideBar narrow={narrow} />
+      <SideBar narrow={narrow}>
+        <RecordingPill narrow={narrow} />
+      </SideBar>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {error && (
           <Notice tone="danger" onDismiss={() => setError(undefined)} className={besideBar && "sm:pl-46"}>
@@ -404,6 +410,21 @@ export const App: React.FC = () => {
               ) : (
                 <HomePage busy={busy} onGo={(video, goes) => void goTo(video, goes)} onShowFolder={(target) => void showInFileManager(target)} {...newVideo} />
               )}
+            </OverEditor>
+          )}
+          {section === "record" && (
+            <OverEditor key="record" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <RecordPage
+                  onChangeVideo={() => go("home")}
+                  onOpenEdit={() => go("edit")}
+                  onOpened={(opened) => {
+                    loadOpenedProject(opened, opened.projectPath ?? "");
+                    setExportDestination("");
+                  }}
+                  onShowFolder={(target) => void showInFileManager(target)}
+                />
+              </Suspense>
             </OverEditor>
           )}
           {section === "edit" && !project && (

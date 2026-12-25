@@ -125,15 +125,15 @@ first time can take up to 24 hours.
 ## What does change
 
 [Product](product.md#out-of-scope) says "no screen recorder inside the editor". George's request
-replaces that for Aero Studio. The line changes when STU-5 is built.
+replaces that for Aero Studio: the line now rules out only recording in the editor's own process.
 
 ## The recorder
 
 AeroShoot and AeroEdits are both Tauri 2 apps with a Rust core and a React front end, and already
 share the `.aero` format. Read on 23 Dec: AeroShoot has about 23,000 lines of Rust and its own
 repository. Its interface uses React 18, Vite 5 and Tailwind 3; the editor uses React 19, Vite 8
-and Tailwind 4. It takes no command-line options, so another app can open it but cannot tell it
-what to record.
+and Tailwind 4. It took no command-line options, so another app could open it but not tell it
+what to record; version 0.2.0 can be [driven](architecture.md#stu-5-built).
 
 **Rule: recording always runs in its own process.** It raises its own priority and must not drop
 frames in a game. The editor uses the graphics card, holds a lot of memory, and can hang. A frozen
@@ -161,17 +161,16 @@ tests; George's review, a build of the installer and GitHub's checks come on top
 | <a id="stu-9"></a>STU-9 | **Channels: The Aero and Aero.** Add, edit, switch, "All channels"; a new video takes the channel's preset, style, language, research profile and accounts; every video, idea and post stores its channel; existing projects are sorted once by George | A new video in each starts with the right look, and neither shows the other's ideas or videos | 2–3 h |
 | <a id="stu-3"></a>STU-3 | **Thumbnails and Publish pages.** Thumbnails: the video's drawings side by side, photos, redraw with a note, choose one, see it at phone size. Publish: title, description, chapters, channel, private or scheduled, and past uploads with their state | Both do all that Export does, on the same saved package; no paid call without a click and its price | 3–4 h |
 | <a id="stu-10"></a>STU-10 | **Formats and places.** Posts per video; TikTok and Instagram through Zernio; a caption per place; the checks per place | One short goes to three places from one page with mocked replies; a real one only when George says so | 3–4 h |
-| <a id="stu-4"></a>STU-4 | **Record link**, as above | A recording made from the Record page reaches its project in two clicks | 1–2 h |
+| <a id="stu-4"></a>STU-4 | **[Built 25 Dec](architecture.md#stu-4-built).** **Record link**, as above | A recording made from the Record page reaches its project in two clicks | 1–2 h |
 | <a id="stu-6"></a>STU-6 | **Ideas.** [TRK-1 to TRK-6](#trk), shown as the Ideas section instead of a tab beside Edit. "Make it" creates the video with its record list, which the Record page shows as a checklist | The acceptance checks of TRK-1 to TRK-6 | 7–10 h |
 | <a id="stu-7"></a>STU-7 | **How my videos do.** Views of George's own uploads from public data (the same source as TRK-1, no sign-in): each against the channel's usual, in Publish and in Ideas | Numbers match the public YouTube page on the day | 1–1.5 h |
 | <a id="stu-11"></a>STU-11 | **Live: before and after.** The Live section, stream plans, finished streams, "Find the best moments" | A finished stream of 2 hours gives clips George would post, without him scrubbing through it | 3–4 h |
 | <a id="stu-8"></a>STU-8 | **The name.** Window title, installer, icon, start menu and docs. Internal names stay | An update over AeroEdits keeps projects, keys, styles and agents working, and leaves one app installed, not two | 1–1.5 h |
-| <a id="stu-5"></a>STU-5 | **Recorder joined**, as above, only if the link is not enough | A one-hour game recording drops no more frames than AeroShoot alone, and survives the editor being closed by force | 4–8 h, plus George's recordings to test it |
+| <a id="stu-5"></a>STU-5 | **[Built in part 25 Dec](architecture.md#stu-5-built)**; [what is left](ROADMAP.md#aero-studio). **Recorder joined**, as above; moved up by George, 25 Dec | A one-hour game recording drops no more frames than AeroShoot alone, and survives the editor being closed by force | 4–8 h, plus George's recordings to test it |
 | <a id="stu-12"></a>STU-12 | **Live: on air.** Stream from the recorder with the channel's key, recording at the same time; a private test stream; a clear on-air sign; reconnect when the internet drops | A one-hour private stream with no break, a clean recording beside it, and the game no slower than when only recording | 6–10 h, plus George's test streams |
 
 **Order:** the [Roadmap's table](ROADMAP.md#the-order-george-23-dec) decides (George, 24 Dec):
-STU-4, STU-2, STU-9 and STU-8, then STU-10 (from today's Export page), STU-3, STU-6 and STU-7. STU-11, 5 and 12 (live, and the
-recorder inside the app) are for later. IDs are fixed. Channels come right after the shell, because
+STU-4, STU-2, STU-9 and STU-8, then STU-10 (from today's Export page), STU-3, STU-6 and STU-7. STU-11 and 12 (live) are for later; STU-5 was moved up on 25 Dec. IDs are fixed. Channels come right after the shell, because
 adding them later would mean reworking every page.
 
 Sizes, in the first plan's groups:

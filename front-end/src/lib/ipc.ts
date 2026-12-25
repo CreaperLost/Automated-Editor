@@ -10,6 +10,8 @@ import {
   PresetWorkflow,
   OpenedProject,
   HomeVideo,
+  RecorderView,
+  RecordingFile,
   ColorSet,
   PublishAccounts,
   PublishPackage,
@@ -214,6 +216,19 @@ export const api = {
   homeVideos: (recent: string[]) => invokeTauri<HomeVideo[]>("home_videos", { recent }),
   /** A project's or a recording's picture as a data URL, or null. */
   homePicture: (path: string) => invokeTauri<string | null>("home_picture", { path }),
+  /** The recordings AeroShoot saved, newest first. */
+  recordingsList: () => invokeTauri<RecordingFile[]>("recordings_list"),
+  /** Puts a recording at the end of the open video. */
+  projectRecordingAdd: (projectHandle: string, path: string) => invokeTauri<OpenedProject>("project_recording_add", { projectHandle, path }),
+  /** How AeroShoot stands, without starting it. */
+  recorderView: () => invokeTauri<RecorderView>("recorder_view"),
+  /** Connects to AeroShoot, starting it without a window if needed. */
+  recorderConnect: () => invokeTauri<RecorderView>("recorder_connect"),
+  recorderAsk: <T>(request: { cmd: string } & Record<string, unknown>) => invokeTauri<T>("recorder_ask", { request }),
+  /** The Record page closed: an idle recorder may quit. */
+  recorderLetGo: () => invokeTauri<void>("recorder_let_go"),
+  /** Opens AeroShoot's own window. */
+  recorderOpen: () => invokeTauri<void>("recorder_open"),
   closeProject: (projectHandle: string) => invokeTauri<void>("close_project", { projectHandle }),
   /** A sound's whole waveform (`<asset>.<stream>`), a bar every 20 ms or so, on its own time;
    *  each clip draws its part. */

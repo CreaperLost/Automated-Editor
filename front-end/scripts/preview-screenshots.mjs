@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -71,6 +71,16 @@ try {
     await page.getByRole("button", { name: "New video" }).click();
     await shot("1-home-new-video");
     await page.keyboard.press("Escape");
+    // Record (STU-4, STU-5) with no video open, and with a recorder too old to be driven.
+    await sections.getByRole("button", { name: "Record" }).click();
+    await page.getByRole("button", { name: "Start recording" }).waitFor();
+    await shot("1-record");
+    await sections.getByRole("button", { name: "Home" }).click();
+    await page.evaluate(() => window.__mock.recorder("old"));
+    await sections.getByRole("button", { name: "Record" }).click();
+    await page.getByRole("button", { name: "Open recorder" }).waitFor();
+    await shot("1-record-old");
+    await page.evaluate(() => window.__mock.recorder("ready"));
     await sections.getByRole("button", { name: "Edit" }).click();
     await page.getByText("No video is open").waitFor();
     await shot("1-edit-no-video");
@@ -91,8 +101,18 @@ try {
     await sections.getByRole("button", { name: "Home" }).click();
     await page.getByText("Open now").waitFor();
     await shot("2-home-video-open");
+    // Record for the open video: gaming with its settings, then a recording that shows in Edit too.
+    await sections.getByRole("button", { name: "Record" }).click();
+    await page.getByRole("radio", { name: /^Gaming/ }).click();
+    await page.getByRole("region", { name: "New recording" }).getByRole("button", { name: /^More settings/ }).click();
+    await shot("2-record");
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await page.getByRole("button", { name: "End recording" }).waitFor();
+    await shot("2-record-recording");
     await sections.getByRole("button", { name: "Edit" }).click();
     await page.getByText("Open now").waitFor({ state: "detached" });
+    await shot("2-editor-recording");
+    await page.evaluate(() => window.__mock.recorder("ready"));
     // The Preset menu (UI-14): every name whole, long hints on their own line.
     const preset = page.getByTitle("What the app and the agent do for this kind of video").first();
     if (await preset.isVisible()) {

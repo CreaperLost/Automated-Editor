@@ -204,9 +204,14 @@ One app for ideas, recording, live, editing, thumbnails and publishing. The plan
 [Research tab](transition-to-aero-studio.md#trk) are in [Transition to Aero Studio](transition-to-aero-studio.md).
 George's go came on 25 December: first the menu, then recording in the app.
 
-- <a id="aero-studio"></a>**Aero Studio, begun 25 Dec** on the branch `claude/aero-studio`, not merged. The side bar and Home
-  ([STU-2](architecture.md#stu-2-built)) are built. Next: the Record page ([STU-4](transition-to-aero-studio.md#stu-4),
-  [STU-5](transition-to-aero-studio.md#stu-5)).
+- <a id="aero-studio"></a>**Aero Studio, begun 25 Dec** on the branch `claude/aero-studio`, not merged. Built: the side bar and Home
+  ([STU-2](architecture.md#stu-2-built)), the Record page ([STU-4](architecture.md#stu-4-built)) and recording from it on
+  Windows ([STU-5](architecture.md#stu-5-built)), which needs AeroShoot 0.2.0: the branch `claude/studio-control` in its
+  repository, not merged and not installed. Left of STU-5:
+  - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
+  - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
+  - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
+  - The Mac: the page opens AeroShoot there, and can't drive it.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio (M-L). Talk first.** George: "simple and fast to use and focuses on the essence".
   In go pictures of who or what is in it, reference thumbnails whose style is copied (never their words or
@@ -365,6 +370,11 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 What he still judges is with its item: [GFX-13](#gfx-13) and [GTA-2](#gta-2).
 
+- **Recording from the app (STU-5).** Needs AeroShoot 0.2.0. Side bar › **Record** › **Tutorial**, pick the screen, camera and
+  microphone › **Start recording**, talk for a minute › **End recording** › **Make a video**. Are picture, camera and sound
+  there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
+  minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
+  **Page Down**. Is the whole recording under **Your recordings**?
 - **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
   click the house in the side bar, then the scissors: is the edit exactly as you left it?
   [Where each old button went](transition-to-aero-studio.md#where-it-went).

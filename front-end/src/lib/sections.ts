@@ -1,10 +1,10 @@
-import { Clapperboard, House, ImageIcon, Lightbulb, Radio, Scissors, Upload, type LucideIcon } from "lucide-react";
+import { CircleDot, House, ImageIcon, Lightbulb, Radio, Scissors, Upload, type LucideIcon } from "lucide-react";
 
 /** The sections of the side bar (STU-2), in the order a video goes through them. */
 export const SECTIONS = [
   { id: "home", label: "Home", icon: House, title: "Your videos and what each one needs next", ready: true },
   { id: "ideas", label: "Ideas", icon: Lightbulb, title: "What to make next", ready: false },
-  { id: "record", label: "Record", icon: Clapperboard, title: "Record, and put recordings in a video", ready: false },
+  { id: "record", label: "Record", icon: CircleDot, title: "Record, and put recordings in a video", ready: true },
   { id: "live", label: "Live", icon: Radio, title: "Plan a stream, and make videos from one", ready: false },
   { id: "edit", label: "Edit", icon: Scissors, title: "Edit the open video", ready: true },
   { id: "thumbnails", label: "Thumbnails", icon: ImageIcon, title: "Draw and choose thumbnails", ready: false },

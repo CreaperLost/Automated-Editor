@@ -126,7 +126,8 @@ measured evidence that AeroEdits lacks something.
 
 ## Out of scope
 
-No second renderer, public marketplace, screen recorder inside the editor, automatic folder
+No second renderer, public marketplace, recording in the editor's own process (AeroShoot records,
+[driven from the Record page](architecture.md#stu-5-built)), automatic folder
 watch, automatic secret detection or translated subtitles (DLV-4, dropped 1 Nov). Avatars, live collaboration, cloud rendering and an expanded model
 catalogue are deferred. Re-voicing/lip sync stay paused until a suitable local, commercially
 licensed stack exists. After Effects integration is not scheduled.

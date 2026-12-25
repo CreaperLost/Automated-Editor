@@ -362,18 +362,6 @@ pub fn recordings(parent: &Path) -> Vec<Recording> {
     found
 }
 
-/// The first free "<video> - Part N" in `parent`, as George names the parts of a video.
-pub fn next_part(parent: &Path, video: &str) -> String {
-    let taken: HashSet<String> = folders_in(parent)
-        .iter()
-        .map(|f| folder_label(f).trim_end_matches(".aero").to_lowercase())
-        .collect();
-    (1..)
-        .map(|n| format!("{video} - Part {n}"))
-        .find(|name| !taken.contains(&name.to_lowercase()))
-        .unwrap_or_default()
-}
-
 /// Where a folder's picture comes from: an image, or a video and the time in it.
 enum Picture {
     Image(PathBuf),
@@ -616,15 +604,6 @@ mod tests {
         assert!(!shown.camera && !shown.computer_sound);
         assert_eq!(shown.duration_us, 6_000_000);
         assert_eq!(std::fs::read_dir(&take).unwrap().count(), before);
-    }
-
-    #[test]
-    fn the_next_part_is_the_first_free_number() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(next_part(dir.path(), "GTA 6"), "GTA 6 - Part 1");
-        std::fs::create_dir(dir.path().join("GTA 6 - Part 1")).unwrap();
-        std::fs::create_dir(dir.path().join("gta 6 - part 2.aero")).unwrap();
-        assert_eq!(next_part(dir.path(), "GTA 6"), "GTA 6 - Part 3");
     }
 
     /// The picture comes from the footage, and is kept in the app's cache, not beside it.

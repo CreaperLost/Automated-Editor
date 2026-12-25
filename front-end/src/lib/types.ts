@@ -3122,6 +3122,55 @@ export interface HomeVideo {
   faceless?: "long" | "short";
 }
 
+/** A recording made with AeroShoot. */
+export interface RecordingFile {
+  path: string;
+  name: string;
+  createdAtMs: number;
+  durationUs: number;
+  /** It ended as it should. */
+  finished: boolean;
+  screen: boolean;
+  camera: boolean;
+  microphone: boolean;
+  computerSound: boolean;
+}
+
+/** What AeroShoot can record (its `devices` answer). */
+export interface RecorderDevices {
+  sources: { id: string; name: string; sourceType: "display" | "window" | "application"; width: number; height: number }[];
+  cameras: { id: string; name: string; isDefault: boolean; formats?: { width: number; height: number; fps: number }[] }[];
+  mics: { id: string; name: string; isDefault: boolean }[];
+}
+
+/** How AeroShoot's session stands (its `status` answer); absent values come as null. */
+export interface RecorderSession {
+  state: "idle" | "preparing" | "recording" | "paused" | "stopping" | "completed" | "error";
+  elapsedUs: number;
+  projectPath?: string | null;
+  firstTerminalError?: { message: string } | null;
+  micLastSampleAgeMs?: number | null;
+  cameraLastSampleAgeMs?: number | null;
+  /** Its own window is open. */
+  window: boolean;
+  /** Page Up starts what is chosen. */
+  armed: boolean;
+  /** Page Up and Page Down belong to this recording. */
+  keys: boolean;
+  problem?: string | null;
+  /** The recording that ended last. */
+  finished?: { projectPath: string; durationUs: number } | null;
+}
+
+export interface RecorderView {
+  installed: boolean;
+  version?: string;
+  /** It can be driven from the Record page; else it is only opened. */
+  driven: boolean;
+  /** While connected. */
+  session?: RecorderSession;
+}
+
 export interface McpStatus {
   enabled: boolean;
   /** Agents' proposals are accepted as they arrive. */
