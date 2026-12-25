@@ -5003,12 +5003,10 @@ fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let mut on = None;
     if let Some(wanted) = &args.short {
         let fixing = args.fix.as_ref().is_some_and(|ids| !ids.is_empty());
-        if fixing {
-            if crate::shorts::is_vertical(wanted) {
-                return Err("The 9:16 version is the video's edit: fix it on the video \
-                     (`check` with `fix`, no `short`), then check the 9:16 version again"
-                    .into());
-            }
+        if fixing && crate::shorts::is_vertical(wanted) {
+            return Err("The 9:16 version is the video's edit: fix it on the video \
+                 (`check` with `fix`, no `short`), then check the 9:16 version again"
+                .into());
         }
         if crate::shorts::is_vertical(wanted) {
             let report = commands::project_check_whole(
