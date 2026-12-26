@@ -1,0 +1,134 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    box-sizing: border-box;
+    user-select: none;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  input,
+  textarea {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+}
+
+@layer components {
+  .device-selectors-grid {
+    display: contents;
+  }
+
+  .device-control-card > div:nth-child(2) {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .device-control-card svg:last-child {
+    flex: 0 0 auto;
+  }
+
+  .source-permission-issue {
+    display: block;
+    width: 100%;
+    margin-top: 0.25rem;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: rgb(253 164 175);
+    font-size: 0.625rem;
+  }
+
+  .source-permission-issue:hover,
+  .source-permission-issue:focus-visible {
+    color: rgb(254 205 211);
+    text-decoration: underline;
+  }
+
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid rgb(129 140 248);
+    outline-offset: 2px;
+  }
+
+  .device-dropdown-panel {
+    max-width: calc(100vw - 1.5rem);
+  }
+
+  /* Record scene: preview on the left, options and record controls on the
+     right. The native AppKit preview draws above all web content, so the
+     sidebar (and its dropdowns) must never overlap the preview column. */
+  .record-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(20rem, 28vw, 24rem);
+  }
+
+  .record-sidebar {
+    border-left: 1px solid theme("colors.studio.800");
+  }
+
+  /* The preview box scales to the largest 16:9 rect that fits the stage in
+     both dimensions, so the native view can never extend past the stage. */
+  .preview-stage {
+    container-type: size;
+  }
+
+  .preview-fit {
+    flex: none;
+    aspect-ratio: 16 / 9;
+    width: min(100cqw, calc(100cqh * 16 / 9), 56rem);
+  }
+
+  .edit-studio-grid {
+    display: grid;
+    grid-template-rows: minmax(18rem, 1.65fr) minmax(12rem, 1fr);
+  }
+
+  /* Narrow windows stack the preview above the options. */
+  @media (max-width: 860px) {
+    .record-layout {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(12rem, 42%) minmax(0, 1fr);
+    }
+
+    .record-sidebar {
+      border-left: 0;
+      border-top: 1px solid theme("colors.studio.800");
+    }
+  }
+
+  @media (max-height: 760px) {
+    .edit-studio-grid {
+      grid-template-rows: minmax(14rem, 1.55fr) minmax(10rem, 1fr);
+    }
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #121215;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2e2e34;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
