@@ -364,7 +364,7 @@ fn gta6() -> Preset {
             },
             "pace": { "changeEveryS": 4, "quietS": 8 },
             // Kept by the app when the agent places them (AUTO-4, George 26 Dec).
-            "limits": { "stickerGapS": 10, "zoomsPerMinute": 6, "memesPerMinute": 2 },
+            "limits": { "stickerGapS": 10, "zoomsPerMinute": 6, "memesPerMinute": 2, "freezeFrames": false },
             "export": { "resolution": "1080p", "quality": "high" }
         })),
         kinds: scenes::myths(),
@@ -953,7 +953,7 @@ mod tests {
         assert!(preset.method.contains("never `protect` the game sound"));
     }
 
-    /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved but the music, 24 dB under the voice since 26 Dec.
+    /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved but the music, 24 dB under the voice since 26 Dec, and no freeze frames (26 Dec).
     #[test]
     fn gta_6_is_what_it_was_on_the_high_energy_preset() {
         let preset = builtin().into_iter().find(|p| p.name == GTA6).unwrap();

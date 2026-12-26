@@ -225,8 +225,8 @@ Once everything else is cut, write the chapters as the rules' Chapters say.
 
 Run `check`. Errors and warnings with a fix: apply them in automatic mode (`fix` with their
 ids), otherwise list them and ask. Notes (such as loudness) are the
-user's call: list them, fix only at the user's word. Then `storyboard` (the rules' Looking at
-the edit) and say what you would do about a tile that looks wrong. Then `status`, and sum
+user's call: list them, fix only at the user's word. The check ends with the storyboard (the
+rules' Looking at the edit): say what you would do about a tile that looks wrong. Then `status`, and sum
 up the edit. Keep four kinds of claim apart, under these headings, and never let one stand in
 for another (a storyboard is not a review of the whole edit; a clean `check` reads the edit, not
 the sound):

@@ -5,6 +5,7 @@
 //! - `stickerGapS`: the least time between two stickers (the `sticker` template).
 //! - `zoomsPerMinute`: snap zooms and camera punches in any minute.
 //! - `memesPerMinute`: meme clips in any minute.
+//! - `freezeFrames: false`: no freeze frame, from the hype pass or the agent (GTA 6, George 23 Dec).
 //!
 //! A preset without one has no such limit (Tutorial). The user placing by hand is never limited.
 use crate::project::revision::EditDocument;
@@ -18,6 +19,8 @@ pub struct Limits {
     pub sticker_gap_us: Option<u64>,
     pub zooms_per_minute: Option<usize>,
     pub memes_per_minute: Option<usize>,
+    /// `freezeFrames: false`: the picture never freezes.
+    pub no_freezes: bool,
 }
 
 pub fn of(document: &EditDocument) -> Limits {
@@ -35,6 +38,10 @@ fn from_choices(limits: Option<&Value>) -> Limits {
         sticker_gap_us: number("stickerGapS").map(|s| (s * 1e6) as u64),
         zooms_per_minute: number("zoomsPerMinute").map(|n| n.round() as usize),
         memes_per_minute: number("memesPerMinute").map(|n| n.round() as usize),
+        no_freezes: limits
+            .and_then(|l| l.get("freezeFrames"))
+            .and_then(Value::as_bool)
+            == Some(false),
     }
 }
 
@@ -177,7 +184,12 @@ mod tests {
                 sticker_gap_us: Some(10 * S),
                 zooms_per_minute: Some(6),
                 memes_per_minute: None,
+                no_freezes: false,
             }
         );
+        let frozen = serde_json::json!({ "freezeFrames": false });
+        assert!(from_choices(Some(&frozen)).no_freezes);
+        let on = serde_json::json!({ "freezeFrames": true });
+        assert!(!from_choices(Some(&on)).no_freezes);
     }
 }
