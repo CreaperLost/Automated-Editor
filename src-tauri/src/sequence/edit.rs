@@ -2126,7 +2126,7 @@ mod tests {
             seq.tracks.push(track);
         };
         add("app", crate::sound_library::TRACK_NAME, true);
-        add("cues", crate::graphic_cues::TRACK_NAME, true);
+        add("hype", crate::hype::TRACK_NAME, true);
         add("mine", "My hits", true);
         add("empty", crate::hype::TRACK_NAME, false);
         let has = |seq: &Sequence, id: &str| seq.track(id).is_some();
@@ -2142,7 +2142,7 @@ mod tests {
         };
         let after = delete(&seq, &["app-clip", "mine-clip"]);
         assert!(!has(&after, "app"), "the app's own track goes");
-        assert!(has(&after, "cues"), "one with clips stays");
+        assert!(has(&after, "hype"), "one with clips stays");
         assert!(has(&after, "mine"), "one the user named stays");
         assert!(has(&after, "empty"), "one that was empty before stays");
     }
