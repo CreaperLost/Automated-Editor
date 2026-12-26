@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Captions, Combine, EyeOff, Pencil, Scissors, Sparkles } from "lucide-react";
 import { Button, type MenuEntry } from "../ui";
 import { api } from "../../lib/ipc";
-import { captionCountsText, captionTrackMeta } from "../../lib/captionCounts";
+import { captionCountsText, captionLeftOut, captionTrackMeta } from "../../lib/captionCounts";
 import type { CaptionCueView, CaptionEdit, CaptionTrackView } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { HeaderRow, ResizeGrip, type TimelineView } from "./timelineShared";
@@ -199,6 +199,8 @@ export function useCaptionLane({
   });
 
   const shown = !!track.trackId;
+  const keyLinesOnly = openedProject?.captions?.keyLinesOnly;
+  const leftOut = track.cues.filter((item) => captionLeftOut(item, keyLinesOnly)).length;
   const minOnScreenMs = openedProject?.captions?.minOnScreenMs ?? 0;
   const header = shown ? (
     <HeaderRow
@@ -207,7 +209,7 @@ export function useCaptionLane({
       tone="caption"
       icon={Captions}
       name="Captions"
-      meta={openedProject?.captions?.enabled ? captionTrackMeta(track.cues.length, track.counts) : "Off in export"}
+      meta={openedProject?.captions?.enabled ? captionTrackMeta(track.cues.length - leftOut, track.counts, leftOut) : "Off in export"}
       title={captionCountsText(track.counts, minOnScreenMs) || undefined}
       grip={<ResizeGrip label="the captions track" height={height} onResize={onResize} />}
       actions={
@@ -251,6 +253,7 @@ export function useCaptionLane({
           const startUs = dragged && dragged.side !== "end" ? item.startUs + dragged.deltaUs : item.startUs;
           const endUs = dragged && dragged.side !== "start" ? item.endUs + dragged.deltaUs : item.endUs;
           const editing = typing?.index === index;
+          const off = captionLeftOut(item, keyLinesOnly);
           return (
             <div
               key={`${item.trackId}-${item.wordIds[0]}-${index}`}
@@ -261,14 +264,16 @@ export function useCaptionLane({
               className={`absolute top-1 bottom-1 rounded-control border overflow-hidden flex items-center px-2 cursor-grab ${
                 isSelected
                   ? "bg-caption-fill border-accent-fg ring-2 ring-accent-hover/70 z-10"
-                  : "bg-caption-fill/90 border-caption/60 hover:border-caption"
+                  : off
+                    ? "bg-transparent border-dashed border-studio-700 opacity-50 hover:opacity-100"
+                    : "bg-caption-fill/90 border-caption/60 hover:border-caption"
               } ${item.underGraphic ? "opacity-50 border-dashed" : ""}`}
               style={{
                 left: view.pct(Math.max(0, startUs)),
                 width: view.pct(Math.max(1, endUs - startUs)),
                 minWidth: editing ? 160 : undefined,
               }}
-              title={`${item.text}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
+              title={`${item.text}${off ? "\nNot shown in the video: key lines only is on. Emphasis on one of its words shows it." : ""}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
               onClick={(event) => {
                 event.stopPropagation();
                 setSelected(index);

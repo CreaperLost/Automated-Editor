@@ -191,7 +191,10 @@ export interface CameraOnlyLayout {
   sizePct: number;
   /** 1 to 2. */
   punchIn: number;
+  /** How the face moves while it fills the frame; absent is auto (in and out in turn, when `moveFaces` is on). */
+  motion?: FaceMotion;
 }
+export type FaceMotion = "auto" | "in" | "out" | "push" | "still";
 export interface ScreenOnlyLayout {
   kind: "screenOnly";
   screen: ScreenFit;
@@ -243,11 +246,17 @@ export interface PickSettings {
   /** Screen only while the speaker is quiet: the camera shows only while they talk. */
   quiet: boolean;
   quietMinMs: number;
+  /** The face full screen on reactions, the opening line, a like asked for and the goodbye, from what is said. */
+  reactions: boolean;
+  /** Side by side and a tall card in turn on longer explanations. */
+  rotate: boolean;
 }
 
 export interface LayoutTrack {
   base: Layout;
   sections: LayoutSection[];
+  /** Full-face shots always move slowly, in and out in turn. */
+  moveFaces?: boolean;
   transitionMs: number;
   pick: PickSettings;
 }
@@ -261,7 +270,7 @@ export type LayoutChange =
   | { op: "clear"; startUs: number; endUs: number }
   | { op: "clearAll"; autoOnly?: boolean }
   | { op: "base"; layout: Layout }
-  | { op: "settings"; transitionMs?: number; pick?: PickSettings }
+  | { op: "settings"; transitionMs?: number; pick?: PickSettings; moveFaces?: boolean }
   | { op: "many"; changes: LayoutChange[] };
 
 export interface LayoutPick {
@@ -325,6 +334,8 @@ export const DEFAULT_PICK_SETTINGS: PickSettings = {
   shotsPerMinute: 3,
   quiet: false,
   quietMinMs: 4000,
+  reactions: false,
+  rotate: false,
 };
 
 export const DEFAULT_LAYOUT_TRACK: LayoutTrack = {
@@ -429,6 +440,8 @@ export interface AudioSettings {
   duckDb: number;
   /** Music tracks sit this many dB under the speech, measured (6 to 40); absent plays them as placed. */
   musicUnderSpeechDb?: number;
+  /** The voice stays on top: game and music this many dB under it while it talks (6 to 30), nothing louder than it; absent mixes the tracks as set. */
+  voiceOnTopDb?: number;
   /** Speech from several takes brought to one level, with a gentle EQ for a take that sounds different. */
   matchTakes?: boolean;
   /** Volume, noise reduction and ducking per audio track id; absent plays as recorded. */
@@ -777,17 +790,13 @@ export interface LibrarySound {
   peakUs?: number;
 }
 
-/** A meme clip: a short silent reaction clip from a public domain film, or one of the user's own. */
+/** A meme clip: one of the user's own short silent reaction clips. */
 export interface LibraryMeme {
   id: string;
   name: string;
   tags: string[];
   durationUs: number;
-  /** What is seen; empty for the user's own. */
-  shows: string;
-  whenToUse: string;
   path: string;
-  builtIn: boolean;
   licence: Licence;
 }
 
@@ -1735,6 +1744,8 @@ export type SequenceEdit =
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */
   | { kind: "restoreCuts"; clipIds: string[] }
+  /** Closes the empty time at `atUs`, or every gap on the timeline. */
+  | { kind: "closeGaps"; atUs?: number }
   /** Adds a track of the kind, then places or moves onto it: one undo step. */
   | { kind: "onNewTrack"; trackKind: TrackKind; edit: SequenceEdit };
 
@@ -1749,6 +1760,16 @@ export interface CleanupSettings {
   blipMaxMs: number;
   /** Cutting passes on the video mute only the microphones instead of cutting (GAM-3). */
   muteOnly: boolean;
+}
+
+/** What a project's recordings are (src-tauri/src/project/format.rs). */
+export interface FormatView {
+  resolution: string;
+  fps: number;
+  /** Not confirmed yet: the video is made the same unless the user changes it. */
+  ask: boolean;
+  /** Graphics a change draws again. */
+  graphics: number;
 }
 
 /** What the Export page starts with. */
@@ -1798,7 +1819,9 @@ export interface PublishUpload {
   error?: string;
 }
 
-/** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
+/** `thing`: a person or thing to put in a drawing. `look`: a thumbnail whose look is copied. */
+export type PhotoKind = "thing" | "look";
+
 /** One of the user's own pictures for drawn thumbnails (the photo library, PUB-1). */
 export interface Photo {
   id: string;
@@ -1806,6 +1829,74 @@ export interface Photo {
   /** What it is, as the image model reads it. */
   label: string;
   added: string;
+  /** Absent: a thing. */
+  kind?: PhotoKind;
+  /** The topic or channel it belongs to. */
+  topic?: string;
+}
+
+export type DrawingKind = "drawn" | "changed" | "picture" | "frame" | "earlier";
+
+/** One picture of a video's on the Thumbnails page (PUB-3). */
+export interface ThumbnailDrawing {
+  id: string;
+  target: string;
+  /** Its place in the order they were made, from 1. */
+  number: number;
+  kind: DrawingKind;
+  about: {
+    asked: string;
+    words: string;
+    pictures: string[];
+    from?: string;
+    costUsd?: number;
+    /** What to look at before using it. */
+    notes: string[];
+  };
+  at: string;
+  /** It is the video's thumbnail. */
+  inUse: boolean;
+}
+
+export interface ThumbnailStudio {
+  target: string;
+  /** Newest first. */
+  drawings: ThumbnailDrawing[];
+  /** The video's title on YouTube; empty when it has none yet. */
+  title: string;
+  /** The style new drawings follow. */
+  style: string;
+  /** Whether there is a key to draw with. */
+  canDraw: boolean;
+  /** About what one drawing costs. */
+  priceUsd: number;
+}
+
+export interface ThumbnailDrawAsk {
+  /** What it shows; with `from`, what should be different. */
+  brief: string;
+  words: string;
+  title: string;
+  pictures: string[];
+  /** The drawing to change. */
+  from: string | null;
+  count: number;
+  /** The request was improved and seen already: it is not rewritten again. */
+  asWritten: boolean;
+}
+
+/** A request made better, to read before drawing. */
+export interface ImprovedBrief {
+  brief: string;
+  /** `provider/model` that wrote it. */
+  by: string;
+  costUsd?: number;
+}
+
+export interface ThumbnailDrew {
+  /** Ids of the new drawings. */
+  made: string[];
+  failed: string[];
 }
 
 /** A character of the series' cast (GEN-2), as Settings › Characters lists it. */
@@ -1841,6 +1932,7 @@ export interface LookPicture {
   src: string;
 }
 
+/** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
 export interface ThumbnailGenerated {
   view: PublishPackageView;
   model: string;
@@ -2228,6 +2320,8 @@ export interface OpenedProject {
   /** From the project's preset unless changed here. */
   cleanup?: CleanupSettings;
   export?: ExportPreferences;
+  /** What its recordings are; absent when nothing says. */
+  format?: FormatView;
   name: string;
   projectPath?: string;
   /** Where the timeline ends. */

@@ -446,10 +446,17 @@ fn camera_layers(
         let bwidth = (w + inset * 2).min(width.saturating_sub(bx)).max(1);
         let bheight = (h + inset * 2).min(height.saturating_sub(by)).max(1);
         let [r, g, b] = crate::project::layout::parse_hex_rgb(&style.webcam_border_color)?;
+        // The ring stays concentric with the rounded camera inside it.
+        let border_radius = if radius > 0.0 {
+            radius + inset as f32
+        } else {
+            0.0
+        };
         let mut border_layer = if torn {
             // Paper: its picture carries the torn edge, so no clip and no square shadow.
+            let shape = (clip, border_radius);
             let mut layer = Layer::placed(
-                torn_paper([r, g, b], (bwidth, bheight), inset, tear)?,
+                torn_paper([r, g, b], (bwidth, bheight), shape, inset, tear)?,
                 bx,
                 by,
                 bwidth,
@@ -457,18 +464,13 @@ fn camera_layers(
             )
             .with_role(LayerRole::WebcamBorder);
             layer.cache_key = Some(
-                u64::from_le_bytes([r, g, b, 0x74, 0x6f, 0x72, tear as u8, 0])
-                    ^ ((bwidth as u64) << 32 | bheight as u64).rotate_left(24),
+                u64::from_le_bytes([r, g, b, 0x74, 0x6f, 0x72, tear as u8, clip as u8])
+                    ^ ((bwidth as u64) << 32 | bheight as u64).rotate_left(24)
+                    ^ (border_radius.to_bits() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15),
             );
             layer
         } else {
             let border = VideoFrame::solid(8, 8, b, g, r, 0)?;
-            // The ring stays concentric with the rounded camera inside it.
-            let border_radius = if radius > 0.0 {
-                radius + inset as f32
-            } else {
-                0.0
-            };
             let mut layer = Layer::placed(border, bx, by, bwidth, bheight)
                 .with_role(LayerRole::WebcamBorder)
                 .with_clip(clip, border_radius);
@@ -534,11 +536,13 @@ pub fn tear_at(edited_us: u64, speed: f32) -> u32 {
 }
 
 /// A sheet of paper in `rgb`, `w` by `h`, reaching `inset` pixels out from the camera on it:
-/// ragged at its outer edge, with a faint grain (drawn at most 320 wide). The same picture for
-/// the same size and `tear` every time; another tear shifts part of the edge, not all of it.
+/// ragged at its outer edge, with a faint grain (drawn at most 320 wide). Its outline follows
+/// the camera's: `shape` is the paper's clip and corner radius. The same picture for the same
+/// size, shape and `tear` every time; another tear shifts part of the edge, not all of it.
 fn torn_paper(
     rgb: [u8; 3],
     (w, h): (u32, u32),
+    (clip, radius): (ClipMode, f32),
     inset: u32,
     tear: u32,
 ) -> Result<VideoFrame, String> {
@@ -574,22 +578,84 @@ fn torn_paper(
             + 0.25 * octave(9.0, moved.wrapping_add(1))
             + 0.35 * octave(2.5, moved.wrapping_add(104_729))
     };
+    // The same roughness round a curve, read from a field at the edge's own place, so it has no
+    // seam where the outline closes.
+    let rough_at = |x: f32, y: f32| {
+        let octave = |step: f32, salt: u32| {
+            let (gx, gy) = (x / step, y / step);
+            let (ix, iy) = (gx.floor() as i32 as u32, gy.floor() as i32 as u32);
+            let ease = |f: f32| f * f * (3.0 - 2.0 * f);
+            let (fx, fy) = (ease(gx - gx.floor()), ease(gy - gy.floor()));
+            let node = |dx: u32, dy: u32| {
+                hash(
+                    ix.wrapping_add(dx)
+                        .wrapping_add(iy.wrapping_add(dy).wrapping_mul(7919))
+                        .wrapping_add(salt),
+                )
+            };
+            let top = node(0, 0) + (node(1, 0) - node(0, 0)) * fx;
+            let low = node(0, 1) + (node(1, 1) - node(0, 1)) * fx;
+            top + (low - top) * fy
+        };
+        let moved = tear.wrapping_mul(15_485_863);
+        0.4 * octave(9.0, 0)
+            + 0.25 * octave(9.0, moved.wrapping_add(1))
+            + 0.35 * octave(2.5, moved.wrapping_add(104_729))
+    };
+    let (half_w, half_h) = (tw as f32 / 2.0, th as f32 / 2.0);
+    let radius = (radius * scale).min(half_w).min(half_h);
+    // How far inside the outline a point (from the middle) is, and the outline's place next to it.
+    let outline = |px: f32, py: f32| match clip {
+        ClipMode::Circle | ClipMode::Squircle => {
+            let sdf = if clip == ClipMode::Circle {
+                sdf_circle(px, py, half_w, half_h)
+            } else {
+                sdf_squircle(px, py, half_w, half_h)
+            };
+            let reach = half_w.min(half_h);
+            let out = reach / (sdf + reach).max(1.0);
+            (-sdf, px * out, py * out)
+        }
+        ClipMode::RoundedRect | ClipMode::None => {
+            let sdf = sdf_rounded_rect(px, py, half_w, half_h, radius);
+            let (qx, qy) = (px.abs() - (half_w - radius), py.abs() - (half_h - radius));
+            let (nx, ny) = if qx > 0.0 && qy > 0.0 {
+                let long = (qx * qx + qy * qy).sqrt();
+                (qx / long, qy / long)
+            } else if qx > qy {
+                (1.0, 0.0)
+            } else {
+                (0.0, 1.0)
+            };
+            (
+                -sdf,
+                px - sdf * nx * px.signum(),
+                py - sdf * ny * py.signum(),
+            )
+        }
+    };
+    let curved = clip != ClipMode::None;
     // The paper's margin in texture pixels: the tear eats into its outer part.
     let margin = (inset as f32 * scale).max(3.0);
     for y in 0..th {
         for x in 0..tw {
             let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            // How far in from each side the tear reaches here.
-            let edges = [
-                (fy, rough(0, fx)),
-                (th as f32 - fy, rough(1, fx)),
-                (fx, rough(2, fy)),
-                (tw as f32 - fx, rough(3, fy)),
-            ];
-            let inside = edges
-                .iter()
-                .map(|&(d, n)| d - margin * (0.1 + 0.75 * n))
-                .fold(f32::INFINITY, f32::min);
+            // How far in from the edge the tear reaches here.
+            let torn = |(d, n): (f32, f32)| d - margin * (0.1 + 0.75 * n);
+            let inside = if curved {
+                let (d, ex, ey) = outline(fx - half_w, fy - half_h);
+                torn((d, rough_at(ex, ey)))
+            } else {
+                [
+                    (fy, rough(0, fx)),
+                    (th as f32 - fy, rough(1, fx)),
+                    (fx, rough(2, fy)),
+                    (tw as f32 - fx, rough(3, fy)),
+                ]
+                .map(torn)
+                .into_iter()
+                .fold(f32::INFINITY, f32::min)
+            };
             let alpha = (inside + 0.5).clamp(0.0, 1.0);
             let o = ((y * tw + x) * 4) as usize;
             // Fibres show white just inside the tear; a faint grain everywhere else.
@@ -4542,7 +4608,8 @@ mod tests {
         assert!(row.iter().any(|&p| p) && row.iter().any(|&p| !p));
         // The same every time.
         let tear = |tear| {
-            torn_paper([0x22, 0xD3, 0xEE], (paper.width, paper.height), reach, tear)
+            let (size, shape) = ((paper.width, paper.height), (ClipMode::None, 0.0));
+            torn_paper([0x22, 0xD3, 0xEE], size, shape, reach, tear)
                 .unwrap()
                 .data
         };
@@ -4576,6 +4643,86 @@ mod tests {
         assert_ne!(key(0), key(1));
     }
 
+    #[test]
+    fn torn_paper_follows_the_camera_shape() {
+        let alpha = |clip, radius: f32| {
+            let paper = torn_paper([90, 230, 240], (200, 200), (clip, radius), 12, 0).unwrap();
+            move |x: u32, y: u32| paper.data[((y * 200 + x) * 4 + 3) as usize]
+        };
+        let square = alpha(ClipMode::None, 0.0);
+        assert_eq!(square(14, 14), 255);
+        for (clip, radius, corner) in [
+            (ClipMode::Circle, 0.0, 25),
+            (ClipMode::Squircle, 0.0, 12),
+            (ClipMode::RoundedRect, 60.0, 14),
+        ] {
+            let at = alpha(clip, radius);
+            for (x, y) in [
+                (corner, corner),
+                (199 - corner, corner),
+                (corner, 199 - corner),
+                (199 - corner, 199 - corner),
+            ] {
+                assert_eq!(at(x, y), 0, "{clip:?}: no paper in the corner {x},{y}");
+            }
+            // Paper all round, right up to the camera (12 px in).
+            for (x, y) in [(100, 12), (100, 187), (12, 100), (187, 100)] {
+                assert!(at(x, y) > 200, "{clip:?} {x},{y}");
+            }
+            let row: Vec<u8> = (80..120).map(|x| at(x, 5)).collect();
+            assert!(
+                row.iter().any(|&a| a > 200) && row.iter().any(|&a| a < 60),
+                "{clip:?}: ragged {row:?}"
+            );
+        }
+    }
+
+    /// Every camera shape in torn paper, one PNG each, to look at:
+    /// `AEROEDITS_TORN_SHEET=<folder>`.
+    #[test]
+    #[ignore]
+    fn torn_paper_sheet() {
+        let folder = std::path::PathBuf::from(std::env::var("AEROEDITS_TORN_SHEET").unwrap());
+        let mut layout = solid_layout();
+        layout.webcam_mirror = false;
+        layout.webcam_border_width = crate::project::layout::MAX_BORDER_WIDTH;
+        layout.webcam_border_color = "#5EE6F0".into();
+        layout.webcam_border_edge = crate::style::BorderEdge::Torn;
+        use crate::layouts::CameraShape::*;
+        for (name, shape, roundness) in [
+            ("square", Square, 0.0),
+            ("rounded", Square, 40.0),
+            ("rect", Rect, 20.0),
+            ("circle", Circle, 0.0),
+            ("squircle", Squircle, 0.0),
+            ("tall", Tall, 30.0),
+        ] {
+            let card = bubble(|b| {
+                b.shape = shape;
+                b.size_pct = 50.0;
+                b.roundness_pct = roundness;
+            });
+            let screen = VideoFrame::solid(32, 32, 40, 50, 45, 0).unwrap();
+            let webcam = VideoFrame::solid(640, 360, 120, 60, 150, 0).unwrap();
+            let scene =
+                Scene::from_layout(720, 720, &layout, &card, Some(screen), Some(webcam)).unwrap();
+            let out = Compositor::composite_cpu(&scene).unwrap();
+            let rgba: Vec<u8> = out
+                .data
+                .chunks_exact(4)
+                .flat_map(|p| [p[2], p[1], p[0], 255])
+                .collect();
+            image::save_buffer(
+                folder.join(format!("{name}.png")),
+                &rgba,
+                out.width,
+                out.height,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+        }
+    }
+
     /// The circle bubble and camera-only (at `size_pct`) layouts the move tests blend.
     fn move_layouts(size_pct: f32) -> (EditLayout, Layout, Layout) {
         let mut style = solid_layout();
@@ -4587,7 +4734,7 @@ mod tests {
         });
         let camera = Layout::CameraOnly(crate::layouts::CameraOnly {
             size_pct,
-            punch_in: 1.0,
+            ..Default::default()
         });
         (style, circle, camera)
     }

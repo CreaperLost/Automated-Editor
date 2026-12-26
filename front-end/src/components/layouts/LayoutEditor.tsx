@@ -7,6 +7,7 @@ import {
   DEFAULT_BUBBLE,
   maxBubblePct,
   type BubbleSpot,
+  type FaceMotion,
   type Layout,
   type ScreenFit,
 } from "../../lib/types";
@@ -208,6 +209,24 @@ export const LayoutEditor: React.FC<{ layout: Layout; portrait: boolean; onChang
       <>
         <RangeRow label="Size" value={layout.sizePct} min={40} max={100} unit="%" onChange={(sizePct) => onChange({ ...layout, sizePct })} />
         <RangeRow label="Punch-in" value={layout.punchIn} min={1} max={2} step={0.05} unit="×" onChange={(punchIn) => onChange({ ...layout, punchIn })} />
+        {layout.sizePct >= 100 && (
+          <Field label="Movement" hint="Auto: slowly in and out in turn, when Full-face shots move is on.">
+            <Segmented<FaceMotion>
+              label="Movement"
+              size="sm"
+              className="w-full"
+              value={layout.motion ?? "auto"}
+              onChange={(motion) => onChange({ ...layout, motion })}
+              options={[
+                { value: "auto", label: "Auto" },
+                { value: "in", label: "In" },
+                { value: "out", label: "Out" },
+                { value: "push", label: "Shout" },
+                { value: "still", label: "Still" },
+              ]}
+            />
+          </Field>
+        )}
       </>
     )}
 

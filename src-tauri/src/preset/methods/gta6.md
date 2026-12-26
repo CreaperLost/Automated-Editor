@@ -21,6 +21,9 @@ looks wrong (step 4). The review is fast unless the choices say thorough.
 
 - Given a recording (a `.aero` folder): `create` with the project name and `recording`.
   Otherwise work on the open project.
+- Before the first pass, compare what the user has said before about these videos (their own
+  rules, your notes on them) with the choices and `settings`. Show what differs in one short list
+  and set it: what the user said wins over this preset.
 - `status`, then `scan`. Tell the user the length and what the recording has. The
   player's speech decides the cuts, so its "Gaps between words" line is the estimate, not the
   one keeping game moments.
@@ -42,18 +45,39 @@ recording, which the guard would hold: dry-run gaps and fillers (`apply: false`)
 
 1. **Mouth noises:** `mouth_noises` with `sensitivity` 0.6 (tight).
 2. **Gaps between words:** `silence` with `mode: gaps`, `preset: tight`, once for each
-   microphone (`stream`). The speech alone decides: never `protect` the game sound. If a myth's
-   only proof is in a stretch with no words, say where in the line.
+   microphone (`stream`). The speech alone decides: never `protect` the game sound.
+   Before the cut, find the moments where the picture carries it with no
+   words: a fall, a crash, a shot, a throw, a jump, a death screen, a myth's only proof. Look for
+   them where the lines before and after set one up ("let's see", "whoa"), check frames, and show
+   the user the list with times; laughs and screams stay by themselves. Look too at loud spots
+   inside the planned gaps: a shout the transcript missed. Cut, then put the agreed ones back in one
+   `propose_edit`: `restoreCuts` on the microphone clip before each, then `deleteRange` for the dull
+   part of a long one. Look at a frame of each afterwards and say all are there.
 3. **Fillers and retakes:** `fillers` cut (`kinds: ["filler", "drink"]`),
    retakes dry-run first (`kinds: ["retake"]`, `apply: false`). Shouting at the game is not a
    retake. `fillers` ends with sentences said twice in other words: read each pair, show
    the user those that mean the same, and cut the one they drop with `propose_cuts`.
    Verdicts and their recap stay.
-4. **Camera punch-ins** (only with a camera): `layouts` `op: pick` with `apply: false`, then
-   apply. This preset shows the camera while the player talks and the hands rest 2 s, then
-   punches in on the face (`pick.paced`, 6 shots a minute), and the game alone while they are
-   quiet.
-5. **No mouse zooms.** The hype pass zooms on the moments instead.
+   **Before cutting a repeat or a false start:** read the line as it will sound without it (an "it is" must
+   not end up about something else). Of two copies cut the one with a pause on both sides, and never cut a word that runs
+   straight into the next. A joke said again, a shout and panic stay, also when the app flags them.
+   Then read once more for what is left.
+4. **Myths that drag** (before any shot, graphic or sound): read each myth from its claim to its
+   verdict. Propose cutting what does not move it on: the drive or walk to the place, looking for a
+   spot, a plan said and then changed, a second try that shows the same, talk that repeats the
+   claim or the verdict. Keep the claim, the test, its proof, the verdict, and what is fun by
+   itself: a fail, a side adventure, a joke on themself, an idea for the game. One `propose_cuts`,
+   each with its reason, for the user to untick. Then read the lines on both sides of every join:
+   the new place must make sense, and no half sentence may stay.
+5. **Camera shots** (only with a camera, after the last cut): `moments` `op: find` with `ai: false`,
+   then `layouts` `op: pick` with `apply: false`. The app picks, from what is said: the face full
+   screen on reactions (it always moves; the corner camera never zooms), side by side and the tall
+   card in turn on explanations, the game alone in silence; about one change a minute. Then:
+   - Look at a frame of each. Drop a face or a tall card that hides a test, its proof or the action.
+   - Add what only you can read: a joke on themself (full face), and side by side where the
+     game and the face matter at once (falling, hands on the head). Whole lines, from one cut to another.
+   - Show the list with times and the words said. Apply what the user keeps, adding yours with `add`.
+6. **No mouse zooms.** The hype pass zooms on the moments instead.
 
 ## 4. When a result looks wrong (also in automatic)
 
@@ -63,12 +87,15 @@ reports an error. Gaps have no limit: a gameplay recording is mostly pauses.
 ## 5. Moments and hype (automatic, after the last cut)
 
 As the choices' `moments` say. A cut clears the moments, so these come after every cut.
-1. `moments` `op: find` (`ai: false` when the choices or the user want no paid call). Pass on
+1. `moments` `op: find` again, for the jokes (`ai: false` when the choices or the user want no paid call). Pass on
    the counts by kind in a line.
 2. `moments` `op: hype`: one proposed batch (sounds, snap zooms, shakes, pop words), as dense as
    the style's `sound` (`perMinute`, `gapS`) allows. Say how many of each.
 
 ## 6. Myths (automatic, after the hype pass)
+
+Graphics render by themselves. Never wait for them all with `graphic_render`: go on with the
+captions (step 7) and the clips list, then look at the frames once `graphics` says they are done.
 
 Find each myth in the transcript: where it is first said, the test, and every line that settles
 it (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict
@@ -83,15 +110,16 @@ except where the user wants another. Then:
    correct one, send the whole list again.
 2. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
    image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
-   4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over
-   gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.
+   4 to 6 a minute: `cam_punch` only where the face fills the screen. Over gameplay use `zooms` `op: create`: it zooms the
+   game and leaves the corner camera still, where a `snap_zoom` makes the camera bigger too.
 3. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
-   video; `scratch-hit` under a `check-verdict` cross. Never on a title.
+   video, and claw marks on a crash (these two may cross the face, nothing else does); `scratch-hit` under a `check-verdict` cross. Never on a title.
 4. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for
    every line one fits, none used twice; about one a minute is normal. Two kinds:
    - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`
-     `kind: meme`, the user's own first; the list marks what this video has already).
+     `kind: meme`: the user's own; the list marks what this video has already; propose none when
+     it is empty).
    - A line that names or explains something the gameplay does not show (money, police, a
      crash, a city, waiting): footage (`source_search` `stock`: two or three plain English
      words for the picture, the best of the previews). `media_import` `stock` proposes the
@@ -118,23 +146,30 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
 
 ## 7. Captions and music (automatic)
 
-- Captions are on, at most 5 words a line, centred, the word being said in gold: nothing to
-  mark, unless the user wants key lines only (`settings` `area: captions` `keyLinesOnly`): then
-  give an emphasis word to each myth's claim, verdict, joke, shout and question, about a third
-  of the time. The game's own subtitles don't matter. Where a
+- Captions show on key lines only (`keyLinesOnly`), at most 5 words a line, centred. A line shows
+  when it has an emphasis word, so none show until you mark them: read every line (`captions`)
+  and mark each myth's claim, verdict, joke, shout and question, about a third of the time. Mark
+  whole sentences, a "not" with what it denies. Show the user the lines first. Captions all the
+  time only when the user asks. The game's own subtitles don't matter. Where a
   split hides a "not" (a verdict's "ούτε", "δεν"), put it back on the verdict's line.
-- Music bed, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`,
-  pick one, then `op: use` with `atUs: 0`. It ducks under the voice (set audio
-  `musicUnderSpeechDb` 12 first). It runs through verdicts; stop it dead on a death or fail
-  screen and bring it back on the verdict. Name it to the user.
+- Music, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`. A long video
+  takes a few tracks, changing with its mood at a myth's title (about five in 17 minutes): show the
+  plan with times first, then `op: use` each. The app sets its level (steady, 24 dB under the voice), the
+  game's and the effects' against the voice (`voiceOnTopDb`): don't mix them by hand. It runs through verdicts; stop it dead on a death or fail
+  screen and bring it back at full on the verdict: `op: use` fades and ends on a full bar, so set those fades to
+  20 to 60 ms and check that the last track reaches the end.
 
 ## 8. Chapters (automatic, last edit)
 
 `parts` made one per myth. If anything was cut since, send its list again.
+A cut this late never goes through a graphic, so it leaves the words under one, and it chops a sound
+effect it meets. Afterwards compare the timeline with the one before: every graphic and sound still
+there, as long as it was, on its line. Fix it all in one `propose_edit`.
 
 ## 9. Check, status and summary (automatic)
 
-`check` and fix what it offers in automatic mode. Fill each "Nothing changes on screen" with a
+`check` and fix what it offers in automatic mode. Read each "said twice" first: a word repeated for
+effect stays. Fill each "Nothing changes on screen" with a
 snap zoom, `cam_punch`, sticker or cut; for each "Long stretch with no talking" speed it up
 (`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. `storyboard`, `status`, then sum up under
 **Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,

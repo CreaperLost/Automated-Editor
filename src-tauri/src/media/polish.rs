@@ -63,6 +63,15 @@ const LEVEL_MAX_DB: f64 = 6.0;
 /// How fast the leveller turns down ahead of a loud block and back up after one, per block.
 const LEVEL_ATTACK_DB: f64 = 6.0;
 const LEVEL_RELEASE_DB: f64 = 1.5;
+/// With the voice on top: a 100 ms block this close to the voice's level is it talking (a room or
+/// a breath is further down), and it counts as talking for these blocks more, so the game doesn't
+/// bob up between sentences.
+const TALKING_UNDER_VOICE_DB: f64 = 20.0;
+const TALKING_HOLD_BLOCKS: usize = 6;
+/// A sound's level there is its mean over this many blocks either side, so it is ridden and not
+/// squeezed; one block alone may pass that by this much.
+const RIDE_BLOCKS: usize = 7;
+const RIDE_BLOCK_OVER_DB: f64 = 3.0;
 /// Analyses kept for reuse, in bytes: an hour of sound analyses to well under a megabyte, so
 /// this holds every segment of many long recordings. The least recently used go first.
 const CACHE_BYTES: usize = 128 << 20;
@@ -377,6 +386,7 @@ fn prepare_analyses<'a>(
     let mut paths = Vec::new();
     for lane in lanes {
         let wanted = settings.normalize
+            || settings.voice_on_top_db.is_some()
             || settings.lane_denoise_db(&lane.id, lane.speech).is_some()
             || (ducking && lane.speech)
             || (settings.music_under_speech_db.is_some() && (lane.speech || lane.music))
@@ -556,6 +566,8 @@ pub struct PolishPlan {
     lane_ducks: HashMap<String, Arc<Vec<f32>>>,
     /// Gain per music lane that puts it the project's level under the speech.
     lane_gains: HashMap<String, f64>,
+    /// Gain at 100 ms block edges that keeps a lane under the voice (`voice_on_top_db`).
+    tops: HashMap<String, Vec<f64>>,
     /// Takes of speech matched to the rest (AUTO-2), by lane and file, with their gain.
     takes: HashMap<(String, String), (Arc<TakeFilter>, f64)>,
 }
@@ -633,9 +645,12 @@ impl PolishPlan {
             denoisers,
             lane_ducks,
             lane_gains: HashMap::new(),
+            tops: HashMap::new(),
             takes,
         };
-        if let Some(under) = settings.music_under_speech_db {
+        if let Some(under) = settings.voice_on_top_db {
+            plan.voice_on_top(settings, under as f64, lanes, duration_us, &analyze);
+        } else if let Some(under) = settings.music_under_speech_db {
             let speech: Vec<&Lane> = lanes.iter().filter(|l| l.speech).collect();
             if let Some(speech_lufs) = lanes_loudness(&speech, &analyze) {
                 for lane in lanes.iter().filter(|l| l.music) {
@@ -676,6 +691,137 @@ impl PolishPlan {
         Some(plan)
     }
 
+    /// Sets every lane's gain against the measured voice ([`AudioSettings::voice_on_top_db`]).
+    /// Only music is ever turned up; the rest is turned down where it would pass its place.
+    ///
+    /// [`AudioSettings::voice_on_top_db`]: crate::project::AudioSettings::voice_on_top_db
+    fn voice_on_top(
+        &mut self,
+        settings: &crate::project::AudioSettings,
+        under_db: f64,
+        lanes: &[Lane],
+        duration_us: u64,
+        analyze: &dyn Fn(&SegmentSummary) -> Option<Arc<SegmentAnalysis>>,
+    ) {
+        let blocks = duration_us.div_ceil(LOUDNESS_BLOCK_US) as usize;
+        let mut voice = vec![0f64; blocks];
+        for lane in lanes.iter().filter(|l| l.speech) {
+            self.lane_blocks(lane, analyze, |block, energy, _, muted| {
+                if let Some(slot) = voice.get_mut(block).filter(|_| !muted) {
+                    *slot += energy;
+                }
+            });
+        }
+        let Some(voice_lufs) = integrated_lufs(&voice) else {
+            return;
+        };
+        let lufs = |energy: f64| 10.0 * energy.max(1e-12).log10() - 0.691;
+        let mut talking = vec![false; blocks];
+        for (i, &energy) in voice.iter().enumerate() {
+            if lufs(energy) > voice_lufs - TALKING_UNDER_VOICE_DB {
+                talking[i..(i + 1 + TALKING_HOLD_BLOCKS).min(blocks)].fill(true);
+            }
+        }
+        for lane in lanes.iter().filter(|l| !l.speech && !l.clips.is_empty()) {
+            let needed: Vec<f64> = if lane.music {
+                let Some(music_lufs) = lanes_loudness(&[lane], analyze) else {
+                    continue;
+                };
+                // One level throughout: music that comes up in the rests is heard as too loud
+                // (George, 26 Dec).
+                let under = settings.music_under_speech_db.map_or(under_db, f64::from);
+                let db = (voice_lufs - under - music_lufs)
+                    .clamp(-MUSIC_LEVEL_MAX_DB, MUSIC_LEVEL_MAX_DB);
+                self.lane_gains
+                    .insert(lane.id.clone(), 10f64.powf(db / 20.0));
+                continue;
+            } else {
+                let mut energies = vec![0f64; blocks];
+                self.lane_blocks(lane, analyze, |block, energy, _, _| {
+                    if let Some(slot) = energies.get_mut(block) {
+                        *slot += energy;
+                    }
+                });
+                // A drop of its own (the track's setting) is the user's: it is only capped.
+                let own = settings
+                    .tracks
+                    .get(&lane.id)
+                    .is_some_and(|mix| mix.duck_db.is_some());
+                let under = if lane.effects || own { 0.0 } else { under_db };
+                let mut sums = vec![0f64; blocks + 1];
+                for (i, &energy) in energies.iter().enumerate() {
+                    sums[i + 1] = sums[i] + energy;
+                }
+                (0..blocks)
+                    .map(|i| {
+                        // A hit is over before a mean would hear it.
+                        let level = if lane.effects {
+                            lufs(energies[i])
+                        } else {
+                            let (a, b) = (
+                                i.saturating_sub(RIDE_BLOCKS),
+                                (i + RIDE_BLOCKS + 1).min(blocks),
+                            );
+                            let mean = lufs((sums[b] - sums[a]) / (b - a) as f64);
+                            mean.max(lufs(energies[i]) - RIDE_BLOCK_OVER_DB)
+                        };
+                        let place = voice_lufs - if talking[i] { under } else { 0.0 };
+                        (place - level).min(0.0)
+                    })
+                    .collect()
+            };
+            self.tops.insert(lane.id.clone(), envelope(needed));
+        }
+    }
+
+    /// Every 100 ms timeline block `lane` plays in: its energy and peak at the lane's gains, and
+    /// whether its sound is muted there.
+    fn lane_blocks(
+        &self,
+        lane: &Lane,
+        analyze: &dyn Fn(&SegmentSummary) -> Option<Arc<SegmentAnalysis>>,
+        mut each: impl FnMut(usize, f64, f64, bool),
+    ) {
+        for clip in &lane.clips {
+            for segment in clip.segments.iter().filter(|s| s.available) {
+                let (a, b) = (
+                    clip.in_us.max(segment.start_us),
+                    (clip.in_us + clip.len).min(segment.end_us),
+                );
+                if b <= a {
+                    continue;
+                }
+                let Some(analysis) = analyze(segment) else {
+                    continue;
+                };
+                // Each timeline block takes the file's block under its middle.
+                let first = clip.edited_at(a) / LOUDNESS_BLOCK_US;
+                let last = clip.edited_at(b).div_ceil(LOUDNESS_BLOCK_US);
+                for block in first..last {
+                    let center = block * LOUDNESS_BLOCK_US + LOUDNESS_BLOCK_US / 2;
+                    let Some(source) = clip.source_at(center) else {
+                        continue;
+                    };
+                    if source < a || source >= b {
+                        continue;
+                    }
+                    let index = ((source - segment.start_us) / LOUDNESS_BLOCK_US) as usize;
+                    let Some(&e) = analysis.loudness.get(index) else {
+                        continue;
+                    };
+                    let gain = lane.gain
+                        * self.lane_gain(&lane.id)
+                        * self.take_gain(&lane.id, &segment.relative_path)
+                        * clip.mix.gain()
+                        * self.lane_duck_gain(&lane.id, center as f64);
+                    let peak = analysis.peaks.get(index).copied().unwrap_or(0.0) as f64;
+                    let muted = clip.mutes.iter().any(|&(x, y)| x <= source && source < y);
+                    each(block as usize, e * gain * gain, peak * gain, muted);
+                }
+            }
+        }
+    }
+
     /// How loud the edit is before normalization: every lane's clips, 100 ms blocks on the
     /// timeline, with ducking applied.
     fn edit_loudness(
@@ -693,49 +839,12 @@ impl PolishPlan {
                 &mut energies[!lane.speech as usize],
                 &mut all_peaks[!lane.speech as usize],
             );
-            for clip in &lane.clips {
-                for segment in clip.segments.iter().filter(|s| s.available) {
-                    let (a, b) = (
-                        clip.in_us.max(segment.start_us),
-                        (clip.in_us + clip.len).min(segment.end_us),
-                    );
-                    if b <= a {
-                        continue;
-                    }
-                    let Some(analysis) = analyze(segment) else {
-                        continue;
-                    };
-                    // Each timeline block takes the file's block under its middle.
-                    let first = clip.edited_at(a) / LOUDNESS_BLOCK_US;
-                    let last = clip.edited_at(b).div_ceil(LOUDNESS_BLOCK_US);
-                    for block in first..last {
-                        let center = block * LOUDNESS_BLOCK_US + LOUDNESS_BLOCK_US / 2;
-                        let Some(source) = clip.source_at(center) else {
-                            continue;
-                        };
-                        if source < a || source >= b {
-                            continue;
-                        }
-                        let index = ((source - segment.start_us) / LOUDNESS_BLOCK_US) as usize;
-                        let Some(&e) = analysis.loudness.get(index) else {
-                            continue;
-                        };
-                        let gain = lane.gain
-                            * self.lane_gain(&lane.id)
-                            * self.take_gain(&lane.id, &segment.relative_path)
-                            * clip.mix.gain()
-                            * self.lane_duck_gain(&lane.id, center as f64);
-                        if let Some(slot) = energy.get_mut(block as usize) {
-                            *slot += e * gain * gain;
-                        }
-                        if let (Some(slot), Some(&p)) =
-                            (peaks.get_mut(block as usize), analysis.peaks.get(index))
-                        {
-                            *slot += p as f64 * gain;
-                        }
-                    }
+            self.lane_blocks(lane, analyze, |block, e, p, _| {
+                if let (Some(energy), Some(peak)) = (energy.get_mut(block), peaks.get_mut(block)) {
+                    *energy += e;
+                    *peak += p;
                 }
-            }
+            });
         }
         let total: Vec<f64> = energies[0]
             .iter()
@@ -799,7 +908,9 @@ impl PolishPlan {
 
     /// Whether lane `lane` is lowered under speech.
     pub fn ducks(&self, lane: &str) -> bool {
-        self.lane_ducks.contains_key(lane) || self.is_under(lane)
+        self.lane_ducks.contains_key(lane)
+            || self.is_under(lane)
+            || self.tops.get(lane).is_some_and(|edges| !edges.is_empty())
     }
 
     /// Whether the background's leveller works on lane `lane`.
@@ -814,7 +925,11 @@ impl PolishPlan {
             true => envelope_at(&self.under, edited_us),
             false => 1.0,
         };
-        under * self.speech_duck_gain(lane, edited_us)
+        let top = self
+            .tops
+            .get(lane)
+            .map_or(1.0, |edges| envelope_at(edges, edited_us));
+        under * top * self.speech_duck_gain(lane, edited_us)
     }
 
     fn speech_duck_gain(&self, lane: &str, edited_us: f64) -> f64 {
@@ -864,6 +979,12 @@ fn lane_ducks(
     let ducked: Vec<(String, f32)> = lanes
         .iter()
         .filter(|lane| !lane.speech)
+        // With the voice on top the levels are measured; only a track's own drop is kept.
+        .filter(|lane| {
+            settings.voice_on_top_db.is_none()
+                || !(lane.effects || lane.music)
+                    && (settings.tracks.get(&lane.id)).is_some_and(|mix| mix.duck_db.is_some())
+        })
         .filter_map(|lane| Some((lane.id.clone(), settings.lane_duck_db(&lane.id, true)?)))
         .collect();
     if ducked.is_empty() {
@@ -1105,6 +1226,7 @@ mod tests {
         ]);
         let mut lanes = vec![Lane {
             music: false,
+            effects: false,
             id: "speech".into(),
             speech: true,
             gain: 1.0,
@@ -1127,6 +1249,7 @@ mod tests {
         // Another lane uses the otherwise unused file, but has no enabled effect.
         lanes.push(Lane {
             music: false,
+            effects: false,
             id: "background".into(),
             speech: false,
             gain: 1.0,
@@ -1180,6 +1303,7 @@ mod tests {
         }]);
         let lane = |count| Lane {
             music: false,
+            effects: false,
             id: "speech".into(),
             speech: true,
             gain: 1.0,
@@ -1231,6 +1355,187 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_stays_on_top_of_the_game_music_and_effects() {
+        use super::super::audio::LaneClip;
+        let dir = tempfile::tempdir().unwrap();
+        let rate = 48_000usize;
+        let tone = |amp: f32, from: usize, to: usize| -> Vec<i16> {
+            (0..20 * rate)
+                .map(|i| {
+                    let on = (from * rate..to * rate).contains(&i);
+                    let t = i as f32 / rate as f32;
+                    (if on { amp } else { 0.0 } * (std::f32::consts::TAU * 440.0 * t).sin()) as i16
+                })
+                .collect()
+        };
+        // The voice talks for 10 s, then rests for 10; the rest play all along.
+        let lane = |id: &str, samples: Vec<i16>| {
+            let wav = generate_pcm16_wav(rate as u32, 1, &samples);
+            std::fs::write(dir.path().join(format!("{id}.wav")), &wav).unwrap();
+            Lane {
+                id: id.into(),
+                speech: id == "voice",
+                music: id == "music",
+                effects: id == "effects",
+                gain: 1.0,
+                clips: vec![LaneClip {
+                    asset: String::new(),
+                    mix: Default::default(),
+                    edited_start: 0,
+                    in_us: 0,
+                    len: 20_000_000,
+                    edited_len: 20_000_000,
+                    speed: 1.0,
+                    source_end: 20_000_000,
+                    segments: Arc::new(vec![SegmentSummary {
+                        track_id: id.into(),
+                        relative_path: format!("{id}.wav"),
+                        start_us: 0,
+                        end_us: 20_000_000,
+                        size_bytes: wav.len() as u64,
+                        media_timescale: rate as u32,
+                        media_start_value: 0,
+                        host_anchor_us: 0,
+                        is_keyframe_start: None,
+                        available: true,
+                    }]),
+                    mutes: Default::default(),
+                    room: None,
+                }],
+            }
+        };
+        let voice = 3_000.0;
+        let lanes = vec![
+            lane("voice", tone(voice, 0, 10)),
+            lane("loud", tone(12_000.0, 0, 20)),
+            lane("quiet", tone(300.0, 0, 20)),
+            lane("music", tone(500.0, 0, 20)),
+            lane("effects", tone(9_000.0, 0, 20)),
+        ];
+        let settings = crate::project::AudioSettings {
+            voice_on_top_db: Some(15.0),
+            ..Default::default()
+        };
+        // Each lane's level against the voice's, in dB, at `s` seconds.
+        let level = |lanes: &[Lane], settings: &crate::project::AudioSettings, id, amp: f64, s| {
+            let plan = PolishPlan::build(dir.path(), settings, lanes, 20_000_000).unwrap();
+            let gain = plan.lane_gain(id) * plan.lane_duck_gain(id, s * 1e6);
+            20.0 * (amp * gain / voice as f64).log10()
+        };
+        let near = |what: &str, got: f64, want: f64| {
+            assert!((got - want).abs() < 0.7, "{what}: {got} dB, not {want}");
+        };
+        let at = |id, amp, s| level(&lanes, &settings, id, amp, s);
+        near("loud game under speech", at("loud", 12_000.0, 5.0), -15.0);
+        near("loud game, voice resting", at("loud", 12_000.0, 16.0), 0.0);
+        // Quieter than its place already: never turned up.
+        near("quiet game under speech", at("quiet", 300.0, 5.0), -20.0);
+        near("quiet game, voice resting", at("quiet", 300.0, 16.0), -20.0);
+        near("effect under speech", at("effects", 9_000.0, 5.0), 0.0);
+        near("effect, voice resting", at("effects", 9_000.0, 16.0), 0.0);
+        near("music under speech", at("music", 500.0, 5.0), -15.0);
+        near("music, voice resting", at("music", 500.0, 16.0), -15.0);
+        let mut deeper = settings.clone();
+        deeper.music_under_speech_db = Some(20.0);
+        let music = level(&lanes, &deeper, "music", 500.0, 5.0);
+        near("music at its own depth", music, -20.0);
+        let music = level(&lanes, &deeper, "music", 500.0, 16.0);
+        near("music at its own depth, voice resting", music, -20.0);
+    }
+
+    /// The game against the voice on a real project, as set and with the voice on top:
+    /// `AEROEDITS_VOICE_TOP=<project folder>`.
+    #[test]
+    #[ignore]
+    fn voice_on_top_probe() {
+        let folder = std::path::PathBuf::from(std::env::var("AEROEDITS_VOICE_TOP").unwrap());
+        let reader = crate::project::reader::ProjectReader::open(&folder).unwrap();
+        let document = reader.document();
+        let lanes = super::super::audio::lanes(&folder, document);
+        let duration = document.duration_us();
+        for on in [None, Some(crate::project::audio::DEFAULT_VOICE_ON_TOP_DB)] {
+            let mut settings = document.audio.clone();
+            settings.voice_on_top_db = on;
+            settings.normalize = true;
+            let began = std::time::Instant::now();
+            let plan = PolishPlan::build(&folder, &settings, &lanes, duration).unwrap();
+            let took = began.elapsed();
+            let analyses = prepare_analyses(&folder, &settings, &lanes, &Default::default());
+            let analyze =
+                |segment: &SegmentSummary| analyses.get(segment.relative_path.as_str()).cloned();
+            let blocks = duration.div_ceil(LOUDNESS_BLOCK_US) as usize;
+            let mut levels = [vec![0f64; blocks], vec![0f64; blocks]];
+            for lane in &lanes {
+                let sum = &mut levels[!lane.speech as usize];
+                plan.lane_blocks(lane, &analyze, |i, e, _, muted| {
+                    if let Some(slot) = sum.get_mut(i).filter(|_| !muted) {
+                        *slot += e;
+                    }
+                });
+            }
+            let db = |e: f64| 10.0 * e.max(1e-12).log10() - 0.691;
+            let voice = integrated_lufs(&levels[0]).unwrap();
+            let talks = |i: usize| db(levels[0][i]) > voice - TALKING_UNDER_VOICE_DB;
+            let mut said = format!("on {on:?} ({took:.1?}): voice {voice:.1} LUFS");
+            for (name, talking) in [("talking", true), ("resting", false)] {
+                let mut game: Vec<f64> = (0..blocks)
+                    .filter(|&i| match talking {
+                        true => talks(i),
+                        // Well into a rest: the way up is over.
+                        false => {
+                            (i.saturating_sub(20)..=(i + 4).min(blocks - 1)).all(|k| !talks(k))
+                        }
+                    })
+                    .map(|i| db(levels[1][i]) - voice)
+                    .collect();
+                game.sort_by(f64::total_cmp);
+                let at = |share: f64| {
+                    game.get((game.len() as f64 * share) as usize)
+                        .copied()
+                        .unwrap_or(f64::NAN)
+                };
+                said += &format!(
+                    "; {name} {:.0} s: game {:.1} median, {:.1} loud (95 %), {:.1} loudest",
+                    game.len() as f64 / 10.0,
+                    at(0.5),
+                    at(0.95),
+                    game.last().copied().unwrap_or(f64::NAN)
+                );
+            }
+            println!("PROBE {said}");
+            // The music alone, while talking and in the rests. `AEROEDITS_MUSIC_TRACK=<id>` for one
+            // that plays under another role.
+            let named = std::env::var("AEROEDITS_MUSIC_TRACK").unwrap_or_default();
+            for lane in lanes.iter().filter(|l| l.music || l.id == named) {
+                let level = lanes_loudness(&[lane], &analyze).unwrap_or(f64::NAN);
+                println!("PROBE music {} as placed: {:.1} dB", lane.id, level - voice);
+            }
+            let mut music = vec![0f64; blocks];
+            for lane in lanes.iter().filter(|l| l.music || l.id == named) {
+                plan.lane_blocks(lane, &analyze, |i, e, _, _| {
+                    if let Some(slot) = music.get_mut(i) {
+                        *slot += e;
+                    }
+                });
+            }
+            for talking in [true, false] {
+                let mut levels: Vec<f64> = (0..blocks)
+                    .filter(|&i| music[i] > 0.0 && talks(i) == talking)
+                    .map(|i| db(music[i]) - voice)
+                    .collect();
+                levels.sort_by(f64::total_cmp);
+                let at = |share: f64| levels[(levels.len() as f64 * share) as usize];
+                println!(
+                    "PROBE music, talking {talking}, {:.0} s: {:.1} median, {:.1} loud (95 %)",
+                    levels.len() as f64 / 10.0,
+                    at(0.5),
+                    at(0.95)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn a_quieter_duller_take_is_matched_to_the_rest() {
         use super::super::audio::LaneClip;
         let dir = tempfile::tempdir().unwrap();
@@ -1267,6 +1572,7 @@ mod tests {
         };
         let lane = Lane {
             music: false,
+            effects: false,
             id: "speech".into(),
             speech: true,
             gain: 1.0,
@@ -1307,6 +1613,7 @@ mod tests {
             },
             &[Lane {
                 music: false,
+                effects: false,
                 id: "speech".into(),
                 speech: true,
                 gain: 1.0,
@@ -1351,6 +1658,7 @@ mod tests {
         }]);
         let lane = Lane {
             music: false,
+            effects: false,
             id: "speech".into(),
             speech: true,
             gain: 1.0,
@@ -1488,6 +1796,7 @@ mod tests {
     fn limiter_is_transparent_below_threshold_and_bounded_above() {
         let plan = PolishPlan {
             lane_gains: HashMap::new(),
+            tops: HashMap::new(),
             lane_ducks: HashMap::new(),
             gain: 2.0,
             limit: true,

@@ -29,6 +29,10 @@ Before the first pass of every video, in automatic mode too: `library` `kind: st
 and show its board with its three picks (preset, style, colour set) in one message. "Go" keeps
 the saved ones; a change goes on the project at once (`op: use`). Ask it once a run, never again.
 
+In the same message, confirm the video's resolution and frame rate when `status` or `media_import`
+says what the footage is: the app has set the same. `settings` `area: export` with both saves the
+answer; the first `graphic_add` waits for it, as a change later draws every graphic again.
+
 ## The preset's choices
 
 A choice the preset holds runs as set: don't ask about it. Run the pass with it and say in one

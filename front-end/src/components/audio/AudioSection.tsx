@@ -601,6 +601,19 @@ export const AudioSection: React.FC = () => {
           onNoise={(on) => setNoise(on)}
         />
       )}
+      {lanes.some((lane) => lane.role === "mic") && lanes.length > 1 && (
+        <EffectRow
+          label="Voice on top"
+          hint="Measures your voice and sets everything else by it. While you talk, the game and music stay this far under you. When you stop, the game can come up to your level, never over it; the music stays where it is. Sound effects can be as loud as you."
+          enabled={draft.voiceOnTopDb !== undefined}
+          onToggle={(on) => update({ voiceOnTopDb: on ? 15 : undefined })}
+          valueLabel={`${draft.voiceOnTopDb ?? 15} dB`}
+          min={6}
+          max={30}
+          value={draft.voiceOnTopDb ?? 15}
+          onValue={(voiceOnTopDb) => update({ voiceOnTopDb })}
+        />
+      )}
       {lanes.some((lane) => lane.track.role === "music" || (openedProject && lane.track.clips.some((c) => clipRole(openedProject, lane.track, c) === "music"))) && (
         <EffectRow
           label="Music under speech"

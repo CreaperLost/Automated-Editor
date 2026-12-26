@@ -8,6 +8,9 @@
 //! camera 2–5 s), a long rest goes on as a punch-in on the camera (1.5–4 s), and only a few
 //! shots start in any minute (the opening line first, then busy screen, then rests).
 //!
+//! With `reactions` or `rotate` the video is picked from what is said instead
+//! ([`super::spoken`]), for gameplay.
+//!
 //! The screen wins where both want the frame. Picked sections are anchored in the recording's
 //! time and replace the earlier picks; sections made by hand stay
 //! ([`super::LayoutTrack::replace_auto`]).
@@ -86,6 +89,12 @@ pub struct PickSettings {
     pub quiet: bool,
     /// With `quiet`: shorter quiet stretches keep the camera.
     pub quiet_min_ms: u32,
+    /// The face full screen on reactions, the opening line, a like asked for and the goodbye,
+    /// from what is said (the video only). With this or `rotate`, only `quiet` and
+    /// `shots_per_minute` of the other rules count.
+    pub reactions: bool,
+    /// Side by side and a tall card, in turn, on longer explanations.
+    pub rotate: bool,
 }
 
 impl Default for PickSettings {
@@ -105,6 +114,8 @@ impl Default for PickSettings {
             shots_per_minute: 3,
             quiet: false,
             quiet_min_ms: 4_000,
+            reactions: false,
+            rotate: false,
         }
     }
 }
@@ -272,7 +283,7 @@ pub fn pick(input: &PickInput, settings: &PickSettings) -> Vec<LayoutSection> {
     );
     let camera_layout = Layout::CameraOnly(CameraOnly {
         size_pct: settings.rest_size_pct,
-        punch_in: 1.0,
+        ..CameraOnly::default()
     });
     let mut picked: Vec<(u64, u64, Layout, &str)> = Vec::new();
     for &(a, b) in screen.iter().filter(long_enough) {
@@ -1009,10 +1020,7 @@ mod tests {
                 None,
                 a * MS,
                 b * MS,
-                Some(Layout::CameraOnly(CameraOnly {
-                    size_pct: 100.0,
-                    punch_in: 1.0,
-                })),
+                Some(Layout::CameraOnly(CameraOnly::default())),
             )
         };
         let settings = PickSettings {

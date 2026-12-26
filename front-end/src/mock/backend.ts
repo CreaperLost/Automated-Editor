@@ -436,6 +436,12 @@ type MockProject = {
   sequence: { tracks: unknown[] };
   layouts: { sections: unknown[] };
 };
+/** Whether the project still asks for its resolution and frame rate (FPS-1), set by the
+ * screenshots through `window.__mock.askFormat`; Confirm answers it. */
+let formatAsked = false;
+export const askFormat = (ask: boolean) => {
+  formatAsked = ask;
+};
 /** The canned project with the graphic, the layout section, the zooms and the clips. */
 function project(): unknown {
   const opened = structuredClone(answers.open_project) as MockProject;
@@ -464,7 +470,8 @@ function project(): unknown {
     transition: "auto",
     editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
   });
-  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
+  const format = { resolution: "1080p", fps: 30, ask: formatAsked, graphics: formatAsked ? 0 : 1 };
+  return { ...opened, format, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
 }
 
 /** Two myths of the canned project (AUTO-4), the first one answered. */
@@ -556,9 +563,6 @@ function proposals(): unknown {
     ],
   };
 }
-
-/** The built-in meme clips themselves, for the Memes page. */
-const MEME_FILES = import.meta.glob("../../../src-tauri/assets/memes/*.mp4", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
 let frame: Promise<ArrayBuffer> | undefined;
 
@@ -676,7 +680,62 @@ function packageOf(target: string, next?: object) {
   return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads: [] };
 }
 
+/** The Thumbnails page (PUB-3): three pictures, none chosen yet; drawing adds another. */
+const PHOTOS = [
+  { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z", kind: "thing", topic: "Me" },
+  { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z", kind: "thing" },
+  { id: "big-yellow-words", file: "big-yellow-words.jpg", label: "Big yellow words", added: "2026-12-26T10:00:00Z", kind: "look", topic: "GTA 6" },
+];
+const PHOTO_PICTURES: Record<string, string> = { "my-face-smiling": quote1, "aeroshoot-logo": keyPoint0, "big-yellow-words": quote3 };
+const DRAWN = [frameUrl, keyPoint2, quote2];
+const drawingOf = (number: number, kind: string, about: object = {}) => ({
+  id: `video-${number}`, target: "video", number, kind, at: "2026-12-26T10:00:00Z", inUse: false,
+  about: { asked: "", words: "", pictures: [], notes: [], ...about },
+});
+let drawings = [
+  drawingOf(3, "changed", { asked: "Bigger car, my face on the left", from: "video-2", costUsd: 0.04 }),
+  drawingOf(2, "drawn", { words: "5 MYTHS", asked: "Me in front of a burning car", costUsd: 0.04 }),
+  drawingOf(1, "frame"),
+];
+let removedDrawing: (typeof drawings)[number] | undefined;
+
+function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
+  const id = args.id as string | null;
+  const add = (kind: string, about: object = {}) => {
+    const next = drawingOf(Math.max(0, ...drawings.map((d) => d.number)) + 1, kind, about);
+    drawings = [next, ...drawings];
+    return next.id;
+  };
+  if (cmd === "thumbnail_improve") {
+    const ask = args.ask as { from: string | null };
+    const brief = ask.from
+      ? "Make the car about twice as large, filling the right half. Keep the rest of @1 as it is."
+      : "@1, close and shocked, fills the left third and looks at the car. Behind him a sports car burns in the middle of a palm-lined street at sunset, with sparks and smoke. Warm orange light on the face, dark sky above, and clear space at the top right for the words.";
+    return { brief, by: "openrouter/sample", costUsd: 0.001 };
+  }
+  if (cmd === "thumbnail_picture") return DRAWN[(Number(id?.split("-").pop()) - 1) % DRAWN.length];
+  if (cmd === "thumbnail_add_file") return add("picture");
+  if (cmd === "thumbnail_add_frame") return add("frame");
+  if (cmd === "thumbnail_draw") {
+    const ask = args.ask as { brief: string; words: string; from: string | null; count: number };
+    const about = { asked: ask.brief, words: ask.words, costUsd: 0.04 };
+    return { made: Array.from({ length: ask.count }, () => add(ask.from ? "changed" : "drawn", about)), failed: [] };
+  }
+  if (cmd === "thumbnail_use") drawings = drawings.map((d) => ({ ...d, inUse: d.id === id }));
+  if (cmd === "thumbnail_remove") {
+    removedDrawing = drawings.find((d) => d.id === id);
+    drawings = drawings.filter((d) => d.id !== id);
+  }
+  if (cmd === "thumbnail_restore" && removedDrawing) {
+    drawings = [...drawings, removedDrawing].sort((a, b) => b.number - a.number);
+    removedDrawing = undefined;
+  }
+  return { target: "video", drawings: structuredClone(drawings), title: packages.video.title, style: "App", canDraw: true, priceUsd: 0.04 };
+}
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
+  if (cmd.startsWith("thumbnail_")) return thumbnailAnswer(cmd, args);
+  if (cmd === "photo_picture") return PHOTO_PICTURES[String(args.id)] ?? frameUrl;
   if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
   if (cmd === "recordings_list") return structuredClone(RECORDING_FILES);
   if (cmd === "recorder_view" || cmd === "recorder_connect") return recorderView();
@@ -712,6 +771,24 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     opened.revision = Number(args.expectedRevision) + 1;
     return opened;
   }
+  // Deleting leaves the hole, so the gap menu can be shot; closing it answers with the whole project again.
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "delete") {
+    const edit = args.edit as { clipIds: string[] };
+    const opened = structuredClone(project()) as unknown as { revision: number; sequence: { tracks: { clips: { id: string }[] }[] } };
+    for (const track of opened.sequence.tracks) track.clips = track.clips.filter((c) => !edit.clipIds.includes(c.id));
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "closeGaps")
+    return { ...(project() as object), revision: Number(args.expectedRevision) + 1 };
+  // A layout setting changed (LAY-8): the rules and the movement as set.
+  if (cmd === "project_layouts_change" && (args.change as { op: string }).op === "settings") {
+    const { op: _op, ...set } = args.change as { op: string };
+    const opened = structuredClone(project()) as unknown as { revision: number; layouts: object };
+    opened.layouts = { ...opened.layouts, ...set };
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
   if (cmd === "graphic_live_close") return null;
   if (cmd === "clip_colour") {
     const grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
@@ -736,18 +813,14 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "style_stills") return styleStills(String(args.name));
   // A part playing: its drawn stills as one-frame samples.
   if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
-  if (cmd === "meme_library_preview") return MEME_FILES[`../../../src-tauri/assets/memes/${String(args.id)}.mp4`] ?? "";
+  if (cmd === "meme_library_preview") return "";
   if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl], stale: false };
   if (cmd === "graphic_cards_drawn") return {};
   if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));
   // The Style panel: no graphics plan their look in line in the canned project.
   if (cmd === "graphics_in_line_plan") return [];
-  // The Export page: two photos in the photo library (PUB-1).
-  if (cmd === "photos_list")
-    return [
-      { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z" },
-      { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z" },
-    ];
+  // The photo library (PUB-1, PUB-3): two things and a style to copy.
+  if (cmd === "photos_list") return structuredClone(PHOTOS);
   // Settings › Characters (GEN-2): a cast of three, two with look pictures.
   if (cmd === "characters_list") return structuredClone(CHARACTERS);
   if (cmd === "character_pictures") {
@@ -761,6 +834,10 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project") return project();
+  if (cmd === "project_export_set") {
+    formatAsked = false;
+    return { ...(project() as object), export: args.export ?? args.exportPreferences, revision: Number(args.expectedRevision) + 1 };
+  }
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
   if (["project_clip_frame", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_parts_place")

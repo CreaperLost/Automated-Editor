@@ -151,6 +151,10 @@ pub struct OpenedProject {
     pub cleanup: crate::preset::settings::CleanupSettings,
     #[serde(default)]
     pub export: crate::preset::settings::ExportPreferences,
+    /// What its recordings are, and whether the user still has to confirm the video is made
+    /// the same (FPS-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<super::format::FormatView>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -624,6 +628,7 @@ impl ProjectReader {
                 short_view: None,
                 cleanup: Default::default(),
                 export: Default::default(),
+                format: None,
             },
             root,
             history,
@@ -662,7 +667,8 @@ impl ProjectReader {
         )?;
         let mut document = EditDocument::from_recording(asset)?;
         document.audio = crate::project::AudioSettings::for_new_project();
-        let document = crate::preset::reset(&document, None)?;
+        let mut document = crate::preset::reset(&document, None)?;
+        super::format::follow(&mut document);
         revision::save_edit_document(root, &document)?;
         Ok(document)
     }
@@ -1357,6 +1363,7 @@ impl ProjectReader {
         self.summary.captions = document.captions.clone();
         self.summary.cleanup = document.cleanup.clone();
         self.summary.export = document.export.clone();
+        self.summary.format = super::format::view(document);
         let mut chapters = document.chapters.clone();
         crate::chapters::attach_edited(&mut chapters, document);
         self.summary.chapters = chapters;

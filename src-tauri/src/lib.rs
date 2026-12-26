@@ -630,15 +630,191 @@ fn photos_list() -> Vec<photo_library::Photo> {
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-async fn photo_add(path: String, label: String) -> Result<photo_library::Photo, String> {
-    blocking(move || photo_library::add(&photo_library::dir(), std::path::Path::new(&path), &label))
-        .await
+async fn photo_add(
+    path: String,
+    label: String,
+    kind: Option<photo_library::PhotoKind>,
+    topic: Option<String>,
+) -> Result<photo_library::Photo, String> {
+    blocking(move || {
+        commands::thumbnails::photo_add_impl(
+            &path,
+            &label,
+            kind.unwrap_or_default(),
+            &topic.unwrap_or_default(),
+        )
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn photo_remove(id: String) -> Result<photo_library::Photo, String> {
     photo_library::remove(&photo_library::dir(), &id)
+}
+
+/// The Thumbnails page (PUB-3): a video's drawings and which one it uses.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_studio(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+) -> Result<commands::thumbnails::StudioView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_studio_impl(&state, &project_handle, &target)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_picture(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+    longest: Option<u32>,
+) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_picture_impl(&state, &project_handle, &id, longest)
+    })
+    .await
+}
+
+/// Draws thumbnails, or changes one; the video's own stays as it is (paid, OpenRouter).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_draw(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    ask: commands::thumbnails::DrawAsk,
+) -> Result<commands::thumbnails::Drew, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_draw_impl(&state, &project_handle, &target, ask)
+    })
+    .await
+}
+
+/// A request for a drawing made better by the text model, for the user to read first.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_improve(
+    app: tauri::AppHandle,
+    project_handle: String,
+    ask: commands::thumbnails::DrawAsk,
+) -> Result<commands::thumbnails::ImprovedBrief, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_improve_impl(&state, &project_handle, ask)
+    })
+    .await
+}
+
+/// Makes a drawing the video's thumbnail; none takes it away.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_use(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    id: Option<String>,
+) -> Result<commands::thumbnails::StudioView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_use_impl(&state, &project_handle, &target, id.as_deref())
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_remove(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+) -> Result<commands::thumbnails::StudioView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_remove_impl(&state, &project_handle, &id)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_restore(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+) -> Result<commands::thumbnails::StudioView, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_restore_impl(&state, &project_handle, &id)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_add_file(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    path: String,
+) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_add_file_impl(&state, &project_handle, &target, &path)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_add_frame(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    at_us: u64,
+) -> Result<String, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_add_frame_impl(&state, &project_handle, &target, at_us)
+    })
+    .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_picture(id: String) -> Result<String, String> {
+    blocking(move || commands::thumbnails::photo_picture_impl(&id)).await
+}
+
+/// One of the user's pictures changed with words, saved as a new one (paid, OpenRouter).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_change(
+    app: tauri::AppHandle,
+    project_handle: Option<String>,
+    id: String,
+    words: String,
+) -> Result<photo_library::Photo, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::photo_change_impl(&state, project_handle.as_deref(), &id, &words)
+    })
+    .await
+}
+
+/// A YouTube video's thumbnail, kept as a look to copy.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_add_link(url: String, topic: String) -> Result<photo_library::Photo, String> {
+    blocking(move || commands::thumbnails::photo_add_link_impl(&url, &topic)).await
 }
 
 /// Settings › Characters (GEN-2): the series' cast.
@@ -3612,7 +3788,13 @@ fn project_export_set(
     expected_revision: u64,
     export: preset::settings::ExportPreferences,
 ) -> Result<project::OpenedProject, String> {
-    commands::preset::project_export_set_impl(&state, project_handle, expected_revision, export)
+    commands::preset::project_export_set_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        export,
+        true,
+    )
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4752,6 +4934,18 @@ pub fn run() {
             photos_list,
             photo_add,
             photo_remove,
+            thumbnail_studio,
+            thumbnail_picture,
+            thumbnail_draw,
+            thumbnail_improve,
+            thumbnail_use,
+            thumbnail_remove,
+            thumbnail_restore,
+            thumbnail_add_file,
+            thumbnail_add_frame,
+            photo_picture,
+            photo_change,
+            photo_add_link,
             publish_upload,
             publish_refresh,
             open_url,

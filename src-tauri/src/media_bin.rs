@@ -106,7 +106,7 @@ pub fn import(root: &Path, source: &Path) -> Result<Asset, String> {
     let id = crate::sequence::sources::new_asset_id(false);
     fs::create_dir_all(safe_path(root, MEDIA_DIR)?)
         .map_err(|e| format!("Could not create {MEDIA_DIR}: {e}"))?;
-    let (duration_us, width, height, mut streams, transparent) =
+    let (duration_us, width, height, mut streams, transparent, fps) =
         describe(root, &id, &source, kind)?;
     let picture = |role| Stream {
         id: "picture".into(),
@@ -114,7 +114,7 @@ pub fn import(root: &Path, source: &Path) -> Result<Asset, String> {
         role,
         name: "Picture".into(),
         audio_path: None,
-        fps: None,
+        fps,
     };
     match kind {
         // A video with transparency is a graphic to lay over the others, not a screen.
@@ -138,28 +138,35 @@ pub fn import(root: &Path, source: &Path) -> Result<Asset, String> {
     })
 }
 
-type Described = (u64, u32, u32, Vec<Stream>, bool);
+type Described = (u64, u32, u32, Vec<Stream>, bool, Option<u32>);
 
-/// Length, size, the sound streams (extracted) of a file, and whether its picture has
-/// transparency.
+/// Length, size, the sound streams (extracted) of a file, whether its picture has
+/// transparency, and its frames a second.
 fn describe(root: &Path, id: &str, file: &Path, kind: AssetKind) -> Result<Described, String> {
     use crate::media::ffmpeg;
     match kind {
         AssetKind::Image => {
             let (width, height) =
                 image::image_dimensions(file).map_err(|e| format!("Unreadable image: {e}"))?;
-            Ok((IMAGE_MAX_US, width, height, Vec::new(), false))
+            Ok((IMAGE_MAX_US, width, height, Vec::new(), false, None))
         }
         AssetKind::Video | AssetKind::Audio => {
             let duration_us = ffmpeg::duration_us(file)?;
             if duration_us == 0 {
                 return Err("The file has no playable length".into());
             }
-            let (width, height, transparent) = if kind == AssetKind::Video {
+            let (width, height, transparent, fps) = if kind == AssetKind::Video {
                 let info = ffmpeg::probe_video(file)?;
-                (info.width, info.height, info.alpha != ffmpeg::Alpha::None)
+                let (frames, seconds) = info.rate;
+                (
+                    info.width,
+                    info.height,
+                    info.alpha != ffmpeg::Alpha::None,
+                    // 29.97 is 30.
+                    (seconds > 0).then(|| (frames as f64 / seconds as f64).round() as u32),
+                )
             } else {
-                (0, 0, false)
+                (0, 0, false, None)
             };
             let mut names = ffmpeg::audio_stream_names(file)?;
             // A video's picture is a stream too: only as many sounds as fit beside it.
@@ -199,7 +206,7 @@ fn describe(root: &Path, id: &str, file: &Path, kind: AssetKind) -> Result<Descr
                     fps: None,
                 });
             }
-            Ok((duration_us, width, height, streams, transparent))
+            Ok((duration_us, width, height, streams, transparent, fps))
         }
         AssetKind::Recording => Err("A recording is imported from its folder".into()),
         AssetKind::Graphic => Err("A graphic is made from the Graphics tab".into()),

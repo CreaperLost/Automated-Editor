@@ -177,17 +177,22 @@ pub fn project_cleanup_set_impl(
     })
 }
 
-/// Sets what the project's Export dialog starts with, one undo step.
+/// Sets what the project's Export dialog starts with, one undo step. `confirmed`: the user has
+/// said what the video's resolution and frame rate are (`project::format`).
 pub fn project_export_set_impl(
     state: &AppState,
     project_handle: String,
     expected_revision: u64,
     export: preset::settings::ExportPreferences,
+    confirmed: bool,
 ) -> Result<OpenedProject, String> {
     export.validate()?;
     commit(state, &project_handle, expected_revision, |document| {
         let mut next = document.clone();
         next.export = export;
+        if confirmed {
+            crate::project::format::confirm(&mut next);
+        }
         Ok(next)
     })
 }
