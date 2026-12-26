@@ -73,7 +73,7 @@ First candidates to move into the app:
 1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
    myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
    chapter and a small title). Until then the app says that the preset gives them nothing.
-2. The template names its own sound and level.
+2. ~~The template names its own sound and level~~ [built 26 Dec](architecture.md#auto-4-sounds).
 3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
@@ -81,7 +81,12 @@ First candidates to move into the app:
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
+<<<<<<< HEAD
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
+=======
+10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
+11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.
+>>>>>>> origin/main
 
 Stays with the agent: what is a myth and its verdict, what is funny, which graphic fits an idea,
 George's notes, looking at the frames. After the talk: one piece per PR, each deleting the text it

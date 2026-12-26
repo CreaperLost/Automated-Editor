@@ -1034,8 +1034,8 @@ fn silent_graphics(out: &mut Builder, document: &EditDocument) {
             Kind::GraphicSilent,
             Severity::Info,
             format!("\"{name}\" comes in silent"),
-            "This preset puts a short sound on each graphic: place a fitting one where it \
-             appears (`library`, kind sound), unless the silence is meant."
+            "This preset puts a short sound on each graphic: `library` `kind: sound` \
+             `op: cues` places each graphic's own, unless the silence is meant."
                 .into(),
         )
         .at(start, end);

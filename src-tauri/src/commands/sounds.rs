@@ -137,101 +137,49 @@ pub fn project_sound_place_impl(
     })
 }
 
-/// What placing sounds at the graphics' moments found, and the project when it changed.
+/// What giving the video's graphics their sounds placed, and the project when it changed.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GraphicCuesPlaced {
+pub struct GraphicSoundsPlaced {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<OpenedProject>,
-    /// How many graphic moments the video has.
-    pub moments: usize,
-    pub planned: Vec<crate::graphic_cues::Planned>,
-    /// Compositions whose `data-cues` couldn't be read.
-    pub problems: Vec<String>,
+    /// Where, the sound's name and the graphic's.
+    pub placed: Vec<(u64, String, String)>,
 }
 
-/// Sounds from the style's sound set (`cues` replace its roles for this call) at the video's
-/// graphic moments ([`crate::graphic_cues`]); `apply` false only plans. Placing is one undo
-/// step that replaces the cues placed before.
-pub fn project_graphic_cues_impl(
+/// Each graphic on the video gets the sound its template names, at its level, where none plays
+/// yet ([`crate::graphic_sounds::fill`]), in any preset; one undo step. The sounds follow their
+/// graphics.
+pub fn project_graphic_sounds_impl(
     state: &AppState,
     project_handle: &str,
     expected_revision: u64,
-    cues: Vec<crate::style::Cue>,
-    apply: bool,
-) -> Result<GraphicCuesPlaced, String> {
-    use crate::graphic_cues as gc;
+) -> Result<GraphicSoundsPlaced, String> {
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
     require_handle(reader, project_handle)?;
     let root = reader.root().to_path_buf();
     let document = reader.document().clone();
-    let sound_style = crate::style::of(&document).sound;
-    let mut set = sound_style.cues.clone();
-    for cue in cues {
-        set.retain(|c| !c.role.eq_ignore_ascii_case(&cue.role));
-        set.push(cue);
+    let (next, placed) = crate::graphic_sounds::fill(&document, &root, &library::dir(), |asset| {
+        super::graphics::graphic_sound_source(&root, asset)
+    })?;
+    if placed.is_empty() {
+        return Ok(GraphicSoundsPlaced {
+            project: None,
+            placed,
+        });
     }
-    let problems = std::cell::RefCell::new(Vec::new());
-    let moments = gc::moments(&document, |id| {
-        let html = crate::graphics::read_file(&crate::graphics::folder(&root, id), "index.html");
-        match html.map(|h| gc::marks(&h)) {
-            Ok(Ok(marks)) => marks,
-            Ok(Err(e)) => {
-                problems.borrow_mut().push(format!("{id}: {e}"));
-                Vec::new()
-            }
-            Err(_) => Vec::new(),
-        }
-    });
-    let planned = gc::plan(
-        &moments,
-        &set,
-        sound_style.per_minute as usize,
-        sound_style.gap_us(),
-    );
-    let mut out = GraphicCuesPlaced {
-        project: None,
-        moments: moments.len(),
-        planned,
-        problems: problems.into_inner(),
-    };
-    let existing = document
-        .sequence
-        .audio_tracks()
-        .any(|t| t.name == gc::TRACK_NAME && !t.locked);
-    if !apply || (out.planned.is_empty() && !existing) {
-        return Ok(out);
-    }
-    let mut next = document.clone();
-    let mut imported: Vec<Asset> = Vec::new();
-    let hits: Vec<(u64, String)> = out
-        .planned
-        .iter()
-        .map(|p| (p.moment.at_us, p.sound.clone()))
-        .collect();
-    let result = library::place_hits(
-        &mut next,
-        &root,
-        gc::TRACK_NAME,
-        &hits,
-        gc::DUCK_DB,
-        &mut imported,
-    )
-    .and_then(|()| reader.commit_document(expected_revision, next));
-    match result {
-        Ok(project) => {
-            out.project = Some(project);
-            Ok(out)
-        }
-        Err(error) => {
-            for asset in &imported {
-                crate::media_bin::remove_files(&root, asset);
-            }
-            Err(error)
-        }
-    }
+    let project = reader.commit_document(expected_revision, next)?;
+    state
+        .playback
+        .lock()
+        .apply_document(&reader.history().current)?;
+    state.waveform_epoch.fetch_add(1, Ordering::SeqCst);
+    Ok(GraphicSoundsPlaced {
+        project: Some(project),
+        placed,
+    })
 }
 
 /// Puts a library file on the timeline shown as one undo step, importing it into the project
@@ -512,59 +460,35 @@ mod tests {
         assert!(document.asset(&placed.asset_id).is_some());
     }
 
+    /// AUTO-4: asked for sounds in a tutorial, each graphic gets its template's own, at its
+    /// level and tied to it; asked again, nothing doubles.
     #[test]
-    fn cues_land_on_a_graphics_moments_on_their_own_ducked_track_and_replace_the_last() {
+    fn each_graphic_gets_its_templates_own_sound_once() {
         if !crate::media::ffmpeg::available() {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
         let (host, _) = crate::mcp::tests_support::lesson(dir.path());
         let state = &host.state;
-        let (handle, revision, root) = {
+        let (handle, revision) = {
             let opened = state.opened_project.lock();
             let reader = opened.as_ref().unwrap();
             (
                 reader.summary.project_handle.clone(),
                 reader.summary.revision,
-                reader.root().to_path_buf(),
             )
         };
         let created = crate::commands::graphics::project_graphic_create_impl(
             state,
             handle.clone(),
             revision,
-            "blank".into(),
+            "key-point".into(),
             Some("Card".into()),
             serde_json::Map::new(),
             0,
             Some(3_000_000),
         )
         .unwrap();
-        // The composition marks a pop 1.5 s in.
-        let folder = crate::graphics::folder(&root, &created.asset_id);
-        let html = crate::graphics::read_file(&folder, "index.html").unwrap();
-        let marked = crate::graphics::with_root_attribute(&html, "data-cues", "1.5:pop");
-        std::fs::write(folder.join("index.html"), marked).unwrap();
-        let set = vec![
-            crate::style::Cue {
-                role: "in".into(),
-                sound: "whoosh-soft".into(),
-            },
-            crate::style::Cue {
-                role: "pop".into(),
-                sound: "pop".into(),
-            },
-        ];
-        let revision = created.project.revision;
-        let dry = project_graphic_cues_impl(state, &handle, revision, set.clone(), false).unwrap();
-        assert!(dry.project.is_none());
-        let got: Vec<(u64, &str)> = dry
-            .planned
-            .iter()
-            .map(|p| (p.moment.at_us, p.sound.as_str()))
-            .collect();
-        assert_eq!(got, vec![(0, "whoosh-soft"), (1_500_000, "pop")]);
-
         let length_before = state
             .opened_project
             .lock()
@@ -572,36 +496,25 @@ mod tests {
             .unwrap()
             .document()
             .duration_us();
-        let placed = project_graphic_cues_impl(state, &handle, revision, set.clone(), true)
-            .unwrap()
-            .project
-            .unwrap();
-        let again = project_graphic_cues_impl(state, &handle, placed.revision, set, true)
-            .unwrap()
-            .project
-            .unwrap();
+        let placed = project_graphic_sounds_impl(state, &handle, created.project.revision).unwrap();
+        let names: Vec<&str> = placed.placed.iter().map(|p| p.1.as_str()).collect();
+        assert_eq!(placed.placed.len(), 1, "{names:?}");
+        let revision = placed.project.unwrap().revision;
+        let again = project_graphic_sounds_impl(state, &handle, revision).unwrap();
+        assert!(again.project.is_none() && again.placed.is_empty());
         let opened = state.opened_project.lock();
         let document = opened.as_ref().unwrap().document();
         assert_eq!(document.duration_us(), length_before, "nothing moved");
-        let tracks: Vec<_> = document
+        let sound = document
             .sequence
-            .audio_tracks()
-            .filter(|t| t.name == crate::graphic_cues::TRACK_NAME)
-            .collect();
-        assert_eq!(tracks.len(), 1, "one track, used again");
-        let track = tracks[0];
-        assert_eq!(track.clips.len(), 2, "placing again replaced the first");
-        assert_eq!(
-            document.audio.tracks[&track.id].duck_db,
-            Some(crate::graphic_cues::DUCK_DB)
-        );
-        // The pop's loudest moment is on the mark: it starts a little before it.
-        let pop = &track.clips[1];
-        assert!(
-            pop.start_us <= 1_500_000 && pop.start_us > 1_000_000,
-            "{}",
-            pop.start_us
-        );
-        assert!(again.revision > placed.revision);
+            .clips()
+            .map(|(_, c)| c)
+            .find(|c| c.follows.is_some())
+            .expect("the sound follows its graphic");
+        assert_eq!(sound.mix.gain_db, crate::graphics::templates::SOUND_DB);
+        let asset = document.asset(&sound.asset).unwrap();
+        let wanted =
+            crate::sound_library::find(&crate::sound_library::dir(), "whoosh-soft").unwrap();
+        assert_eq!(asset.name, wanted.name, "key-point's own sound");
     }
 }
