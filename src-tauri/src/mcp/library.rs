@@ -113,6 +113,12 @@ pub struct LibraryArgs {
     pub at_word: Option<String>,
     #[serde(default)]
     pub until_us: Option<u64>,
+    /// Music, use: in at full, stopped dead at `untilUs`.
+    #[serde(default)]
+    pub hard: bool,
+    /// Music, use: into a short (id or title), at `atUs`.
+    #[serde(default)]
+    pub short: Option<String>,
     /// Images, use and draw: the graphic (id) the picture goes into.
     #[serde(default)]
     pub graphic: Option<String>,
@@ -1762,8 +1768,16 @@ fn music(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let id = args
                 .name
                 .ok_or("Give the track's id as `name` (op: list)")?;
+            let short = args
+                .short
+                .as_deref()
+                .map(|s| super::actions::short_named(ctx, s).map(|s| s.id))
+                .transpose()?;
             let at = match (args.at_us, args.at_word) {
                 (Some(at), _) => at,
+                (None, Some(_)) if short.is_some() => {
+                    return Err("In a short, place music with `atUs` on its own timeline".into())
+                }
                 (None, Some(word)) => super::actions::word_edited_us(ctx, None, &word)?,
                 (None, None) => 0,
             };
@@ -1775,13 +1789,15 @@ fn music(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 id.clone(),
                 at,
                 args.until_us,
-                None,
+                args.hard,
+                short.clone(),
             )?;
             let bed = &placed.bed;
             let mut line = format!(
-                "{id} plays {}-{} on the Music track ({}, media {}).",
+                "{id} plays {}-{} on the {}Music track ({}, media {}).",
                 super::tools::clock(bed.start_us),
                 super::tools::clock(bed.end_us),
+                if short.is_some() { "short's " } else { "" },
                 plural(bed.clip_ids.len(), "clip"),
                 placed.asset_id
             );

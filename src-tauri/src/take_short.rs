@@ -11,7 +11,7 @@
 use crate::layouts::{CameraOnly, Layout, LayoutSection};
 use crate::project::revision::EditDocument;
 use crate::sequence::{
-    clock, Asset, Clip, Role, Sequence, StreamKind, StreamRef, Track, TrackKind,
+    clock, Asset, AssetKind, Clip, Role, Sequence, StreamKind, StreamRef, Track, TrackKind,
 };
 use crate::shorts::{Short, ShortEdit, ShortTake};
 use serde::{Deserialize, Serialize};
@@ -576,8 +576,40 @@ fn length(sequence: &Sequence) -> u64 {
 }
 
 /// What `[from, to)` of the video's timeline plays, by role, from 0: its screen pictures
-/// (lower tracks first, so a higher one wins) and its background sounds.
+/// (lower tracks first, so a higher one wins) and their recordings' own sound. A music bed is
+/// never footage sound, even on a track given the background role, and a recording whose game
+/// sound is not on the timeline brings it anyway (MUS-2: a short got chopped music and no game
+/// sound, 26 Dec).
 fn video_stretch(document: &EditDocument, from: u64, to: u64) -> (Vec<Clip>, Vec<Clip>) {
+    let (pictures, mut sounds) = timeline_stretch(document, from, to);
+    for picture in &pictures {
+        let Some(asset) = document.asset(&picture.asset) else {
+            continue;
+        };
+        if sounds.iter().any(|s| s.asset == picture.asset) {
+            continue;
+        }
+        for stream in asset
+            .streams
+            .iter()
+            .filter(|s| s.kind == StreamKind::Sound && s.role == Role::Background)
+        {
+            sounds.push(Clip {
+                id: String::new(),
+                stream: stream.id.clone(),
+                link: None,
+                follows: None,
+                mix: Default::default(),
+                grade: None,
+                fit: Default::default(),
+                ..picture.clone()
+            });
+        }
+    }
+    (pictures, sounds)
+}
+
+fn timeline_stretch(document: &EditDocument, from: u64, to: u64) -> (Vec<Clip>, Vec<Clip>) {
     let slice = crate::shorts::slice_sequence(&document.sequence, &document.assets, from, to);
     let mut pictures = Vec::new();
     let mut sounds = Vec::new();
@@ -590,11 +622,13 @@ fn video_stretch(document: &EditDocument, from: u64, to: u64) -> (Vec<Clip>, Vec
             continue;
         }
         for clip in &track.clips {
-            if document.asset(&clip.asset).is_some_and(|a| a.is_graphic()) {
+            let Some(asset) = document.asset(&clip.asset).filter(|a| !a.is_graphic()) else {
                 continue;
-            }
+            };
             match crate::sequence::clip_role(&document.assets, track, clip) {
                 Some(Role::Screen) => pictures.push(clip.clone()),
+                // A music file on a track set to background is still music.
+                Some(Role::Background) if asset.kind == AssetKind::Audio => {}
                 Some(Role::Background) => sounds.push(clip.clone()),
                 _ => {}
             }
@@ -1386,6 +1420,71 @@ mod tests {
         remove(&document, &mut short, None).unwrap();
         assert!(placed(&document, &short).unwrap().is_empty());
         assert_eq!(scenes(&short), vec![(0, 40 * S)]);
+    }
+
+    /// MUS-2 (26 Dec): the project's music track had the background role, so a short got
+    /// chopped music and no game sound.
+    #[test]
+    fn footage_brings_its_recordings_sound_and_never_the_music() {
+        use crate::sequence::edit::{apply, SequenceEdit};
+        let mut document = document();
+        let mut song = crate::sequence::tests::video("song", 60 * S);
+        song.kind = AssetKind::Audio;
+        song.streams.retain(|s| s.kind == StreamKind::Sound);
+        for stream in &mut song.streams {
+            stream.role = Role::Music;
+        }
+        document.assets.push(song);
+        // The game sound is off the timeline; the music sits on a track set to background.
+        for track in &mut document.sequence.tracks {
+            if track.kind == TrackKind::Audio && track.role == Some(Role::Background) {
+                track.clips.clear();
+            }
+        }
+        let (sequence, _) = apply(
+            &document.sequence,
+            &document.assets,
+            &SequenceEdit::OnNewTrack {
+                track_kind: TrackKind::Audio,
+                edit: Box::new(SequenceEdit::PlaceAsset {
+                    asset_id: "song".into(),
+                    at_us: 0,
+                    track_id: None,
+                    streams: Vec::new(),
+                    range: None,
+                }),
+            },
+        )
+        .unwrap();
+        document.sequence = sequence;
+        let music = document.sequence.tracks.last_mut().unwrap();
+        music.name = "Music".into();
+        music.role = Some(Role::Background);
+        let sources = resolve(&document, Some("cam"), None).unwrap();
+        let sync = TakeSync {
+            offset_us: 0,
+            score: None,
+        };
+        let mut short = new_short(&document, "t1".into(), "Myth", "", &sources, &sync).unwrap();
+        let footage = Footage {
+            at_us: 5 * S,
+            to_us: 10 * S,
+            video_us: 18 * S,
+            media: None,
+            sound: true,
+            speed: 1.0,
+        };
+        place(&document, &mut short, &footage).unwrap();
+        let sequence = &short.edit.as_ref().unwrap().sequence;
+        let sound: Vec<(String, String, u64, u64)> = sequence
+            .tracks
+            .iter()
+            .filter(|t| t.role == Some(Role::Background))
+            .flat_map(|t| t.clips.iter())
+            .map(|c| (c.asset.clone(), c.stream.clone(), c.start_us, c.in_us))
+            .collect();
+        assert_eq!(sound, vec![("rec".into(), "system".into(), 5 * S, 18 * S)]);
+        crate::sequence::validate_sequence(sequence, &document.assets).unwrap();
     }
 
     #[test]

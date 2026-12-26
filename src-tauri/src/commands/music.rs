@@ -74,6 +74,7 @@ pub fn project_music_place_impl(
     track_id: String,
     at_us: u64,
     until_us: Option<u64>,
+    hard: bool,
     short_id: Option<String>,
 ) -> Result<MusicPlaced, String> {
     // Downloaded before taking the project's locks: it can take a few seconds.
@@ -86,7 +87,16 @@ pub fn project_music_place_impl(
         short_id.as_deref(),
         |document, root| library::asset_for(document, root, &track),
         |shown, asset, taken| {
-            library::place(shown, &track, asset, beats.as_ref(), at_us, until_us, taken)
+            library::place(
+                shown,
+                &track,
+                asset,
+                beats.as_ref(),
+                at_us,
+                until_us,
+                hard,
+                taken,
+            )
         },
     )?;
     Ok(MusicPlaced {
@@ -147,9 +157,17 @@ mod tests {
                 reader.document().duration_us(),
             )
         };
-        let placed =
-            project_music_place_impl(state, handle, revision, mine.id.clone(), 0, None, None)
-                .unwrap();
+        let placed = project_music_place_impl(
+            state,
+            handle,
+            revision,
+            mine.id.clone(),
+            0,
+            None,
+            false,
+            None,
+        )
+        .unwrap();
         library::remove(&library_dir, &mine.id).unwrap();
         assert_eq!(placed.bed.start_us, 0);
         assert!(placed.bed.end_us <= length);
@@ -285,8 +303,16 @@ mod tests {
                 reader.summary.revision,
             )
         };
-        let placed =
-            project_music_place_impl(state, handle, revision, mine.id.clone(), 0, None, None);
+        let placed = project_music_place_impl(
+            state,
+            handle,
+            revision,
+            mine.id.clone(),
+            0,
+            None,
+            false,
+            None,
+        );
         library::remove(&library_dir, &mine.id).unwrap();
         let placed = placed.unwrap();
         eprintln!("bed {:?}", placed.bed);

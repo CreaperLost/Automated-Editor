@@ -4678,7 +4678,7 @@ fn to_us(seconds: f64) -> Result<u64, String> {
 }
 
 /// A short by its id or title.
-fn short_named(ctx: &Ctx, wanted: &str) -> Result<crate::shorts::Short, String> {
+pub(super) fn short_named(ctx: &Ctx, wanted: &str) -> Result<crate::shorts::Short, String> {
     super::clips::named(ctx, wanted)
 }
 
@@ -7824,6 +7824,30 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join("\n")
         })
+    }
+
+    /// MUS-2: music takes `short`, placed on its own timeline by time only.
+    #[test]
+    fn music_for_a_short_names_the_short_and_takes_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "test", false);
+        let music = |extra: Value| {
+            let mut args = json!({ "kind": "music", "op": "use", "name": "any" });
+            args.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            call(&ctx, "library", args).unwrap_err()
+        };
+        assert!(music(json!({ "short": "Nope" })).contains("No short"));
+        let short = call(
+            &ctx,
+            "clips",
+            json!({ "op": "create", "title": "Hook", "fromUs": 0, "toUs": 3_500_000, "scenes": false }),
+        );
+        short.unwrap();
+        let refused = music(json!({ "short": "Hook", "atWord": "w-1" }));
+        assert!(refused.contains("`atUs`"), "{refused}");
     }
 
     /// GAP-029: a checkpoint call for a project that is no longer open (switched after the
