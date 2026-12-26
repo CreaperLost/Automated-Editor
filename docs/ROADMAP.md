@@ -224,6 +224,10 @@ George's go came on 25 December: first the menu, then recording in the app.
   on Windows are [built](architecture.md#stu-5-built). It needs AeroShoot 0.2.0: the branch `claude/studio-control` in its
   repository, not merged and not installed. Left:
   - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
+  - AeroShoot inside this app (George, 26 Dec: soon, from cloud sessions). Its code is in `aeroshoot/` on the branch
+    `claude/aeroshoot-in-repo`, unchanged, with its history: `claude/studio-control` at `b89140f`. Next: compile it from there, then
+    plan the join. Recording itself can only be tried on George's PC. Not in the copy: the unfinished NVIDIA gameplay
+    recording, which is uncommitted in AeroShoot's own folder on that PC.
   - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
   - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
   - The Mac: the page opens AeroShoot there, and can't drive it.

@@ -46,6 +46,7 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/smoke.rs` | Headless end-to-end smoke tests: silence cut, mouth-noise mute + loudness, portrait captions → `aeroedits render` → ffprobe |
 | `src-tauri/assets/` | Fonts, sounds, image library (compiled into the binary) |
 | `front-end/src/` | React UI; `lib/ipc.ts` wraps every backend command; zustand stores |
+| `aeroshoot/` | AeroShoot, the recorder: its own Tauri app with its own `src-tauri/` and `front-end/`, not joined to the editor yet ([STU-5](docs/ROADMAP.md#aero-studio)) |
 | `test/fixtures/` | 6 s screen/voice/clip media (`scripts/make-fixtures.sh` regenerates) |
 | `docs/` | HANDOFF, ROADMAP (Mac too), product, architecture, Aero Studio, style references ([index](docs/README.md)) |
 
