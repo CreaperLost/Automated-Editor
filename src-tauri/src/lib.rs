@@ -3612,7 +3612,13 @@ fn project_export_set(
     expected_revision: u64,
     export: preset::settings::ExportPreferences,
 ) -> Result<project::OpenedProject, String> {
-    commands::preset::project_export_set_impl(&state, project_handle, expected_revision, export)
+    commands::preset::project_export_set_impl(
+        &state,
+        project_handle,
+        expected_revision,
+        export,
+        true,
+    )
 }
 
 #[cfg(feature = "tauri-app")]

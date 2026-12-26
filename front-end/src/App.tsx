@@ -14,6 +14,7 @@ import { followRecorder } from "./stores/recorderStore";
 import { Button, Notice, cn } from "./components/ui";
 import { followJobs } from "./stores/jobsStore";
 import { finishBeforeClosing, watchChanges } from "./lib/closing";
+import { FormatNotice } from "./components/project/FormatNotice";
 import { useExportPage } from "./stores/exportPageStore";
 import { useShortsStore } from "./stores/shortsStore";
 import { exportTargets } from "./lib/exportTargets";
@@ -356,6 +357,7 @@ export const App: React.FC = () => {
             {notice}
           </Notice>
         )}
+        {section === "edit" && !exportPage && project && <FormatNotice project={project} className={besideBar && "sm:pl-46"} />}
 
         <div className="relative flex min-h-0 flex-1 flex-col">
           {/* The open video stays as it was under the other sections, out of reach. */}

@@ -2,7 +2,7 @@
 // the UI runs in a plain browser with a canned project. Not part of the app's build.
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
-import { answer, PROJECT_PATH, setAgentScene, setPlayhead, setRecorderScene, type AgentScene } from "./backend";
+import { answer, askFormat, PROJECT_PATH, setAgentScene, setPlayhead, setRecorderScene, type AgentScene } from "./backend";
 import clipUrl from "../../../test/fixtures/clip.mp4";
 import { useProjectStore } from "../stores/projectStore";
 
@@ -25,6 +25,7 @@ Object.assign((window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INT
 // For the screenshots: what the agent does, an event from the app, and where the playhead is.
 Object.assign(window, {
   __mock: {
+    askFormat,
     agent: (scene: AgentScene) => {
       setAgentScene(scene);
       return emit("aeroedits-agent-activity");

@@ -1762,6 +1762,16 @@ export interface CleanupSettings {
   muteOnly: boolean;
 }
 
+/** What a project's recordings are (src-tauri/src/project/format.rs). */
+export interface FormatView {
+  resolution: string;
+  fps: number;
+  /** Not confirmed yet: the video is made the same unless the user changes it. */
+  ask: boolean;
+  /** Graphics a change draws again. */
+  graphics: number;
+}
+
 /** What the Export page starts with. */
 export interface ExportPreferences {
   resolution: string;
@@ -2239,6 +2249,8 @@ export interface OpenedProject {
   /** From the project's preset unless changed here. */
   cleanup?: CleanupSettings;
   export?: ExportPreferences;
+  /** What its recordings are; absent when nothing says. */
+  format?: FormatView;
   name: string;
   projectPath?: string;
   /** Where the timeline ends. */

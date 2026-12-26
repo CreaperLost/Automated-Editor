@@ -436,6 +436,12 @@ type MockProject = {
   sequence: { tracks: unknown[] };
   layouts: { sections: unknown[] };
 };
+/** Whether the project still asks for its resolution and frame rate (FPS-1), set by the
+ * screenshots through `window.__mock.askFormat`; Confirm answers it. */
+let formatAsked = false;
+export const askFormat = (ask: boolean) => {
+  formatAsked = ask;
+};
 /** The canned project with the graphic, the layout section, the zooms and the clips. */
 function project(): unknown {
   const opened = structuredClone(answers.open_project) as MockProject;
@@ -464,7 +470,8 @@ function project(): unknown {
     transition: "auto",
     editedRanges: [{ startUs: 3_500_000, endUs: 5_500_000 }],
   });
-  return { ...opened, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
+  const format = { resolution: "1080p", fps: 30, ask: formatAsked, graphics: formatAsked ? 0 : 1 };
+  return { ...opened, format, zooms: structuredClone(ZOOMS), shorts: structuredClone(CLIPS), partKinds: ["myth"], parts: parts(opened) };
 }
 
 /** Two myths of the canned project (AUTO-4), the first one answered. */
@@ -776,6 +783,10 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project") return project();
+  if (cmd === "project_export_set") {
+    formatAsked = false;
+    return { ...(project() as object), export: args.export ?? args.exportPreferences, revision: Number(args.expectedRevision) + 1 };
+  }
   // The Clips tab (GAM-1): a clip opens as the project with a 9:16 frame; its tools answer the project as it was.
   if (["project_clip_frame", "project_clip_stack", "project_current"].includes(cmd)) return project();
   if (cmd === "project_parts_place")

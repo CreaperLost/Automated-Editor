@@ -109,6 +109,10 @@ pub struct EditDocument {
     /// What the Export dialog starts with.
     #[serde(default)]
     pub export: crate::preset::settings::ExportPreferences,
+    /// What the recordings were when the user confirmed the video's resolution and frame rate
+    /// (see `project::format`); none: not confirmed yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_format: Option<super::format::Format>,
     /// Each graphic's source files as they were at this edit (SAFE-3): graphic id, then path
     /// in its folder, then the hash of the bytes kept in `history/files`. A graphic changed by
     /// hand since is noted before the next change of it ([`EditHistory::note_graphic_files`]).
@@ -179,6 +183,7 @@ impl Default for EditDocument {
             clips_preset: default_clips_preset(),
             cleanup: Default::default(),
             export: Default::default(),
+            confirmed_format: None,
             graphic_files: Default::default(),
         }
     }
@@ -1302,6 +1307,7 @@ impl EditHistory {
         {
             crate::preset::show_the_dock(&mut next);
         }
+        super::format::follow(&mut next);
         self.commit_next(expected_revision, persist_root, next)
     }
 

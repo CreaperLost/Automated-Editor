@@ -94,8 +94,13 @@ try {
     await shot("1-faceless-genre");
     await page.getByRole("button", { name: "Back" }).click();
     await smoke.waitFor();
+    // A new project asks for its resolution and frame rate until they are confirmed (FPS-1).
+    await page.evaluate(() => window.__mock.askFormat(true));
     await smoke.click();
     await page.getByRole("button", { name: /export/i }).first().waitFor({ timeout: 15000 });
+    await shot("2-editor-format");
+    await page.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page.getByText("You recorded at").waitFor({ state: "detached", timeout: 5000 });
     await shot("2-editor");
     // Home over the open video, which is as it was on the way back.
     await sections.getByRole("button", { name: "Home" }).click();

@@ -1,6 +1,7 @@
 pub mod audio;
 pub mod checkpoint;
 pub mod folder;
+pub mod format;
 pub mod history;
 pub mod journal;
 pub mod layout;
