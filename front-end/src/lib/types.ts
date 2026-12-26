@@ -1833,6 +1833,17 @@ export interface Photo {
   kind?: PhotoKind;
   /** The topic or channel it belongs to. */
   topic?: string;
+  /** The character it shows from several sides, when it is a character sheet. */
+  sheet?: string;
+}
+
+/** A character to draw from several sides on one gray picture. */
+export interface SheetAsk {
+  name: string;
+  /** What the pictures don't show, or what to keep to. */
+  notes: string;
+  /** Ids of the library's pictures of it, the one to follow first. */
+  pictures: string[];
 }
 
 export type DrawingKind = "drawn" | "changed" | "picture" | "frame" | "earlier";
@@ -1849,6 +1860,8 @@ export interface ThumbnailDrawing {
     words: string;
     pictures: string[];
     from?: string;
+    /** The library's picture it was changed from. */
+    fromPhoto?: string;
     costUsd?: number;
     /** What to look at before using it. */
     notes: string[];
@@ -1880,6 +1893,10 @@ export interface ThumbnailDrawAsk {
   pictures: string[];
   /** The drawing to change. */
   from: string | null;
+  /** The library's picture to change, when it is not a drawing of this video. */
+  fromPhoto: string | null;
+  /** The layout sketched by hand, as a data URL. */
+  sketch: string | null;
   count: number;
   /** The request was improved and seen already: it is not rewritten again. */
   asWritten: boolean;

@@ -21,6 +21,7 @@ import {
   ThumbnailGenerated,
   Photo,
   PhotoKind,
+  SheetAsk,
   ThumbnailDrawAsk,
   ImprovedBrief,
   ThumbnailDrew,
@@ -646,7 +647,13 @@ export const api = {
   photoAddLink: (url: string, topic: string) => invokeTauri<Photo>("photo_add_link", { url, topic }),
   photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
   /** A small copy of one of them, as a data URL. */
-  photoPicture: (id: string) => invokeTauri<string>("photo_picture", { id }),
+  photoPicture: (id: string, longest?: number) => invokeTauri<string>("photo_picture", { id, longest: longest ?? null }),
+  /** A character drawn from several sides, kept in the library (paid, OpenRouter). */
+  photoSheet: (projectHandle: string | null, ask: SheetAsk) => invokeTauri<Photo>("photo_sheet", { projectHandle, ask }),
+  /** Gives the character of the sheet's name that sheet as a look; a new one joins the cast. */
+  characterFromSheet: (id: string) => invokeTauri<CharacterView>("character_from_sheet", { id }),
+  /** Copies it to a file the user chooses; false when they chose none. */
+  photoSaveAs: (id: string) => invokeTauri<boolean>("photo_save_as", { id }),
   /** One of them changed with words, saved as a new one (paid, OpenRouter). */
   photoChange: (projectHandle: string | null, id: string, words: string) =>
     invokeTauri<Photo>("photo_change", { projectHandle, id, words }),
@@ -674,6 +681,8 @@ export const api = {
   thumbnailAddFile: (projectHandle: string, target: string, path: string) =>
     invokeTauri<string>("thumbnail_add_file", { projectHandle, target, path }),
   /** Keeps the edit's frame at `atUs` beside the drawings; answers its id. */
+  thumbnailSave: (projectHandle: string, id: string, label: string) =>
+    invokeTauri<Photo>("thumbnail_save", { projectHandle, id, label }),
   thumbnailAddFrame: (projectHandle: string, target: string, atUs: number) =>
     invokeTauri<string>("thumbnail_add_frame", { projectHandle, target, atUs }),
   /** The series' cast (GEN-2): the characters the agent casts from. */

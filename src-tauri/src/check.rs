@@ -11,6 +11,7 @@ use crate::transcript::{sounds::sound_kind, store, Transcript, WordKind};
 use serde::Serialize;
 use std::path::Path;
 
+mod asks;
 pub(crate) mod flashes;
 mod said_shown;
 
@@ -109,6 +110,7 @@ pub enum Kind {
     DirectionHeard,
     ScriptLineTwice,
     ScriptLineMissing,
+    AskNotShown,
 }
 
 impl Kind {
@@ -268,6 +270,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     silent_graphics(&mut out, document);
     said_shown::find(&mut out, root, document, &speech);
     flashes::find(&mut out, root, document);
+    asks::find(&mut out, root, document, &speech);
     directions_heard(&mut out, root, document);
     against_script(&mut out, root, &speech);
     pace(&mut out, document, &speech);
@@ -663,35 +666,52 @@ fn ends_sentence(text: &str) -> bool {
     !text.ends_with("..") && !text.ends_with('…') && text.ends_with(['.', '!', '?', ';', '\u{37e}'])
 }
 
+/// Whether `text` begins with a capital letter.
+fn capital(text: &str) -> bool {
+    text.chars()
+        .find(|c| c.is_alphabetic())
+        .is_some_and(char::is_uppercase)
+}
+
 /// Cuts with the same words on both sides ("every single ‖ single pastry"): the join plays
 /// them twice, usually the leftover of a restart that was trimmed as a pause. Said again after a
-/// finished sentence they are left alone (CHK-4).
+/// finished sentence they are left alone (CHK-4), and so are words said twice with a comma
+/// between, the way people talk ("πάρα, ‖ πάρα πολύ", "σόρι, ‖ σόρι": 18 of 18 warnings on the
+/// GTA 6 myths edit, 26 Dec), unless the second starts again with a capital ("single, ‖ Single
+/// pastry"), which is how a restart is written (CHK-6).
 fn said_twice(out: &mut Builder, pieces: &[Piece], words: &[(u64, u64, &str)]) {
-    let kept = |p: &Piece| -> (Vec<String>, bool) {
-        let said: Vec<&str> = words
+    let kept = |p: &Piece| -> Vec<&str> {
+        words
             .iter()
             .filter(|&&(a, b, _)| (p.source_start..p.source_end).contains(&(a + (b - a) / 2)))
             .map(|&(_, _, t)| t)
             .filter(|t| !comparable(t).is_empty())
-            .collect();
-        let finished = said.last().is_some_and(|t| ends_sentence(t));
-        (said.into_iter().map(comparable).collect(), finished)
+            .collect()
     };
     for pair in pieces.windows(2) {
         let (prev, next) = (&pair[0], &pair[1]);
         if !prev.cut_after {
             continue;
         }
-        let ((before, finished), (after, _)) = (kept(prev), kept(next));
-        if finished {
+        let (said_before, said_after) = (kept(prev), kept(next));
+        let Some(&last) = said_before.last() else {
+            continue;
+        };
+        if ends_sentence(last) {
             continue;
         }
+        let before: Vec<String> = said_before.iter().map(|t| comparable(t)).collect();
+        let after: Vec<String> = said_after.iter().map(|t| comparable(t)).collect();
         let longest = (1..=SAID_TWICE_MAX_WORDS.min(before.len()).min(after.len()))
             .rev()
             .find(|&n| before[before.len() - n..] == after[..n]);
         let Some(n) = longest else {
             continue;
         };
+        let restarted = capital(said_after[0]) && !capital(said_before[before.len() - n]);
+        if last.trim_end().ends_with(',') && !restarted {
+            continue;
+        }
         // "Πω ‖ πω": a pause between the two was cut, not a false start.
         let in_pairs = |word: &String| {
             let word = crate::transcript::edit::normalize(word);
@@ -2646,6 +2666,14 @@ mod tests {
             (["πάμε", "Σιγά"], ["σιγά,", "εδώ"], false),
             (["and", "no"], ["no,", "wait"], false),
             (["every", "single"], ["single", "one"], true),
+            // Said twice with a comma between, the way people talk (CHK-6, 26 Dec).
+            (["είναι", "πάρα,"], ["πάρα", "πολύ"], false),
+            (["σόρι,", "σόρι,"], ["σόρι", "ρε"], false),
+            (["μη", "φύγεις,"], ["μη", "φύγεις"], false),
+            (["it's", "really,"], ["really", "good"], false),
+            // A comma and then a capital: started again.
+            (["every", "single,"], ["Single", "pastry"], true),
+            (["και", "τότε,"], ["Και", "τότε"], true),
         ] {
             let dir = tempfile::tempdir().unwrap();
             save_words(

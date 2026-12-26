@@ -518,6 +518,44 @@ fn cuts_summary(
     lines
 }
 
+/// The most words quoted of what a cut leaves under a graphic.
+const WORDS_LEFT_MAX: usize = 24;
+
+/// The words that play in `left` (edited time), the stretches a cut was asked for and leaves
+/// (CUT-2: half a sentence stayed under two graphics, and nothing said so, 26 Dec).
+fn words_left(speech: &Speech, left: &[(u64, u64)]) -> String {
+    let mut words: Vec<(u64, &str)> = speech
+        .voices
+        .iter()
+        .flat_map(|voice| {
+            voice
+                .transcript
+                .words
+                .iter()
+                .filter(|w| w.kind == crate::transcript::WordKind::Word)
+                .filter_map(|w| {
+                    let mid = w.source_start_us + (w.source_end_us - w.source_start_us) / 2;
+                    let at = voice.clock.source_to_edited_us(mid)?;
+                    left.iter()
+                        .any(|&(a, b)| (a..b).contains(&at))
+                        .then_some((at, w.text.trim()))
+                })
+        })
+        .collect();
+    words.sort_by_key(|&(at, _)| at);
+    let more = words.len() > WORDS_LEFT_MAX;
+    let mut text = words
+        .iter()
+        .take(WORDS_LEFT_MAX)
+        .map(|&(_, t)| t)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if more {
+        text.push('…');
+    }
+    text
+}
+
 /// Checks the cuts against the edit (take short `short`'s own timeline, with one) and stores
 /// them as a pending batch. Words are of any recording in the edit, or only of sound `stream`
 /// when it is not empty.
@@ -629,11 +667,31 @@ pub fn propose_cuts(
     let length = |cuts: &[(u64, u64)]| cuts.iter().map(|(a, b)| b - a).sum::<u64>();
     let stays = length(&asked) - length(&removed);
     if stays > 0 {
+        let left = crate::ranges::subtract(&asked, &removed);
+        // Cuts by time alone read no words yet.
+        let read;
+        let heard = match speech.as_ref() {
+            Some(speech) => Some(speech),
+            None => {
+                let only = (!stream.is_empty()).then_some(stream);
+                read = Speech::read(reader.root(), document, only).ok();
+                read.as_ref()
+            }
+        };
+        let words = heard
+            .map(|speech| words_left(speech, &left))
+            .unwrap_or_default();
+        let said = if words.is_empty() {
+            String::new()
+        } else {
+            format!(" These words stay and play: \"{words}\".")
+        };
         summary.insert(
             1,
             format!(
-                "{:.1} s of that stays, where a graphic plays: a cut never goes through one. \
-                 Move or remove the graphic first to cut it.",
+                "{:.1} s of that stays, where a graphic plays or a short sound effect plays \
+                 out: a cut never goes through either. Move or remove it first to cut there.\
+                 {said}",
                 stays as f64 / 1e6
             ),
         );

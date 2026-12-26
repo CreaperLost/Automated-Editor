@@ -126,9 +126,46 @@ pub struct DrawAsk {
     pub pictures: Vec<String>,
     /// The drawing to change.
     pub from: Option<String>,
+    /// The library's picture to change, when it is not a drawing of this video.
+    pub from_photo: Option<String>,
+    /// The layout as the user sketched it, as a data URL.
+    pub sketch: Option<String>,
     pub count: usize,
     /// The user had the request improved and saw it: it is not rewritten again.
     pub as_written: bool,
+}
+
+/// The picture `ask` changes, when it changes one.
+fn changed(root: &Path, library: &Path, ask: &DrawAsk) -> Result<Option<Vec<u8>>, String> {
+    if let Some(id) = &ask.from {
+        return Ok(Some(drawings::load(root, id)?.1));
+    }
+    let Some(id) = &ask.from_photo else {
+        return Ok(None);
+    };
+    let photo = photo_library::find(library, id)?;
+    Ok(Some(photo_library::sent(library, &photo)?.1))
+}
+
+/// The largest sketch taken, in bytes: the page sends a few hundred KB.
+const MAX_SKETCH: usize = 8 * 1024 * 1024;
+
+/// The bytes of the sketch in `ask`.
+fn sketched(ask: &DrawAsk) -> Result<Option<Vec<u8>>, String> {
+    let Some(url) = &ask.sketch else {
+        return Ok(None);
+    };
+    let unread = || "The sketch could not be read".to_string();
+    let data = url.split_once(";base64,").ok_or_else(unread)?.1;
+    if data.len() > MAX_SKETCH * 4 / 3 {
+        return Err("The sketch is too large".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| unread())?;
+    crate::publish::image_kind(&bytes).ok_or_else(unread)?;
+    image::load_from_memory(&bytes).map_err(|_| unread())?;
+    Ok(Some(bytes))
 }
 
 /// A request made better, for the user to read before drawing.
@@ -151,10 +188,8 @@ pub fn thumbnail_improve_impl(
     use crate::ai::client::JsonModel;
     let root = project_root(state, project_handle)?;
     let picked = photo_library::picked(&photo_library::dir(), &ask.pictures)?;
-    let from = match &ask.from {
-        Some(id) => Some(drawings::load(&root, id)?.1),
-        None => None,
-    };
+    let from = changed(&root, &photo_library::dir(), &ask)?;
+    let sketch = sketched(&ask)?;
     let request = Ask {
         brief: &ask.brief,
         words: &ask.words,
@@ -162,6 +197,7 @@ pub fn thumbnail_improve_impl(
         photos: &picked.things,
         looks: &picked.looks,
         from: from.as_deref(),
+        sketch: sketch.as_deref(),
         version: 0,
     };
     request.check()?;
@@ -250,16 +286,17 @@ fn draw_with(
     };
     let folder = crate::style::store::folder_of(&style);
     let picked = photo_library::picked(library, &ask.pictures)?;
-    let labels: Vec<String> = ask
+    let mut labels: Vec<String> = ask
         .pictures
         .iter()
         .filter_map(|id| photo_library::find(library, id).ok())
         .map(|p| p.label)
         .collect();
-    let from = match &ask.from {
-        Some(id) => Some(drawings::load(&root, id)?.1),
-        None => None,
-    };
+    if ask.sketch.is_some() {
+        labels.push("Layout sketch".into());
+    }
+    let from = changed(&root, library, ask)?;
+    let sketch = sketched(ask)?;
     let count = match from {
         Some(_) => 1,
         None => ask.count.clamp(1, MAX_COUNT),
@@ -271,6 +308,7 @@ fn draw_with(
         photos: &picked.things,
         looks: &picked.looks,
         from: from.as_deref(),
+        sketch: sketch.as_deref(),
         version,
     };
     // Nothing to draw is said before a job shows.
@@ -310,6 +348,10 @@ fn draw_with(
             words: ask.words.trim().into(),
             pictures: labels.clone(),
             from: ask.from.clone(),
+            from_photo: match ask.from {
+                Some(_) => None,
+                None => ask.from_photo.clone(),
+            },
             cost_usd: made.cost_usd,
             notes: made.notes,
         };
@@ -428,6 +470,18 @@ pub fn thumbnail_add_file_impl(
     Ok(kept.id)
 }
 
+/// Keeps drawing `id` in the library as `label`, for every video.
+pub fn thumbnail_save_impl(
+    state: &AppState,
+    project_handle: &str,
+    id: &str,
+    label: &str,
+) -> Result<Photo, String> {
+    let root = project_root(state, project_handle)?;
+    let bytes = drawings::load(&root, id)?.1;
+    photo_library::add_look(&photo_library::dir(), &bytes, label, "")
+}
+
 /// Keeps the edit's frame at `at_us` beside the drawings. Answers its id.
 pub fn thumbnail_add_frame_impl(
     state: &AppState,
@@ -442,13 +496,13 @@ pub fn thumbnail_add_frame_impl(
     Ok(kept.id)
 }
 
-/// One of the library's pictures to show, small.
-pub fn photo_picture_impl(id: &str) -> Result<String, String> {
+/// One of the library's pictures to show, at most `longest` on its long side.
+pub fn photo_picture_impl(id: &str, longest: Option<u32>) -> Result<String, String> {
     let dir = photo_library::dir();
     let photo = photo_library::find(&dir, id)?;
     let bytes = std::fs::read(dir.join(&photo.file))
         .map_err(|e| format!("The picture could not be read: {e}"))?;
-    data_url(&bytes, Some(400))
+    data_url(&bytes, Some(longest.unwrap_or(400)))
 }
 
 /// One of the user's pictures changed with words, saved as a new one. Paid, as one drawing.
@@ -500,8 +554,134 @@ fn change_with(
             .chars()
             .take(photo_library::MAX_LABEL)
             .collect();
-        photo_library::add_bytes(library, &drawn.bytes, &label, photo.kind, &photo.topic)
-            .map(|added| (added, drawn.cost_usd))
+        photo_library::add_kept(
+            library,
+            &drawn.bytes,
+            &label,
+            photo.kind,
+            &photo.topic,
+            photo.sheet.clone(),
+        )
+        .map(|added| (added, drawn.cost_usd))
+    });
+    job.end(&result);
+    result
+}
+
+/// Pictures one character sheet is made from, at most.
+pub const MAX_SHEET_PICTURES: usize = 6;
+
+/// A character to draw from several sides.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SheetAsk {
+    pub name: String,
+    /// What the pictures don't show or what to keep to, such as the clothes.
+    pub notes: String,
+    /// Ids of the library's pictures of the character, the one to follow first.
+    pub pictures: Vec<String>,
+}
+
+/// The views on a sheet, left to right.
+const VIEWS: [&str; 5] = [
+    "a large close-up of the face, head and shoulders, three-quarter view, calm expression",
+    "the full body from the front",
+    "the full body in three-quarter view",
+    "the full body from the side, in profile",
+    "the full body from the back",
+];
+
+fn sheet_prompt(name: &str, notes: &str, pictures: usize) -> String {
+    let mut out = match pictures {
+        1 => format!("Make a character sheet of {name}, who is on the attached picture."),
+        n => format!(
+            "Make a character sheet of {name}. The {n} attached pictures all show the same one; \
+             where they differ, in clothes or hair, follow picture 1."
+        ),
+    };
+    if !notes.is_empty() {
+        out.push_str(&format!("\nAlso: {notes}"));
+    }
+    out.push_str("\n\nOne wide picture with five views side by side, left to right:");
+    for (n, view) in VIEWS.iter().enumerate() {
+        out.push_str(&format!("\n{}. {view}", n + 1));
+    }
+    out.push_str(
+        "\n\nThe four full-body figures are equally tall, stand on one line, relaxed, arms a \
+         little away from the body, whole from head to feet. No view touches another or the edge.\n\
+         The background is one plain, even, medium gray (#808080), with soft, even light: no \
+         scenery, floor, frames or objects that are not the character's own.\n\
+         It is exactly the same one in every view: the face, hair, build, clothes, colours and \
+         marks as in the pictures, and the same kind of picture (a photo stays a photo, a drawing \
+         keeps its style). A side no picture shows goes on plainly from the ones that do.\n\
+         No text, numbers, labels, logo you can't see on the character, or watermark.",
+    );
+    out
+}
+
+/// A character drawn from several sides on gray, kept in the library. Paid, as one drawing.
+pub fn photo_sheet_impl(
+    state: &AppState,
+    project_handle: Option<&str>,
+    ask: &SheetAsk,
+) -> Result<Photo, String> {
+    let draw = generate::OpenRouter::from_keychain().ok_or(NO_KEY)?;
+    let (photo, cost) = sheet_with(&photo_library::dir(), ask, &draw)?;
+    if let Some(root) = project_handle.and_then(|h| project_root(state, h).ok()) {
+        crate::spend::record(&root, "Character sheet", "OpenRouter", cost, &photo.label);
+    }
+    Ok(photo)
+}
+
+fn sheet_with(
+    library: &Path,
+    ask: &SheetAsk,
+    draw: &dyn Draw,
+) -> Result<(Photo, Option<f64>), String> {
+    let name: String = ask.name.trim().chars().take(60).collect();
+    let notes: String = ask.notes.trim().chars().take(500).collect();
+    if name.is_empty() {
+        return Err("Give the character a name".into());
+    }
+    if ask.pictures.is_empty() {
+        return Err("Add a picture of the character first".into());
+    }
+    if ask.pictures.len() > MAX_SHEET_PICTURES {
+        return Err(format!(
+            "A sheet is made from at most {MAX_SHEET_PICTURES} pictures"
+        ));
+    }
+    let sent = ask
+        .pictures
+        .iter()
+        .map(|id| photo_library::sent(library, &photo_library::find(library, id)?))
+        .collect::<Result<Vec<_>, String>>()?;
+    let job = crate::jobs::start(crate::jobs::Task::new(
+        "character sheet",
+        format!("Drawing {name} from every side"),
+        "It is saved in the gallery of the Thumbnails page. Once it is being drawn it is paid for, so it is kept.",
+    ));
+    let stop = job.cancel_flag().clone();
+    let result = Stoppable {
+        inner: draw,
+        stop: &stop,
+    }
+    .draw(
+        generate::DEFAULT_MODEL,
+        &sheet_prompt(&name, &notes, sent.len()),
+        &sent,
+        "16:9",
+    )
+    .and_then(|drawn| {
+        photo_library::add_kept(
+            library,
+            &drawn.bytes,
+            &format!("{name}, character sheet"),
+            PhotoKind::Thing,
+            &name,
+            Some(name.clone()),
+        )
+        .map(|added| (added, drawn.cost_usd))
     });
     job.end(&result);
     result
@@ -622,19 +802,34 @@ mod tests {
             "gta",
         )
         .unwrap();
+        // A sketch is read before anything is paid for.
+        let png_url = data_url(&png(128, 72, 7), None).unwrap();
+        for (url, good) in [
+            (png_url.as_str(), true),
+            ("data:image/png;base64,AAAA", false),
+            ("x", false),
+        ] {
+            let ask = DrawAsk {
+                sketch: Some(url.into()),
+                ..Default::default()
+            };
+            assert_eq!(sketched(&ask).is_ok(), good, "{url}");
+        }
         // Two of the three come back: they are kept, and the third says why not.
         let drawer = Drawer::new(2);
         let ask = DrawAsk {
             words: "IT WALKS".into(),
             title: "A robot learns to walk".into(),
             pictures: vec![look.id.clone(), face.id.clone()],
+            sketch: Some(png_url),
             count: 3,
             ..Default::default()
         };
         let drew = draw_with(state, &handle, "video", &ask, &library, false, &drawer).unwrap();
         assert_eq!((drew.made.len(), drew.failed.len()), (2, 1));
         let (prompt, sent) = drawer.asked.lock()[0].clone();
-        assert_eq!(sent, 2);
+        assert_eq!(sent, 3);
+        assert!(prompt.contains("3. The layout sketch"), "{prompt}");
         assert!(prompt.contains("\"IT WALKS\""), "{prompt}");
         assert!(prompt.contains("1. Subject: My face, smiling"), "{prompt}");
         assert!(prompt.contains("2. Style only"), "{prompt}");
@@ -669,11 +864,24 @@ mod tests {
             .map(|d| d.drawing.id.as_str())
             .collect();
         assert_eq!(used, [first.as_str()]);
+        // One of the library's thumbnails changed is a drawing of this video; the library keeps its own.
+        let refine = DrawAsk {
+            brief: "Brighter".into(),
+            from_photo: Some(look.id.clone()),
+            ..Default::default()
+        };
+        let drew = draw_with(state, &handle, "video", &refine, &library, true, &drawer).unwrap();
+        let (refined, _) = drawings::load(&root, &drew.made[0]).unwrap();
+        assert_eq!(refined.kind, Kind::Changed);
+        assert_eq!(refined.about.from_photo.as_ref(), Some(&look.id));
+        assert_eq!(photo_library::list(&library).len(), 2);
+        // What was changed goes with it.
+        assert_eq!(drawer.asked.lock()[4].1, 1);
         let view = thumbnail_use_impl(state, &handle, "video", None).unwrap();
         assert!(view.drawings.iter().all(|d| !d.in_use));
         assert_eq!(
             crate::spend::report(&crate::spend::load(&root)).by_step["Thumbnail"].calls,
-            3
+            4
         );
     }
 
@@ -728,6 +936,45 @@ mod tests {
         std::fs::write(folder.join("out.jpg"), bytes).unwrap();
         let view = thumbnail_studio_impl(&host.state, &handle, "video").unwrap();
         assert!(view.drawings.len() == 1 && !view.drawings[0].in_use);
+    }
+
+    #[test]
+    fn a_character_sheet_is_one_picture_of_one_character() {
+        let dir = tempfile::tempdir().unwrap();
+        let ids: Vec<String> = [1, 2]
+            .map(|shade| {
+                let kind = PhotoKind::Thing;
+                photo_library::add_bytes(dir.path(), &png(600, 800, shade), "Mara", kind, "")
+                    .unwrap()
+                    .id
+            })
+            .to_vec();
+        let drawer = Drawer::new(9);
+        let ask = |name: &str, pictures: Vec<String>| SheetAsk {
+            name: name.into(),
+            notes: "red coat".into(),
+            pictures,
+        };
+        for wrong in [
+            ask(" ", ids.clone()),
+            ask("Mara", Vec::new()),
+            ask("Mara", vec![ids[0].clone(); 7]),
+        ] {
+            assert!(sheet_with(dir.path(), &wrong, &drawer).is_err());
+        }
+        assert!(drawer.asked.lock().is_empty(), "nothing wrong is paid for");
+        let (sheet, cost) = sheet_with(dir.path(), &ask("Mara", ids), &drawer).unwrap();
+        assert_eq!((sheet.sheet.as_deref(), cost), (Some("Mara"), Some(0.04)));
+        let (prompt, sent) = drawer.asked.lock()[0].clone();
+        assert_eq!(sent, 2);
+        for said in ["red coat", "follow picture 1", "from the back", "#808080"] {
+            assert!(prompt.contains(said), "{said}: {prompt}");
+        }
+        // Put in a thumbnail, it is one person; changed, it is still a sheet.
+        let picked = photo_library::picked(dir.path(), &[sheet.id.clone()]).unwrap();
+        assert!(picked.things[0].0.contains("Show them once"));
+        let (changed, _) = change_with(dir.path(), &sheet.id, "blue coat", &drawer).unwrap();
+        assert_eq!(changed.sheet.as_deref(), Some("Mara"));
     }
 
     #[test]

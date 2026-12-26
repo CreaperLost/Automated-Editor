@@ -145,19 +145,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="cut-2"></a>**CUT-2, cuts made after the graphics and sounds clean up after themselves (S).** Found 26 Dec on the GTA 6 myths edit: 37 late
-  cuts (23:05 to 17:30) kept every graphic whole, but left 1 s of speech under two of them (a cut never goes through a
-  graphic) and chopped a 1.1 s sound effect to 0.2 s; `check` told of neither the chopped sound nor the half sentence. The agent found
-  them by comparing the timelines. Wanted: a cut lets a short effect that began before it play out, as
-  graphics do, and the proposal says which words stay under a graphic. Done when the same cuts leave
-  no short sound and the words left behind are named before the user accepts.
-- <a id="chk-6"></a>**CHK-6, fewer false "said twice" warnings (S).** On the finished GTA 6 myths edit (26 Dec) `check` gave 18 and all 18
-  were how people talk ("πάρα, πάρα πολύ", "σόρι, σόρι", "μη φύγεις, μη φύγεις"). Nearly all have a comma between the two in the
-  transcript. Done when those 18 are quiet and the real restarts CHK-4 was built on are still named.
-- <a id="chk-7"></a>**CHK-7, `check` names a spoken ask with no overlay (S).** The GTA 6 myths edit was called finished with no like, comment
-  or subscribe on screen, though all but subscribe were asked for out loud, four times (26 Dec). The rule is in the graphics text now, for every kind of video; a
-  check would not depend on the agent reading it. Done when "πάτα like", "γράψτε στα σχόλια" and their English twins with no
-  overlay near them give one line each.
 - <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
   ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
   quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
@@ -173,6 +160,15 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="mus-1"></a>**MUS-1, music that stops and changes with the story (S).** The same edit has five tracks by part of the video, with dead
   stops on a fall and a crash. The app faded the last 2.5 s before each stop and ended a track up to a bar early, so the
   agent set the ends by hand. Wanted: `library` `op: use` takes a hard stop, and the music comes back at full where told.
+- <a id="mus-2"></a>**MUS-2, the game's sound and a beat in a short, by tool (S).** Found 26 Dec on George's first short take, made in a
+  copy of the GTA 6 myths project. He wants one of the long video's last beats under every short, at one steady level. Two gaps:
+  - `short_footage` takes any track with the role `background` as the footage's sound (`take_short.rs`). That project's Music track has
+    this role, so the short got chopped music and no game sound, and `check` gave 10 out of sync warnings. The agent placed the raw
+    recording's own sound instead (`media` with `mediaS`). Wanted: footage brings its recording's sound, never a music bed.
+  - `library` `kind: music` `op: use` has no `short`, so the beat was added in the app's window (Media, Music, with the short selected).
+    Wanted: `short` places it on that short's own timeline.
+
+  Done when an agent makes such a short with both by tool alone, and `check` gives no out of sync warning.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
@@ -221,6 +217,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio.** [Built](architecture.md#pub-3-built) 26 Dec and tried on the real key: one
   "Improve" and one picture with two subjects and a style, 4.5 cents, each `@` number on its own picture. Left:
+  - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
+    Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
+    thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
   - Fill the styles to copy from a whole channel (one video's link and files work).
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.

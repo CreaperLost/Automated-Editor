@@ -11,7 +11,8 @@
 //!
 //! Graphics are never cut into: time cut out skips the stretches a graphic plays over (a cut
 //! wholly inside one is refused), splits pass them by, and an edit that would still shorten,
-//! split or drop one it was not about is refused. Cuts before a graphic move it along.
+//! split or drop one it was not about is refused. Cuts before a graphic move it along. A short
+//! sound effect that began before a cut plays out: the cut starts after it.
 use super::{
     source_len, timeline_len, validate_sequence, Asset, Clip, Fit, Role, Sequence, SourceRange,
     StreamKind, Track, TrackKind, IMAGE_CLIP_US, MAX_SPEED, MAX_TRACKS, MIN_PIECE_US, MIN_SPEED,
@@ -294,6 +295,8 @@ pub fn apply_reserving<'t>(
 }
 
 pub const GRAPHIC_IN_THE_WAY: &str = "A graphic plays here: move or remove it first";
+pub const EFFECT_IN_THE_WAY: &str =
+    "A sound effect that starts before the cut plays here: move or remove it first";
 
 /// Where graphics play on the timeline, merged.
 pub fn graphic_spans(sequence: &Sequence, assets: &[Asset]) -> Vec<(u64, u64)> {
@@ -307,7 +310,47 @@ pub fn graphic_spans(sequence: &Sequence, assets: &[Asset]) -> Vec<(u64, u64)> {
     )
 }
 
-/// What cutting `ranges` really takes out: a cut never goes through a graphic.
+/// A sound effect this long or shorter is a hit, played whole; a longer one (a riser, a
+/// drone) is cut like any sound.
+pub const SHORT_EFFECT_US: u64 = 3_000_000;
+
+/// Where short sound effects that began before a cut play on into it: the cut starts after
+/// them, as it goes round a graphic (CUT-2: a late cut chopped a 1.1 s hit to 0.2 s, 26 Dec).
+/// One that starts inside the cut goes with it.
+fn effects_played_out(
+    sequence: &Sequence,
+    assets: &[Asset],
+    ranges: &[(u64, u64)],
+) -> Vec<(u64, u64)> {
+    let hits: Vec<(u64, u64)> = sequence
+        .clips()
+        .filter(|(t, c)| {
+            !t.muted
+                && c.duration_us <= SHORT_EFFECT_US
+                && super::clip_role(assets, t, c) == Some(Role::Effects)
+        })
+        .map(|(_, c)| (c.start_us, c.end_us()))
+        .collect();
+    ranges
+        .iter()
+        .map(|&(start, end)| {
+            let mut start = start;
+            // A hit can run into another that began under it.
+            while let Some(&(_, out)) = hits
+                .iter()
+                .filter(|&&(a, b)| a < start && b > start)
+                .max_by_key(|&&(_, b)| b)
+            {
+                start = out;
+            }
+            (start.min(end), end)
+        })
+        .filter(|(a, b)| a < b)
+        .collect()
+}
+
+/// What cutting `ranges` really takes out: a cut never goes through a graphic, and lets a
+/// short sound effect that began before it play out.
 pub fn cut_outside_graphics(
     sequence: &Sequence,
     assets: &[Asset],
@@ -315,6 +358,7 @@ pub fn cut_outside_graphics(
 ) -> Vec<(u64, u64)> {
     let spans = graphic_spans(sequence, assets);
     let mut kept = crate::ranges::subtract(ranges, &spans);
+    kept = effects_played_out(sequence, assets, &kept);
     if kept != ranges {
         kept.retain(|(a, b)| b - a >= super::MIN_PIECE_US);
     }
@@ -340,7 +384,13 @@ fn around_graphics(
         .map(|(start_us, end_us)| EditedRange { start_us, end_us })
         .collect();
     if kept.is_empty() {
-        return Err(GRAPHIC_IN_THE_WAY.into());
+        let graphics = crate::ranges::subtract(&asked, &graphic_spans(sequence, assets));
+        return Err(if graphics.is_empty() {
+            GRAPHIC_IN_THE_WAY
+        } else {
+            EFFECT_IN_THE_WAY
+        }
+        .into());
     }
     Ok(Some(SequenceEdit::DeleteRange {
         ranges: kept,
@@ -2137,6 +2187,47 @@ mod tests {
         // What plays under it is the same moment of the recording as before.
         let screen = seq.tracks[0].clip_at(3 * S).unwrap();
         assert_eq!(screen.local_us(3 * S), Some(4 * S));
+    }
+
+    /// CUT-2: a late cut chopped a 1.1 s hit to 0.2 s (26 Dec).
+    #[test]
+    fn a_short_effect_that_began_before_a_cut_plays_out() {
+        let (assets, mut seq, _) = with_graphic();
+        let mut hit = seq
+            .tracks
+            .iter()
+            .find(|t| t.kind == TrackKind::Audio)
+            .unwrap()
+            .clips[0]
+            .clone();
+        hit.id = "c90".into();
+        hit.link = None;
+        hit.start_us = S;
+        hit.duration_us = 1_100_000;
+        let mut riser = hit.clone();
+        riser.id = "c91".into();
+        riser.start_us = 6 * S + 500_000;
+        riser.duration_us = 3_500_000;
+        let mut effects = Track::new("t90".into(), TrackKind::Audio);
+        effects.name = crate::sound_library::TRACK_NAME.into();
+        effects.role = Some(Role::Effects);
+        effects.clips = vec![hit, riser];
+        seq.tracks.push(effects);
+        // The hit plays out; the long riser is cut like any sound.
+        assert_eq!(
+            cut_outside_graphics(&seq, &assets, &[(1_200_000, 3 * S), (8 * S, 9 * S)]),
+            [(2_100_000, 3 * S), (8 * S, 9 * S)]
+        );
+        let cut_seq = run(&seq, &assets, cut(&[(1_200_000, 3 * S)]));
+        assert_eq!(cut_seq.clip("c90").unwrap().1.duration_us, 1_100_000);
+        // A cut wholly under the hit is refused with its own reason.
+        let inside = apply(&seq, &assets, &cut(&[(1_200_000, 2 * S)])).unwrap_err();
+        assert_eq!(inside, EFFECT_IN_THE_WAY);
+        // One that starts inside the cut goes with it.
+        assert_eq!(
+            cut_outside_graphics(&seq, &assets, &[(500_000, 3 * S)]),
+            [(500_000, 3 * S)]
+        );
     }
 
     #[test]
