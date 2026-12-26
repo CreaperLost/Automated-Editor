@@ -1,9 +1,56 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_DRAFT, cannotDraw, findPhotos, keepReferences, nameFromPath, numbered, pickLimit, priceText, togglePicture, withReference, wrongReference } from "../src/lib/thumbnails";
-import type { Photo } from "../src/lib/types";
+import { EMPTY_DRAFT, MOST_OF_CHARACTER, cannotDraw, findPhotos, galleryName, keepReferences, linksIn, nameFromPath, numbered, pickLimit, priceText, sheetsOf, stepsTo, togglePicture, withFix, withReference, wrongReference } from "../src/lib/thumbnails";
+import type { Photo, ThumbnailDrawing } from "../src/lib/types";
 
 const photo = (id: string, more: Partial<Photo> = {}): Photo => ({ id, file: `${id}.png`, label: id, added: "2026-12-26", ...more });
+
+const drawing = (number: number, about: Partial<ThumbnailDrawing["about"]> = {}): ThumbnailDrawing => ({
+  id: `d${number}`,
+  target: "video",
+  number,
+  kind: "changed",
+  about: { asked: "", words: "", pictures: [], notes: [], ...about },
+  at: "2026-12-26",
+  inUse: false,
+});
+
+test("a refined picture leads back to what it was changed from", () => {
+  const all = [drawing(1, { fromPhoto: "map" }), drawing(2, { from: "d1" }), drawing(3, { from: "d2" }), drawing(4, { from: "gone" })];
+  const library = [photo("map", { kind: "look" })];
+  assert.deepEqual(stepsTo(all, library, "d3"), [{ photo: "map" }, { drawing: "d1" }, { drawing: "d2" }, { drawing: "d3" }]);
+  // One that was deleted ends the way back.
+  assert.deepEqual(stepsTo(all, [], "d2"), [{ drawing: "d1" }, { drawing: "d2" }]);
+  assert.deepEqual(stepsTo(all, library, "d4"), [{ drawing: "d4" }]);
+  assert.deepEqual(stepsTo(all, library, "nothing"), []);
+});
+
+test("a character sheet takes six pictures and no style, and is found again", () => {
+  const library = [..."abcdefg"].map((id) => photo(id)).concat(photo("look", { kind: "look" }), photo("s1", { sheet: "Mara", added: "2026-12-27" }), photo("s2", { sheet: "Joe", added: "2026-12-28" }));
+  const picked = [..."abcdefg", "look"].reduce<string[]>((ids, id) => togglePicture(library, ids, id, MOST_OF_CHARACTER), []);
+  assert.deepEqual(picked, [..."abcdef"]);
+  assert.match(pickLimit(library, picked, "thing", MOST_OF_CHARACTER) ?? "", /6 pictures/);
+  assert.deepEqual(sheetsOf(library).map((p) => p.id), ["s2", "s1"]);
+});
+
+test("common changes are added to what is typed, once", () => {
+  assert.equal(withFix("", "Bigger words"), "Bigger words");
+  assert.equal(withFix("Darker sky. ", "Bigger words"), "Darker sky. Bigger words");
+  assert.equal(withFix("bigger words, please", "Bigger words"), "bigger words, please");
+});
+
+test("several links can be pasted at once, with or without https", () => {
+  assert.deepEqual(linksIn(" https://youtu.be/a\nyoutube.com/watch?v=b, https://youtu.be/a "), ["https://youtu.be/a", "https://youtube.com/watch?v=b"]);
+  assert.deepEqual(linksIn("  "), []);
+  // What is no link is still tried, so the page says what is wrong with it.
+  assert.deepEqual(linksIn("myths"), ["myths"]);
+});
+
+test("a saved thumbnail is named after its video, within the library's limit", () => {
+  assert.equal(galleryName("GTA 6", drawing(3)), "GTA 6: thumbnail 3");
+  assert.equal(galleryName("GTA 6", drawing(3, { words: "5 MYTHS" })), "GTA 6: 5 MYTHS");
+  assert.ok(galleryName("x".repeat(200), drawing(3, { words: "y".repeat(80) })).length <= 120);
+});
 
 test("the price of what is about to be drawn", () => {
   assert.equal(priceText(1, 0.04), "about 4 cents");

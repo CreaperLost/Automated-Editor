@@ -40,6 +40,9 @@ pub struct About {
     /// The drawing it was changed from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
+    /// The library's picture it was changed from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_photo: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
     /// What to look at before using it.

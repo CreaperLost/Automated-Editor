@@ -1,72 +1,23 @@
 import React, { useEffect, useState } from "react";
-import { Check, Film, House, ImagePlus, Loader2, Plus, Sparkles, Trash2, Undo2, Wand, WandSparkles, X } from "lucide-react";
-import { COUNTS, FIRST, MOST, cannotDraw, kindText, numbered, priceText, withReference, wrongReference } from "../../lib/thumbnails";
+import { Bookmark, Check, Film, House, ImagePlus, Loader2, Pencil, Plus, Sparkles, Trash2, Undo2, WandSparkles, X } from "lucide-react";
+import { shownItems } from "../../lib/sketch";
+import { COUNTS, MOST, cannotDraw, galleryName, kindText, numbered, priceText } from "../../lib/thumbnails";
 import type { PhotoKind, ThumbnailDrawing } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { useExportPage } from "../../stores/exportPageStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
-import { useThumbnails, type PicturesFor, type RequestBox } from "../../stores/thumbnailStore";
+import { useThumbnails, type PicturesFor, type StudioView } from "../../stores/thumbnailStore";
 import { Card, Page } from "../navigation/Page";
-import { Button, IconButton, Notice, Segmented, cn } from "../ui";
+import { Button, IconButton, Notice, Segmented, Tabs, cn } from "../ui";
+import { CharacterTab } from "./CharacterTab";
+import { GalleryView } from "./GalleryView";
+import { GrabView } from "./GrabView";
 import { PicturePicker } from "./PicturePicker";
+import { RefineView } from "./RefineView";
+import { IDEA, ImproveIt, Name, TILE, type OpenPicker } from "./RequestParts";
+import { SketchPad } from "./SketchPad";
+import { SketchView } from "./SketchView";
 import { StudioPicture } from "./StudioPicture";
-
-type OpenPicker = (kind: PhotoKind, into: PicturesFor) => void;
-
-const IDEA = "thumbnail-idea";
-const CHANGE = "thumbnail-change";
-
-/** Puts a picture's number where the cursor was in the box. */
-function mention(box: RequestBox, n: number) {
-  const { draft, change, edit, setChange } = useThumbnails.getState();
-  const area = document.getElementById(box === "brief" ? IDEA : CHANGE) as HTMLTextAreaElement | null;
-  const next = withReference(box === "brief" ? draft.brief : change, n, area?.selectionStart);
-  if (box === "brief") edit({ brief: next.text });
-  else setChange(next.text);
-  requestAnimationFrame(() => {
-    area?.focus();
-    area?.setSelectionRange(next.at, next.at);
-  });
-}
-
-/** The number a picture goes by in the box; pressed, it is written there. */
-const Name: React.FC<{ n: number; label: string; box: RequestBox; className?: string }> = ({ n, label, box, className }) => (
-  <button
-    type="button"
-    title={`Write @${n} in the box: ${label}`}
-    aria-label={`Write @${n}, ${label}, in the box`}
-    onClick={() => mention(box, n)}
-    className={cn("rounded-sm bg-black/80 px-1.5 text-label font-semibold tabular-nums text-white hover:bg-accent", className)}
-  >
-    @{n}
-  </button>
-);
-
-const TILE = "aspect-video w-full overflow-hidden rounded-control border";
-
-/** Rewrites the request in its box, to read before it is sent; pressed again after that, it is undone. */
-const ImproveIt: React.FC<{ box: RequestBox; title: string; ready: boolean }> = ({ box, title, ready }) => {
-  const { improving, before, drawing, improve, unimprove } = useThumbnails();
-  const improved = before[box] !== undefined;
-  if (improved && improving !== box)
-    return (
-      <Button size="sm" variant="ghost" icon={Undo2} disabled={!!improving || !!drawing} title="Your own words again" onClick={() => unimprove(box)}>
-        Put mine back
-      </Button>
-    );
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      icon={improving === box ? Loader2 : Wand}
-      disabled={!ready || !!improving || !!drawing}
-      title="Writes a better prompt here for you to read and edit. Nothing is drawn yet."
-      onClick={() => void improve(box, title)}
-    >
-      {improving === box ? "Improving…" : "Improve"}
-    </Button>
-  );
-};
 
 /** One of the two things a thumbnail is made from: its pictures, and a place for one more. */
 const Slot: React.FC<{ kind: PhotoKind; name: string; hint: string; add: string; onOpen: OpenPicker }> = ({ kind, name, hint, add, onOpen }) => {
@@ -108,8 +59,37 @@ const Slot: React.FC<{ kind: PhotoKind; name: string; hint: string; add: string;
   );
 };
 
+/** Where things go, sketched by hand: its preview, or a place to start one. */
+const Layout: React.FC<{ onSketch: () => void }> = ({ onSketch }) => {
+  const { photos, draft, edit } = useThumbnails();
+  const order = numbered(photos, draft.pictures);
+  const items = shownItems(draft.sketch, order);
+  return (
+    <section aria-label="Layout">
+      <h2 className="text-body font-semibold text-studio-100">Layout</h2>
+      <p className="mb-2 text-label text-studio-400">{items.length > 0 ? "They all follow this sketch" : "Where things go. Empty: chosen for you"}</p>
+      {items.length > 0 ? (
+        <div className="relative">
+          <button type="button" aria-label="Change the sketch" title="Change the sketch" onClick={onSketch} className={cn(TILE, "block border-studio-700 hover:border-studio-500")}>
+            <SketchView items={items} order={order} words={draft.words} />
+          </button>
+          <IconButton size="sm" variant="secondary" icon={X} label="Leave out the sketch" onClick={() => edit({ sketch: [] })} className="absolute right-1 top-1 h-6! w-6!" />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onSketch}
+          className="flex h-16 w-full items-center justify-center gap-2 rounded-control border border-dashed border-studio-600 text-label text-studio-300 transition-colors hover:border-studio-400 hover:text-studio-100"
+        >
+          <Pencil className="h-4 w-4" aria-hidden /> Sketch the layout
+        </button>
+      )}
+    </section>
+  );
+};
+
 /** What the next thumbnails are made from, top to bottom, and the button that makes them. */
-const Maker: React.FC<{ title: string; style: string; priceUsd: number; canDraw: boolean; onOpen: OpenPicker }> = ({ title, style, priceUsd, canDraw, onOpen }) => {
+const Maker: React.FC<{ title: string; style: string; priceUsd: number; canDraw: boolean; onOpen: OpenPicker; onSketch: () => void }> = ({ title, style, priceUsd, canDraw, onOpen, onSketch }) => {
   const { draft, drawing, improving, before, edit, draw } = useThumbnails();
   const why = cannotDraw(draft, title);
   const making = !!drawing && !drawing.change;
@@ -124,6 +104,7 @@ const Maker: React.FC<{ title: string; style: string; priceUsd: number; canDraw:
       >
         <Slot kind="thing" name="Subject" hint="Who or what is in it" add="Add a person or thing" onOpen={onOpen} />
         <Slot kind="look" name="Style" hint={`A look to copy. Empty: ${style}`} add="Add a thumbnail you like" onOpen={onOpen} />
+        <Layout onSketch={onSketch} />
         <section aria-label="Idea">
           <div className="flex items-center justify-between">
             <label htmlFor={IDEA} className="text-body font-semibold text-studio-100">
@@ -155,63 +136,9 @@ const Maker: React.FC<{ title: string; style: string; priceUsd: number; canDraw:
   );
 };
 
-/** Changes the picture above it with words, and pictures to put in when they are needed. */
-const EditBar: React.FC<{ shown: ThumbnailDrawing; title: string; priceUsd: number; canDraw: boolean; onOpen: OpenPicker }> = ({ shown, title, priceUsd, canDraw, onOpen }) => {
-  const { photos, change, editPictures, drawing, improving, before, setChange, pick, draw } = useThumbnails();
-  const making = !!drawing?.change;
-  const rows = numbered(photos, editPictures).flatMap((id) => photos.find((p) => p.id === id) ?? []);
-  const wrong = wrongReference(change, 1 + rows.length);
-  return (
-    <form
-      aria-label={`Edit thumbnail ${shown.number}`}
-      className="mt-4 rounded-control border border-studio-700 bg-studio-850 p-2 focus-within:border-studio-500"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void draw(title, true);
-      }}
-    >
-      <textarea
-        id={CHANGE}
-        aria-label="What should be different?"
-        className="block w-full resize-none bg-transparent px-2 py-1 text-body text-studio-100 outline-hidden placeholder:text-studio-500"
-        rows={before.change === undefined ? 1 : 3}
-        value={change}
-        maxLength={1000}
-        readOnly={improving === "change"}
-        onChange={(e) => setChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          e.currentTarget.form?.requestSubmit();
-        }}
-        placeholder="Edit this one: bigger car, my face on the left"
-      />
-      <div className="mt-1 flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="ghost" icon={ImagePlus} title="A person or thing to put in it" onClick={() => onOpen("thing", "edit")}>
-          Add a picture
-        </Button>
-        {rows.map((p, i) => (
-          <span key={p.id} className="flex h-7 items-center gap-1 rounded-sm border border-studio-700 pr-0.5" title={p.label}>
-            <span className="block h-full w-10 overflow-hidden rounded-l-sm">
-              <StudioPicture of={{ photo: p.id }} alt="" />
-            </span>
-            <Name n={FIRST.edit + i} label={p.label} box="change" />
-            <IconButton size="sm" icon={X} label={`Leave out ${p.label}`} onClick={() => pick(p.id, "edit")} className="h-6! w-6!" />
-          </span>
-        ))}
-        <ImproveIt box="change" title={title} ready={!!change.trim() && !wrong} />
-        <Button type="submit" size="sm" className="ml-auto" icon={making ? Loader2 : WandSparkles} title="The thumbnail above is kept: this makes a new one" disabled={!canDraw || !!drawing || !!improving || !change.trim() || !!wrong}>
-          {making ? "Editing…" : `Edit, ${priceText(1, priceUsd)}`}
-        </Button>
-      </div>
-      {wrong && <p className="px-2 pt-1 text-label text-suggest-fg">{wrong}</p>}
-    </form>
-  );
-};
-
 /** Every thumbnail of the video as small as a phone shows it, and the chosen one large with what can be done to it. */
-const Results: React.FC<{ handle: string; drawings: ThumbnailDrawing[]; shown?: ThumbnailDrawing; children?: React.ReactNode }> = ({ handle, drawings, shown, children }) => {
-  const { select, use, remove, addFile, addFrame, busy, drawing } = useThumbnails();
+const Results: React.FC<{ handle: string; video: string; drawings: ThumbnailDrawing[]; shown?: ThumbnailDrawing }> = ({ handle, video, drawings, shown }) => {
+  const { select, use, remove, addFile, addFrame, openRefine, saveToGallery, busy, drawing } = useThumbnails();
   const own = (
     <>
       <Button size="sm" variant="ghost" icon={ImagePlus} disabled={busy} onClick={() => void addFile()}>
@@ -237,11 +164,15 @@ const Results: React.FC<{ handle: string; drawings: ThumbnailDrawing[]; shown?: 
       </div>
       {shown && (
         <>
-          <div className="mt-3 flex items-center gap-2">
-            <p className="min-w-0 flex-1 truncate text-label text-studio-400" title={shown.about.asked || undefined}>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 basis-40 truncate text-label text-studio-400" title={shown.about.asked || undefined}>
               <span className="font-semibold text-studio-100">Thumbnail {shown.number}</span> · {shown.about.asked || kindText(shown.kind)}
             </p>
             {!shown.inUse && <IconButton icon={Trash2} label={`Remove thumbnail ${shown.number}`} disabled={busy || !!drawing} onClick={() => void remove(shown.id)} />}
+            <IconButton icon={Bookmark} label={`Save thumbnail ${shown.number} to the gallery`} disabled={busy} onClick={() => void saveToGallery(shown.id, galleryName(video, shown))} />
+            <Button icon={WandSparkles} onClick={() => openRefine({ drawing: shown.id })}>
+              Refine
+            </Button>
             {shown.inUse ? (
               <Button icon={Check} disabled={busy} title="Press to stop using it" className="text-accent-fg!" onClick={() => void use(null)}>
                 In use
@@ -257,7 +188,6 @@ const Results: React.FC<{ handle: string; drawings: ThumbnailDrawing[]; shown?: 
               {note}
             </p>
           ))}
-          {children}
         </>
       )}
       <div className="mb-2 mt-5 flex flex-wrap items-center gap-x-1">
@@ -297,14 +227,24 @@ const Results: React.FC<{ handle: string; drawings: ThumbnailDrawing[]; shown?: 
   );
 };
 
-/** The Thumbnails section (PUB-3): make, compare, edit and choose the video's thumbnail. */
+const VIEWS: { value: StudioView; label: string; title: string }[] = [
+  { value: "make", label: "Make", title: "New thumbnails for this video" },
+  { value: "refine", label: "Refine", title: "Change one picture, step by step" },
+  { value: "character", label: "Character", title: "One character from every side, on one picture" },
+  { value: "grab", label: "Grab", title: "Get the thumbnail of any YouTube video" },
+  { value: "gallery", label: "Gallery", title: "Every picture you saved, for all your videos" },
+];
+
+/** The Thumbnails section (PUB-3): make, refine, grab and keep thumbnails, and choose the video's. */
 export const ThumbnailsPage: React.FC<{ onChangeVideo: () => void }> = ({ onChangeVideo }) => {
   const project = useProjectStore((s) => s.openedProject);
   const handle = project?.projectHandle;
   const changes = useExportPage((s) => s.changes);
   const store = useThumbnails();
-  const { studio, selected, busy, error, undo, load, readPhotos, takeBack, dismiss } = store;
+  const { studio, selected, view, busy, error, undo, setView, load, readPhotos, takeBack, dismiss } = store;
   const [picker, setPicker] = useState<{ kind: PhotoKind; into: PicturesFor } | null>(null);
+
+  const [sketching, setSketching] = useState(false);
 
   // Read again when an agent sets a thumbnail.
   useEffect(() => {
@@ -312,36 +252,26 @@ export const ThumbnailsPage: React.FC<{ onChangeVideo: () => void }> = ({ onChan
   }, [handle, load, changes]);
   useEffect(() => void readPhotos(), [readPhotos, changes]);
 
-  if (!project || !handle)
-    return (
-      <Page
-        title="Thumbnails"
-        detail="No video is open. Pick the one to make a thumbnail for."
-        actions={
-          <Button variant="primary" icon={House} onClick={onChangeVideo}>
-            Pick a video
-          </Button>
-        }
-      />
-    );
-
-  const ready = store.handle === handle ? studio : null;
+  const ready = handle && store.handle === handle ? studio : null;
   const drawings = ready?.drawings ?? [];
   const shown = drawings.find((d) => d.id === selected);
-  const title = ready?.title.trim() || project.name;
+  const video = project?.name ?? "";
+  const title = ready?.title.trim() || video;
   const price = ready?.priceUsd ?? 0;
   const open: OpenPicker = (kind, into) => setPicker({ kind, into });
+  const forVideo = view === "make" || view === "refine" || view === "character";
 
   return (
     <Page
       title="Thumbnails"
-      detail={<>For: {project.name}</>}
+      detail={project ? <>For: {video}</> : "No video is open. Grab and Gallery work without one."}
       actions={
-        <Button icon={House} onClick={onChangeVideo}>
-          Change video
+        <Button variant={project ? "secondary" : "primary"} icon={House} onClick={onChangeVideo}>
+          {project ? "Change video" : "Pick a video"}
         </Button>
       }
     >
+      <Tabs label="Parts of the thumbnail studio" className="mt-4" items={VIEWS} value={view} onChange={setView} />
       {((error && !picker) || undo) && (
         <div className="mt-4 space-y-2">
           {error && !picker && (
@@ -355,9 +285,11 @@ export const ThumbnailsPage: React.FC<{ onChangeVideo: () => void }> = ({ onChan
               className="rounded-control border"
               onDismiss={dismiss}
               action={
-                <Button size="sm" icon={Undo2} disabled={busy} onClick={() => void takeBack()}>
-                  Undo
-                </Button>
+                (undo.kind !== "saved" || undo.id) && (
+                  <Button size="sm" icon={Undo2} disabled={busy} onClick={() => void takeBack()}>
+                    Undo
+                  </Button>
+                )
               }
             >
               {undo.text}
@@ -365,7 +297,7 @@ export const ThumbnailsPage: React.FC<{ onChangeVideo: () => void }> = ({ onChan
           )}
         </div>
       )}
-      {ready && !ready.canDraw && (
+      {forVideo && ready && !ready.canDraw && (
         <Notice
           tone="suggest"
           className="mt-4 rounded-control border"
@@ -379,20 +311,32 @@ export const ThumbnailsPage: React.FC<{ onChangeVideo: () => void }> = ({ onChan
         </Notice>
       )}
 
-      {!ready ? (
-        !error && (
-          <p className="mt-6 flex items-center gap-2 text-body text-studio-400">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Reading the pictures…
-          </p>
-        )
-      ) : (
-        <div className="mt-6 grid grid-cols-1 items-start gap-4 lg:grid-cols-[21rem_minmax(0,1fr)]">
-          <Maker title={title} style={ready.style ? `your ${ready.style} style` : "your video's style"} priceUsd={price} canDraw={ready.canDraw} onOpen={open} />
-          <Results handle={handle} drawings={drawings} shown={shown}>
-            {shown && <EditBar shown={shown} title={title} priceUsd={price} canDraw={ready.canDraw} onOpen={open} />}
-          </Results>
-        </div>
-      )}
+      <div className="mt-5">
+        {view === "grab" ? (
+          <GrabView videoOpen={!!ready} />
+        ) : view === "gallery" ? (
+          <GalleryView videoOpen={!!ready} />
+        ) : !project || !handle ? (
+          <p className="text-body text-studio-400">Pick the video to make a thumbnail for.</p>
+        ) : !ready ? (
+          !error && (
+            <p className="flex items-center gap-2 text-body text-studio-400">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Reading the pictures…
+            </p>
+          )
+        ) : view === "character" ? (
+          <CharacterTab priceUsd={price} canDraw={ready.canDraw} onOpen={open} />
+        ) : view === "refine" ? (
+          <RefineView handle={handle} video={video} title={title} drawings={drawings} priceUsd={price} canDraw={ready.canDraw} onOpen={open} />
+        ) : (
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[21rem_minmax(0,1fr)]">
+            <Maker title={title} style={ready.style ? `your ${ready.style} style` : "your video's style"} priceUsd={price} canDraw={ready.canDraw} onOpen={open} onSketch={() => setSketching(true)} />
+            <Results handle={handle} video={video} drawings={drawings} shown={shown} />
+          </div>
+        )}
+      </div>
+      {/* Outside the form of Make: Enter in it must not start a paid drawing. */}
+      {sketching && ready && <SketchPad onClose={() => setSketching(false)} />}
       {picker && <PicturePicker {...picker} priceUsd={price} canDraw={!!ready?.canDraw} onClose={() => setPicker(null)} />}
     </Page>
   );

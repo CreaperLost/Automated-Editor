@@ -221,6 +221,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio.** [Built](architecture.md#pub-3-built) 26 Dec and tried on the real key: one
   "Improve" and one picture with two subjects and a style, 4.5 cents, each `@` number on its own picture. Left:
+  - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
+    Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
+    thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
   - Fill the styles to copy from a whole channel (one video's link and files work).
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.

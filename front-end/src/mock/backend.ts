@@ -681,12 +681,14 @@ function packageOf(target: string, next?: object) {
 }
 
 /** The Thumbnails page (PUB-3): three pictures, none chosen yet; drawing adds another. */
-const PHOTOS = [
+type SamplePhoto = { id: string; file: string; label: string; added: string; kind: string; topic?: string; sheet?: string };
+let photos: SamplePhoto[] = [
   { id: "my-face-smiling", file: "my-face-smiling.jpg", label: "My face, smiling", added: "2026-12-09T10:00:00Z", kind: "thing", topic: "Me" },
   { id: "aeroshoot-logo", file: "aeroshoot-logo.png", label: "AeroShoot logo", added: "2026-12-09T10:01:00Z", kind: "thing" },
+  { id: "gta-6-map", file: "gta-6-map.jpg", label: "GameTalk: The GTA 6 map is bigger than you think", added: "2026-12-25T10:00:00Z", kind: "look" },
   { id: "big-yellow-words", file: "big-yellow-words.jpg", label: "Big yellow words", added: "2026-12-26T10:00:00Z", kind: "look", topic: "GTA 6" },
 ];
-const PHOTO_PICTURES: Record<string, string> = { "my-face-smiling": quote1, "aeroshoot-logo": keyPoint0, "big-yellow-words": quote3 };
+const PHOTO_PICTURES: Record<string, string> = { "my-face-smiling": quote1, "aeroshoot-logo": keyPoint0, "big-yellow-words": quote3, "gta-6-map": keyPoint2 };
 const DRAWN = [frameUrl, keyPoint2, quote2];
 const drawingOf = (number: number, kind: string, about: object = {}) => ({
   id: `video-${number}`, target: "video", number, kind, at: "2026-12-26T10:00:00Z", inUse: false,
@@ -699,6 +701,15 @@ let drawings = [
 ];
 let removedDrawing: (typeof drawings)[number] | undefined;
 
+function photoAdded(id: string, label: string, kind: string, picture: string, sheet?: string) {
+  const had = photos.find((p) => p.id === id);
+  if (had) return had;
+  const photo = { id, file: `${id}.jpg`, label, added: new Date().toISOString(), kind, sheet };
+  PHOTO_PICTURES[id] = picture;
+  photos = [...photos, photo];
+  return photo;
+}
+
 function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
   const id = args.id as string | null;
   const add = (kind: string, about: object = {}) => {
@@ -707,19 +718,20 @@ function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
     return next.id;
   };
   if (cmd === "thumbnail_improve") {
-    const ask = args.ask as { from: string | null };
-    const brief = ask.from
+    const ask = args.ask as { from: string | null; fromPhoto: string | null };
+    const brief = ask.from || ask.fromPhoto
       ? "Make the car about twice as large, filling the right half. Keep the rest of @1 as it is."
       : "@1, close and shocked, fills the left third and looks at the car. Behind him a sports car burns in the middle of a palm-lined street at sunset, with sparks and smoke. Warm orange light on the face, dark sky above, and clear space at the top right for the words.";
     return { brief, by: "openrouter/sample", costUsd: 0.001 };
   }
+  if (cmd === "thumbnail_save") return photoAdded(`saved-${id}`, String(args.label), "look", DRAWN[(Number(id?.split("-").pop()) - 1) % DRAWN.length]);
   if (cmd === "thumbnail_picture") return DRAWN[(Number(id?.split("-").pop()) - 1) % DRAWN.length];
   if (cmd === "thumbnail_add_file") return add("picture");
   if (cmd === "thumbnail_add_frame") return add("frame");
   if (cmd === "thumbnail_draw") {
-    const ask = args.ask as { brief: string; words: string; from: string | null; count: number };
-    const about = { asked: ask.brief, words: ask.words, costUsd: 0.04 };
-    return { made: Array.from({ length: ask.count }, () => add(ask.from ? "changed" : "drawn", about)), failed: [] };
+    const ask = args.ask as { brief: string; words: string; from: string | null; fromPhoto: string | null; count: number };
+    const about = { asked: ask.brief, words: ask.words, costUsd: 0.04, from: ask.from ?? undefined, fromPhoto: ask.fromPhoto ?? undefined };
+    return { made: Array.from({ length: ask.count }, () => add(ask.from || ask.fromPhoto ? "changed" : "drawn", about)), failed: [] };
   }
   if (cmd === "thumbnail_use") drawings = drawings.map((d) => ({ ...d, inUse: d.id === id }));
   if (cmd === "thumbnail_remove") {
@@ -735,6 +747,27 @@ function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
 
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd.startsWith("thumbnail_")) return thumbnailAnswer(cmd, args);
+  if (cmd === "photo_add_link") {
+    const video = /[\w-]{11}(?=$|[?&])/.exec(String(args.url))?.[0];
+    if (!video) throw "Paste the link of a YouTube video";
+    return photoAdded(`grabbed-${video.toLowerCase()}`, "Sample Channel: I drove across the whole map", "look", quote2);
+  }
+  if (cmd === "photo_change") {
+    const from = photos.find((p) => p.id === args.id);
+    return photoAdded(`changed-${photos.length}`, `${from?.label}, ${String(args.words)}`, from?.kind ?? "thing", quote2);
+  }
+  if (cmd === "photo_remove") {
+    const gone = photos.find((p) => p.id === args.id);
+    photos = photos.filter((p) => p.id !== args.id);
+    return gone;
+  }
+  if (cmd === "photo_add") return photoAdded(`added-${String(args.path).replace(/\W+/g, "-").toLowerCase()}`, String(args.label), String(args.kind), quote1);
+  if (cmd === "photo_sheet") {
+    const { name } = args.ask as { name: string };
+    return photoAdded(`sheet-${photos.length}`, `${name}, character sheet`, "thing", quote2, name);
+  }
+  if (cmd === "character_from_sheet") return { ...CHARACTERS[0], name: photos.find((p) => p.id === args.id)?.sheet };
+  if (cmd === "photo_save_as") return true;
   if (cmd === "photo_picture") return PHOTO_PICTURES[String(args.id)] ?? frameUrl;
   if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
   if (cmd === "recordings_list") return structuredClone(RECORDING_FILES);
@@ -820,7 +853,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   // The Style panel: no graphics plan their look in line in the canned project.
   if (cmd === "graphics_in_line_plan") return [];
   // The photo library (PUB-1, PUB-3): two things and a style to copy.
-  if (cmd === "photos_list") return structuredClone(PHOTOS);
+  if (cmd === "photos_list") return structuredClone(photos);
   // Settings › Characters (GEN-2): a cast of three, two with look pictures.
   if (cmd === "characters_list") return structuredClone(CHARACTERS);
   if (cmd === "character_pictures") {
@@ -828,7 +861,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return (c?.looks ?? []).map((file, i) => ({ file, src: [keyPoint0, quote1, keyPoint2][i % 3] }));
   }
   if (cmd === "character_save") return { ...(CHARACTERS.find((x) => x.id === args.id) ?? CHARACTERS[0]), ...args };
-  if (cmd === "pick_look_pictures") return [];
+  if (cmd === "pick_look_pictures") return ["C:/Pictures/front.png", "C:/Pictures/back view.png"];
   if (cmd === "character_voices") return structuredClone(VOICE_CHOICES);
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };

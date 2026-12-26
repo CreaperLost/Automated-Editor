@@ -181,7 +181,13 @@ pub fn improve_brief(
         .sent()
         .into_iter()
         .enumerate()
-        .map(|(n, (mime, bytes))| (format!("@{}", n + 1), mime, bytes))
+        .map(|(n, (mime, bytes))| {
+            let name = match n < ask.pictures() {
+                true => format!("@{}", n + 1),
+                false => "The layout sketch".into(),
+            };
+            (name, mime, bytes)
+        })
         .collect();
     let reply = match model.complete_json_seeing(&system, &user, &pictures) {
         // A text model that takes no pictures still has the list of them.
@@ -448,6 +454,26 @@ const VERSIONS: [&str; 3] = [
     "Composition: a wide shot from a low angle, the subject to one side and the words on the other.",
 ];
 
+/// The same when the user sketched the layout: all of them keep it.
+const SKETCHED: [&str; 3] = [
+    "",
+    "Keep the sketch's layout, with more dramatic light and stronger contrast.",
+    "Keep the sketch's layout, with a different background and moment.",
+];
+
+/// What the sketch is for, in the list of pictures.
+const SKETCH: &str = "The layout sketch, a plan drawn by hand: put each thing where it is there, \
+    about as large. A box marked with a picture's number is where that picture goes, one marked \
+    \"words\" where the words go. Where the text places something elsewhere, the sketch is right. \
+    Never show its lines, boxes, marks or empty paper, and never name it.";
+
+fn mime(bytes: &[u8]) -> String {
+    match super::image_kind(bytes) {
+        Some("png") => "image/png".into(),
+        _ => "image/jpeg".into(),
+    }
+}
+
 /// What the thumbnail studio asks for (PUB-3): a new drawing, or `from` changed.
 #[derive(Clone, Copy, Default)]
 pub struct Ask<'a> {
@@ -462,6 +488,8 @@ pub struct Ask<'a> {
     /// Thumbnails whose look is copied, in place of the project's style.
     pub looks: &'a [(String, Vec<u8>)],
     pub from: Option<&'a [u8]>,
+    /// The layout as the user sketched it. It has no number of its own to be named by.
+    pub sketch: Option<&'a [u8]>,
     /// Which of several drawings it is, from 0.
     pub version: usize,
 }
@@ -486,26 +514,26 @@ impl Ask<'_> {
     }
 
     /// The pictures in the order of their numbers: the one to change, the people and things, the
-    /// looks. The page numbers them the same way (`numbered` in `lib/thumbnails.ts`).
+    /// looks, then the sketch. The page numbers them the same way (`numbered` in `lib/thumbnails.ts`).
     fn sent(&self) -> Vec<(String, Vec<u8>)> {
-        let from = self.from.map(|bytes| {
-            let mime = match super::image_kind(bytes) {
-                Some("png") => "image/png",
-                _ => "image/jpeg",
-            };
-            (mime.to_string(), bytes.to_vec())
-        });
-        from.into_iter()
+        let own = |bytes: &[u8]| (mime(bytes), bytes.to_vec());
+        self.from
+            .map(own)
+            .into_iter()
             .chain(self.photos.iter().map(|p| (p.1.clone(), p.2.clone())))
             .chain(self.looks.iter().cloned())
+            .chain(self.sketch.map(own))
             .collect()
     }
 
     /// What each picture of [`Ask::sent`] is for, by its number; then `own` thumbnails of the
     /// channel.
     fn roles(&self, own: usize) -> String {
-        let look = "copy its layout, lettering, colours and light; never its words, people, faces \
-                    or logos.";
+        let look = match self.sketch {
+            Some(_) => "copy its lettering, colours and light",
+            None => "copy its layout, lettering, colours and light",
+        };
+        let look = format!("{look}; never its words, people, faces or logos.");
         let mut lines: Vec<String> = Vec::new();
         if self.from.is_some() {
             lines.push("The thumbnail to change.".into());
@@ -515,6 +543,9 @@ impl Ask<'_> {
         }
         for _ in self.looks {
             lines.push(format!("Style only: {look}"));
+        }
+        if self.sketch.is_some() {
+            lines.push(SKETCH.into());
         }
         for _ in 0..own {
             lines.push(format!(
@@ -558,7 +589,11 @@ impl Ask<'_> {
             (brief, _) => brief.to_string(),
         };
         what.push_str(&words);
-        let version = VERSIONS[self.version % VERSIONS.len()];
+        let versions = match self.sketch {
+            Some(_) => SKETCHED,
+            None => VERSIONS,
+        };
+        let version = versions[self.version % versions.len()];
         if !version.is_empty() {
             what.push_str(&format!("\n{version}"));
         }
@@ -1038,6 +1073,27 @@ mod tests {
             parts(2)[4]["image_url"]["url"],
             parts(0)[2]["image_url"]["url"]
         );
+        // A sketch goes last, so no number changes, and every drawing keeps its layout.
+        let drawn = picture(128, 72, false);
+        let sketched = Ask {
+            sketch: Some(&drawn),
+            version: 1,
+            ..new
+        };
+        draw_ask(&sketched, &style, None, "m", &fake).unwrap();
+        let content = fake.asked.lock().last().unwrap()["messages"][0]["content"].clone();
+        let said = content[0]["text"].as_str().unwrap();
+        assert!(said.contains("3. Style only: copy its lettering"), "{said}");
+        assert!(said.contains("4. The layout sketch"), "{said}");
+        assert!(said.contains("Keep the sketch's layout"), "{said}");
+        assert!(!said.contains("Composition:"), "{said}");
+        assert_eq!(content[7]["text"], "Picture 4:");
+        assert_eq!(content.as_array().unwrap().len(), 9);
+        let named = Ask {
+            brief: "@4 smiling",
+            ..sketched
+        };
+        assert!(named.check().is_err());
         let missing = Ask {
             brief: "@4 smiling",
             ..new
