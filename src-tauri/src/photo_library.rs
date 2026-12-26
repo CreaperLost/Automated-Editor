@@ -266,7 +266,11 @@ fn without_bars(bytes: &[u8]) -> Result<Vec<u8>, String> {
 
 /// Adds the thumbnail of the YouTube video at `link`, as a look to copy, named by its title.
 pub fn add_link(dir: &Path, link: &str, topic: &str) -> Result<Photo, String> {
-    let id = youtube_id(link).ok_or("Paste the link of a YouTube video")?;
+    let id = youtube_id(link).ok_or(if channel_at(link).is_some() {
+        "That is a channel's link: Thumbnails, Grab lists its videos to pick from"
+    } else {
+        "Paste the link of a YouTube video"
+    })?;
     let client = reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(20))
         .build()
@@ -303,6 +307,183 @@ pub fn add_link(dir: &Path, link: &str, topic: &str) -> Result<Photo, String> {
         .filter(|title| title.chars().count() >= 3)
         .unwrap_or_else(|| format!("YouTube video {id}"));
     add_look(dir, &without_bars(&picture)?, &title, topic)
+}
+
+/// A channel's videos, newest first, to pick thumbnails from (PUB-3).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub name: String,
+    pub videos: Vec<ChannelVideo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelVideo {
+    pub id: String,
+    pub title: String,
+    /// When it came out, as YouTube says it (RFC 3339).
+    pub published: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub views: Option<u64>,
+    /// A small thumbnail to pick by, 320×180.
+    pub preview: String,
+}
+
+/// Where a channel's link leads: its id, or a page that names it.
+#[derive(Debug, PartialEq)]
+enum ChannelAt {
+    Id(String),
+    Page(String),
+}
+
+fn is_channel_id(id: &str) -> bool {
+    id.len() == 24
+        && id.starts_with("UC")
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The channel `link` leads to: `youtube.com/@name` (or a bare `@name`), `/channel/UC…`,
+/// `/c/name` or `/user/name`, with or without a tab such as `/videos`.
+fn channel_at(link: &str) -> Option<ChannelAt> {
+    let link = link.trim();
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '%'))
+    };
+    if let Some(handle) = link.strip_prefix('@') {
+        return plain(handle)
+            .then(|| ChannelAt::Page(format!("https://www.youtube.com/@{handle}")));
+    }
+    let with_scheme = if link.contains("://") {
+        link.to_string()
+    } else {
+        format!("https://{link}")
+    };
+    let url = url::Url::parse(&with_scheme).ok()?;
+    let host = url.host_str()?.to_lowercase();
+    if host != "youtube.com" && !host.ends_with(".youtube.com") {
+        return None;
+    }
+    let parts: Vec<String> = url
+        .path_segments()?
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect();
+    match parts
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        ["channel", id, ..] => is_channel_id(id).then(|| ChannelAt::Id(id.to_string())),
+        [handle, ..] if handle.starts_with('@') && plain(&handle[1..]) => {
+            Some(ChannelAt::Page(format!("https://www.youtube.com/{handle}")))
+        }
+        [kind @ ("c" | "user"), name, ..] if plain(name) => Some(ChannelAt::Page(format!(
+            "https://www.youtube.com/{kind}/{name}"
+        ))),
+        _ => None,
+    }
+}
+
+/// The channel's id in its page.
+fn channel_id_in(page: &str) -> Option<String> {
+    let found = |pattern: &str| {
+        regex::Regex::new(pattern)
+            .ok()?
+            .captures(page)
+            .map(|c| c[1].to_string())
+    };
+    found(r#"<link rel="canonical" href="https://www\.youtube\.com/channel/(UC[\w-]{22})""#)
+        .or_else(|| found(r#""externalId":"(UC[\w-]{22})""#))
+        .filter(|id| is_channel_id(id))
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// The videos of a YouTube feed, without shorts.
+fn channel_feed(xml: &str) -> Channel {
+    let tag = |text: &str, name: &str| -> Option<String> {
+        let start = text.find(&format!("<{name}>"))? + name.len() + 2;
+        let end = start + text[start..].find(&format!("</{name}>"))?;
+        Some(unescape(text[start..end].trim()))
+    };
+    let mut pieces = xml.split("<entry>");
+    let head = pieces.next().unwrap_or("");
+    let name = head
+        .find("<author>")
+        .and_then(|at| tag(&head[at..], "name"))
+        .unwrap_or_default();
+    let views = regex::Regex::new(r#"<media:statistics views="(\d+)""#).unwrap();
+    let videos = pieces
+        .filter(|entry| !entry.contains("youtube.com/shorts/"))
+        .filter_map(|entry| {
+            let id = tag(entry, "yt:videoId")?;
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+            (id.len() == 11 && id.chars().all(plain)).then_some(())?;
+            Some(ChannelVideo {
+                title: tag(entry, "title").unwrap_or_default(),
+                published: tag(entry, "published").unwrap_or_default(),
+                views: views.captures(entry).and_then(|c| c[1].parse().ok()),
+                preview: format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"),
+                id,
+            })
+        })
+        .collect();
+    Channel { name, videos }
+}
+
+/// The latest videos of the channel at `link` (at most 15: what YouTube's feed lists), shorts left out.
+/// Free: nothing is kept until one is picked ([`add_link`]).
+pub fn channel(link: &str) -> Result<Channel, String> {
+    let at =
+        channel_at(link).ok_or("Paste the link of a YouTube channel, like youtube.com/@name")?;
+    let client = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+        .build()
+        .map_err(|e| e.to_string())?;
+    let get = |url: &str| -> Result<Option<String>, String> {
+        // The cookie says no to YouTube's cookie question, which Europe gets in place of the page.
+        let answer = client
+            .get(url)
+            .header("Cookie", "SOCS=CAI")
+            .send()
+            .map_err(|e| format!("Could not reach YouTube: {e}"))?;
+        if !answer.status().is_success() {
+            return Ok(None);
+        }
+        answer.text().map(Some).map_err(|e| e.to_string())
+    };
+    let id = match at {
+        ChannelAt::Id(id) => id,
+        ChannelAt::Page(page) => get(&page)?
+            .as_deref()
+            .and_then(channel_id_in)
+            .ok_or("YouTube has no channel at that link")?,
+    };
+    // `UULF` is the channel's uploads without shorts and live streams; a channel with none has no such list.
+    let feed = |query: String| -> Result<Option<Channel>, String> {
+        Ok(
+            get(&format!("https://www.youtube.com/feeds/videos.xml?{query}"))?
+                .map(|xml| channel_feed(&xml))
+                .filter(|channel| !channel.videos.is_empty()),
+        )
+    };
+    feed(format!("playlist_id=UULF{}", &id[2..]))?
+        .map_or_else(|| feed(format!("channel_id={id}")), |c| Ok(Some(c)))?
+        .ok_or_else(|| "That channel has no videos, other than shorts".to_string())
 }
 
 /// Copies a picture out of the library, to the file `to`.
@@ -524,5 +705,101 @@ mod tests {
         png(&file, 480, 360);
         let cut = without_bars(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(crate::publish::image_size(&cut), Some((480, 270)));
+    }
+
+    #[test]
+    fn a_channel_link_lists_its_videos_without_shorts() {
+        let id = "UCX6OQ3DkcsbYNE6H8uQQuVA";
+        for (link, at) in [
+            (
+                "https://www.youtube.com/@Some.One/videos",
+                ChannelAt::Page("https://www.youtube.com/@Some.One".into()),
+            ),
+            (
+                "youtube.com/@someone",
+                ChannelAt::Page("https://www.youtube.com/@someone".into()),
+            ),
+            (
+                "@someone",
+                ChannelAt::Page("https://www.youtube.com/@someone".into()),
+            ),
+            (
+                "https://m.youtube.com/c/Someone",
+                ChannelAt::Page("https://www.youtube.com/c/Someone".into()),
+            ),
+            (
+                "https://www.youtube.com/user/someone/featured",
+                ChannelAt::Page("https://www.youtube.com/user/someone".into()),
+            ),
+            (
+                &format!("https://www.youtube.com/channel/{id}"),
+                ChannelAt::Id(id.into()),
+            ),
+        ] {
+            assert_eq!(channel_at(link), Some(at), "{link}");
+        }
+        for link in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://www.youtube.com/channel/UCshort",
+            "https://example.com/@someone",
+            "https://www.youtube.com/@some/../x?",
+            "@",
+        ] {
+            assert_eq!(channel_at(link), None, "{link}");
+        }
+        // A video's link is not refused as if it were nothing, and a channel's says where to go.
+        let tmp = tempfile::tempdir().unwrap();
+        let refused = add_link(tmp.path(), "https://www.youtube.com/@someone", "").unwrap_err();
+        assert!(refused.contains("Grab lists its videos"), "{refused}");
+
+        let page =
+            format!(r#"<html><link rel="canonical" href="https://www.youtube.com/channel/{id}">"#);
+        assert_eq!(channel_id_in(&page).as_deref(), Some(id));
+        let page = format!(r#"{{"externalId":"{id}","x":1}}"#);
+        assert_eq!(channel_id_in(&page).as_deref(), Some(id));
+        assert_eq!(channel_id_in("<html>nothing</html>"), None);
+
+        let entry = |video: &str, path: &str, title: &str, views: u64| {
+            format!(
+                "<entry><id>yt:video:{video}</id><yt:videoId>{video}</yt:videoId><title>{title}</title>\
+                 <link rel=\"alternate\" href=\"https://www.youtube.com/{path}\"/>\
+                 <author><name>Someone</name></author><published>2026-12-16T17:00:07+00:00</published>\
+                 <media:group><media:title>{title}</media:title>\
+                 <media:community><media:statistics views=\"{views}\"/></media:community></media:group></entry>"
+            )
+        };
+        let xml =
+            format!(
+            "<feed><title>Videos</title><author><name>Tom &amp; Jerry</name></author>{}{}{}</feed>",
+            entry("hUYP14z7zOQ", "watch?v=hUYP14z7zOQ", "I Built &quot;This&quot;", 1200),
+            entry("Cpu37OcZkDs", "shorts/Cpu37OcZkDs", "A short", 9),
+            entry("6C-xmYnZ_Rc", "watch?v=6C-xmYnZ_Rc", "Second", 40),
+        );
+        let channel = channel_feed(&xml);
+        assert_eq!(channel.name, "Tom & Jerry");
+        let ids: Vec<&str> = channel.videos.iter().map(|v| v.id.as_str()).collect();
+        assert_eq!(ids, ["hUYP14z7zOQ", "6C-xmYnZ_Rc"]);
+        let first = &channel.videos[0];
+        assert_eq!(first.title, "I Built \"This\"");
+        assert_eq!(first.views, Some(1200));
+        assert_eq!(first.published, "2026-12-16T17:00:07+00:00");
+        assert_eq!(
+            first.preview,
+            "https://i.ytimg.com/vi/hUYP14z7zOQ/mqdefault.jpg"
+        );
+    }
+
+    /// Reads a real channel's feed. `AEROEDITS_CHANNEL=https://www.youtube.com/@name`; free.
+    #[test]
+    #[ignore]
+    fn channel_live() {
+        let link = std::env::var("AEROEDITS_CHANNEL").expect("AEROEDITS_CHANNEL");
+        let channel = channel(&link).unwrap();
+        println!("{}: {} videos", channel.name, channel.videos.len());
+        for v in &channel.videos {
+            println!("  {} {} {:?} {}", v.id, v.published, v.views, v.title);
+        }
+        assert!(!channel.videos.is_empty());
     }
 }

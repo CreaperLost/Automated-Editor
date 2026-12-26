@@ -882,6 +882,13 @@ async fn photo_add_link(url: String, topic: String) -> Result<photo_library::Pho
     blocking(move || commands::thumbnails::photo_add_link_impl(&url, &topic)).await
 }
 
+/// A YouTube channel's latest videos, to pick thumbnails from.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_channel(url: String) -> Result<photo_library::Channel, String> {
+    blocking(move || commands::thumbnails::photo_channel_impl(&url)).await
+}
+
 /// Settings › Characters (GEN-2): the series' cast.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -5016,6 +5023,7 @@ pub fn run() {
             thumbnail_save,
             photo_change,
             photo_add_link,
+            photo_channel,
             publish_upload,
             publish_refresh,
             open_url,
