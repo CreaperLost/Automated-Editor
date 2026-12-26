@@ -39,6 +39,8 @@ const REPEAT_FADE_US: u64 = 400_000;
 /// Where a repeat joins on a bar (SND-8) the beat carries on: a fade only long enough to keep
 /// the join from clicking.
 const BAR_JOIN_FADE_US: u64 = 60_000;
+/// A hard start or stop: only enough to keep it from clicking.
+const HARD_FADE_US: u64 = 15_000;
 /// A bed ends up to this much early so that it ends on a bar.
 const MAX_EARLY_END_US: u64 = 4_000_000;
 /// The start moves forward to the first bar when it is at most this far.
@@ -1053,7 +1055,10 @@ pub struct Bed {
 /// [`TRACK_NAME`]: repeated when the stretch is longer, faded in, out and at each repeat,
 /// brought to a common level, and the music under speech switched on when the project has no
 /// level for it. With the song's `beats` (SND-8) it starts on a bar, repeats from bar to bar and
-/// ends on a bar, up to [`MAX_EARLY_END_US`] early. A new track takes an id not in `taken`.
+/// ends on a bar, up to [`MAX_EARLY_END_US`] early. `hard` (MUS-1): it comes in at full and
+/// stops dead at `until_us`, for a stop on a fall or a crash: no fade but a click's worth, and
+/// no early end on a bar. A new track takes an id not in `taken`.
+#[allow(clippy::too_many_arguments)]
 pub fn place(
     document: &EditDocument,
     track: &Track,
@@ -1061,6 +1066,7 @@ pub fn place(
     beats: Option<&Beats>,
     at_us: u64,
     until_us: Option<u64>,
+    hard: bool,
     taken: &[String],
 ) -> Result<(EditDocument, Bed), String> {
     use crate::sequence::edit::{apply_reserving, SequenceEdit};
@@ -1117,7 +1123,7 @@ pub fn place(
         let mut len = piece.min(end - at);
         // The last piece: cut back to a bar so the song ends on one.
         if let Some(bar) = grid
-            .filter(|_| len < piece)
+            .filter(|_| len < piece && !hard)
             .and_then(|g| g.bar_at_or_before(from + len))
             .filter(|&bar| from + len - bar <= MAX_EARLY_END_US)
         {
@@ -1173,8 +1179,16 @@ pub fn place(
             &SequenceEdit::SetSound {
                 clip_ids: vec![id.clone()],
                 gain_db,
-                fade_in_us: Some(if i == 0 { FADE_IN_US } else { join_fade }),
-                fade_out_us: Some(if i == last { FADE_OUT_US } else { join_fade }),
+                fade_in_us: Some(match i {
+                    0 if hard => HARD_FADE_US,
+                    0 => FADE_IN_US,
+                    _ => join_fade,
+                }),
+                fade_out_us: Some(match i {
+                    _ if i == last && hard => HARD_FADE_US,
+                    _ if i == last => FADE_OUT_US,
+                    _ => join_fade,
+                }),
                 muted: None,
             },
             taken.iter().map(String::as_str),
@@ -1307,8 +1321,17 @@ mod tests {
             bars_us: bars.clone(),
             until_us: 20 * S,
         };
-        let (placed, bed) =
-            place(&document, &track, song.clone(), Some(&beats), 0, None, &[]).unwrap();
+        let (placed, bed) = place(
+            &document,
+            &track,
+            song.clone(),
+            Some(&beats),
+            0,
+            None,
+            false,
+            &[],
+        )
+        .unwrap();
         assert_eq!(bed.bpm, Some(120.0));
         let clips: Vec<_> = bed
             .clip_ids
@@ -1334,9 +1357,31 @@ mod tests {
         assert_eq!(clips[1].mix.fade_in_us, BAR_JOIN_FADE_US);
         assert_eq!(clips[2].mix.fade_out_us, FADE_OUT_US);
         // With no beat it fills to the end and repeats the whole song.
-        let (_, plain) = place(&document, &track, song, None, 0, None, &[]).unwrap();
+        let (_, plain) = place(&document, &track, song.clone(), None, 0, None, false, &[]).unwrap();
         assert_eq!(plain.end_us, 45 * S);
         assert_eq!(plain.bpm, None);
+        // MUS-1: a hard stop at 41.3 s, off the bar: in at full, out dead on the time.
+        let (placed, hard) = place(
+            &document,
+            &track,
+            song,
+            Some(&beats),
+            3 * S,
+            Some(41_300_000),
+            true,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(hard.end_us, 41_300_000);
+        let first = placed.sequence.clip(&hard.clip_ids[0]).unwrap().1;
+        let last = placed
+            .sequence
+            .clip(hard.clip_ids.last().unwrap())
+            .unwrap()
+            .1;
+        assert_eq!(first.mix.fade_in_us, HARD_FADE_US);
+        assert_eq!(last.mix.fade_out_us, HARD_FADE_US);
+        assert_eq!(last.end_us(), 41_300_000);
     }
 
     #[test]

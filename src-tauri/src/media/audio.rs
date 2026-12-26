@@ -2367,9 +2367,17 @@ mod tests {
             until_us: 20 * S,
         };
         for beats in [Some(&beats), None] {
-            let (placed, _) =
-                crate::music_library::place(&doc, &track, asset.clone(), beats, 0, None, &[])
-                    .unwrap();
+            let (placed, _) = crate::music_library::place(
+                &doc,
+                &track,
+                asset.clone(),
+                beats,
+                0,
+                None,
+                false,
+                &[],
+            )
+            .unwrap();
             let mixer = AudioMixer::new(dir.path(), &placed).unwrap();
             let mut at = 0;
             while at < mixer.total_frames {

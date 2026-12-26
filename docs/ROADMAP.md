@@ -157,9 +157,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** The same export cut the person out of the camera for minutes,
   on the processor, for one 1.5 s green background (11:57). Wanted: only the stretches an effect or a style shows. Done when
   that export does seconds of it.
-- <a id="mus-1"></a>**MUS-1, music that stops and changes with the story (S).** The same edit has five tracks by part of the video, with dead
-  stops on a fall and a crash. The app faded the last 2.5 s before each stop and ended a track up to a bar early, so the
-  agent set the ends by hand. Wanted: `library` `op: use` takes a hard stop, and the music comes back at full where told.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
