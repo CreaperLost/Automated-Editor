@@ -17,6 +17,15 @@ pub struct Template {
 }
 
 impl Template {
+    /// The sound it brings, where it lands and how loud ([`SOUNDS`]); a graphic of the agent's
+    /// own (`blank`) takes [`own_sound`].
+    pub fn sound(&self) -> Option<Sound> {
+        match SOUNDS.iter().find(|(name, _)| *name == self.name) {
+            Some((_, sound)) => *sound,
+            None => Some(own_sound(self.html())),
+        }
+    }
+
     /// Its one job, in any style (KIT-15): no two graphics do the same.
     pub fn job(&self) -> &'static str {
         match self.name {
@@ -190,6 +199,148 @@ impl Template {
         }
         .with_verbs_of(self.html())
     }
+}
+
+/// What a graphic's sound is (AUTO-4): one sound of the library, or for a verdict the busted or
+/// confirmed one used least so far (by its `result`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SoundPick {
+    One(&'static str),
+    Verdict,
+}
+
+/// The sound a template brings and how it plays (AUTO-4): the app places it, the agent picks none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sound {
+    /// What it is for. A style may give the role a sound of its own (`Style.sound.cues`).
+    pub role: &'static str,
+    pub pick: SoundPick,
+    /// How long after the graphic starts the sound's loudest moment lands.
+    pub lands_us: u64,
+    /// Its level, under the voice.
+    pub gain_db: f32,
+}
+
+/// Under the voice: a verdict and the biggest hits less so.
+pub const SOUND_DB: f32 = -8.0;
+pub const HIT_DB: f32 = -4.0;
+
+const fn one(role: &'static str, id: &'static str, lands_ms: u64, gain_db: f32) -> Option<Sound> {
+    Some(Sound {
+        role,
+        pick: SoundPick::One(id),
+        lands_us: lands_ms * 1000,
+        gain_db,
+    })
+}
+const CARD: Option<Sound> = one("in", "whoosh-soft", 150, SOUND_DB);
+const OVER: Option<Sound> = one("pop", "pop-up", 100, SOUND_DB);
+const ASK: Option<Sound> = one("click", "click-soft", 1100, SOUND_DB);
+
+/// Every template's sound, by name; `None` for one that is part of the picture (a progress
+/// bar). `blank` is not here: a graphic of the agent's own takes [`own_sound`].
+const SOUNDS: &[(&str, Option<Sound>)] = &[
+    ("title", CARD),
+    ("step", CARD),
+    ("shortcut", CARD),
+    ("key-point", CARD),
+    ("recap", CARD),
+    ("end-card", CARD),
+    ("timeline-cut", CARD),
+    ("prompt-reply", CARD),
+    ("count-up", CARD),
+    ("before-after", CARD),
+    ("app-click", CARD),
+    ("steps-link", CARD),
+    ("items-stack", CARD),
+    ("headline", CARD),
+    ("quote", CARD),
+    ("rank", CARD),
+    ("verdict", CARD),
+    ("bars", CARD),
+    ("dates", CARD),
+    ("chart", CARD),
+    ("picture", CARD),
+    ("scene-title", CARD),
+    ("device", CARD),
+    ("levels", CARD),
+    ("labelled-picture", CARD),
+    ("video-map", CARD),
+    ("glow-path", CARD),
+    ("glow-line", CARD),
+    ("glow-proof", CARD),
+    ("bench-board", CARD),
+    ("bench-compare", CARD),
+    ("bench-note", CARD),
+    ("this-or-that", CARD),
+    ("proof-around", CARD),
+    ("profile-card", CARD),
+    ("table", CARD),
+    ("crossed-out", CARD),
+    ("share-grid", CARD),
+    ("in-and-out", CARD),
+    ("myth-card", one("hit", "hit-soft", 100, SOUND_DB)),
+    (
+        "myth-verdict",
+        Some(Sound {
+            role: "verdict",
+            pick: SoundPick::Verdict,
+            lands_us: 200_000,
+            gain_db: HIT_DB,
+        }),
+    ),
+    (
+        "check-verdict",
+        Some(Sound {
+            role: "verdict",
+            pick: SoundPick::Verdict,
+            lands_us: 200_000,
+            gain_db: HIT_DB,
+        }),
+    ),
+    // Their bands, rays or charge cover the frame then: the cut is under them.
+    (
+        "swoosh-title",
+        one("transition", "whoosh-heavy", 600, SOUND_DB),
+    ),
+    (
+        "energy-burst",
+        one("transition", "whoosh-punchy", 280, SOUND_DB),
+    ),
+    ("flash-cut", one("transition", "whoosh-fast", 230, SOUND_DB)),
+    ("lightning", one("hit", "thunder-crack", 330, HIT_DB)),
+    ("scratch-hit", one("fail", "glitch", 60, SOUND_DB)),
+    ("sticker", one("pop", "pop", 100, SOUND_DB)),
+    ("arrow", one("whoosh", "whoosh-short", 200, SOUND_DB)),
+    ("like", ASK),
+    ("subscribe", ASK),
+    ("comment", ASK),
+    ("follow", ASK),
+    ("share", ASK),
+    ("next-video", OVER),
+    ("channel-name", OVER),
+    ("socials", OVER),
+    ("pad-buttons", OVER),
+    ("video-page", OVER),
+    ("progress-bar", None),
+];
+
+/// The roles templates' sounds play, a verdict's as `busted` and `confirmed`.
+pub fn sound_roles() -> Vec<&'static str> {
+    let mut roles: Vec<&str> = SOUNDS
+        .iter()
+        .filter_map(|(_, s)| s.map(|s| s.role))
+        .filter(|r| *r != "verdict")
+        .chain(["busted", "confirmed"])
+        .collect();
+    roles.sort_unstable();
+    roles.dedup();
+    roles
+}
+
+/// The sound of a graphic of the agent's own: a pop for one over the picture, else a soft whoosh.
+pub fn own_sound(html: &str) -> Sound {
+    if super::is_overlay(html) { OVER } else { CARD }.expect("both are sounds")
 }
 
 macro_rules! template {
@@ -732,6 +883,18 @@ pub fn views() -> Vec<TemplateView> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AUTO-4: every template names its own sound, so a new one can't come in on a default.
+    #[test]
+    fn every_template_names_its_sound() {
+        for template in all().iter().filter(|t| t.name != "blank") {
+            let named = SOUNDS.iter().filter(|(n, _)| *n == template.name).count();
+            assert_eq!(named, 1, "{} names its sound once", template.name);
+        }
+        for (name, _) in SOUNDS {
+            assert!(find(name).is_ok(), "{name} is a template");
+        }
+    }
 
     /// KIT-14: three groups, and what a preset's kinds name is on the Graphics page.
     #[test]
