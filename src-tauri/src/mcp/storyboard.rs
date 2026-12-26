@@ -1262,21 +1262,21 @@ fn draw_strip(image: &mut RgbaImage, tile: &Tile, x: i64, y: i64, width: u32) {
 struct Seen {
     agent: String,
     short: Option<String>,
-    at: (String, u64, u64),
+    at: (String, u64),
 }
 
 /// What each agent last saw, so the last pass (`check`) adds a storyboard only when the edit
 /// changed since (AUTO-4: looking at the edit is never skipped, and never paid for twice).
 static SEEN: std::sync::Mutex<Vec<Seen>> = std::sync::Mutex::new(Vec::new());
 
-/// The edit as it is now: the project, its revision, and the transcripts' changes (captions
-/// change without moving the revision).
-fn edit_now(state: &AppState) -> Result<(String, u64, u64), String> {
+/// The edit as it is now: the project and its revision. (The transcripts' change counter is
+/// left out: it counts every project's, so another project's transcript would show this one's
+/// storyboard again; a word fixed in a caption alone doesn't call for a new look.)
+fn edit_now(state: &AppState) -> Result<(String, u64), String> {
     with_reader(state, |reader| {
         Ok((
             reader.summary.project_handle.clone(),
             reader.history().current.revision,
-            crate::transcript::store::changes(),
         ))
     })
 }
