@@ -5,6 +5,8 @@
 //! `mattes/<asset>.<stream>.bin`, in the asset's own time like face tracks, so they hold through
 //! any edit. Each matte is 256 × 256 over the whole picture (stretched, as the model sees it),
 //! smoothed over time against flicker and stored deflated: about 30 MB for ten minutes.
+//! Only the stretches a look shows the person cut out in are found (MAT-1, [`needed`]); a
+//! track says which it holds, and more are added when the edit asks for them.
 use crate::sequence::Asset;
 use parking_lot::Mutex;
 use sha2::{Digest, Sha256};
@@ -24,7 +26,9 @@ pub const SIZE: usize = 256;
 /// Mattes a second of camera.
 pub const FPS: u32 = 10;
 pub const MATTES_DIR: &str = "mattes";
-const MAGIC: &[u8; 8] = b"AEMATTE1";
+const MAGIC: &[u8; 8] = b"AEMATTE2";
+/// Found this much either side of a stretch that needs the person, for moves and small edits.
+pub const NEEDED_PAD_US: u64 = 500_000;
 /// How much of the previous matte each one keeps, against flicker.
 const SMOOTHING: f32 = 0.35;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
@@ -177,6 +181,8 @@ pub struct MatteTrack {
     pub stream: String,
     /// What it was made from (the asset's path and length).
     pub source: String,
+    /// The stretches of the asset's time it was found for, merged.
+    pub covered: Vec<(u64, u64)>,
     /// (time, deflated [`SIZE`]² bytes), by time.
     pub frames: Vec<(u64, Vec<u8>)>,
 }
@@ -222,6 +228,11 @@ impl MatteTrack {
         text(&mut out, &self.asset);
         text(&mut out, &self.stream);
         text(&mut out, &self.source);
+        out.extend((self.covered.len() as u32).to_le_bytes());
+        for (a, b) in &self.covered {
+            out.extend(a.to_le_bytes());
+            out.extend(b.to_le_bytes());
+        }
         out.extend((self.frames.len() as u32).to_le_bytes());
         for (t, bytes) in &self.frames {
             out.extend(t.to_le_bytes());
@@ -251,6 +262,14 @@ impl MatteTrack {
         let asset = read_text(&mut pos)?;
         let stream = read_text(&mut pos)?;
         let source = read_text(&mut pos)?;
+        let read_u64 = |pos: &mut usize| -> Option<u64> {
+            Some(u64::from_le_bytes(read(pos, 8)?.try_into().ok()?))
+        };
+        let stretches = read_u32(&mut pos)? as usize;
+        let mut covered = Vec::with_capacity(stretches.min(1 << 16));
+        for _ in 0..stretches {
+            covered.push((read_u64(&mut pos)?, read_u64(&mut pos)?));
+        }
         let count = read_u32(&mut pos)? as usize;
         let mut frames = Vec::with_capacity(count.min(1 << 20));
         for _ in 0..count {
@@ -262,6 +281,7 @@ impl MatteTrack {
             asset,
             stream,
             source,
+            covered,
             frames,
         })
     }
@@ -328,36 +348,52 @@ pub fn is_current(track: &MatteTrack, asset: &Asset) -> bool {
     track.source == source_of(asset)
 }
 
-/// Finds the person [`FPS`] times a second through a camera stream.
+/// Finds the person [`FPS`] times a second through `stretches` of a camera stream (its asset's
+/// time).
 pub fn compute(
     root: &Path,
     asset: &Asset,
     stream: &str,
+    stretches: &[(u64, u64)],
     model: &mut dyn MatteModel,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<MatteTrack, String> {
-    let pieces = super::pieces(root, asset, stream)?;
-    let total: u64 = pieces.iter().map(|(_, a, b)| b - a).sum::<u64>().max(1);
     let step = 1_000_000 / FPS as u64;
+    let stretches = crate::ranges::merge(stretches.to_vec());
+    // Each piece's share of each stretch, starting on the matte clock.
+    let mut work: Vec<(PathBuf, u64, u64, u64)> = Vec::new();
+    for (path, start_us, end_us) in super::pieces(root, asset, stream)? {
+        for &(a, b) in &stretches {
+            let from = a.max(start_us);
+            let from = (from - from % step).max(start_us);
+            let to = b.min(end_us);
+            if to > from {
+                work.push((path.clone(), start_us, from, to));
+            }
+        }
+    }
+    let total: u64 = work.iter().map(|w| w.3 - w.2).sum::<u64>().max(1);
     let mut track = MatteTrack {
         asset: asset.id.clone(),
         stream: stream.into(),
         source: source_of(asset),
+        covered: stretches,
         frames: Vec::new(),
     };
     let mut done = 0u64;
-    for (path, start_us, end_us) in &pieces {
+    for (path, piece_start, from, to) in &work {
         let mut previous: Option<Vec<u8>> = None;
         let mut failure = None;
         crate::media::ffmpeg::sample_rgb_fps(
             path,
+            Some((from - piece_start, to - from)),
             FPS,
             SIZE as u32,
             SIZE as u32,
             &mut |index, rgb| {
-                let t_us = start_us + index as u64 * step;
-                if t_us >= *end_us || cancel.load(Ordering::Relaxed) {
+                let t_us = from + index as u64 * step;
+                if t_us >= *to || cancel.load(Ordering::Relaxed) {
                     return false;
                 }
                 match model.matte(rgb) {
@@ -373,7 +409,7 @@ pub fn compute(
                         return false;
                     }
                 }
-                progress(((done + (t_us - start_us)) as f32 / total as f32).min(1.0));
+                progress(((done + (t_us - from)) as f32 / total as f32).min(1.0));
                 true
             },
         )?;
@@ -383,10 +419,86 @@ pub fn compute(
         if cancel.load(Ordering::Relaxed) {
             return Err("Finding the person was cancelled".into());
         }
-        done += end_us - start_us;
+        done += to - from;
     }
     track.frames.sort_by_key(|(t, _)| *t);
     Ok(track)
+}
+
+impl MatteTrack {
+    /// What of `need` it does not hold.
+    pub fn missing(&self, need: &[(u64, u64)]) -> Vec<(u64, u64)> {
+        crate::ranges::subtract(need, &self.covered)
+    }
+
+    /// `more` added: its stretches and mattes, its own where both have one.
+    pub fn add(&mut self, more: MatteTrack) {
+        let mut covered = std::mem::take(&mut self.covered);
+        covered.extend(more.covered.iter().copied());
+        self.covered = crate::ranges::merge(covered);
+        let new = more.covered;
+        self.frames
+            .retain(|(t, _)| !new.iter().any(|&(a, b)| (a..b).contains(t)));
+        self.frames.extend(more.frames);
+        self.frames.sort_by_key(|(t, _)| *t);
+    }
+}
+
+/// The stretches of `asset`'s time in which the edit shows the person in camera `stream` cut
+/// out: all of it under a style's camera background or a presenter base layout, else where a
+/// presenter section, a graphic behind the person or a background flash plays; each with
+/// [`NEEDED_PAD_US`] either side.
+pub fn needed(
+    document: &crate::project::revision::EditDocument,
+    layouts: &crate::layouts::Resolved,
+    asset: &str,
+    stream: &str,
+) -> Vec<(u64, u64)> {
+    use crate::effects::EffectKind;
+    let everywhere = document.layout.webcam_backdrop != crate::style::CameraBackdrop::None
+        || matches!(layouts.base, crate::layouts::Layout::Presenter(_));
+    // Where on the timeline.
+    let mut on: Vec<(u64, u64)> = Vec::new();
+    if everywhere {
+        on.push((0, u64::MAX));
+    } else {
+        for piece in &layouts.pieces {
+            if matches!(piece.layout, crate::layouts::Layout::Presenter(_)) {
+                on.push((piece.start_us, piece.end_us));
+            } else if matches!(piece.from, crate::layouts::Layout::Presenter(_)) {
+                on.push((piece.start_us, piece.start_us + piece.rise_us));
+            }
+        }
+        for effect in &document.effects {
+            match effect.kind {
+                EffectKind::BehindPerson => {
+                    on.extend(crate::effects::edited_span(document, effect));
+                }
+                // On its media's clock, wherever that plays.
+                EffectKind::BackdropFlash => on.extend(
+                    document
+                        .sequence
+                        .video_tracks()
+                        .flat_map(|t| &t.clips)
+                        .filter(|c| Some(c.asset.as_str()) == effect.asset.as_deref())
+                        .filter_map(|c| c.timeline_range(effect.start_us, effect.end_us)),
+                ),
+                _ => {}
+            }
+        }
+    }
+    let on = crate::ranges::merge(on);
+    let mut need = Vec::new();
+    for (_, clip) in document.sequence.clips_of(asset, stream) {
+        let (start, end) = (clip.start_us, clip.end_us());
+        for &(a, b) in on.iter().filter(|(a, b)| *a < end && *b > start) {
+            let (a, b) = (a.max(start), b.min(end));
+            let from = clip.in_us + clip.source_offset(a - start);
+            let to = (clip.in_us + clip.source_offset(b - start)).min(clip.out_us());
+            need.push((from.saturating_sub(NEEDED_PAD_US), to + NEEDED_PAD_US));
+        }
+    }
+    crate::ranges::merge(need)
 }
 
 /// Where a camera's mattes stand: `ready`, `working` (with progress), `missing`, `failed` or
@@ -411,8 +523,8 @@ fn with_jobs<T>(f: impl FnOnce(&mut HashMap<PathBuf, Job>) -> T) -> T {
     f(JOBS.lock().get_or_insert_with(Default::default))
 }
 
-/// Where `asset`'s `stream` mattes stand.
-pub fn status(root: &Path, asset: &Asset, stream: &str) -> MatteStatus {
+/// Where `asset`'s `stream` mattes stand for the stretches `need` (its time).
+pub fn status(root: &Path, asset: &Asset, stream: &str, need: &[(u64, u64)]) -> MatteStatus {
     let Ok(path) = track_path(root, &asset.id, stream) else {
         return MatteStatus {
             state: "failed",
@@ -421,7 +533,9 @@ pub fn status(root: &Path, asset: &Asset, stream: &str) -> MatteStatus {
         };
     };
     let job = with_jobs(|jobs| jobs.get(&path).cloned());
-    let ready = cached_track(root, &asset.id, stream).is_some_and(|t| is_current(&t, asset));
+    let ready = need.is_empty()
+        || cached_track(root, &asset.id, stream)
+            .is_some_and(|t| is_current(&t, asset) && t.missing(need).is_empty());
     let (state, error) = match &job {
         Some(j) if j.running => ("working", None),
         _ if ready => ("ready", None),
@@ -436,10 +550,11 @@ pub fn status(root: &Path, asset: &Asset, stream: &str) -> MatteStatus {
     }
 }
 
-/// Starts finding the person in `asset`'s `stream` on a background thread, unless its mattes
-/// are ready or being found (or failed this session, unless `retry`).
-pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
-    let now = status(root, asset, stream);
+/// Starts finding the person in `asset`'s `stream` over the stretches `need` on a background
+/// thread, unless their mattes are ready or being found (or failed this session, unless
+/// `retry`). Those found before are kept.
+pub fn ensure(root: &Path, asset: &Asset, stream: &str, need: &[(u64, u64)], retry: bool) {
+    let now = status(root, asset, stream, need);
     if !(now.state == "missing" || (retry && now.state == "failed")) {
         return;
     }
@@ -463,15 +578,17 @@ pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
         return;
     }
     let (root, asset, stream) = (root.to_path_buf(), asset.clone(), stream.to_string());
+    let need = need.to_vec();
     let task = {
-        let (root, asset, stream) = (root.clone(), asset.clone(), stream.clone());
+        let (root, asset, stream, need) =
+            (root.clone(), asset.clone(), stream.clone(), need.clone());
         crate::jobs::Task::new(
             task_key(&path),
             format!("Cutting you out of the background in {}", asset.name),
             "For the looks that put something behind you. Done once a recording, then kept.",
         )
         .pausable()
-        .again(move || ensure(&root, &asset, &stream, true))
+        .again(move || ensure(&root, &asset, &stream, &need, true))
     };
     std::thread::Builder::new()
         .name("camera-matte".into())
@@ -484,15 +601,37 @@ pub fn ensure(root: &Path, asset: &Asset, stream: &str, retry: bool) {
                     download_model(&dir, &cancel)?;
                 }
                 let mut model = load(&dir)?;
-                let track = compute(&root, &asset, &stream, model.as_mut(), &cancel, &mut |p| {
-                    with_jobs(|jobs| {
-                        if let Some(job) = jobs.get_mut(&path) {
-                            job.progress = p;
-                        }
-                    });
-                    task.progress(p, None);
-                    task.stop_point();
-                })?;
+                let before = load_track(&root, &asset.id, &stream)
+                    .ok()
+                    .flatten()
+                    .filter(|t| is_current(t, &asset));
+                let missing = before
+                    .as_ref()
+                    .map_or_else(|| need.clone(), |t| t.missing(&need));
+                let found = compute(
+                    &root,
+                    &asset,
+                    &stream,
+                    &missing,
+                    model.as_mut(),
+                    &cancel,
+                    &mut |p| {
+                        with_jobs(|jobs| {
+                            if let Some(job) = jobs.get_mut(&path) {
+                                job.progress = p;
+                            }
+                        });
+                        task.progress(p, None);
+                        task.stop_point();
+                    },
+                )?;
+                let track = match before {
+                    Some(mut track) => {
+                        track.add(found);
+                        track
+                    }
+                    None => found,
+                };
                 save_track(&root, &track)
             })();
             with_jobs(|jobs| {
@@ -517,35 +656,29 @@ fn task_key(track: &Path) -> String {
 /// The longest an export waits for mattes.
 const MAX_WAIT: std::time::Duration = std::time::Duration::from_secs(1200);
 
-/// Waits until every camera of `document` has its mattes, finding the missing ones, when its
-/// style draws the camera's person over another background or a layout is a presenter;
-/// `progress` gets the share found.
-/// Gives up when `cancel` is set or after twenty minutes. True when it had to wait.
+/// Waits until every camera of `document` has its mattes for the stretches the edit shows
+/// the person cut out in ([`needed`]), finding the missing ones; `progress` gets the share
+/// found. Gives up when `cancel` is set or after twenty minutes. True when it had to wait.
 pub fn wait_for_mattes(
     root: &Path,
     document: &crate::project::revision::EditDocument,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> bool {
-    let needed = document.layout.webcam_backdrop != crate::style::CameraBackdrop::None
-        || document.layouts.has_presenter()
-        || document.effects.iter().any(|e| {
-            matches!(
-                e.kind,
-                crate::effects::EffectKind::BehindPerson
-                    | crate::effects::EffectKind::BackdropFlash
-            )
-        });
-    if !needed || !compiled_in() {
+    if !compiled_in() {
         return false;
     }
-    let cameras: Vec<(Asset, String)> = super::camera_streams(document)
+    let layouts = crate::layouts::resolve::of_document(document);
+    let cameras: Vec<(Asset, String, Vec<(u64, u64)>)> = super::camera_streams(document)
         .into_iter()
-        .filter_map(|(asset, stream)| Some((document.asset(&asset)?.clone(), stream)))
+        .filter_map(|(asset, stream)| {
+            let need = needed(document, &layouts, &asset, &stream);
+            (!need.is_empty()).then(|| Some((document.asset(&asset)?.clone(), stream, need)))?
+        })
         .collect();
-    for (asset, stream) in &cameras {
+    for (asset, stream, need) in &cameras {
         // Needed now: one that was paused goes on, one stopped or failed starts again.
-        ensure(root, asset, stream, true);
+        ensure(root, asset, stream, need, true);
         if let Ok(path) = track_path(root, &asset.id, stream) {
             crate::jobs::resume(&task_key(&path));
         }
@@ -553,9 +686,13 @@ pub fn wait_for_mattes(
     let started = std::time::Instant::now();
     let mut waited = false;
     loop {
+        // A job started for less (by the preview) ends short: the rest starts then.
+        for (asset, stream, need) in &cameras {
+            ensure(root, asset, stream, need, false);
+        }
         let working: Vec<f32> = cameras
             .iter()
-            .map(|(asset, stream)| status(root, asset, stream))
+            .map(|(asset, stream, need)| status(root, asset, stream, need))
             .filter(|s| s.state == "working")
             .map(|s| s.progress)
             .collect();
@@ -654,6 +791,7 @@ mod tests {
             asset: "rec".into(),
             stream: "webcam".into(),
             source: "a|1".into(),
+            covered: vec![(0, 200_000)],
             frames: Vec::new(),
         };
         let full = vec![255u8; SIZE * SIZE];
@@ -665,7 +803,7 @@ mod tests {
         assert_eq!(back.at(40_000).unwrap(), full);
         assert_eq!(back.at(60_000).unwrap(), empty);
         assert!(back.at(5_000_000).is_none(), "far from any matte");
-        assert!(MatteTrack::from_bytes(b"AEMATTE1\x01").is_none());
+        assert!(MatteTrack::from_bytes(b"AEMATTE2\x01").is_none());
         let mut cut = track.to_bytes();
         cut.pop();
         assert!(MatteTrack::from_bytes(&cut).is_none());
@@ -702,28 +840,91 @@ mod tests {
             .id
             .clone();
         let cancel = AtomicBool::new(false);
+        // Only the second the edit needs.
+        let need = [(1_000_000, 2_000_000)];
         let track = compute(
             dir.path(),
             &asset,
             &stream,
+            &need,
             &mut LeftHalf,
             &cancel,
             &mut |_| {},
         )
         .unwrap();
-        let seconds = asset.duration_us as f64 / 1e6;
-        let expected = (seconds * FPS as f64).round() as i64;
         assert!(
-            (track.frames.len() as i64 - expected).abs() <= 2,
-            "{} mattes for {seconds} s",
+            (track.frames.len() as i64 - FPS as i64).abs() <= 1,
+            "{} mattes for a second",
             track.frames.len()
         );
+        assert!(track
+            .frames
+            .iter()
+            .all(|(t, _)| (1_000_000..2_000_000).contains(t)));
         save_track(dir.path(), &track).unwrap();
         let cached = cached_track(dir.path(), &asset.id, &stream).unwrap();
         assert!(is_current(&cached, &asset));
-        let matte = cached.at(1_000_000).unwrap();
+        let matte = cached.at(1_500_000).unwrap();
         assert_eq!((matte[0], matte[SIZE - 1]), (255, 0));
-        assert_eq!(status(dir.path(), &asset, &stream).state, "ready");
+        assert!(cached.at(4_000_000).is_none(), "not needed, not found");
+        assert_eq!(status(dir.path(), &asset, &stream, &need).state, "ready");
+        let more = [(1_000_000, 4_000_000)];
+        assert_ne!(status(dir.path(), &asset, &stream, &more).state, "ready");
+        // More of it later: added, the first kept.
+        let mut whole = (*cached).clone();
+        let rest = whole.missing(&more);
+        assert_eq!(rest, vec![(2_000_000, 4_000_000)]);
+        let found = compute(
+            dir.path(),
+            &asset,
+            &stream,
+            &rest,
+            &mut LeftHalf,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        whole.add(found);
+        assert_eq!(whole.covered, vec![(1_000_000, 4_000_000)]);
+        assert!(whole.at(3_500_000).is_some() && whole.at(1_200_000).is_some());
+        assert!((whole.frames.len() as i64 - 3 * FPS as i64).abs() <= 2);
+    }
+
+    #[test]
+    fn the_person_is_needed_only_where_a_look_cuts_them_out() {
+        use crate::effects::{Area, EffectKind, ScreenEffect};
+        let rec = crate::sequence::tests::recording("rec", 60_000_000, &[]);
+        let mut document = crate::project::revision::EditDocument::from_recording(rec).unwrap();
+        let need = |document: &crate::project::revision::EditDocument| {
+            let layouts = crate::layouts::resolve::of_document(document);
+            needed(document, &layouts, "rec", "webcam")
+        };
+        assert!(need(&document).is_empty(), "no look cuts the person out");
+        document.effects.push(ScreenEffect {
+            id: "fx1".into(),
+            kind: EffectKind::BackdropFlash,
+            asset: Some("rec".into()),
+            start_us: 10_000_000,
+            end_us: 11_500_000,
+            area: Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: None,
+            graphic: None,
+            hype: None,
+        });
+        assert_eq!(
+            need(&document),
+            vec![(10_000_000 - NEEDED_PAD_US, 11_500_000 + NEEDED_PAD_US)]
+        );
+        // A style's camera background shows the person cut out all the way through.
+        document.layout.webcam_backdrop = crate::style::CameraBackdrop::Blur;
+        let all = need(&document);
+        assert_eq!(all.len(), 1);
+        assert!(all[0].0 == 0 && all[0].1 >= 60_000_000, "{all:?}");
     }
 
     /// The real model on a picture of a person, run by hand:

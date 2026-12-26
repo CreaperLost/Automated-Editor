@@ -480,11 +480,13 @@ pub fn sample_bgr(
     )
 }
 
-/// `fps` pictures a second of the video from its start (every frame decoded), scaled to `w` x
-/// `h` (its shape not kept) and packed RGB, handed to `each` in order (with their index) until
-/// it returns false. One FFmpeg thread, for passes that run beside playback.
+/// `fps` pictures a second of the video from its start, or of `stretch` (from, length) of it
+/// (every frame decoded), scaled to `w` x `h` (its shape not kept) and packed RGB, handed to
+/// `each` in order (with their index) until it returns false. One FFmpeg thread, for passes
+/// that run beside playback.
 pub fn sample_rgb_fps(
     path: &Path,
+    stretch: Option<(u64, u64)>,
     fps: u32,
     w: u32,
     h: u32,
@@ -492,7 +494,7 @@ pub fn sample_rgb_fps(
 ) -> Result<(), String> {
     sample_packed(
         path,
-        None,
+        stretch,
         &fps.max(1).to_string(),
         false,
         "rgb24",
