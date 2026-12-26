@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, ImagePlus, Link, Loader2, Search, WandSparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { MOST, MOST_OF_CHARACTER, findPhotos, nameFromPath, pickLimit, priceText } from "../../lib/thumbnails";
@@ -82,7 +83,7 @@ export const PicturePicker: React.FC<{ kind: PhotoKind; into: PicturesFor; price
     else await addPhoto(() => api.photoAdd(path, nameFromPath(path).padEnd(3, "."), kind, ""), into);
   };
 
-  return (
+  return createPortal(
     <DialogBackdrop onClose={onClose} label={says.title}>
       <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-panel border border-studio-700 bg-studio-900 shadow-2xl">
         <header className="flex items-start gap-3 p-5 pb-4">
@@ -200,6 +201,7 @@ export const PicturePicker: React.FC<{ kind: PhotoKind; into: PicturesFor; price
           </Button>
         </footer>
       </div>
-    </DialogBackdrop>
+    </DialogBackdrop>,
+    document.body,
   );
 };

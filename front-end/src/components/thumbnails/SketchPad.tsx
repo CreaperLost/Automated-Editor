@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Eraser, Move, Pencil, Plus, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { COLOURS, blockAt, erased, newBlock, placed, resized, shownItems, type Block, type SketchItem } from "../../lib/sketch";
 import { numbered } from "../../lib/thumbnails";
@@ -134,7 +135,7 @@ export const SketchPad: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     e.preventDefault();
   };
 
-  return (
+  return createPortal(
     <DialogBackdrop onClose={onClose} label="Sketch the layout">
       <div className="flex max-h-[94vh] w-full max-w-4xl flex-col overflow-y-auto rounded-panel border border-studio-700 bg-studio-900 p-5 shadow-2xl">
         <header className="mb-3 flex items-start gap-3">
@@ -245,6 +246,7 @@ export const SketchPad: React.FC<{ onClose: () => void }> = ({ onClose }) => {
           </Button>
         </footer>
       </div>
-    </DialogBackdrop>
+    </DialogBackdrop>,
+    document.body,
   );
 };

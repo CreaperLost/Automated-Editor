@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 import { findPhotos } from "../../lib/thumbnails";
 import type { Photo, PhotoKind } from "../../lib/types";
@@ -26,7 +27,7 @@ const Large: React.FC<{ photo: Photo; videoOpen: boolean; onClose: () => void }>
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
-  return (
+  return createPortal(
     <DialogBackdrop onClose={onClose} label={photo.label}>
       <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-panel border border-studio-700 bg-studio-900 p-5 shadow-2xl">
         <header className="mb-3 flex items-center gap-3">
@@ -45,7 +46,8 @@ const Large: React.FC<{ photo: Photo; videoOpen: boolean; onClose: () => void }>
         )}
         <PhotoActions photo={photo} videoOpen={videoOpen} onDone={onClose} />
       </div>
-    </DialogBackdrop>
+    </DialogBackdrop>,
+    document.body,
   );
 };
 
