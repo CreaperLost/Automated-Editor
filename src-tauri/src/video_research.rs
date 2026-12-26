@@ -52,6 +52,9 @@ pub struct Research {
     pub views: Option<u64>,
     #[serde(default)]
     pub description: String,
+    /// The site's categories, e.g. `Gaming`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categories: Vec<String>,
     #[serde(default)]
     pub chapters: Vec<Chapter>,
     /// The video file's name in the folder.
@@ -517,6 +520,16 @@ fn from_info(info: &Value, asked: &str) -> Research {
             .map(|d| format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..])),
         views: info.get("view_count").and_then(Value::as_u64),
         description: text("description").unwrap_or_default(),
+        categories: info
+            .get("categories")
+            .and_then(Value::as_array)
+            .map(|c| {
+                c.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default(),
         chapters: info
             .get("chapters")
             .and_then(Value::as_array)
@@ -1088,7 +1101,7 @@ mod tests {
     fn the_info_file_gives_title_chapters_and_date() {
         let info = json!({
             "id": "abc", "title": "T", "uploader": "U", "duration": 61.5,
-            "upload_date": "20250301", "view_count": 12,
+            "upload_date": "20250301", "view_count": 12, "categories": ["Gaming"],
             "webpage_url": "https://www.youtube.com/watch?v=abc",
             "chapters": [{ "start_time": 0.0, "title": "Intro" },
                          { "start_time": 20.25, "title": "Build" }]
@@ -1099,6 +1112,7 @@ mod tests {
         assert_eq!(r.uploaded.as_deref(), Some("2025-03-01"));
         assert_eq!(r.chapters[1].start_us, 20_250_000);
         assert_eq!(r.asked, ["https://youtu.be/abc"]);
+        assert_eq!(r.categories, ["Gaming"]);
     }
 
     #[test]

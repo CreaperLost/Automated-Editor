@@ -112,10 +112,8 @@ likes at least as much, with a test for each rule moved.
 ### What video research still misses
 
 - <a id="res-2"></a>**RES-2, what the "edit like this video" run left (S).** [Run 24 Dec](architecture.md#res-2-run); the test edit itself is
-  closed, George needs no more of these. Left:
-  - The recipe drafts mouse zooms for a game video; it should draft snap zooms there.
-  - The recipe says little while it works for minutes. Show what it is measuring.
-  - A new look can't be tried on one project without saving a style. Worth having?
+  closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
+  (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
 RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
 
