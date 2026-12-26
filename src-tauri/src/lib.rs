@@ -27,7 +27,6 @@ pub mod face;
 pub mod faceless;
 pub mod files;
 pub mod fixtures;
-pub mod graphic_cues;
 pub mod graphic_sounds;
 pub mod graphics;
 pub mod home;

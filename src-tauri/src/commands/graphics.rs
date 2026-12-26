@@ -112,6 +112,25 @@ pub struct VideoGraphicPlaced {
     pub sound: Option<String>,
 }
 
+/// What graphic `asset_id`'s sound depends on, from its folder.
+pub(crate) fn graphic_sound_source(
+    root: &std::path::Path,
+    asset_id: &str,
+) -> crate::graphic_sounds::Source {
+    let dir = graphics::folder(root, asset_id);
+    let source = graphics::read_source(&dir).ok();
+    crate::graphic_sounds::Source {
+        template: source.as_ref().and_then(|s| s.template.clone()),
+        html: graphics::read_file(&dir, graphics::ENTRY).unwrap_or_default(),
+        result: source
+            .as_ref()
+            .and_then(|s| s.variables.get("result"))
+            .and_then(Value::as_str)
+            .unwrap_or("busted")
+            .to_string(),
+    }
+}
+
 /// `document` with the sound of graphic `asset_id`, placed at `at_us` ([`crate::graphic_sounds`]).
 /// A graphic never fails for its sound: without one it comes in silent and `check` says so.
 pub(crate) fn with_sound(
@@ -123,15 +142,23 @@ pub(crate) fn with_sound(
     variables: &Map<String, Value>,
     at_us: u64,
 ) -> (crate::project::revision::EditDocument, Option<String>) {
-    let html =
-        graphics::read_file(&graphics::folder(root, asset_id), graphics::ENTRY).unwrap_or_default();
+    let source = graphic_sound_source(root, asset_id);
+    // Its template named here or kept in its folder (a library copy, one written over).
+    let template = template.map(String::from).or(source.template);
     let result = variables
         .get("result")
         .and_then(Value::as_str)
-        .unwrap_or("busted");
+        .unwrap_or(&source.result);
     let sounds = crate::sound_library::dir();
     match crate::graphic_sounds::with_sound(
-        &document, root, &sounds, template, &html, result, clip_id, at_us,
+        &document,
+        root,
+        &sounds,
+        template.as_deref(),
+        &source.html,
+        result,
+        clip_id,
+        at_us,
     ) {
         Ok(Some((next, sound))) => (next, Some(sound)),
         Ok(None) => (document, None),

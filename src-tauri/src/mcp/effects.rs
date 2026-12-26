@@ -263,6 +263,20 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             let kind: EffectKind = args.kind.ok_or("Give `kind`")?.into();
             args.fits(kind)?;
             let before = opened(ctx)?;
+            // The preset's freeze frames are kept here (AUTO-4).
+            if kind == EffectKind::Freeze
+                && with_reader(
+                    ctx.state,
+                    |r| Ok(crate::limits::of(r.document()).no_freezes),
+                )?
+            {
+                return Err(
+                    "Not placed: the preset has no freeze frames. To point at a thing, an \
+                     `arrow` graphic over the moving picture; or the user turns freeze frames on \
+                     in Settings, Presets."
+                        .into(),
+                );
+            }
             if kind.behind_graphic() {
                 let graphic = args
                     .graphic
@@ -510,5 +524,35 @@ mod tests {
             .unwrap_err()
             .contains("`box`"));
         assert!(args(serde_json::json!({})).fits(EffectKind::Shake).is_ok());
+    }
+
+    /// George, 23 Dec: no frozen pictures in a GTA 6 video, from the agent either.
+    #[test]
+    fn a_gta6_project_refuses_a_freeze_frame() {
+        use super::super::tools::{call, find as tool, Ctx};
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _key) = super::super::tests_support::lesson(dir.path());
+        let mut ctx = Ctx::new(&host, "test", true);
+        let freeze = serde_json::json!({ "op": "add", "kind": "freeze", "atUs": 500_000 });
+        let tutorial = call(tool("effects").unwrap(), &mut ctx, freeze.clone()).unwrap_err();
+        assert!(!tutorial.contains("no freeze frames"), "{tutorial}");
+        let (handle, revision) = {
+            let opened = host.state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            (
+                reader.summary.project_handle.clone(),
+                reader.document().revision,
+            )
+        };
+        crate::commands::preset::project_preset_set_impl(
+            &host.state,
+            handle,
+            revision,
+            crate::preset::GTA6.into(),
+            crate::commands::preset::PresetTarget::Video,
+        )
+        .unwrap();
+        let refused = call(tool("effects").unwrap(), &mut ctx, freeze).unwrap_err();
+        assert!(refused.contains("no freeze frames"), "{refused}");
     }
 }

@@ -278,7 +278,8 @@ pub static ACTIONS: [ToolDef; 37] = [
             waiting, graphics over a face or the captions, words under a platform's bars (it \
             renders each graphic and looks at its frames). Each finding has an id, a time and \
             maybe a safe fix; `fix` applies those ids' fixes (or [\"all\"]), each one undo \
-            step. Run it after the last edit, fix, then ask about export. `retention: true` \
+            step. Run it after the last edit, fix, then ask about export. It ends with the \
+            storyboard when the edit changed since you last saw one. `retention: true` \
             instead: an AI pass lists where viewers may leave and proposes fixes as one batch.",
         schema: schema::<CheckArgs>,
         read_only: false,
@@ -5001,12 +5002,25 @@ pub struct CheckArgs {
     pub retention: bool,
 }
 
+/// The last pass: the check's answer, then the storyboard of what it checked when the edit
+/// changed since this agent last saw one (AUTO-4), so an edit is never finished unseen.
 fn check(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CheckArgs = params(args)?;
-    let before = opened(ctx)?;
     if args.retention {
+        opened(ctx)?;
         return super::review::retention(ctx);
     }
+    let short = args.short.clone();
+    let answer = check_of(ctx, args)?;
+    Ok(super::storyboard::after_check(
+        ctx,
+        short.as_deref(),
+        answer,
+    ))
+}
+
+fn check_of(ctx: &Ctx, args: CheckArgs) -> Result<Vec<Output>, String> {
+    let before = opened(ctx)?;
     let mut on = None;
     if let Some(wanted) = &args.short {
         let fixing = args.fix.as_ref().is_some_and(|ids| !ids.is_empty());
@@ -10576,6 +10590,65 @@ mod tests {
         wear("Tutorial");
         let tutorial = call(&ctx, "graphics", json!({ "rules": false })).unwrap();
         assert!(tutorial.contains(&line("video-map")) && tutorial.contains(&line("app-click")));
+    }
+
+    /// AUTO-4: the last pass shows the edit. `check` ends with a storyboard when this agent has
+    /// not seen one of the edit as it is now, and with none when it has.
+    #[test]
+    fn check_ends_with_a_storyboard_once_per_change() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "storyboard-agent", true);
+        let pictures = |ctx: &Ctx, name: &str, args: Value| {
+            let tool = crate::mcp::tools::find(name).unwrap();
+            let out = (tool.run)(ctx, args).unwrap();
+            let images = out.iter().filter(|o| matches!(o, Output::Png(_))).count();
+            let words: Vec<String> = out
+                .into_iter()
+                .filter_map(|o| match o {
+                    Output::Text(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            (images, words.join("\n"))
+        };
+        let (images, first) = pictures(&ctx, "check", json!({}));
+        assert_eq!(images, 1, "{first}");
+        assert!(first.contains("here is its storyboard"), "{first}");
+        assert!(first.contains("Storyboard of the video"), "{first}");
+        // The same edit again: nothing new to see.
+        let (images, again) = pictures(&ctx, "check", json!({}));
+        assert_eq!(images, 0, "{again}");
+        // Another agent has seen nothing; a storyboard of its own counts as seen.
+        let other = Ctx::new(&host, "other-agent", false);
+        assert_eq!(pictures(&other, "storyboard", json!({})).0, 1);
+        assert_eq!(pictures(&other, "check", json!({})).0, 0);
+        // A stretch is not the whole edit.
+        let third = Ctx::new(&host, "third-agent", false);
+        pictures(
+            &third,
+            "storyboard",
+            json!({ "fromUs": 0, "toUs": 1_000_000 }),
+        );
+        assert_eq!(pictures(&third, "check", json!({})).0, 1);
+        // An edit changes what there is to see.
+        let seen = with_reader(ctx.state, |r| Ok(r.history().current.revision)).unwrap();
+        let added = call(
+            &ctx,
+            "chapters",
+            json!({ "set": [{ "title": "Hello", "atWord": "w-0" }] }),
+        )
+        .unwrap();
+        let now = with_reader(ctx.state, |r| Ok(r.history().current.revision)).unwrap();
+        assert_ne!(seen, now, "{added}");
+        let (images, changed) = pictures(&ctx, "check", json!({}));
+        assert_eq!(images, 1, "{changed}");
+        // A new edit (`preset`) starts with nothing seen.
+        call(&ctx, "preset", json!({ "name": "tutorial" })).unwrap();
+        assert_eq!(pictures(&ctx, "check", json!({})).0, 1);
     }
 
     #[test]

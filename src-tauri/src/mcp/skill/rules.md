@@ -147,13 +147,13 @@ Change only when asked: `settings` `area: layout` `webcamAutoHide` and `windowCr
 When a frame shows an API key, token, password, email address or account balance, cover it
 with `effects` (`blur`, or `hide` for anything that must never be readable) over the stretch it
 shows, and tell the user. Music, and sound effects on graphics, only when the user or the preset asks:
-`library` `kind: music` or `kind: sound`. To point at a thing, the `arrow` graphic; a freeze frame
+`library` `kind: music`, or `kind: sound` `op: cues` (each graphic's own). To point at a thing, the `arrow` graphic; a freeze frame
 only when asked.
 
 ## Looking at the edit
 
-Before export, call `storyboard` once (with `short` for a short or clip): one image of the whole edit,
-a tile per scene. Look for a wrong layout, a zoom on nothing, a graphic at the wrong moment, a
+`check` ends with a `storyboard` of what it checked (one image, a tile per scene) whenever the
+edit changed since you last saw one, so the last check shows the edit as it stands. Look for a wrong layout, a zoom on nothing, a graphic at the wrong moment, a
 stretch that should have been cut; name tiles by number. For a stretch it leaves in doubt,
 `board: fine` with `fromUs`/`toUs` (a frame a second, one image a minute); `frame_render` only for
 a single moment. Tile lines also give inputs, the game sound's level and what the game says.

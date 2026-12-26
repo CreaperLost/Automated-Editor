@@ -28,6 +28,19 @@ pub const JOBS: [&str; 8] = [
 pub const TRACK_NAME: &str = "Sound effects";
 /// A sound effect's length at most: longer is music, not an effect.
 const MAX_SOUND_US: u64 = 30_000_000;
+/// A hit cut short by the next one fades out over this.
+pub const TAIL_FADE_US: u64 = 40_000;
+
+/// Where the loudest moment of interleaved `samples` is, in microseconds from their start.
+pub fn peak_offset_us(samples: &[f32], channels: u16, sample_rate: u32) -> u64 {
+    let channels = channels.max(1) as usize;
+    let loudest = samples
+        .iter()
+        .enumerate()
+        .max_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+        .map_or(0, |(i, _)| i / channels);
+    (loudest as u128 * 1_000_000 / sample_rate.max(1) as u128) as u64
+}
 
 struct Builtin {
     id: &'static str,
@@ -553,7 +566,7 @@ fn with_peaks(root: &Path, sounds: &mut [Sound]) {
                 else {
                     continue;
                 };
-                sound.peak_us = crate::graphic_cues::peak_offset_us(&mono, 1, 48_000);
+                sound.peak_us = peak_offset_us(&mono, 1, 48_000);
                 known.insert(sound.id.clone(), (size, sound.peak_us));
                 changed = true;
             }
@@ -567,12 +580,7 @@ fn with_peaks(root: &Path, sounds: &mut [Sound]) {
 /// Whether `track` is one the app added for sound effects: its own name and role, unchanged.
 pub(crate) fn is_app_track(track: &Track) -> bool {
     track.role == Some(Role::Effects)
-        && [
-            TRACK_NAME,
-            crate::graphic_cues::TRACK_NAME,
-            crate::hype::TRACK_NAME,
-        ]
-        .contains(&track.name.as_str())
+        && [TRACK_NAME, crate::hype::TRACK_NAME].contains(&track.name.as_str())
 }
 
 /// Puts the sounds on the app's own effects tracks on as few of them as hold them all (SND-15)
@@ -1053,7 +1061,7 @@ pub fn place_hits(
                 .flat_map(|t| t.clips.iter_mut())
                 .find(|c| c.asset == asset_id && !before.contains(&c.id));
             if let Some(clip) = fresh {
-                clip.mix.fade_out_us = crate::graphic_cues::TAIL_FADE_US.min(length / 2);
+                clip.mix.fade_out_us = TAIL_FADE_US.min(length / 2);
             }
         }
     }
@@ -1077,6 +1085,13 @@ pub fn place_hits(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_loudest_sample_gives_the_peak() {
+        let mut samples = vec![0.0f32; 96_000];
+        samples[48_000] = -0.9; // frame 24 000 of stereo at 48 kHz: half a second in
+        assert_eq!(super::peak_offset_us(&samples, 2, 48_000), 500_000);
+    }
+
     use super::*;
 
     #[test]
