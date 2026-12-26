@@ -10,7 +10,7 @@ use std::path::Path;
 const MAX_PREVIEW_BYTES: u64 = 24 * 1024 * 1024;
 
 pub fn meme_library_list_impl(query: Option<String>) -> Result<Vec<Meme>, String> {
-    let memes = library::list(&library::dir())?;
+    let memes = library::list(&library::dir());
     Ok(library::search(memes, query.as_deref().unwrap_or("")))
 }
 
@@ -101,11 +101,21 @@ mod tests {
                 reader.document().duration_us(),
             )
         };
+        let meme = meme_library_add_impl(
+            library::tests::fixture().to_string_lossy().into_owned(),
+            None,
+            vec!["laugh".into()],
+            Licence {
+                kind: crate::sequence::LicenceKind::NoCredit,
+                source: None,
+            },
+        )
+        .unwrap();
         let placed = project_meme_place_impl(
             state,
             handle,
             revision,
-            "facepalm".into(),
+            meme.id.clone(),
             500_000,
             Some(900_000),
             None,
@@ -117,9 +127,10 @@ mod tests {
         let (track, clip) = document.sequence.clip(&placed.clip_id).unwrap();
         assert_eq!(track.name, library::TRACK_NAME);
         assert_eq!((clip.start_us, clip.duration_us), (500_000, 900_000));
-        assert!(meme_library_preview_impl("facepalm".into())
+        assert!(meme_library_preview_impl(meme.id.clone())
             .unwrap()
             .starts_with("data:video/mp4;base64,"));
-        assert!(meme_library_preview_impl("nope".into()).is_err());
+        meme_library_remove_impl(meme.id.clone()).unwrap();
+        assert!(meme_library_preview_impl(meme.id).is_err());
     }
 }

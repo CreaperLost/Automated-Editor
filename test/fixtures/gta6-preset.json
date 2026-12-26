@@ -55,12 +55,15 @@
  "values": {
   "audio": {
    "matchTakes": true,
-   "normalize": true
+   "musicUnderSpeechDb": 24,
+   "normalize": true,
+   "voiceOnTopDb": 15
   },
   "captions": {
    "clearCamera": false,
    "enabled": true,
    "fontSizePct": 4.5,
+   "keyLinesOnly": true,
    "maxWords": 4,
    "minOnScreenMs": 600,
    "punctuation": false,
@@ -75,15 +78,14 @@
    "windowCrop": false
   },
   "layouts": {
+   "moveFaces": true,
    "pick": {
-    "cursorMovesAreActivity": false,
-    "idleMs": 2000,
-    "minRestMs": 2000,
-    "paced": true,
     "quiet": true,
-    "quietMinMs": 3000,
-    "rest": true,
-    "shotsPerMinute": 6
+    "quietMinMs": 3500,
+    "reactions": true,
+    "rest": false,
+    "rotate": true,
+    "shotsPerMinute": 3
    },
    "transitionMs": 0
   }

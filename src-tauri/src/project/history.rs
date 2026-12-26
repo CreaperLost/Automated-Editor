@@ -194,7 +194,10 @@ pub fn describe(before: &EditDocument, after: &EditDocument) -> String {
         (shorts, "Shorts"),
         (before.style != after.style, "Style"),
         (before.cleanup != after.cleanup, "Cleanup settings"),
-        (before.export != after.export, "Export settings"),
+        (
+            before.export != after.export || before.confirmed_format != after.confirmed_format,
+            "Export settings",
+        ),
         (
             before.preset != after.preset
                 || before.shorts_preset != after.shorts_preset

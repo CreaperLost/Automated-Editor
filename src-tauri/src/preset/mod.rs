@@ -198,10 +198,11 @@ pub fn builtin() -> Vec<Preset> {
             // The game is the picture: the whole frame, never zoomed. Captions stay off and
             // chapters on, said outright so the summary shows them.
             values: object(serde_json::json!({
-                "audio": { "normalize": true, "matchTakes": true },
+                "audio": { "normalize": true, "matchTakes": true, "voiceOnTopDb": 15 },
                 "layout": { "screenScalePct": 100.0 },
                 "layouts": {
                     "transitionMs": 0,
+                    "moveFaces": true,
                     "pick": { "rest": false, "quiet": true, "quietMinMs": 4000 }
                 },
                 "captions": { "enabled": false, "minOnScreenMs": 800 }
@@ -316,7 +317,10 @@ fn gta6() -> Preset {
             .into(),
         style: crate::style::GTA6.into(),
         values: object(serde_json::json!({
-            "audio": { "normalize": true, "matchTakes": true },
+            "audio": {
+                "normalize": true, "matchTakes": true,
+                "voiceOnTopDb": 15, "musicUnderSpeechDb": 24
+            },
             // The game fills the screen: nothing of it is cropped, by the sides or to its window.
             "layout": {
                 "screenScalePct": 100.0,
@@ -328,20 +332,19 @@ fn gta6() -> Preset {
             },
             "layouts": {
                 "transitionMs": 0,
+                "moveFaces": true,
                 "pick": {
-                    "rest": true,
-                    "idleMs": 2000,
-                    "minRestMs": 2000,
-                    "cursorMovesAreActivity": false,
-                    "paced": true,
-                    "shotsPerMinute": 6,
+                    "rest": false,
+                    "reactions": true,
+                    "rotate": true,
+                    "shotsPerMinute": 3,
                     "quiet": true,
-                    "quietMinMs": 3000
+                    "quietMinMs": 3500
                 }
             },
-            // Short lines of capitals, always centred, with no commas or full stops.
+            // Key lines only: short lines of capitals, always centred, no commas or full stops.
             "captions": {
-                "enabled": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
+                "enabled": true, "keyLinesOnly": true, "maxWords": 4, "minOnScreenMs": 600, "fontSizePct": 4.5,
                 "uppercase": true, "punctuation": false, "clearCamera": false
             }
         })),
@@ -948,7 +951,7 @@ mod tests {
         assert!(preset.method.contains("never `protect` the game sound"));
     }
 
-    /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved.
+    /// KIT-14: the High energy preset GTA 6 was built on is gone, and nothing GTA 6 sets moved but the music, 24 dB under the voice since 26 Dec.
     #[test]
     fn gta_6_is_what_it_was_on_the_high_energy_preset() {
         let preset = builtin().into_iter().find(|p| p.name == GTA6).unwrap();
@@ -966,8 +969,11 @@ mod tests {
         assert!(find < preset.method.find("op: hype").unwrap());
         let document = reset(&switch(&EditDocument::default(), GTA6).unwrap(), None).unwrap();
         let pick = &document.layouts.pick;
-        assert!(pick.paced && pick.rest && pick.quiet && !pick.cursor_moves_are_activity);
-        assert_eq!((pick.idle_ms, pick.shots_per_minute), (2_000, 6));
+        assert!(pick.reactions && pick.rotate && pick.quiet && !pick.rest && !pick.paced);
+        assert_eq!((pick.quiet_min_ms, pick.shots_per_minute), (3_500, 3));
+        assert!(document.layouts.move_faces);
+        // His choice of 22 Dec, missed in the edit of 26 Dec while it was only in the notes.
+        assert!(document.captions.key_lines_only);
     }
 
     #[test]

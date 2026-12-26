@@ -484,13 +484,16 @@ pub(crate) fn detect_track_silence_with_words(
         } else {
             transcript
         };
-        // Tagged sounds stay, as this pass keeps whatever it hears.
+        // This pass keeps whatever it hears: a tagged sound too, but not the quiet its tag was
+        // stretched over.
+        let heard =
+            crate::transcript::sounds::with_heard_sounds(words, &source_ranges, &covered, true);
+        let words = &heard;
         edges = crate::transcript::pauses::edge_ranges(
             words,
             &covered,
             config.padding_ms,
             config.min_duration_ms,
-            true,
         );
         let mut ranges =
             crate::transcript::pauses::protect_words(source_ranges, words, config.padding_ms);

@@ -103,7 +103,7 @@ pub struct Stream {
     /// A file's sound, extracted once to a 48 kHz WAV, relative to the project root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_path: Option<String>,
-    /// A recording's frame rate for this stream, when known.
+    /// A picture's frame rate, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fps: Option<u32>,
 }

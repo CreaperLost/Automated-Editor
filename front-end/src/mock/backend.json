@@ -106,7 +106,7 @@
         {
           "name": "propose_edit",
           "online": false,
-          "summary": "Proposes timeline edits, applied in order as one undo step once the user accepts (media only placed at or after the end is applied at once): addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, trimClip, split, delete, deleteRange, rippleTrim, link, unlink, setMagnetic, setClip, setSpeed, restoreCuts (the schema lists each one's fields)."
+          "summary": "Proposes timeline edits, applied in order as one undo step once the user accepts (media only placed at or after the end is applied at once): addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, trimClip, split, delete, deleteRange, rippleTrim, link, unlink, setMagnetic, setClip, setSpeed, restoreCuts, closeGaps (the schema lists each one's fields)."
         },
         {
           "name": "proposals_list",
@@ -142,6 +142,11 @@
           "name": "moments",
           "online": true,
           "summary": "Moments for a high-energy edit: jokes, fails, wins, shocks and reactions, each with its time in the edit and a strength 0-1, from loud lines and reaction words, game loudness spikes, sudden quiet, laughter, key and mouse bursts and one cheap AI pass for punchlines (when a key is set; `ai: false` skips it)."
+        },
+        {
+          "name": "parts",
+          "online": false,
+          "summary": "Places what the preset gives each part of the video (its myths; missions and steps where a preset has something for them) from one list, as one undo step: a myth's opening, card, build-up, verdict, sounds and chapter, each timed by the app."
         },
         {
           "name": "joins",
@@ -1536,9 +1541,7 @@
           "description": "Engraved ink illustrations on cream newsprint, for faceless explainers.",
           "ground": "#F0E9DA",
           "id": "broadsheet",
-          "styles": [
-            "Broadsheet"
-          ]
+          "styles": []
         },
         {
           "accent": "#0071E3",
@@ -1826,7 +1829,7 @@
       }
     ],
     "autopilot": false,
-    "bridgeCommand": "C:\\Users\\George\\Desktop\\Automated-Editor\\.claude\\worktrees\\batch-c\\src-tauri\\target\\debug\\deps\\aeroedits_lib-a0dd7188e283f93e.exe",
+    "bridgeCommand": "C:\\Users\\George\\Desktop\\Automated-Editor\\src-tauri\\target\\debug\\deps\\aeroedits_lib-f74be2ae78b79562.exe",
     "connected": [],
     "enabled": false,
     "endpoint": null,
@@ -1857,482 +1860,7 @@
     ],
     "working": []
   },
-  "meme_library_list": [
-    {
-      "builtIn": true,
-      "durationUs": 3036000,
-      "id": "belly-laugh",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Belly laugh",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\belly-laugh.mp4",
-      "shows": "A man flat on his back laughs with his mouth wide open.",
-      "tags": [
-        "laugh",
-        "funny",
-        "joke",
-        "lol"
-      ],
-      "whenToUse": "On a joke, or when something in the game is absurd."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 3003000,
-      "id": "spring-laugh",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "A Case of Spring Fever (1940), Jam Handy Organization, Prelinger Archives, https://archive.org/details/CaseofSp1940"
-      },
-      "name": "Cartoon imp laughs",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\spring-laugh.mp4",
-      "shows": "A small cartoon spring imp hops and laughs at the driver.",
-      "tags": [
-        "laugh",
-        "mischief",
-        "prank",
-        "cartoon",
-        "troll"
-      ],
-      "whenToUse": "When the game trolls the player."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2436000,
-      "id": "double-take",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Double take",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\double-take.mp4",
-      "shows": "A man reading looks up with his eyebrows high.",
-      "tags": [
-        "shock",
-        "surprised",
-        "confused",
-        "what"
-      ],
-      "whenToUse": "On a \"wait, what?\"."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2836000,
-      "id": "panic-face",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Panic face",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\panic-face.mp4",
-      "shows": "Close-up of a man pulling a terrified face.",
-      "tags": [
-        "shock",
-        "fear",
-        "panic",
-        "nervous"
-      ],
-      "whenToUse": "Just before something that will go badly."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 1200000,
-      "id": "facepalm",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
-      },
-      "name": "Head in hands",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\facepalm.mp4",
-      "shows": "A figure in an ape mask and a red cap drops his head into his hands.",
-      "tags": [
-        "facepalm",
-        "disappointed",
-        "sad",
-        "crying",
-        "fail"
-      ],
-      "whenToUse": "On a stupid mistake or a fail."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2636000,
-      "id": "oh-no",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
-      },
-      "name": "Oh no",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\oh-no.mp4",
-      "shows": "A figure in an ape mask holds his cheeks and shakes his head.",
-      "tags": [
-        "disappointed",
-        "shock",
-        "regret",
-        "sad"
-      ],
-      "whenToUse": "When it sinks in that it went wrong."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 1735000,
-      "id": "grossed-out",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Grossed out",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\grossed-out.mp4",
-      "shows": "A man curls his lip at what he reads.",
-      "tags": [
-        "disgust",
-        "disappointed",
-        "no",
-        "thumbs-down"
-      ],
-      "whenToUse": "On something ugly or a bad idea; stands in for a thumbs down."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 3237000,
-      "id": "dramatic-stare",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Dramatic stare",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\dramatic-stare.mp4",
-      "shows": "A frown, then a jump cut to his eyes filling the frame.",
-      "tags": [
-        "dramatic-zoom",
-        "suspicious",
-        "stare",
-        "angry"
-      ],
-      "whenToUse": "On a claim that is hard to believe, or a tense beat."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2840000,
-      "id": "swallowed-whole",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Big Swallow (1901), James Williamson, Wikimedia Commons, https://commons.wikimedia.org/wiki/File:The_Big_Swallow_(1901).ogv"
-      },
-      "name": "Swallowed whole",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\swallowed-whole.mp4",
-      "shows": "A man walks at the camera until his mouth fills the frame.",
-      "tags": [
-        "dramatic-zoom",
-        "shock",
-        "weird"
-      ],
-      "whenToUse": "On a dramatic zoom, or when the player gets eaten."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2636000,
-      "id": "shell-eyes",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/DuckandC1951"
-      },
-      "name": "Eyes in the shell",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\shell-eyes.mp4",
-      "shows": "Two eyes blink in the dark of a turtle shell.",
-      "tags": [
-        "suspicious",
-        "stare",
-        "hiding",
-        "confused",
-        "cartoon"
-      ],
-      "whenToUse": "On \"something is going on here\"."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2102000,
-      "id": "smug-ape",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
-      },
-      "name": "Smug ape",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\smug-ape.mp4",
-      "shows": "A figure in an ape mask and a feathered hat stares at the camera.",
-      "tags": [
-        "suspicious",
-        "stare",
-        "smug",
-        "weird"
-      ],
-      "whenToUse": "On an awkward silence or a smug moment."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2002000,
-      "id": "turtle-shrug",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/DuckandC1951"
-      },
-      "name": "Turtle waves it off",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\turtle-shrug.mp4",
-      "shows": "Bert the Turtle talks and spreads his hands.",
-      "tags": [
-        "confused",
-        "shrug",
-        "bye",
-        "cartoon"
-      ],
-      "whenToUse": "On \"no idea\" or a goodbye."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2636000,
-      "id": "turtle-hides",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Duck and Cover (1951), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/DuckandC1951"
-      },
-      "name": "Turtle ducks",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\turtle-hides.mp4",
-      "shows": "A cartoon turtle dives into his shell as a firecracker goes off.",
-      "tags": [
-        "running-away",
-        "hiding",
-        "fear",
-        "explosion",
-        "cartoon"
-      ],
-      "whenToUse": "When the player takes cover."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2536000,
-      "id": "running-late",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Man runs",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\running-late.mp4",
-      "shows": "A man in a coat and hat runs across an empty set.",
-      "tags": [
-        "running-away",
-        "escape",
-        "hurry",
-        "tired"
-      ],
-      "whenToUse": "On running away, being late or being out of breath."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2035000,
-      "id": "burrow-peek",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Curious Oregon squirrels, U.S. Bureau of Land Management, Wikimedia Commons, https://commons.wikimedia.org/wiki/File:Curious_Oregon_squirrels_(26288379860).webm"
-      },
-      "name": "Peek and gone",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\burrow-peek.mp4",
-      "shows": "A ground squirrel stands at its burrow, looks at the camera and drops out of sight.",
-      "tags": [
-        "running-away",
-        "hiding",
-        "animal",
-        "nope"
-      ],
-      "whenToUse": "On a quick \"nope\"."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2903000,
-      "id": "desk-leap",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Off the desk",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\desk-leap.mp4",
-      "shows": "A man climbs over his desk, jumps down and drops to the floor.",
-      "tags": [
-        "fail",
-        "fall",
-        "jump",
-        "money"
-      ],
-      "whenToUse": "On a fall or a jump that ends badly."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 3737000,
-      "id": "crash-boom",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
-      },
-      "name": "Truck and splat",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\crash-boom.mp4",
-      "shows": "An ape mask, a truck coming closer, hands over the mouth, a cartoon splat.",
-      "tags": [
-        "fail",
-        "explosion",
-        "crash",
-        "shock"
-      ],
-      "whenToUse": "On a car crash or getting run over."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 1034000,
-      "id": "comic-boom",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "One Got Fat: Bicycle Safety (1963), Interlude Films, Prelinger Archives, https://archive.org/details/OneGotFa1963"
-      },
-      "name": "Comic splat",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\comic-boom.mp4",
-      "shows": "Pink and white cartoon starbursts.",
-      "tags": [
-        "explosion",
-        "fail",
-        "hit",
-        "transition"
-      ],
-      "whenToUse": "On a hit; short enough to be a transition."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2636000,
-      "id": "house-blown-up",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Operation Cue (1955), U.S. Federal Civil Defense Administration, Prelinger Archives, https://archive.org/details/Operatio1955"
-      },
-      "name": "House blown up",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\house-blown-up.mp4",
-      "shows": "An empty test house is torn apart by a blast.",
-      "tags": [
-        "explosion",
-        "fail",
-        "destroyed"
-      ],
-      "whenToUse": "When a plan or a vehicle blows up."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2833000,
-      "id": "boxing-cats",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Boxing Cats (1894), Edison Manufacturing Company, Wikimedia Commons, https://commons.wikimedia.org/wiki/File:The_Boxing_Cats_(Prof._Welton%27s)_(1894)_Best_Picture_Quality_Available.webm"
-      },
-      "name": "Boxing cats",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\boxing-cats.mp4",
-      "shows": "Two cats with boxing gloves spar in a small ring.",
-      "tags": [
-        "fight",
-        "funny",
-        "animal",
-        "win"
-      ],
-      "whenToUse": "On a fist fight."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2836000,
-      "id": "big-yawn",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Big yawn",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\big-yawn.mp4",
-      "shows": "A man yawns over his book.",
-      "tags": [
-        "bored",
-        "sleeping",
-        "tired"
-      ],
-      "whenToUse": "When something takes too long."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2035000,
-      "id": "fireworks",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "Design for Dreaming (1956), MPO Productions, Prelinger Archives, https://archive.org/details/Designfo1956"
-      },
-      "name": "Fireworks",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\fireworks.mp4",
-      "shows": "Fireworks burst on black.",
-      "tags": [
-        "win",
-        "applause",
-        "celebration"
-      ],
-      "whenToUse": "On a win."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2803000,
-      "id": "feet-up-win",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Leaning back",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\feet-up-win.mp4",
-      "shows": "A businessman throws his arms up and leans back in his chair.",
-      "tags": [
-        "win",
-        "relaxed",
-        "smug",
-        "rich"
-      ],
-      "whenToUse": "When a plan works."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2436000,
-      "id": "good-work",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Perfect, good work",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\good-work.mp4",
-      "shows": "A dial on a man's head reads \"Perfect, my very best, good work\".",
-      "tags": [
-        "win",
-        "thumbs-up",
-        "approve"
-      ],
-      "whenToUse": "On something done right; stands in for a thumbs up."
-    },
-    {
-      "builtIn": true,
-      "durationUs": 2035000,
-      "id": "money-hook",
-      "licence": {
-        "kind": "publicDomain",
-        "source": "The Relaxed Wife (1957), On Film Inc., Prelinger Archives, https://archive.org/details/RelaxedW1957"
-      },
-      "name": "Money on a hook",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\memes\\built-in\\money-hook.mp4",
-      "shows": "Dollar notes swing on a hook.",
-      "tags": [
-        "money",
-        "bait",
-        "greedy",
-        "rich"
-      ],
-      "whenToUse": "On getting paid, or asking to be."
-    }
-  ],
+  "meme_library_list": [],
   "music_library_list": [
     {
       "builtIn": true,
@@ -2345,7 +1873,7 @@
       },
       "lufs": -15.0,
       "name": "Calm Currents",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\calm-currents.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\calm-currents.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2365,7 +1893,7 @@
       },
       "lufs": -10.899999618530273,
       "name": "Waiting Around",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\waiting-around.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\waiting-around.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2384,7 +1912,7 @@
       },
       "lufs": -15.5,
       "name": "Tokyo Sunset",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\tokyo-sunset.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\tokyo-sunset.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2404,7 +1932,7 @@
       },
       "lufs": -13.100000381469727,
       "name": "Into The Mist",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\into-the-mist.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\into-the-mist.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2424,7 +1952,7 @@
       },
       "lufs": -17.799999237060547,
       "name": "Wetlands",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\wetlands.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\wetlands.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2444,7 +1972,7 @@
       },
       "lufs": -15.800000190734863,
       "name": "Peaceful Drift",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\peaceful-drift.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\peaceful-drift.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2463,7 +1991,7 @@
       },
       "lufs": -13.199999809265137,
       "name": "Theta Frequency",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\theta-frequency.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\theta-frequency.mp3",
       "startUs": 0,
       "tags": [
         "calm",
@@ -2483,7 +2011,7 @@
       },
       "lufs": -13.699999809265137,
       "name": "Bubbles",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\bubbles.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\bubbles.mp3",
       "startUs": 0,
       "tags": [
         "bright",
@@ -2503,7 +2031,7 @@
       },
       "lufs": -13.800000190734863,
       "name": "Tranquil Mindscape",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\tranquil-mindscape.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\tranquil-mindscape.mp3",
       "startUs": 0,
       "tags": [
         "happy",
@@ -2522,7 +2050,7 @@
       },
       "lufs": -10.600000381469727,
       "name": "Doodles",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\doodles.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\doodles.mp3",
       "startUs": 0,
       "tags": [
         "happy",
@@ -2541,7 +2069,7 @@
       },
       "lufs": -11.100000381469727,
       "name": "Projector Screen",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\projector-screen.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\projector-screen.mp3",
       "startUs": 0,
       "tags": [
         "happy",
@@ -2560,7 +2088,7 @@
       },
       "lufs": -13.199999809265137,
       "name": "Walking Away",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\music\\built-in\\walking-away.mp3",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\music\\built-in\\walking-away.mp3",
       "startUs": 0,
       "tags": [
         "upbeat",
@@ -2574,7 +2102,7 @@
     "config": null,
     "diagnostics": [],
     "guarded": false,
-    "key": "rec-f76e2311d2a4.mic",
+    "key": "rec-48b82fd7d4a5.mic",
     "noises": [],
     "revision": 1
   },
@@ -2583,10 +2111,10 @@
       {
         "durationUs": 6000000,
         "height": 180,
-        "id": "rec-f76e2311d2a4",
+        "id": "rec-48b82fd7d4a5",
         "kind": "recording",
         "name": "smoke",
-        "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp835HZS\\smoke.aero",
+        "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp9QIA67\\smoke.aero",
         "streams": [
           {
             "fps": 30,
@@ -2704,9 +2232,11 @@
         "pauseToleranceMs": 800,
         "quiet": false,
         "quietMinMs": 4000,
+        "reactions": false,
         "requireSpeech": true,
         "rest": true,
         "restSizePct": 100.0,
+        "rotate": false,
         "shotsPerMinute": 3,
         "speechThresholdDb": -38.0
       },
@@ -2729,8 +2259,8 @@
     "name": "Smoke",
     "noiseMutes": {},
     "previewAvailable": false,
-    "projectHandle": "5099b41d-5aac-4c44-94aa-4b030b2d0b86",
-    "projectPath": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp835HZS\\Smoke",
+    "projectHandle": "e5a373ee-d698-4b36-b50f-3184897e43ef",
+    "projectPath": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp9QIA67\\Smoke",
     "redoAvailable": false,
     "revision": 1,
     "sequence": {
@@ -2739,7 +2269,7 @@
         {
           "clips": [
             {
-              "asset": "rec-f76e2311d2a4",
+              "asset": "rec-48b82fd7d4a5",
               "durationUs": 6000000,
               "id": "c1",
               "inUs": 0,
@@ -2754,7 +2284,7 @@
         {
           "clips": [
             {
-              "asset": "rec-f76e2311d2a4",
+              "asset": "rec-48b82fd7d4a5",
               "durationUs": 6000000,
               "id": "c2",
               "inUs": 0,
@@ -2792,7 +2322,7 @@
     "generation": 4,
     "positionUs": 0,
     "previewAvailable": false,
-    "projectHandle": "5099b41d-5aac-4c44-94aa-4b030b2d0b86",
+    "projectHandle": "e5a373ee-d698-4b36-b50f-3184897e43ef",
     "speed": 1.0,
     "state": "paused"
   },
@@ -2800,7 +2330,7 @@
     "changed": 0,
     "changes": {},
     "clipsPreset": "Clips",
-    "folder": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\presets",
+    "folder": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\presets",
     "inherited": {
       "audio": {
         "duckDb": 12.0,
@@ -2896,9 +2426,11 @@
           "pauseToleranceMs": 800,
           "quiet": false,
           "quietMinMs": 4000,
+          "reactions": false,
           "requireSpeech": true,
           "rest": true,
           "restSizePct": 100.0,
+          "rotate": false,
           "shotsPerMinute": 3,
           "speechThresholdDb": -38.0
         },
@@ -2921,7 +2453,7 @@
       {
         "builtin": true,
         "folder": null,
-        "method": "# Preset: Tutorial\n\nA screen-recorded tutorial, long form (16:9): clean speech, steady pacing, zooms where they\nhelp, no captions, chapters at the end. Run the steps in order, with one line to the user after\neach action.\nFor the goal: show the result first; never cut a step.\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Two depths of review, the choices' `review`\n(asked with the first questions only when the choices have none; automatic: fast):\n\n- **Fast (the default).** The cleanup passes and their reviews only look where the rules\n  flagged something (an um, a \"so\", a phrase said twice). Quick and cheap, but a sentence the\n  speaker gave up on, a restart in other words or a tangent nobody flagged is never looked at.\n- **Thorough.** Also reads the whole kept transcript for those, proposes cuts for them, and\n  looks at the joins (step 3b). Takes minutes and more of your tokens; worth it for a video\n  that matters. Ask: \"Review: fast / thorough (reads every word and checks the joins, slower)\".\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`. Tell the user the length and what the recording has.\n\n## 2. Transcription (automatic)\n\n- `scan` gives an overview: the microphones, cameras and mouse data. Tell the user what the\n  recording has in a line or two.\n- Don't ask the language: `transcribe` (default `provider: auto`) runs online with Scribe,\n  which detects it (English, Greek, ...), ElevenLabs first and OpenRouter when ElevenLabs has\n  no key or credits; the later passes follow what it heard. Use `provider: parakeet` (on this computer, free, English only) only when the user asks\n  for a local or free transcription of an English video.\n<!-- steps -->\n- Only when the choices have no `review`: ask the review depth, fast (default) or thorough\n  (see the top).\n- Two or more microphones, and the choices' `silence.microphones` unset: ask which to\n  transcribe: the presenter's (default), or all of them (the gap pass then cuts only where\n  none of them speaks).\n<!-- /steps -->\n- `transcribe` (with `stream` for each microphone). It can take a few minutes, so tell the\n  user, and pass on the language it heard.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order: each changes what the next finds, so each is measured right\nbefore it runs. A pass the choices hold runs as set (or is skipped), the silence pass and zooms\nincluded. Cutting passes also cut the blips they leave (setting `blipMaxMs`).\n<!-- steps -->\nFor every other pass, the rules' one pass at a time, asked like \"Silence (balanced): 112\npauses, 1:42 in all, 12:04 → 10:22. Cut? yes / gentler / tighter / skip\", always offering \"do\nthe rest automatically\". Other settings picked: dry-run those and ask again in one line, unless\nthey said to just do it.\n<!-- /steps -->\n\nAutomatic: `guard: true` on `mouth_noises`, `silence` and `fillers` applies nothing that fails\nsection 4's first or last rule; layouts and zooms apply directly.\n\nThe passes:\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` (gentle 0.35, balanced 0.5 default,\n   tight 0.6), after transcribing (the transcript's words are never muted). Mutes the clicks,\n   pops and breaths clear of words; the length stays. Noises close together count as one\n   place; give the places and how many are left next to words. The user reviews and unmutes\n   them in the app's Mouth noises panel. Choices: yes / gentle / tight / skip.\n2. **Gaps between words, the jump cut:** `silence` with `mode: gaps` and `preset` (gentle /\n   balanced default / tight / aggressive): cuts pauses, breaths and noises between words.\n   Several transcribed microphones: `stream: speech`. It can also cut moments worth keeping,\n   such as typing or a page loading: say so, and offer to keep tagged sounds\n   (`keepSoundEvents: true`, saved in the choices' `gaps`). Choices: yes / gentler / tighter /\n   keep tagged sounds / skip.\n3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when\n   there is no transcript or the user wants it tighter. Several microphones: all (default,\n   `stream: speech`) or the presenter's key. Choices: no / yes / gentler / tighter.\n4. **Fillers and retakes (rules and AI):** always both, in English or Greek: the rules and the\n   review follow the language the track was transcribed in. `status` says whether an AI key is\n   set.\n   - **Always `review: auto` (leave `review` out)**, fast or thorough alike: `fillers` runs the\n     rules with the app's OpenRouter review when a key is set, else with its built-in local\n     model when it is downloaded. Don't review the words yourself unless the user asks you to\n     or `fillers` says no review could run: the app's review costs you nothing.\n   - **The OpenRouter review ran** (`fillers` names it): its fillers are cut without asking.\n     Run `fillers` with `kinds: [\"filler\", \"drink\"]` (and `guard: true`), then dry-run the retakes\n     (`kinds: [\"retake\"]`, `apply: false`): how many, the seconds they would cut and a few\n     examples. Read the transcript around a flagged retake only when it looks like content\n     (a full sentence or an item of a list). Choices for the retakes: yes / skip.\n   - **The local review ran:** dry-run both (`apply: false`) the same way, and then offer\n     \"fillers only\".\n   - **No review could run** (`fillers` says so): you are the AI review.\n     By default `fillers_review` shows only windows of about 15 words either side of what the\n     app's local pass flagged (a \"like\" or \"so\" that may be filler, a phrase said again); um\n     and uh are cut by the rules already. Read every page (`page: 0`, 1, ...), mark the\n     fillers and retakes by the criteria it gives (a flag that carries meaning stays), then\n     save them in one `fillers_review` call with `cuts` and the pages' `stamp`. With a\n     thorough review (or when the windows miss things the user points out), read every word\n     with `review: \"thorough\"` instead. Then dry-run `fillers` the same way.\n   Choices (local or in-house review): yes / fillers only (`kinds: [\"filler\", \"drink\"]`) / skip. Then\n   `fillers`. When the user\n   wants nothing sent to OpenRouter, use `review: local`.\n5. **Layouts: only when the user talks about layouts or the camera.** Otherwise skip this pass\n   and don't mention it. When they do (`layouts` is behind `more`): the base layout, keep the camera bubble (default) / side\n   by side / no camera (`layouts` `op: base` with `layout` \"Side by side\" or \"Screen only\");\n   **picked sections**, `layouts` `op: pick` with `apply: false` first (the camera alone where\n   the speaker talks and the mouse rests: sections and their total). Choices: yes (`op: pick`) /\n   skip. Scenes change with a hard cut; a move only if the user asks (`settings` `transitionMs`).\n6. **Zooms** (only with mouse data): `zooms` with `apply: false` (count, average length, how\n   far in; add `settings` to try others: nothing is saved). Choices: yes / fewer and longer /\n   shorter / skip. \"Fewer and longer\" raises `minHoldMs` and `mergeGapMs` (default 5000 each),\n   \"shorter\" lowers them; how far in is `clickScale` (1.6 default); with a `transitionMs`, the\n   glide is `curve` (smooth, snappy, gentle or linear). Then `zooms` with the\n   same `settings`. A cut never makes a zoom jump: its glide plays whole on the edited video.\n   A zoom goes in once, follows calmly and comes out once: two zooms close together are one\n   (raise `mergeGapMs`), not out and in again. When unsure, leave the shot still.\n\n<!-- thorough -->\n### 3b. Thorough review (only when the user chose thorough)\n\nAfter the passes, on the cut edit:\n\n1. **Read every kept word.** `transcript_get` in stretches of about two minutes (`fromUs`,\n   `toUs`) until the end. Look for what the rules can't see: a sentence the speaker gave up on\n   (\"so what you want to- okay, let's open the settings\"), a restart in other words, a tangent,\n   the same explanation given twice. Keep what teaches: a deliberate repeat (\"human in the\n   loop. Human in the loop means...\"), items of a list, and pauses while something loads or the\n   viewer reads the screen. Words the transcriber got wrong are not mistakes of the speaker:\n   fix them with `transcript_fix` when you are sure, never cut them.\n2. **Propose those cuts** in one `propose_cuts` batch, by word id, each with a short reason\n   (\"abandoned sentence\", \"said again at 4:12\"). Tell the user how many and how many seconds;\n   they accept or reject each in the Agent panel.\n3. **Look at the joins.** `timeline_view` (`fromUs`/`toUs` about 2 s either side) at every\n   retake cut and every gap still over a second: look for a word cut short, a breath or click\n   left at the join, a jump in loudness. You can see the waveform; you cannot hear it.\n4. **Make a listening list** for the user: the joins you looked at that might sound wrong,\n   each with its time and why, at most ten, worst first.\n<!-- /thorough -->\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`), in this shape (a built-in preset goes into a\ncopy the project then follows):\n\n```json\n{\n  \"review\": \"fast\",\n  \"mouthNoises\": { \"apply\": true, \"preset\": \"balanced\" },\n  \"gaps\": { \"apply\": true, \"preset\": \"balanced\" },\n  \"silence\": { \"apply\": false, \"preset\": \"balanced\", \"microphones\": \"all\" },\n  \"fillers\": { \"apply\": true },\n  \"zooms\": { \"apply\": true, \"settings\": { \"minHoldMs\": 5000, \"mergeGapMs\": 5000, \"clickScale\": 1.6 } },\n  \"graphics\": { \"apply\": false, \"perMinute\": 1, \"fullScreenShare\": 0.25 },\n  \"export\": { \"resolution\": \"1080p\", \"quality\": \"high\" }\n}\n```\n<!-- /nochoices -->\n<!-- /steps -->\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask before running a pass when its dry run:\n- would cut more than a quarter of the video, or the passes together more than a third;\n- finds nothing where `scan` found plenty, or far more than `scan` estimated;\n- reports an error or a warning.\n\n## 5. Captions (automatic)\n\nTutorials have no captions unless the preset's settings (at the end) turn them on: otherwise, if\n`status` shows them on, `settings` `area: captions`, `set: {\"enabled\": false}`. Turn them on\nonly if the user says this is a short or vertical video.\nWhen captions are on (the user asked), pick each line's emphasis word with `more` `tool:\ncaptions` (it lists the lines; then `emphasis`: per line the one word that makes a viewer keep\nwatching, never a small word, none on a flat line), after the cuts.\n\n## 6. Graphics (ask)\n\nGraphics come after the cuts, on the final timeline (`graphics` gives their rules with its\nlist). The choices' `graphics.apply` decides without a question (false: skip, and say so in a line); with\nno choice, ask whether the user wants graphics (automatic: no). If yes:\n\n1. `graphics`: the templates, the user's library and their variables. If the renderer is not\n   installed, ask before `graphics_install` (a 200 MB download). The project's style\n   (`status`; `library` `kind: style`) gives every graphic its colours, fonts and look, so\n   leave `background`, `text` and `accent` unset. If the user has styles of their own and the\n   project wears a built-in one, ask which (`library` `op: use`).\n2. Read `transcript_get`, mark where the preset's scene types' (`kinds`) triggers fire, and propose them\n   with `graphic_add` `plan: true` (each with its `kind`): show its picture\n   board with a table, one row each (the graphics rules say how to pick between showing and a\n   card):\n\n   | Start | End | Kind, from | What the viewer sees | Said there |\n   |---|---|---|---|---|\n   | 2:14 | 2:22 | state change, own | A chat full of messages clears; three saved files stay and slide into a fresh chat on \"still has the plan\" | \"...you can clear the chat and it still has the plan...\" |\n   | 3:05 | 3:09 | statement card, key-point | \"Reset the chat. Keep the plan.\" | \"...so reset the chat, keep the plan...\" |\n\n   An item of the user's library whose `useWhen` fits beats a bundled template. Bundled cards: a\n   `title` where a new section starts, `step` cards for numbered steps, `shortcut` when a key\n   combination is named, `key-point` for a rule worth remembering, `recap` near the end,\n   `end-card` last. Bundled demonstrations: `timeline-cut` when a cut is described,\n   `prompt-reply` when the speaker asks an agent or app something, `count-up` for a number\n   worth seeing, `before-after` for a result or two states, `app-click` for a click the\n   screen doesn't show clearly, `steps-link` for a process told step by step, `items-stack` for\n   things that add up; the preset's `kinds` name the rest. Three or more parts: the `video-map`\n   early, then at each part. A line that matters to the speaker's face: a key-line caption, not a\n   card. Few: at most the choices' `graphics.perMinute` a minute (default 1) and\n   `graphics.fullScreenShare` of the video full screen (default a quarter); leave the speaker on\n   screen where nothing adds to the words. Cards 3–5 s, a demonstration as long as its action\n   needs; never over a part where the screen must be seen. Ask: add them all / pick\n   / skip.\n3. One `graphic_add` with `items`, each with `atWord` (the word it starts at) and its\n   `variables` (`library` with the item's name for a library one), then `graphic_render`, and\n   look at one or two with `frame_render` `graphic` (a sheet across each). Report one line.\n4. If you wrote a graphic of your own and the user likes it, offer to keep it in their library\n   (the graphics rules say how).\n\n## 7. Chapters (automatic, last edit)\n\nOnce everything else is cut, write the chapters as the rules' Chapters say.\n\n## 8. Check, status and summary (automatic)\n\nRun `check`. Errors and warnings with a fix: apply them in automatic mode (`fix` with their\nids), otherwise list them and ask. Notes (such as loudness) are the\nuser's call: list them, fix only at the user's word. Then `storyboard` (the rules' Looking at\nthe edit) and say what you would do about a tile that looks wrong. Then `status`, and sum\nup the edit. Keep four kinds of claim apart, under these headings, and never let one stand in\nfor another (a storyboard is not a review of the whole edit; a clean `check` reads the edit, not\nthe sound):\n\n- **Done:** what each step cut or changed, with seconds where it cut; length from → to; what\n  the check fixed.\n- **Looked at:** what you actually read or saw, and how much of it: every kept word (thorough)\n  or only the flagged windows (fast); the joins you viewed with `timeline_view`; the storyboard;\n  any frames.\n- **Not heard:** you cannot listen, so no join has been heard yet. List the ones to play first\n  (the listening list from 3b, or with fast review: the first and last ten seconds and each\n  retake cut), with times.\n- **Approved by you:** which passes and proposal batches the user said yes to, and which ran\n  automatically on the preset's choices.\n\nThen **Still open:** what the check left (with times), proposals still waiting in the Agent\npanel, and anything you were unsure about. Any step can be undone from the Agent panel's\nhistory.\n\n## 9. Export (ask)\n\nAsk before exporting; on the go, `preset` with this `name` and `part: \"export\"` gives the\nexport steps.\n\n## 10. Keep what worked (ask, once)\n\nWhen the user is happy with the edit, ask once: \"Save this as a workflow for the next tutorial?\"\nOn a yes: `library` (`kind: preset`, `op: save`, with `saveAs` a name of theirs unless they follow\ntheir own already), `exceptions` and `checks` in their words from what they corrected or asked\nfor here, and `note`: what they approved. Show them the summary it answers. Never save one unasked.\n",
+        "method": "# Preset: Tutorial\n\nA screen-recorded tutorial, long form (16:9): clean speech, steady pacing, zooms where they\nhelp, no captions, chapters at the end. Run the steps in order, with one line to the user after\neach action.\nFor the goal: show the result first; never cut a step.\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Two depths of review, the choices' `review`\n(asked with the first questions only when the choices have none; automatic: fast):\n\n- **Fast (the default).** The cleanup passes and their reviews only look where the rules\n  flagged something (an um, a \"so\", a phrase said twice). Quick and cheap, but a sentence the\n  speaker gave up on, a restart in other words or a tangent nobody flagged is never looked at.\n- **Thorough.** Also reads the whole kept transcript for those, proposes cuts for them, and\n  looks at the joins (step 3b). Takes minutes and more of your tokens; worth it for a video\n  that matters. Ask: \"Review: fast / thorough (reads every word and checks the joins, slower)\".\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`. Tell the user the length and what the recording has.\n\n## 2. Transcription (automatic)\n\n- `scan` gives an overview: the microphones, cameras and mouse data. Tell the user what the\n  recording has in a line or two.\n- Don't ask the language: `transcribe` (default `provider: auto`) runs online with Scribe,\n  which detects it (English, Greek, ...), ElevenLabs first and OpenRouter when ElevenLabs has\n  no key or credits; the later passes follow what it heard. Use `provider: parakeet` (on this computer, free, English only) only when the user asks\n  for a local or free transcription of an English video.\n<!-- steps -->\n- Only when the choices have no `review`: ask the review depth, fast (default) or thorough\n  (see the top).\n- Two or more microphones, and the choices' `silence.microphones` unset: ask which to\n  transcribe: the presenter's (default), or all of them (the gap pass then cuts only where\n  none of them speaks).\n<!-- /steps -->\n- `transcribe` (every recording on the timeline; `stream` for one microphone only). It can take a few minutes, so tell the\n  user, and pass on the language it heard.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order: each changes what the next finds, so each is measured right\nbefore it runs. A pass the choices hold runs as set (or is skipped), the silence pass and zooms\nincluded. Cutting passes also cut the blips they leave (setting `blipMaxMs`).\n<!-- steps -->\nFor every other pass, the rules' one pass at a time, asked like \"Silence (balanced): 112\npauses, 1:42 in all, 12:04 → 10:22. Cut? yes / gentler / tighter / skip\", always offering \"do\nthe rest automatically\". Other settings picked: dry-run those and ask again in one line, unless\nthey said to just do it.\n<!-- /steps -->\n\nAutomatic: `guard: true` on `mouth_noises`, `silence` and `fillers` applies nothing that fails\nsection 4's first or last rule; layouts and zooms apply directly.\n\nThe passes:\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` (gentle 0.35, balanced 0.5 default,\n   tight 0.6), after transcribing (the transcript's words are never muted). Mutes the clicks,\n   pops and breaths clear of words; the length stays. Noises close together count as one\n   place; give the places and how many are left next to words. The user reviews and unmutes\n   them in the app's Mouth noises panel. Choices: yes / gentle / tight / skip.\n2. **Gaps between words, the jump cut:** `silence` with `mode: gaps` and `preset` (gentle /\n   balanced default / tight / aggressive): cuts pauses, breaths and noises between words.\n   Several transcribed microphones: `stream: speech`. It can also cut moments worth keeping,\n   such as typing or a page loading: say so, and offer to keep tagged sounds\n   (`keepSoundEvents: true`, saved in the choices' `gaps`). Choices: yes / gentler / tighter /\n   keep tagged sounds / skip.\n3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when\n   there is no transcript or the user wants it tighter. Several microphones: all (default,\n   `stream: speech`) or the presenter's key. Choices: no / yes / gentler / tighter.\n4. **Fillers and retakes (rules and AI):** always both, in English or Greek: the rules and the\n   review follow the language the track was transcribed in. `status` says whether an AI key is\n   set.\n   - **Always `review: auto` (leave `review` out)**, fast or thorough alike: `fillers` runs the\n     rules with the app's OpenRouter review when a key is set, else with its built-in local\n     model when it is downloaded. Don't review the words yourself unless the user asks you to\n     or `fillers` says no review could run: the app's review costs you nothing.\n   - **The OpenRouter review ran** (`fillers` names it): its fillers are cut without asking.\n     Run `fillers` with `kinds: [\"filler\", \"drink\"]` (and `guard: true`), then dry-run the retakes\n     (`kinds: [\"retake\"]`, `apply: false`): how many, the seconds they would cut and a few\n     examples. Read the transcript around a flagged retake only when it looks like content\n     (a full sentence or an item of a list). Choices for the retakes: yes / skip.\n   - **The local review ran:** dry-run both (`apply: false`) the same way, and then offer\n     \"fillers only\".\n   - **No review could run** (`fillers` says so): you are the AI review.\n     By default `fillers_review` shows only windows of about 15 words either side of what the\n     app's local pass flagged (a \"like\" or \"so\" that may be filler, a phrase said again); um\n     and uh are cut by the rules already. Read every page (`page: 0`, 1, ...), mark the\n     fillers and retakes by the criteria it gives (a flag that carries meaning stays), then\n     save them in one `fillers_review` call with `cuts` and the pages' `stamp`. With a\n     thorough review (or when the windows miss things the user points out), read every word\n     with `review: \"thorough\"` instead. Then dry-run `fillers` the same way.\n   Choices (local or in-house review): yes / fillers only (`kinds: [\"filler\", \"drink\"]`) / skip. Then\n   `fillers`. When the user\n   wants nothing sent to OpenRouter, use `review: local`.\n5. **Layouts: only when the user talks about layouts or the camera.** Otherwise skip this pass\n   and don't mention it. When they do (`layouts` is behind `more`): the base layout, keep the camera bubble (default) / side\n   by side / no camera (`layouts` `op: base` with `layout` \"Side by side\" or \"Screen only\");\n   **picked sections**, `layouts` `op: pick` with `apply: false` first (the camera alone where\n   the speaker talks and the mouse rests: sections and their total). Choices: yes (`op: pick`) /\n   skip. Scenes change with a hard cut; a move only if the user asks (`settings` `transitionMs`).\n6. **Zooms** (only with mouse data): `zooms` with `apply: false` (count, average length, how\n   far in; add `settings` to try others: nothing is saved). Choices: yes / fewer and longer /\n   shorter / skip. \"Fewer and longer\" raises `minHoldMs` and `mergeGapMs` (default 5000 each),\n   \"shorter\" lowers them; how far in is `clickScale` (1.6 default); with a `transitionMs`, the\n   glide is `curve` (smooth, snappy, gentle or linear). Then `zooms` with the\n   same `settings`. A cut never makes a zoom jump: its glide plays whole on the edited video.\n   A zoom goes in once, follows calmly and comes out once: two zooms close together are one\n   (raise `mergeGapMs`), not out and in again. When unsure, leave the shot still.\n\n<!-- thorough -->\n### 3b. Thorough review (only when the user chose thorough)\n\nAfter the passes, on the cut edit:\n\n1. **Read every kept word.** `transcript_get` in stretches of about two minutes (`fromUs`,\n   `toUs`) until the end. Look for what the rules can't see: a sentence the speaker gave up on\n   (\"so what you want to- okay, let's open the settings\"), a restart in other words, a tangent,\n   the same explanation given twice. Keep what teaches: a deliberate repeat (\"human in the\n   loop. Human in the loop means...\"), items of a list, and pauses while something loads or the\n   viewer reads the screen. Words the transcriber got wrong are not mistakes of the speaker:\n   fix them with `transcript_fix` when you are sure, never cut them.\n2. **Propose those cuts** in one `propose_cuts` batch, by word id, each with a short reason\n   (\"abandoned sentence\", \"said again at 4:12\"). Tell the user how many and how many seconds;\n   they accept or reject each in the Agent panel.\n3. **Look at the joins.** `timeline_view` (`fromUs`/`toUs` about 2 s either side) at every\n   retake cut and every gap still over a second: look for a word cut short, a breath or click\n   left at the join, a jump in loudness. You can see the waveform; you cannot hear it.\n4. **Make a listening list** for the user: the joins you looked at that might sound wrong,\n   each with its time and why, at most ten, worst first.\n<!-- /thorough -->\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`), in this shape (a built-in preset goes into a\ncopy the project then follows):\n\n```json\n{\n  \"review\": \"fast\",\n  \"mouthNoises\": { \"apply\": true, \"preset\": \"balanced\" },\n  \"gaps\": { \"apply\": true, \"preset\": \"balanced\" },\n  \"silence\": { \"apply\": false, \"preset\": \"balanced\", \"microphones\": \"all\" },\n  \"fillers\": { \"apply\": true },\n  \"zooms\": { \"apply\": true, \"settings\": { \"minHoldMs\": 5000, \"mergeGapMs\": 5000, \"clickScale\": 1.6 } },\n  \"graphics\": { \"apply\": false, \"perMinute\": 1, \"fullScreenShare\": 0.25 },\n  \"export\": { \"resolution\": \"1080p\", \"quality\": \"high\" }\n}\n```\n<!-- /nochoices -->\n<!-- /steps -->\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask before running a pass when its dry run:\n- would cut more than a quarter of the video (gaps between words: more than half), or the\n  passes together more than half. `guard: true` checks this for you: what it applies is fine;\n- finds nothing where `scan` found plenty, or far more than `scan` estimated;\n- reports an error or a warning.\n\n## 5. Captions (automatic)\n\nTutorials have no captions unless the preset's settings (at the end) turn them on: otherwise, if\n`status` shows them on, `settings` `area: captions`, `set: {\"enabled\": false}`. Turn them on\nonly if the user says this is a short or vertical video.\nWhen captions are on (the user asked), pick each line's emphasis word with `more` `tool:\ncaptions` (it lists the lines; then `emphasis`: per line the one word that makes a viewer keep\nwatching, never a small word, none on a flat line), after the cuts.\n\n## 6. Graphics (ask)\n\nGraphics come after the cuts, on the final timeline (`graphics` gives their rules with its\nlist). The choices' `graphics.apply` decides without a question (false: skip, and say so in a line); with\nno choice, ask whether the user wants graphics (automatic: no). If yes:\n\n1. `graphics`: the templates, the user's library and their variables. If the renderer is not\n   installed, ask before `graphics_install` (a 200 MB download). The project's style\n   (`status`; `library` `kind: style`) gives every graphic its colours, fonts and look, so\n   leave `background`, `text` and `accent` unset. If the user has styles of their own and the\n   project wears a built-in one, ask which (`library` `op: use`).\n2. Read `transcript_get`, mark where the preset's scene types' (`kinds`) triggers fire, and propose them\n   with `graphic_add` `plan: true` (each with its `kind`): show its picture\n   board with a table, one row each (the graphics rules say how to pick between showing and a\n   card):\n\n   | Start | End | Kind, from | What the viewer sees | Said there |\n   |---|---|---|---|---|\n   | 2:14 | 2:22 | state change, own | A chat full of messages clears; three saved files stay and slide into a fresh chat on \"still has the plan\" | \"...you can clear the chat and it still has the plan...\" |\n   | 3:05 | 3:09 | statement card, key-point | \"Reset the chat. Keep the plan.\" | \"...so reset the chat, keep the plan...\" |\n\n   An item of the user's library whose `useWhen` fits beats a bundled template. Bundled cards: a\n   `title` where a new section starts, `step` cards for numbered steps, `shortcut` when a key\n   combination is named, `key-point` for a rule worth remembering, `recap` near the end,\n   `end-card` last. Bundled demonstrations: `timeline-cut` when a cut is described,\n   `prompt-reply` when the speaker asks an agent or app something, `count-up` for a number\n   worth seeing, `before-after` for a result or two states, `app-click` for a click the\n   screen doesn't show clearly, `steps-link` for a process told step by step, `items-stack` for\n   things that add up; the preset's `kinds` name the rest. Three or more parts: the `video-map`\n   early, then at each part. A line that matters to the speaker's face: a key-line caption, not a\n   card. Few: at most the choices' `graphics.perMinute` a minute (default 1) and\n   `graphics.fullScreenShare` of the video full screen (default a quarter); leave the speaker on\n   screen where nothing adds to the words. Cards 3–5 s, a demonstration as long as its action\n   needs; never over a part where the screen must be seen. Ask: add them all / pick\n   / skip.\n3. One `graphic_add` with `items`, each with `atWord` (the word it starts at) and its\n   `variables` (`library` with the item's name for a library one), then `graphic_render`, and\n   look at one or two with `frame_render` `graphic` (a sheet across each). Report one line.\n4. If you wrote a graphic of your own and the user likes it, offer to keep it in their library\n   (the graphics rules say how).\n\n## 7. Chapters (automatic, last edit)\n\nOnce everything else is cut, write the chapters as the rules' Chapters say.\n\n## 8. Check, status and summary (automatic)\n\nRun `check`. Errors and warnings with a fix: apply them in automatic mode (`fix` with their\nids), otherwise list them and ask. Notes (such as loudness) are the\nuser's call: list them, fix only at the user's word. Then `storyboard` (the rules' Looking at\nthe edit) and say what you would do about a tile that looks wrong. Then `status`, and sum\nup the edit. Keep four kinds of claim apart, under these headings, and never let one stand in\nfor another (a storyboard is not a review of the whole edit; a clean `check` reads the edit, not\nthe sound):\n\n- **Done:** what each step cut or changed, with seconds where it cut; length from → to; what\n  the check fixed.\n- **Looked at:** what you actually read or saw, and how much of it: every kept word (thorough)\n  or only the flagged windows (fast); the joins you viewed with `timeline_view`; the storyboard;\n  any frames.\n- **Not heard:** you cannot listen, so no join has been heard yet. List the ones to play first\n  (the listening list from 3b, or with fast review: the first and last ten seconds and each\n  retake cut), with times.\n- **Approved by you:** which passes and proposal batches the user said yes to, and which ran\n  automatically on the preset's choices.\n\nThen **Still open:** what the check left (with times), proposals still waiting in the Agent\npanel, and anything you were unsure about. Any step can be undone from the Agent panel's\nhistory.\n\n## 9. Export (ask)\n\nAsk before exporting; on the go, `preset` with this `name` and `part: \"export\"` gives the\nexport steps.\n\n## 10. Keep what worked (ask, once)\n\nWhen the user is happy with the edit, ask once: \"Save this as a workflow for the next tutorial?\"\nOn a yes: `library` (`kind: preset`, `op: save`, with `saveAs` a name of theirs unless they follow\ntheir own already), `exceptions` and `checks` in their words from what they corrected or asked\nfor here, and `note`: what they approved. Show them the summary it answers. Never save one unasked.\n",
         "name": "Tutorial",
         "preset": {
           "choices": {
@@ -3121,12 +2653,12 @@
           }
         },
         "rules": "",
-        "summary": "Tutorial (built in)\nFor: A screen-recorded tutorial, long form (16:9): clean speech, steady pacing, zooms where they help, no captions, chapters.\nLook: style App\nSteps: export quality high, resolution 1080p; fillers on; gaps on (preset balanced); graphics off; mouth noises on (preset balanced); review fast; silence off; zooms on (click scale 1.6, merge gap ms 5000, min hold ms 5000)\nGraphics for: map, part, step, process, in and out, levels, parts of a picture, comparison, table, change, proof, not needed, share, number, person, stack, chat, key point, recap, ask\nSettings: audio match takes on, normalize on; layout screen scale pct 95.0; layouts transition ms 0\nMethod: 223 lines; the user's rules: 0 lines"
+        "summary": "Tutorial (built in)\nFor: A screen-recorded tutorial, long form (16:9): clean speech, steady pacing, zooms where they help, no captions, chapters.\nLook: style App\nSteps: export quality high, resolution 1080p; fillers on; gaps on (preset balanced); graphics off; mouth noises on (preset balanced); review fast; silence off; zooms on (click scale 1.6, merge gap ms 5000, min hold ms 5000)\nGraphics for: map, part, step, process, in and out, levels, parts of a picture, comparison, table, change, proof, not needed, share, number, person, stack, chat, key point, recap, ask\nSettings: audio match takes on, normalize on; layout screen scale pct 95.0; layouts transition ms 0\nMethod: 224 lines; the user's rules: 0 lines"
       },
       {
         "builtin": true,
         "folder": null,
-        "method": "# Preset: Gaming\n\nA story gameplay walkthrough, long form (16:9): the player's commentary cleaned up, the game's\ncutscenes, dialogue and action kept, the facecam only while they talk, no zooms, no captions,\nchapters at the end. Run the steps\nin order, with one line to the user after each action.\nFor the goal: dead time out; the action and its payoff kept.\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Review depth is the choices' `review` (fast\nby default; thorough also reads every kept word and looks at the joins, slower).\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`, then `scan`. Tell the user the length and what the recording has: the microphone,\n  the game sound (the \"other sound\"), a camera, mouse and keyboard data. Note the game sound's\n  key: the cleanup passes protect it.\n\n## 2. Transcription (automatic)\n\n- `transcribe` the microphone only (`stream` its key), never the game sound. Default\n  `provider: auto`; `provider: parakeet` only when the user asks for a local or free English\n  transcription. Tell the user it can take a few minutes, and the language it heard.\n- `transcribe` lists words that mix alphabets (a Greek word written in Cyrillic or Latin\n  letters, say): mishearings, not the speaker's words. Fix the ones you are sure of with\n  `transcript_fix`; list the rest for the user. Never cut them.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order; each is measured right before it runs. A pass the choices\nhold runs as set (or is skipped).\n<!-- steps -->\nFor every other pass ask in one line, like \"Gaps (balanced, game moments kept): 64 pauses, 3:10\nin all, 41:20 → 38:10. Cut? yes / gentler / tighter / skip\", always offering \"do the rest\nautomatically\".\n<!-- /steps -->\n\nAutomatic: `guard: true` on `mouth_noises`, `silence` and `fillers` applies nothing that fails\nsection 4's rules.\n\n**Cut or mute me only.** The cleanup setting `muteOnly` (off by default) makes every cutting\npass on the video mute only the microphone there instead of cutting: the gameplay and its sound\nplay on and the length stays. Use it when the user wants the whole playthrough kept (\"don't cut\nthe game\", \"only remove my ums\"): `settings` `area: cleanup`, `set: {\"muteOnly\": true}`.\n<!-- steps -->\nAsk once before the first cutting pass, unless the choices' `muteOnly` says: \"Cut the pauses\n(shorter video) or mute only you (full playthrough)?\"\n<!-- /steps -->\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` (gentle 0.35, balanced 0.5, tight 0.6).\n   Mutes clicks and breaths clear of words. Choices: yes / gentle / tight / skip.\n2. **Gaps between words:** `silence` with `mode: gaps` and `preset` (gentle / balanced / tight).\n   The speech alone decides, so quiet play and cutscenes the player doesn't talk over go too: say\n   so. To keep them, mute only the player (`muteOnly`). Choices: yes / gentler / tighter / skip.\n3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when there\n   is no transcript. Choices: no / yes.\n4. **Fillers and retakes:** `fillers` with `review` left out (the app's review runs when a key\n   is set): fillers cut (`kinds: [\"filler\", \"drink\"]`, `guard: true`), retakes dry-run first\n   (`kinds: [\"retake\"]`, `apply: false`). Shouting at the game or reacting is not a retake.\n   `fillers` ends with sentences said twice in other words: read each pair, show\n   the user those that mean the same, and cut the one they drop with `propose_cuts`.\n   Choices for the retakes: yes / skip.\n5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this\n   preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam\n   shows only while they talk (`layouts` setting `pick.quiet`, `quietMinMs`). `layouts` `op:\n   pick` with `apply: false` first: how many screen-only stretches and their total. Choices:\n   yes / skip. A layout the user asks for (side by side, no camera) is `layouts` `op: base`.\n6. **No zooms.** Game input is not a click on a screen to look at; skip zooms unless the user\n   asks for them.\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask before running a pass when its dry run:\n- would cut more than a quarter of the video, or the passes together more than a third;\n- keeps no game moment over a long recording with game sound (the protected key may be wrong);\n- reports an error or a warning.\n\n## 5. Captions (automatic)\n\nWalkthroughs have no captions unless the user asks: if `status` shows them on, `settings`\n`area: captions`, `set: {\"enabled\": false}`.\n\n## 6. Graphics (ask)\n\nThe choices' `graphics.apply` decides (default false: skip, and say so in a line). If the user\nwants some, follow the `graphics` rules: few, never over gameplay the viewer must see.\n\nReaction clips (`library` `kind: meme`, the user's own first): go through the whole transcript\nand propose one wherever the player jokes, fails or is shocked in a quiet stretch of play, none\nused twice, with the time, the words said, the clip and what it shows, then the moments where\nnothing fits; place only the ones the user keeps, 0.9 to 1.5 s each (`untilUs`). None in a\nwalkthrough with nothing funny in it.\n\n## 7. Chapters (automatic, last edit)\n\nWrite the chapters as the rules' Chapters say: one per mission, area, boss or big story beat,\nnamed for the viewer (\"The bank job\", \"Boss: the Warden\").\n\n## 8. Check, status and summary (automatic)\n\nRun `check` and fix what it offers in automatic mode, otherwise list and ask. `storyboard`, then\n`status`, and sum up under **Done** (each pass with seconds cut or muted, length from → to),\n**Looked at**, **Not heard** (joins to play first: the first minute, each retake cut, a few\nkept game moments) and **Approved by you**. Then **Still open**. A kept game moment you are\nunsure of (radio, menu music or story?): a `slice` of it, if you can hear files.\n\n## 9. Export (ask)\n\nAsk before exporting; `preset` with this `name` and `part: \"export\"` gives the export steps.\n\n## 10. Keep what worked (ask, once)\n\nWhen the user is happy, ask once whether to save this as a workflow for the next playthrough\n(`library` `kind: preset`, `op: save`). Never save one unasked.\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`) in the shape of this preset's choices.\n<!-- /nochoices -->\n<!-- /steps -->\n",
+        "method": "# Preset: Gaming\n\nA story gameplay walkthrough, long form (16:9): the player's commentary cleaned up, the game's\ncutscenes, dialogue and action kept, the facecam only while they talk, no zooms, no captions,\nchapters at the end. Run the steps\nin order, with one line to the user after each action.\nFor the goal: dead time out; the action and its payoff kept.\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Review depth is the choices' `review` (fast\nby default; thorough also reads every kept word and looks at the joins, slower).\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`, then `scan`. Tell the user the length and what the recording has: the microphone,\n  the game sound (the \"other sound\"), a camera, mouse and keyboard data. Note the game sound's\n  key: the cleanup passes protect it.\n\n## 2. Transcription (automatic)\n\n- `transcribe` the microphone only (`stream` its key), never the game sound. Default\n  `provider: auto`; `provider: parakeet` only when the user asks for a local or free English\n  transcription. Tell the user it can take a few minutes, and the language it heard.\n- `transcribe` lists words that mix alphabets (a Greek word written in Cyrillic or Latin\n  letters, say): mishearings, not the speaker's words. Fix the ones you are sure of with\n  `transcript_fix`; list the rest for the user. Never cut them.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order; each is measured right before it runs. A pass the choices\nhold runs as set (or is skipped).\n<!-- steps -->\nFor every other pass ask in one line, like \"Gaps (balanced, game moments kept): 64 pauses, 3:10\nin all, 41:20 → 38:10. Cut? yes / gentler / tighter / skip\", always offering \"do the rest\nautomatically\".\n<!-- /steps -->\n\nAutomatic: `guard: true` on `mouth_noises`, `silence` and `fillers` applies nothing that fails\nsection 4's rules.\n\n**Cut or mute me only.** The cleanup setting `muteOnly` (off by default) makes every cutting\npass on the video mute only the microphone there instead of cutting: the gameplay and its sound\nplay on and the length stays. Use it when the user wants the whole playthrough kept (\"don't cut\nthe game\", \"only remove my ums\"): `settings` `area: cleanup`, `set: {\"muteOnly\": true}`.\n<!-- steps -->\nAsk once before the first cutting pass, unless the choices' `muteOnly` says: \"Cut the pauses\n(shorter video) or mute only you (full playthrough)?\"\n<!-- /steps -->\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` (gentle 0.35, balanced 0.5, tight 0.6).\n   Mutes clicks and breaths clear of words. Choices: yes / gentle / tight / skip.\n2. **Gaps between words:** `silence` with `mode: gaps` and `preset` (gentle / balanced / tight).\n   The speech alone decides, so quiet play and cutscenes the player doesn't talk over go too: say\n   so. To keep them all, mute only the player (`muteOnly`). Before the cut, find the moments where the picture carries it with no\n   words: a fall, a crash, a shot, a throw, a jump, a death screen, a myth's only proof. Look for\n   them where the lines before and after set one up (\"let's see\", \"whoa\"), check frames, and show\n   the user the list with times; laughs and screams stay by themselves. Look too at loud spots\n   inside the planned gaps: a shout the transcript missed. Cut, then put the agreed ones back in one\n   `propose_edit`: `restoreCuts` on the microphone clip before each, then `deleteRange` for the dull\n   part of a long one. Look at a frame of each afterwards and say all are there.\n   Choices: yes / gentler / tighter / skip.\n3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when there\n   is no transcript. Choices: no / yes.\n4. **Fillers and retakes:** `fillers` with `review` left out (the app's review runs when a key\n   is set): fillers cut (`kinds: [\"filler\", \"drink\"]`, `guard: true`), retakes dry-run first\n   (`kinds: [\"retake\"]`, `apply: false`). Shouting at the game or reacting is not a retake.\n   `fillers` ends with sentences said twice in other words: read each pair, show\n   the user those that mean the same, and cut the one they drop with `propose_cuts`.\n   **Before cutting a repeat or a false start:** read the line as it will sound without it (an \"it is\" must\n   not end up about something else). Of two copies cut the one with a pause on both sides, and never cut a word that runs\n   straight into the next. A joke said again, a shout and panic stay, also when the app flags them.\n   Then read once more for what is left.\n   Choices for the retakes: yes / skip.\n5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this\n   preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam\n   shows only while they talk (`layouts` setting `pick.quiet`, `quietMinMs`). `layouts` `op:\n   pick` with `apply: false` first: how many screen-only stretches and their total. Choices:\n   yes / skip. A layout the user asks for (side by side, no camera) is `layouts` `op: base`.\n6. **No zooms.** Game input is not a click on a screen to look at; skip zooms unless the user\n   asks for them.\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask before running a pass when its dry run:\n- would cut more than a quarter of the video (gaps between words: more than half), or the\n  passes together more than half. `guard: true` checks this for you: what it applies is fine;\n- keeps no game moment over a long recording with game sound (the protected key may be wrong);\n- reports an error or a warning.\n\n## 5. Captions (automatic)\n\nWalkthroughs have no captions unless the user asks: if `status` shows them on, `settings`\n`area: captions`, `set: {\"enabled\": false}`.\n\n## 6. Graphics (ask)\n\nThe choices' `graphics.apply` decides (default false: skip, and say so in a line). If the user\nwants some, follow the `graphics` rules: few, never over gameplay the viewer must see.\n\nReaction clips (`library` `kind: meme`, the user's own first): go through the whole transcript\nand propose one wherever the player jokes, fails or is shocked in a quiet stretch of play, none\nused twice, with the time, the words said, the clip and what it shows, then the moments where\nnothing fits; place only the ones the user keeps, 0.9 to 1.5 s each (`untilUs`). None in a\nwalkthrough with nothing funny in it.\n\n## 7. Chapters (automatic, last edit)\n\nWrite the chapters as the rules' Chapters say: one per mission, area, boss or big story beat,\nnamed for the viewer (\"The bank job\", \"Boss: the Warden\").\n\n## 8. Check, status and summary (automatic)\n\nRun `check` and fix what it offers in automatic mode, otherwise list and ask. `storyboard`, then\n`status`, and sum up under **Done** (each pass with seconds cut or muted, length from → to),\n**Looked at**, **Not heard** (joins to play first: the first minute, each retake cut, a few\nkept game moments) and **Approved by you**. Then **Still open**. A kept game moment you are\nunsure of (radio, menu music or story?): a `slice` of it, if you can hear files.\n\n## 9. Export (ask)\n\nAsk before exporting; `preset` with this `name` and `part: \"export\"` gives the export steps.\n\n## 10. Keep what worked (ask, once)\n\nWhen the user is happy, ask once whether to save this as a workflow for the next playthrough\n(`library` `kind: preset`, `op: save`). Never save one unasked.\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`) in the shape of this preset's choices.\n<!-- /nochoices -->\n<!-- /steps -->\n",
         "name": "Gaming",
         "preset": {
           "choices": {
@@ -3170,7 +2702,8 @@
           "values": {
             "audio": {
               "matchTakes": true,
-              "normalize": true
+              "normalize": true,
+              "voiceOnTopDb": 15
             },
             "captions": {
               "enabled": false,
@@ -3180,6 +2713,7 @@
               "screenScalePct": 100.0
             },
             "layouts": {
+              "moveFaces": true,
               "pick": {
                 "quiet": true,
                 "quietMinMs": 4000,
@@ -3190,12 +2724,12 @@
           }
         },
         "rules": "",
-        "summary": "Gaming (built in)\nFor: A story gameplay walkthrough, long form (16:9): the player's talk cleaned up, no zooms, no captions, chapters.\nLook: style App\nSteps: chapters on; export quality high, resolution 1080p; fillers on; gaps on (preset balanced); graphics off; layouts on; mouth noises on (preset balanced); review fast; silence off; zooms off\nSettings: audio match takes on, normalize on; captions enabled off, min on screen ms 800; layout screen scale pct 100.0; layouts quiet on, quiet min ms 4000, rest off, transition ms 0\nMethod: 102 lines; the user's rules: 0 lines"
+        "summary": "Gaming (built in)\nFor: A story gameplay walkthrough, long form (16:9): the player's talk cleaned up, no zooms, no captions, chapters.\nLook: style App\nSteps: chapters on; export quality high, resolution 1080p; fillers on; gaps on (preset balanced); graphics off; layouts on; mouth noises on (preset balanced); review fast; silence off; zooms off\nSettings: audio match takes on, normalize on, voice on top db 15; captions enabled off, min on screen ms 800; layout screen scale pct 100.0; layouts move faces on, quiet on, quiet min ms 4000, rest off, transition ms 0\nMethod: 114 lines; the user's rules: 0 lines"
       },
       {
         "builtin": true,
         "folder": null,
-        "method": "# Preset: Shorts (from a take)\n\nA vertical short (9:16) told again for shorts: the user recorded a new take, a camera video\n(often with its own microphone), maybe a separate microphone file, or an AeroEdits recording,\nretelling one part of the long video (one myth, one tip, one step). The take is the short's\ncamera, voice and captions. It goes through the same process as any recording (transcribe,\nclean), then you pick the footage from the long video that shows what each sentence talks\nabout, so the action comes from the video while the take does the talking. Then graphics.\n\nStep by step by default; automatic when the user says so (\"auto\", \"no questions\"): then use\nthe defaults below, report in one message and go on. Export still waits for the user's go.\n\nThe shorts' own tools (`media_import`, `short_from_take`, `short_footage`, `shorts`, `faces`,\n`captions`) are behind `more`: call them with `tool` and `args` as shown below, straight away\n(`tool` alone only repeats their arguments). This is the Shorts tab: clips cut from the video (`clips`, the Clips tab) are another\nkind; never touch them here.\n\n## 1. Project (automatic)\n\n- `status`. The long video needs a transcript (that is how you find its footage): if it has\n  none, `transcribe` it (online, the language detected; as in the Tutorial preset). The\n  long video should be edited first: footage only comes from what its edit keeps.\n- `status` says how many shorts are already made (`shorts`, `op: list` the default, lists\n  them).\n\n## 2. The take (ask only if unclear)\n\n- If the user gave file paths, `media_import` them (all the take's files at once) into the\n  project that is open: `{\"tool\": \"media_import\", \"args\": {\"paths\": [\"<full path>\"]}}`. A .aero recording folder is a take too (its camera and microphone come\n  in together): import it, never `open` it or `create` a project from it.\n  Otherwise the take is already in Media: `project_info` lists the media; the take is what\n  the user names, else the newest imported files.\n- `short_from_take` with a `title` (under 60 characters, also the file name), `media` (the\n  take's file ids: the app tells the camera from the microphone; a separate microphone wins\n  over the camera's own) and `idea` (one line: what the user said the take is about):\n  `{\"tool\": \"short_from_take\", \"args\": {\"title\": \"...\", \"media\": [\"<id>\"], \"idea\": \"...\"}}`. With no\n  title given, make one from that; when the user said nothing about it, name it after the\n  transcript (`shorts` with `op: rename`), never after the video. Pass on what it says about lining the camera\n  up with the voice; if the match was weak, tell the user to check the lip sync.\n- `faces`, so the camera is framed on the face (it waits until it is found).\n\n## 3. Transcribe and clean the take (automatic)\n\nThe same passes as the long video's cleanup, on the take short's own timeline:\n\n- `transcribe` with the take's voice as `stream`.\n- `mouth_noises` with that `stream`.\n- `silence` with `short` (the short's id), `mode: gaps` and `preset: tight`: the pauses\n  between the take's words. A short is cut tighter than a long video: Balanced leaves a\n  pause you hear at every cut.\n- `fillers` with that `stream` (after `fillers_review` if the user wants a careful pass).\n\nReport one line per pass. The user can review each in the Shorts tab (Transcript, Jump cuts,\nMouth noises) and undo.\n\n## 4. Read (automatic)\n\n- `transcript_get` with the take's voice as `stream`: the take's words with ids, at their\n  times on the short.\n- `transcript_get` for the long video, and `chapters` if it has them, to find where it\n  talks about the same thing. Its times are the video's timeline (what `videoS` means).\n\n## 5. Pick the footage (ask)\n\n**Only when something in the long video is related.** Often nothing is (the take tells\nsomething the video never showed): then skip this step and the long video's graphics in step\n6, say so in one line (\"nothing in the video matches; the take plays on its own\"), and go on.\nNever force footage that doesn't show what the take says.\n\nSplit the take into beats: the hook, each claim or step, the verdict or payoff. For each beat\nfind the stretch of the long video that **shows** it (a beat with nothing goes without):\n\n- Search the video's transcript for the same names and things (a place, a mission, a menu, a\n  setting). Where the video talked about it is usually where it was on screen.\n- Look before you pick: `frame_render` at a few seconds of the candidate (or `storyboard`) to\n  check the screen shows the thing, and favour action over menus, loading screens and still\n  desktop.\n- Each beat gets footage as long as its words; 3 to 8 s pieces read well, and a new piece every\n  sentence or two keeps a short moving. Don't reuse the same seconds twice in one short.\n- Fit the footage to its words your way, per piece: `speed` (1.25-2 when the action runs longer\n  than the words, 0.75 when it runs a little short), a shorter stretch (trim), or several pieces\n  in a row (a jump cut through a long action). Where the footage ends before the words, the\n  camera comes back by itself: don't stretch a piece to fill a gap. Footage sound is only the\n  video's game or desktop sound, never its microphone.\n- The hook may stay on the camera alone (the user's face sells the claim): leave it without\n  footage unless the user wants otherwise.\n- Not only the video: the user may give outside clips (a trailer, a news clip, B-roll). They\n  go into the project with `media_import`; place them with `media` (and `mediaS`) instead of\n  `sourceWord`.\n\nShow the plan as a list: the take's words (a few), the video time picked and what it shows.\nAsk for an OK or changes (automatic: go).\n\n## 6. Dress (ask)\n\nGraphics go on the take only once it is cut (step 3): on uncut words they play long, and the\napp warns when they would. Pick graphics for the take's words too. First the **long video's\nown graphics** (`graphics` lists them with where they play; `rules: false` when this conversation\nhas its rules already), only if one is related (none is\nwhen step 5 found nothing): where a beat retells a part of the video that had a graphic, reuse\nit (`graphic`, its id: a copy made for 9:16, its text changeable without touching the\nvideo's). Then new ones (`template` or `library`), or one of your own: a title card on the\nhook, a label per beat (\"MYTH #1\", \"TRUE\"/\"FALSE\" stamp, a name), news or a new feature the\nvideo lacks.\n\nPick how each one shows, with its kind, before it is made (it renders once, for that):\n`full` when the graphic is the point (a title card, a list to read, an end card); `screen`\n(split: the face above, the graphic below) when it explains while the face keeps talking;\n`overFace` (the face fills the frame, the graphic drawn over it) for a label, a stamp, a\ncallout or arrows: then write it as an overlay (no full background; the templates do this for\nyou as a panel at the bottom). Don't cover the face with full-frame graphics for long: keep\nthem short, or split. Each shows what its words say (the claim, the number, the name), not\njust the topic: a demonstration where they describe an action, a card for a quote or number\n(the graphics rules). Add them to the plan as a table (start, end, kind and template or own,\nmode, what the viewer sees, the words it sits on); ask for an OK (automatic: go).\n\n## 6b. Captions (automatic)\n\nOnce the take is cut, `more` with `tool: captions` and `args: {\"short\": <id>}` lists the\nshort's caption lines, numbered. Pick per line the one word that makes a viewer keep watching (a\nnumber, a name, the twist, the verdict, the thing being warned about), never a small word\n(\"the\", \"is\", \"and\"); a flat line gets none. Shape the lines in the same call: `split` a line\nthat reads as two thoughts (`{\"line\": 3, \"word\": \"but\"}`, the word the new line starts at),\n`join` a line too short to read alone (its number: it goes on the line before), `hide` a stray\nword or a false start. One call: `args: {\"short\": <id>, \"emphasis\": [{\"line\": 0, \"word\":\n\"never\"}, ...], \"split\": [...], \"join\": [...], \"hide\": [...]}`; line numbers are as listed\nbefore the call. These are the short's own (undo steps); the take's text stays shared.\n\nCamera push-ins at jump cuts are off. Only when the user asks for them: `library` (`kind:\npreset`, `op: set`, `set: {\"short\": {\"pushIns\": true}}`) turns them on for new shorts; the\nInspector's Video page in the Shorts tab (\"Push in at jump cuts\") for one short.\nEmphasis is drawn in the style's accent.\nHow the words come on (pop by default at 9:16) is the project's style (`library` `kind: style`).\n\n## 7. Put it under the take (automatic)\n\nOne `short_footage` call with `op: add`, a `reason`, and every item at once: it goes in as one\nundo step, listed in the Agent panel with Undo (no Accept card). Footage: `fromWord`/`toWord`\nfrom the take, and `sourceWord` (a word id from the video's transcript where the footage\nstarts; it must be one the video keeps) or `videoS`; its game or desktop sound plays ducked\nunder the voice, `sound: false` where it distracts; `speed` as planned. Graphics: `fromWord`\n(and `toWord`, else its own length) with `template`, `library` or `graphic`, `mode`, plus\n`name` and `variables`: `{\"tool\": \"short_footage\", \"args\": {\"short\": \"<id>\", \"op\": \"add\",\n\"reason\": \"...\", \"items\": [{\"fromWord\": \"w-3\", \"toWord\": \"w-9\", \"sourceWord\": \"w-120\"},\n{\"fromWord\": \"w-12\", \"template\": \"key-point\", \"mode\": \"full\", \"variables\": {...}}]}}`. Report\nthe summary it answers in a line. Graphics play one at a time: the app refuses a call whose\ngraphics would overlap, and says where (nothing is added). Then: `storyboard` with `short` to look at the frames, and fix what reads badly (a mode changed\nlater with `graphic_set` `short` and `slot` renders that graphic again):\n`graphic_set` with `short` moves (`moveToWord`, a word of the take) or lengthens (`lengthUs`) a\ngraphic on the short's timeline, `op: remove` with `fromS`/`toS` takes footage off. Footage and\nB-roll sound share one track: if the user finds it too loud or too quiet, `op: sound` with\n`volumeDb` (and `duckDb`, how far it drops under the voice).\n\nBefore you call the short done: `check` with `short`. It looks at each graphic's frames (the\nface, the captions, Shorts' and TikTok's bars). Fix what it finds, or tell the user why it stays.\n\n## 8. Export (ask)\n\nAsk \"Export the short now?\". On the go: `export` with `short` (its id; `\"shorts\"` for every\nshort made from a take, never `\"all\"`, which exports the clips too). It is written next to\nthe project as \"<project> - <title>.mp4\", 1080x1920. Answer with the path.\n",
+        "method": "# Preset: Shorts (from a take)\n\nA vertical short (9:16) told again for shorts: the user recorded a new take, a camera video\n(often with its own microphone), maybe a separate microphone file, or an AeroEdits recording,\nretelling one part of the long video (one myth, one tip, one step). The take is the short's\ncamera, voice and captions. It goes through the same process as any recording (transcribe,\nclean), then you pick the footage from the long video that shows what each sentence talks\nabout, so the action comes from the video while the take does the talking. Then graphics.\n\nStep by step by default; automatic when the user says so (\"auto\", \"no questions\"): then use\nthe defaults below, report in one message and go on. Export still waits for the user's go.\n\nThe shorts' own tools (`media_import`, `short_from_take`, `short_footage`, `shorts`, `faces`,\n`captions`) are behind `more`: call them with `tool` and `args` as shown below, straight away\n(`tool` alone only repeats their arguments). This is the Shorts tab: clips cut from the video (`clips`, the Clips tab) are another\nkind; never touch them here.\n\n## 1. Project (automatic)\n\n- `status`. The long video needs a transcript (that is how you find its footage): if it has\n  none, `transcribe` it (online, the language detected; as in the Tutorial preset). The\n  long video should be edited first: footage only comes from what its edit keeps.\n- `status` says how many shorts are already made (`shorts`, `op: list` the default, lists\n  them).\n\n## 2. The take (ask only if unclear)\n\n- If the user gave file paths, `media_import` them (all the take's files at once) into the\n  project that is open: `{\"tool\": \"media_import\", \"args\": {\"paths\": [\"<full path>\"]}}`. A .aero recording folder is a take too (its camera and microphone come\n  in together): import it, never `open` it or `create` a project from it.\n  Otherwise the take is already in Media: `project_info` lists the media; the take is what\n  the user names, else the newest imported files.\n- `short_from_take` with a `title` (under 60 characters, also the file name), `media` (the\n  take's file ids: the app tells the camera from the microphone; a separate microphone wins\n  over the camera's own) and `idea` (one line: what the user said the take is about):\n  `{\"tool\": \"short_from_take\", \"args\": {\"title\": \"...\", \"media\": [\"<id>\"], \"idea\": \"...\"}}`. With no\n  title given, make one from that; when the user said nothing about it, name it after the\n  transcript (`shorts` with `op: rename`), never after the video. Pass on what it says about lining the camera\n  up with the voice; if the match was weak, tell the user to check the lip sync.\n- `faces`, so the camera is framed on the face (it waits until it is found).\n\n## 3. Transcribe and clean the take (automatic)\n\nThe same passes as the long video's cleanup, on the take short's own timeline:\n\n- `transcribe` with the take's voice as `stream`.\n- `mouth_noises` with that `stream`.\n- `silence` with `short` (the short's id), `mode: gaps` and `preset: tight`: the pauses\n  between the take's words. A short is cut tighter than a long video: Balanced leaves a\n  pause you hear at every cut.\n- `fillers` with that `stream` (after `fillers_review` if the user wants a careful pass).\n\nReport one line per pass. The user can review each in the Shorts tab (Transcript, Jump cuts,\nMouth noises) and undo.\n\n## 4. Read (automatic)\n\n- `transcript_get` with the take's voice as `stream`: the take's words with ids, at their\n  times on the short.\n- `transcript_get` for the long video, and `chapters` if it has them, to find where it\n  talks about the same thing. Its times are the video's timeline (what `videoS` means).\n\n## 5. Pick the footage (ask)\n\n**Only when something in the long video is related.** Often nothing is (the take tells\nsomething the video never showed): then skip this step and the long video's graphics in step\n6, say so in one line (\"nothing in the video matches; the take plays on its own\"), and go on.\nNever force footage that doesn't show what the take says.\n\nSplit the take into beats: the hook, each claim or step, the verdict or payoff. For each beat\nfind the stretch of the long video that **shows** it (a beat with nothing goes without):\n\n- Search the video's transcript for the same names and things (a place, a mission, a menu, a\n  setting). Where the video talked about it is usually where it was on screen.\n- Look before you pick: `frame_render` at a few seconds of the candidate (or `storyboard`) to\n  check the screen shows the thing, and favour action over menus, loading screens and still\n  desktop.\n- Each beat gets footage as long as its words; 3 to 8 s pieces read well, and a new piece every\n  sentence or two keeps a short moving. Don't reuse the same seconds twice in one short.\n- Fit the footage to its words your way, per piece: `speed` (1.25-2 when the action runs longer\n  than the words, 0.75 when it runs a little short), a shorter stretch (trim), or several pieces\n  in a row (a jump cut through a long action). Where the footage ends before the words, the\n  camera comes back by itself: don't stretch a piece to fill a gap. Footage sound is only the\n  video's game or desktop sound, never its microphone.\n- The hook may stay on the camera alone (the user's face sells the claim): leave it without\n  footage unless the user wants otherwise.\n- Not only the video: the user may give outside clips (a trailer, a news clip, B-roll). They\n  go into the project with `media_import`; place them with `media` (and `mediaS`) instead of\n  `sourceWord`.\n\nShow the plan as a list: the take's words (a few), the video time picked and what it shows.\nAsk for an OK or changes (automatic: go).\n\n## 6. Dress (ask)\n\nGraphics go on the take only once it is cut (step 3): on uncut words they play long, and the\napp warns when they would. Pick graphics for the take's words too. First the **long video's\nown graphics** (`graphics` lists them with where they play; `rules: false` when this conversation\nhas its rules already), only if one is related (none is\nwhen step 5 found nothing): where a beat retells a part of the video that had a graphic, reuse\nit (`graphic`, its id: a copy made for 9:16, its text changeable without touching the\nvideo's). Then new ones (`template` or `library`), or one of your own: a title card on the\nhook, a label per beat (\"MYTH #1\", \"TRUE\"/\"FALSE\" stamp, a name), news or a new feature the\nvideo lacks.\n\nPick how each one shows, with its kind, before it is made (it renders once, for that):\n`full` when the graphic is the point (a title card, a list to read, an end card); `screen`\n(split: the face above, the graphic below) when it explains while the face keeps talking;\n`overFace` (the face fills the frame, the graphic drawn over it) for a label, a stamp, a\ncallout or arrows, 6 words at most (the app sends more to `screen`): then write it as an overlay (no full background; the templates do this for\nyou as a panel at the bottom). Don't cover the face with full-frame graphics for long: keep\nthem short, or split. Each shows what its words say (the claim, the number, the name), not\njust the topic: a demonstration where they describe an action, a card for a quote or number\n(the graphics rules). Add them to the plan as a table (start, end, kind and template or own,\nmode, what the viewer sees, the words it sits on); ask for an OK (automatic: go).\n\n## 6b. Captions (automatic)\n\nOnce the take is cut, `more` with `tool: captions` and `args: {\"short\": <id>}` lists the\nshort's caption lines, numbered. Pick per line the one word that makes a viewer keep watching (a\nnumber, a name, the twist, the verdict, the thing being warned about), never a small word\n(\"the\", \"is\", \"and\"); a flat line gets none. Shape the lines in the same call: `split` a line\nthat reads as two thoughts (`{\"line\": 3, \"word\": \"but\"}`, the word the new line starts at),\n`join` a line too short to read alone (its number: it goes on the line before), `hide` a stray\nword or a false start. One call: `args: {\"short\": <id>, \"emphasis\": [{\"line\": 0, \"word\":\n\"never\"}, ...], \"split\": [...], \"join\": [...], \"hide\": [...]}`; line numbers are as listed\nbefore the call. These are the short's own (undo steps); the take's text stays shared.\n\nCamera push-ins at jump cuts are off. Only when the user asks for them: `library` (`kind:\npreset`, `op: set`, `set: {\"short\": {\"pushIns\": true}}`) turns them on for new shorts; the\nInspector's Video page in the Shorts tab (\"Push in at jump cuts\") for one short.\nEmphasis is drawn in the style's accent.\nHow the words come on (pop by default at 9:16) is the project's style (`library` `kind: style`).\n\n## 7. Put it under the take (automatic)\n\nOne `short_footage` call with `op: add`, a `reason`, and every item at once: it goes in as one\nundo step, listed in the Agent panel with Undo (no Accept card). Footage: `fromWord`/`toWord`\nfrom the take, and `sourceWord` (a word id from the video's transcript where the footage\nstarts; it must be one the video keeps) or `videoS`; its game or desktop sound plays ducked\nunder the voice, `sound: false` where it distracts; `speed` as planned. Graphics: `fromWord`\n(and `toWord`, else its own length) with `template`, `library` or `graphic`, `mode`, plus\n`name` and `variables`: `{\"tool\": \"short_footage\", \"args\": {\"short\": \"<id>\", \"op\": \"add\",\n\"reason\": \"...\", \"items\": [{\"fromWord\": \"w-3\", \"toWord\": \"w-9\", \"sourceWord\": \"w-120\"},\n{\"fromWord\": \"w-12\", \"template\": \"key-point\", \"mode\": \"full\", \"variables\": {...}}]}}`. Report\nthe summary it answers in a line. Graphics play one at a time: the app refuses a call whose\ngraphics would overlap, and says where (nothing is added). Then: `storyboard` with `short` to look at the frames, and fix what reads badly (a mode changed\nlater with `graphic_set` `short` and `slot` renders that graphic again):\n`graphic_set` with `short` moves (`moveToWord`, a word of the take) or lengthens (`lengthUs`) a\ngraphic on the short's timeline, `op: remove` with `fromS`/`toS` takes footage off. Footage and\nB-roll sound share one track: if the user finds it too loud or too quiet, `op: sound` with\n`volumeDb` (and `duckDb`, how far it drops under the voice).\n\nBefore you call the short done: `check` with `short`. It looks at each graphic's frames (the\nface, the captions, Shorts' and TikTok's bars). Fix what it finds, or tell the user why it stays.\n\n## 8. Export (ask)\n\nAsk \"Export the short now?\". On the go: `export` with `short` (its id; `\"shorts\"` for every\nshort made from a take, never `\"all\"`, which exports the clips too). It is written next to\nthe project as \"<project> - <title>.mp4\", 1080x1920. Answer with the path.\n",
         "name": "Shorts",
         "preset": {
           "choices": {
@@ -3262,7 +2796,7 @@
           }
         },
         "rules": "",
-        "summary": "Clips (built in)\nFor: Vertical clips cut from the edited video: the best moments of its transcript in the split-screen look, captions on.\nLook: style App\nSteps: export quality high, resolution 1080p\nSettings: audio match takes on, normalize on; captions enabled on, max words 3; layout aspect ratio 9:16\nA new short starts with: captions on\nMethod: 84 lines; the user's rules: 0 lines"
+        "summary": "Clips (built in)\nFor: Vertical clips cut from the edited video: the best moments of its transcript in the split-screen look, captions on.\nLook: style App\nSteps: export quality high, resolution 1080p\nSettings: audio match takes on, normalize on; captions enabled on, max words 3; layout aspect ratio 9:16\nA new short starts with: captions on\nMethod: 90 lines; the user's rules: 0 lines"
       },
       {
         "builtin": true,
@@ -3406,7 +2940,7 @@
             }
           ],
           "short": {},
-          "style": "Broadsheet",
+          "style": "Afterglow",
           "values": {
             "audio": {
               "musicUnderSpeechDb": 18.0,
@@ -3415,7 +2949,7 @@
           }
         },
         "rules": "",
-        "summary": "Faceless long (built in)\nFor: A faceless long video (16:9, 5 to 8 minutes) made from one story: checked research, a reviewed script, generated narration and graphics.\nLook: style Broadsheet\nSteps: export quality high, resolution 1080p; music on (query calm); opening on (sound hit-soft)\nGraphics for: headline, source, claim, comparison, trend, history, number, sequence, stack, change, person, two sides, share, picture, consequence\nFaceless genre: facts story, narrated script, narrator voice, shots by graphics, still, 5-8 s a shot\nSettings: audio music under speech db 18.0, normalize on\nMethod: 213 lines; the user's rules: 0 lines"
+        "summary": "Faceless long (built in)\nFor: A faceless long video (16:9, 5 to 8 minutes) made from one story: checked research, a reviewed script, generated narration and graphics.\nLook: style Afterglow\nSteps: export quality high, resolution 1080p; music on (query calm); opening on (sound hit-soft)\nGraphics for: headline, source, claim, comparison, trend, history, number, sequence, stack, change, person, two sides, share, picture, consequence\nFaceless genre: facts story, narrated script, narrator voice, shots by graphics, still, 5-8 s a shot\nSettings: audio music under speech db 18.0, normalize on\nMethod: 213 lines; the user's rules: 0 lines"
       },
       {
         "builtin": true,
@@ -3559,7 +3093,7 @@
             }
           ],
           "short": {},
-          "style": "Broadsheet",
+          "style": "Afterglow",
           "values": {
             "audio": {
               "musicUnderSpeechDb": 18.0,
@@ -3575,12 +3109,12 @@
           }
         },
         "rules": "",
-        "summary": "Faceless short (built in)\nFor: A faceless short (9:16, 30 to 58 seconds): one surprising idea from checked research, generated narration, graphics and captions.\nLook: style Broadsheet\nSteps: export quality high, resolution 1080p; music on (query calm); opening on (sound hit-soft)\nGraphics for: headline, source, claim, comparison, trend, history, number, sequence, stack, change, person, two sides, share, picture, consequence\nFaceless genre: facts story, narrated script, narrator voice, shots by graphics, still, 5-8 s a shot\nSettings: audio music under speech db 18.0, normalize on; captions enabled on, max words 3; layout aspect ratio 9:16\nMethod: 206 lines; the user's rules: 0 lines"
+        "summary": "Faceless short (built in)\nFor: A faceless short (9:16, 30 to 58 seconds): one surprising idea from checked research, generated narration, graphics and captions.\nLook: style Afterglow\nSteps: export quality high, resolution 1080p; music on (query calm); opening on (sound hit-soft)\nGraphics for: headline, source, claim, comparison, trend, history, number, sequence, stack, change, person, two sides, share, picture, consequence\nFaceless genre: facts story, narrated script, narrator voice, shots by graphics, still, 5-8 s a shot\nSettings: audio music under speech db 18.0, normalize on; captions enabled on, max words 3; layout aspect ratio 9:16\nMethod: 206 lines; the user's rules: 0 lines"
       },
       {
         "builtin": true,
         "folder": null,
-        "method": "# Preset: GTA 6\n\nA GTA 6 gameplay video, long form (16:9), myths first: a tight cut, captions and hits,\nwith this preset's graphics (its `kinds`) for each myth and its verdict. Run the steps in order, with one\nline to the user after each action.\nFor the goal: dead time out, something new on screen at least every 4 s (the choices' `pace`),\nevery myth opened, typed and settled, every big moment hit.\nWords on screen are in the video's language (Greek now, English too): \"Μύθος #3\",\n\"ΚΑΤΑΡΡΙΦΘΗΚΕ\" / \"ΙΣΧΥΕΙ\", or \"Myth #3\", \"Busted\" / \"Confirmed\".\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Review depth is the choices' `review`.\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`, then `scan`. Tell the user the length and what the recording has. The\n  player's speech decides the cuts, so its \"Gaps between words\" line is the estimate, not the\n  one keeping game moments.\n\n## 2. Transcription (automatic)\n\n`transcribe` the microphone only (`stream` its key), never the game sound. Default\n`provider: auto`. Fix sure mishearings with `transcript_fix`; never cut them.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order, as the choices hold them (tight by default).\n<!-- steps -->\nFor each pass ask in one line (\"Gaps (tight, by speech): 80 pauses, 4:02 in all. Cut?\nyes / gentler / skip\"), always offering \"do the rest automatically\".\n<!-- /steps -->\nAutomatic: `guard: true` on `mouth_noises` only. A cut by speech takes out much of a gameplay\nrecording, which the guard would hold: dry-run gaps and fillers (`apply: false`), then apply.\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` 0.6 (tight).\n2. **Gaps between words:** `silence` with `mode: gaps`, `preset: tight`, once for each\n   microphone (`stream`). The speech alone decides: never `protect` the game sound. If a myth's\n   only proof is in a stretch with no words, say where in the line.\n3. **Fillers and retakes:** `fillers` cut (`kinds: [\"filler\", \"drink\"]`),\n   retakes dry-run first (`kinds: [\"retake\"]`, `apply: false`). Shouting at the game is not a\n   retake. `fillers` ends with sentences said twice in other words: read each pair, show\n   the user those that mean the same, and cut the one they drop with `propose_cuts`.\n   Verdicts and their recap stay.\n4. **Camera punch-ins** (only with a camera): `layouts` `op: pick` with `apply: false`, then\n   apply. This preset shows the camera while the player talks and the hands rest 2 s, then\n   punches in on the face (`pick.paced`, 6 shots a minute), and the game alone while they are\n   quiet.\n5. **No mouse zooms.** The hype pass zooms on the moments instead.\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask when fillers and retakes would cut more than a quarter of the video, or a pass\nreports an error. Gaps have no limit: a gameplay recording is mostly pauses.\n\n## 5. Moments and hype (automatic, after the last cut)\n\nAs the choices' `moments` say. A cut clears the moments, so these come after every cut.\n1. `moments` `op: find` (`ai: false` when the choices or the user want no paid call). Pass on\n   the counts by kind in a line.\n2. `moments` `op: hype`: one proposed batch (sounds, snap zooms, shakes, pop words), as dense as\n   the style's `sound` (`perMinute`, `gapS`) allows. Say how many of each.\n\n## 6. Myths (automatic, after the hype pass)\n\nFind each myth in the transcript: where it is first said, the test, and every line that settles\nit (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict\neach time (\"ούτε αυτός ο μύθος ισχύει\"). Look at a frame at each verdict: a stamp never covers\nthe player's face. The myths are the player's to pick: say so when several in a row have the same\nanswer or are weak, and which stronger one or other order would help; reorder only on their yes.\nEvery graphic brings its own sound (the answer names it): add none by hand,\nexcept where the user wants another. Then:\n1. `parts` with every myth: `title` in a short line, `atWord` where it is first said, `answers`\n   (`atWord` the settling word, `isTrue`), `number` on the first one if the video does not start\n   at 1. The app places each one's opening, card, build-up, verdict, sounds and chapter. To\n   correct one, send the whole list again.\n2. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:\n   image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,\n   4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over\n   gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.\n3. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a\n   new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the\n   video; `scratch-hit` under a `check-verdict` cross. Never on a title.\n4. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for\n   every line one fits, none used twice; about one a minute is normal. Two kinds:\n   - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`\n     `kind: meme`, the user's own first; the list marks what this video has already).\n   - A line that names or explains something the gameplay does not show (money, police, a\n     crash, a city, waiting): footage (`source_search` `stock`: two or three plain English\n     words for the picture, the best of the previews). `media_import` `stock` proposes the\n     picks, then `propose_edit` `broll` places them. No Pexels key: say it is free and where\n     to add it, and go on with the reaction clips.\n   Show one list: the time, the words said, the clip and what it shows. Under it, the lines\n   where nothing fits, each with the picture that would: that is what to add to the library\n   next. Place only what the user keeps. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice\n   carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.\n5. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like\n   on the same moments, 4 to 9 dB under the voice, never two together.\n\nHow many: about 10 graphics a minute, stickers, cards and verdicts together, is the usual\npace. A guide, not a target: fewer where nothing fits, more in a wild stretch.\n\nDark night gameplay is brightened only when the user asks: the style's\n`frame.screen.grade.exposure`, in stops (0.5 to 1); it changes the whole video.\n\nIn a 9:16 short: `captionMaxWords` 1 and `captionSpot` `seam` (one word, on the line between face\nand game). The `myth-card` with `look` `strip` over the screen's part, from the first word to the\nsettling one (`untilUs`). `effects` `verdict` on the settling word (red `#E5262E` for busted), no\nstamp on it. On a big fail `fail_face`, once or twice. At the peak the game fills the frame\n(`layouts`, the screen only) for 1 to 3 s, then the split returns. A how-to's buttons: `pad-buttons`.\n\n## 7. Captions and music (automatic)\n\n- Captions are on, at most 5 words a line, centred, the word being said in gold: nothing to\n  mark, unless the user wants key lines only (`settings` `area: captions` `keyLinesOnly`): then\n  give an emphasis word to each myth's claim, verdict, joke, shout and question, about a third\n  of the time. The game's own subtitles don't matter. Where a\n  split hides a \"not\" (a verdict's \"ούτε\", \"δεν\"), put it back on the verdict's line.\n- Music bed, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`,\n  pick one, then `op: use` with `atUs: 0`. It ducks under the voice (set audio\n  `musicUnderSpeechDb` 12 first). It runs through verdicts; stop it dead on a death or fail\n  screen and bring it back on the verdict. Name it to the user.\n\n## 8. Chapters (automatic, last edit)\n\n`parts` made one per myth. If anything was cut since, send its list again.\n\n## 9. Check, status and summary (automatic)\n\n`check` and fix what it offers in automatic mode. Fill each \"Nothing changes on screen\" with a\nsnap zoom, `cam_punch`, sticker or cut; for each \"Long stretch with no talking\" speed it up\n(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. `storyboard`, `status`, then sum up under\n**Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,\nthen **Still open**.\n\n## 10. Export (ask)\n\nAsk before exporting; `preset` with this `name` and `part: \"export\"` gives the export steps.\n\n## 11. Keep what worked (ask, once)\n\nWhen the user is happy, ask once whether to save this as a workflow (`library` `kind:\npreset`, `op: save`). Never save one unasked.\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`).\n<!-- /nochoices -->\n<!-- /steps -->\n",
+        "method": "# Preset: GTA 6\n\nA GTA 6 gameplay video, long form (16:9), myths first: a tight cut, captions and hits,\nwith this preset's graphics (its `kinds`) for each myth and its verdict. Run the steps in order, with one\nline to the user after each action.\nFor the goal: dead time out, something new on screen at least every 4 s (the choices' `pace`),\nevery myth opened, typed and settled, every big moment hit.\nWords on screen are in the video's language (Greek now, English too): \"Μύθος #3\",\n\"ΚΑΤΑΡΡΙΦΘΗΚΕ\" / \"ΙΣΧΥΕΙ\", or \"Myth #3\", \"Busted\" / \"Confirmed\".\n\n<!-- steps -->\nStep by step by default; automatic (the rules' Automatically) when the user says so, at the\nstart or at any point (\"same as last time\" too). Review depth is the choices' `review`.\n<!-- /steps -->\n<!-- auto -->\nYou are running it automatically (the rules' Automatically); also stop and ask when a result\nlooks wrong (step 4). The review is fast unless the choices say thorough.\n<!-- /auto -->\n\n## 1. Project (automatic)\n\n- Given a recording (a `.aero` folder): `create` with the project name and `recording`.\n  Otherwise work on the open project.\n- `status`, then `scan`. Tell the user the length and what the recording has. The\n  player's speech decides the cuts, so its \"Gaps between words\" line is the estimate, not the\n  one keeping game moments.\n\n## 2. Transcription (automatic)\n\n`transcribe` the microphone only (`stream` its key), never the game sound. Default\n`provider: auto`. Fix sure mishearings with `transcript_fix`; never cut them.\n\n## 3. Cleanup, one pass at a time\n\nThe passes below, in this order, as the choices hold them (tight by default).\n<!-- steps -->\nFor each pass ask in one line (\"Gaps (tight, by speech): 80 pauses, 4:02 in all. Cut?\nyes / gentler / skip\"), always offering \"do the rest automatically\".\n<!-- /steps -->\nAutomatic: `guard: true` on `mouth_noises` only. A cut by speech takes out much of a gameplay\nrecording, which the guard would hold: dry-run gaps and fillers (`apply: false`), then apply.\n\n1. **Mouth noises:** `mouth_noises` with `sensitivity` 0.6 (tight).\n2. **Gaps between words:** `silence` with `mode: gaps`, `preset: tight`, once for each\n   microphone (`stream`). The speech alone decides: never `protect` the game sound.\n   Before the cut, find the moments where the picture carries it with no\n   words: a fall, a crash, a shot, a throw, a jump, a death screen, a myth's only proof. Look for\n   them where the lines before and after set one up (\"let's see\", \"whoa\"), check frames, and show\n   the user the list with times; laughs and screams stay by themselves. Look too at loud spots\n   inside the planned gaps: a shout the transcript missed. Cut, then put the agreed ones back in one\n   `propose_edit`: `restoreCuts` on the microphone clip before each, then `deleteRange` for the dull\n   part of a long one. Look at a frame of each afterwards and say all are there.\n3. **Fillers and retakes:** `fillers` cut (`kinds: [\"filler\", \"drink\"]`),\n   retakes dry-run first (`kinds: [\"retake\"]`, `apply: false`). Shouting at the game is not a\n   retake. `fillers` ends with sentences said twice in other words: read each pair, show\n   the user those that mean the same, and cut the one they drop with `propose_cuts`.\n   Verdicts and their recap stay.\n   **Before cutting a repeat or a false start:** read the line as it will sound without it (an \"it is\" must\n   not end up about something else). Of two copies cut the one with a pause on both sides, and never cut a word that runs\n   straight into the next. A joke said again, a shout and panic stay, also when the app flags them.\n   Then read once more for what is left.\n4. **Camera shots** (only with a camera, after the last cut): `moments` `op: find` with `ai: false`,\n   then `layouts` `op: pick` with `apply: false`. The app picks, from what is said: the face full\n   screen on reactions (it always moves; the corner camera never zooms), side by side and the tall\n   card in turn on explanations, the game alone in silence; about one change a minute. Then:\n   - Look at a frame of each. Drop a face or a tall card that hides a test, its proof or the action.\n   - Add what only you can read: a joke on themself (full face), and side by side where the\n     game and the face matter at once (falling, hands on the head). Whole lines, from one cut to another.\n   - Show the list with times and the words said. Apply what the user keeps, adding yours with `add`.\n5. **No mouse zooms.** The hype pass zooms on the moments instead.\n\n## 4. When a result looks wrong (also in automatic)\n\nStop and ask when fillers and retakes would cut more than a quarter of the video, or a pass\nreports an error. Gaps have no limit: a gameplay recording is mostly pauses.\n\n## 5. Moments and hype (automatic, after the last cut)\n\nAs the choices' `moments` say. A cut clears the moments, so these come after every cut.\n1. `moments` `op: find` again, for the jokes (`ai: false` when the choices or the user want no paid call). Pass on\n   the counts by kind in a line.\n2. `moments` `op: hype`: one proposed batch (sounds, snap zooms, shakes, pop words), as dense as\n   the style's `sound` (`perMinute`, `gapS`) allows. Say how many of each.\n\n## 6. Myths (automatic, after the hype pass)\n\nFind each myth in the transcript: where it is first said, the test, and every line that settles\nit (busted or confirmed). A myth called busted, then tested again somewhere else, gets a verdict\neach time (\"ούτε αυτός ο μύθος ισχύει\"). Look at a frame at each verdict: a stamp never covers\nthe player's face. The myths are the player's to pick: say so when several in a row have the same\nanswer or are weak, and which stronger one or other order would help; reorder only on their yes.\nEvery graphic brings its own sound (the answer names it): add none by hand,\nexcept where the user wants another. Then:\n1. `parts` with every myth: `title` in a short line, `atWord` where it is first said, `answers`\n   (`atWord` the settling word, `isTrue`), `number` on the first one if the video does not start\n   at 1. The app places each one's opening, card, build-up, verdict, sounds and chapter. To\n   correct one, send the whole list again.\n2. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:\n   image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,\n   4 to 6 a minute: `cam_punch` where the camera is large, `snap_zoom` over\n   gameplay, its small `box` in the corner the camera sits in, so the camera stays whole.\n3. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a\n   new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the\n   video; `scratch-hit` under a `check-verdict` cross. Never on a title.\n4. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for\n   every line one fits, none used twice; about one a minute is normal. Two kinds:\n   - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`\n     `kind: meme`, the user's own first; the list marks what this video has already).\n   - A line that names or explains something the gameplay does not show (money, police, a\n     crash, a city, waiting): footage (`source_search` `stock`: two or three plain English\n     words for the picture, the best of the previews). `media_import` `stock` proposes the\n     picks, then `propose_edit` `broll` places them. No Pexels key: say it is free and where\n     to add it, and go on with the reaction clips.\n   Show one list: the time, the words said, the clip and what it shows. Under it, the lines\n   where nothing fits, each with the picture that would: that is what to add to the library\n   next. Place only what the user keeps. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice\n   carrying on. Never over a card, a verdict or the thing being tested; not where a sticker is.\n5. Joke sounds (`library` `kind: sound`): boom-meme, boing, crowd-laugh, crickets and the like\n   on the same moments, 4 to 9 dB under the voice, never two together.\n\nHow many: about 10 graphics a minute, stickers, cards and verdicts together, is the usual\npace. A guide, not a target: fewer where nothing fits, more in a wild stretch.\n\nDark night gameplay is brightened only when the user asks: the style's\n`frame.screen.grade.exposure`, in stops (0.5 to 1); it changes the whole video.\n\nIn a 9:16 short: `captionMaxWords` 1 and `captionSpot` `seam` (one word, on the line between face\nand game). The `myth-card` with `look` `strip` over the screen's part, from the first word to the\nsettling one (`untilUs`). `effects` `verdict` on the settling word (red `#E5262E` for busted), no\nstamp on it. On a big fail `fail_face`, once or twice. At the peak the game fills the frame\n(`layouts`, the screen only) for 1 to 3 s, then the split returns. A how-to's buttons: `pad-buttons`.\n\n## 7. Captions and music (automatic)\n\n- Captions are on, at most 5 words a line, centred, the word being said in gold: nothing to\n  mark, unless the user wants key lines only (`settings` `area: captions` `keyLinesOnly`): then\n  give an emphasis word to each myth's claim, verdict, joke, shout and question, about a third\n  of the time. The game's own subtitles don't matter. Where a\n  split hides a \"not\" (a verdict's \"ούτε\", \"δεν\"), put it back on the verdict's line.\n- Music bed, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`,\n  pick one, then `op: use` with `atUs: 0`. The app sets its level, the\n  game's and the effects' against the voice (`voiceOnTopDb`): don't mix them by hand. It runs through verdicts; stop it dead on a death or fail\n  screen and bring it back on the verdict. Name it to the user.\n\n## 8. Chapters (automatic, last edit)\n\n`parts` made one per myth. If anything was cut since, send its list again.\n\n## 9. Check, status and summary (automatic)\n\n`check` and fix what it offers in automatic mode. Fill each \"Nothing changes on screen\" with a\nsnap zoom, `cam_punch`, sticker or cut; for each \"Long stretch with no talking\" speed it up\n(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. `storyboard`, `status`, then sum up under\n**Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,\nthen **Still open**.\n\n## 10. Export (ask)\n\nAsk before exporting; `preset` with this `name` and `part: \"export\"` gives the export steps.\n\n## 11. Keep what worked (ask, once)\n\nWhen the user is happy, ask once whether to save this as a workflow (`library` `kind:\npreset`, `op: save`). Never save one unasked.\n<!-- steps -->\n<!-- nochoices -->\nAfter the passes, save the user's answers as the preset's choices with `library` (`kind:\npreset`, `op: set`, `set: {\"choices\": {...}}`).\n<!-- /nochoices -->\n<!-- /steps -->\n",
         "name": "GTA 6",
         "preset": {
           "choices": {
@@ -3695,12 +3229,25 @@
               "trigger": "The biggest hits: a crash or a fall (scratch-hit under a cross)."
             }
           ],
+          "parts": [
+            {
+              "buildUp": true,
+              "card": "myth",
+              "chapter": true,
+              "kind": "myth",
+              "opener": "myth opener",
+              "quickVerdict": "quick verdict",
+              "verdict": "verdict"
+            }
+          ],
           "short": {},
           "style": "GTA 6",
           "values": {
             "audio": {
               "matchTakes": true,
-              "normalize": true
+              "musicUnderSpeechDb": 12,
+              "normalize": true,
+              "voiceOnTopDb": 15
             },
             "captions": {
               "clearCamera": false,
@@ -3720,22 +3267,21 @@
               "windowCrop": false
             },
             "layouts": {
+              "moveFaces": true,
               "pick": {
-                "cursorMovesAreActivity": false,
-                "idleMs": 2000,
-                "minRestMs": 2000,
-                "paced": true,
                 "quiet": true,
-                "quietMinMs": 3000,
-                "rest": true,
-                "shotsPerMinute": 6
+                "quietMinMs": 3500,
+                "reactions": true,
+                "rest": false,
+                "rotate": true,
+                "shotsPerMinute": 3
               },
               "transitionMs": 0
             }
           }
         },
         "rules": "",
-        "summary": "GTA 6 (built in)\nFor: A GTA 6 gameplay video (myths first), long form (16:9), Greek or English: a tight cut by the speech, captions and hits, with a swoosh wipe and a typed card for each myth, a verdict stamp or blinking check, stickers, and a change on screen every few seconds.\nLook: style GTA 6\nSteps: chapters on; export quality high, resolution 1080p; fillers on; gaps on (preset tight); graphics on (per minute 3, placements full, overlay, sounds on); layouts on; moments on (ai on); mouth noises on (preset tight); music on (query energetic); pace change every s 4, quiet s 8; review fast; silence off; zooms off\nGraphics for: myth opener, myth, verdict, quick verdict, reaction, cut hit, buttons, big hit\nSettings: audio match takes on, normalize on; captions clear camera off, enabled on, font size pct 4.5, max words 4, min on screen ms 600, punctuation off, uppercase on; layout screen crop bottom 0.0, screen crop left 0.0, screen crop right 0.0, screen crop top 0.0, screen scale pct 100.0, window crop off; layouts cursor moves are activity off, idle ms 2000, min rest ms 2000, paced on, quiet on, quiet min ms 3000, rest on, shots per minute 6, transition ms 0\nMethod: 131 lines; the user's rules: 0 lines"
+        "summary": "GTA 6 (built in)\nFor: A GTA 6 gameplay video (myths first), long form (16:9), Greek or English: a tight cut by the speech, captions and hits, with a swoosh wipe and a typed card for each myth, a verdict stamp or blinking check, stickers, and a change on screen every few seconds.\nLook: style GTA 6\nSteps: chapters on; export quality high, resolution 1080p; fillers on; gaps on (preset tight); graphics on (per minute 10, placements full, overlay, sounds on); layouts on; moments on (ai on); mouth noises on (preset tight); music on (query energetic); pace change every s 4, quiet s 8; review fast; silence off; zooms off\nGraphics for: myth opener, myth, verdict, quick verdict, reaction, cut hit, buttons, big hit\nSettings: audio match takes on, music under speech db 12, normalize on, voice on top db 15; captions clear camera off, enabled on, font size pct 4.5, max words 4, min on screen ms 600, punctuation off, uppercase on; layout screen crop bottom 0.0, screen crop left 0.0, screen crop right 0.0, screen crop top 0.0, screen scale pct 100.0, window crop off; layouts move faces on, quiet on, quiet min ms 3500, reactions on, rest off, rotate on, shots per minute 3, transition ms 0\nMethod: 142 lines; the user's rules: 0 lines"
       }
     ],
     "projectPreset": "Tutorial",
@@ -3805,7 +3351,7 @@
         "endUs": 2350000,
         "startUs": 100000,
         "text": "Today we cut the pauses out.",
-        "trackId": "rec-f76e2311d2a4.mic",
+        "trackId": "rec-48b82fd7d4a5.mic",
         "wordIds": [
           "w-0",
           "w-1",
@@ -3827,7 +3373,7 @@
         "endUs": 5300000,
         "startUs": 4100000,
         "text": "Like this.",
-        "trackId": "rec-f76e2311d2a4.mic",
+        "trackId": "rec-48b82fd7d4a5.mic",
         "wordIds": [
           "w-6",
           "w-7"
@@ -3838,7 +3384,7 @@
         ]
       }
     ],
-    "trackId": "rec-f76e2311d2a4.mic"
+    "trackId": "rec-48b82fd7d4a5.mic"
   },
   "project_check": {
     "durationUs": 6000000,
@@ -3881,13 +3427,13 @@
   "project_spend": {
     "latest": [
       {
-        "at": "2026-12-24T09:30:48.586841100+00:00",
+        "at": "2026-12-25T22:26:23.412070500+00:00",
         "note": "gpt-5 launch",
         "provider": "Treg",
         "step": "Web search"
       },
       {
-        "at": "2026-12-24T09:30:48.573842500+00:00",
+        "at": "2026-12-25T22:26:23.404856300+00:00",
         "costUsd": 0.07,
         "note": "robot mid-stride",
         "provider": "OpenRouter",
@@ -3920,8 +3466,8 @@
           "unknown": 1
         }
       },
-      "firstAt": "2026-12-24T09:30:48.573842500+00:00",
-      "lastAt": "2026-12-24T09:30:48.586841100+00:00",
+      "firstAt": "2026-12-25T22:26:23.404856300+00:00",
+      "lastAt": "2026-12-25T22:26:23.412070500+00:00",
       "total": {
         "calls": 2,
         "knownUsd": 0.07,
@@ -4536,7 +4082,7 @@
       106,
       107
     ],
-    "trackId": "rec-f76e2311d2a4.mic"
+    "trackId": "rec-48b82fd7d4a5.mic"
   },
   "project_zoom_suggestions": {
     "config": {
@@ -4569,7 +4115,7 @@
   },
   "proposals_list": {
     "batches": [],
-    "projectHandle": "5099b41d-5aac-4c44-94aa-4b030b2d0b86",
+    "projectHandle": "e5a373ee-d698-4b36-b50f-3184897e43ef",
     "revision": 1
   },
   "publish_package": {
@@ -4593,7 +4139,7 @@
         "source": "Freesound 423799 (ch_ase)"
       },
       "name": "Soft whoosh",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\whoosh-soft.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\whoosh-soft.flac",
       "peakUs": 832645,
       "tags": [
         "whoosh",
@@ -4611,7 +4157,7 @@
         "source": "Freesound 449996 (DJT4NN3R)"
       },
       "name": "Short whoosh",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\whoosh-short.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\whoosh-short.flac",
       "peakUs": 208854,
       "tags": [
         "whoosh",
@@ -4628,7 +4174,7 @@
         "source": "Freesound 733905 (velcronator)"
       },
       "name": "Fast whoosh",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\whoosh-fast.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\whoosh-fast.flac",
       "peakUs": 51479,
       "tags": [
         "whoosh",
@@ -4646,7 +4192,7 @@
         "source": "Freesound 486234 (BennettFilmTeacher)"
       },
       "name": "Whip whoosh",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\whoosh-whip.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\whoosh-whip.flac",
       "peakUs": 83666,
       "tags": [
         "whoosh",
@@ -4665,7 +4211,7 @@
         "source": "Freesound 685256 (syntheffects)"
       },
       "name": "Short riser",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\riser-short.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\riser-short.flac",
       "peakUs": 2387458,
       "tags": [
         "riser",
@@ -4684,7 +4230,7 @@
         "source": "Freesound 511871 (AudioPapkin)"
       },
       "name": "Riser into a hit",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\riser-hit.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\riser-hit.flac",
       "peakUs": 1675750,
       "tags": [
         "riser",
@@ -4704,7 +4250,7 @@
         "source": "Kenney Impact Sounds"
       },
       "name": "Punch hit",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\hit-punch.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\hit-punch.flac",
       "peakUs": 24395,
       "tags": [
         "hit",
@@ -4722,7 +4268,7 @@
         "source": "Kenney Impact Sounds"
       },
       "name": "Soft hit",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\hit-soft.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\hit-soft.flac",
       "peakUs": 5625,
       "tags": [
         "hit",
@@ -4740,7 +4286,7 @@
         "source": "Kenney Sci-fi Sounds"
       },
       "name": "Low boom",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\hit-boom.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\hit-boom.flac",
       "peakUs": 82708,
       "tags": [
         "hit",
@@ -4759,7 +4305,7 @@
         "source": "Kenney UI Audio"
       },
       "name": "Mouse click",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\click-mouse.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\click-mouse.flac",
       "peakUs": 15000,
       "tags": [
         "click",
@@ -4776,7 +4322,7 @@
         "source": "Kenney Interface Sounds"
       },
       "name": "Soft click",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\click-soft.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\click-soft.flac",
       "peakUs": 1145,
       "tags": [
         "click",
@@ -4793,7 +4339,7 @@
         "source": "Kenney Interface Sounds"
       },
       "name": "Tick",
-      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\sounds\\built-in\\tick.flac",
+      "path": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\sounds\\built-in\\tick.flac",
       "peakUs": 47604,
       "tags": [
         "click",
@@ -4813,7 +4359,7 @@
       "graphite"
     ],
     "colorSet": "light",
-    "folder": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmpCO8OOY\\styles",
+    "folder": "C:\\Users\\George\\AppData\\Local\\Temp\\.tmp3MWIJ2\\styles",
     "luts": [
       "Warm film.cube"
     ],
@@ -4854,70 +4400,6 @@
         },
         {
           "builtin": true,
-          "name": "broadsheet",
-          "part": {
-            "dark": {
-              "accent": "#E0533E",
-              "accent-2": "#7FA7CC",
-              "bad": "#E0533E",
-              "good": "#7DB386",
-              "ground": "#1C1A16",
-              "ink": "#F0E9DA",
-              "line": "#D9D0BE",
-              "muted": "#B5AC9A",
-              "on-accent": "#1C1A16",
-              "surface": "#26231E"
-            },
-            "description": "Warm paper, ink and one vermilion, like a printed newspaper.",
-            "label": "Broadsheet",
-            "light": {
-              "accent": "#C8321F",
-              "accent-2": "#1F4E79",
-              "bad": "#C8321F",
-              "good": "#2F6B3A",
-              "ground": "#F0E9DA",
-              "ink": "#1C1A16",
-              "line": "#3A362F",
-              "muted": "#5F584C",
-              "on-accent": "#F0E9DA",
-              "surface": "#F0E9DA"
-            }
-          }
-        },
-        {
-          "builtin": true,
-          "name": "slate",
-          "part": {
-            "dark": {
-              "accent": "#2DD4BF",
-              "accent-2": "#FBBF24",
-              "bad": "#F87171",
-              "good": "#4ADE80",
-              "ground": "#0B1120",
-              "ink": "#E8EDF5",
-              "line": "#26324A",
-              "muted": "#94A0B8",
-              "on-accent": "#04201D",
-              "surface": "#151E31"
-            },
-            "description": "Cool grey-blue with a deep teal and an amber second accent; calm for long technical videos.",
-            "label": "Slate",
-            "light": {
-              "accent": "#0B7A70",
-              "accent-2": "#C27803",
-              "bad": "#C62828",
-              "good": "#15803D",
-              "ground": "#F4F6FA",
-              "ink": "#0F172A",
-              "line": "#E1E6EE",
-              "muted": "#5B6478",
-              "on-accent": "#FFFFFF",
-              "surface": "#FFFFFF"
-            }
-          }
-        },
-        {
-          "builtin": true,
           "name": "gta6",
           "part": {
             "dark": {
@@ -4947,13 +4429,111 @@
               "surface": "#FFFFFF"
             }
           }
+        },
+        {
+          "builtin": true,
+          "name": "afterglow-green",
+          "part": {
+            "dark": {
+              "accent": "#2EC4B6",
+              "accent-2": "#8FE9DD",
+              "bad": "#FF7070",
+              "good": "#B7E36C",
+              "ground": "#090D0E",
+              "ink": "#EDF6F4",
+              "line": "#263032",
+              "muted": "#93A7A8",
+              "on-accent": "#04201D",
+              "surface": "#111819"
+            },
+            "description": "Near-black with a green glow, and a paler green for the marked word.",
+            "label": "Afterglow green",
+            "light": {
+              "accent": "#0B7F75",
+              "accent-2": "#0A5F58",
+              "bad": "#C62828",
+              "good": "#15803D",
+              "ground": "#F1F7F6",
+              "ink": "#0C1718",
+              "line": "#D5E0DF",
+              "muted": "#55696B",
+              "on-accent": "#FFFFFF",
+              "surface": "#FFFFFF"
+            }
+          }
+        },
+        {
+          "builtin": true,
+          "name": "afterglow-orange",
+          "part": {
+            "dark": {
+              "accent": "#FF7A3D",
+              "accent-2": "#FFB27A",
+              "bad": "#FF5F73",
+              "good": "#8BD494",
+              "ground": "#0E0B0A",
+              "ink": "#F6EFE8",
+              "line": "#2F2723",
+              "muted": "#AB9C92",
+              "on-accent": "#1C0E06",
+              "surface": "#191412"
+            },
+            "description": "Warm near-black with an orange glow, and a paler orange for the marked word.",
+            "label": "Afterglow orange",
+            "light": {
+              "accent": "#C24A12",
+              "accent-2": "#8F3308",
+              "bad": "#C4262E",
+              "good": "#2F7D3B",
+              "ground": "#FBF5F0",
+              "ink": "#1B120D",
+              "line": "#E9DDD3",
+              "muted": "#6E5D53",
+              "on-accent": "#FFFFFF",
+              "surface": "#FFFFFF"
+            }
+          }
+        },
+        {
+          "builtin": true,
+          "name": "workbench",
+          "part": {
+            "dark": {
+              "accent": "#8E9BFF",
+              "accent-2": "#F0B04A",
+              "bad": "#FF7A7A",
+              "good": "#6FCB8A",
+              "ground": "#1B1E24",
+              "ink": "#EFECE4",
+              "line": "#3A3F49",
+              "muted": "#A7ABB3",
+              "on-accent": "#12163A",
+              "surface": "#262A32"
+            },
+            "description": "Warm paper, dark ink and one indigo, with amber tape.",
+            "label": "Workbench",
+            "light": {
+              "accent": "#3346D3",
+              "accent-2": "#A85F08",
+              "bad": "#C2303A",
+              "good": "#1F7A3F",
+              "ground": "#F2EFE7",
+              "ink": "#20242B",
+              "line": "#D3CFC3",
+              "muted": "#5F6570",
+              "on-accent": "#FFFFFF",
+              "surface": "#FFFFFF"
+            }
+          }
         }
       ],
       "grounds": [
         "plain",
         "wash",
         "dot-grid",
-        "glow"
+        "glow",
+        "afterglow",
+        "squares"
       ],
       "motion": [
         {
@@ -5055,6 +4635,31 @@
             "turn": 800.0,
             "turnDeg": 40.0
           }
+        },
+        {
+          "builtin": true,
+          "name": "ember",
+          "part": {
+            "blur": 0.5,
+            "count": 1300.0,
+            "cssEase": "cubic-bezier(0.215, 0.61, 0.355, 1)",
+            "description": "Slow and soft: things come up out of the dark, sharpen and settle; nothing slides far or bounces.",
+            "distance": 1.0,
+            "draw": 1000.0,
+            "duration": 860.0,
+            "ease": "power3.out",
+            "easeIn": "power2.in",
+            "emphasis": 1.0399999618530273,
+            "entry": "blur",
+            "idle": 0.0,
+            "idlePeriod": 3600.0,
+            "label": "Ember",
+            "out": 380.0,
+            "overshoot": 1.0,
+            "stagger": 110.0,
+            "turn": 1500.0,
+            "turnDeg": 18.0
+          }
         }
       ],
       "roles": [
@@ -5126,11 +4731,49 @@
         },
         {
           "builtin": true,
-          "name": "broadsheet",
+          "name": "afterglow",
           "part": {
             "align": "left",
-            "border": 0.14000000059604645,
-            "description": "Newsreader for what is said, IBM Plex Mono for data; square corners, ink rules, no shadows.",
+            "border": 0.11999999731779099,
+            "description": "Inter for everything, one slanted Newsreader word in a title; a glow from below that rises with each part.",
+            "fonts": {
+              "body": {
+                "family": ""
+              },
+              "marked": {
+                "family": "Newsreader"
+              },
+              "title": {
+                "family": "Inter Display"
+              }
+            },
+            "gap": 2.4000000953674316,
+            "ground": "afterglow",
+            "heading": 5.599999904632568,
+            "label": "Afterglow",
+            "labelCase": "none",
+            "labelSize": 2.9000000953674316,
+            "labelTracking": 0.0,
+            "leading": 1.0800000429153442,
+            "margin": 6.25,
+            "pad": 2.5999999046325684,
+            "radius": 2.0,
+            "radiusSmall": 1.0,
+            "shadow": 0,
+            "text": 3.799999952316284,
+            "textWeight": 500,
+            "title": 9.0,
+            "titleTracking": -0.029999999329447746,
+            "titleWeight": 600
+          }
+        },
+        {
+          "builtin": true,
+          "name": "workbench",
+          "part": {
+            "align": "left",
+            "border": 0.1599999964237213,
+            "description": "Inter for titles and text, small typewriter labels in IBM Plex Mono; tight corners on squared paper.",
             "fonts": {
               "body": {
                 "family": ""
@@ -5139,26 +4782,26 @@
                 "family": "IBM Plex Mono"
               },
               "title": {
-                "family": "Newsreader"
+                "family": "Inter Display"
               }
             },
-            "gap": 2.0,
-            "ground": "plain",
-            "heading": 5.800000190734863,
-            "label": "Broadsheet",
+            "gap": 2.200000047683716,
+            "ground": "squares",
+            "heading": 5.400000095367432,
+            "label": "Workbench",
             "labelCase": "uppercase",
-            "labelSize": 2.799999952316284,
-            "labelTracking": 0.11999999731779099,
-            "leading": 1.0800000429153442,
-            "margin": 7.0,
-            "pad": 2.4000000953674316,
-            "radius": 0.0,
-            "radiusSmall": 0.0,
-            "shadow": 0,
+            "labelSize": 2.9000000953674316,
+            "labelTracking": 0.03999999910593033,
+            "leading": 1.100000023841858,
+            "margin": 6.0,
+            "pad": 2.5999999046325684,
+            "radius": 0.8999999761581421,
+            "radiusSmall": 0.5,
+            "shadow": 9,
             "text": 3.799999952316284,
-            "textWeight": 400,
-            "title": 9.199999809265137,
-            "titleTracking": -0.009999999776482582,
+            "textWeight": 500,
+            "title": 8.600000381469727,
+            "titleTracking": -0.03200000151991844,
             "titleWeight": 700
           }
         }
@@ -5272,119 +4915,6 @@
         "design": "",
         "folder": null,
         "logoPath": null,
-        "name": "Broadsheet",
-        "style": {
-          "captions": {
-            "activeColor": "#FACC15",
-            "box": {
-              "color": "#000000",
-              "on": false,
-              "opacity": 0.550000011920929
-            },
-            "emphasis": true,
-            "emphasisColor": "",
-            "emphasisPill": false,
-            "emphasisSize": 1.0,
-            "outline": true,
-            "outlineWidth": 1.0,
-            "softShade": false,
-            "stackSize": 1.0,
-            "style": "karaoke",
-            "textColor": "#FFFFFF",
-            "weight": 0
-          },
-          "frame": {
-            "background": {
-              "colorEnd": "#F0E9DA",
-              "colorStart": "#F0E9DA",
-              "preset": "forest",
-              "type": "solid"
-            },
-            "camera": {
-              "background": "none",
-              "backgroundColor": "#1F2937",
-              "borderColor": "#6366F1",
-              "borderEdge": "straight",
-              "borderSpeed": 1.0,
-              "borderWidth": 8,
-              "grade": {
-                "contrast": 0.0,
-                "exposure": 0.0,
-                "lut": "",
-                "lutAmount": 1.0,
-                "saturation": 0.0,
-                "tint": 0.0,
-                "warmth": 0.0
-              },
-              "shadow": true
-            },
-            "screen": {
-              "cornerRadiusPx": 17,
-              "grade": {
-                "contrast": 0.0,
-                "exposure": 0.0,
-                "lut": "",
-                "lutAmount": 1.0,
-                "saturation": 0.0,
-                "tint": 0.0,
-                "warmth": 0.0
-              },
-              "leanDeg": 0.0,
-              "shadowBlurPx": 0,
-              "shadowOpacity": 0.5,
-              "turnDeg": 0.0
-            }
-          },
-          "graphics": {
-            "density": 1.0,
-            "energy": 1.0,
-            "roundness": 1.0,
-            "size": 1.0,
-            "speed": 1.0
-          },
-          "motion": [
-            "Never slides: things land hard, get struck out, fall away. Text never bounces or floats.",
-            "Every cue lands on a spoken word: a part enters on its entry word and acts on its action word (its `cue`).",
-            "Hold still while the viewer reads; a slow drift between reading holds never counts as a beat.",
-            "A meaningful visual change every 5 to 8 seconds, never more than 12 seconds without one."
-          ],
-          "parts": {
-            "colours": "broadsheet",
-            "motion": "firm",
-            "type": "broadsheet"
-          },
-          "portrait": {
-            "captionStyle": "pop",
-            "graphics": {
-              "energy": 1.25,
-              "size": 1.149999976158142,
-              "speed": 1.100000023841858
-            }
-          },
-          "rules": [
-            "Paper ground always, ink for text; vermilion is the only accent, for the one thing that matters in a frame, never decoration.",
-            "Newsreader for what is said, one word in red italic for emphasis; IBM Plex Mono for data, labels and attribution. No other fonts.",
-            "Square corners, ink rules, no shadows, no gradients.",
-            "A source tag only where a specific claim, number or quote is on screen; scenes that only explain carry none.",
-            "Real material wherever possible: real logos, screenshots and product shapes. Every name and number comes from a checked fact.",
-            "A card shows what the sentence says, never merely names the topic; with the text removed, the motion still says something.",
-            "Allow about three words a second of reading time."
-          ],
-          "sound": {
-            "policy": "Quiet and in the background: a subtle opening whoosh or pop and one slow tech beat well under the voice. No sounds on graphics."
-          },
-          "thumbnail": [
-            "A front page: warm paper ground, ink-black serif headline, one word in vermilion.",
-            "At most four words, huge, filling the left half; one real subject (the product, the person, the object) on the right.",
-            "No gradients, glow, emoji, arrows or shocked faces; square edges, a thin ink rule at most."
-          ]
-        }
-      },
-      {
-        "builtin": true,
-        "design": "",
-        "folder": null,
-        "logoPath": null,
         "name": "GTA 6",
         "style": {
           "captions": {
@@ -5483,6 +5013,392 @@
             "policy": "A whoosh on each swoosh wipe, a pop on every sticker, a short riser under each tint, the wrong buzzer or right chime on each verdict, a glitch on an impact, a music bed under the voice."
           }
         }
+      },
+      {
+        "builtin": true,
+        "design": "# Afterglow\r\n\r\nA dark room that lights up, for explaining something step by step.\r\n\r\n**The glow is the progress.** Light comes up from below the frame: low in the first part, higher with each part finished, full on the result. The app works it out from the video's chapters each time it draws, so a cut or a moved part never breaks it. With no chapters it follows how far into the video the graphic is. Never draw a second glow.\r\n\r\n**One slanted word.** Titles are Inter; the one word that matters is Newsreader, slanted, in the paler accent. One a graphic, one a caption, never a whole line. Newsreader has no Greek letters, so a Greek word stays in Inter, slanted, in the same colour: never a third font.\r\n\r\n**Colour.** Near-black, off-white, and the glow. The accent belongs to the glow, the line that is lit and the marked word. Finished parts are lit, the one now carries its own light, the ones to come are grey.\r\n\r\n**Surfaces.** Real screens sit in a dark window with a hairline edge. No shadows on dark, no white cards, no flashes.\r\n\r\n**The face.** Full for feeling and for a new part, a tall card while explaining, small over a screen. Key lines sit beside it on a soft dark blur, never over it.\r\n\r\n**Sound.** The music stays at least 13 dB under the voice. A soft swell suits the glow rising, only when sounds are wanted.\r\n\r\nIdeas from Koussay Alabed (a glow from below), Chase AI (a step bar, real screens), Joseph (key lines beside the face) and Jack Roberts (one slanted serif word). The glow as progress is our own.",
+        "folder": null,
+        "logoPath": null,
+        "name": "Afterglow",
+        "style": {
+          "captions": {
+            "activeColor": "#FACC15",
+            "box": {
+              "color": "#000000",
+              "on": false,
+              "opacity": 0.550000011920929
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "emphasisPill": false,
+            "emphasisSize": 1.0,
+            "outline": true,
+            "outlineWidth": 0.6000000238418579,
+            "softShade": true,
+            "stackSize": 1.0,
+            "style": "static",
+            "textColor": "#F7F4F0",
+            "weight": 600
+          },
+          "colorSet": "dark",
+          "frame": {
+            "background": {
+              "colorEnd": "#0B0C0D",
+              "colorStart": "#0B0C0D",
+              "preset": "forest",
+              "type": "solid"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#6366F1",
+              "borderEdge": "straight",
+              "borderSpeed": 1.0,
+              "borderWidth": 0,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 17,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "leanDeg": 0.0,
+              "shadowBlurPx": 0,
+              "shadowOpacity": 0.5,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "roundness": 1.0,
+            "size": 1.0,
+            "speed": 1.0
+          },
+          "motion": [
+            "Things come up out of the dark: they fade in, sharpen and settle. Nothing slides far, nothing bounces.",
+            "The glow rises once, as a part is finished; it never pulses.",
+            "Hold still while the viewer reads."
+          ],
+          "ownGraphics": [
+            {
+              "graphic": "glow-path",
+              "kind": "map"
+            },
+            {
+              "graphic": "glow-line",
+              "kind": "key point"
+            },
+            {
+              "graphic": "glow-line",
+              "kind": "consequence"
+            },
+            {
+              "graphic": "glow-proof",
+              "kind": "proof"
+            }
+          ],
+          "parts": {
+            "colours": "afterglow-green",
+            "motion": "ember",
+            "type": "afterglow"
+          },
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          },
+          "rules": [
+            "The glow says how far the video is: the app works it out from the chapters. Never draw a second one.",
+            "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
+            "The accent is for the glow, what is lit and the marked word. Parts still to come are grey.",
+            "Real screens as proof, in a dark window with a thin edge.",
+            "No white cards (only an ink picture has a pale one, which the app gives it), white flashes or hard shadows."
+          ],
+          "sound": {
+            "policy": "The music stays at least 13 dB under the voice. A soft swell suits the glow rising, only when sounds are wanted."
+          },
+          "thumbnail": [
+            "Near-black, one glow from the bottom edge in the accent, one real subject lit by it.",
+            "At most four words in heavy white Inter, one of them slanted in a serif and in the paler accent.",
+            "No white background, no arrows, no second glow."
+          ]
+        }
+      },
+      {
+        "builtin": true,
+        "design": "# Afterglow\r\n\r\nA dark room that lights up, for explaining something step by step.\r\n\r\n**The glow is the progress.** Light comes up from below the frame: low in the first part, higher with each part finished, full on the result. The app works it out from the video's chapters each time it draws, so a cut or a moved part never breaks it. With no chapters it follows how far into the video the graphic is. Never draw a second glow.\r\n\r\n**One slanted word.** Titles are Inter; the one word that matters is Newsreader, slanted, in the paler accent. One a graphic, one a caption, never a whole line. Newsreader has no Greek letters, so a Greek word stays in Inter, slanted, in the same colour: never a third font.\r\n\r\n**Colour.** Near-black, off-white, and the glow. The accent belongs to the glow, the line that is lit and the marked word. Finished parts are lit, the one now carries its own light, the ones to come are grey.\r\n\r\n**Surfaces.** Real screens sit in a dark window with a hairline edge. No shadows on dark, no white cards, no flashes.\r\n\r\n**The face.** Full for feeling and for a new part, a tall card while explaining, small over a screen. Key lines sit beside it on a soft dark blur, never over it.\r\n\r\n**Sound.** The music stays at least 13 dB under the voice. A soft swell suits the glow rising, only when sounds are wanted.\r\n\r\nIdeas from Koussay Alabed (a glow from below), Chase AI (a step bar, real screens), Joseph (key lines beside the face) and Jack Roberts (one slanted serif word). The glow as progress is our own.",
+        "folder": null,
+        "logoPath": null,
+        "name": "Afterglow Orange",
+        "style": {
+          "captions": {
+            "activeColor": "#FACC15",
+            "box": {
+              "color": "#000000",
+              "on": false,
+              "opacity": 0.550000011920929
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "emphasisPill": false,
+            "emphasisSize": 1.0,
+            "outline": true,
+            "outlineWidth": 0.6000000238418579,
+            "softShade": true,
+            "stackSize": 1.0,
+            "style": "static",
+            "textColor": "#F7F4F0",
+            "weight": 600
+          },
+          "colorSet": "dark",
+          "frame": {
+            "background": {
+              "colorEnd": "#0B0C0D",
+              "colorStart": "#0B0C0D",
+              "preset": "forest",
+              "type": "solid"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#6366F1",
+              "borderEdge": "straight",
+              "borderSpeed": 1.0,
+              "borderWidth": 0,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 17,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "leanDeg": 0.0,
+              "shadowBlurPx": 0,
+              "shadowOpacity": 0.5,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "roundness": 1.0,
+            "size": 1.0,
+            "speed": 1.0
+          },
+          "motion": [
+            "Things come up out of the dark: they fade in, sharpen and settle. Nothing slides far, nothing bounces.",
+            "The glow rises once, as a part is finished; it never pulses.",
+            "Hold still while the viewer reads."
+          ],
+          "ownGraphics": [
+            {
+              "graphic": "glow-path",
+              "kind": "map"
+            },
+            {
+              "graphic": "glow-line",
+              "kind": "key point"
+            },
+            {
+              "graphic": "glow-line",
+              "kind": "consequence"
+            },
+            {
+              "graphic": "glow-proof",
+              "kind": "proof"
+            }
+          ],
+          "parts": {
+            "colours": "afterglow-orange",
+            "motion": "ember",
+            "type": "afterglow"
+          },
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          },
+          "rules": [
+            "The glow says how far the video is: the app works it out from the chapters. Never draw a second one.",
+            "One marked word a title, never a whole line: it is the slanted one, in the paler accent.",
+            "The accent is for the glow, what is lit and the marked word. Parts still to come are grey.",
+            "Real screens as proof, in a dark window with a thin edge.",
+            "No white cards (only an ink picture has a pale one, which the app gives it), white flashes or hard shadows."
+          ],
+          "sound": {
+            "policy": "The music stays at least 13 dB under the voice. A soft swell suits the glow rising, only when sounds are wanted."
+          },
+          "thumbnail": [
+            "Near-black, one glow from the bottom edge in the accent, one real subject lit by it.",
+            "At most four words in heavy white Inter, one of them slanted in a serif and in the paler accent.",
+            "No white background, no arrows, no second glow."
+          ]
+        }
+      },
+      {
+        "builtin": true,
+        "design": "# Workbench\r\n\r\nOne big board for the whole video, on squared paper.\r\n\r\n**The map is the board.** Each part of the video has its place on it. A place is an empty outline until its part is explained, then a card fills it. The camera goes to the part that starts now; at the end it pulls back over everything. The app works out which places are filled from the video's chapters each time it draws, so a cut or a moved part never breaks them.\r\n\r\n**For moments only.** The board comes in for the map, a comparison or a recap, then the normal picture returns. It is never the background of a whole video.\r\n\r\n**Type.** Inter, heavy and tight, for what is said. Small typewriter labels name real things: a file, a price, a part number. Greek labels keep a typewriter face that has the letters.\r\n\r\n**Colour.** Warm paper, dark ink, one indigo for the part or the word that matters. Amber is only the tape that holds a card. Green ticks what is done.\r\n\r\n**Surfaces.** White cards with tight corners and a soft shadow, held by a strip of tape. They lie straight: no playful angles.\r\n\r\n**The face.** Full, then a card, then the corner over the screen. A board never covers it.\r\n\r\n**Sound.** The music stays at least 13 dB under the voice. A paper tap suits a card landing, only when sounds are wanted.\r\n\r\nIdeas from Joseph (one board the camera travels over), Duncan Rogoff (a map with the current part lit), Ben AI (where the face goes) and Chase AI (typewriter labels). The board that fills in is our own.",
+        "folder": null,
+        "logoPath": null,
+        "name": "Workbench",
+        "style": {
+          "captions": {
+            "activeColor": "#FACC15",
+            "box": {
+              "color": "#FFFFFF",
+              "on": true,
+              "opacity": 0.9399999976158142
+            },
+            "emphasis": true,
+            "emphasisColor": "",
+            "emphasisPill": false,
+            "emphasisSize": 1.0,
+            "outline": false,
+            "outlineWidth": 1.0,
+            "softShade": false,
+            "stackSize": 1.0,
+            "style": "static",
+            "textColor": "#20242B",
+            "weight": 700
+          },
+          "frame": {
+            "background": {
+              "colorEnd": "#F2EFE7",
+              "colorStart": "#F2EFE7",
+              "preset": "forest",
+              "type": "solid"
+            },
+            "camera": {
+              "background": "none",
+              "backgroundColor": "#1F2937",
+              "borderColor": "#FFFFFF",
+              "borderEdge": "straight",
+              "borderSpeed": 1.0,
+              "borderWidth": 8,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "shadow": true
+            },
+            "screen": {
+              "cornerRadiusPx": 10,
+              "grade": {
+                "contrast": 0.0,
+                "exposure": 0.0,
+                "lut": "",
+                "lutAmount": 1.0,
+                "saturation": 0.0,
+                "tint": 0.0,
+                "warmth": 0.0
+              },
+              "leanDeg": 0.0,
+              "shadowBlurPx": 14,
+              "shadowOpacity": 0.2199999988079071,
+              "turnDeg": 0.0
+            }
+          },
+          "graphics": {
+            "density": 1.0,
+            "energy": 1.0,
+            "roundness": 1.0,
+            "size": 1.0,
+            "speed": 1.0
+          },
+          "motion": [
+            "The camera travels over the board; the cards themselves stay where they are.",
+            "A card lands on its word and stays. Nothing bounces, tilts or floats.",
+            "At the end the camera stands back and shows the whole board."
+          ],
+          "ownGraphics": [
+            {
+              "graphic": "bench-board",
+              "kind": "map"
+            },
+            {
+              "graphic": "bench-board",
+              "kind": "recap"
+            },
+            {
+              "graphic": "bench-compare",
+              "kind": "comparison"
+            },
+            {
+              "graphic": "bench-note",
+              "kind": "key point"
+            }
+          ],
+          "parts": {
+            "colours": "workbench",
+            "motion": "firm",
+            "type": "workbench"
+          },
+          "portrait": {
+            "captionStyle": "pop",
+            "graphics": {
+              "energy": 1.25,
+              "size": 1.149999976158142,
+              "speed": 1.100000023841858
+            }
+          },
+          "rules": [
+            "The board comes in for a map, a comparison or a recap, then the normal picture returns. Never the background of a whole video.",
+            "Which places are filled is worked out by the app from the chapters: never fill them by hand.",
+            "Indigo is for the part or word that matters now; green ticks what is done; amber is only tape.",
+            "Typewriter labels name real things: a file, a price, a part number. Never a sentence.",
+            "Cards lie straight, on squared paper, with tight corners."
+          ],
+          "sound": {
+            "policy": "The music stays at least 13 dB under the voice. A paper tap suits a card landing, only when sounds are wanted."
+          },
+          "thumbnail": [
+            "Squared warm paper, one white card held by amber tape, one real subject beside it.",
+            "At most four words in heavy dark Inter, one on an indigo marker stripe.",
+            "No gradients, no glow, no tilted cards."
+          ]
+        }
       }
     ],
     "tokenNames": [
@@ -5513,13 +5429,13 @@
     ]
   },
   "transcript_get": {
-    "createdAt": "2026-12-24T09:30:48.464418200+00:00",
+    "createdAt": "2026-12-25T22:26:22.565626600+00:00",
     "language": "en",
     "model": "parakeet-tdt-0.6b-v3",
     "provider": "parakeet",
     "revision": 1,
-    "trackId": "rec-f76e2311d2a4.mic",
-    "wordStamp": "12826fc555cd3428",
+    "trackId": "rec-48b82fd7d4a5.mic",
+    "wordStamp": "b0be80f176b83e7b",
     "words": [
       {
         "editedEndUs": 450000,

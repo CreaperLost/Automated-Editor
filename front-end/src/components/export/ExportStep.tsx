@@ -25,16 +25,9 @@ import type {
   Short,
 } from "../../lib/types";
 import { PresetMarks } from "../presets/PresetMarks";
+import { DEFAULT_PREFERENCES, FRAME_RATES, RESOLUTIONS, TIERS, redrawNote, tierOf } from "../../lib/exportFormat";
 import { useUiMode } from "../../stores/uiModeStore";
 
-/** Base 16:9 sizes; the backend fits them to the canvas aspect ratio. */
-const RESOLUTIONS = [
-  { label: "720p", width: 1280, height: 720 },
-  { label: "1080p", width: 1920, height: 1080 },
-  { label: "1440p", width: 2560, height: 1440 },
-  { label: "4K", width: 3840, height: 2160 },
-] as const;
-const FRAME_RATES = [24, 25, 30, 60] as const;
 const QUALITIES: { key: ExportQuality | "custom"; label: string; hint: string }[] = [
   { key: "standard", label: "Standard", hint: "Smaller files for drafts and quick shares." },
   { key: "high", label: "High", hint: "Sharp screen text at a sensible size. Recommended." },
@@ -51,18 +44,6 @@ const OTHER_FILES: { kind: ExportFileKind; label: string; hint: string }[] = [
 ];
 const MIN_MBPS = 1;
 const MAX_MBPS = 200;
-
-const DEFAULT_PREFERENCES: ExportPreferences = { resolution: "1080p", fps: 60, quality: "high", mbps: 16 };
-
-/** The export page's three buttons. Settings that fit none of them are shown under Advanced. */
-const TIERS = [
-  { key: "medium", label: "Medium", detail: "1080p · 60 fps · normal quality", prefs: { resolution: "1080p", fps: 60, quality: "high" } },
-  { key: "high", label: "High", detail: "1080p · 60 fps · max quality", prefs: { resolution: "1080p", fps: 60, quality: "max" } },
-  { key: "ultra", label: "Ultra", detail: "4K · 60 fps · max quality", prefs: { resolution: "4K", fps: 60, quality: "max" } },
-] as const;
-
-const tierOf = (p: ExportPreferences) =>
-  TIERS.find((t) => t.prefs.resolution === p.resolution && t.prefs.fps === p.fps && t.prefs.quality === p.quality);
 
 /** Keeps the choices as `project`'s export settings (its preset's unless changed here). */
 function savePreferences(project: OpenedProject, preferences: ExportPreferences) {
@@ -145,6 +126,15 @@ export const ExportStep: React.FC<ExportStepProps> = ({
     schedule((project) => savePreferences(project, next));
   };
   const tier = tierOf(preferences);
+  // The rate the page opened with is the one the graphics are drawn at.
+  const [openedFps] = useState(preferences.fps);
+  const format = useProjectStore((s) => s.openedProject?.format);
+  const rateHint = format && (
+    <>
+      Recorded at {format.fps} fps.{" "}
+      {preferences.fps !== openedFps && redrawNote(format.graphics)}
+    </>
+  );
   // Settings the buttons don't cover (a preset's own, say) open Advanced.
   const [advanced, setAdvanced] = useState(() => !tierOf(preferences) || useUiMode.getState().advanced);
 
@@ -297,7 +287,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
                       )}
                     >
                       <div className="text-body font-medium">{t.label}</div>
-                      <div className="text-meta text-studio-400">{t.detail}</div>
+                      <div className="text-meta text-studio-400">{`${t.prefs.resolution} · ${preferences.fps} fps · ${t.detail}`}</div>
                     </button>
                   ))}
                 </div>,
@@ -413,6 +403,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
                   onChange={(fps) => update({ fps })}
                   options={FRAME_RATES.map((fps) => ({ value: fps, label: `${fps} fps` }))}
                 />,
+                rateHint,
               )}
               {field(
                 "Encoding",

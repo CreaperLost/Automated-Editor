@@ -195,7 +195,9 @@ pub static ACTIONS: [ToolDef; 37] = [
             Telemetry polish: layout `webcamAutoHide` (on by default; the bubble fades while work \
             is under it), `windowCrop` (on by default) with `windowCropPaddingPct` and \
             `windowCropOff` (recording stretches `{media, sourceStartUs, sourceEndUs}` shown \
-            uncropped). Audio `musicUnderSpeechDb` (~18 dB), \
+            uncropped). Audio `voiceOnTopDb` (~15: game and music sit that \
+            far under the voice, nothing passes it; measured by the app), \
+            `musicUnderSpeechDb` (~18 dB), \
             `soundEffects` (off by default; `clicks`, `whooshes`, `muted`, \
             `volumeDb`). API keys are not reachable here.",
         schema: schema::<SettingsArgs>,
@@ -315,8 +317,7 @@ pub static ACTIONS: [ToolDef; 37] = [
             template or a copy of a library item (`library`), at `atUs` on the edited timeline \
             or at `atWord` (an id from transcript_get), on a Graphics track over the video, for \
             `lengthUs` (default its own); `actionWord` sets its `cue` to when that word is said. \
-            They render in the background; `graphic_render` \
-            waits. `blank` starts an empty composition for graphic_write_file. Graphics under a \
+            They render in the background: go on with other work. `blank` starts an empty composition for graphic_write_file. Graphics under a \
             take go in `short_footage` items.",
         schema: schema::<GraphicAddArgs>,
         read_only: false,
@@ -1153,6 +1154,7 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
         }
         Ok(lines)
     })?;
+    lines.extend(format_question(ctx)?);
     if let Ok(generation) = commands::project_zoom_suggestions_impl(ctx.state, open.handle, None) {
         if !generation.suggestions.is_empty() {
             lines.push(format!(
@@ -2313,8 +2315,8 @@ pub struct SilenceArgs {
     /// Gaps: the level of those tails, dB.
     #[serde(default)]
     pub edge_threshold_db: Option<f32>,
-    /// Gaps: keep the sounds the transcriber tagged between words ("[keyboard clacking]",
-    /// "[laughs]"). Default: the cleanup setting, off.
+    /// Gaps: keep every sound the transcriber tagged between words ("[keyboard clacking]").
+    /// Default: the cleanup setting, off; laughs, screams and cheers always stay.
     #[serde(default)]
     pub keep_sound_events: Option<bool>,
     /// Sound key to listen to, or `speech` for every microphone (cut only where all are quiet;
@@ -3868,7 +3870,11 @@ fn settings(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 }
                 Area::Export => {
                     let next = patched(&name, &document.export, &patch)?;
-                    commands::preset::project_export_set_impl(ctx.state, handle, revision, next)?;
+                    // The picture's size and rate are the user's answer; quality alone is not.
+                    let confirmed = patch.get("fps").is_some() || patch.get("resolution").is_some();
+                    commands::preset::project_export_set_impl(
+                        ctx.state, handle, revision, next, confirmed,
+                    )?;
                 }
                 _ => unreachable!("handled above"),
             }
@@ -4427,6 +4433,7 @@ fn media_import(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     lines.extend(set_roles(ctx, args.roles)?);
     lines.extend(set_licences(ctx, args.licences)?);
     lines.extend(save_notes(ctx, args.notes)?);
+    lines.extend(format_question(ctx)?);
     text(applied(ctx, "media_import", &before, lines)?)
 }
 
@@ -5856,6 +5863,31 @@ pub struct GraphicAddArgs {
     pub options: Option<usize>,
 }
 
+/// What to ask the user about the video's resolution and frame rate, while it is open (FPS-1).
+fn format_question(ctx: &Ctx) -> Result<Option<String>, String> {
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok(crate::project::format::to_confirm(document).map(|found| {
+            let export = &document.export;
+            let set = if (&export.resolution, export.fps) == (&found.resolution, found.fps) {
+                "the video is set to the same".to_string()
+            } else {
+                format!(
+                    "the video is set to {}, {} fps",
+                    export.resolution, export.fps
+                )
+            };
+            format!(
+                "The footage is {found}; {set}. Before the first graphic, confirm it with the \
+                 user (working automatically: take the footage's), then `settings` `area: \
+                 export` `set: {{\"resolution\": \"{}\", \"fps\": {}}}`, or what they \
+                 chose: changing it later draws every graphic again.",
+                found.resolution, found.fps
+            )
+        }))
+    })
+}
+
 fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     // The graphics and their options go in together: one undo step.
     crate::project::history::as_one_step(|| graphic_add_parts(ctx, args))
@@ -5917,6 +5949,9 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         if !(2..=4).contains(&count) {
             return Err("`options` is 2 to 4".into());
         }
+    }
+    if let Some(ask) = format_question(ctx)? {
+        return Err(ask);
     }
     let several = items.len() > 1;
     let mut moved = Vec::new();
@@ -6021,7 +6056,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ));
     }
     lines.push(if crate::graphics::runtime::status().installed {
-        "They render in the background; graphic_render waits for them.".into()
+        "They render in the background: go on with other work, and look at them when `graphics` says they are done.".into()
     } else {
         "The renderer is not installed, so they show as placeholders: ask the user, then graphics_install.".into()
     });
@@ -10693,6 +10728,51 @@ mod tests {
             json!({ "graphic": first, "use": true }),
         );
         assert!(again.unwrap_err().contains("plays already"));
+    }
+
+    #[test]
+    fn the_first_graphic_waits_for_the_video_format() {
+        // FPS-1: the footage's resolution and rate are confirmed before anything is drawn.
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        {
+            let mut project = ctx.state.opened_project.lock();
+            let reader = project.as_mut().unwrap();
+            let mut next = reader.document().clone();
+            next.confirmed_format = None;
+            let recording = &mut next.assets[0];
+            recording.kind = crate::sequence::AssetKind::Video;
+            (recording.width, recording.height) = (1920, 1080);
+            recording.streams.push(crate::sequence::Stream {
+                id: "cam".into(),
+                kind: crate::sequence::StreamKind::Picture,
+                role: crate::sequence::Role::Webcam,
+                name: "Camera".into(),
+                audio_path: None,
+                fps: Some(30),
+            });
+            let revision = next.revision;
+            reader.commit_document(revision, next).unwrap();
+        }
+        let add = json!({ "template": "title", "atUs": 0 });
+        let refused = call(&ctx, "graphic_add", add.clone()).unwrap_err();
+        assert!(
+            refused.contains("The footage is 1080p, 30 fps") && refused.contains("confirm"),
+            "{refused}"
+        );
+        assert!(call(&ctx, "status", json!({}))
+            .unwrap()
+            .contains("The footage is 1080p"));
+        // The quality alone is no answer.
+        let set = |set: Value| call(&ctx, "settings", json!({ "area": "export", "set": set }));
+        set(json!({ "quality": "max" })).unwrap();
+        assert!(call(&ctx, "graphic_add", add.clone()).is_err());
+        set(json!({ "resolution": "1080p", "fps": 30 })).unwrap();
+        call(&ctx, "graphic_add", add).unwrap();
     }
 
     #[test]

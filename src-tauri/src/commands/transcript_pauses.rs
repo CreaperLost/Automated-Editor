@@ -7,7 +7,7 @@ use crate::project::silence::{
     common_pauses, scan_track_silence, secondary_audio_guard_config, PlaysAndPauses,
 };
 use crate::sequence::StreamRef;
-use crate::transcript::{pauses, store};
+use crate::transcript::{pauses, sounds::with_heard_sounds, store};
 
 /// Word edges are refined at the edge threshold, but never closer than this to the speech
 /// level: a quiet microphone's word tails fade out below a fixed -42 dB.
@@ -144,7 +144,9 @@ pub fn detect_non_speech_gaps_for(
                     )?;
                     let ranges = if is_guard {
                         if let Some(saved) = transcript {
-                            pauses::protect_words(scan.source_ranges.clone(), saved, 0)
+                            let heard =
+                                with_heard_sounds(saved, &scan.source_ranges, &scan.covered, true);
+                            pauses::protect_words(scan.source_ranges.clone(), &heard, 0)
                         } else {
                             scan.source_ranges.clone()
                         }
@@ -171,7 +173,20 @@ pub fn detect_non_speech_gaps_for(
                         } else {
                             saved
                         };
-                        pauses::gap_ranges(words, &scan.covered, config)
+                        let heard = with_heard_sounds(
+                            words,
+                            &scan.source_ranges,
+                            &scan.covered,
+                            config.keep_sound_events,
+                        );
+                        let mut gaps = pauses::gap_ranges(&heard, &scan.covered, config);
+                        gaps.extend(pauses::unsure_pauses(
+                            &heard,
+                            &scan.source_ranges,
+                            &scan.covered,
+                            config,
+                        ));
+                        crate::ranges::merge(gaps)
                     };
                     Ok((scan, ranges))
                 })
@@ -211,12 +226,18 @@ pub fn detect_non_speech_gaps_for(
         // source plays there.
         let (_, clips, transcript) = &sounds[0];
         if let Some(saved) = transcript {
-            let edges = pauses::edge_ranges(
+            let scan = &found[0].0;
+            let heard = with_heard_sounds(
                 saved,
-                &found[0].0.covered,
+                &scan.source_ranges,
+                &scan.covered,
+                config.keep_sound_events,
+            );
+            let edges = pauses::edge_ranges(
+                &heard,
+                &scan.covered,
                 config.padding_ms,
                 config.min_duration_ms,
-                config.keep_sound_events,
             );
             gaps.extend(
                 clips
@@ -630,6 +651,69 @@ mod tests {
                     println!(
                         "PROBE   {hits} cuts reach into exact words, {} ms in all",
                         hit_us / 1000
+                    );
+                }
+            }
+        }
+    }
+
+    /// What becomes of each tagged sound of a real project (a copy) in the tight gap pass:
+    /// `AEROEDITS_SOUND_TAGS=<project folder>`.
+    #[test]
+    #[ignore]
+    fn sound_tags_probe() {
+        let folder = std::path::PathBuf::from(std::env::var("AEROEDITS_SOUND_TAGS").unwrap());
+        let reader = ProjectReader::open(&folder).unwrap();
+        let handle = reader.summary.project_handle.clone();
+        let document = reader.document().clone();
+        let voices = speech_on_timeline(&document);
+        let state = AppState::new();
+        *state.opened_project.lock() = Some(reader);
+        for (key, clips) in voices {
+            let saved = store::load_transcript(&folder, &key).unwrap().unwrap();
+            let gaps = detect_non_speech_gaps_impl(
+                &state,
+                handle.clone(),
+                key.clone(),
+                None,
+                pauses::TranscriptGapConfig {
+                    min_duration_ms: 60,
+                    padding_ms: 10,
+                    refine_word_edges: true,
+                    edge_threshold_db: -42.0,
+                    keep_sound_events: false,
+                },
+            )
+            .unwrap();
+            let cuts: Vec<(u64, u64)> = gaps
+                .suggestions
+                .iter()
+                .map(|c| (c.start_us, c.end_us))
+                .collect();
+            println!(
+                "PROBE {key} cuts={} removed_s={:.1}",
+                cuts.len(),
+                cuts.iter().map(|(a, b)| b - a).sum::<u64>() as f64 / 1e6
+            );
+            for w in saved
+                .words
+                .iter()
+                .filter(|w| w.kind == crate::transcript::WordKind::AudioEvent)
+            {
+                for (a, b) in clips
+                    .iter()
+                    .filter_map(|c| c.timeline_range(w.source_start_us, w.source_end_us))
+                {
+                    let stays: Vec<String> = crate::ranges::subtract(&[(a, b)], &cuts)
+                        .iter()
+                        .map(|(x, y)| format!("{:.2}-{:.2}", *x as f64 / 1e6, *y as f64 / 1e6))
+                        .collect();
+                    println!(
+                        "  {:.2}-{:.2} {} stays: {}",
+                        a as f64 / 1e6,
+                        b as f64 / 1e6,
+                        w.text,
+                        stays.join(", ")
                     );
                 }
             }

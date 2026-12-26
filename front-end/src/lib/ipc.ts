@@ -20,6 +20,11 @@ import {
   PublishUpload,
   ThumbnailGenerated,
   Photo,
+  PhotoKind,
+  ThumbnailDrawAsk,
+  ImprovedBrief,
+  ThumbnailDrew,
+  ThumbnailStudio,
   CharacterView,
   VoiceChoice,
   LookPicture,
@@ -635,8 +640,42 @@ export const api = {
     invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, photos, model: model ?? null }),
   /** The photo library: the user's own pictures (a face, a product) for drawn thumbnails. */
   photosList: () => invokeTauri<Photo[]>("photos_list"),
-  photoAdd: (path: string, label: string) => invokeTauri<Photo>("photo_add", { path, label }),
+  photoAdd: (path: string, label: string, kind: PhotoKind = "thing", topic = "") =>
+    invokeTauri<Photo>("photo_add", { path, label, kind, topic }),
+  /** A YouTube video's thumbnail, kept as a look to copy. */
+  photoAddLink: (url: string, topic: string) => invokeTauri<Photo>("photo_add_link", { url, topic }),
   photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
+  /** A small copy of one of them, as a data URL. */
+  photoPicture: (id: string) => invokeTauri<string>("photo_picture", { id }),
+  /** One of them changed with words, saved as a new one (paid, OpenRouter). */
+  photoChange: (projectHandle: string | null, id: string, words: string) =>
+    invokeTauri<Photo>("photo_change", { projectHandle, id, words }),
+  /** The Thumbnails page (PUB-3): the video's drawings and which one it uses. */
+  thumbnailStudio: (projectHandle: string, target: string) =>
+    invokeTauri<ThumbnailStudio>("thumbnail_studio", { projectHandle, target }),
+  /** One drawing as a data URL, whole or at most `longest` on its long side. */
+  thumbnailPicture: (projectHandle: string, id: string, longest?: number) =>
+    invokeTauri<string>("thumbnail_picture", { projectHandle, id, longest: longest ?? null }),
+  /** Draws thumbnails, or changes one. The video's own stays as it is (paid, OpenRouter). */
+  thumbnailDraw: (projectHandle: string, target: string, ask: ThumbnailDrawAsk) =>
+    invokeTauri<ThumbnailDrew>("thumbnail_draw", { projectHandle, target, ask }),
+  /** The request in `ask` rewritten by the text model in the AI review settings; draws nothing. */
+  thumbnailImprove: (projectHandle: string, ask: ThumbnailDrawAsk) =>
+    invokeTauri<ImprovedBrief>("thumbnail_improve", { projectHandle, ask }),
+  /** Makes a drawing the video's thumbnail; null takes the thumbnail away. */
+  thumbnailUse: (projectHandle: string, target: string, id: string | null) =>
+    invokeTauri<ThumbnailStudio>("thumbnail_use", { projectHandle, target, id }),
+  thumbnailRemove: (projectHandle: string, id: string) =>
+    invokeTauri<ThumbnailStudio>("thumbnail_remove", { projectHandle, id }),
+  /** Puts back the drawing removed last. */
+  thumbnailRestore: (projectHandle: string, id: string) =>
+    invokeTauri<ThumbnailStudio>("thumbnail_restore", { projectHandle, id }),
+  /** Keeps an image file beside the drawings; answers its id. */
+  thumbnailAddFile: (projectHandle: string, target: string, path: string) =>
+    invokeTauri<string>("thumbnail_add_file", { projectHandle, target, path }),
+  /** Keeps the edit's frame at `atUs` beside the drawings; answers its id. */
+  thumbnailAddFrame: (projectHandle: string, target: string, atUs: number) =>
+    invokeTauri<string>("thumbnail_add_frame", { projectHandle, target, atUs }),
   /** The series' cast (GEN-2): the characters the agent casts from. */
   charactersList: () => invokeTauri<CharacterView[]>("characters_list"),
   characterPictures: (id: string) => invokeTauri<LookPicture[]>("character_pictures", { id }),

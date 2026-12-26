@@ -13,6 +13,7 @@ pub mod arrange;
 pub mod favourites;
 pub mod pick;
 pub mod resolve;
+pub mod spoken;
 
 pub(crate) use crate::ranges::{merge_near as merge, subtract};
 use crate::timeline::TimelineMapper;
@@ -204,6 +205,52 @@ pub struct CameraOnly {
     pub size_pct: f32,
     /// Closer on the face: 1 (none) to 2.
     pub punch_in: f32,
+    /// How the shot moves while the face fills the frame.
+    #[serde(skip_serializing_if = "FaceMotion::is_auto")]
+    pub motion: FaceMotion,
+}
+
+/// How a full-face shot moves. Only a face that fills the frame ever moves, never a bubble.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum FaceMotion {
+    /// In and out in turn, when the timeline's `move_faces` is on; else still.
+    #[default]
+    Auto,
+    /// Slowly closer.
+    In,
+    /// Slowly back.
+    Out,
+    /// A quick push on a shout, then slowly closer.
+    Push,
+    Still,
+}
+
+/// How much closer a slow move ends (or an out starts).
+const FACE_DRIFT: f32 = 0.12;
+/// A push: how much closer, how fast, and the slow move after it.
+const FACE_PUSH: f32 = 0.10;
+const FACE_PUSH_US: f32 = 250_000.0;
+const FACE_PUSH_DRIFT: f32 = 0.06;
+
+impl FaceMotion {
+    fn is_auto(&self) -> bool {
+        *self == FaceMotion::Auto
+    }
+
+    /// How close the camera is `at_us` into a shot `length_us` long, 1 or more.
+    pub fn scale(self, at_us: u64, length_us: u64) -> f32 {
+        let along = (at_us as f32 / length_us.max(1) as f32).clamp(0.0, 1.0);
+        match self {
+            FaceMotion::In => 1.0 + FACE_DRIFT * along,
+            FaceMotion::Out => 1.0 + FACE_DRIFT * (1.0 - along),
+            FaceMotion::Push => {
+                let left = 1.0 - (at_us as f32 / FACE_PUSH_US).min(1.0);
+                1.0 + FACE_PUSH * (1.0 - left.powi(3)) + FACE_PUSH_DRIFT * along
+            }
+            FaceMotion::Auto | FaceMotion::Still => 1.0,
+        }
+    }
 }
 
 impl Default for CameraOnly {
@@ -211,6 +258,7 @@ impl Default for CameraOnly {
         Self {
             size_pct: 100.0,
             punch_in: 1.0,
+            motion: FaceMotion::Auto,
         }
     }
 }
@@ -371,8 +419,8 @@ pub fn built_ins() -> Vec<(&'static str, Layout)> {
         (
             "Punch-in",
             Layout::CameraOnly(CameraOnly {
-                size_pct: 100.0,
                 punch_in: 1.4,
+                ..CameraOnly::default()
             }),
         ),
         ("Screen only", Layout::ScreenOnly(ScreenOnly::default())),
@@ -471,6 +519,9 @@ pub struct LayoutTrack {
     pub sections: Vec<LayoutSection>,
     /// How long a move takes, unless a section sets its own.
     pub transition_ms: u32,
+    /// Full-face shots always move: slowly in and out, in turn ([`FaceMotion::Auto`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub move_faces: bool,
     /// What picking sections ([`pick`]) looks for.
     pub pick: pick::PickSettings,
 }
@@ -481,6 +532,7 @@ impl Default for LayoutTrack {
             base: Layout::default(),
             sections: Vec::new(),
             transition_ms: DEFAULT_TRANSITION_MS,
+            move_faces: false,
             pick: pick::PickSettings::default(),
         }
     }
@@ -849,8 +901,8 @@ mod tests {
             layout.validate().unwrap();
         }
         assert!(Layout::CameraOnly(CameraOnly {
-            size_pct: 100.0,
-            punch_in: 3.0
+            punch_in: 3.0,
+            ..CameraOnly::default()
         })
         .validate()
         .is_err());

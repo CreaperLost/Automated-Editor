@@ -15,6 +15,16 @@ const CANCEL_POLL: Duration = Duration::from_millis(150);
 /// takes this trait so tests can use canned answers.
 pub trait JsonModel {
     fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String>;
+    /// The same with pictures (name, MIME type, bytes), each right after its name. A model that
+    /// takes words only gets the words.
+    fn complete_json_seeing(
+        &mut self,
+        system: &str,
+        user: &str,
+        _pictures: &[(String, String, Vec<u8>)],
+    ) -> Result<Value, String> {
+        self.complete_json(system, user)
+    }
     /// `provider/model`, recorded with the results.
     fn describe(&self) -> String;
     /// What its answered requests cost so far, in dollars, when known.
@@ -169,11 +179,43 @@ impl JsonModel for ChatClient {
     }
 
     fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String> {
+        self.ask(system, json!(user))
+    }
+
+    fn complete_json_seeing(
+        &mut self,
+        system: &str,
+        user: &str,
+        pictures: &[(String, String, Vec<u8>)],
+    ) -> Result<Value, String> {
+        let mut content = vec![json!({ "type": "text", "text": user })];
+        for (name, mime, bytes) in pictures {
+            content.push(json!({ "type": "text", "text": format!("{name}:") }));
+            content.push(picture_part(mime, bytes));
+        }
+        self.ask(system, Value::Array(content))
+    }
+
+    fn describe(&self) -> String {
+        format!("{}/{}", self.provider.label(), self.model)
+    }
+}
+
+/// A picture inside a chat message, as OpenRouter and OpenAI both take it.
+pub fn picture_part(mime: &str, bytes: &[u8]) -> Value {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    json!({ "type": "image_url", "image_url": { "url": format!("data:{mime};base64,{data}") } })
+}
+
+impl ChatClient {
+    /// One request, tried again when the provider is busy; `content` is the user's message.
+    fn ask(&mut self, system: &str, content: Value) -> Result<Value, String> {
         let mut body = json!({
             "model": self.model,
             "messages": [
                 { "role": "system", "content": system },
-                { "role": "user", "content": user },
+                { "role": "user", "content": content },
             ],
             "response_format": { "type": "json_object" },
         });
@@ -236,10 +278,6 @@ impl JsonModel for ChatClient {
             }
         }
         Err(last_error)
-    }
-
-    fn describe(&self) -> String {
-        format!("{}/{}", self.provider.label(), self.model)
     }
 }
 

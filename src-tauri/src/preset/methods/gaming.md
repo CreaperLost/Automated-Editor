@@ -59,7 +59,14 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
    Mutes clicks and breaths clear of words. Choices: yes / gentle / tight / skip.
 2. **Gaps between words:** `silence` with `mode: gaps` and `preset` (gentle / balanced / tight).
    The speech alone decides, so quiet play and cutscenes the player doesn't talk over go too: say
-   so. To keep them, mute only the player (`muteOnly`). Choices: yes / gentler / tighter / skip.
+   so. To keep them all, mute only the player (`muteOnly`). Before the cut, find the moments where the picture carries it with no
+   words: a fall, a crash, a shot, a throw, a jump, a death screen, a myth's only proof. Look for
+   them where the lines before and after set one up ("let's see", "whoa"), check frames, and show
+   the user the list with times; laughs and screams stay by themselves. Look too at loud spots
+   inside the planned gaps: a shout the transcript missed. Cut, then put the agreed ones back in one
+   `propose_edit`: `restoreCuts` on the microphone clip before each, then `deleteRange` for the dull
+   part of a long one. Look at a frame of each afterwards and say all are there.
+   Choices: yes / gentler / tighter / skip.
 3. **Silence from the audio (optional, off by default):** `silence` with `preset`, for when there
    is no transcript. Choices: no / yes.
 4. **Fillers and retakes:** `fillers` with `review` left out (the app's review runs when a key
@@ -67,6 +74,10 @@ Ask once before the first cutting pass, unless the choices' `muteOnly` says: "Cu
    (`kinds: ["retake"]`, `apply: false`). Shouting at the game or reacting is not a retake.
    `fillers` ends with sentences said twice in other words: read each pair, show
    the user those that mean the same, and cut the one they drop with `propose_cuts`.
+   **Before cutting a repeat or a false start:** read the line as it will sound without it (an "it is" must
+   not end up about something else). Of two copies cut the one with a pause on both sides, and never cut a word that runs
+   straight into the next. A joke said again, a shout and panic stay, also when the app flags them.
+   Then read once more for what is left.
    Choices for the retakes: yes / skip.
 5. **Camera only while talking** (only with a camera; the choices' `layouts.apply`): this
    preset picks the game alone wherever the player is quiet for 4 s or more, so the facecam
@@ -94,7 +105,7 @@ Walkthroughs have no captions unless the user asks: if `status` shows them on, `
 The choices' `graphics.apply` decides (default false: skip, and say so in a line). If the user
 wants some, follow the `graphics` rules: few, never over gameplay the viewer must see.
 
-Reaction clips (`library` `kind: meme`, the user's own first): go through the whole transcript
+Reaction clips (`library` `kind: meme`: the user's own; skip this when it lists none): go through the whole transcript
 and propose one wherever the player jokes, fails or is shocked in a quiet stretch of play, none
 used twice, with the time, the words said, the clip and what it shows, then the moments where
 nothing fits; place only the ones the user keeps, 0.9 to 1.5 s each (`untilUs`). None in a

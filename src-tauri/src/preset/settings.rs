@@ -38,8 +38,8 @@ pub struct GapLevel {
     /// Trim quiet word tails measured in the audio.
     pub refine_word_edges: bool,
     pub edge_threshold_db: f32,
-    /// Keep the sounds the transcriber tagged between words ("[keyboard clacking]",
-    /// "[laughs]"); the other passes' blips follow it too.
+    /// Keep every sound the transcriber tagged between words ("[keyboard clacking]"); the other
+    /// passes' blips follow it too. Laughs, screams and cheers stay either way.
     pub keep_sound_events: bool,
 }
 

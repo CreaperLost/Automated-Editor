@@ -3,6 +3,7 @@
 //! id) gets its own title, description, tags and thumbnail, saved in the project's `publish/`
 //! folder (outside undo). Uploads go through Zernio and are journaled before they are sent, so
 //! a retry after a lost reply never posts twice. Nothing is public without the user's click.
+pub mod drawings;
 pub mod generate;
 pub mod zernio;
 
@@ -224,9 +225,18 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
         .ok()
 }
 
-/// Sets `target`'s thumbnail from image bytes (a PNG or JPEG): checks it and keeps a copy.
-pub fn set_thumbnail(root: &Path, target: &str, bytes: &[u8]) -> Result<Package, String> {
-    check_target(target)?;
+/// What a picture's file is named by: the start of its bytes' digest.
+fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .take(6)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// `bytes` as a thumbnail is kept, with its file extension: a PNG or JPEG large enough for
+/// YouTube, made smaller when it is over its limit.
+fn fitted(bytes: &[u8]) -> Result<(Vec<u8>, &'static str), String> {
     let ext = image_kind(bytes).ok_or("A thumbnail must be a JPG or PNG")?;
     let (w, h) = image_size(bytes).ok_or("That image could not be read")?;
     if w < 640 || h < 360 {
@@ -244,17 +254,19 @@ pub fn set_thumbnail(root: &Path, target: &str, bytes: &[u8]) -> Result<Package,
     } else {
         ext
     };
+    Ok((bytes, ext))
+}
+
+/// Sets `target`'s thumbnail from image bytes (a PNG or JPEG): checks it and keeps a copy.
+pub fn set_thumbnail(root: &Path, target: &str, bytes: &[u8]) -> Result<Package, String> {
+    check_target(target)?;
+    let (bytes, ext) = fitted(bytes)?;
     let mut all = read_packages(root)?;
     std::fs::create_dir_all(dir(root)).map_err(|e| e.to_string())?;
     // A new file under a name of its own first, then the package pointing at it, and only then
     // the old picture goes: a failure part way leaves the old thumbnail and package as they
     // were (GAP-038).
-    let digest: String = Sha256::digest(&bytes)
-        .iter()
-        .take(6)
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let name = format!("thumbnail-{target}-{digest}.{ext}");
+    let name = format!("thumbnail-{target}-{}.{ext}", digest(&bytes));
     let path = dir(root).join(&name);
     crate::files::write_atomic(&path, &bytes)?;
     let entry = all.entry(target.into()).or_default();
@@ -267,6 +279,22 @@ pub fn set_thumbnail(root: &Path, target: &str, bytes: &[u8]) -> Result<Package,
     }
     retire_thumbnails(root, target, &name);
     Ok(all.remove(target).unwrap_or_default())
+}
+
+/// Takes `target`'s thumbnail away: YouTube then picks a frame.
+pub fn clear_thumbnail(root: &Path, target: &str) -> Result<(), String> {
+    check_target(target)?;
+    let mut all = read_packages(root)?;
+    let Some(entry) = all.get_mut(target) else {
+        return Ok(());
+    };
+    if entry.thumbnail.take().is_none() {
+        return Ok(());
+    }
+    entry.agent_set.retain(|f| f != "thumbnail");
+    crate::files::save_json(&dir(root).join(PACKAGES), &all)?;
+    retire_thumbnails(root, target, "");
+    Ok(())
 }
 
 /// Removes `target`'s thumbnail files other than `keep`, once the package points at `keep`.

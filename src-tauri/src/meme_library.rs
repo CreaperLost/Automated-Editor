@@ -1,16 +1,12 @@
-//! The meme clips library: short silent reaction clips from public domain films, built into the
-//! app, and the user's own beside them. Each is tagged by mood and carries its licence. Placing
-//! one imports it as an overlay picture and lays it over the whole frame at a moment, on a video
-//! track of its own; captions and graphics stay above it and nothing else moves.
-//!
-//! What each clip shows and when to use it is in `assets/memes/catalog.json`; where it came from
-//! is in `LICENSES.md` there. Built-in clips are written once into the app's folder
-//! (`memes/built-in`), since media is used in place; the user's own go in `memes/mine`.
+//! The meme clips library: the user's own short silent reaction clips and B-roll, tagged by mood,
+//! each with its licence. None is built in: the first set was taken out at George's word (26 Dec)
+//! until a better one is made. Placing one imports it as an overlay picture and lays it over the
+//! whole frame at a moment, on a video track of its own; captions and graphics stay above it and
+//! nothing else moves. The files are in the app's folder (`memes/mine`), used in place.
 use crate::own_library;
 use crate::project::revision::EditDocument;
-use crate::sequence::{Asset, Fit, Licence, LicenceKind, Role, StreamKind};
-use serde::{Deserialize, Serialize};
-use std::fs;
+use crate::sequence::{Asset, Fit, Licence, Role, StreamKind};
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// The name of the track clips go on.
@@ -19,61 +15,6 @@ pub const TRACK_NAME: &str = "Meme clips";
 const MAX_CLIP_US: u64 = 15_000_000;
 /// The shortest a clip can be placed for: less can't be seen.
 const MIN_PLACED_US: u64 = 200_000;
-
-const CATALOG: &str = include_str!("../assets/memes/catalog.json");
-
-macro_rules! clip {
-    ($id:literal) => {
-        (
-            $id,
-            include_bytes!(concat!("../assets/memes/", $id, ".mp4")).as_slice(),
-        )
-    };
-}
-
-/// The built-in files; the catalogue describes them.
-static BUILTIN: [(&str, &[u8]); 25] = [
-    clip!("belly-laugh"),
-    clip!("spring-laugh"),
-    clip!("double-take"),
-    clip!("panic-face"),
-    clip!("facepalm"),
-    clip!("oh-no"),
-    clip!("grossed-out"),
-    clip!("dramatic-stare"),
-    clip!("swallowed-whole"),
-    clip!("shell-eyes"),
-    clip!("smug-ape"),
-    clip!("turtle-shrug"),
-    clip!("turtle-hides"),
-    clip!("running-late"),
-    clip!("burrow-peek"),
-    clip!("desk-leap"),
-    clip!("crash-boom"),
-    clip!("comic-boom"),
-    clip!("house-blown-up"),
-    clip!("boxing-cats"),
-    clip!("big-yawn"),
-    clip!("fireworks"),
-    clip!("feet-up-win"),
-    clip!("good-work"),
-    clip!("money-hook"),
-];
-
-/// A built-in clip as the catalogue lists it.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Entry {
-    id: String,
-    title: String,
-    tags: Vec<String>,
-    duration_ms: u64,
-    shows: String,
-    when_to_use: String,
-    source: String,
-    url: String,
-    licence: LicenceKind,
-}
 
 /// A clip in the library.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -84,12 +25,7 @@ pub struct Meme {
     /// Moods first: `laugh`, `shock`, `facepalm`, `suspicious`...
     pub tags: Vec<String>,
     pub duration_us: u64,
-    /// What is seen; empty for the user's own.
-    pub shows: String,
-    /// The kind of line it goes on; empty for the user's own.
-    pub when_to_use: String,
     pub path: String,
-    pub built_in: bool,
     pub licence: Licence,
 }
 
@@ -98,67 +34,22 @@ pub fn dir() -> PathBuf {
     crate::style::store::config().join("memes")
 }
 
-fn catalog() -> Result<Vec<Entry>, String> {
-    serde_json::from_str(CATALOG).map_err(|e| format!("The meme catalogue can't be read: {e}"))
-}
-
-fn is_built_in(id: &str) -> bool {
-    BUILTIN.iter().any(|(b, _)| *b == id)
-}
-
-/// Writes the built-in clips that are missing or changed, and answers the folder.
-fn built_in_dir(root: &Path) -> Result<PathBuf, String> {
-    let dir = root.join("built-in");
-    fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
-    for (id, bytes) in &BUILTIN {
-        let path = dir.join(format!("{id}.mp4"));
-        let current = fs::metadata(&path).map(|m| m.len()).ok();
-        if current != Some(bytes.len() as u64) {
-            fs::write(&path, bytes)
-                .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-        }
-    }
-    Ok(dir)
-}
-
-/// Every clip: the built-in set first, then the user's own, in the order they were added.
-pub fn list(root: &Path) -> Result<Vec<Meme>, String> {
-    let dir = built_in_dir(root)?;
-    let built_in: Vec<Meme> = catalog()?
+/// Every clip, the latest added first (MEM-1).
+pub fn list(root: &Path) -> Vec<Meme> {
+    own_library::load(root)
         .into_iter()
-        .map(|e| Meme {
-            path: dir
-                .join(format!("{}.mp4", e.id))
+        .rev()
+        .map(|m| Meme {
+            path: own_library::mine_path(root, &m.file)
                 .to_string_lossy()
                 .into_owned(),
-            id: e.id,
-            name: e.title,
-            tags: e.tags,
-            duration_us: e.duration_ms * 1_000,
-            shows: e.shows,
-            when_to_use: e.when_to_use,
-            built_in: true,
-            licence: Licence {
-                kind: e.licence,
-                source: Some(format!("{}, {}", e.source, e.url)),
-            },
+            id: m.id,
+            name: m.name,
+            tags: m.tags,
+            duration_us: m.duration_us,
+            licence: m.licence,
         })
-        .collect();
-    // The user's own come first (MEM-1), the latest added at the top.
-    let mine = own_library::load(root).into_iter().rev().map(|m| Meme {
-        path: own_library::mine_path(root, &m.file)
-            .to_string_lossy()
-            .into_owned(),
-        id: m.id,
-        name: m.name,
-        tags: m.tags,
-        duration_us: m.duration_us,
-        shows: String::new(),
-        when_to_use: String::new(),
-        built_in: false,
-        licence: m.licence,
-    });
-    Ok(mine.chain(built_in).collect())
+        .collect()
 }
 
 /// The clips matching `query` (every word in its id, title or tags), all of them when empty.
@@ -169,7 +60,7 @@ pub fn search(memes: Vec<Meme>, query: &str) -> Vec<Meme> {
 }
 
 pub fn find(root: &Path, id: &str) -> Result<Meme, String> {
-    list(root)?
+    list(root)
         .into_iter()
         .find(|m| m.id == id)
         .ok_or_else(|| format!("No meme clip {id} in the library"))
@@ -201,7 +92,7 @@ pub fn add(
         tags,
         duration_us,
         licence,
-        is_built_in,
+        |_| false,
     )?;
     own_library::save(root, &mine)?;
     find(root, &id)
@@ -210,9 +101,6 @@ pub fn add(
 /// Takes a clip of the user's out of the library (projects that used it lose the file, since
 /// media is used in place).
 pub fn remove(root: &Path, id: &str) -> Result<(), String> {
-    if is_built_in(id) {
-        return Err("Built-in clips can't be removed".into());
-    }
     own_library::remove(root, id, "clip")
 }
 
@@ -339,63 +227,18 @@ pub fn place(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    #[test]
-    fn the_catalogue_and_the_files_match() {
-        let entries = catalog().unwrap();
-        assert_eq!(entries.len(), BUILTIN.len());
-        for entry in &entries {
-            assert!(is_built_in(&entry.id), "{} has no file", entry.id);
-            assert!(!entry.shows.is_empty() && !entry.when_to_use.is_empty());
-            assert!(entry.url.starts_with("https://"), "{}", entry.id);
-        }
-        for (id, bytes) in &BUILTIN {
-            assert_eq!(entries.iter().filter(|e| e.id == *id).count(), 1, "{id}");
-            assert!(bytes.len() < 1_048_576, "{id} is over 1 MB");
-        }
-        let all: usize = BUILTIN.iter().map(|(_, b)| b.len()).sum();
-        assert!(all < 20 * 1_048_576, "{all} bytes in all");
+    /// A short video from the test media.
+    pub(crate) fn fixture() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/clip.mp4")
     }
 
     #[test]
-    fn the_set_is_written_once_and_found_by_mood() {
+    fn the_latest_clip_comes_first_and_is_found_by_its_tags() {
         let dir = tempfile::tempdir().unwrap();
-        let memes = list(dir.path()).unwrap();
-        assert_eq!(memes.len(), BUILTIN.len());
-        for meme in &memes {
-            assert!(Path::new(&meme.path).is_file(), "{}", meme.path);
-            assert!(meme.licence.kind.needs_no_credit(), "{}", meme.id);
-            assert!((1_000_000..=4_000_000).contains(&meme.duration_us));
-        }
-        for mood in [
-            "laugh",
-            "shock",
-            "facepalm",
-            "crying",
-            "explosion",
-            "confused",
-            "win",
-            "suspicious",
-            "running-away",
-            "dramatic-zoom",
-            "bored",
-            "thumbs-up",
-            "thumbs-down",
-        ] {
-            assert!(!search(memes.clone(), mood).is_empty(), "no {mood}");
-        }
-        assert_eq!(search(memes.clone(), "facepalm sad").len(), 1);
-        assert_eq!(search(memes, "").len(), BUILTIN.len());
-        assert!(find(dir.path(), "nope").is_err());
-        assert!(remove(dir.path(), "facepalm").is_err());
-    }
-
-    #[test]
-    fn the_users_own_clips_come_first() {
-        let dir = tempfile::tempdir().unwrap();
-        list(dir.path()).unwrap();
+        assert!(list(dir.path()).is_empty());
         let mine = ["old", "new"].map(|id| own_library::Mine {
             id: id.into(),
             name: id.into(),
@@ -403,36 +246,18 @@ mod tests {
             duration_us: 1_000_000,
             file: format!("{id}.mp4"),
             licence: Licence {
-                kind: LicenceKind::NoCredit,
+                kind: crate::sequence::LicenceKind::NoCredit,
                 source: None,
             },
         });
-        fs::create_dir_all(dir.path().join("mine")).unwrap();
+        std::fs::create_dir_all(dir.path().join("mine")).unwrap();
         own_library::save(dir.path(), &mine).unwrap();
-        let ids: Vec<String> = list(dir.path())
-            .unwrap()
-            .into_iter()
-            .map(|m| m.id)
-            .collect();
-        assert_eq!(ids[..2], ["new", "old"]);
-        assert_eq!(ids.len(), 2 + BUILTIN.len());
-    }
-
-    #[test]
-    fn lengths_match_the_files_and_none_has_sound() {
-        if !crate::media::ffmpeg::available() {
-            return;
-        }
-        let dir = tempfile::tempdir().unwrap();
-        let document = EditDocument::default();
-        for meme in list(dir.path()).unwrap() {
-            let (asset, new) = asset_for(&document, dir.path(), &meme).unwrap();
-            assert!(new);
-            let diff = asset.duration_us.abs_diff(meme.duration_us);
-            assert!(diff < 50_000, "{}: {}", meme.id, asset.duration_us);
-            assert_eq!(asset.streams.len(), 1, "{}", meme.id);
-            assert_eq!(asset.streams[0].role, Role::Overlay);
-        }
+        let memes = list(dir.path());
+        let ids: Vec<&str> = memes.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["new", "old"]);
+        assert_eq!(search(memes.clone(), "b-roll old").len(), 1);
+        assert!(search(memes, "facepalm").is_empty());
+        assert!(find(dir.path(), "nope").is_err());
     }
 
     #[test]
@@ -445,7 +270,7 @@ mod tests {
         // A 4 s sound as the video under it.
         let wav = dir.path().join("voice.wav");
         let samples = vec![0i16; 48_000 * 4];
-        fs::write(
+        std::fs::write(
             &wav,
             crate::fixtures::generate_pcm16_wav(48_000, 1, &samples),
         )
@@ -469,13 +294,17 @@ mod tests {
         document.sequence = sequence;
         let total = document.duration_us();
 
-        let meme = find(dir.path(), "facepalm").unwrap();
+        let licence = Licence {
+            kind: crate::sequence::LicenceKind::NoCredit,
+            source: None,
+        };
+        let meme = add(dir.path(), &fixture(), None, Vec::new(), licence).unwrap();
         let (asset, _) = asset_for(&document, dir.path(), &meme).unwrap();
         let (once, first) = place(&document, asset.clone(), 500_000, Some(1_000_000), &[]).unwrap();
         // The same file is one asset, and a second clip shares the track.
         let (again, new) = asset_for(&once, dir.path(), &meme).unwrap();
         assert!(!new);
-        let (twice, second) = place(&once, again, 2_000_000, None, &[]).unwrap();
+        let (twice, second) = place(&once, again, 2_000_000, Some(1_500_000), &[]).unwrap();
         assert_eq!(twice.assets.len(), 2);
         assert_eq!(twice.duration_us(), total);
         let track = twice

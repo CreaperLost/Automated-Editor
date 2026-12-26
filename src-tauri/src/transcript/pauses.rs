@@ -20,8 +20,9 @@ pub struct TranscriptGapConfig {
     pub refine_word_edges: bool,
     #[serde(default = "default_edge_threshold")]
     pub edge_threshold_db: f32,
-    /// Keep the sounds the transcriber tagged between words ("[keyboard clacking]",
-    /// "[laughs]"). Off by default: a gap without words is cut, typing and all.
+    /// Keep every sound the transcriber tagged between words ("[keyboard clacking]"). Off by
+    /// default: only reactions (laughs, screams, cheers) stay, and typing goes with its gap
+    /// ([`super::sounds`]).
     #[serde(default)]
     pub keep_sound_events: bool,
 }
@@ -45,13 +46,11 @@ impl TranscriptGapConfig {
 
 /// The words as spans in source time, each marked whether it is a confident anchor. Merging
 /// overlapping tokens prevents an inner word from exposing the tail of an outer word as a gap.
-/// Zero-length tokens are still protected.
-fn word_spans(transcript: &Transcript, keep_sound_events: bool) -> Vec<(u64, u64, bool)> {
+/// Zero-length tokens are still protected. A tagged sound left in the transcript is no anchor:
+/// callers put the ones to keep where they are heard first ([`super::sounds::with_heard_sounds`]).
+fn word_spans(transcript: &Transcript) -> Vec<(u64, u64, bool)> {
     let mut spans: Vec<(u64, u64, bool)> = Vec::new();
     for word in &transcript.words {
-        if word.kind == WordKind::AudioEvent && !keep_sound_events {
-            continue;
-        }
         let anchor = word.kind == WordKind::Word
             && word.source_end_us > word.source_start_us
             && word.confidence.is_none_or(|confidence| confidence >= 0.5);
@@ -66,14 +65,13 @@ fn word_spans(transcript: &Transcript, keep_sound_events: bool) -> Vec<(u64, u64
     spans
 }
 
-/// Source-time candidates only: the gaps between words, plus [`edge_ranges`]. Tagged sounds
-/// between words are cut with the gap unless `keep_sound_events`; then they stay intact.
+/// Source-time candidates only: the gaps between words, plus [`edge_ranges`].
 pub(crate) fn gap_ranges(
     transcript: &Transcript,
     covered: &[(u64, u64)],
     config: &TranscriptGapConfig,
 ) -> Vec<(u64, u64)> {
-    let spans = word_spans(transcript, config.keep_sound_events);
+    let spans = word_spans(transcript);
     let covered = crate::ranges::merge(covered.to_vec());
     let padding = u64::from(config.padding_ms) * 1_000;
     let mut gaps = Vec::new();
@@ -105,10 +103,49 @@ pub(crate) fn gap_ranges(
         &covered,
         config.padding_ms,
         config.min_duration_ms,
-        config.keep_sound_events,
     ));
     gaps.sort_unstable();
     gaps
+}
+
+/// The pauses [`gap_ranges`] leaves next to a word whose timing it can't trust: a low-confidence
+/// one, or one with no length ("Σπ--"). The words can't say where the voice stops there, so the
+/// sound does: only the stretches measured quiet go, and a voice between the words stays. Next
+/// to a tagged sound (a kept laugh) nothing more is cut.
+pub(crate) fn unsure_pauses(
+    transcript: &Transcript,
+    quiet: &[(u64, u64)],
+    covered: &[(u64, u64)],
+    config: &TranscriptGapConfig,
+) -> Vec<(u64, u64)> {
+    let spans = word_spans(transcript);
+    let quiet = crate::ranges::merge(quiet.to_vec());
+    let covered = crate::ranges::merge(covered.to_vec());
+    let events: Vec<(u64, u64)> = transcript
+        .words
+        .iter()
+        .filter(|w| w.kind != WordKind::Word)
+        .map(|w| (w.source_start_us, w.source_end_us))
+        .collect();
+    let tagged = |span: (u64, u64, bool)| events.iter().any(|&(a, b)| a <= span.1 && span.0 <= b);
+    let padding = u64::from(config.padding_ms) * 1_000;
+    let min_us = u64::from(config.min_duration_ms) * 1_000;
+    let mut pauses = Vec::new();
+    for pair in spans.windows(2) {
+        let (left, right) = (pair[0], pair[1]);
+        if (left.2 && right.2) || tagged(left) || tagged(right) {
+            continue;
+        }
+        let first = quiet.partition_point(|&(_, end)| end <= left.1);
+        for &(a, b) in quiet[first..].iter().take_while(|&&(a, _)| a < right.0) {
+            let (a, b) = (a.max(left.1), b.min(right.0));
+            let heard = covered.iter().any(|&(from, to)| from <= a && to >= b);
+            if heard && b.saturating_sub(a) >= min_us && b - a > 2 * padding {
+                pauses.push((a + padding, b - padding));
+            }
+        }
+    }
+    pauses
 }
 
 /// The dead air at the recording's start and end and on both sides of each pause in it
@@ -123,9 +160,8 @@ pub(crate) fn edge_ranges(
     covered: &[(u64, u64)],
     padding_ms: u32,
     min_duration_ms: u32,
-    keep_sound_events: bool,
 ) -> Vec<(u64, u64)> {
-    let spans = word_spans(transcript, keep_sound_events);
+    let spans = word_spans(transcript);
     let covered = crate::ranges::merge(covered.to_vec());
     let padding = u64::from(padding_ms) * 1_000;
     let min_us = u64::from(min_duration_ms) * 1_000;
@@ -317,6 +353,7 @@ pub(crate) fn subtract_ranges(ranges: &[(u64, u64)], remove: &[(u64, u64)]) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::transcript::sounds::with_heard_sounds;
     use crate::transcript::{test_word, ProviderKind, TranscriptWord};
     fn transcript(words: Vec<TranscriptWord>) -> Transcript {
         Transcript::new(
@@ -409,18 +446,37 @@ mod tests {
             test_word("world", 9500, 10_000),
         ]);
         let covered = [(0, 11_000_000)];
+        // The room is quiet until the typing starts at 3 s, and again from 8 s.
+        let quiet = [(1_000_000, 3_000_000), (8_000_000, 9_500_000)];
+        let heard = |keep| with_heard_sounds(&t, &quiet, &covered, keep);
         assert_eq!(
-            gap_ranges(&t, &covered, &config()),
+            gap_ranges(&heard(false), &covered, &config()),
             vec![(1_120_000, 9_380_000), (10_120_000, OPEN_END_US)],
             "the typing goes with the gap"
         );
-        let keep = TranscriptGapConfig {
-            keep_sound_events: true,
-            ..config()
-        };
         assert_eq!(
-            gap_ranges(&t, &covered, &keep),
-            vec![(10_120_000, OPEN_END_US)]
+            gap_ranges(&heard(true), &covered, &config()),
+            vec![
+                (1_120_000, 2_880_000),
+                (8_120_000, 9_380_000),
+                (10_120_000, OPEN_END_US)
+            ],
+            "kept, without the quiet its tag was stretched over"
+        );
+        // A laugh stays without asking.
+        let mut t = t.clone();
+        t.words[1].text = "[γελάει]".into();
+        assert_eq!(
+            gap_ranges(
+                &with_heard_sounds(&t, &quiet, &covered, false),
+                &covered,
+                &config()
+            ),
+            vec![
+                (1_120_000, 2_880_000),
+                (8_120_000, 9_380_000),
+                (10_120_000, OPEN_END_US)
+            ]
         );
     }
 
@@ -437,6 +493,41 @@ mod tests {
         t.words[0].confidence = None;
         t.words[0].source_end_us = t.words[0].source_start_us;
         assert_eq!(gap_ranges(&t, &[(0, 2_800_000)], &config()), tail);
+    }
+
+    #[test]
+    fn beside_an_unsure_word_only_measured_quiet_goes() {
+        let cfg = TranscriptGapConfig {
+            min_duration_ms: 60,
+            padding_ms: 10,
+            ..config()
+        };
+        let covered = [(0, 4_000_000)];
+        let mut t = transcript(vec![
+            test_word("here.", 0, 500),
+            test_word("Oh!", 1000, 1200),
+            test_word("Look", 3000, 3400),
+        ]);
+        let quiet = [(600_000, 900_000), (1_400_000, 3_100_000)];
+        assert!(
+            unsure_pauses(&t, &quiet, &covered, &cfg).is_empty(),
+            "sure words: their timings decide"
+        );
+        t.words[1].confidence = Some(0.49);
+        let both = vec![(610_000, 890_000), (1_410_000, 2_990_000)];
+        assert_eq!(unsure_pauses(&t, &quiet, &covered, &cfg), both);
+        assert!(
+            unsure_pauses(&t, &[], &covered, &cfg).is_empty(),
+            "a voice all the way stays"
+        );
+        // A word with no length is as unsure as a low-confidence one.
+        t.words[1].confidence = None;
+        t.words[1].source_end_us = t.words[1].source_start_us;
+        assert_eq!(unsure_pauses(&t, &quiet, &covered, &cfg), both);
+        // A laugh keeps the air around it.
+        t.words[1] = test_word("[laughs]", 1000, 1200);
+        t.words[1].kind = WordKind::AudioEvent;
+        assert!(unsure_pauses(&t, &quiet, &covered, &cfg).is_empty());
     }
 
     #[test]
@@ -568,8 +659,8 @@ mod tests {
     }
 
     #[test]
-    fn missing_pcm_is_kept_and_audio_events_only_when_asked() {
-        let mut t = transcript(vec![
+    fn missing_pcm_is_kept() {
+        let t = transcript(vec![
             test_word("hello", 200, 1000),
             test_word("world", 2000, 2800),
         ]);
@@ -580,14 +671,6 @@ mod tests {
             vec![tail]
         );
         assert_eq!(gap_ranges(&t, &[(0, 2_100_000)], &config()), vec![tail]);
-        let mut event = test_word("(laughter)", 1400, 1600);
-        event.kind = WordKind::AudioEvent;
-        t.words.insert(1, event);
-        let keep = TranscriptGapConfig {
-            keep_sound_events: true,
-            ..config()
-        };
-        assert_eq!(gap_ranges(&t, &[(0, 2_800_000)], &keep), vec![tail]);
         assert_eq!(
             gap_ranges(&t, &[(0, 2_800_000)], &config()),
             vec![(1_120_000, 1_880_000), tail]

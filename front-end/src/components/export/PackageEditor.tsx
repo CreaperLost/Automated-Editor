@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Film, ImagePlus, Loader2, Search, Sparkles, X } from "lucide-react";
+import { Film, ImagePlus, Images, Loader2, Search, Sparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
 import type { Photo, PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
+import { useSection } from "../../stores/sectionStore";
 import { Button, Switch, cn } from "../ui";
 import { AgentMark } from "./AsOnYouTube";
+
+/** Pictures to put in a drawing; styles to copy are picked on the Thumbnails page. */
+const things = (all: Photo[] | null) => (all ?? []).filter((p) => p.kind !== "look");
 
 /** What a package still lacks for YouTube, in a few words; empty when it has it all. */
 export function packageGaps(view: PublishPackageView | null): string[] {
@@ -52,7 +56,7 @@ export const PackageEditor: React.FC<{
   const [chosen, setChosen] = useState<string[]>([]);
   const [photoLabel, setPhotoLabel] = useState("");
   useEffect(() => {
-    void api.photosList().then((all) => setPhotos(all ?? [])).catch(() => setPhotos([]));
+    void api.photosList().then((all) => setPhotos(things(all))).catch(() => setPhotos([]));
   }, []);
   const editing = useRef(false);
 
@@ -255,6 +259,9 @@ export const PackageEditor: React.FC<{
             <span className="text-meta text-studio-500">at 160 px, as in a feed</span>
           </div>
         )}
+        <Button size="sm" variant="ghost" icon={Images} title="Draw several side by side, change one, copy a style" onClick={() => useSection.getState().go("thumbnails")}>
+          Compare and change on Thumbnails
+        </Button>
         <Button
           size="sm"
           variant="secondary"
@@ -326,7 +333,7 @@ export const PackageEditor: React.FC<{
                         void run("photo", async () => {
                           await api.photoRemove(photo.id);
                           setChosen(chosen.filter((id) => id !== photo.id));
-                          setPhotos((await api.photosList()) ?? []);
+                          setPhotos(things(await api.photosList()));
                         })
                       }
                     >
@@ -356,7 +363,7 @@ export const PackageEditor: React.FC<{
                     if (!path) return;
                     const added = await api.photoAdd(path, photoLabel.trim());
                     setPhotoLabel("");
-                    setPhotos((await api.photosList()) ?? []);
+                    setPhotos(things(await api.photosList()));
                     if (chosen.length < 4) setChosen([...chosen, added.id]);
                   })
                 }

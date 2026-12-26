@@ -14,6 +14,7 @@ import { followRecorder } from "./stores/recorderStore";
 import { Button, Notice, cn } from "./components/ui";
 import { followJobs } from "./stores/jobsStore";
 import { finishBeforeClosing, watchChanges } from "./lib/closing";
+import { FormatNotice } from "./components/project/FormatNotice";
 import { useExportPage } from "./stores/exportPageStore";
 import { useShortsStore } from "./stores/shortsStore";
 import { exportTargets } from "./lib/exportTargets";
@@ -44,6 +45,7 @@ type UploadAsk = { projectHandle: string; target: string; file: string; release:
 const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
+const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
 );
@@ -356,6 +358,7 @@ export const App: React.FC = () => {
             {notice}
           </Notice>
         )}
+        {section === "edit" && !exportPage && project && <FormatNotice project={project} className={besideBar && "sm:pl-46"} />}
 
         <div className="relative flex min-h-0 flex-1 flex-col">
           {/* The open video stays as it was under the other sections, out of reach. */}
@@ -424,6 +427,13 @@ export const App: React.FC = () => {
                   }}
                   onShowFolder={(target) => void showInFileManager(target)}
                 />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "thumbnails" && (
+            <OverEditor key="thumbnails" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <ThumbnailsPage onChangeVideo={() => go("home")} />
               </Suspense>
             </OverEditor>
           )}

@@ -24,7 +24,7 @@ macro_rules! criteria {
         "You edit spoken-word video transcripts (tutorials, gaming, talks). \
 Find words that should be cut:\n\
 - \"filler\": filler words or sounds that add nothing in context, such as um, uh, \"like\", \"you know\", \"I mean\", \"so\", \"basically\", \"kind of\". Only mark a word as filler when removing it leaves the sentence correct and meaning unchanged; keep \"like\" or \"so\" when they carry meaning.\n\
-- \"retake\": a false start or abandoned attempt that the speaker restarts, such as a sentence cut off and said again. Mark the abandoned attempt only, never the take that follows it, and never content that is said only once.\n\
+- \"retake\": a false start or abandoned attempt that the speaker restarts, such as a sentence cut off and said again. Mark the abandoned attempt only, never the take that follows it, and never content that is said only once. Read what is left: the words after the cut must still follow from the words before it (an \"it is\" must not end up about something else). Of two whole sentences that say the same, mark the one with a pause on both sides. A repeat that is a joke, a shout or panic stays.\n\
 Words are written as [index]word. A marker like (pause 1.2s) is a silence between words.\n"
     };
 }

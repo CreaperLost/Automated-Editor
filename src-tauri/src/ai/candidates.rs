@@ -209,9 +209,17 @@ pub fn find(words: &[&TranscriptWord]) -> Vec<Candidate> {
         .into_iter()
         .filter(|c| !retaken.iter().any(|r| c.from <= r.to && r.from <= c.to))
         .collect();
+    let broken: Vec<Candidate> = broken_off(words, &spoken)
+        .into_iter()
+        .filter(|c| {
+            !(retaken.iter().chain(&slipped).chain(&reworded))
+                .any(|r| c.from <= r.to && r.from <= c.to)
+        })
+        .collect();
     out.extend(retaken);
     out.extend(slipped);
     out.extend(reworded);
+    out.extend(broken);
     out.sort_by_key(|c| (c.from, c.to));
     out
 }
@@ -425,6 +433,27 @@ fn reworded(words: &[&TranscriptWord], s: &[Spoken]) -> Vec<Candidate> {
         });
     }
     out
+}
+
+/// Words the transcriber wrote as broken off ("Και τι θ--"), from the start of their phrase, which
+/// the other passes missed because nothing after them repeats them. Only flags: a break can be a
+/// joke, or a shout at what just happened.
+fn broken_off(words: &[&TranscriptWord], s: &[Spoken]) -> Vec<Candidate> {
+    (0..s.len())
+        .filter(|&k| words[s[k].at].text.trim_end().ends_with("--"))
+        .map(|k| {
+            let a = (k.saturating_sub(MAX_REWORDED_WORDS)..=k)
+                .rev()
+                .find(|&j| j == 0 || s[j].after_break)
+                .unwrap_or(k);
+            Candidate {
+                flag: Flag::Retake,
+                from: s[a].at,
+                to: s[k].at,
+                note: format!("\"{}\" broken off (retake?)", said(words, s[a].at, s[k].at)),
+            }
+        })
+        .collect()
 }
 
 /// Letters to change, add or remove to turn `a` into `b`.
@@ -868,6 +897,19 @@ mod tests {
         assert_eq!(
             flags("we want want to |we want to add a clip"),
             vec![(Flag::Retake, 0, 3)]
+        );
+    }
+
+    #[test]
+    fn words_written_as_broken_off_are_flagged() {
+        assert_eq!(
+            flags("Ας το πετάξουμε. Και τι θ-- Δεν καταλαβαίνω."),
+            vec![(Flag::Retake, 3, 5)]
+        );
+        // Said again: one flag, from the retakes.
+        assert_eq!(
+            flags("Στο σημερινό-- Στο σημερινό βίντεο"),
+            vec![(Flag::Retake, 0, 1)]
         );
     }
 

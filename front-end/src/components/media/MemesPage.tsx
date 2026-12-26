@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Badge, IconButton, Notice } from "../ui";
+import { IconButton, Notice } from "../ui";
 import { useBusyRun } from "../../hooks/useBusyRun";
 import { AddOwnFile, LibrarySearch, pickOwnFile, splitTags, useLibrarySearch, type OwnFile } from "./libraryParts";
 import { useProjectStore } from "../../stores/projectStore";
@@ -47,8 +47,7 @@ const MemePicture: React.FC<{ meme: LibraryMeme }> = ({ meme }) => {
   );
 };
 
-/// Memes and B-roll (MEM-1), the user's own first: short silent reaction clips from public domain films and the user's
-/// own, by mood. Point at one to see it move; + lays it over the whole picture at the playhead,
+/// Memes and B-roll (MEM-1): the user's own short silent reaction clips, by mood. None is built in. Point at one to see it move; + lays it over the whole picture at the playhead,
 /// on a track of its own (one undo step).
 export const MemesPage: React.FC = () => {
   const openedProject = useProjectStore((s) => s.openedProject);
@@ -136,13 +135,17 @@ export const MemesPage: React.FC = () => {
         </Notice>
       )}
       <div className="flex-1 min-h-0 overflow-y-auto p-2">
-        {shown.length === 0 && <p className="px-2 py-3 text-label text-studio-500">Nothing matches.</p>}
+        {shown.length === 0 && (
+          <p className="px-2 py-3 text-label text-studio-500">
+            {memes.length === 0 ? "No clips yet. Add short videos of your own with the button beside the search." : "Nothing matches."}
+          </p>
+        )}
         <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-2">
           {shown.map((meme) => (
             <div
               key={meme.id}
               className="overflow-hidden rounded-control border border-studio-700 hover:border-studio-500"
-              title={[meme.shows, meme.whenToUse, meme.licence.source].filter(Boolean).join("\n")}
+              title={meme.licence.source ?? undefined}
             >
               <MemePicture meme={meme} />
               <div className="flex items-center gap-1 px-2 py-1">
@@ -152,17 +155,14 @@ export const MemesPage: React.FC = () => {
                     {(meme.durationUs / 1e6).toFixed(1)}s · {meme.tags.join(", ")}
                   </div>
                 </div>
-                {!meme.builtIn && <Badge tone="audio">Mine</Badge>}
-                {!meme.builtIn && (
-                  <IconButton
-                    icon={Trash2}
-                    size="sm"
-                    label={`Remove ${meme.name} from your meme clips`}
-                    disabled={busy !== null}
-                    onClick={() => void removeOwn(meme)}
-                    className="hover:text-danger-fg! hover:bg-danger/15!"
-                  />
-                )}
+                <IconButton
+                  icon={Trash2}
+                  size="sm"
+                  label={`Remove ${meme.name} from your meme clips`}
+                  disabled={busy !== null}
+                  onClick={() => void removeOwn(meme)}
+                  className="hover:text-danger-fg! hover:bg-danger/15!"
+                />
                 <IconButton
                   icon={Plus}
                   size="sm"
@@ -174,9 +174,6 @@ export const MemesPage: React.FC = () => {
             </div>
           ))}
         </div>
-        <p className="px-2 pt-2 text-meta text-studio-600 leading-relaxed">
-          The built-in clips come from public domain films: no credit needed.
-        </p>
       </div>
     </div>
   );

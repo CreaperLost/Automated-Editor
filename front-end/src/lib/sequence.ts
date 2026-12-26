@@ -1,5 +1,5 @@
 // Reading the timeline (src-tauri/src/sequence): tracks of clips of assets' streams.
-import type { Asset, Clip, OpenedProject, Role, SeqTrack, Sequence, Stream } from "./types";
+import type { Asset, Clip, EditedSpan, OpenedProject, Role, SeqTrack, Sequence, Stream } from "./types";
 
 /** The name transcripts, waveforms and pauses use for a stream: `<asset>.<stream>`. */
 export const streamKey = (asset: string, stream: string) => `${asset}.${stream}`;
@@ -98,6 +98,19 @@ export function soundOf(sequence: Sequence, ids: Iterable<string>): { ids: strin
 }
 
 export const clipAt = (track: SeqTrack, us: number) => track.clips.find((c) => c.startUs <= us && us < clipEnd(c));
+
+/** Time where nothing plays on any unlocked track, before the last clip's end: what `closeGaps` closes. */
+export function timelineGaps(sequence: Sequence): EditedSpan[] {
+  const clips = sequence.tracks.filter((t) => !t.locked).flatMap((t) => t.clips);
+  clips.sort((a, b) => a.startUs - b.startUs);
+  const gaps: EditedSpan[] = [];
+  let end = 0;
+  for (const clip of clips) {
+    if (clip.startUs > end) gaps.push({ startUs: end, endUs: clip.startUs });
+    end = Math.max(end, clipEnd(clip));
+  }
+  return gaps;
+}
 
 /** Every clip edge, sorted and unique, with 0. */
 export function sequenceEdges(sequence: Sequence): number[] {

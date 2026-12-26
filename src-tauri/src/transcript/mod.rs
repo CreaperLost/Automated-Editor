@@ -13,6 +13,7 @@ pub mod parakeet;
 pub mod pauses;
 pub mod provider;
 pub mod settings;
+pub mod sounds;
 pub mod speech;
 pub mod store;
 pub mod vocabulary;

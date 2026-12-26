@@ -610,7 +610,7 @@ static TOOLS: [ToolDef; 14] = [
         description: "Proposes timeline edits, applied in order as one undo step once the user \
             accepts (media only placed at or after the end is applied at once): addTrack, removeTrack, setTrack, moveTrack, placeAsset, moveClips, \
             trimClip, split, delete, deleteRange, rippleTrim, link, unlink, setMagnetic, \
-            setClip, setSpeed, restoreCuts (the schema lists each one's fields). For B-roll over \
+            setClip, setSpeed, restoreCuts, closeGaps (the schema lists each one's fields). For B-roll over \
             the video use `broll`; to put imported takes together, `assemble`; elsewhere give \
             placeAsset `streams`. They are checked now on \
             a copy and the result's diff is returned; they hold only for this revision. For \
@@ -1543,6 +1543,7 @@ mod tests {
             "setClip",
             "setSpeed",
             "restoreCuts",
+            "closeGaps",
         ] {
             assert!(schema.contains(&format!("\"{kind}\"")), "{kind} missing");
         }
