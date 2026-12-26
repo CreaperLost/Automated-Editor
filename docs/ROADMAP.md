@@ -151,13 +151,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   them by comparing the timelines. Wanted: a cut lets a short effect that began before it play out, as
   graphics do, and the proposal says which words stay under a graphic. Done when the same cuts leave
   no short sound and the words left behind are named before the user accepts.
-- <a id="chk-6"></a>**CHK-6, fewer false "said twice" warnings (S).** On the finished GTA 6 myths edit (26 Dec) `check` gave 18 and all 18
-  were how people talk ("πάρα, πάρα πολύ", "σόρι, σόρι", "μη φύγεις, μη φύγεις"). Nearly all have a comma between the two in the
-  transcript. Done when those 18 are quiet and the real restarts CHK-4 was built on are still named.
-- <a id="chk-7"></a>**CHK-7, `check` names a spoken ask with no overlay (S).** The GTA 6 myths edit was called finished with no like, comment
-  or subscribe on screen, though all but subscribe were asked for out loud, four times (26 Dec). The rule is in the graphics text now, for every kind of video; a
-  check would not depend on the agent reading it. Done when "πάτα like", "γράψτε στα σχόλια" and their English twins with no
-  overlay near them give one line each.
 - <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
   ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
   quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding

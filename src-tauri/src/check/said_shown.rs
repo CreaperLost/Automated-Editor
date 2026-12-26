@@ -101,10 +101,10 @@ const ABOUT: [&str; 9] = [
 ];
 
 /// A word that plays on the edited timeline.
-struct Said {
-    start_us: u64,
-    end_us: u64,
-    text: String,
+pub(super) struct Said {
+    pub(super) start_us: u64,
+    pub(super) end_us: u64,
+    pub(super) text: String,
 }
 
 /// One text a graphic shows.
@@ -259,7 +259,7 @@ pub(super) fn find(
 }
 
 /// The words that play, in edited time.
-fn said_words(speech: &[(Transcript, TimelineMapper)]) -> Vec<Said> {
+pub(super) fn said_words(speech: &[(Transcript, TimelineMapper)]) -> Vec<Said> {
     let mut out: Vec<Said> = speech
         .iter()
         .flat_map(|(transcript, mapper)| {
