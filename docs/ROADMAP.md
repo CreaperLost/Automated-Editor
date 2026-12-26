@@ -117,10 +117,8 @@ likes at least as much, with a test for each rule moved.
 ### What video research still misses
 
 - <a id="res-2"></a>**RES-2, what the "edit like this video" run left (S).** [Run 24 Dec](architecture.md#res-2-run); the test edit itself is
-  closed, George needs no more of these. Left:
-  - The recipe drafts mouse zooms for a game video; it should draft snap zooms there.
-  - The recipe says little while it works for minutes. Show what it is measuring.
-  - A new look can't be tried on one project without saving a style. Worth having?
+  closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
+  (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
 RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
 
@@ -155,13 +153,10 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
   again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
   same frames as today's and takes clearly less time.
-- <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** Two exports of one edit can show a few shots one recorded frame
-  earlier or later (1/30 s): 3 stretches in one minute of the GTA 6 edit, 26 Dec, in the app as installed too. It seems to depend on whether
-  a cut found its decoder ready or read on in the old one. Not visible, but it hides real differences when two exports are compared. Done when two
-  exports have the same frames.
-- <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** The same export cut the person out of the camera for minutes,
-  on the processor, for one 1.5 s green background (11:57). Wanted: only the stretches an effect or a style shows. Done when
-  that export does seconds of it.
+- <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
+  GTA 6 edit on George's PC, compared frame by frame.
+- <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George
+  exports the GTA 6 edit with its 1.5 s green background again and says whether "Finding the person in the camera" now takes seconds.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.

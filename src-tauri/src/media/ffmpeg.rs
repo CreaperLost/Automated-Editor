@@ -480,11 +480,13 @@ pub fn sample_bgr(
     )
 }
 
-/// `fps` pictures a second of the video from its start (every frame decoded), scaled to `w` x
-/// `h` (its shape not kept) and packed RGB, handed to `each` in order (with their index) until
-/// it returns false. One FFmpeg thread, for passes that run beside playback.
+/// `fps` pictures a second of the video from its start, or of `stretch` (from, length) of it
+/// (every frame decoded), scaled to `w` x `h` (its shape not kept) and packed RGB, handed to
+/// `each` in order (with their index) until it returns false. One FFmpeg thread, for passes
+/// that run beside playback.
 pub fn sample_rgb_fps(
     path: &Path,
+    stretch: Option<(u64, u64)>,
     fps: u32,
     w: u32,
     h: u32,
@@ -492,7 +494,7 @@ pub fn sample_rgb_fps(
 ) -> Result<(), String> {
     sample_packed(
         path,
-        None,
+        stretch,
         &fps.max(1).to_string(),
         false,
         "rgb24",
@@ -1083,6 +1085,9 @@ impl FrameStream {
         start_us: u64,
         hwaccel: Option<&'static str>,
     ) -> Result<Self, String> {
+        // Started on a frame of the file: between two, FFmpeg's first frame would be the
+        // later one where a decoder reading on shows the earlier (EXP-3).
+        let start_us = Self::frame_start(source, start_us);
         let info = limit.apply(source);
         let nv12 = limit.nv12_for(source);
         let (mut cmd, log) = command(ffmpeg_path()?)?;
@@ -1153,6 +1158,19 @@ impl FrameStream {
             history_cap,
             eof: false,
         })
+    }
+
+    /// The start of the frame of `source` that shows at `time_us`, rounded down to the
+    /// microsecond.
+    fn frame_start(source: &VideoInfo, time_us: u64) -> u64 {
+        let (num, den) = source.rate;
+        if num == 0 || den == 0 {
+            return time_us;
+        }
+        let (num, den) = (num as u128, den as u128 * 1_000_000);
+        // One microsecond of slack, as in `index_at`, for frame times already rounded down.
+        let frame = (time_us as u128 + 1) * num / den;
+        (frame * den / num) as u64
     }
 
     /// Frames a preview decoder of `source` at `limit` keeps behind its position.
@@ -2836,6 +2854,39 @@ mod tests {
     }
 
     #[test]
+    fn a_new_decoder_and_one_reading_on_show_the_same_frame() {
+        if !ffmpeg_or_skip() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ramp.mp4");
+        let frames = numbered_frames(10, 32, 32);
+        encode_bgra_mp4(&path, &frames, 10).unwrap();
+        let expected: Vec<f32> = frames.iter().map(mean_level).collect();
+        let info = probe_video(&path).unwrap();
+        // Between frame starts: frame 5 shows from 0.5 s to 0.6 s.
+        for time_us in [560_000u64, 510_000, 590_000, 500_000] {
+            let mut fresh =
+                FrameStream::open(&path, &info, DecodeLimit::NONE, time_us, None).unwrap();
+            let mut on = FrameStream::open(&path, &info, DecodeLimit::NONE, 0, None).unwrap();
+            on.frame_at(200_000).unwrap();
+            let (a, b) = (
+                fresh.frame_at(time_us).unwrap(),
+                on.frame_at(time_us).unwrap(),
+            );
+            for (frame, how) in [(&a, "new"), (&b, "reading on")] {
+                let level = mean_level(frame);
+                assert!(
+                    (level - expected[5]).abs() < 6.0,
+                    "{how} decoder at {time_us}us shows level {level}, frame 5 is {}",
+                    expected[5]
+                );
+            }
+            assert_eq!(a.pts_us, b.pts_us, "at {time_us}us");
+        }
+    }
+
+    #[test]
     fn a_step_back_past_the_history_starts_its_decoder_early() {
         if !ffmpeg_or_skip() {
             return;
@@ -2972,10 +3023,11 @@ mod tests {
         };
         let frame = decode_bgra_limited(&path, 250_000, limit).unwrap();
         assert_eq!((frame.width, frame.height), (32, 16));
-        // A fresh stream starts at the requested time; the next frame is one 10 fps step on.
-        assert_eq!(frame.pts_us, 250_000);
+        // A fresh stream starts on the file's frame showing then (30 fps); the next frame is
+        // one 10 fps step on.
+        assert_eq!(frame.pts_us, 233_333);
         let next = decode_bgra_limited(&path, 350_000, limit).unwrap();
-        assert_eq!(next.pts_us, 350_000);
+        assert_eq!(next.pts_us, 333_333);
         let full = decode_bgra(&path, 250_000).unwrap();
         assert_eq!((full.width, full.height), (128, 64));
         release_decoders();
