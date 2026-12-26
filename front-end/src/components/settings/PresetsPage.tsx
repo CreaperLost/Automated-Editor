@@ -9,6 +9,7 @@ import { Badge, Button, DialogBackdrop, Switch, cn } from "../ui";
 import { presetsChanged, usePresets } from "../presets/usePresets";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { PresetEditPage } from "./PresetEditPage";
+import { RemovedList } from "./RemovedList";
 
 const day = (iso: string | undefined) => {
   if (!iso) return undefined;
@@ -63,6 +64,7 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
         presets={presets}
         tools={tools}
         projectPreset={view?.projectPreset ?? null}
+        newer={view?.newer?.[preset.name]}
         onOpen={open}
         notice={notice}
         onNotice={setNotice}
@@ -114,6 +116,7 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
                         <span className="flex items-center gap-2">
                           <span className="font-medium text-studio-100 truncate">{p.name}</span>
                           {p.name === view?.projectPreset && <Badge tone="accent">This video</Badge>}
+                          {view?.newer?.[p.name] && <Badge tone="suggest">{view.newer[p.name].builtin} is newer</Badge>}
                         </span>
                         <span className="block text-meta text-studio-400 line-clamp-2">{p.preset.description}</span>
                       </span>
@@ -129,6 +132,23 @@ export const PresetsPage: React.FC<{ onError: (message: string) => void }> = ({ 
           </section>
         );
       })}
+
+      {!!view?.removed?.length && (
+        <RemovedList
+          noun="presets"
+          removed={view.removed}
+          onBringBack={(id) =>
+            api
+              .presetBringBack(id)
+              .then((back) => {
+                presetsChanged();
+                setNotice(undefined);
+                open(back.name);
+              })
+              .catch((err) => onError(String(err)))
+          }
+        />
+      )}
 
       <section className="space-y-2 pt-1">
         <div className="flex items-center justify-between gap-3">
@@ -198,7 +218,7 @@ const NewPresetDialog: React.FC<{
     // The copy starts as its own first version, not approved on any edit.
     const { version: _version, savedAt: _savedAt, approved: _approved, ...preset } = source.preset;
     void api
-      .presetSave({ name: trimmed, previous: null, preset, method: source.method, rules: source.rules })
+      .presetSave({ name: trimmed, previous: null, preset, method: source.method, rules: source.rules }, source.name)
       .then(() => onSaved(trimmed))
       .catch((err) => onError(String(err)));
   };

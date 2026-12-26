@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { ChevronLeft, Layers, RotateCcw, Trash2, Wrench } from "lucide-react";
 import { version as appVersion } from "../../../package.json";
 import { api } from "../../lib/ipc";
-import type { PresetView, ToolGroup } from "../../lib/types";
+import type { PresetNewer, PresetView, ToolGroup } from "../../lib/types";
 import { LIMIT_KEYS, blocks, cannotSave, changed, copyName, saveInput, textOf, type Inline, type Limits, type Names, type PresetText } from "../../lib/presetText";
 import { useProjectStore } from "../../stores/projectStore";
 import { Badge, Button, Notice, Segmented, cn } from "../ui";
@@ -26,12 +26,14 @@ export const PresetEditPage: React.FC<{
   tools: ToolGroup[] | undefined;
   /** The preset the open project follows. */
   projectPreset: string | null;
+  /** What its built-in changed since it was copied (ORG-2). */
+  newer?: PresetNewer;
   onOpen: (name: string | null) => void;
   /** The line after a save; kept by the Presets page, as a save as new opens the new preset. */
   notice: string | undefined;
   onNotice: (line: string | undefined) => void;
   onError: (message: string) => void;
-}> = ({ preset, presets, tools, projectPreset, onOpen, notice, onNotice: setNotice, onError }) => {
+}> = ({ preset, presets, tools, projectPreset, newer, onOpen, notice, onNotice: setNotice, onError }) => {
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
   const [text, setText] = useState<PresetText>(() => textOf(preset));
   const [mode, setMode] = useState<"read" | "edit">(preset.method.trim() ? "read" : "edit");
@@ -77,7 +79,7 @@ export const PresetEditPage: React.FC<{
     const input = saveInput(preset, text, asName);
     setBusy(true);
     void api
-      .presetSave(input)
+      .presetSave(input, preset.builtin ? preset.name : undefined)
       .then(async (saved) => {
         presetsChanged();
         if (preset.builtin) {
@@ -101,6 +103,21 @@ export const PresetEditPage: React.FC<{
         presetsChanged();
         await follow(preset.name, "Tutorial");
         onOpen(null);
+      })
+      .catch((err) => onError(String(err)))
+      .finally(() => setBusy(false));
+  };
+
+  /** Takes the built-in's changes: `parts`, or every one this preset didn't change itself. */
+  const takeBuiltin = (parts?: string[]) => {
+    if (!newer) return;
+    setBusy(true);
+    void api
+      .presetTakeBuiltin(preset.name, parts)
+      .then(({ preset: saved, taken }) => {
+        presetsChanged();
+        setText(textOf(saved));
+        setNotice(`Took ${taken.join(", ").toLowerCase() || "nothing"} from ${newer.builtin}: version ${saved.preset.version ?? 1}`);
       })
       .catch((err) => onError(String(err)))
       .finally(() => setBusy(false));
@@ -165,6 +182,8 @@ export const PresetEditPage: React.FC<{
           )}
         </span>
       </header>
+
+      {newer && !preset.builtin && <NewerNotice newer={newer} busy={busy || dirty} onTake={takeBuiltin} />}
 
       <label className="block space-y-1">
         <span className="text-studio-300 font-medium">When to use it</span>
@@ -277,7 +296,8 @@ export const PresetEditPage: React.FC<{
           }
         >
           Delete {preset.name} for every project?{" "}
-          {preset.name === projectPreset ? "This video then follows Tutorial." : "Projects following it follow Tutorial."}
+          {preset.name === projectPreset ? "This video then follows Tutorial." : "Projects following it follow Tutorial."} You
+          can bring it back from the list of presets.
         </Notice>
       )}
 
@@ -309,6 +329,44 @@ export const PresetEditPage: React.FC<{
         </Button>
       </div>
     </form>
+  );
+};
+
+/** The built-in this preset was copied from changed since (ORG-2): what changed, and a button
+ *  that takes it. A part changed here too stays as it is unless taken on its own. */
+const NewerNotice: React.FC<{ newer: PresetNewer; busy: boolean; onTake: (parts?: string[]) => void }> = ({ newer, busy, onTake }) => {
+  const theirs = newer.parts.filter((p) => !p.yours);
+  const yours = newer.parts.filter((p) => p.yours);
+  return (
+    <section aria-label={`${newer.builtin} is newer`} className="space-y-2 rounded-control border border-accent/30 bg-accent/10 px-3 py-2">
+      <p className="text-studio-200">
+        <span className="font-medium text-accent-fg">{newer.builtin} has changed</span> since this preset was copied from it.
+        {busy && " Save or take back your edits first."}
+      </p>
+      {theirs.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-meta text-studio-400">New in {newer.builtin}: {theirs.map((p) => p.label).join(", ")}.</span>
+          <Button type="button" size="sm" variant="primary" disabled={busy} onClick={() => onTake()}>
+            Take {theirs.length === 1 ? "it" : "them"}
+          </Button>
+        </div>
+      )}
+      {yours.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-meta text-studio-400">
+            Changed in both, so yours is kept. Taking {newer.builtin}&apos;s loses your change:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {yours.map((p) => (
+              <Button key={p.part} type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onTake([p.part])}>
+                Take {p.label.toLowerCase()} from {newer.builtin}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <p className="text-meta text-studio-500">Each take is a new version, so you can go back to this one.</p>
+    </section>
   );
 };
 

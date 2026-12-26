@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
 // desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
+// built-in and a saved preset's edit page (with its newer built-in), the removed presets and styles, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
 //
@@ -187,8 +187,13 @@ try {
     await page.getByRole("tab", { name: "Presets" }).click();
     await page.getByRole("list", { name: "Whole videos" }).waitFor();
     await shot("2-settings-presets");
+    // Removed presets wait to be brought back (ORG-2).
+    await page.getByText("Removed presets").click();
+    await page.getByRole("list", { name: "Removed presets" }).scrollIntoViewIfNeeded();
+    await shot("2-presets-removed");
+    await page.getByText("Removed presets").click();
     await page.getByText("What the agent can do").scrollIntoViewIfNeeded();
-    await page.locator("details summary").first().click();
+    await page.getByText("What the agent can do").locator("xpath=ancestor::section[1]").locator("details summary").first().click();
     await page.getByRole("switch", { name: "Show tool names" }).click();
     await shot("2-settings-tools");
     // A preset's edit page (UI-16): a built-in read with its chips, then a saved one being edited.
@@ -196,6 +201,12 @@ try {
     await page.getByRole("form", { name: "Tutorial preset" }).waitFor();
     await page.getByText("1. Project (automatic)").scrollIntoViewIfNeeded();
     await shot("2-preset-builtin");
+    await page.getByRole("button", { name: "All presets" }).click();
+    // A saved preset whose built-in changed since it was copied (ORG-2): what is new, and what changed in both.
+    await page.getByRole("list", { name: "Your presets" }).getByRole("button", { name: /^Bedtime stories/ }).click();
+    await page.getByRole("region", { name: "Faceless short is newer" }).waitFor();
+    await page.getByRole("heading", { name: "Bedtime stories", exact: true }).scrollIntoViewIfNeeded();
+    await shot("2-preset-newer");
     await page.getByRole("button", { name: "All presets" }).click();
     await page.getByRole("list", { name: "Your presets" }).getByRole("button", { name: /^Gaming/ }).click();
     await page.getByRole("radio", { name: "Edit" }).click();
@@ -227,6 +238,10 @@ try {
     await page.getByRole("tab", { name: "Styles" }).click();
     await page.getByRole("list", { name: "Built-in styles" }).waitFor();
     await shot("2-settings-styles");
+    await page.getByText("Removed styles").click();
+    await page.getByRole("list", { name: "Removed styles" }).scrollIntoViewIfNeeded();
+    await shot("2-styles-removed");
+    await page.getByText("Removed styles").click();
     await page.getByRole("list", { name: "Your styles" }).getByRole("button", { name: "Gaming neon" }).click();
     await page.getByRole("region", { name: "Gaming neon style" }).waitFor();
     await shot("2-style-page");
