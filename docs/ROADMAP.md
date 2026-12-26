@@ -145,12 +145,6 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="cut-2"></a>**CUT-2, cuts made after the graphics and sounds clean up after themselves (S).** Found 26 Dec on the GTA 6 myths edit: 37 late
-  cuts (23:05 to 17:30) kept every graphic whole, but left 1 s of speech under two of them (a cut never goes through a
-  graphic) and chopped a 1.1 s sound effect to 0.2 s; `check` told of neither the chopped sound nor the half sentence. The agent found
-  them by comparing the timelines. Wanted: a cut lets a short effect that began before it play out, as
-  graphics do, and the proposal says which words stay under a graphic. Done when the same cuts leave
-  no short sound and the words left behind are named before the user accepts.
 - <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
   ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
   quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding

@@ -177,6 +177,8 @@ fn a_cut_over_a_graphic_says_what_it_really_takes() {
         said.contains("6.0 s shorter") && said.contains("2.0 s of that stays"),
         "{said}"
     );
+    // CUT-2: and which words stay under it.
+    assert!(said.contains("These words stay and play: \""), "{said}");
     assert_eq!(length(&ctx), before - 6 * S);
 }
 
