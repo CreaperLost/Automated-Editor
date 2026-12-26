@@ -109,18 +109,49 @@ export function blocks(markdown: string, names: Names): Block[] {
   return out;
 }
 
+/** How often the agent may place a reaction: kept by the app, never by hand (AUTO-4). Left
+ *  out means no limit. */
+export interface Limits {
+  stickerGapS?: number;
+  zoomsPerMinute?: number;
+  memesPerMinute?: number;
+}
+
+export const LIMIT_KEYS = ["stickerGapS", "zoomsPerMinute", "memesPerMinute"] as const;
+
+/** `limits` with only the numbers above 0. */
+export function cleanLimits(limits: Limits): Limits {
+  const out: Limits = {};
+  for (const key of LIMIT_KEYS) {
+    const n = limits[key];
+    if (typeof n === "number" && Number.isFinite(n) && n > 0) out[key] = n;
+  }
+  return out;
+}
+
+export const limitsOf = (p: PresetView): Limits => cleanLimits((p.preset.choices?.limits ?? {}) as Limits);
+
 /** What the page edits of a preset. */
 export interface PresetText extends KindsOf {
   description: string;
   method: string;
   rules: string;
+  limits: Limits;
 }
 
-export const textOf = (p: PresetView): PresetText => ({ description: p.preset.description, method: p.method, rules: p.rules, kinds: p.preset.kinds, playbook: p.preset.playbook });
+export const textOf = (p: PresetView): PresetText => ({ description: p.preset.description, method: p.method, rules: p.rules, kinds: p.preset.kinds, playbook: p.preset.playbook, limits: limitsOf(p) });
 
 export const changed = (p: PresetView, text: PresetText) =>
   text.description !== p.preset.description || text.method !== p.method || text.rules !== p.rules ||
-  JSON.stringify([text.kinds ?? [], text.playbook]) !== JSON.stringify([p.preset.kinds ?? [], p.preset.playbook]);
+  JSON.stringify([text.kinds ?? [], text.playbook]) !== JSON.stringify([p.preset.kinds ?? [], p.preset.playbook]) ||
+  JSON.stringify(cleanLimits(text.limits)) !== JSON.stringify(limitsOf(p));
+
+/** The preset's choices with `limits` in them, or without the key when there are none. */
+function choicesWith(p: PresetView, limits: Limits): Record<string, unknown> {
+  const { limits: _old, ...rest } = p.preset.choices ?? {};
+  const kept = cleanLimits(limits);
+  return Object.keys(kept).length ? { ...rest, limits: kept } : rest;
+}
 
 /** A free name for a copy of `name`: "My tutorial", then "My tutorial 2"... */
 export function copyName(name: string, taken: string[]): string {
@@ -145,10 +176,11 @@ export function cannotSave(p: PresetView, text: PresetText, asName: string, take
 export function saveInput(p: PresetView, text: PresetText, asName: string): PresetInput {
   const description = text.description.trim();
   const { kinds, playbook } = text;
+  const choices = choicesWith(p, text.limits);
   if (!p.builtin) {
-    return { name: p.name, previous: p.name, preset: { ...p.preset, description, kinds, playbook }, method: text.method, rules: text.rules };
+    return { name: p.name, previous: p.name, preset: { ...p.preset, description, kinds, playbook, choices }, method: text.method, rules: text.rules };
   }
   // The copy starts as its own first version, not approved on any edit.
   const { version: _version, savedAt: _savedAt, approved: _approved, ...preset } = p.preset;
-  return { name: asName.trim(), previous: null, preset: { ...preset, description, kinds, playbook }, method: text.method, rules: text.rules };
+  return { name: asName.trim(), previous: null, preset: { ...preset, description, kinds, playbook, choices }, method: text.method, rules: text.rules };
 }

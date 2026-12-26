@@ -201,6 +201,11 @@ try {
     await page.getByRole("radio", { name: "Edit" }).click();
     await page.getByRole("textbox", { name: "Rules" }).fill("- Never cut a round's end.\n- Keep the game's sound.");
     await shot("2-preset-saved-edit");
+    // The limits the app keeps for the agent (AUTO-4).
+    await page.getByRole("spinbutton", { name: "A sticker at most every (seconds)" }).fill("10");
+    await page.getByRole("spinbutton", { name: "Snap zooms and camera punches (a minute)" }).fill("6");
+    await page.getByText("Limits for your agent").scrollIntoViewIfNeeded();
+    await shot("2-preset-limits");
     await page.getByRole("button", { name: "Take back" }).click();
     await page.getByRole("button", { name: "All presets" }).click();
     // Which graphics a kind of video uses, and when (KIT-15): read, then edited.

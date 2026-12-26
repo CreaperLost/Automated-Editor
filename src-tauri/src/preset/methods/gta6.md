@@ -109,14 +109,14 @@ except where the user wants another. Then:
    at 1. The app places each one's opening, card, build-up, verdict, sounds and chapter. To
    correct one, send the whole list again.
 2. Reactions the moments found: a `sticker` (`reaction`, one word, or a picture from `library` `kind:
-   image`) at most one every 10 s, and a `snap_zoom` or `cam_punch` on jokes, fails and shocks,
-   4 to 6 a minute: `cam_punch` only where the face fills the screen. Over gameplay use `zooms` `op: create`: it zooms the
+   image`), and a `snap_zoom` or `cam_punch` on jokes, fails and shocks: `cam_punch` only where
+   the face fills the screen. The app keeps the preset's spacing and says what it left out. Over gameplay use `zooms` `op: create`: it zooms the
    game and leaves the corner camera still, where a `snap_zoom` makes the camera bigger too.
 3. Energy: `energy-burst` (`play` open) on the first frame; one `flash-cut` a myth on a cut to a
    new place, its covered moment on the cut; `lightning` on the one or two biggest hits of the
    video, and claw marks on a crash (these two may cross the face, nothing else does); `scratch-hit` under a `check-verdict` cross. Never on a title.
 4. Meme clips and B-roll: go through the whole transcript, line by line, and propose a clip for
-   every line one fits, none used twice; about one a minute is normal. Two kinds:
+   every line one fits, none used twice (the app keeps the preset's meme clips a minute). Two kinds:
    - A joke, a fail, a shock, or a line that can be taken literally: a reaction clip (`library`
      `kind: meme`: the user's own; the list marks what this video has already; propose none when
      it is empty).

@@ -3,7 +3,7 @@ import { ChevronLeft, Layers, RotateCcw, Trash2, Wrench } from "lucide-react";
 import { version as appVersion } from "../../../package.json";
 import { api } from "../../lib/ipc";
 import type { PresetView, ToolGroup } from "../../lib/types";
-import { blocks, cannotSave, changed, copyName, saveInput, textOf, type Inline, type Names, type PresetText } from "../../lib/presetText";
+import { LIMIT_KEYS, blocks, cannotSave, changed, copyName, saveInput, textOf, type Inline, type Limits, type Names, type PresetText } from "../../lib/presetText";
 import { useProjectStore } from "../../stores/projectStore";
 import { Badge, Button, Notice, Segmented, cn } from "../ui";
 import { GraphicKindsEditor } from "./GraphicKindsEditor";
@@ -178,6 +178,8 @@ export const PresetEditPage: React.FC<{
         <span className="block text-meta text-studio-500">Your agent reads this to pick the preset for a video.</span>
       </label>
 
+      <LimitsFields limits={text.limits} onChange={(limits) => edit({ limits })} />
+
       <div className="flex items-center justify-between gap-2">
         <span className="text-studio-300 font-medium">Method, your rules and graphics</span>
         <Segmented
@@ -311,6 +313,43 @@ export const PresetEditPage: React.FC<{
 };
 
 /** A preset's Markdown, with other presets and app passes as chips. */
+const LIMIT_FIELDS: { key: (typeof LIMIT_KEYS)[number]; label: string; unit: string; max: number }[] = [
+  { key: "stickerGapS", label: "A sticker at most every", unit: "seconds", max: 600 },
+  { key: "zoomsPerMinute", label: "Snap zooms and camera punches", unit: "a minute", max: 60 },
+  { key: "memesPerMinute", label: "Meme clips", unit: "a minute", max: 60 },
+];
+
+/** How often the agent may place reactions. The app keeps these; what you place yourself is
+ *  never limited. Empty is no limit. */
+const LimitsFields: React.FC<{ limits: Limits; onChange: (limits: Limits) => void }> = ({ limits, onChange }) => (
+  <fieldset className="space-y-1.5">
+    <legend className="text-studio-300 font-medium">Limits for your agent</legend>
+    <div className="flex flex-wrap gap-x-5 gap-y-2">
+      {LIMIT_FIELDS.map((f) => (
+        <label key={f.key} className="flex items-center gap-2 text-studio-400">
+          <span>{f.label}</span>
+          <input
+            type="number"
+            min={0}
+            max={f.max}
+            step={1}
+            aria-label={`${f.label} (${f.unit})`}
+            placeholder="none"
+            value={limits[f.key] ?? ""}
+            onChange={(e) => {
+              const n = e.target.value === "" ? undefined : Number(e.target.value);
+              onChange({ ...limits, [f.key]: n });
+            }}
+            className="ui-field w-20 py-1 text-right tabular-nums"
+          />
+          <span className="whitespace-nowrap text-meta text-studio-500">{f.unit}</span>
+        </label>
+      ))}
+    </div>
+    <span className="block text-meta text-studio-500">The app keeps these when your agent places things and says what it left out. Empty is no limit; what you place yourself is never limited.</span>
+  </fieldset>
+);
+
 const Markdown: React.FC<{ text: string; names: Names; describe: Map<string, string> }> = ({ text, names, describe }) => {
   const shown = useMemo(() => blocks(text, names), [text, names]);
   const line = (parts: Inline[]) =>

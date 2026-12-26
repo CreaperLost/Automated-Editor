@@ -202,7 +202,7 @@ pub(crate) fn myths() -> Vec<GraphicKind> {
         kind("myth", &["myth-card"], "Each myth as it is first said: its number and the myth typed in step with the voice, beside the action. One card a myth."),
         kind("verdict", &["myth-verdict"], "The word that settles a myth: busted or confirmed, with a tint before it."),
         kind("quick verdict", &["check-verdict"], "A myth settled in passing or over the camera, the background flashing behind the person."),
-        kind("reaction", &["sticker"], "A joke, fail or shock: a reaction picture or one word, at most one every 10 seconds."),
+        kind("reaction", &["sticker"], "A joke, fail or shock: a reaction picture or one word."),
         kind("cut hit", &["flash-cut", "energy-burst"], "A cut to a new place, its covered moment on the cut (energy-burst on the first frame)."),
         kind("buttons", &["pad-buttons"], "A how-to: the controller buttons as they are said."),
         kind("big hit", &["lightning", "scratch-hit"], "The biggest hits: a crash or a fall (scratch-hit under a cross)."),

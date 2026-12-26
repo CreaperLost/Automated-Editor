@@ -1582,6 +1582,22 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 Some(until) => Some(until - at),
                 None => None,
             };
+            // The preset's meme clips a minute are kept here (AUTO-4).
+            let (limit, taken) = with_reader(ctx.state, |r| {
+                Ok((
+                    crate::limits::of(r.document()).memes_per_minute,
+                    crate::limits::memes(r.document()),
+                ))
+            })?;
+            if let Some(limit) = limit {
+                if !crate::limits::room_in_a_minute(&taken, at, limit) {
+                    return Err(crate::limits::refusal(
+                        "meme clip",
+                        at,
+                        &format!("{limit} a minute"),
+                    ));
+                }
+            }
             let before = opened(ctx)?;
             let played = played_at(ctx);
             let twice = crate::meme_library::find(&crate::meme_library::dir(), &id)

@@ -228,4 +228,4 @@ and audio paths, installers and real recordings need their target computer.
 None of these blocks other work.
 
 1. **[AUTO-4](ROADMAP.md#auto-4):** what missions and steps get from the [list of parts](ROADMAP.md#auto-4-parts), and which
-   piece is next. The [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read.
+   piece is next (26 Dec he picked the limits, now [built](architecture.md#auto-4-limits)). The [measurements](auto-4-talk.md) are for the agent, so explain them, don't send him to read.
