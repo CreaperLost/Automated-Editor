@@ -159,6 +159,9 @@ fillers/retakes, then graphics and chapters. Reanalyse after edits; stale sugges
   on speech tracks, with strength, undo and cached preparation shared by preview/export. It is
   separate from classifying/muting detected noises. Strong repair can soften consonants; long
   recordings may need minutes of preparation. FFmpeg with `adeclick` is required on macOS too.
+  The cleaned copies live in the system's temporary folder (`aeroedits-voice-*.wav`). The window deletes its own when it
+  closes; at the first use in any copy of the app (window, `serve`, `render`, tests), ones older than two days are
+  deleted too, and a copy still running makes again any it finds gone (26 Dec; 3.8 GB had gathered in a week).
 - New projects target −14 LUFS. Polish levels loud 100 ms blocks before normalization/limiting;
   the limiter caps at −1 dBFS. Adjacent clips with spare sound crossfade around the cut; otherwise
   edge fades apply. Room-tone noise mutes are described below. Listening remains required.

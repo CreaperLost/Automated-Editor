@@ -118,9 +118,43 @@ fn key_of(path: &Path, recipe: Recipe) -> Result<Key, String> {
     ))
 }
 
+/// What the cleaned voice files are called in the system's temporary folder.
+const TEMP_PREFIX: &str = "aeroedits-voice-";
+/// A cleaned voice file older than this is left over from a copy of the app that ended
+/// without tidying up (`serve`, `render`, the tests, a forced close).
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 3600);
+
+/// Deletes the cleaned voice files in `dir` older than [`LEFTOVER_AGE`]: 861 files, 3.8 GB, had
+/// gathered in a week (25 Dec). Another copy of the app still running then makes again any it
+/// finds gone ([`held`]). Returns how many went.
+fn clear_leftovers(dir: &Path, now: std::time::SystemTime) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name().to_string_lossy().starts_with(TEMP_PREFIX)
+                && e.metadata().is_ok_and(|m| {
+                    m.is_file()
+                        && m.modified().is_ok_and(|at| {
+                            now.duration_since(at).is_ok_and(|age| age > LEFTOVER_AGE)
+                        })
+                })
+        })
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
 /// The cleaned copy of `key`, when it is there already.
 fn held(key: &Key) -> Option<Arc<CleanFile>> {
+    static TIDIED: std::sync::Once = std::sync::Once::new();
+    TIDIED.call_once(|| {
+        clear_leftovers(&std::env::temp_dir(), std::time::SystemTime::now());
+    });
     let mut cache = CACHE.get_or_init(Default::default).lock();
+    // One deleted by another copy of the app is made again.
+    cache.entries.retain(|(_, f)| f.path().exists());
     if let Some(index) = cache.entries.iter().position(|(k, _)| k == key) {
         let entry = cache.entries.remove(index);
         let result = entry.1.clone();
@@ -290,16 +324,16 @@ fn clean(
         return Err(STOPPED.into());
     }
     let original = PcmReader::open(path)?.info().clone();
-    let output = temp_wav("aeroedits-voice-")?;
+    let output = temp_wav(TEMP_PREFIX)?;
     match recipe.neural_tenth_db {
         None => ffmpeg_wav(path, &output, &recipe.filters(), None)?,
         Some(tenths) => {
-            let staged = temp_wav("aeroedits-voice-in-")?;
+            let staged = temp_wav(&format!("{TEMP_PREFIX}in-"))?;
             ffmpeg_wav(path, &staged, &recipe.filters(), Some(NEURAL_RATE))?;
             let denoised = if original.sample_rate == NEURAL_RATE {
                 output.to_path_buf()
             } else {
-                temp_wav("aeroedits-voice-48k-")?
+                temp_wav(&format!("{TEMP_PREFIX}48k-"))?
                     .keep()
                     .map_err(|e| e.to_string())?
             };
@@ -781,6 +815,23 @@ mod tests {
 
     /// SND-16: five quick clicks clean once, for the last of them; what can't be cleaned says so
     /// and is not tried over and over.
+    #[test]
+    fn leftover_voice_files_go_and_new_ones_and_others_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "aeroedits-voice-abc.wav",
+            "aeroedits-voice-48k-def.wav",
+            "other.wav",
+        ] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let now = std::time::SystemTime::now();
+        assert_eq!(clear_leftovers(dir.path(), now), 0);
+        let later = now + LEFTOVER_AGE + std::time::Duration::from_secs(60);
+        assert_eq!(clear_leftovers(dir.path(), later), 2);
+        assert!(dir.path().join("other.wav").exists());
+    }
+
     #[test]
     fn quick_clicks_clean_once_and_a_failure_waits_for_the_user() {
         use std::time::{Duration, Instant};
