@@ -15,6 +15,10 @@ pub const TRACK_VOLUME_DB_RANGE: (f32, f32) = (-30.0, 12.0);
 /// How far under speech a music bed may sit; about 18 dB is usual for a voice-over.
 pub const MUSIC_UNDER_SPEECH_DB_RANGE: (f32, f32) = (6.0, 40.0);
 
+/// How far under the voice everything but effects sits while it talks, with the voice on top.
+pub const DEFAULT_VOICE_ON_TOP_DB: f32 = 15.0;
+pub const VOICE_ON_TOP_DB_RANGE: (f32, f32) = (6.0, 30.0);
+
 fn default_target_lufs() -> f32 {
     DEFAULT_TARGET_LUFS
 }
@@ -64,6 +68,12 @@ pub struct AudioSettings {
     /// them as placed. On top of their track volume and clip gain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music_under_speech_db: Option<f32>,
+    /// The voice stays on top: measured against it, the game and music sit this many dB under it
+    /// while it talks (music at `music_under_speech_db` when set), and nothing gets louder than
+    /// it: the game when it rests, effects at any time. Music keeps one level throughout.
+    /// None mixes the tracks as set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_on_top_db: Option<f32>,
     /// Speech recorded in several takes is brought to one level, and a take that sounds
     /// different gets a gentle EQ towards the rest (AUTO-2).
     #[serde(default)]
@@ -146,6 +156,7 @@ impl Default for AudioSettings {
             duck_system_audio: false,
             duck_db: DEFAULT_DUCK_DB,
             music_under_speech_db: None,
+            voice_on_top_db: None,
             match_takes: false,
             tracks: BTreeMap::new(),
             sound_effects: Default::default(),
@@ -173,6 +184,7 @@ impl AudioSettings {
             || self.noise_reduction
             || self.duck_system_audio
             || self.music_under_speech_db.is_some()
+            || self.voice_on_top_db.is_some()
             || self.match_takes
             || self
                 .tracks
@@ -221,6 +233,9 @@ impl AudioSettings {
         check("Ducking amount", self.duck_db, DUCK_DB_RANGE)?;
         if let Some(db) = self.music_under_speech_db {
             check("Music under speech", db, MUSIC_UNDER_SPEECH_DB_RANGE)?;
+        }
+        if let Some(db) = self.voice_on_top_db {
+            check("Voice on top", db, VOICE_ON_TOP_DB_RANGE)?;
         }
         for mix in self.tracks.values() {
             check("Track volume", mix.volume_db, TRACK_VOLUME_DB_RANGE)?;

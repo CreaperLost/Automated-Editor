@@ -1697,6 +1697,76 @@ pub(crate) fn picked_in(
         .collect()
 }
 
+/// The video's sections picked from what is said ([`crate::layouts::spoken`]).
+fn spoken_sections(
+    reader: &ProjectReader,
+    settings: &crate::layouts::pick::PickSettings,
+) -> Result<Vec<crate::layouts::LayoutSection>, String> {
+    use crate::layouts::{resolve, sections_on, spoken, LayoutSection};
+    let document = reader.document();
+    if !document.assets.iter().any(|a| {
+        a.streams
+            .iter()
+            .any(|s| s.role == crate::sequence::Role::Webcam)
+    }) {
+        return Err("This video has no camera, so it shows the screen throughout".into());
+    }
+    let words: Vec<(u64, u64, String)> =
+        crate::transcript::speech::Speech::read(reader.root(), document, None)?
+            .words()
+            .into_iter()
+            .map(|(start, end, _, text)| (start, end, text))
+            .collect();
+    let moments = crate::moments::load(reader.root(), document)
+        .map(|found| found.moments)
+        .unwrap_or_default();
+    let mut hand = document.layouts_with_ranges();
+    hand.sections.retain(|s| !s.auto);
+    let hand: Vec<(u64, u64)> = hand
+        .sections
+        .iter()
+        .flat_map(|s| s.edited_ranges.iter().map(|r| (r.start_us, r.end_us)))
+        .collect();
+    let shots = spoken::pick(
+        &spoken::Said {
+            words: &words,
+            moments: &moments,
+            hand: &hand,
+            cuts: &resolve::cut_points(&document.sequence),
+            duration_us: document.duration_us(),
+        },
+        spoken::Rules {
+            reactions: settings.reactions,
+            rotate: settings.rotate,
+            quiet_us: settings
+                .quiet
+                .then_some(u64::from(settings.quiet_min_ms) * 1_000),
+            per_minute: settings.shots_per_minute as usize,
+        },
+    );
+    let mut sections = Vec::new();
+    for shot in shots {
+        let template = LayoutSection {
+            auto: true,
+            rule: Some(shot.rule.into()),
+            ..LayoutSection::new(
+                format!("auto-{}", shot.start_us / 1000),
+                None,
+                0,
+                1,
+                Some(shot.layout),
+            )
+        };
+        sections.extend(sections_on(
+            document,
+            shot.start_us,
+            shot.end_us,
+            &template,
+        )?);
+    }
+    Ok(sections)
+}
+
 /// What the pick rules find on the video or a short, without storing it: in every recording it
 /// plays that has a camera.
 pub fn layouts_find_impl(
@@ -1730,6 +1800,13 @@ pub fn layouts_find_impl(
             });
         }
         settings.validate()?;
+        if short.is_none() && (settings.reactions || settings.rotate) {
+            return Ok(LayoutsFound {
+                sections: spoken_sections(reader, &settings)?,
+                settings,
+                diagnostics: Vec::new(),
+            });
+        }
         let from = match short {
             Some(short) => recordings_of_clip(document, short),
             None => recordings_of_video(document),
@@ -1845,6 +1922,9 @@ pub enum LayoutChange {
         transition_ms: Option<u32>,
         #[serde(default)]
         pick: Option<crate::layouts::pick::PickSettings>,
+        /// Full-face shots always move slowly, in and out in turn.
+        #[serde(default)]
+        move_faces: Option<bool>,
     },
     /// Several changes in order, all or none, as one step.
     Many { changes: Vec<LayoutChange> },
@@ -1950,9 +2030,13 @@ impl LayoutChange {
             LayoutChange::Settings {
                 transition_ms,
                 pick,
+                move_faces,
             } => {
                 if let Some(ms) = transition_ms {
                     track.transition_ms = ms;
+                }
+                if let Some(on) = move_faces {
+                    track.move_faces = on;
                 }
                 if let Some(pick) = pick {
                     pick.validate()?;

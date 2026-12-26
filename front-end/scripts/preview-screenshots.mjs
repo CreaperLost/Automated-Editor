@@ -166,12 +166,12 @@ try {
     await shot("2-style-page");
     // A built-in's page with its chapter title, card and caption as drawn.
     await page.getByRole("button", { name: "All styles" }).click();
-    await page.getByRole("list", { name: "Built-in styles" }).getByRole("button", { name: "Broadsheet" }).click();
-    await page.getByRole("list", { name: "Broadsheet as drawn" }).waitFor();
+    await page.getByRole("list", { name: "Built-in styles" }).getByRole("button", { name: "App", exact: true }).click();
+    await page.getByRole("list", { name: "App as drawn" }).waitFor();
     await shot("2-style-page-drawn");
     // A part's play button (UI-17): the caption plays in place of the stills.
     await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
-    await page.getByRole("list", { name: "Broadsheet playing" }).waitFor();
+    await page.getByRole("list", { name: "App playing" }).waitFor();
     await shot("2-style-page-playing");
     // Characters (GEN-2): the cast with their first look pictures, then one character's page.
     await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Characters" }).click();
@@ -221,6 +221,18 @@ try {
       await page.getByRole("menu", { name: "Range" }).waitFor();
       await shot("2-timeline-menu-range");
       await page.keyboard.press("Escape");
+      // Empty time: with the recording's clips gone, the gap before the graphic can be closed.
+      if (name !== "phone") {
+        await rightClick(clip);
+        await page.getByRole("menuitem", { name: /^Delete/ }).click();
+        await clip.waitFor({ state: "detached" });
+        const lane = await page.locator('[data-track-row="track:t1"]').first().boundingBox();
+        await page.mouse.click(lane.x + 20, lane.y + lane.height / 2, { button: "right" });
+        await page.getByRole("menuitem", { name: /^Close this gap/ }).waitFor();
+        await shot("2-timeline-menu-gap");
+        await page.getByRole("menuitem", { name: /^Close this gap/ }).click();
+        await clip.waitFor();
+      }
     }
     // A clip's own colour (GRD-1), under the clip's More settings.
     if (name !== "phone" && await clip.isVisible()) {
@@ -298,6 +310,16 @@ try {
       await (["Mouth noises", "Joins"].includes(tab) ? cleanUp(tab) : openTab(tab));
       await shot(step);
     }
+    // The rules layouts are picked by (LAY-8), with the shots picked from what is said.
+    await openTab("Inspector");
+    const rules = page.getByRole("button", { name: "Rules", exact: true });
+    const section = page.getByRole("button", { name: "Layouts", exact: true }).first();
+    if ((await section.getAttribute("aria-expanded")) === "false") await section.click();
+    await rules.click();
+    await page.getByText("My face full screen when I react (games)").click();
+    await page.getByText("Picked from what you say").scrollIntoViewIfNeeded();
+    await shot("2-layout-rules");
+    await rules.click();
     // The video's parts (AUTO-4): the list, then placed after a change.
     await openTab("Chapters");
     await page.getByRole("tab", { name: /^Parts/ }).click();
@@ -427,7 +449,7 @@ try {
     await shot("3-graphics-all");
     // The meme clips (a page of Media).
     await page.getByRole("tab", { name: "Memes" }).click();
-    await page.getByText("Belly laugh").waitFor();
+    await page.getByText("No clips yet").waitFor();
     await shot("5-memes");
     // The image library (a page of Media), with a picture picked.
     await page.getByRole("tab", { name: "Images" }).click();

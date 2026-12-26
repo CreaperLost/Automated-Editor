@@ -156,6 +156,8 @@ export const LayoutsSection: React.FC = () => {
     ...favourites.map((f) => ({ name: f.name, layout: f.layout, id: f.id })),
   ];
   const pick = pickDraft ?? track.pick;
+  // Picked from what is said: the mouse rules don't count.
+  const spoken = !project.shortView && (pick.reactions || pick.rotate);
   const setPick = (patch: Partial<PickSettings>) => {
     const next = { ...pick, ...patch };
     setPickDraft(next);
@@ -315,6 +317,13 @@ export const LayoutsSection: React.FC = () => {
             onChange={(transitionMs) => later(() => changeLayouts({ op: "settings", transitionMs }))}
           />
         )}
+        {!selected && (
+          <Switch
+            checked={!!track.moveFaces}
+            onChange={(moveFaces) => changeLayouts({ op: "settings", moveFaces })}
+            label="Full-face shots move: slowly in, then out"
+          />
+        )}
       </MoreSettings>
 
       <div className="space-y-2">
@@ -351,35 +360,51 @@ export const LayoutsSection: React.FC = () => {
         ))}
         {showPick && (
           <div className="space-y-3 rounded-control border border-studio-800 p-2.5">
+            {!project.shortView && (
+              <>
+                <Switch checked={pick.reactions} onChange={(reactions) => setPick({ reactions })} label="My face full screen when I react (games)" />
+                <Switch checked={pick.rotate} onChange={(rotate) => setPick({ rotate })} label="Side by side and tall card while I explain (games)" />
+              </>
+            )}
             <Switch checked={pick.quiet} onChange={(quiet) => setPick({ quiet })} label="Camera only while I talk (games)" />
             {pick.quiet && (
               <RangeRow label="Quiet for" value={pick.quietMinMs / 1000} min={1} max={60} step={0.5} unit="s" onChange={(s) => setPick({ quietMinMs: Math.round(s * 1000) })} />
             )}
-            <Switch checked={pick.rest} onChange={(rest) => setPick({ rest })} label="Camera while the mouse rests as I talk" />
-            {pick.rest && (
+            {spoken && (
               <>
-                <RangeRow label="Mouse rest" value={pick.idleMs / 1000} min={0} max={60} step={0.5} unit="s" onChange={(s) => setPick({ idleMs: Math.round(s * 1000) })} />
-                <RangeRow label="Shortest stretch" value={pick.minRestMs} min={500} max={15000} step={250} unit="ms" onChange={(minRestMs) => setPick({ minRestMs })} />
-                <RangeRow label="Camera size" value={pick.restSizePct} min={40} max={100} unit="%" onChange={(restSizePct) => setPick({ restSizePct })} />
-                <Switch checked={pick.requireSpeech} onChange={(requireSpeech) => setPick({ requireSpeech })} label="Only while I'm talking" />
-                {pick.requireSpeech && !project.shortView && (
-                  <>
-                    <RangeRow label="Speech level" value={pick.speechThresholdDb} min={-70} max={-10} unit=" dB" onChange={(speechThresholdDb) => setPick({ speechThresholdDb })} />
-                    <RangeRow label="Pause allowed" value={pick.pauseToleranceMs} min={100} max={3000} step={50} unit="ms" onChange={(pauseToleranceMs) => setPick({ pauseToleranceMs })} />
-                  </>
-                )}
-                <Switch
-                  checked={pick.cursorMovesAreActivity}
-                  onChange={(cursorMovesAreActivity) => setPick({ cursorMovesAreActivity })}
-                  label="Mouse movement counts as activity"
-                />
+                <RangeRow label="Shots a minute, at most" value={pick.shotsPerMinute} min={1} max={10} step={1} unit="" onChange={(shotsPerMinute) => setPick({ shotsPerMinute })} />
+                <p className="text-meta text-studio-500">Picked from what you say, so transcribe first. The mouse is not looked at.</p>
               </>
             )}
-            <Switch checked={pick.busy} onChange={(busy) => setPick({ busy })} label="Screen only while I click and type a lot" />
-            <Switch checked={pick.hook} onChange={(hook) => setPick({ hook })} label="Camera for the opening line" />
-            <Switch checked={pick.paced} onChange={(paced) => setPick({ paced })} label="Short shots: screen 2-8 s, camera 2-5 s, then a punch-in" />
-            {pick.paced && (
-              <RangeRow label="Shots a minute, at most" value={pick.shotsPerMinute} min={1} max={10} step={1} unit="" onChange={(shotsPerMinute) => setPick({ shotsPerMinute })} />
+            {!spoken && (
+              <>
+                <Switch checked={pick.rest} onChange={(rest) => setPick({ rest })} label="Camera while the mouse rests as I talk" />
+                {pick.rest && (
+                  <>
+                    <RangeRow label="Mouse rest" value={pick.idleMs / 1000} min={0} max={60} step={0.5} unit="s" onChange={(s) => setPick({ idleMs: Math.round(s * 1000) })} />
+                    <RangeRow label="Shortest stretch" value={pick.minRestMs} min={500} max={15000} step={250} unit="ms" onChange={(minRestMs) => setPick({ minRestMs })} />
+                    <RangeRow label="Camera size" value={pick.restSizePct} min={40} max={100} unit="%" onChange={(restSizePct) => setPick({ restSizePct })} />
+                    <Switch checked={pick.requireSpeech} onChange={(requireSpeech) => setPick({ requireSpeech })} label="Only while I'm talking" />
+                    {pick.requireSpeech && !project.shortView && (
+                      <>
+                        <RangeRow label="Speech level" value={pick.speechThresholdDb} min={-70} max={-10} unit=" dB" onChange={(speechThresholdDb) => setPick({ speechThresholdDb })} />
+                        <RangeRow label="Pause allowed" value={pick.pauseToleranceMs} min={100} max={3000} step={50} unit="ms" onChange={(pauseToleranceMs) => setPick({ pauseToleranceMs })} />
+                      </>
+                    )}
+                    <Switch
+                      checked={pick.cursorMovesAreActivity}
+                      onChange={(cursorMovesAreActivity) => setPick({ cursorMovesAreActivity })}
+                      label="Mouse movement counts as activity"
+                    />
+                  </>
+                )}
+                <Switch checked={pick.busy} onChange={(busy) => setPick({ busy })} label="Screen only while I click and type a lot" />
+                <Switch checked={pick.hook} onChange={(hook) => setPick({ hook })} label="Camera for the opening line" />
+                <Switch checked={pick.paced} onChange={(paced) => setPick({ paced })} label="Short shots: screen 2-8 s, camera 2-5 s, then a punch-in" />
+                {pick.paced && (
+                  <RangeRow label="Shots a minute, at most" value={pick.shotsPerMinute} min={1} max={10} step={1} unit="" onChange={(shotsPerMinute) => setPick({ shotsPerMinute })} />
+                )}
+              </>
             )}
           </div>
         )}

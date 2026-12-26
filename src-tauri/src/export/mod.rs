@@ -1269,7 +1269,9 @@ impl SceneEvaluator {
                     .unwrap_or(1.0)
             });
             let slot = crate::layouts::arrange::CameraSlot {
-                punch_in: slot.punch_in.max(1.0) * push * fail_face.unwrap_or(1.0),
+                punch_in: slot.punch_in.max(1.0)
+                    * push
+                    * fail_face.unwrap_or_else(|| layouts.face_scale(edited_us)),
                 ..slot
             };
             let uv =
@@ -1879,6 +1881,10 @@ impl SceneEvaluator {
         let (Some(slot), Some(clip)) = (parts.camera.filter(|c| c.opacity > 0.05), shown.webcam)
         else {
             return;
+        };
+        let slot = crate::layouts::arrange::CameraSlot {
+            punch_in: slot.punch_in.max(1.0) * layouts.face_scale(edited_us),
+            ..slot
         };
         let r = slot.rect;
         let (rx, ry, rw, rh) = (r.x as f64, r.y as f64, r.w as f64, r.h as f64);

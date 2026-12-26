@@ -195,7 +195,9 @@ pub static ACTIONS: [ToolDef; 37] = [
             Telemetry polish: layout `webcamAutoHide` (on by default; the bubble fades while work \
             is under it), `windowCrop` (on by default) with `windowCropPaddingPct` and \
             `windowCropOff` (recording stretches `{media, sourceStartUs, sourceEndUs}` shown \
-            uncropped). Audio `musicUnderSpeechDb` (~18 dB), \
+            uncropped). Audio `voiceOnTopDb` (~15: game and music sit that \
+            far under the voice, nothing passes it; measured by the app), \
+            `musicUnderSpeechDb` (~18 dB), \
             `soundEffects` (off by default; `clicks`, `whooshes`, `muted`, \
             `volumeDb`). API keys are not reachable here.",
         schema: schema::<SettingsArgs>,
@@ -315,8 +317,7 @@ pub static ACTIONS: [ToolDef; 37] = [
             template or a copy of a library item (`library`), at `atUs` on the edited timeline \
             or at `atWord` (an id from transcript_get), on a Graphics track over the video, for \
             `lengthUs` (default its own); `actionWord` sets its `cue` to when that word is said. \
-            They render in the background; `graphic_render` \
-            waits. `blank` starts an empty composition for graphic_write_file. Graphics under a \
+            They render in the background: go on with other work. `blank` starts an empty composition for graphic_write_file. Graphics under a \
             take go in `short_footage` items.",
         schema: schema::<GraphicAddArgs>,
         read_only: false,
@@ -2313,8 +2314,8 @@ pub struct SilenceArgs {
     /// Gaps: the level of those tails, dB.
     #[serde(default)]
     pub edge_threshold_db: Option<f32>,
-    /// Gaps: keep the sounds the transcriber tagged between words ("[keyboard clacking]",
-    /// "[laughs]"). Default: the cleanup setting, off.
+    /// Gaps: keep every sound the transcriber tagged between words ("[keyboard clacking]").
+    /// Default: the cleanup setting, off; laughs, screams and cheers always stay.
     #[serde(default)]
     pub keep_sound_events: Option<bool>,
     /// Sound key to listen to, or `speech` for every microphone (cut only where all are quiet;
@@ -6021,7 +6022,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         ));
     }
     lines.push(if crate::graphics::runtime::status().installed {
-        "They render in the background; graphic_render waits for them.".into()
+        "They render in the background: go on with other work, and look at them when `graphics` says they are done.".into()
     } else {
         "The renderer is not installed, so they show as placeholders: ask the user, then graphics_install.".into()
     });

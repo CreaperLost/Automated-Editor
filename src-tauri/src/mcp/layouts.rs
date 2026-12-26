@@ -15,7 +15,7 @@ pub const DESCRIPTION: &str = "Layouts: how the screen and the camera share the 
     else. Kinds: `bubble` (screen with the camera in a bubble: `spot` topLeft..bottomRight on a \
     3x3 grid or custom, `sizePct` 5-60, small 20/medium 35/large 50, `shape` rect/square/circle/squircle/tall; tall is a 9:16 card, to 92), \
     `sideBySide` (camera left or right, top or bottom in 9:16: `cameraFirst`, `cameraPct` 20-80, \
-    `overlap`, `screen` fit/fill/auto), `cameraOnly` (`sizePct` 40-100, `punchIn` 1-2), \
+    `overlap`, `screen` fit/fill/auto), `cameraOnly` (`sizePct` 40-100, `punchIn` 1-2, `motion` in/out/push/still/auto: `push` on a shout), \
     `screenOnly`, `presenter` (the person cut out of their room standing on the bottom edge \
     over the screen: `right`, `sizePct` 40-90 of the height). `layout` is a built-in name \
     (Camera bubble, Side by side, Camera only, Punch-in, Screen only, Presenter, Tall card, \
@@ -25,7 +25,7 @@ pub const DESCRIPTION: &str = "Layouts: how the screen and the camera share the 
     `fromS`-`toS`; `remove` `ids`; `clear` `fromS`-`toS` (or all, or `autoOnly`); `base` \
     `layout`; `switch` to `layout` from `atS` to the next change (number-key switching); `pick` \
     from the recording, no AI (camera while the mouse rests as you talk, screen while busy, \
-    the opening line in a short; `settings` changes the rules first (`paced` too); `apply: false` only reports; sections made by hand stay); `settings` (`transitionMs`, rules); `save` a \
+    the opening line in a short; for games, from what is said: `reactions` the full face, `rotate` side by side and tall card; `settings` changes the rules first (`paced` too); `apply: false` only reports; sections made by hand stay); `settings` (`transitionMs`, `moveFaces`, rules); `save` a \
     favourite `name` from `id`, `layout` or the base; `forget` a favourite. Transitions: auto \
     (a cut between full-frame shots and on cuts, else a move of `transitionMs`, 0 in Tutorial), cut or move. Seconds are \
     on the target's own timeline.";
@@ -94,6 +94,9 @@ pub struct LayoutsArgs {
     pub transition: Option<Transition>,
     #[serde(default)]
     pub transition_ms: Option<u32>,
+    /// `settings`: full-face shots always move slowly, in and out in turn.
+    #[serde(default)]
+    pub move_faces: Option<bool>,
     /// `clear` without a range: only the picked sections.
     #[serde(default)]
     pub auto_only: Option<bool>,
@@ -236,9 +239,14 @@ fn listing(timeline: &EditDocument, label: &str) -> Vec<String> {
     let track: LayoutTrack = timeline.layouts_with_ranges();
     let resolved = crate::layouts::resolve::of_document(timeline);
     let mut lines = vec![format!(
-        "{label}: base {}; moves take {} ms.",
+        "{label}: base {}; moves take {} ms{}.",
         describe(&track.base),
-        track.transition_ms
+        track.transition_ms,
+        if track.move_faces {
+            "; full-face shots move"
+        } else {
+            ""
+        }
     )];
     if track.sections.is_empty() {
         lines.push("No sections: the base shows throughout.".into());
@@ -376,13 +384,16 @@ pub fn run_pick(
                 let kind = match s.layout.as_ref()? {
                     Layout::CameraOnly(c) if c.punch_in > 1.0 => "camera, punched in",
                     Layout::CameraOnly(_) => "camera",
-                    _ => "screen",
+                    Layout::ScreenOnly(_) => "screen",
+                    other => other.kind_name(),
                 };
                 let at = s.edited_ranges.first()?.start_us;
+                let rule = s.rule.as_deref().map(|r| format!(" ({r})"));
                 Some(format!(
-                    "{} {:.1} s {kind}",
+                    "{} {:.1} s {kind}{}",
                     clock(at),
-                    length(s) as f64 / 1e6
+                    length(s) as f64 / 1e6,
+                    rule.unwrap_or_default()
                 ))
             })
             .collect();
@@ -596,6 +607,7 @@ fn run(ctx: &Ctx, args: LayoutsArgs) -> Result<String, String> {
             let current = target(&document, short.as_deref())?.layouts.pick;
             LayoutChange::Settings {
                 transition_ms: args.transition_ms,
+                move_faces: args.move_faces,
                 pick: args
                     .settings
                     .as_ref()

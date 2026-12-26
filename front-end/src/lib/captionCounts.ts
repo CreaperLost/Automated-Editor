@@ -2,9 +2,13 @@ import type { CaptionCounts } from "./types";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** The caption track's header detail: how many show, then what was split, joined or hidden. */
-export function captionTrackMeta(shown: number, counts?: CaptionCounts): string {
+/** Whether the picture leaves a caption out: with key lines only, one with no emphasis word. */
+export const captionLeftOut = (cue: { emphasis?: string }, keyLinesOnly?: boolean) => !!keyLinesOnly && !cue.emphasis;
+
+/** The caption track's header detail: how many show, how many key lines only leaves out, then what was split, joined or hidden. */
+export function captionTrackMeta(shown: number, counts?: CaptionCounts, leftOut = 0): string {
   const parts = [`${shown} shown`];
+  if (leftOut) parts.push(`${leftOut} not shown`);
   if (counts?.split) parts.push(`${counts.split} split`);
   if (counts?.joined) parts.push(`${counts.joined} joined`);
   if (counts?.held) parts.push(`${counts.held} held`);

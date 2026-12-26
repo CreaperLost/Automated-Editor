@@ -557,9 +557,6 @@ function proposals(): unknown {
   };
 }
 
-/** The built-in meme clips themselves, for the Memes page. */
-const MEME_FILES = import.meta.glob("../../../src-tauri/assets/memes/*.mp4", { query: "?url", import: "default", eager: true }) as Record<string, string>;
-
 let frame: Promise<ArrayBuffer> | undefined;
 
 /** The preview's one picture, behind the 16-byte header (sequence 1, generation 0). */
@@ -712,6 +709,24 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     opened.revision = Number(args.expectedRevision) + 1;
     return opened;
   }
+  // Deleting leaves the hole, so the gap menu can be shot; closing it answers with the whole project again.
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "delete") {
+    const edit = args.edit as { clipIds: string[] };
+    const opened = structuredClone(project()) as unknown as { revision: number; sequence: { tracks: { clips: { id: string }[] }[] } };
+    for (const track of opened.sequence.tracks) track.clips = track.clips.filter((c) => !edit.clipIds.includes(c.id));
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
+  if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "closeGaps")
+    return { ...(project() as object), revision: Number(args.expectedRevision) + 1 };
+  // A layout setting changed (LAY-8): the rules and the movement as set.
+  if (cmd === "project_layouts_change" && (args.change as { op: string }).op === "settings") {
+    const { op: _op, ...set } = args.change as { op: string };
+    const opened = structuredClone(project()) as unknown as { revision: number; layouts: object };
+    opened.layouts = { ...opened.layouts, ...set };
+    opened.revision = Number(args.expectedRevision) + 1;
+    return opened;
+  }
   if (cmd === "graphic_live_close") return null;
   if (cmd === "clip_colour") {
     const grade = { exposure: 0, contrast: 0, saturation: 0, warmth: 0, tint: 0, lut: "", lutAmount: 1 };
@@ -736,7 +751,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "style_stills") return styleStills(String(args.name));
   // A part playing: its drawn stills as one-frame samples.
   if (cmd === "style_play") return stylePlay(String(args.name), String(args.part));
-  if (cmd === "meme_library_preview") return MEME_FILES[`../../../src-tauri/assets/memes/${String(args.id)}.mp4`] ?? "";
+  if (cmd === "meme_library_preview") return "";
   if (cmd === "graphic_card") return { key: String(args.id), frames: CARDS[String(args.id)] ?? [frameUrl], stale: false };
   if (cmd === "graphic_cards_drawn") return {};
   if (cmd === "detect_silence" || cmd === "detect_non_speech_gaps") return silences(String(args.trackId ?? "speech"));

@@ -304,14 +304,14 @@ export const JumpCutsPanel: React.FC = () => {
       {transcriptAssisted && (
         <label
           className="flex items-center gap-2 text-label text-studio-300"
-          title="Sounds the transcriber tagged between words, like [keyboard clacking] or [laughs]. Off: a gap without words is cut, typing and all."
+          title="Sounds the transcriber tagged between words, like [keyboard clacking]. Off: they are cut with the gap. Laughs, screams and cheers always stay."
         >
           <input
             type="checkbox"
             checked={config.keepSoundEvents ?? false}
             onChange={(e) => changeConfig({ ...config, keepSoundEvents: e.target.checked })}
           />
-          Keep tagged sounds (typing, laughs)
+          Keep every tagged sound (typing, coughs)
         </label>
       )}
       {transcriptAssisted &&

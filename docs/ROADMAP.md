@@ -145,6 +145,34 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
+- <a id="cut-2"></a>**CUT-2, cuts made after the graphics and sounds clean up after themselves (S).** Found 26 Dec on the GTA 6 myths edit: 37 late
+  cuts (23:05 to 17:30) kept every graphic whole, but left 1 s of speech under two of them (a cut never goes through a
+  graphic) and chopped a 1.1 s sound effect to 0.2 s; `check` told of neither the chopped sound nor the half sentence. The agent found
+  them by comparing the timelines. Wanted: a cut lets a short effect that began before it play out, as
+  graphics do, and the proposal says which words stay under a graphic. Done when the same cuts leave
+  no short sound and the words left behind are named before the user accepts.
+- <a id="chk-6"></a>**CHK-6, fewer false "said twice" warnings (S).** On the finished GTA 6 myths edit (26 Dec) `check` gave 18 and all 18
+  were how people talk ("πάρα, πάρα πολύ", "σόρι, σόρι", "μη φύγεις, μη φύγεις"). Nearly all have a comma between the two in the
+  transcript. Done when those 18 are quiet and the real restarts CHK-4 was built on are still named.
+- <a id="chk-7"></a>**CHK-7, `check` names a spoken ask with no overlay (S).** The GTA 6 myths edit was called finished with no like, comment
+  or subscribe on screen, though all but subscribe were asked for out loud, four times (26 Dec). The rule is in the graphics text now, for every kind of video; a
+  check would not depend on the agent reading it. Done when "πάτα like", "γράψτε στα σχόλια" and their English twins with no
+  overlay near them give one line each.
+- <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
+  ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
+  quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
+  again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
+  same frames as today's and takes clearly less time.
+- <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** Two exports of one edit can show a few shots one recorded frame
+  earlier or later (1/30 s): 3 stretches in one minute of the GTA 6 edit, 26 Dec, in the app as installed too. It seems to depend on whether
+  a cut found its decoder ready or read on in the old one. Not visible, but it hides real differences when two exports are compared. Done when two
+  exports have the same frames.
+- <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** The same export cut the person out of the camera for minutes,
+  on the processor, for one 1.5 s green background (11:57). Wanted: only the stretches an effect or a style shows. Done when
+  that export does seconds of it.
+- <a id="mus-1"></a>**MUS-1, music that stops and changes with the story (S).** The same edit has five tracks by part of the video, with dead
+  stops on a fall and a crash. The app faded the last 2.5 s before each stop and ended a track up to a bar early, so the
+  agent set the ends by hand. Wanted: `library` `op: use` takes a hard stop, and the music comes back at full where told.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
@@ -347,6 +375,9 @@ never includes them. His own face is free, has no claim, and becomes something h
 
 No new app code is expected.
 
+The 25 built-in clips are out (George, 26 Dec: "trash"). Until a new set is made the library
+holds only his own, and the agent proposes no reaction clips while it is empty.
+
 <a id="georges-checks"></a>
 ## Checks waiting on George
 
@@ -360,6 +391,21 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
   **Page Down**. Is the whole recording under **Your recordings**?
+- <a id="lay-8"></a>**Shots that move and pick themselves (LAY-8).** Needs the next installer. Open the GTA 6 myths edit ›
+  **Layouts** › turn on **Full-face shots move**. Is the slow zoom right, or too much? The top of the hair goes out of the
+  frame at its closest (5:16, 20:32). Then, on a copy or a new video with the GTA 6 preset, ask your agent to pick the camera shots:
+  are they the ones you would choose? Built on `claude/sound-tags` ([what it does](architecture.md#lay-8-built)).
+- **Captions on key lines only, from the start (26 Dec).** Needs the next installer. Start a video with the GTA 6 preset:
+  your agent shows you the lines it would keep before any caption appears. On `claude/sound-tags`.
+- **The timeline's caption track (26 Dec).** Needs the next installer. With **Key lines only** on, are the captions the
+  video leaves out faint, and does the track's name say how many show? On `claude/sound-tags`.
+- **The video is made as it was recorded (26 Dec, [FPS-1](architecture.md#fps-1-built)).** Needs the next installer. Make a new
+  project from a recording: does a bar at the top say what you recorded at, and does Confirm make it go away?
+- **Music at one level (26 Dec).** Needs the next installer. In a new GTA 6 video, does the music stay at the same low level when
+  you stop talking? 24 dB under the voice. On `claude/sound-tags`.
+- **Graphics for the export leave the list when done (26 Dec).** Needs the next installer. The list of background work
+  could keep "Drawing graphic 1 of 1 for the export, 0%" after every graphic was drawn. Does the line go away by itself
+  now? On `claude/sound-tags`.
 - **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
   click the house in the side bar, then the scissors: is the edit exactly as you left it?
   [Where each old button went](transition-to-aero-studio.md#where-it-went).

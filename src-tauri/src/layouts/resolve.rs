@@ -12,7 +12,8 @@
 //! - A move plays inside its section: over its first moments coming in, its last going back
 //!   to the base. Between two sections that meet, over the start of the later one.
 use super::{
-    merge, subtract, Clocks, Layout, LayoutTrack, Transition, MIN_BASE_GAP_US, MIN_SHOWN_US,
+    merge, subtract, Clocks, FaceMotion, Layout, LayoutTrack, Transition, MIN_BASE_GAP_US,
+    MIN_SHOWN_US,
 };
 use crate::timeline::TimelineMapper;
 
@@ -33,6 +34,8 @@ pub struct Piece {
     pub fall_us: u64,
     /// The next piece starts where this one ends (and takes over the change).
     pub meets_next: bool,
+    /// How the face moves while it fills the frame, its turn (in, out) settled.
+    pub motion: FaceMotion,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -152,6 +155,7 @@ pub fn resolve(
         }
     };
     let mut pieces: Vec<Piece> = Vec::with_capacity(joined.len());
+    let mut turn = FaceMotion::Out;
     for (i, &(start, end, index)) in joined.iter().enumerate() {
         // A section that shows the base keeps others away but changes nothing.
         let Some(layout) = shown(index) else {
@@ -175,6 +179,22 @@ pub fn resolve(
             rise = rise.min(half);
             fall = fall.min(half);
         }
+        let motion = match &layout {
+            Layout::CameraOnly(c) if c.size_pct >= 100.0 => match c.motion {
+                FaceMotion::Auto if !track.move_faces => FaceMotion::Still,
+                FaceMotion::Auto => match turn {
+                    FaceMotion::In => FaceMotion::Out,
+                    _ => FaceMotion::In,
+                },
+                own => own,
+            },
+            _ => FaceMotion::Still,
+        };
+        match motion {
+            FaceMotion::Still => {}
+            FaceMotion::Push => turn = FaceMotion::In,
+            other => turn = other,
+        }
         pieces.push(Piece {
             start_us: start,
             end_us: end,
@@ -184,6 +204,7 @@ pub fn resolve(
             rise_us: rise,
             fall_us: fall,
             meets_next,
+            motion,
         });
     }
     Resolved {
@@ -239,6 +260,17 @@ impl Resolved {
             };
         }
         still(&piece.layout)
+    }
+
+    /// How much closer the moving face is at `edited_us`, 1 or more: only as far as its shot
+    /// shows, so a bubble it grows from never jumps.
+    pub fn face_scale(&self, edited_us: u64) -> f32 {
+        let Some(piece) = self.piece_at(edited_us) else {
+            return 1.0;
+        };
+        let length = piece.end_us - piece.start_us;
+        let scale = piece.motion.scale(edited_us - piece.start_us, length);
+        1.0 + (scale - 1.0) * self.frame_at(edited_us).weight
     }
 
     /// The layout mostly showing at `edited_us`.
@@ -439,6 +471,40 @@ mod tests {
         t.sections[1].transition_ms = Some(500);
         let resolved = resolve(&t, whole(60 * S), &[0, 60 * S], 60 * S);
         assert_eq!(resolved.pieces[1].rise_us, 500 * MS);
+    }
+
+    #[test]
+    fn a_full_face_shot_always_moves_and_a_bubble_never_does() {
+        let shot = |motion| {
+            Layout::CameraOnly(CameraOnly {
+                motion,
+                ..CameraOnly::default()
+            })
+        };
+        let mut t = track(vec![
+            section("a", 10 * S, 14 * S, Some(shot(FaceMotion::Auto))),
+            section("b", 20 * S, 24 * S, Some(shot(FaceMotion::Auto))),
+            section("c", 30 * S, 34 * S, Some(shot(FaceMotion::Push))),
+            section("d", 40 * S, 44 * S, Some(shot(FaceMotion::Auto))),
+            section("e", 50 * S, 54 * S, Some(screen())),
+        ]);
+        t.transition_ms = 0;
+        let still = resolve(&t, whole(60 * S), &[0], 60 * S);
+        assert_eq!(still.face_scale(12 * S), 1.0);
+        t.move_faces = true;
+        let r = resolve(&t, whole(60 * S), &[0], 60 * S);
+        let motions: Vec<FaceMotion> = r.pieces.iter().map(|p| p.motion).collect();
+        use FaceMotion::{In, Out, Push, Still};
+        assert_eq!(motions, [In, Out, Push, Out, Still]);
+        // In: closer all the way. Out: back all the way. The bubble between them stays.
+        assert!(r.face_scale(10 * S) < 1.001 && r.face_scale(14 * S - 1) > 1.119);
+        assert!(r.face_scale(20 * S) > 1.119 && r.face_scale(24 * S - 1) < 1.001);
+        assert_eq!(r.face_scale(17 * S), 1.0);
+        // A push is most of the way in within a quarter of a second, then goes on slowly.
+        assert_eq!(r.face_scale(30 * S), 1.0);
+        let pushed = r.face_scale(30 * S + 250 * MS);
+        assert!((1.10..1.11).contains(&pushed), "{pushed}");
+        assert!(r.face_scale(33 * S) > pushed);
     }
 
     #[test]

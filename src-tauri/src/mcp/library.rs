@@ -159,7 +159,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         version), reset (the project's changes back), propose_rule (`rule`, `example`: the \
         user accepts it in the Agent panel). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
         (the style's sound cues at graphic moments; `set` {role: id}; `apply: false` \
-        lists). Memes (silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
+        lists). Memes (the user's silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
         (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech. \
         Images (still pictures for graphics, one set per look so a video keeps one; sourced \
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
@@ -1521,16 +1521,22 @@ fn first_plays(
     found
 }
 
-/// `kind: meme`: the reaction clips; `use` lays one over the frame.
+/// `kind: meme`: the user's reaction clips; `use` lays one over the frame.
 fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
     use crate::commands::memes;
     match args.op {
         Op::List => {
             let found = memes::meme_library_list_impl(args.query.clone())?;
+            if found.is_empty() && args.query.is_none() {
+                return text(
+                    "No meme clips: none is built in, and the user has added none (Media, \
+                     Memes & B-roll). Propose no reaction clips.",
+                );
+            }
             let played = played_at(ctx);
             let mut lines = vec![format!(
-                "{} (id, length, tags: what it shows; the user's own first, marked mine; * needs \
-                 credit or unknown licence: not without the user's word):",
+                "{} of the user's (id, length, tags; * needs credit or unknown licence: not \
+                 without the user's word):",
                 plural(found.len(), "meme clip")
             )];
             lines.extend(found.iter().map(|m| {
@@ -1545,17 +1551,11 @@ fn meme(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                     m.duration_us as f64 / 1e6,
                     m.tags.join(",")
                 );
-                if !m.built_in {
-                    line.push_str(" (mine)");
-                }
                 if let Some(at) = played.get(&m.path) {
                     line.push_str(&format!(
                         " (IN THIS VIDEO at {}: take another)",
                         super::tools::clock(*at)
                     ));
-                }
-                if !m.shows.is_empty() {
-                    line.push_str(&format!(": {} {}", m.shows, m.when_to_use));
                 }
                 line
             }));

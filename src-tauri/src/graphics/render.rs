@@ -554,6 +554,33 @@ struct Queue {
     running_target: Option<PathBuf>,
 }
 
+impl Queue {
+    /// The next render to make, and whether any before it were dropped: made (or being made) by
+    /// an export or graphic_render since they were asked for.
+    fn take_next(&mut self) -> (Option<Job>, bool) {
+        let mut dropped = false;
+        loop {
+            let next = self
+                .waiting
+                .iter()
+                .position(|j| !self.lines[j.export as usize].paused);
+            let Some(job) = next.and_then(|at| self.waiting.remove(at)) else {
+                return (None, dropped);
+            };
+            let target = job.spec.cache.join(job.spec.file_name(&job.hash));
+            if !self.elsewhere.contains(&target) && !target.is_file() {
+                return (Some(job), dropped);
+            }
+            dropped = true;
+            if !self.waiting.iter().any(|j| j.export == job.export) {
+                let line = &mut self.lines[job.export as usize];
+                line.done = 0;
+                line.since = None;
+            }
+        }
+    }
+}
+
 type Hashes = HashMap<Spec, Result<String, String>>;
 
 struct Renderer {
@@ -910,6 +937,8 @@ fn enqueue(spec: &Spec, hash: &str, want: Want) {
             .stopped
             .contains(&spec.cache.join(&name))
         || queue.elsewhere.contains(&spec.cache.join(&name))
+        // Landed between the caller's look and this one.
+        || spec.cache.join(&name).is_file()
         || queue
             .running
             .as_ref()
@@ -960,16 +989,15 @@ fn work() {
         let (job, stop) = {
             let mut queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
             loop {
-                let next = queue
-                    .waiting
-                    .iter()
-                    .position(|j| !queue.lines[j.export as usize].paused);
-                if let Some(job) = next.and_then(|at| queue.waiting.remove(at)) {
-                    // Made (or being made) by an export or graphic_render since it was asked for.
+                let (next, dropped) = queue.take_next();
+                if dropped {
+                    // The list still shows it: tell it, without the lock it reads under.
+                    drop(queue);
+                    crate::jobs::tell();
+                    queue = r.queue.lock().unwrap_or_else(|e| e.into_inner());
+                }
+                if let Some(job) = next {
                     let target = job.spec.cache.join(job.spec.file_name(&job.hash));
-                    if queue.elsewhere.contains(&target) || target.is_file() {
-                        continue;
-                    }
                     queue.running = Some((
                         job.spec.asset_id.clone(),
                         job.spec.file_name(&job.hash),
@@ -2453,6 +2481,32 @@ mod tests {
         place(&mut waiting, job("now-b", false, true));
         let order: Vec<&str> = waiting.iter().map(|j| j.hash.as_str()).collect();
         assert_eq!(order[..3], ["now-a", "now-b", "preview-a"]);
+    }
+
+    #[test]
+    fn a_render_made_since_it_was_asked_for_leaves_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = |hash: &str| Job {
+            spec: spec(dir.path(), dir.path(), 4_000_000),
+            hash: hash.into(),
+            export: true,
+            urgent: false,
+        };
+        let made = job("aa");
+        std::fs::write(dir.path().join(made.spec.file_name("aa")), b"made").unwrap();
+        let mut queue = Queue::default();
+        queue.lines[1].done = 3;
+        place(&mut queue.waiting, made);
+        // The list is told of the drop, or it shows "graphic 1 of 1, 0%" until something else
+        // changes (26 Dec).
+        let (next, dropped) = queue.take_next();
+        assert!(next.is_none() && dropped);
+        assert_eq!(queue.lines[1].done, 0);
+        // One not made yet is taken, and nothing needs telling.
+        place(&mut queue.waiting, job("bb"));
+        let (next, dropped) = queue.take_next();
+        assert_eq!(next.unwrap().hash, "bb");
+        assert!(!dropped);
     }
 
     #[test]

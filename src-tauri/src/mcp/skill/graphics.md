@@ -76,9 +76,13 @@ something? (A number or a quote may honestly say no.) How many: the preset's cho
 `graphics.placements` (`full`, `overlay`), when set, are the only ones `graphic_add` takes.
 
 Overlays (tag `overlay`: like, subscribe, comment, follow, share, next video, channel name,
-handles, progress bar) go in only when the user or the preset asks, never on your own; where the
-speaker says it ("hit like", "πάτα like") is where one goes: `atWord` that word. `language`
-(`en`, `el`) gives ready words; put the channel's own name and handles in. Set `at` to a corner
+handles, progress bar, arrow) belong in every kind of video. Before you call the graphics done, go
+through the whole list (`query: overlay`) against the transcript and place each one the words call
+for: like, comment, share or subscribe where the speaker asks for it ("hit like", "πάτα like"; `atWord`
+that word) and at the goodbye, a name tag where they talk about themself, an arrow on a thing they
+say to look at, a progress bar over a long way to something. None where nothing calls for it. `plan` first and look: none on a face, a
+card or another graphic; an arrow only while its target holds still, checked in frames. `language`
+(`en`, `el`) gives ready words; the channel's own name and handles, asked for when unknown. Set `at` to a corner
 the camera and the screen's key part leave free.
 
 The list below has the templates the preset uses in full and the others by name (`query` or
@@ -89,7 +93,8 @@ has a change (or first step) that happens that second into it: set it from the w
 not a limit: when none can show the idea, write a composition of your own (`graphic_add` with
 `blank`, then `graphic_write_file`; change it with `graphic_write_file` `edits`). Its folder in the project holds its only copy: write no copies, drafts or notes into
 your working folder (it may be someone's code) or anywhere else. Ask before `graphics_install`.
-After adding, `graphic_render`, then look at its motion in one `frame_render` with `graphic`
+After adding, go on with other work while it renders (`graphic_render` waits: for one graphic, never
+for many), then look at its motion in one `frame_render` with `graphic`
 (its id: a sheet of frames across it; `short` for a short's), never a call per frame. Its
 answer ends with checks of those frames (a face partly covered, captions hidden or across a
 split, a graphic holding still): fix what they find, or say why it is meant.

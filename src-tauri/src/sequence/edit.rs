@@ -195,6 +195,12 @@ pub enum SequenceEdit {
         #[serde(default)]
         clip_ids: Vec<String>,
     },
+    /// Closes empty time, where nothing plays on any unlocked track: the gap at `at_us`, or
+    /// every gap, the one before the first clip too. What comes after moves back together.
+    CloseGaps {
+        #[serde(default)]
+        at_us: Option<u64>,
+    },
     /// Adds a track of `track_kind`, then runs `edit` (placing an asset or moving clips) onto
     /// it: one undo step. The timeline's drop row for a new track; agents name a track.
     #[schemars(skip)]
@@ -419,6 +425,8 @@ fn unchanged(edit: &SequenceEdit) -> &'static str {
         SequenceEdit::MoveClips { .. } => "The clips are already there",
         SequenceEdit::DeleteRange { .. } => "There is nothing to cut there",
         SequenceEdit::Split { .. } => "There is already a clip edge here",
+        SequenceEdit::CloseGaps { at_us: None } => "There are no gaps to close",
+        SequenceEdit::CloseGaps { .. } => "There is no gap here",
         _ => "Nothing changed",
     }
 }
@@ -723,9 +731,8 @@ impl<'a> Editor<'a> {
         }
     }
 
-    /// Closes the parts of `ranges` where nothing plays on any unlocked track. Returns the
-    /// closed ranges, in the coordinates from before.
-    fn close_empty(&mut self, ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    /// The parts of `ranges` where nothing plays on any unlocked track, up to the last clip.
+    fn empty_parts(&self, ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
         let mut free = merge(ranges.to_vec());
         for t in self.unlocked() {
             for clip in &self.seq.tracks[t].clips {
@@ -735,6 +742,13 @@ impl<'a> Editor<'a> {
         // Nothing after the last clip needs closing.
         let end = self.seq.duration_us();
         free.retain(|&(a, _)| a < end);
+        free
+    }
+
+    /// Closes the parts of `ranges` where nothing plays on any unlocked track. Returns the
+    /// closed ranges, in the coordinates from before.
+    fn close_empty(&mut self, ranges: &[(u64, u64)]) -> Vec<(u64, u64)> {
+        let free = self.empty_parts(ranges);
         let mut links = HashMap::new();
         for &(a, b) in free.iter().rev() {
             self.ripple_delete(a, b, &mut links);
@@ -1018,6 +1032,16 @@ impl<'a> Editor<'a> {
                 self.set_speed(&ids, *speed, ripple.unwrap_or(magnetic))
             }
             SequenceEdit::RestoreCuts { clip_ids } => self.restore_cuts(clip_ids),
+            SequenceEdit::CloseGaps { at_us } => {
+                let mut gaps = self.empty_parts(&[(0, self.seq.duration_us())]);
+                if let Some(at) = at_us {
+                    gaps.retain(|(a, b)| a <= at && at < b);
+                }
+                let closed = self.close_empty(&gaps);
+                return Ok(EditOutcome {
+                    removed: closed.first().copied(),
+                });
+            }
         }
         .map(|()| EditOutcome::default())
     }
@@ -2426,6 +2450,73 @@ mod tests {
     }
 
     #[test]
+    fn closing_gaps_pulls_every_track_back_together() {
+        let (assets, seq) = rec_project();
+        let all = |seq: &Sequence| seq.clips().map(|(_, c)| c.id.clone()).collect();
+        let seq = run(&seq, &assets, SequenceEdit::SetMagnetic { magnetic: false });
+        // Clips start 2 s in, with a hole at 5-6 s.
+        let seq = run(
+            &seq,
+            &assets,
+            SequenceEdit::MoveClips {
+                clip_ids: all(&seq),
+                delta_us: 2 * S as i64,
+                track_id: None,
+                anchor_id: None,
+            },
+        );
+        let seq = run(&seq, &assets, cut(&[(5 * S, 6 * S)]));
+        assert_eq!(seq.duration_us(), 12 * S);
+
+        // The one at the start, then the one in the middle.
+        let start = SequenceEdit::CloseGaps { at_us: Some(0) };
+        let (one, outcome) = apply(&seq, &assets, &start).unwrap();
+        assert_eq!(outcome.removed, Some((0, 2 * S)));
+        assert_eq!(one.duration_us(), 10 * S);
+        for track in &one.tracks {
+            assert_eq!(track.clips[0].start_us, 0);
+            assert_eq!(track.clips[1].start_us, 4 * S, "the other gap stays");
+        }
+        let every = SequenceEdit::CloseGaps { at_us: None };
+        let closed = run(&seq, &assets, every.clone());
+        assert_eq!(closed.duration_us(), 9 * S);
+        for track in &closed.tracks {
+            assert_eq!(track.clips[0].start_us, 0);
+            assert_eq!(track.clips[1].start_us, track.clips[0].end_us());
+            assert_eq!(track.clips[1].in_us, 4 * S, "no media is lost");
+        }
+        let none = apply(&closed, &assets, &every).unwrap_err();
+        assert_eq!(none, "There are no gaps to close");
+        let on_a_clip = SequenceEdit::CloseGaps { at_us: Some(S) };
+        let none = apply(&closed, &assets, &on_a_clip).unwrap_err();
+        assert_eq!(none, "There is no gap here");
+    }
+
+    #[test]
+    fn a_gap_something_plays_over_stays() {
+        let (assets, seq) = rec_project();
+        let seq = run(&seq, &assets, SequenceEdit::SetMagnetic { magnetic: false });
+        let camera = clip_on(&seq, "V2", 0);
+        let seq = run(
+            &seq,
+            &assets,
+            SequenceEdit::Unlink {
+                clip_ids: vec![camera.clone()],
+            },
+        );
+        let seq = run(
+            &seq,
+            &assets,
+            SequenceEdit::Delete {
+                clip_ids: vec![camera],
+                ripple: None,
+            },
+        );
+        // V2 is empty, but the rest of the recording plays there.
+        assert!(apply(&seq, &assets, &SequenceEdit::CloseGaps { at_us: None }).is_err());
+    }
+
+    #[test]
     fn deleting_a_linked_set_closes_the_gap_but_b_roll_over_it_keeps_it() {
         let (mut assets, seq) = rec_project();
         assets.push(image("img"));
@@ -3391,6 +3482,8 @@ mod tests {
             r#"{"kind":"setSpeed","clipIds":["c1"],"speed":2}"#,
             r#"{"kind":"setSpeed","clipIds":["c1"],"speed":1.5,"ripple":false}"#,
             r#"{"kind":"restoreCuts","clipIds":[]}"#,
+            r#"{"kind":"closeGaps"}"#,
+            r#"{"kind":"closeGaps","atUs":0}"#,
             r#"{"kind":"link","clipIds":["a","b"]}"#,
             r#"{"kind":"removeTrack","trackId":"t1"}"#,
         ];

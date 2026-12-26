@@ -191,7 +191,10 @@ export interface CameraOnlyLayout {
   sizePct: number;
   /** 1 to 2. */
   punchIn: number;
+  /** How the face moves while it fills the frame; absent is auto (in and out in turn, when `moveFaces` is on). */
+  motion?: FaceMotion;
 }
+export type FaceMotion = "auto" | "in" | "out" | "push" | "still";
 export interface ScreenOnlyLayout {
   kind: "screenOnly";
   screen: ScreenFit;
@@ -243,11 +246,17 @@ export interface PickSettings {
   /** Screen only while the speaker is quiet: the camera shows only while they talk. */
   quiet: boolean;
   quietMinMs: number;
+  /** The face full screen on reactions, the opening line, a like asked for and the goodbye, from what is said. */
+  reactions: boolean;
+  /** Side by side and a tall card in turn on longer explanations. */
+  rotate: boolean;
 }
 
 export interface LayoutTrack {
   base: Layout;
   sections: LayoutSection[];
+  /** Full-face shots always move slowly, in and out in turn. */
+  moveFaces?: boolean;
   transitionMs: number;
   pick: PickSettings;
 }
@@ -261,7 +270,7 @@ export type LayoutChange =
   | { op: "clear"; startUs: number; endUs: number }
   | { op: "clearAll"; autoOnly?: boolean }
   | { op: "base"; layout: Layout }
-  | { op: "settings"; transitionMs?: number; pick?: PickSettings }
+  | { op: "settings"; transitionMs?: number; pick?: PickSettings; moveFaces?: boolean }
   | { op: "many"; changes: LayoutChange[] };
 
 export interface LayoutPick {
@@ -325,6 +334,8 @@ export const DEFAULT_PICK_SETTINGS: PickSettings = {
   shotsPerMinute: 3,
   quiet: false,
   quietMinMs: 4000,
+  reactions: false,
+  rotate: false,
 };
 
 export const DEFAULT_LAYOUT_TRACK: LayoutTrack = {
@@ -429,6 +440,8 @@ export interface AudioSettings {
   duckDb: number;
   /** Music tracks sit this many dB under the speech, measured (6 to 40); absent plays them as placed. */
   musicUnderSpeechDb?: number;
+  /** The voice stays on top: game and music this many dB under it while it talks (6 to 30), nothing louder than it; absent mixes the tracks as set. */
+  voiceOnTopDb?: number;
   /** Speech from several takes brought to one level, with a gentle EQ for a take that sounds different. */
   matchTakes?: boolean;
   /** Volume, noise reduction and ducking per audio track id; absent plays as recorded. */
@@ -777,17 +790,13 @@ export interface LibrarySound {
   peakUs?: number;
 }
 
-/** A meme clip: a short silent reaction clip from a public domain film, or one of the user's own. */
+/** A meme clip: one of the user's own short silent reaction clips. */
 export interface LibraryMeme {
   id: string;
   name: string;
   tags: string[];
   durationUs: number;
-  /** What is seen; empty for the user's own. */
-  shows: string;
-  whenToUse: string;
   path: string;
-  builtIn: boolean;
   licence: Licence;
 }
 
@@ -1735,6 +1744,8 @@ export type SequenceEdit =
   | { kind: "setSpeed"; clipIds: string[]; speed: number; range?: { startUs: number; endUs: number } | null; ripple?: boolean | null }
   /** Puts cut time back between the listed clips and the next ones of their source (all, when none). */
   | { kind: "restoreCuts"; clipIds: string[] }
+  /** Closes the empty time at `atUs`, or every gap on the timeline. */
+  | { kind: "closeGaps"; atUs?: number }
   /** Adds a track of the kind, then places or moves onto it: one undo step. */
   | { kind: "onNewTrack"; trackKind: TrackKind; edit: SequenceEdit };
 

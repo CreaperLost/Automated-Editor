@@ -4,6 +4,7 @@
 //! spikes and input bursts, laughter in the transcript, sudden quiet in the game sound,
 //! and one cheap AI pass for punchlines. Kept in the project as `moments.json` and dropped
 //! when a cut moves the edit's times.
+use crate::transcript::sounds::{sound_kind, SoundKind};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -208,21 +209,11 @@ pub fn from_events(words: &[crate::transcript::edit::TranscriptViewWord]) -> Vec
         .filter(|w| w.word.kind == crate::transcript::WordKind::AudioEvent)
         .filter_map(|w| {
             let (at, end) = (w.edited_start_us?, w.edited_end_us?);
-            let tag = w.word.text.to_lowercase();
-            let (kind, why) = if tag.contains("laugh") || tag.contains("giggl") {
-                (Kind::Joke, "laughter")
-            } else if ["scream", "gasp", "yell", "shout"]
-                .iter()
-                .any(|t| tag.contains(t))
-            {
-                (Kind::Shock, "scream")
-            } else if ["cheer", "applause", "clap"]
-                .iter()
-                .any(|t| tag.contains(t))
-            {
-                (Kind::Win, "cheering")
-            } else {
-                return None;
+            let (kind, why) = match sound_kind(&w.word.text) {
+                SoundKind::Laugh => (Kind::Joke, "laughter"),
+                SoundKind::Scream => (Kind::Shock, "scream"),
+                SoundKind::Cheer => (Kind::Win, "cheering"),
+                SoundKind::Other => return None,
             };
             Some(Signal {
                 source: Source::Laugh,
@@ -722,7 +713,7 @@ mod tests {
                 words.push(word(words.len(), t, at + 0.4 * n as f64));
             }
         }
-        let mut laugh = word(words.len(), "(laughter)", 107.0);
+        let mut laugh = word(words.len(), "[γελάει]", 107.0);
         laugh.word.kind = crate::transcript::WordKind::AudioEvent;
         words.push(laugh);
         words.sort_by_key(|w| w.edited_start_us);

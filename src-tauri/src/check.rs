@@ -7,7 +7,7 @@
 use crate::project::revision::EditDocument;
 use crate::sequence::{Asset, Role};
 use crate::timeline::TimelineMapper;
-use crate::transcript::{store, Transcript, WordKind};
+use crate::transcript::{sounds::sound_kind, store, Transcript, WordKind};
 use serde::Serialize;
 use std::path::Path;
 
@@ -746,7 +746,8 @@ pub(crate) fn blips_after(
                 .iter()
                 .filter(|w| {
                     w.kind == WordKind::Word
-                        || (keep_sound_events && w.kind == WordKind::AudioEvent)
+                        || keep_sound_events
+                        || sound_kind(&w.text).is_reaction()
                 })
                 .flat_map(|w| mapper.source_range_to_edited(w.source_start_us, w.source_end_us))
         })
@@ -1055,6 +1056,16 @@ fn captions(out: &mut Builder, root: &Path, document: &EditDocument) {
         );
         return;
     };
+    if settings.key_lines_only && cues.is_empty() {
+        out.push(
+            Kind::CaptionsWithoutTranscript,
+            Severity::Warning,
+            "Captions show on key lines only, and no line is marked".into(),
+            "No captions will show. Mark the key lines with a coloured word, or show every line."
+                .into(),
+        );
+        return;
+    }
     let layout = &document.layout;
     let Ok((canvas_w, canvas_h)) = layout.preview_dimensions() else {
         return;
@@ -2826,6 +2837,20 @@ mod tests {
             "{:?}",
             report.findings
         );
+    }
+
+    #[test]
+    fn key_lines_only_with_no_line_marked_is_flagged() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("a", 1000, 1300), ("line", 1300, 1700)]);
+        let mut doc = document(10);
+        doc.captions.enabled = true;
+        let flagged = |doc: &EditDocument| {
+            kinds(&run(dir.path(), doc, &[])).contains(&Kind::CaptionsWithoutTranscript)
+        };
+        assert!(!flagged(&doc));
+        doc.captions.key_lines_only = true;
+        assert!(flagged(&doc));
     }
 
     #[test]

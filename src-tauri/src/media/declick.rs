@@ -1124,6 +1124,7 @@ mod tests {
             id: "a1".into(),
             speech: true,
             music: false,
+            effects: false,
             gain: 1.0,
             clips: Vec::new(),
         };
@@ -1213,6 +1214,7 @@ mod tests {
             id: "a1".into(),
             speech,
             music: false,
+            effects: false,
             gain: 1.0,
             clips: Vec::new(),
         };

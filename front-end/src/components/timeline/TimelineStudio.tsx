@@ -11,6 +11,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  FoldHorizontal,
   Image as ImageIcon,
   Sparkles,
   Layers,
@@ -66,6 +67,7 @@ import {
   clipSpeed,
   soundOf,
   cutJoins,
+  timelineGaps,
   defaultClipUs,
   formatRulerLabel,
   formatSpeed,
@@ -1280,6 +1282,9 @@ export const TimelineStudio: React.FC = () => {
     return byTrack;
   }, [openedProject]);
   const cutCount = useMemo(() => new Set([...joinsByTrack.values()].flat().map((j) => j.atUs)).size, [joinsByTrack]);
+  // Empty time to close up: before the first clip, or left by a cut or a move with Magnetic off.
+  const gaps = useMemo(() => (openedProject ? timelineGaps(openedProject.sequence) : []), [openedProject]);
+  const closeAllGaps = () => void edit({ kind: "closeGaps" });
   const restoreCut = useRef((_clipId: string) => {});
   restoreCut.current = (clipId) => void edit({ kind: "restoreCuts", clipIds: [clipId] });
 
@@ -1494,6 +1499,19 @@ export const TimelineStudio: React.FC = () => {
           { label: "Dismiss it", icon: X, hint: shortcut("deleteSelection"), onSelect: () => zooms.deleteZoom(zoomId) },
         ]
       : [{ label: "Delete the zoom", icon: Trash2, hint: shortcut("deleteSelection"), danger: true, onSelect: () => zooms.deleteZoom(zoomId) }];
+  /** In a gap: close it, or all of them. */
+  const gapEntries = (atUs: number): MenuEntry[] => {
+    const gap = gaps.find((g) => g.startUs <= atUs && atUs < g.endUs);
+    if (!gap) return [];
+    return [
+      {
+        label: `Close this gap (${((gap.endUs - gap.startUs) / 1_000_000).toFixed(1)} s)`,
+        icon: FoldHorizontal,
+        onSelect: () => void edit({ kind: "closeGaps", atUs: gap.startUs }),
+      },
+      ...(gaps.length > 1 ? [{ label: `Close all ${gaps.length} gaps`, onSelect: closeAllGaps }] : []),
+    ];
+  };
   const trackEntries = (atUs: number): MenuEntry[] =>
     openedProject?.shortView
       ? []
@@ -1540,7 +1558,9 @@ export const TimelineStudio: React.FC = () => {
     }
     if (range && range.startUs <= atUs && atUs < range.endUs) return { label: "Range", entries: rangeEntries(range, atUs) };
     if (track || row === undefined || row === "zooms") {
-      const entries = trackEntries(atUs);
+      const gap = gapEntries(atUs);
+      const others = trackEntries(atUs);
+      const entries: MenuEntry[] = gap.length && others.length ? [...gap, { kind: "separator" }, ...others] : [...gap, ...others];
       return entries.length ? { label: "Timeline", entries } : null;
     }
     return null;
@@ -2375,6 +2395,17 @@ export const TimelineStudio: React.FC = () => {
             <span className="h-2.5 w-2.5 rounded-full bg-white" />
           </span>
         </Button>
+        {gaps.length > 0 && (
+          <Button
+            variant="ghost"
+            icon={FoldHorizontal}
+            disabled={editing}
+            onClick={closeAllGaps}
+            title="Close the empty time before and between clips, so each one starts where the last ends. Right-click a gap to close only that one."
+          >
+            Close {gaps.length} gap{gaps.length === 1 ? "" : "s"}
+          </Button>
+        )}
         {cutCount > 0 && (
           <Button
             variant="ghost"

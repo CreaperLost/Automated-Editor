@@ -247,6 +247,8 @@ pub struct Lane {
     pub speech: bool,
     /// Its clips are a music bed (kept at the project's level under speech, when set).
     pub music: bool,
+    /// Its clips are sound effects (as loud as the voice even under speech, with the voice on top).
+    pub effects: bool,
     pub gain: f64,
     pub clips: Vec<LaneClip>,
 }
@@ -297,6 +299,7 @@ pub fn lanes(root: &Path, document: &EditDocument) -> Vec<Lane> {
         }
         let mut speech = false;
         let mut music = false;
+        let mut effects = false;
         let mut clips = Vec::new();
         for clip in &track.clips {
             let Some(asset) = document.asset(&clip.asset) else {
@@ -305,6 +308,7 @@ pub fn lanes(root: &Path, document: &EditDocument) -> Vec<Lane> {
             let role = crate::sequence::clip_role(&document.assets, track, clip);
             speech |= role == Some(Role::Mic);
             music |= role == Some(Role::Music);
+            effects |= role == Some(Role::Effects);
             let segments = sounds
                 .entry((clip.asset.clone(), clip.stream.clone()))
                 .or_insert_with(|| {
@@ -349,6 +353,7 @@ pub fn lanes(root: &Path, document: &EditDocument) -> Vec<Lane> {
             id: track.id.clone(),
             speech,
             music: music && !speech,
+            effects: effects && !music && !speech,
             gain,
             clips,
         });
@@ -397,6 +402,7 @@ impl AudioMixer {
                 id: LANE_ID.into(),
                 speech: false,
                 music: false,
+                effects: false,
                 gain: 1.0,
                 clips: Vec::new(),
             });
