@@ -59,11 +59,10 @@ The preset's `kinds` are scene types: a job and the trigger in the words that ca
 transcript and mark where each trigger fires first, then pick: add each by `kind` (`graphic_add`
 gives its graphic, the style's own for it if there is one; fill its variables), follow the style's
 motion and look rules. Write a new graphic only for a job no graphic in the list does, on the roles
-and verbs; give it the `kind` still. The plan compares itself with the preset's playbook. In a gaming
-preset (the choices' `graphics.sounds`) each graphic brings its own sound: add none. Elsewhere
-sounds only when the user or the preset asks. Then mark the moments a sound fits
-with `data-cues="0.4:pop 1.2:hit"` on the root (seconds in, a role of the style's sound) and
-place them with `library` `kind: sound` `op: cues`. A style without them has only its look. When
+and verbs; give it the `kind` still. The plan compares itself with the preset's playbook. Each graphic's
+template names its sound and level: in a gaming preset (the choices' `graphics.sounds`) it comes
+with the graphic. Elsewhere, when the user asks for sounds on graphics, `library` `kind: sound`
+`op: cues` places them all. Pick no sound for a graphic yourself. When
 the user wants a new look from references (images, clips, graphics they like), start with
 `op: propose` and follow the steps it gives.
 

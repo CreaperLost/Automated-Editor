@@ -139,8 +139,6 @@ pub struct LibraryArgs {
     /// style's.
     #[serde(default)]
     pub look: Option<String>,
-    #[serde(default)]
-    pub apply: Option<bool>,
 }
 
 pub static TOOLS: [ToolDef; 1] = [ToolDef {
@@ -164,8 +162,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         edit: only at their word), versions and restore (`version`: each change to one is a new \
         version), reset (the project's changes back), propose_rule (`rule`, `example`: the \
         user accepts it in the Agent panel). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
-        (the style's sound cues at graphic moments; `set` {role: id}; `apply: false` \
-        lists). Memes (the user's silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
+        (each graphic gets the sound its template names where none plays yet). Memes (the user's silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
         (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech. \
         Images (still pictures for graphics, one set per look so a video keeps one; sourced \
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
@@ -1392,12 +1389,10 @@ fn brief(style: &crate::style::Style) -> String {
                 None => format!("- {}: {}, not in the sound library", cue.role, cue.sound),
             }
         }));
-        sound.push(
-            "Only when the user asks for sounds on graphics: place one with `library` \
-             `kind: sound` `op: use` (`name` = its id, `atWord` on the graphic's event); not \
-             every event gets one."
-                .into(),
-        );
+        sound.push(format!(
+            "Each replaces the sound of its role on the graphics that bring one (roles: {}).",
+            crate::graphics::templates::sound_roles().join(", ")
+        ));
     }
     section(&mut out, "Sound", sound);
     let folder = store::folder_of(style);
@@ -1696,58 +1691,28 @@ fn sound(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             text(applied(ctx, "library", &before, vec![line])?)
         }
         Op::Cues => {
-            let cues: Vec<crate::style::Cue> = match &args.set {
-                Some(Value::Object(map)) => map
-                    .iter()
-                    .map(|(role, sound)| {
-                        Ok(crate::style::Cue {
-                            role: role.clone(),
-                            sound: sound
-                                .as_str()
-                                .ok_or("`set` is {role: sound id}")?
-                                .to_string(),
-                        })
-                    })
-                    .collect::<Result<_, String>>()?,
-                Some(_) => return Err("`set` is {role: sound id}".into()),
-                None => Vec::new(),
-            };
-            let apply = args.apply != Some(false);
-            let before = opened(ctx)?;
-            let placed = sounds::project_graphic_cues_impl(
-                ctx.state,
-                &before.handle,
-                before.revision,
-                cues,
-                apply,
-            )?;
-            let mut lines = vec![if placed.planned.is_empty() {
-                format!(
-                    "No cues: {} has no sound for them. Give the style's `sound.cues` \
-                     (role: in, out, whoosh or a mark's) or `set` {{\"in\": \"whoosh-soft\"}}.",
-                    plural(placed.moments, "graphic moment")
-                )
-            } else {
-                format!(
-                    "{} {} at {}:",
-                    if apply { "Placed" } else { "Would place" },
-                    plural(placed.planned.len(), "cue"),
-                    plural(placed.moments, "graphic moment")
-                )
-            }];
-            lines.extend(placed.planned.iter().map(|p| {
-                format!(
-                    "{} {} ({} of {})",
-                    super::tools::clock(p.moment.at_us),
-                    p.sound,
-                    p.moment.role,
-                    p.moment.graphic
-                )
-            }));
-            lines.extend(placed.problems.iter().cloned());
-            if placed.project.is_none() {
-                return text(lines.join("\n"));
+            if args.set.is_some() {
+                return Err(
+                    "Each graphic's template names its sound: `op: cues` takes no `set`. \
+                     A style swaps a role's sound in its `sound.cues`."
+                        .into(),
+                );
             }
+            let before = opened(ctx)?;
+            let placed =
+                sounds::project_graphic_sounds_impl(ctx.state, &before.handle, before.revision)?;
+            if placed.project.is_none() {
+                return text(String::from(
+                    "Every graphic already has its sound (or has none of its own).",
+                ));
+            }
+            let mut lines = vec![format!(
+                "Placed {}, each graphic's own, tied to it:",
+                plural(placed.placed.len(), "sound")
+            )];
+            lines.extend(placed.placed.iter().map(|(at, sound, graphic)| {
+                format!("{} {sound} ({graphic})", super::tools::clock(*at))
+            }));
             text(applied(ctx, "library", &before, lines)?)
         }
         _ => Err(

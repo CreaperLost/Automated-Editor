@@ -73,7 +73,7 @@ First candidates to move into the app:
 1. <a id="auto-4-parts"></a>**The list of the video's parts, for missions and steps.** The call is [built](architecture.md#auto-4-built), with GTA 6
    myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
    chapter and a small title). Until then the app says that the preset gives them nothing.
-2. The template names its own sound and level.
+2. ~~The template names its own sound and level~~ [built 26 Dec](architecture.md#auto-4-sounds).
 3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
