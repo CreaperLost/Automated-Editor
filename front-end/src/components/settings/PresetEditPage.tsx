@@ -5,7 +5,7 @@ import { api } from "../../lib/ipc";
 import type { PresetView, ToolGroup } from "../../lib/types";
 import { LIMIT_KEYS, blocks, cannotSave, changed, copyName, saveInput, textOf, type Inline, type Limits, type Names, type PresetText } from "../../lib/presetText";
 import { useProjectStore } from "../../stores/projectStore";
-import { Badge, Button, Notice, Segmented, cn } from "../ui";
+import { Badge, Button, Notice, Segmented, Switch, cn } from "../ui";
 import { GraphicKindsEditor } from "./GraphicKindsEditor";
 import { presetsChanged } from "../presets/usePresets";
 
@@ -345,6 +345,12 @@ const LimitsFields: React.FC<{ limits: Limits; onChange: (limits: Limits) => voi
           <span className="whitespace-nowrap text-meta text-studio-500">{f.unit}</span>
         </label>
       ))}
+      <Switch
+        checked={limits.freezeFrames !== false}
+        onChange={(on) => onChange({ ...limits, freezeFrames: on ? undefined : false })}
+        label="Freeze frames"
+        title="The hype pass may hold the picture on its strongest shocks and fails."
+      />
     </div>
     <span className="block text-meta text-studio-500">The app keeps these when your agent places things and says what it left out. Empty is no limit; what you place yourself is never limited.</span>
   </fieldset>

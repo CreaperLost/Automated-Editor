@@ -115,17 +115,20 @@ export interface Limits {
   stickerGapS?: number;
   zoomsPerMinute?: number;
   memesPerMinute?: number;
+  /** `false`: no freeze frames, from the hype pass or the agent. Left out is on. */
+  freezeFrames?: false;
 }
 
 export const LIMIT_KEYS = ["stickerGapS", "zoomsPerMinute", "memesPerMinute"] as const;
 
-/** `limits` with only the numbers above 0. */
+/** `limits` with only the numbers above 0, and `freezeFrames` only when off. */
 export function cleanLimits(limits: Limits): Limits {
   const out: Limits = {};
   for (const key of LIMIT_KEYS) {
     const n = limits[key];
     if (typeof n === "number" && Number.isFinite(n) && n > 0) out[key] = n;
   }
+  if (limits.freezeFrames === false) out.freezeFrames = false;
   return out;
 }
 
