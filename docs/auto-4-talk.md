@@ -52,7 +52,7 @@ The app's own AI calls cost half a cent an edit: 0.5 for the GTA one, 0.5 for th
 | The video's parts (myths, missions, steps): cards, sounds, chapters | **Code.** One call with [the list of parts](ROADMAP.md#auto-4-parts); the preset says what each gets |
 | Limits a minute | **Code.** Kept by the app, not told to the agent (candidate 3) |
 | Freeze frames | **Code.** A preset choice, off in GTA 6 (candidate 10) |
-| Looking before the end | **Code.** The app adds one storyboard to the answer of the last pass, so it is never skipped |
+| Looking before the end | **Code.** The app adds one storyboard to the answer of the last pass, so it is never skipped ([built 26 Dec](architecture.md#auto-4-storyboard)) |
 | What a moment means, what is funny, which graphic fits | **The agent**, as now |
 
 GFX-11 (code places for graphic elements) was dropped: no run read a graphic's code.

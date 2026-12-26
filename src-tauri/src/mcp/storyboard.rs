@@ -1258,6 +1258,88 @@ fn draw_strip(image: &mut RgbaImage, tile: &Tile, x: i64, y: i64, width: u32) {
     );
 }
 
+/// A whole storyboard an agent was given: of which timeline, and of the edit as it was then.
+struct Seen {
+    agent: String,
+    short: Option<String>,
+    at: (String, u64),
+}
+
+/// What each agent last saw, so the last pass (`check`) adds a storyboard only when the edit
+/// changed since (AUTO-4: looking at the edit is never skipped, and never paid for twice).
+static SEEN: std::sync::Mutex<Vec<Seen>> = std::sync::Mutex::new(Vec::new());
+
+/// The edit as it is now: the project and its revision. (The transcripts' change counter is
+/// left out: it counts every project's, so another project's transcript would show this one's
+/// storyboard again; a word fixed in a caption alone doesn't call for a new look.)
+fn edit_now(state: &AppState) -> Result<(String, u64), String> {
+    with_reader(state, |reader| {
+        Ok((
+            reader.summary.project_handle.clone(),
+            reader.history().current.revision,
+        ))
+    })
+}
+
+fn timeline_key(short: Option<&str>) -> Option<String> {
+    short
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+}
+
+fn mark_seen(ctx: &Ctx, short: Option<&str>) {
+    let (Ok(at), Ok(mut seen)) = (edit_now(ctx.state), SEEN.lock()) else {
+        return;
+    };
+    let short = timeline_key(short);
+    seen.retain(|s| !(s.agent == ctx.agent && s.short == short));
+    seen.push(Seen {
+        agent: ctx.agent.clone(),
+        short,
+        at,
+    });
+}
+
+fn was_seen(ctx: &Ctx, short: Option<&str>) -> bool {
+    let (Ok(now), Ok(seen)) = (edit_now(ctx.state), SEEN.lock()) else {
+        return false;
+    };
+    let short = timeline_key(short);
+    seen.iter()
+        .any(|s| s.agent == ctx.agent && s.short == short && s.at == now)
+}
+
+/// A new edit starts (`preset`): `agent` may be another conversation, which has seen nothing.
+pub(super) fn forget_seen(agent: &str) {
+    if let Ok(mut seen) = SEEN.lock() {
+        seen.retain(|s| s.agent != agent);
+    }
+}
+
+/// The answer of the last pass, `check`, with the storyboard of the timeline it checked after
+/// it, unless this agent already saw one of the edit as it is now. A storyboard that can't be
+/// drawn is said, and the check's answer still comes.
+pub(super) fn after_check(ctx: &Ctx, short: Option<&str>, mut answer: Vec<Output>) -> Vec<Output> {
+    if was_seen(ctx, short) {
+        return answer;
+    }
+    let args = serde_json::json!({ "short": short });
+    match storyboard(ctx, args) {
+        Ok(board) => {
+            answer.push(Output::Text(
+                "You have not seen the edit as it stands, so here is its storyboard. Look at \
+                 every tile before you sum up (the rules' Looking at the edit)."
+                    .into(),
+            ));
+            answer.extend(board);
+        }
+        Err(e) => answer.push(Output::Text(format!(
+            "The storyboard could not be drawn ({e}): call `storyboard` before you sum up."
+        ))),
+    }
+    answer
+}
+
 pub fn storyboard(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: StoryboardArgs = params(args)?;
     if let Some(density) = args.board {
@@ -1266,6 +1348,9 @@ pub fn storyboard(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let board = build(ctx.state, &args, &|fraction, message| {
         ctx.progress(fraction, message)
     })?;
+    if args.from_us.is_none() && args.to_us.is_none() {
+        mark_seen(ctx, args.short.as_deref());
+    }
     let what = match &board.short {
         Some(short) if crate::shorts::is_vertical(short) => {
             "the video's 9:16 version (the video's timeline)".into()

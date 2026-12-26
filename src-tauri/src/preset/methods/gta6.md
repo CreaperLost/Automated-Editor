@@ -171,7 +171,7 @@ there, as long as it was, on its line. Fix it all in one `propose_edit`.
 `check` and fix what it offers in automatic mode. Read each "said twice" first: a word repeated for
 effect stays. Fill each "Nothing changes on screen" with a
 snap zoom, `cam_punch`, sticker or cut; for each "Long stretch with no talking" speed it up
-(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. `storyboard`, `status`, then sum up under
+(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. Look at the storyboard the check ends with, `status`, then sum up under
 **Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,
 then **Still open**.
 
