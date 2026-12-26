@@ -14,6 +14,8 @@ use std::time::Duration;
 /// same brief and photo (23 Dec 2026) it followed the brief closer than Gemini 3.1 Flash Image,
 /// which took 7 cents.
 pub const DEFAULT_MODEL: &str = "google/gemini-nano-banana-3";
+/// About what one picture by [`DEFAULT_MODEL`] costs, as the page says before each drawing.
+pub const PRICE_USD: f64 = 0.04;
 const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 /// The size the model is asked to compose for; YouTube's own is 1280×720.
 const ASKED: (u32, u32) = (1536, 864);
@@ -127,6 +129,109 @@ pub fn improve(
     Ok(better.chars().take(3000).collect())
 }
 
+/// The longest request the page takes, in characters.
+const MAX_BRIEF: usize = 1000;
+
+/// What the text model is told when the user asks for a better request (PUB-3).
+const BRIEF_SYSTEM: &str = "You improve what a video maker asks an image model to draw as a \
+YouTube thumbnail. Rewrite the request so it gives one strong picture that reads at phone size: \
+who or what is largest, the face's expression when there is a person, what happens, where each \
+thing sits, the light and the mood. Keep everything the user asked for and every fact; add no \
+person, logo, claim or words to show. The words on the thumbnail, the colours and the size are \
+sent apart: leave room for the words, but do not repeat them. Write in the language of the \
+request, or of the title when there is no request. At most 90 words, plain sentences.";
+
+/// The same for a change to a picture.
+const CHANGE_SYSTEM: &str = "You improve what a user asks an image model to change on a YouTube \
+thumbnail, @1. Never say what is on it beyond what you see or the request says. Rewrite the \
+request as clear, exact instructions: what changes, to what, how large and where. Keep \
+everything the user asked for, and add no other change. Write in the language of the request. \
+At most 60 words, plain sentences.";
+
+/// How both name the pictures, and answer.
+const REFER: &str = " The pictures that go with the request are listed by number, and shown \
+when you can see them. Name one only as @ and its number, such as @1, with no other number or \
+name for it. Keep every @ number of the request on the same person or thing, and name every \
+subject so. A picture that is style only gives its look: never describe the people, things or \
+words on it as part of the thumbnail. Answer JSON: {\"prompt\": \"...\"}.";
+
+/// The user's request made better by `model`, for them to read and edit before it is drawn. It
+/// sees the pictures the image model will get, by the same numbers.
+pub fn improve_brief(
+    model: &mut dyn crate::ai::client::JsonModel,
+    ask: &Ask,
+) -> Result<String, String> {
+    ask.check()?;
+    let mut user = format!("The request: {}", ask.brief.trim());
+    for (what, text) in [
+        ("The words on the thumbnail", ask.words),
+        ("The video's title", ask.title),
+    ] {
+        if !text.trim().is_empty() {
+            user.push_str(&format!("\n{what}: {}", text.trim()));
+        }
+    }
+    user.push_str(&ask.roles(0));
+    let system = match ask.from.is_some() {
+        true => CHANGE_SYSTEM,
+        false => BRIEF_SYSTEM,
+    };
+    let system = format!("{system}{REFER}");
+    let pictures: Vec<(String, String, Vec<u8>)> = ask
+        .sent()
+        .into_iter()
+        .enumerate()
+        .map(|(n, (mime, bytes))| (format!("@{}", n + 1), mime, bytes))
+        .collect();
+    let reply = match model.complete_json_seeing(&system, &user, &pictures) {
+        // A text model that takes no pictures still has the list of them.
+        Err(why) if !pictures.is_empty() && why.contains("refused the request") => {
+            model.complete_json(&system, &user)?
+        }
+        other => other?,
+    };
+    let better: String = reply["prompt"]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .ok_or("The text model sent nothing back: try again")?
+        .chars()
+        .take(MAX_BRIEF)
+        .collect();
+    by_number(&better, ask.pictures())
+        .map_err(|_| "The text model named a picture that is not there: try again")?;
+    Ok(better)
+}
+
+/// `text` with each `@2` as "picture 2", the name the image model gets its pictures by. An `@`
+/// inside a word, such as a channel's name, stays.
+fn by_number(text: &str, pictures: usize) -> Result<String, String> {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('@') {
+        let after = &rest[at + 1..];
+        let digits = after.len() - after.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+        let in_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        if digits == 0
+            || in_word(rest[..at].chars().next_back())
+            || in_word(after[digits..].chars().next())
+        {
+            out.push_str(&rest[..=at]);
+            rest = after;
+            continue;
+        }
+        let n: usize = after[..digits].parse().unwrap_or(0);
+        if n == 0 || n > pictures {
+            return Err(format!("There is no picture @{}", &after[..digits]));
+        }
+        out.push_str(&rest[..at]);
+        out.push_str(&format!("picture {n}"));
+        rest = &after[digits..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
 impl Draw for Improved<'_> {
     fn draw(
         &self,
@@ -143,8 +248,15 @@ impl Draw for Improved<'_> {
             (result, extra)
         };
         *self.last.lock() = Some(better.clone());
-        let sent = better.as_deref().unwrap_or(prompt);
-        let mut drawn = self.inner.draw(model, sent, references, aspect)?;
+        // What each picture is for goes as the app wrote it: the text model can't mix it up.
+        let sent = match &better {
+            Ok(text) => format!(
+                "{text}{}",
+                prompt.find(ROLES).map_or("", |at| &prompt[at..])
+            ),
+            Err(_) => prompt.to_string(),
+        };
+        let mut drawn = self.inner.draw(model, &sent, references, aspect)?;
         if let (Some(cost), Some(extra)) = (drawn.cost_usd, extra) {
             drawn.cost_usd = Some(cost + extra);
         }
@@ -176,7 +288,8 @@ impl OpenRouter {
     }
 }
 
-/// The request OpenRouter gets: the brief, then each reference as an image.
+/// The request OpenRouter gets: the brief, then each reference as an image, right after its
+/// number, so "picture 2" in the brief is never a matter of counting.
 pub fn request_body(
     model: &str,
     prompt: &str,
@@ -184,12 +297,10 @@ pub fn request_body(
     aspect: &str,
 ) -> serde_json::Value {
     let mut content = vec![serde_json::json!({ "type": "text", "text": prompt })];
-    for (mime, bytes) in references {
-        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-        content.push(serde_json::json!({
-            "type": "image_url",
-            "image_url": { "url": format!("data:{mime};base64,{data}") }
-        }));
+    for (n, (mime, bytes)) in references.iter().enumerate() {
+        let name = format!("Picture {}:", n + 1);
+        content.push(serde_json::json!({ "type": "text", "text": name }));
+        content.push(crate::ai::client::picture_part(mime, bytes));
     }
     serde_json::json!({
         "model": model,
@@ -289,10 +400,7 @@ pub fn prompt(brief: &str, style: &Style, photos: &[String], with_references: bo
     }
     if !photos.is_empty() {
         out.push_str("\n\nPut these in it, as they look (the first attached pictures):");
-        for (n, label) in photos.iter().enumerate() {
-            out.push_str(&format!("\n{}. {label}", n + 1));
-        }
-        out.push_str("\nKeep a person's face exactly theirs; a product, logo or screen as it is.");
+        out.push_str(&numbered(photos, 1));
     }
     if with_references {
         out.push_str(&if photos.is_empty() {
@@ -307,12 +415,182 @@ pub fn prompt(brief: &str, style: &Style, photos: &[String], with_references: bo
             )
         });
     }
-    out.push_str(
-        "\n\nIt must read at 160 pixels wide in a phone feed: few words, very large, strong \
-         contrast against the background, one clear subject. Spell every word exactly as \
-         given; no other text, no logos you were not asked for, no watermark.",
-    );
+    out.push_str(READS);
     out
+}
+
+/// What every thumbnail needs, at the end of each prompt.
+const READS: &str = "\n\nIt must read at 160 pixels wide in a phone feed: few words, very \
+    large, strong contrast against the background, one clear subject. Spell every word exactly \
+    as given; no other text, no logos you were not asked for, no watermark.";
+
+/// The photos by their labels, numbered as attached from `first` on, and how to treat them.
+fn numbered(photos: &[String], first: usize) -> String {
+    let mut out = String::new();
+    for (n, label) in photos.iter().enumerate() {
+        out.push_str(&format!("\n{}. {label}", n + first));
+    }
+    out.push('\n');
+    out.push_str(AS_THEY_ARE);
+    out
+}
+
+const AS_THEY_ARE: &str =
+    "Keep a person's face exactly theirs; a product, logo or screen as it is.";
+
+/// Opens the list of what each attached picture is for ([`Ask::roles`]).
+const ROLES: &str = "\n\nThe attached pictures, by number:";
+
+/// Several drawings of one press of the button differ in how they are composed.
+const VERSIONS: [&str; 3] = [
+    "",
+    "Composition: a close-up, the main subject filling most of the frame.",
+    "Composition: a wide shot from a low angle, the subject to one side and the words on the other.",
+];
+
+/// What the thumbnail studio asks for (PUB-3): a new drawing, or `from` changed.
+#[derive(Clone, Copy, Default)]
+pub struct Ask<'a> {
+    /// What it shows; with `from`, what should be different.
+    pub brief: &'a str,
+    /// The words on it, exactly.
+    pub words: &'a str,
+    /// The video's title: what it is about when nothing else says so.
+    pub title: &'a str,
+    /// People and things to put in it: label, MIME type, bytes.
+    pub photos: &'a [(String, String, Vec<u8>)],
+    /// Thumbnails whose look is copied, in place of the project's style.
+    pub looks: &'a [(String, Vec<u8>)],
+    pub from: Option<&'a [u8]>,
+    /// Which of several drawings it is, from 0.
+    pub version: usize,
+}
+
+impl Ask<'_> {
+    /// Why it can't be drawn as it is.
+    pub fn check(&self) -> Result<(), String> {
+        let empty = |text: &str| text.trim().is_empty();
+        if self.from.is_some() {
+            if empty(self.brief) && empty(self.words) {
+                return Err("Say what should be different".into());
+            }
+        } else if empty(self.brief) && empty(self.words) && empty(self.title) {
+            return Err("Say what it shows, or the words on it".into());
+        }
+        by_number(self.brief, self.pictures()).map(|_| ())
+    }
+
+    /// How many pictures the request can name.
+    fn pictures(&self) -> usize {
+        usize::from(self.from.is_some()) + self.photos.len() + self.looks.len()
+    }
+
+    /// The pictures in the order of their numbers: the one to change, the people and things, the
+    /// looks. The page numbers them the same way (`numbered` in `lib/thumbnails.ts`).
+    fn sent(&self) -> Vec<(String, Vec<u8>)> {
+        let from = self.from.map(|bytes| {
+            let mime = match super::image_kind(bytes) {
+                Some("png") => "image/png",
+                _ => "image/jpeg",
+            };
+            (mime.to_string(), bytes.to_vec())
+        });
+        from.into_iter()
+            .chain(self.photos.iter().map(|p| (p.1.clone(), p.2.clone())))
+            .chain(self.looks.iter().cloned())
+            .collect()
+    }
+
+    /// What each picture of [`Ask::sent`] is for, by its number; then `own` thumbnails of the
+    /// channel.
+    fn roles(&self, own: usize) -> String {
+        let look = "copy its layout, lettering, colours and light; never its words, people, faces \
+                    or logos.";
+        let mut lines: Vec<String> = Vec::new();
+        if self.from.is_some() {
+            lines.push("The thumbnail to change.".into());
+        }
+        for photo in self.photos {
+            lines.push(format!("Subject: {}. Put it in as it looks.", photo.0));
+        }
+        for _ in self.looks {
+            lines.push(format!("Style only: {look}"));
+        }
+        for _ in 0..own {
+            lines.push(format!(
+                "Style only, an earlier thumbnail of the channel: {look}"
+            ));
+        }
+        if lines.is_empty() {
+            return String::new();
+        }
+        let mut out = ROLES.to_string();
+        for (n, line) in lines.iter().enumerate() {
+            out.push_str(&format!("\n{}. {line}", n + 1));
+        }
+        if !self.photos.is_empty() {
+            out.push('\n');
+            out.push_str(AS_THEY_ARE);
+        }
+        out
+    }
+
+    /// The words it is asked with. `own`: how many of the style's own thumbnails go with it.
+    fn prompt(&self, style: &Style, own: usize) -> Result<String, String> {
+        let brief = by_number(self.brief.trim(), self.pictures())?;
+        let words = match self.words.trim() {
+            "" => String::new(),
+            words => format!("\nThe words on it, exactly: \"{words}\"."),
+        };
+        let roles = self.roles(own);
+        if self.from.is_some() {
+            return Ok(format!(
+                "Picture 1 is a YouTube thumbnail. Change it: {brief}{words}\n\nKeep everything \
+                 else as it is: the layout, people and their faces, the other words, the colours \
+                 and the light. 16:9.{READS}{roles}"
+            ));
+        }
+        let mut what = match (brief.as_str(), self.title.trim()) {
+            ("", "") => "One strong picture that fits the words on it.".to_string(),
+            ("", title) => {
+                format!("One strong picture that makes people want to watch the video \"{title}\" (a title, not words to show).")
+            }
+            (brief, _) => brief.to_string(),
+        };
+        what.push_str(&words);
+        let version = VERSIONS[self.version % VERSIONS.len()];
+        if !version.is_empty() {
+            what.push_str(&format!("\n{version}"));
+        }
+        let asked = match self.looks.is_empty() {
+            true => prompt(&what, style, &[], false),
+            false => format!(
+                "A YouTube thumbnail, 16:9, composed for {}×{}.\n\nWhat it shows: {what}{READS}",
+                ASKED.0, ASKED.1
+            ),
+        };
+        Ok(format!("{asked}{roles}"))
+    }
+}
+
+/// Draws what the studio asks for. The picture to change goes first, then the photos, then the
+/// looks to copy (the style's own when none is picked).
+pub fn draw_ask(
+    ask: &Ask,
+    style: &Style,
+    style_folder: Option<&Path>,
+    model: &str,
+    draw: &dyn Draw,
+) -> Result<Generated, String> {
+    ask.check()?;
+    let own = match ask.from.is_some() || !ask.looks.is_empty() {
+        true => Vec::new(),
+        false => references(style, style_folder),
+    };
+    let text = ask.prompt(style, own.len())?;
+    let mut sent = ask.sent();
+    sent.extend(own);
+    finished(draw.draw(model, &text, &sent, "16:9")?)
 }
 
 /// The style's thumbnail references (files in its folder), as (MIME type, bytes).
@@ -409,6 +687,11 @@ pub fn generate(
         &sent,
         "16:9",
     )?;
+    finished(drawn)
+}
+
+/// A drawn picture made ready to keep, with what to look at first.
+fn finished(drawn: Drawn) -> Result<Generated, String> {
     let bytes = fit(&drawn.bytes)?;
     let mut notes = Vec::new();
     let contrast = small_contrast(&bytes)?;
@@ -589,8 +872,9 @@ mod tests {
         .unwrap();
         let asked = fake.asked.lock()[0].clone();
         let parts = asked["messages"][0]["content"].as_array().unwrap().clone();
-        assert_eq!(parts.len(), 2, "the brief and the one thumbnail reference");
-        assert!(parts[1]["image_url"]["url"]
+        assert_eq!(parts.len(), 3, "the brief and the one numbered reference");
+        assert_eq!(parts[1]["text"], "Picture 1:");
+        assert!(parts[2]["image_url"]["url"]
             .as_str()
             .unwrap()
             .starts_with("data:image/png;base64,"));
@@ -665,12 +949,13 @@ mod tests {
         .unwrap();
         let asked = fake.asked.lock()[0].clone();
         let parts = asked["messages"][0]["content"].as_array().unwrap().clone();
-        assert_eq!(parts.len(), 3, "the brief, the photo, the reference");
-        assert!(parts[1]["image_url"]["url"]
+        assert_eq!(parts.len(), 5, "the brief, the photo, the reference");
+        assert!(parts[2]["image_url"]["url"]
             .as_str()
             .unwrap()
             .starts_with("data:image/jpeg"));
-        assert!(parts[2]["image_url"]["url"]
+        assert_eq!(parts[3]["text"], "Picture 2:");
+        assert!(parts[4]["image_url"]["url"]
             .as_str()
             .unwrap()
             .starts_with("data:image/png"));
@@ -681,6 +966,83 @@ mod tests {
             text.contains("after picture 1 are earlier thumbnails"),
             "{text}"
         );
+    }
+
+    /// George, 26 Dec: a picture named in the request is the one that is meant, for both models.
+    #[test]
+    fn a_picture_has_one_number_in_the_request_the_list_and_what_is_sent() {
+        let fake = Fake::with(&picture(1920, 1080, false));
+        let better = "The man of picture 1 beside the car of picture 2, both huge, at sunset.";
+        let improved = Improved::new(
+            &fake,
+            Box::new(Rewriter(Ok(better.into()), Mutex::new(Vec::new()))),
+        );
+        let photo = |name: &str, byte| (name.to_string(), "image/jpeg".to_string(), vec![byte]);
+        let photos = [photo("My face", 1), photo("Red car", 2)];
+        let looks = [("image/jpeg".to_string(), vec![3])];
+        let base = picture(64, 36, false);
+        let style = Style::default();
+        let new = Ask {
+            brief: "@1 beside @2, lettering like @3, for @GTA6 and me@1.com",
+            photos: &photos,
+            looks: &looks,
+            ..Default::default()
+        };
+        draw_ask(&new, &style, None, "m", &fake).unwrap();
+        // The text model rewrites the request, never what each picture is for.
+        draw_ask(&new, &style, None, "m", &improved).unwrap();
+        let change = Ask {
+            brief: "put @2 on the left",
+            from: Some(&base),
+            looks: &[],
+            ..new
+        };
+        draw_ask(&change, &style, None, "m", &fake).unwrap();
+        let asked = fake.asked.lock().clone();
+        let parts = |n: usize| {
+            asked[n]["messages"][0]["content"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let text = |n: usize| parts(n)[0]["text"].as_str().unwrap().to_string();
+        assert!(
+            text(0).contains(
+                "picture 1 beside picture 2, lettering like picture 3, for @GTA6 and me@1.com"
+            ),
+            "{}",
+            text(0)
+        );
+        assert!(text(1).starts_with(better), "{}", text(1));
+        for n in [0, 1] {
+            assert!(text(n).contains("1. Subject: My face"), "{}", text(n));
+            assert!(text(n).contains("2. Subject: Red car"), "{}", text(n));
+            assert!(text(n).contains("3. Style only"), "{}", text(n));
+        }
+        // The bytes 1, 2 and 3 as base64, each right after its number.
+        for (n, data) in ["AQ==", "Ag==", "Aw=="].iter().enumerate() {
+            let parts = parts(0);
+            assert_eq!(parts[1 + 2 * n]["text"], format!("Picture {}:", n + 1));
+            let url = parts[2 + 2 * n]["image_url"]["url"].as_str().unwrap();
+            assert!(url.ends_with(&format!(",{data}")), "{url}");
+        }
+        // On a change the thumbnail is picture 1, and what is added comes after it.
+        assert!(text(2).contains("put picture 2 on the left"), "{}", text(2));
+        assert!(
+            text(2).contains("1. The thumbnail to change"),
+            "{}",
+            text(2)
+        );
+        assert!(text(2).contains("2. Subject: My face"), "{}", text(2));
+        assert_eq!(
+            parts(2)[4]["image_url"]["url"],
+            parts(0)[2]["image_url"]["url"]
+        );
+        let missing = Ask {
+            brief: "@4 smiling",
+            ..new
+        };
+        assert!(missing.check().unwrap_err().contains("@4"));
     }
 
     /// A text model that answers with a fixed prompt, or fails.
@@ -754,6 +1116,34 @@ mod tests {
             "{text}"
         );
         assert_eq!(improved.last(), Some(Err("No key".into())));
+        // The user's own request, improved for them to read: what goes with it is said, and a
+        // change is asked for in its own way.
+        let mut model = Rewriter(Ok(" A shocked man, close. ".into()), Mutex::new(Vec::new()));
+        let ask = Ask {
+            brief: "me shocked",
+            words: "NO WAY",
+            ..Default::default()
+        };
+        let photos = [("My face".to_string(), "image/jpeg".to_string(), vec![1])];
+        let ask = Ask {
+            photos: &photos,
+            ..ask
+        };
+        let text = improve_brief(&mut model, &ask).unwrap();
+        assert_eq!(text, "A shocked man, close.");
+        let sent = model.1.lock()[0].clone();
+        assert!(
+            sent.contains("me shocked") && sent.contains("NO WAY"),
+            "{sent}"
+        );
+        assert!(
+            sent.contains("1. Subject: My face") && !sent.contains("title"),
+            "{sent}"
+        );
+        for wrong in [" ", "@2 looks shocked"] {
+            let mut model = Rewriter(Ok(wrong.into()), Mutex::new(Vec::new()));
+            assert!(improve_brief(&mut model, &ask).is_err(), "{wrong}");
+        }
         // Too short an answer is not a prompt.
         let mut short = Rewriter(Ok("A man.".into()), Mutex::new(Vec::new()));
         assert!(improve(&mut short, "x", 2).is_err());

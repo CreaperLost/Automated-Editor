@@ -33,6 +33,7 @@ pub mod proposals;
 pub mod publish;
 pub mod sounds;
 pub mod style;
+pub mod thumbnails;
 pub mod thumbs;
 pub mod transcript;
 pub mod transcript_pauses;

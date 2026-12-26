@@ -1,6 +1,6 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
-// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
+// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
 //
@@ -81,6 +81,9 @@ try {
     await page.getByRole("button", { name: "Open recorder" }).waitFor();
     await shot("1-record-old");
     await page.evaluate(() => window.__mock.recorder("ready"));
+    await sections.getByRole("button", { name: "Thumbnails" }).click();
+    await page.getByRole("button", { name: "Pick a video" }).waitFor();
+    await shot("1-thumbnails-no-video");
     await sections.getByRole("button", { name: "Edit" }).click();
     await page.getByText("No video is open").waitFor();
     await shot("1-edit-no-video");
@@ -106,6 +109,22 @@ try {
     await sections.getByRole("button", { name: "Home" }).click();
     await page.getByText("Open now").waitFor();
     await shot("2-home-video-open");
+    // Thumbnails (PUB-3): the video's pictures, one chosen, then a style to copy picked.
+    await sections.getByRole("button", { name: "Thumbnails" }).click();
+    await page.getByRole("button", { name: "Look at thumbnail 2" }).click();
+    await shot("2-thumbnails");
+    await page.getByRole("button", { name: "Use this one" }).click();
+    await page.getByText("This is the video's thumbnail now.").waitFor();
+    await page.getByRole("button", { name: "Add a person or thing" }).click();
+    await page.getByRole("button", { name: "Use My face, smiling" }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Add a thumbnail you like" }).click();
+    await page.getByRole("button", { name: "Use Big yellow words" }).click();
+    await shot("2-thumbnails-style");
+    await page.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: "Improve", exact: true }).first().click();
+    await page.getByRole("button", { name: "Put mine back" }).waitFor();
+    await shot("2-thumbnails-improved");
     // Record for the open video: gaming with its settings, then a recording that shows in Edit too.
     await sections.getByRole("button", { name: "Record" }).click();
     await page.getByRole("radio", { name: /^Gaming/ }).click();

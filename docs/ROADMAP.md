@@ -23,7 +23,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
-| 8. Thumbnails and Publish pages. **Talk** | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
+| 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
 | 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
@@ -219,15 +219,10 @@ George's go came on 25 December: first the menu, then recording in the app.
   - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
   - The Mac: the page opens AeroShoot there, and can't drive it.
 
-- <a id="pub-3"></a>**PUB-3, the thumbnail studio (M-L). Talk first.** George: "simple and fast to use and focuses on the essence".
-  In go pictures of who or what is in it, reference thumbnails whose style is copied (never their words or
-  faces), and a line of words. Out comes one picture.
-  - One library of his pictures and references, searched by topic and channel, filled from a link, file or channel.
-  - His photos can be changed with words, saved as a new picture.
-  - Subjects, references and the finished thumbnail are clearly apart; choosing a picture never makes it the
-    thumbnail; every choice can be undone or removed; the price shows before each drawing.
-  - Done when an empty page gives a thumbnail in under 2 minutes. It builds on [PUB-1](architecture.md#pub-1).
-    A style gets example thumbnails once he has ones he likes.
+- <a id="pub-3"></a>**PUB-3, the thumbnail studio.** [Built](architecture.md#pub-3-built) 26 Dec and tried on the real key: one
+  "Improve" and one picture with two subjects and a style, 4.5 cents, each `@` number on its own picture. Left:
+  - Fill the styles to copy from a whole channel (one video's link and files work).
+  - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.
 - <a id="pub-2"></a>**PUB-2, uploads.** The first private upload worked on 23 Dec. Left: a scheduled one, and a retry and
   status check on a real upload. Only on George's go.

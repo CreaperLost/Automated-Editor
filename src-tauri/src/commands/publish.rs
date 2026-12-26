@@ -27,13 +27,13 @@ const OTHER_PROJECT: &str =
 
 /// The folder of project `handle`, while it is the open one. A call made for a project that is
 /// no longer open is refused rather than applied to the one open now.
-fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
+pub(super) fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
     with_root(state, handle, |root| Ok(root.to_path_buf()))
 }
 
 /// Runs `write` on project `handle`'s folder with the project held open, so it cannot change
 /// between the check and the write.
-fn with_root<T>(
+pub(super) fn with_root<T>(
     state: &AppState,
     handle: &str,
     write: impl FnOnce(&Path) -> Result<T, String>,
@@ -316,6 +316,8 @@ fn save_thumbnail(
     bytes: &[u8],
 ) -> Result<PackageView, String> {
     let root = with_root(state, handle, |root| {
+        // The one it replaces stays on the Thumbnails page (PUB-3).
+        let _ = publish::drawings::adopt(root, target);
         publish::set_thumbnail(root, target, bytes)?;
         publish::mark_fields(root, target, &["thumbnail"], false)?;
         crate::faceless::sync_package(root)?;
@@ -362,7 +364,7 @@ pub fn publish_thumbnail_generate_impl(
     let draw = publish::generate::OpenRouter::from_keychain().ok_or(
         "Generating a thumbnail needs an OpenRouter key: set it in transcription settings",
     )?;
-    let photos = crate::photo_library::chosen(&crate::photo_library::dir(), &photos)?;
+    let photos = crate::photo_library::picked(&crate::photo_library::dir(), &photos)?;
     let (mut made, note) = publish::generate::improving(&draw, |draw| {
         thumbnail_generate_with(state, project_handle, target, &brief, &photos, model, draw)
     })?;
@@ -375,7 +377,7 @@ fn thumbnail_generate_with(
     project_handle: &str,
     target: String,
     brief: &str,
-    photos: &[(String, String, Vec<u8>)],
+    photos: &crate::photo_library::Picked,
     model: Option<String>,
     draw: &dyn publish::generate::Draw,
 ) -> Result<ThumbnailGenerated, String> {
@@ -397,9 +399,30 @@ fn thumbnail_generate_with(
         .filter(|m| !m.trim().is_empty())
         .unwrap_or_else(|| publish::generate::DEFAULT_MODEL.into());
     let folder = crate::style::store::folder_of(&style);
-    let made = publish::generate::generate(brief, &style, folder.as_deref(), photos, &model, draw)?;
+    let made = if photos.looks.is_empty() {
+        let things = &photos.things;
+        publish::generate::generate(brief, &style, folder.as_deref(), things, &model, draw)?
+    } else {
+        let ask = publish::generate::Ask {
+            brief,
+            photos: &photos.things,
+            looks: &photos.looks,
+            ..Default::default()
+        };
+        publish::generate::draw_ask(&ask, &style, folder.as_deref(), &model, draw)?
+    };
     crate::spend::record(&root, "Thumbnail", "OpenRouter", made.cost_usd, brief);
-    // Kept only if the project is still the one it was drawn for (GAP-011).
+    // It stays on the Thumbnails page when another is chosen later (PUB-3).
+    let about = publish::drawings::About {
+        asked: brief.trim().into(),
+        pictures: photos.things.iter().map(|p| p.0.clone()).collect(),
+        cost_usd: made.cost_usd,
+        notes: made.notes.clone(),
+        ..Default::default()
+    };
+    let drawn = publish::drawings::Kind::Drawn;
+    publish::drawings::keep(&root, &target, drawn, about, &made.bytes)?;
+    // Made the thumbnail only if the project is still the one it was drawn for (GAP-011).
     let view = save_thumbnail(state, project_handle, &target, &made.bytes)?;
     Ok(ThumbnailGenerated {
         view,
@@ -442,8 +465,21 @@ pub fn publish_thumbnail_edit_impl(
     target: String,
     at_us: u64,
 ) -> Result<PackageView, String> {
+    let bytes = edit_frame(state, project_handle, &target, at_us)?;
+    // The frame was drawn from whatever was open: only keep it if that is still this project.
+    save_thumbnail(state, project_handle, &target, &bytes)
+}
+
+/// The edit's frame at `at_us` as it is now, graphics drawn, as a PNG large enough for a
+/// thumbnail.
+pub(super) fn edit_frame(
+    state: &AppState,
+    project_handle: &str,
+    target: &str,
+    at_us: u64,
+) -> Result<Vec<u8>, String> {
     project_root(state, project_handle)?;
-    let short = (target != "video").then_some(target.as_str());
+    let short = (target != "video").then_some(target);
     crate::mcp::frames::wait_for_graphics(state, short, at_us, at_us)?;
     // A short is drawn at its own 1080×1920, the video at its canvas's size.
     let (w, h) = match short {
@@ -457,9 +493,7 @@ pub fn publish_thumbnail_edit_impl(
         }
     };
     let (frame, _) = crate::mcp::frames::render(state, short, at_us, thumbnail_width(w, h))?;
-    let bytes = crate::mcp::frames::png(&frame)?;
-    // The frame was drawn from whatever was open: only keep it if that is still this project.
-    save_thumbnail(state, project_handle, &target, &bytes)
+    crate::mcp::frames::png(&frame)
 }
 
 /// Uploads a finished export with its package to the chosen channel.
@@ -688,7 +722,7 @@ mod tests {
             &handle,
             "video".into(),
             "A robot mid-stride; WALKS FROM VIDEO",
-            &[],
+            &Default::default(),
             None,
             &Drawer,
         )
@@ -704,7 +738,7 @@ mod tests {
             "other",
             "video".into(),
             "A robot and two words",
-            &[],
+            &Default::default(),
             None,
             &Drawer,
         );

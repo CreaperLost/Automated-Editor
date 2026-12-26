@@ -7,7 +7,7 @@ export const SECTIONS = [
   { id: "record", label: "Record", icon: CircleDot, title: "Record, and put recordings in a video", ready: true },
   { id: "live", label: "Live", icon: Radio, title: "Plan a stream, and make videos from one", ready: false },
   { id: "edit", label: "Edit", icon: Scissors, title: "Edit the open video", ready: true },
-  { id: "thumbnails", label: "Thumbnails", icon: ImageIcon, title: "Draw and choose thumbnails", ready: false },
+  { id: "thumbnails", label: "Thumbnails", icon: ImageIcon, title: "Draw and choose thumbnails", ready: true },
   { id: "publish", label: "Publish", icon: Upload, title: "Send a video out", ready: false },
 ] as const satisfies readonly { id: string; label: string; icon: LucideIcon; title: string; ready: boolean }[];
 

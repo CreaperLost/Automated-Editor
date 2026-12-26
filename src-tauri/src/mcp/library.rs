@@ -293,12 +293,13 @@ fn photo(args: LibraryArgs) -> Result<Vec<Output>, String> {
                 );
             }
             let mut lines = vec!["Photos, numbered as on the board:".to_string()];
-            lines.extend(
-                shown
-                    .iter()
-                    .enumerate()
-                    .map(|(n, p)| format!("{}. {}: {}", n + 1, p.id, p.label)),
-            );
+            lines.extend(shown.iter().enumerate().map(|(n, p)| {
+                let copied = match p.kind {
+                    photos::PhotoKind::Look => " (a look to copy)",
+                    photos::PhotoKind::Thing => "",
+                };
+                format!("{}. {}: {}{copied}", n + 1, p.id, p.label)
+            }));
             Ok(vec![
                 Output::Png(photos::board(&dir, &shown)?),
                 Output::Text(lines.join("\n")),

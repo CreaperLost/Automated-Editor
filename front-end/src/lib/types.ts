@@ -1819,7 +1819,9 @@ export interface PublishUpload {
   error?: string;
 }
 
-/** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
+/** `thing`: a person or thing to put in a drawing. `look`: a thumbnail whose look is copied. */
+export type PhotoKind = "thing" | "look";
+
 /** One of the user's own pictures for drawn thumbnails (the photo library, PUB-1). */
 export interface Photo {
   id: string;
@@ -1827,6 +1829,74 @@ export interface Photo {
   /** What it is, as the image model reads it. */
   label: string;
   added: string;
+  /** Absent: a thing. */
+  kind?: PhotoKind;
+  /** The topic or channel it belongs to. */
+  topic?: string;
+}
+
+export type DrawingKind = "drawn" | "changed" | "picture" | "frame" | "earlier";
+
+/** One picture of a video's on the Thumbnails page (PUB-3). */
+export interface ThumbnailDrawing {
+  id: string;
+  target: string;
+  /** Its place in the order they were made, from 1. */
+  number: number;
+  kind: DrawingKind;
+  about: {
+    asked: string;
+    words: string;
+    pictures: string[];
+    from?: string;
+    costUsd?: number;
+    /** What to look at before using it. */
+    notes: string[];
+  };
+  at: string;
+  /** It is the video's thumbnail. */
+  inUse: boolean;
+}
+
+export interface ThumbnailStudio {
+  target: string;
+  /** Newest first. */
+  drawings: ThumbnailDrawing[];
+  /** The video's title on YouTube; empty when it has none yet. */
+  title: string;
+  /** The style new drawings follow. */
+  style: string;
+  /** Whether there is a key to draw with. */
+  canDraw: boolean;
+  /** About what one drawing costs. */
+  priceUsd: number;
+}
+
+export interface ThumbnailDrawAsk {
+  /** What it shows; with `from`, what should be different. */
+  brief: string;
+  words: string;
+  title: string;
+  pictures: string[];
+  /** The drawing to change. */
+  from: string | null;
+  count: number;
+  /** The request was improved and seen already: it is not rewritten again. */
+  asWritten: boolean;
+}
+
+/** A request made better, to read before drawing. */
+export interface ImprovedBrief {
+  brief: string;
+  /** `provider/model` that wrote it. */
+  by: string;
+  costUsd?: number;
+}
+
+export interface ThumbnailDrew {
+  /** Ids of the new drawings. */
+  made: string[];
+  failed: string[];
 }
 
 /** A character of the series' cast (GEN-2), as Settings › Characters lists it. */
@@ -1862,6 +1932,7 @@ export interface LookPicture {
   src: string;
 }
 
+/** A thumbnail drawn by an image model and kept as the package's (PUB-1). */
 export interface ThumbnailGenerated {
   view: PublishPackageView;
   model: string;
