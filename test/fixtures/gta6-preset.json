@@ -42,6 +42,11 @@
    "changeEveryS": 4,
    "quietS": 8
   },
+  "limits": {
+   "stickerGapS": 10,
+   "zoomsPerMinute": 6,
+   "memesPerMinute": 2
+  },
   "review": "fast",
   "silence": {
    "apply": false

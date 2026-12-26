@@ -78,3 +78,18 @@ test("UI-16: a user's preset saves as its next version, only when changed", () =
   assert.equal(input.preset.version, 3);
   assert.equal(input.rules, "- Keep the kills.");
 });
+
+test("AUTO-4: the limits are the preset's choices; empty is none, the rest kept", () => {
+  const gaming = preset("Gaming", false, { version: 1 });
+  gaming.preset.choices = { review: "fast", limits: { stickerGapS: 10, zoomsPerMinute: 6 } };
+  const text = textOf(gaming);
+  assert.deepEqual(text.limits, { stickerGapS: 10, zoomsPerMinute: 6 });
+  assert.equal(cannotSave(gaming, text, "", []), "Nothing changed.");
+  const fewer = { ...text, limits: { stickerGapS: 20, zoomsPerMinute: undefined, memesPerMinute: 2 } };
+  assert.equal(cannotSave(gaming, fewer, "", []), null);
+  const input = saveInput(gaming, fewer, "");
+  assert.deepEqual(input.preset.choices, { review: "fast", limits: { stickerGapS: 20, memesPerMinute: 2 } });
+  const none = saveInput(gaming, { ...text, limits: {} }, "");
+  assert.deepEqual(input.preset.choices.review, "fast");
+  assert.ok(!("limits" in none.preset.choices));
+});

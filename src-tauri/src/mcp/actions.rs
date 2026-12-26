@@ -5893,6 +5893,45 @@ fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     crate::project::history::as_one_step(|| graphic_add_parts(ctx, args))
 }
 
+/// `graphics` without the stickers that would come closer to another than the preset's
+/// `stickerGapS`, and a line for each one left out.
+fn keep_sticker_gap(
+    ctx: &Ctx,
+    graphics: Vec<commands::graphics::VideoGraphic>,
+) -> Result<(Vec<commands::graphics::VideoGraphic>, Vec<String>), String> {
+    let (gap, mut taken) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok((
+            crate::limits::of(document).sticker_gap_us,
+            crate::limits::stickers(document, reader.root()),
+        ))
+    })?;
+    let Some(gap) = gap else {
+        return Ok((graphics, Vec::new()));
+    };
+    let mut kept = Vec::with_capacity(graphics.len());
+    let mut left_out = Vec::new();
+    for graphic in graphics {
+        let sticker = matches!(
+            &graphic.from,
+            commands::graphics::ShortGraphicFrom::Template { template } if template == "sticker"
+        );
+        if sticker {
+            if !crate::limits::room_after_gap(&taken, graphic.at_us, gap) {
+                left_out.push(crate::limits::refusal(
+                    "sticker",
+                    graphic.at_us,
+                    &format!("one every {} s", gap / 1_000_000),
+                ));
+                continue;
+            }
+            taken.push(graphic.at_us);
+        }
+        kept.push(graphic);
+    }
+    Ok((kept, left_out))
+}
+
 fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: GraphicAddArgs = params(args)?;
     let clip = match &args.short {
@@ -6000,6 +6039,11 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             html,
         });
     }
+    // The preset's sticker gap is kept here (AUTO-4): what would break it is left out.
+    let (graphics, left_out) = keep_sticker_gap(ctx, graphics)?;
+    if graphics.is_empty() {
+        return Err(left_out.join(" "));
+    }
     let starts: Vec<u64> = graphics.iter().map(|g| g.at_us).collect();
     let (_, placed) = commands::graphics::project_graphics_add_impl(
         ctx.state,
@@ -6026,6 +6070,7 @@ fn graphic_add_parts(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         })
         .collect();
     lines.extend(moved);
+    lines.extend(left_out);
     let (width, height) = with_reader(ctx.state, |reader| {
         Ok(crate::graphics::video_canvas(reader.document()))
     })?;
@@ -10876,6 +10921,36 @@ mod tests {
         )
         .unwrap_err();
         assert!(none.contains("allow (overlay)"), "{none}");
+    }
+
+    /// AUTO-4 (George, 26 Dec): the preset's limits are kept by the app. GTA 6: a sticker every
+    /// 10 s (the minutes' counts are in `limits`).
+    #[test]
+    fn the_app_keeps_the_presets_limits() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "preset", "op": "use", "name": "GTA 6" }),
+        )
+        .unwrap();
+        let stickers = json!({ "items": [
+            { "template": "sticker", "atUs": 500_000 },
+            { "template": "sticker", "atUs": 3_000_000 },
+            { "template": "key-point", "atUs": 2_000_000 }
+        ] });
+        let said = call(&ctx, "graphic_add", stickers).unwrap();
+        assert_eq!(said.matches("Added graphic").count(), 2, "{said}");
+        assert!(said.contains("a sticker at 0:03.0 would go over"), "{said}");
+        let alone = json!({ "template": "sticker", "atUs": 1_000_000 });
+        assert!(call(&ctx, "graphic_add", alone)
+            .unwrap_err()
+            .contains("Not placed"));
     }
 
     /// KIT-15: which graphics is the preset's, how they look the style's. GTA 6 in every other

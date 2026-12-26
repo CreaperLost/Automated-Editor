@@ -353,6 +353,24 @@ fn effects(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             if until <= at {
                 return Err("`untilUs` must be after the start".into());
             }
+            // The preset's zooms a minute are kept here (AUTO-4).
+            if matches!(kind, EffectKind::SnapZoom | EffectKind::CamPunch) {
+                let (limit, taken) = with_reader(ctx.state, |r| {
+                    Ok((
+                        crate::limits::of(r.document()).zooms_per_minute,
+                        crate::limits::zooms(r.document()),
+                    ))
+                })?;
+                if let Some(limit) = limit {
+                    if !crate::limits::room_in_a_minute(&taken, at, limit) {
+                        return Err(crate::limits::refusal(
+                            kind.label(),
+                            at,
+                            &format!("{limit} snap zooms and camera punches a minute"),
+                        ));
+                    }
+                }
+            }
             // A music drop and its hit are one undo step.
             let lines = crate::project::history::as_one_step(|| {
                 let added = commands::project_effect_add_with_impl(

@@ -74,7 +74,7 @@ First candidates to move into the app:
    myths as the only kind that gets anything. **Talk:** what a mission in story gameplay and a step in a tutorial get (a step: perhaps only a
    chapter and a small title). Until then the app says that the preset gives them nothing.
 2. The template names its own sound and level.
-3. Limits are kept by the app: a sticker every 10 s, 4 to 6 zooms and 1 to 2 memes a minute.
+3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
 4. `check` offers one batch of fixes for stretches where nothing changes.
 5. Key-line captions take their emphasis from the myths, and never split after a "not".
 6. Music in one call with the mood: level, place, stop on a fail, bring back.

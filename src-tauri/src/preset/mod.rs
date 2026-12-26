@@ -363,6 +363,8 @@ fn gta6() -> Preset {
                 "apply": true, "perMinute": 10, "placements": ["full", "overlay"], "sounds": true
             },
             "pace": { "changeEveryS": 4, "quietS": 8 },
+            // Kept by the app when the agent places them (AUTO-4, George 26 Dec).
+            "limits": { "stickerGapS": 10, "zoomsPerMinute": 6, "memesPerMinute": 2 },
             "export": { "resolution": "1080p", "quality": "high" }
         })),
         kinds: scenes::myths(),

@@ -37,6 +37,7 @@ pub mod image_library;
 pub mod jobs;
 pub mod joins;
 pub mod layouts;
+pub mod limits;
 pub mod lively;
 pub mod mcp;
 pub mod media;
