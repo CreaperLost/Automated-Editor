@@ -93,3 +93,14 @@ test("AUTO-4: the limits are the preset's choices; empty is none, the rest kept"
   assert.deepEqual(input.preset.choices.review, "fast");
   assert.ok(!("limits" in none.preset.choices));
 });
+
+test("AUTO-4: freeze frames off is kept, on is left out", () => {
+  const gta = preset("GTA", false, { version: 1 });
+  gta.preset.choices = { limits: { stickerGapS: 10, freezeFrames: false } };
+  const text = textOf(gta);
+  assert.equal(text.limits.freezeFrames, false);
+  const on = { ...text, limits: { ...text.limits, freezeFrames: undefined } };
+  assert.equal(cannotSave(gta, on, "", []), null);
+  assert.deepEqual(saveInput(gta, on, "").preset.choices, { limits: { stickerGapS: 10 } });
+  assert.deepEqual(saveInput(gta, text, "").preset.choices, { limits: { stickerGapS: 10, freezeFrames: false } });
+});

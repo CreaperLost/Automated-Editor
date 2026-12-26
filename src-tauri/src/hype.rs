@@ -298,10 +298,13 @@ pub fn plan(
             kept.push(m);
         }
     }
-    // Freezes go to the strongest shocks and fails first, one a minute.
+    // Freezes go to the strongest shocks and fails first, one a minute, unless the preset has
+    // none (`limits.freezeFrames`).
+    let freezes_allowed = !crate::limits::of(document).no_freezes;
     let mut freezes: Vec<u64> = Vec::new();
     for m in &kept {
-        if matches!(m.kind, Kind::Shock | Kind::Fail)
+        if freezes_allowed
+            && matches!(m.kind, Kind::Shock | Kind::Fail)
             && m.strength >= FREEZE_STRENGTH
             && freezes
                 .iter()
@@ -674,7 +677,6 @@ mod tests {
 
     /// George, 23 Dec: no frozen pictures in a GTA 6 video, an arrow goes over the moving one.
     #[test]
-    #[ignore = "a past mistake still open (AUTO-4): run by scripts/past-mistakes.sh"]
     fn a_gta6_video_never_freezes_the_picture() {
         let mut document = take();
         document.preset = crate::preset::GTA6.into();

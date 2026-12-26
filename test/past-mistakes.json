@@ -15,7 +15,6 @@
     "was": "The picture froze in a GTA 6 video",
     "reported": "2026-12-23, GTA 6 edit",
     "cause": "code: the hype pass freezes the strongest moments in every preset",
-    "open": "AUTO-4",
     "tests": ["hype::tests::a_gta6_video_never_freezes_the_picture"]
   },
   {

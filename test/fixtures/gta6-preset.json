@@ -45,7 +45,8 @@
   "limits": {
    "stickerGapS": 10,
    "zoomsPerMinute": 6,
-   "memesPerMinute": 2
+   "memesPerMinute": 2,
+   "freezeFrames": false
   },
   "review": "fast",
   "silence": {
