@@ -282,7 +282,8 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             if ids.is_empty() {
                 ids.push(id()?);
             }
-            text(recipe(&root, &ids, &args, &|| ctx.stopped())?)
+            let say = |share: f64, what: &str| ctx.progress(share, what);
+            text(recipe(&root, &ids, &args, &say, &|| ctx.stopped())?)
         }
         Op::Graphics => text(graphics(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
@@ -1456,6 +1457,8 @@ struct Measures {
     captions: Option<(crate::media::caption_read::Reading, Option<f64>)>,
     sound: Option<crate::media::sound_read::Reading>,
     graphics: Option<crate::media::graphics_read::Reading>,
+    /// The site files it under games.
+    game: bool,
 }
 
 /// Edit like researched videos (RES-2): their measures as a draft preset (pace, zooms, captions,
@@ -1466,25 +1469,62 @@ fn recipe(
     root: &std::path::Path,
     ids: &[&str],
     args: &VideoResearchArgs,
+    say: &dyn Fn(f64, &str),
     stop: &dyn Fn() -> bool,
 ) -> Result<String, String> {
+    let n = ids.len().max(1) as f64;
     let all = ids
         .iter()
-        .map(|id| measures(root, id, args, stop))
+        .enumerate()
+        .map(|(i, id)| {
+            measures(
+                root,
+                id,
+                args,
+                &|share, what| say((i as f64 + share) / n, what),
+                stop,
+            )
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(recipe_text(&all))
 }
 
-/// One researched video's measures for `recipe`.
+/// Whether yt-dlp's info file in `dir` files the video under games (for research read before
+/// its categories were kept).
+fn info_says_game(dir: &std::path::Path) -> bool {
+    std::fs::read_to_string(dir.join("video.info.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|info| {
+            let found = info
+                .get("categories")?
+                .as_array()?
+                .iter()
+                .any(|c| c.as_str().is_some_and(|c| c.eq_ignore_ascii_case("gaming")));
+            Some(found)
+        })
+        .unwrap_or(false)
+}
+
+/// One researched video's measures for `recipe`; `say` hears each step, with the share of
+/// the video done.
 fn measures(
     root: &std::path::Path,
     id: &str,
     args: &VideoResearchArgs,
+    say: &dyn Fn(f64, &str),
     stop: &dyn Fn() -> bool,
 ) -> Result<Measures, String> {
     use crate::media::{caption_read, graphics_read, sound_read};
+    let title = research::load(root, id).map_or_else(|_| id.to_string(), |r| r.title);
+    say(0.0, &format!("Finding the cuts and zooms in {title}"));
     let found = research::measured(root, id, stop)?;
     let dir = research::folder(root, id)?;
+    let game = found
+        .categories
+        .iter()
+        .any(|c| c.eq_ignore_ascii_case("gaming"))
+        || (found.categories.is_empty() && info_says_game(&dir));
     let video = dir.join(&found.video);
     let lines = research::transcript(root, id)?.unwrap_or_default();
     let words = lines
@@ -1500,6 +1540,7 @@ fn measures(
         .unwrap_or(false);
     let captions = match args.region {
         Some(region) => {
+            say(0.3, &format!("Reading the captions in {title}"));
             // The first two minutes with speech in them.
             let from = lines.first().map_or(0, |l| l.start_us);
             let to = (from + caption_read::MAX_US).min(found.duration_us);
@@ -1524,6 +1565,10 @@ fn measures(
         None => None,
     };
     let speech: Vec<(u64, u64)> = lines.iter().map(|l| (l.start_us, l.end_us)).collect();
+    say(
+        0.5,
+        &format!("Listening to the music and sounds in {title}"),
+    );
     let sound = match sound_read::read(&video, 0, found.duration_us, &speech, stop) {
         Ok(mut read) => {
             split_hits(&dir, &video, &mut read, &speech, args.split, stop)?;
@@ -1531,6 +1576,7 @@ fn measures(
         }
         Err(_) => None,
     };
+    say(0.8, &format!("Looking for graphics in {title}"));
     let graphics = graphics_read::read(&video, &found.shot_starts().unwrap_or_default(), stop).ok();
     if stop() {
         return Err("Stopped".into());
@@ -1547,6 +1593,7 @@ fn measures(
         captions,
         sound,
         graphics,
+        game,
     })
 }
 
@@ -1851,18 +1898,40 @@ fn recipe_draft(all: &[Measures]) -> (Vec<String>, Value, Option<Value>) {
             if eased { "eased" } else { "not eased" },
             across(&all_rates, total, 1)
         ));
-        choices.insert(
-            "zooms".into(),
-            json!({ "apply": true, "settings": {
-                "clickScale": (scale * 100.0).round() / 100.0,
-                "minHoldMs": hold_ms,
-                "mergeGapMs": hold_ms
-            }}),
-        );
-        rules.push(format!(
-            "About {per_minute:.0} zooms a minute, one clean move each{}.",
-            if eased { ", eased" } else { "" }
-        ));
+        let games = all.iter().filter(|m| m.game).count();
+        if games * 2 > total {
+            // A game has no clicks to zoom on: snap zooms on its moments, as many a minute.
+            let most = per_minute.ceil().max(1.0) as u64;
+            said.push(format!(
+                "  A game video{}, so no mouse zooms: snap zooms on the big moments (`moments` \
+                 `hype`), at most {most} a minute (limits).",
+                if games < total {
+                    format!(" ({games} of {total})")
+                } else {
+                    String::new()
+                }
+            ));
+            choices.insert("zooms".into(), json!({ "apply": false }));
+            choices.insert("moments".into(), json!({ "apply": true }));
+            choices.insert("limits".into(), json!({ "zoomsPerMinute": most }));
+            rules.push(format!(
+                "Snap zooms on the game's big moments, about {per_minute:.0} a minute{}.",
+                if eased { ", easing out" } else { "" }
+            ));
+        } else {
+            choices.insert(
+                "zooms".into(),
+                json!({ "apply": true, "settings": {
+                    "clickScale": (scale * 100.0).round() / 100.0,
+                    "minHoldMs": hold_ms,
+                    "mergeGapMs": hold_ms
+                }}),
+            );
+            rules.push(format!(
+                "About {per_minute:.0} zooms a minute, one clean move each{}.",
+                if eased { ", eased" } else { "" }
+            ));
+        }
     }
 
     // Captions.
@@ -2863,6 +2932,7 @@ mod tests {
                     .map(|at| graphics_read::Graphic::at(at, at + 4_000_000, [0.3, 0.3, 0.4, 0.4]))
                     .collect(),
             }),
+            game: false,
         }
     }
 
@@ -2904,6 +2974,31 @@ mod tests {
         look.validate().unwrap();
         assert_eq!(look.captions.style, crate::captions::CaptionStyle::Pop);
         assert_eq!(look.captions.text_color, "#FFFFFF");
+    }
+
+    #[test]
+    fn a_game_recipe_drafts_snap_zooms_not_mouse_zooms() {
+        let mut game = tips("g", 400);
+        game.game = true;
+        let (said, preset, _) = recipe_draft(&[game]);
+        let said = said.join("\n");
+        assert!(said.contains("A game video, so no mouse zooms"), "{said}");
+        assert_eq!(preset["choices"]["zooms"]["apply"], false);
+        assert_eq!(preset["choices"]["moments"]["apply"], true);
+        assert_eq!(preset["choices"]["limits"]["zoomsPerMinute"], 2);
+        let gaming = crate::preset::builtin()
+            .into_iter()
+            .find(|p| p.name == crate::preset::GTA6)
+            .unwrap();
+        let mut value = serde_json::to_value(&gaming).unwrap();
+        crate::preset::merge(&mut value, &preset);
+        let saved: crate::preset::Preset = serde_json::from_value(value).unwrap();
+        saved.validate().unwrap();
+        assert_eq!(saved.choices["limits"]["zoomsPerMinute"], 2);
+        assert_eq!(
+            saved.choices["limits"]["stickerGapS"], 10,
+            "its other limits kept"
+        );
     }
 
     #[test]
