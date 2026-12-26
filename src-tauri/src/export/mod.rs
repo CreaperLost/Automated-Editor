@@ -284,6 +284,8 @@ pub struct SceneEvaluator {
     wallpaper: std::cell::OnceCell<Option<VideoFrame>>,
     /// The timeline's layouts as they play, worked out once.
     layouts: std::cell::OnceCell<crate::layouts::Resolved>,
+    /// The stretches of each camera (asset, stream) whose person the edit cuts out (MAT-1).
+    matte_needs: std::cell::RefCell<std::collections::HashMap<(String, String), Vec<(u64, u64)>>>,
     /// How each camera clip is framed (by clip id), once its face is known.
     camera_framing: std::cell::RefCell<
         std::collections::HashMap<String, (Option<crate::face::FocusPoint>, (f32, f32))>,
@@ -628,6 +630,7 @@ impl SceneEvaluator {
             nv12_output: false,
             wallpaper,
             layouts: std::cell::OnceCell::new(),
+            matte_needs: Default::default(),
             camera_framing: Default::default(),
             push_ins: std::cell::OnceCell::new(),
             camera_grade: std::cell::OnceCell::new(),
@@ -902,13 +905,18 @@ impl SceneEvaluator {
     fn camera_matte(&self, clip: &Clip, local: u64) -> Option<std::sync::Arc<Vec<u8>>> {
         use crate::face::matte;
         let asset = self.document.asset(&clip.asset)?;
-        let track = matte::cached_track(&self.root, &clip.asset, &clip.stream)
-            .filter(|t| matte::is_current(t, asset));
-        let Some(track) = track else {
-            matte::ensure(&self.root, asset, &clip.stream, false);
-            return None;
-        };
-        track.at(local).map(std::sync::Arc::new)
+        let found = matte::cached_track(&self.root, &clip.asset, &clip.stream)
+            .filter(|t| matte::is_current(t, asset))
+            .and_then(|t| t.at(local));
+        if found.is_none() {
+            let key = (clip.asset.clone(), clip.stream.clone());
+            let mut needs = self.matte_needs.borrow_mut();
+            let need = needs.entry(key).or_insert_with(|| {
+                matte::needed(&self.document, self.layouts(), &clip.asset, &clip.stream)
+            });
+            matte::ensure(&self.root, asset, &clip.stream, need, false);
+        }
+        found.map(std::sync::Arc::new)
     }
 
     fn framing_of(&self, clip: &Clip) -> (Option<crate::face::FocusPoint>, (f32, f32)) {
@@ -6694,6 +6702,7 @@ mod tests {
             asset: asset.clone(),
             stream: stream.clone(),
             source: format!("{}|{}", camera.path, camera.duration_us),
+            covered: vec![(0, camera.duration_us)],
             frames: Vec::new(),
         };
         let side = crate::face::matte::SIZE;
