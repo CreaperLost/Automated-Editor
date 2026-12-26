@@ -225,9 +225,9 @@ George's go came on 25 December: first the menu, then recording in the app.
   repository, not merged and not installed. Left:
   - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
   - AeroShoot inside this app (George, 26 Dec: soon, from cloud sessions). Its code is in `aeroshoot/` on the branch
-    `claude/aeroshoot-in-repo`, unchanged, with its history: `claude/studio-control` at `b89140f`. Next: compile it from there, then
-    plan the join. Recording itself can only be tried on George's PC. Not in the copy: the unfinished NVIDIA gameplay
-    recording, which is uncommitted in AeroShoot's own folder on that PC.
+    `claude/aeroshoot-in-repo`, with its history: `claude/studio-control` (`b89140f`) and `feat/nvidia-gameplay` (`405e13c`) merged.
+    Next: compile the two together and run the Rust tests, which has not been done, then plan the join. Recording itself can
+    only be tried on George's PC, and the NVIDIA gameplay recording has not been tried with a real one from start to finish.
   - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
   - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
   - The Mac: the page opens AeroShoot there, and can't drive it.
