@@ -173,6 +173,15 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 - <a id="mus-1"></a>**MUS-1, music that stops and changes with the story (S).** The same edit has five tracks by part of the video, with dead
   stops on a fall and a crash. The app faded the last 2.5 s before each stop and ended a track up to a bar early, so the
   agent set the ends by hand. Wanted: `library` `op: use` takes a hard stop, and the music comes back at full where told.
+- <a id="mus-2"></a>**MUS-2, the game's sound and a beat in a short, by tool (S).** Found 26 Dec on George's first short take, made in a
+  copy of the GTA 6 myths project. He wants one of the long video's last beats under every short, at one steady level. Two gaps:
+  - `short_footage` takes any track with the role `background` as the footage's sound (`take_short.rs`). That project's Music track has
+    this role, so the short got chopped music and no game sound, and `check` gave 10 out of sync warnings. The agent placed the raw
+    recording's own sound instead (`media` with `mediaS`). Wanted: footage brings its recording's sound, never a music bed.
+  - `library` `kind: music` `op: use` has no `short`, so the beat was added in the app's window (Media, Music, with the short selected).
+    Wanted: `short` places it on that short's own timeline.
+
+  Done when an agent makes such a short with both by tool alone, and `check` gives no out of sync warning.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
   video on 25 Dec, which settled how much louder a line has to be. Left: on that video 27 loud game sounds were set aside
   because no key press or reaction goes with them. Whether that is right needs George to look at a few of them.
