@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -122,9 +122,46 @@ try {
     await page.getByRole("button", { name: "Use Big yellow words" }).click();
     await shot("2-thumbnails-style");
     await page.getByRole("button", { name: "Done" }).click();
+    // The layout sketch: the picture and the words placed, and a line drawn.
+    await page.getByRole("button", { name: "Sketch the layout" }).click();
+    await page.getByRole("button", { name: "@1 My face, smiling" }).click();
+    await page.getByRole("button", { name: "Words", exact: true }).click();
+    await page.getByRole("radio", { name: "Draw" }).click();
+    const paper = await page.getByRole("application").boundingBox();
+    await page.mouse.move(paper.x + paper.width * 0.1, paper.y + paper.height * 0.8);
+    await page.mouse.down();
+    await page.mouse.move(paper.x + paper.width * 0.5, paper.y + paper.height * 0.7, { steps: 5 });
+    await page.mouse.up();
+    await shot("2-thumbnails-sketch");
+    await page.getByRole("button", { name: "Done" }).click();
     await page.getByRole("button", { name: "Improve", exact: true }).first().click();
     await page.getByRole("button", { name: "Put mine back" }).waitFor();
     await shot("2-thumbnails-improved");
+    // Refine one, grab one from a link, and the gallery with one picture large.
+    await page.getByRole("button", { name: "Refine", exact: true }).click();
+    await page.getByRole("button", { name: "Bigger words" }).click();
+    await page.getByRole("button", { name: /^Refine, about/ }).click();
+    await page.getByRole("button", { name: "Look at change 1" }).waitFor();
+    await shot("2-thumbnails-refine");
+    const parts = page.getByRole("tablist", { name: "Parts of the thumbnail studio" });
+    await parts.getByRole("tab", { name: "Character" }).click();
+    await page.getByRole("button", { name: "Add pictures, several at once" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("Mara");
+    await shot("2-thumbnails-character");
+    await page.getByRole("button", { name: /^Make the sheet/ }).click();
+    await page.getByText("Mara, character sheet").first().waitFor();
+    await shot("2-thumbnails-character-sheet");
+    await parts.getByRole("tab", { name: "Grab" }).click();
+    await page.getByLabel("YouTube links").fill("https://youtu.be/dQw4w9WgXcQ");
+    await page.getByRole("button", { name: "Grab", exact: true }).click();
+    await page.getByRole("list", { name: "Grabbed thumbnails" }).waitFor();
+    await shot("2-thumbnails-grab");
+    await parts.getByRole("tab", { name: "Gallery" }).click();
+    await shot("2-thumbnails-gallery");
+    await page.getByRole("button", { name: /^Look at Sample Channel/ }).click();
+    await shot("2-thumbnails-gallery-large");
+    await page.keyboard.press("Escape");
+    await parts.getByRole("tab", { name: "Make" }).click();
     // Record for the open video: gaming with its settings, then a recording that shows in Edit too.
     await sections.getByRole("button", { name: "Record" }).click();
     await page.getByRole("radio", { name: /^Gaming/ }).click();

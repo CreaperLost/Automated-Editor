@@ -4,13 +4,13 @@ import { api } from "../../lib/ipc";
 import { cn } from "../ui";
 
 /** A drawing of the open video, or a picture of the library. */
-export type PictureOf = { drawing: string; handle: string; longest?: number } | { photo: string };
+export type PictureOf = { drawing: string; handle: string; longest?: number } | { photo: string; longest?: number };
 
 /** Pictures read before: a drawing's id names its bytes, so it never goes stale. */
 const known = new Map<string, string>();
 const MOST_KNOWN = 120;
 
-const keyOf = (of: PictureOf) => ("photo" in of ? `photo ${of.photo}` : `${of.handle} ${of.drawing} ${of.longest ?? "whole"}`);
+const keyOf = (of: PictureOf) => ("photo" in of ? `photo ${of.photo} ${of.longest ?? "small"}` : `${of.handle} ${of.drawing} ${of.longest ?? "whole"}`);
 
 function keep(key: string, url: string) {
   known.set(key, url);
@@ -19,7 +19,9 @@ function keep(key: string, url: string) {
 }
 
 /** A library id can be given again to another picture once it is removed. */
-export const forgetPhoto = (id: string) => known.delete(keyOf({ photo: id }));
+export const forgetPhoto = (id: string) => {
+  for (const key of [...known.keys()]) if (key.startsWith(`photo ${id} `)) known.delete(key);
+};
 
 export const StudioPicture: React.FC<{ of: PictureOf; alt: string; className?: string }> = ({ of, alt, className }) => {
   const key = keyOf(of);
@@ -29,7 +31,7 @@ export const StudioPicture: React.FC<{ of: PictureOf; alt: string; className?: s
     const ready = known.get(key);
     setRead({ key, url: ready });
     if (!ready) {
-      void ("photo" in of ? api.photoPicture(of.photo) : api.thumbnailPicture(of.handle, of.drawing, of.longest))
+      void ("photo" in of ? api.photoPicture(of.photo, of.longest) : api.thumbnailPicture(of.handle, of.drawing, of.longest))
         .then((url) => {
           keep(key, url);
           if (current) setRead({ key, url });

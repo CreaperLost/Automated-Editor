@@ -1,7 +1,10 @@
-import type { DrawingKind, Photo, PhotoKind } from "./types";
+import type { SketchItem } from "./sketch";
+import type { DrawingKind, Photo, PhotoKind, ThumbnailDrawing } from "./types";
 
 /** Pictures of each kind one drawing takes, as the backend allows. */
 export const MOST: Record<PhotoKind, number> = { thing: 4, look: 3 };
+/** Pictures one character sheet is made from. */
+export const MOST_OF_CHARACTER: Record<PhotoKind, number> = { thing: 6, look: 0 };
 export const COUNTS = [1, 2, 3] as const;
 
 /** What a drawing is asked for, as typed on the page. */
@@ -10,10 +13,12 @@ export interface DrawDraft {
   brief: string;
   /** Ids of the library's pictures. */
   pictures: string[];
+  /** Where things go, drawn by hand. Empty: the image model chooses. */
+  sketch: SketchItem[];
   count: number;
 }
 
-export const EMPTY_DRAFT: DrawDraft = { words: "", brief: "", pictures: [], count: 3 };
+export const EMPTY_DRAFT: DrawDraft = { words: "", brief: "", pictures: [], sketch: [], count: 3 };
 
 /** "about 8 cents": said on every button that draws. */
 export function priceText(count: number, priceUsd: number): string {
@@ -24,16 +29,16 @@ export function priceText(count: number, priceUsd: number): string {
 const kindOf = (photos: Photo[], id: string): PhotoKind => photos.find((p) => p.id === id)?.kind ?? "thing";
 
 /** Why another picture of this kind can't be picked, or nothing. */
-export function pickLimit(photos: Photo[], picked: string[], kind: PhotoKind): string | undefined {
+export function pickLimit(photos: Photo[], picked: string[], kind: PhotoKind, most = MOST): string | undefined {
   const used = picked.filter((id) => kindOf(photos, id) === kind).length;
-  if (used < MOST[kind]) return undefined;
-  return kind === "look" ? `Copies at most ${MOST.look} styles at once` : `Takes at most ${MOST.thing} pictures at once`;
+  if (used < most[kind]) return undefined;
+  return kind === "look" ? `Copies at most ${most.look} styles at once` : `Takes at most ${most.thing} pictures at once`;
 }
 
 /** Picks a picture, or leaves it out again; past the limit nothing changes. */
-export function togglePicture(photos: Photo[], picked: string[], id: string): string[] {
+export function togglePicture(photos: Photo[], picked: string[], id: string, most = MOST): string[] {
   if (picked.includes(id)) return picked.filter((other) => other !== id);
-  return pickLimit(photos, picked, kindOf(photos, id)) ? picked : [...picked, id];
+  return pickLimit(photos, picked, kindOf(photos, id), most) ? picked : [...picked, id];
 }
 
 /**
@@ -80,11 +85,11 @@ export function cannotDraw(draft: DrawDraft, title: string): string | undefined 
   return wrongReference(draft.brief, draft.pictures.length);
 }
 
-/** The library's pictures of one kind that match every word typed, newest first. */
-export function findPhotos(photos: Photo[], kind: PhotoKind, search: string): Photo[] {
+/** The library's pictures of one kind, or of all, that match every word typed, newest first. */
+export function findPhotos(photos: Photo[], kind: PhotoKind | "all", search: string): Photo[] {
   const wanted = search.toLowerCase().split(/\s+/).filter(Boolean);
   return photos
-    .filter((p) => (p.kind ?? "thing") === kind)
+    .filter((p) => kind === "all" || (p.kind ?? "thing") === kind)
     .filter((p) => {
       const text = `${p.label} ${p.topic ?? ""}`.toLowerCase();
       return wanted.every((word) => text.includes(word));
@@ -95,6 +100,54 @@ export function findPhotos(photos: Photo[], kind: PhotoKind, search: string): Ph
 /** A picture's name before the user gives one: its file's, without the ending. */
 export const nameFromPath = (path: string) =>
   (path.split(/[/\\]/).pop() ?? "").replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().slice(0, 120);
+
+/** The character sheets, newest first. */
+export const sheetsOf = (photos: Photo[]) => findPhotos(photos, "thing", "").filter((p) => p.sheet);
+
+/** A picture being refined: a thumbnail of the video, or one of the library. */
+export type RefineStep = { drawing: string } | { photo: string };
+
+export const sameStep = (a: RefineStep, b: RefineStep) => ("drawing" in a ? "drawing" in b && a.drawing === b.drawing : "photo" in b && a.photo === b.photo);
+
+/** What drawing `id` was changed from, first to last, ending with itself. One removed ends the way back. */
+export function stepsTo(drawings: ThumbnailDrawing[], photos: Photo[], id: string): RefineStep[] {
+  const steps: RefineStep[] = [];
+  let at = drawings.find((d) => d.id === id);
+  while (at && !steps.some((s) => "drawing" in s && s.drawing === at?.id)) {
+    steps.unshift({ drawing: at.id });
+    const { from, fromPhoto } = at.about;
+    if (!from && fromPhoto && photos.some((p) => p.id === fromPhoto)) steps.unshift({ photo: fromPhoto });
+    at = from ? drawings.find((d) => d.id === from) : undefined;
+  }
+  return steps;
+}
+
+/** Changes asked for often, one press each. */
+export const FIXES: Record<PhotoKind, string[]> = {
+  look: ["Brighter, with more contrast", "Simpler background", "Bigger subject", "Bigger words", "Fewer things in it"],
+  thing: ["Brighter, with softer light", "Plain background", "Sharper and cleaner"],
+};
+
+/** `text` with one more thing asked for; one already there is not asked twice. */
+export function withFix(text: string, fix: string): string {
+  const own = text.trim();
+  if (own.toLowerCase().includes(fix.toLowerCase())) return text;
+  return own ? `${own.replace(/[.,;]$/, "")}. ${fix}` : fix;
+}
+
+/** The links in what was pasted, each once. */
+export const linksIn = (text: string): string[] => [
+  ...new Set(
+    text
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map((link) => (/^((www|m)\.)?youtu(be\.com|\.be)\//i.test(link) ? `https://${link}` : link)),
+  ),
+];
+
+/** What a thumbnail is called in the gallery: its video, and its words or its number. */
+export const galleryName = (video: string, drawing: ThumbnailDrawing) =>
+  `${video.slice(0, 60)}: ${drawing.about.words.trim() || `thumbnail ${drawing.number}`}`.slice(0, 120);
 
 const KINDS: Record<DrawingKind, string> = {
   drawn: "Drawn",

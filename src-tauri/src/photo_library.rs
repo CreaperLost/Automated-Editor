@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 const INDEX: &str = "photos.json";
 /// A picture bigger than this is refused (a phone photo is a few MB).
 const MAX_BYTES: u64 = 25 * 1024 * 1024;
+/// Several pictures can be added at once: one at a time reads and writes the list.
+static LIST: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 /// Pictures sent with one drawing, at most.
 pub const MAX_SENT: usize = 4;
 /// A picture sent to the image model is shrunk to this on its longest side.
@@ -47,6 +49,22 @@ pub struct Photo {
     /// The topic or channel it belongs to, to find it by.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub topic: String,
+    /// The character it shows from several sides on one picture, when it is a character sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<String>,
+}
+
+impl Photo {
+    /// What the image model is told it is. A sheet shows someone several times over.
+    pub fn told(&self) -> String {
+        match &self.sheet {
+            None => self.label.clone(),
+            Some(name) => format!(
+                "{name}, on a character sheet: the same one from several sides, to know how they \
+                 look. Show them once, as the text asks, never the sheet or its gray"
+            ),
+        }
+    }
 }
 
 /// The library's folder, beside the user's other settings.
@@ -126,6 +144,18 @@ pub fn add_bytes(
     kind: PhotoKind,
     topic: &str,
 ) -> Result<Photo, String> {
+    add_kept(dir, bytes, label, kind, topic, None)
+}
+
+/// [`add_bytes`], as the character sheet of `sheet` when given.
+pub fn add_kept(
+    dir: &Path,
+    bytes: &[u8],
+    label: &str,
+    kind: PhotoKind,
+    topic: &str,
+    sheet: Option<String>,
+) -> Result<Photo, String> {
     let label = label.trim();
     if label.chars().count() < 3 || label.chars().count() > MAX_LABEL {
         return Err("Say what the picture is in 3 to 120 characters (the image model reads it): \"George's face, smiling\"".into());
@@ -137,6 +167,7 @@ pub fn add_bytes(
         _ => return Err("Add a PNG, JPEG or WebP picture".into()),
     };
     image::load_from_memory(bytes).map_err(|e| format!("The picture could not be read: {e}"))?;
+    let _one = LIST.lock();
     let mut photos = list(dir);
     let stem: String = label
         .to_lowercase()
@@ -169,10 +200,28 @@ pub fn add_bytes(
         added: chrono::Utc::now().to_rfc3339(),
         kind,
         topic: topic.trim().chars().take(40).collect(),
+        sheet,
     };
     photos.push(photo.clone());
     save(dir, &photos)?;
     Ok(photo)
+}
+
+/// Keeps a thumbnail as a look to copy. One it has already is not kept twice.
+pub fn add_look(dir: &Path, bytes: &[u8], label: &str, topic: &str) -> Result<Photo, String> {
+    let same = |p: &Photo| {
+        let file = dir.join(&p.file);
+        std::fs::metadata(&file).is_ok_and(|m| m.len() == bytes.len() as u64)
+            && std::fs::read(&file).is_ok_and(|kept| kept == bytes)
+    };
+    if let Some(kept) = list(dir)
+        .into_iter()
+        .find(|p| p.kind == PhotoKind::Look && same(p))
+    {
+        return Ok(kept);
+    }
+    let label: String = label.trim().chars().take(MAX_LABEL).collect();
+    add_bytes(dir, bytes, &label, PhotoKind::Look, topic)
 }
 
 /// The id of the YouTube video `link` leads to.
@@ -253,14 +302,16 @@ pub fn add_link(dir: &Path, link: &str, topic: &str) -> Result<Photo, String> {
         })
         .filter(|title| title.chars().count() >= 3)
         .unwrap_or_else(|| format!("YouTube video {id}"));
-    let label: String = title.chars().take(MAX_LABEL).collect();
-    add_bytes(
-        dir,
-        &without_bars(&picture)?,
-        &label,
-        PhotoKind::Look,
-        topic,
-    )
+    add_look(dir, &without_bars(&picture)?, &title, topic)
+}
+
+/// Copies a picture out of the library, to the file `to`.
+pub fn save_as(dir: &Path, which: &str, to: &Path) -> Result<(), String> {
+    let photo = find(dir, which)?;
+    // Read whole first: `to` may be the library's own file.
+    let bytes = std::fs::read(dir.join(&photo.file))
+        .map_err(|e| format!("The picture could not be read: {e}"))?;
+    std::fs::write(to, bytes).map_err(|e| format!("{}: {e}", to.display()))
 }
 
 /// Pictures picked for one drawing, ready to send.
@@ -279,7 +330,7 @@ pub fn picked(dir: &Path, which: &[String]) -> Result<Picked, String> {
         let photo = find(dir, id)?;
         let (mime, bytes) = sent(dir, &photo)?;
         match photo.kind {
-            PhotoKind::Thing => out.things.push((photo.label, mime, bytes)),
+            PhotoKind::Thing => out.things.push((photo.told(), mime, bytes)),
             PhotoKind::Look => out.looks.push((mime, bytes)),
         }
     }
@@ -294,6 +345,7 @@ pub fn picked(dir: &Path, which: &[String]) -> Result<Picked, String> {
 
 /// Takes a picture out of the library, its file too.
 pub fn remove(dir: &Path, which: &str) -> Result<Photo, String> {
+    let _one = LIST.lock();
     let photo = find(dir, which)?;
     let photos: Vec<Photo> = list(dir).into_iter().filter(|p| p.id != photo.id).collect();
     save(dir, &photos)?;
@@ -336,7 +388,7 @@ pub fn chosen(dir: &Path, which: &[String]) -> Result<Vec<(String, String, Vec<u
         .map(|w| {
             let photo = find(dir, w)?;
             let (mime, bytes) = sent(dir, &photo)?;
-            Ok((photo.label, mime, bytes))
+            Ok((photo.told(), mime, bytes))
         })
         .collect()
 }
@@ -432,6 +484,15 @@ mod tests {
         let out = picked(&dir, &[look.id.clone(), face.id]).unwrap();
         assert_eq!((out.things.len(), out.looks.len()), (1, 1));
         assert!(picked(&dir, &vec![look.id; 4]).is_err());
+        // A thumbnail is saved once, whatever it is called the second time, and copied out whole.
+        let bytes = std::fs::read(&file).unwrap();
+        let again = add_look(&dir, &bytes, "Another name", "").unwrap();
+        assert_eq!((again.id.as_str(), list(&dir).len()), ("yellow-words", 2));
+        let out = tmp.path().join("out.png");
+        save_as(&dir, &again.id, &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), bytes);
+        save_as(&dir, &again.id, &dir.join(&again.file)).unwrap();
+        assert_eq!(std::fs::read(dir.join(&again.file)).unwrap(), bytes);
         // One saved before there were kinds is a thing.
         let old: Photo = serde_json::from_str(
             r#"{"id":"a","file":"a.png","label":"A car","added":"2026-12-09"}"#,

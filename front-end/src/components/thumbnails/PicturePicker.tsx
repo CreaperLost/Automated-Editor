@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { Check, ImagePlus, Link, Loader2, Search, Trash2, WandSparkles, X } from "lucide-react";
+import { Check, ImagePlus, Link, Loader2, Search, WandSparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
-import { findPhotos, nameFromPath, pickLimit, priceText } from "../../lib/thumbnails";
+import { MOST, MOST_OF_CHARACTER, findPhotos, nameFromPath, pickLimit, priceText } from "../../lib/thumbnails";
 import type { Photo, PhotoKind } from "../../lib/types";
 import { useThumbnails, type PicturesFor } from "../../stores/thumbnailStore";
 import { Button, DialogBackdrop, IconButton, cn } from "../ui";
-import { StudioPicture, forgetPhoto } from "./StudioPicture";
+import { DeletePhoto } from "./PhotoActions";
+import { StudioPicture } from "./StudioPicture";
 
 /** Searching a handful is slower than looking at it. */
 const SEARCH_FROM = 9;
@@ -52,17 +53,15 @@ const AskLine: React.FC<{ question: string; start?: string; placeholder: string;
 
 /** The user's pictures of one kind, over the page: pick some, add one, or change one with words (PUB-3). */
 export const PicturePicker: React.FC<{ kind: PhotoKind; into: PicturesFor; priceUsd: number; canDraw: boolean; onClose: () => void }> = ({ kind, into, priceUsd, canDraw, onClose }) => {
-  const { photos, draft, editPictures, pick, addPhoto, changePhoto, changingPhoto, removePhoto, busy, error } = useThumbnails();
+  const { photos, draft, editPictures, character, pick, addPhoto, changePhoto, changingPhoto, busy, error } = useThumbnails();
   const [search, setSearch] = useState("");
   const [link, setLink] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
   const [changing, setChanging] = useState<Photo | null>(null);
-  /** Deleting takes a second press: the file goes for good. */
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const picked = into === "edit" ? editPictures : draft.pictures;
+  const picked = { draft: draft.pictures, edit: editPictures, character: character.pictures }[into];
   const all = findPhotos(photos, kind, "");
   const shown = findPhotos(photos, kind, search);
-  const limit = pickLimit(photos, picked, kind);
+  const limit = pickLimit(photos, picked, kind, into === "character" ? MOST_OF_CHARACTER : MOST);
   const says = SAYS[kind];
 
   useEffect(() => {
@@ -187,27 +186,8 @@ export const PicturePicker: React.FC<{ kind: PhotoKind; into: PicturesFor; price
                   <p className="min-w-0 flex-1 truncate text-label text-studio-300" title={photo.label}>
                     {photo.label}
                   </p>
-                  {deleting === photo.id ? (
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      autoFocus
-                      disabled={busy}
-                      onBlur={() => setDeleting(null)}
-                      onClick={() => {
-                        setDeleting(null);
-                        forgetPhoto(photo.id);
-                        void removePhoto(photo.id);
-                      }}
-                    >
-                      Delete?
-                    </Button>
-                  ) : (
-                    <>
-                      {kind === "thing" && <IconButton size="sm" icon={WandSparkles} label={`Change ${photo.label} with words`} disabled={!canDraw} onClick={() => setChanging(photo)} />}
-                      <IconButton size="sm" icon={Trash2} label={`Delete ${photo.label} from your pictures`} disabled={busy} onClick={() => setDeleting(photo.id)} />
-                    </>
-                  )}
+                  {kind === "thing" && <IconButton size="sm" icon={WandSparkles} label={`Change ${photo.label} with words`} disabled={!canDraw} onClick={() => setChanging(photo)} />}
+                  <DeletePhoto photo={photo} />
                 </div>
               </li>
             );

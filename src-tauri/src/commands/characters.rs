@@ -151,6 +151,30 @@ pub fn character_looks_add_impl(
     ))
 }
 
+/// Gives the character of sheet `id` (of the photo library `photos`) that sheet as a look
+/// reference; one not in the cast yet joins it.
+pub fn character_from_sheet_impl(
+    dir: &Path,
+    photos: &Path,
+    id: &str,
+) -> Result<CharacterView, String> {
+    let photo = crate::photo_library::find(photos, id)?;
+    let name = photo.sheet.ok_or("That picture is no character sheet")?;
+    let path = photos.join(&photo.file);
+    // The same sheet is not kept twice.
+    if let Ok(there) = library::find(dir, &name) {
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let has = there.looks.iter().any(|look| {
+            std::fs::read(library::look_path(dir, &there, look)).is_ok_and(|kept| kept == bytes)
+        });
+        if has {
+            return Ok(view(dir, there));
+        }
+    }
+    let saved = library::save(dir, &name, Change::default(), &[path])?;
+    Ok(view(dir, saved))
+}
+
 pub fn character_look_remove_impl(
     dir: &Path,
     id: &str,
@@ -205,6 +229,28 @@ mod tests {
             ("mara", "nova", "")
         );
         assert_eq!(changed.looks.len(), 2);
+        // A sheet from the thumbnail studio joins the character of its name, once.
+        let photos = temp.path().join("photos");
+        let bytes = std::fs::read(&png).unwrap();
+        let add = |name: Option<&str>| {
+            crate::photo_library::add_kept(
+                &photos,
+                &bytes,
+                "A sheet",
+                Default::default(),
+                "",
+                name.map(String::from),
+            )
+            .unwrap()
+            .id
+        };
+        let sheet = add(Some("Joe"));
+        for _ in 0..2 {
+            let joe = character_from_sheet_impl(&dir, &photos, &sheet).unwrap();
+            assert_eq!((joe.name.as_str(), joe.looks.len()), ("Joe", 1));
+        }
+        assert!(character_from_sheet_impl(&dir, &photos, &add(None)).is_err());
+        character_remove_impl(&dir, "joe").unwrap();
         let fewer = character_look_remove_impl(&dir, &made.id, "front.png").unwrap();
         assert_eq!(fewer.looks, ["side.svg"]);
         assert!(fewer.picture.unwrap().starts_with("data:image/svg+xml"));

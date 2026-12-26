@@ -790,8 +790,43 @@ async fn thumbnail_add_frame(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-async fn photo_picture(id: String) -> Result<String, String> {
-    blocking(move || commands::thumbnails::photo_picture_impl(&id)).await
+async fn photo_picture(id: String, longest: Option<u32>) -> Result<String, String> {
+    blocking(move || commands::thumbnails::photo_picture_impl(&id, longest)).await
+}
+
+/// Keeps one of the video's thumbnails in the library, for every video.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn thumbnail_save(
+    app: tauri::AppHandle,
+    project_handle: String,
+    id: String,
+    label: String,
+) -> Result<photo_library::Photo, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::thumbnail_save_impl(&state, &project_handle, &id, &label)
+    })
+    .await
+}
+
+/// Copies one of the library's pictures to a file the user chooses. False when they chose none.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_save_as(app: tauri::AppHandle, id: String) -> Result<bool, String> {
+    let name = photo_library::find(&photo_library::dir(), &id)?.file;
+    let to = on_main_thread(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Save the picture")
+            .set_file_name(&name)
+            .save_file()
+    })
+    .await?;
+    let Some(to) = to else {
+        return Ok(false);
+    };
+    blocking(move || photo_library::save_as(&photo_library::dir(), &id, &to)).await?;
+    Ok(true)
 }
 
 /// One of the user's pictures changed with words, saved as a new one (paid, OpenRouter).
@@ -806,6 +841,36 @@ async fn photo_change(
     blocking(move || {
         let state = app.state::<AppState>();
         commands::thumbnails::photo_change_impl(&state, project_handle.as_deref(), &id, &words)
+    })
+    .await
+}
+
+/// A character drawn from several sides on gray, from the library's pictures of it (paid,
+/// OpenRouter).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_sheet(
+    app: tauri::AppHandle,
+    project_handle: Option<String>,
+    ask: commands::thumbnails::SheetAsk,
+) -> Result<photo_library::Photo, String> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        commands::thumbnails::photo_sheet_impl(&state, project_handle.as_deref(), &ask)
+    })
+    .await
+}
+
+/// Gives a character of the cast its sheet as a look reference.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn character_from_sheet(id: String) -> Result<commands::characters::CharacterView, String> {
+    blocking(move || {
+        commands::characters::character_from_sheet_impl(
+            &character_library::dir(),
+            &photo_library::dir(),
+            &id,
+        )
     })
     .await
 }
@@ -4944,6 +5009,10 @@ pub fn run() {
             thumbnail_add_file,
             thumbnail_add_frame,
             photo_picture,
+            photo_save_as,
+            photo_sheet,
+            character_from_sheet,
+            thumbnail_save,
             photo_change,
             photo_add_link,
             publish_upload,
