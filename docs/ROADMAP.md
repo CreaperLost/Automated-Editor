@@ -148,10 +148,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
   quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
   again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
   same frames as today's and takes clearly less time.
-- <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** Two exports of one edit can show a few shots one recorded frame
-  earlier or later (1/30 s): 3 stretches in one minute of the GTA 6 edit, 26 Dec, in the app as installed too. It seems to depend on whether
-  a cut found its decoder ready or read on in the old one. Not visible, but it hides real differences when two exports are compared. Done when two
-  exports have the same frames.
+- <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
+  GTA 6 edit on George's PC, compared frame by frame.
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George
   exports the GTA 6 edit with its 1.5 s green background again and says whether "Finding the person in the camera" now takes seconds.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
