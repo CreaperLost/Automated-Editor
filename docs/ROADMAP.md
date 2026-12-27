@@ -75,7 +75,7 @@ First candidates to move into the app:
    chapter and a small title). Until then the app says that the preset gives them nothing.
 2. ~~The template names its own sound and level~~ [built 26 Dec](architecture.md#auto-4-sounds).
 3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
-4. `check` offers one batch of fixes for stretches where nothing changes.
+4. ~~`check` offers one batch of fixes for stretches where nothing changes~~ [built 27 Dec](architecture.md#auto-4-still).
 5. ~~Key-line captions take their emphasis from the myths, and never split after a "not"~~ [built 27 Dec](architecture.md#auto-4-key-lines).
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
