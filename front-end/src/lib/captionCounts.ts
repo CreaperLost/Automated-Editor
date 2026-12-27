@@ -2,8 +2,9 @@ import type { CaptionCounts } from "./types";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** Whether the picture leaves a caption out: with key lines only, one with no emphasis word. */
-export const captionLeftOut = (cue: { emphasis?: string }, keyLinesOnly?: boolean) => !!keyLinesOnly && !cue.emphasis;
+/** Whether the picture leaves a caption out: with key lines only, one with no emphasis word that no myth makes a key line. */
+export const captionLeftOut = (cue: { emphasis?: string; key?: boolean }, keyLinesOnly?: boolean) =>
+  !!keyLinesOnly && !cue.emphasis && !cue.key;
 
 /** The caption track's header detail: how many show, how many key lines only leaves out, then what was split, joined or hidden. */
 export function captionTrackMeta(shown: number, counts?: CaptionCounts, leftOut = 0): string {

@@ -849,6 +849,7 @@ mod tests {
                 emphasis: None,
                 under_graphic: false,
                 counts: Default::default(),
+                key: false,
             })
             .collect()
     }
@@ -1440,6 +1441,10 @@ pub struct CaptionCueView {
     /// What hand splits, joins, hidden words and `minOnScreenMs` made of it.
     #[serde(default, skip_serializing_if = "crate::captions::CueCounts::is_zero")]
     pub counts: crate::captions::CueCounts,
+    /// With key lines only, a line the video's parts show (a myth's claim or answer) though it
+    /// has no emphasis word of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key: bool,
 }
 
 /// The caption track: the transcript captions read from and its cues in edited time.
@@ -1545,9 +1550,12 @@ fn caption_track(
             None => timeline.clone(),
         };
     let free = crate::graphics::render::caption_free_ranges(reader.root(), &shown);
+    let key = key_lines(&timeline, &cues);
     let cues = cues
         .into_iter()
-        .map(|(track_id, cue)| CaptionCueView {
+        .zip(key)
+        .map(|((track_id, cue), key)| CaptionCueView {
+            key,
             track_id,
             under_graphic: crate::graphics::render::meets_ranges(&free, cue.start_us, cue.end_us),
             start_us: cue.start_us,
@@ -1570,6 +1578,30 @@ fn caption_track(
         cues,
         project: None,
     })
+}
+
+/// Which of `cues` the video's parts make key lines of when only key lines show, as the export
+/// finds them: each recording's lines on their own.
+fn key_lines(
+    timeline: &crate::project::revision::EditDocument,
+    cues: &[(String, crate::captions::CaptionCue)],
+) -> Vec<bool> {
+    let mut key = vec![false; cues.len()];
+    if !timeline.captions.key_lines_only {
+        return key;
+    }
+    let moments = crate::captions::key_moments(timeline);
+    let mut tracks: Vec<&str> = cues.iter().map(|(id, _)| id.as_str()).collect();
+    tracks.sort_unstable();
+    tracks.dedup();
+    for track in tracks {
+        let at: Vec<usize> = (0..cues.len()).filter(|&i| cues[i].0 == track).collect();
+        let own: Vec<_> = at.iter().map(|&i| cues[i].1.clone()).collect();
+        for (line, _) in crate::captions::key_words(&own, &moments) {
+            key[at[line]] = true;
+        }
+    }
+    key
 }
 
 /// What changed on screen between two lists of the caption track: `split` and `joined` count

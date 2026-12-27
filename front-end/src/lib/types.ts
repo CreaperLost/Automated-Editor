@@ -2493,6 +2493,8 @@ export interface CaptionCueView {
   underGraphic?: boolean;
   /** What hand splits, joins, hidden words and the shortest time on screen made of it. */
   counts?: CaptionCounts;
+  /** With key lines only: shown because a myth is said or answered on it, with no emphasis word of its own. */
+  key?: boolean;
 }
 
 /** How captions were split, joined or hidden: for one caption, or summed over the track. */

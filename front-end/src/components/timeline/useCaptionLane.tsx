@@ -273,7 +273,7 @@ export function useCaptionLane({
                 width: view.pct(Math.max(1, endUs - startUs)),
                 minWidth: editing ? 160 : undefined,
               }}
-              title={`${item.text}${off ? "\nNot shown in the video: key lines only is on. Emphasis on one of its words shows it." : ""}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
+              title={`${item.text}${off ? "\nNot shown in the video: key lines only is on. Emphasis on one of its words shows it." : ""}${item.key && keyLinesOnly && !item.emphasis ? "\nShown: a myth is said or answered here." : ""}${item.underGraphic ? "\nA graphic fills the frame over this caption, so it isn't shown there." : ""}${item.counts ? `\n${captionCountsText(item.counts, minOnScreenMs, true)}` : ""}\nDouble-click to edit the text, drag to move it, drag an edge to retime. With it selected: S splits at the playhead, Delete hides it.`}
               onClick={(event) => {
                 event.stopPropagation();
                 setSelected(index);

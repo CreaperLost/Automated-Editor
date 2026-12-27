@@ -599,6 +599,25 @@ fn key_word(cue: &CaptionCue, moment: &KeyMoment) -> Option<usize> {
     }
 }
 
+/// The lines `keys` make key lines of, each with the word that stands out in it: each moment
+/// makes one line, the first that holds it, unless that line has an emphasis word already.
+pub fn key_words(cues: &[CaptionCue], keys: &[KeyMoment]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for key in keys {
+        let found = cues
+            .iter()
+            .enumerate()
+            .find_map(|(c, cue)| Some((c, key_word(cue, key)?)));
+        if let Some((c, n)) = found {
+            let marked = cues[c].words.iter().any(|word| word.emphasis);
+            if !marked && !out.iter().any(|&(line, _)| line == c) {
+                out.push((c, n));
+            }
+        }
+    }
+    out
+}
+
 /// [`build_cues`] where the lines holding `keys` are key lines too: with key lines only they
 /// show, a line with no emphasis word taking one from the moment ([`key_word`]).
 pub fn build_cues_with(
@@ -721,17 +740,8 @@ pub fn build_cues_with(
     // After the lines are made, so a key line reads the same with the others gone; it may
     // then stay up into their time.
     if settings.key_lines_only {
-        // Each moment makes one line: the first that holds it.
-        for key in keys {
-            let found = cues
-                .iter()
-                .enumerate()
-                .find_map(|(c, cue)| Some((c, key_word(cue, key)?)));
-            if let Some((c, n)) = found {
-                if !cues[c].words.iter().any(|word| word.emphasis) {
-                    cues[c].words[n].emphasis = true;
-                }
-            }
+        for (c, n) in key_words(&cues, keys) {
+            cues[c].words[n].emphasis = true;
         }
         cues.retain(|cue| cue.words.iter().any(|word| word.emphasis));
         for cue in &mut cues {
@@ -2169,6 +2179,14 @@ mod tests {
         // The title's longest word, then the word the answer is said on; the filler stays out.
         assert_eq!(marked, ["planes?", "Busted."]);
         assert!(build_cues(&t, &map, &settings).is_empty());
+        // Every line, as the timeline lists them: the same two are the key lines there.
+        let every = build_cues(&t, &map, &CaptionSettings::default());
+        let keyed: Vec<&str> = key_words(&every, &keys)
+            .into_iter()
+            .map(|(line, word)| every[line].words[word].text.as_str())
+            .collect();
+        assert_eq!(keyed, ["planes?", "Busted."]);
+        assert_eq!(every.len(), 3, "the filler line is listed too");
     }
 
     #[test]
