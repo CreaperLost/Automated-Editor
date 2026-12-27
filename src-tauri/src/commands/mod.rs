@@ -2238,6 +2238,18 @@ pub fn project_check_fix_impl(
     if fixes.is_empty() {
         return Err("Nothing to fix".into());
     }
+    // Effects the check offers go in together, as one undo step.
+    let mut effects = Vec::new();
+    fixes.retain_mut(|(_, fix)| match fix {
+        crate::check::Fix::AddEffects { effects: these } => {
+            effects.append(these);
+            false
+        }
+        _ => true,
+    });
+    if !effects.is_empty() {
+        fixes.push((None, crate::check::Fix::AddEffects { effects }));
+    }
     fixes.sort_by(|a, b| b.0.cmp(&a.0));
     let mut revision = expected_revision;
     let mut summary = None;
@@ -2298,6 +2310,22 @@ fn apply_check_fix(
             crate::check::flashes::hold_edit(clip_id, end_us),
             short_id.map(str::to_string),
         ),
+        Fix::AddEffects { effects } => mutate_opened(state, handle, |reader| {
+            let mut next = reader.document().clone();
+            let count = effects.len();
+            for effect in effects {
+                let mut effect = crate::effects::checked(&next, effect)?;
+                if next.effects.iter().any(|e| e.id == effect.id) {
+                    effect.id = crate::effects::new_id(&next);
+                }
+                next.effects.push(effect);
+            }
+            reader.name_next_step(match count {
+                1 => "Add a snap zoom where nothing changes".into(),
+                n => format!("Add {n} snap zooms where nothing changes"),
+            });
+            reader.commit_document(revision, next)
+        }),
         Fix::Normalize { target_lufs } => {
             let mut audio = current()?.audio;
             audio.normalize = true;
