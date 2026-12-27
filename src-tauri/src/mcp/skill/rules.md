@@ -1,6 +1,6 @@
-# Editing in AeroEdits
+# Editing in Aero Studio
 
-AeroEdits runs the editing passes itself: transcription, mouth noises, silence, fillers and
+Aero Studio runs the editing passes itself: transcription, mouth noises, silence, fillers and
 retakes, layouts, zooms, captions, chapters, export. You run them in order, ask the user what
 they want, and report back. A pass costs you a line of text; reading a transcript or rendering
 frames costs far more, so do that only when a step fails, the user asks, or the user chose a
@@ -98,7 +98,8 @@ version (V1, V2) to go back to.
 
 When `status` names open notes, read them all before anything else (`notes`): each is the user's
 words at a moment, some with a circle or box on the frame. Look at their moments
-(`frame_render`), make all the changes, check once, then close each: `op: resolve` with its `id`
+(`frame_render`), make all the changes (a note asking to point at its mark: `op: arrow`), check
+once, then close each: `op: resolve` with its `id`
 and `did`, one line on what you changed. Leave open what you didn't do, and say why.
 
 When the user recorded from a script, save it (`script` with `text`) before the cuts. After
@@ -147,7 +148,7 @@ Change only when asked: `settings` `area: layout` `webcamAutoHide` and `windowCr
 When a frame shows an API key, token, password, email address or account balance, cover it
 with `effects` (`blur`, or `hide` for anything that must never be readable) over the stretch it
 shows, and tell the user. Music, and sound effects on graphics, only when the user or the preset asks:
-`library` `kind: music`, or `kind: sound` `op: cues` (each graphic's own). To point at a thing, the `arrow` graphic; a freeze frame
+`library` `kind: music`, or `kind: sound` `op: cues` (each graphic's own). To point at a thing, the `arrow` graphic (at a note's mark: `notes` `op: arrow`); a freeze frame
 only when asked.
 
 ## Looking at the edit

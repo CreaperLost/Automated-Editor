@@ -914,7 +914,7 @@ impl History {
                         history.undo.push(Step {
                             before,
                             after: hash.clone(),
-                            label: "Change made outside AeroEdits".into(),
+                            label: "Change made outside Aero Studio".into(),
                             by: Author::User,
                             agent: None,
                             tool: None,
@@ -1424,7 +1424,7 @@ fn load_state(root: &Path, hash: &str) -> Result<EditDocument, String> {
     let mut document = serde_json::from_slice(&json)
         .map_err(|e| e.to_string())
         .and_then(crate::preset::read)
-        .map_err(|_| "That step was saved by an earlier AeroEdits and cannot be restored")?;
+        .map_err(|_| "That step was saved by an earlier Aero Studio and cannot be restored")?;
     document.validate()?;
     document.attach_zoom_ranges();
     Ok(document)

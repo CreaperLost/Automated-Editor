@@ -170,7 +170,7 @@ pub fn load(dir: &Path) -> Result<Box<dyn MatteModel>, String> {
     #[cfg(not(feature = "parakeet"))]
     {
         let _ = dir;
-        Err("This build of AeroEdits does not include person mattes".into())
+        Err("This build of Aero Studio does not include person mattes".into())
     }
 }
 

@@ -79,7 +79,7 @@ export const StyleFromReferences: React.FC<{ onClose: () => void }> = ({ onClose
           <>
             <p className="text-label text-studio-400 leading-relaxed">
               {copied ? "Copied. " : ""}Paste it to Claude Code or Codex. An agent that is already connected sees it too
-              when it next checks AeroEdits (its status names the request), so &ldquo;make the style I asked for&rdquo;
+              when it next checks Aero Studio (its status names the request), so &ldquo;make the style I asked for&rdquo;
               is enough. It shows you stills and a clip before it saves anything.
             </p>
             <textarea readOnly value={prompt} aria-label="The prompt" className="ui-field font-mono text-meta h-40 resize-none" />

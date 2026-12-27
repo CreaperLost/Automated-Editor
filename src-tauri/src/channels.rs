@@ -215,7 +215,7 @@ pub fn of_project(root: &Path) -> Option<String> {
 /// Puts a project in channel `id` (`None`: in none). Only the label changes: its look and
 /// preset stay as they are.
 pub fn set_project(root: &Path, id: Option<&str>) -> Result<(), String> {
-    let mut file = load_project_file(root)?.ok_or("That folder is not an AeroEdits project")?;
+    let mut file = load_project_file(root)?.ok_or("That folder is not an Aero Studio project")?;
     file.channel = id.map(str::to_string);
     save_project_file(root, &file)
 }

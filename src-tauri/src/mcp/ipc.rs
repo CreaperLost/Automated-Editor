@@ -208,7 +208,7 @@ mod imp {
             let security = OwnerOnly::new()?;
             let next = create(&endpoint.0, &security, true).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    "Another AeroEdits window is already ready for agents. Close it first.".into()
+                    "Another Aero Studio window is already ready for agents. Close it first.".into()
                 } else {
                     format!("Could not open the agent pipe: {e}")
                 }
@@ -241,7 +241,7 @@ mod imp {
                 Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {
                     if started.elapsed() > PATIENCE {
                         return Err(
-                            "AeroEdits is not answering: restart it, then try again.".into()
+                            "Aero Studio is not answering: restart it, then try again.".into()
                         );
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -322,7 +322,7 @@ mod imp {
             }
             // A socket left by an app that quit: nothing listens on it any more.
             if std::os::unix::net::UnixStream::connect(path).is_ok() {
-                return Err("Another AeroEdits window is already ready for agents.".into());
+                return Err("Another Aero Studio window is already ready for agents.".into());
             }
             let _ = std::fs::remove_file(path);
             let listener = UnixListener::bind(path)

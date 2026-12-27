@@ -1093,7 +1093,7 @@ mod tests {
             prompt
                 .as_str()
                 .unwrap()
-                .starts_with("Edit the project open in AeroEdits"),
+                .starts_with("Edit the project open in Aero Studio"),
             "{prompt}"
         );
         let activity = SERVER.lock().activity.clone();
@@ -1537,7 +1537,7 @@ mod tests {
             .as_str()
             .unwrap_or_default();
         assert!(
-            message.starts_with(r"Edit the recording C:\Rec\Lesson.aero in AeroEdits"),
+            message.starts_with(r"Edit the recording C:\Rec\Lesson.aero in Aero Studio"),
             "{prompt}"
         );
         assert!(message.contains("# Preset: Tutorial"), "{prompt}");

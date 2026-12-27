@@ -941,7 +941,7 @@ pub fn transcript_ai_suggest_impl(
         }
         FillerEngine::Local => {
             if !local::compiled_in() {
-                return Err("This build of AeroEdits does not include the local model".into());
+                return Err("This build of Aero Studio does not include the local model".into());
             }
             if !local::present(&local::default_dir()) {
                 return Err(

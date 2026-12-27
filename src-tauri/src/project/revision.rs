@@ -2441,7 +2441,10 @@ mod tests {
 
         let (mut history, note) = reopen(dir.path());
         assert!(note.unwrap().contains("kept as an undo step"));
-        assert_eq!(history.undo_label(), Some("Change made outside AeroEdits"));
+        assert_eq!(
+            history.undo_label(),
+            Some("Change made outside Aero Studio")
+        );
         history.undo(2, dir.path()).unwrap();
         assert!(history.current.chapters.is_empty());
         assert_eq!(history.current.duration_us(), 9 * S);

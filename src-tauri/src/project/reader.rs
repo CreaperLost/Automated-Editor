@@ -575,7 +575,7 @@ impl ProjectReader {
             return Err(if root.join("manifest.json").is_file() {
                 "That folder is a recording. Make a new project from it to edit it.".into()
             } else {
-                "That folder is not an AeroEdits project".into()
+                "That folder is not an Aero Studio project".into()
             });
         };
         let mut diagnostics = Vec::new();

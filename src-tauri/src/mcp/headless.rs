@@ -75,7 +75,7 @@ pub fn run(args: &[String]) -> i32 {
         "proposals wait: nobody can accept them here, see --autopilot"
     };
     eprintln!(
-        "AeroEdits is serving agents on {} ({accepting}; Ctrl-C stops it)",
+        "Aero Studio is serving agents on {} ({accepting}; Ctrl-C stops it)",
         endpoint.0
     );
     loop {

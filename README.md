@@ -1,13 +1,13 @@
-# AeroEdits
+# Aero Studio
 
-AeroEdits is a desktop app for automated video editing, built for Windows and macOS. It opens
+Aero Studio (called AeroEdits until 27 Dec 2026; the code, folders and command keep that name) is a desktop app for automated video editing, built for Windows and macOS. It opens
 multi-track `.aero` recording projects (screen, webcam, microphone and system audio, plus
 mouse and keyboard telemetry) and turns them into tutorials, gaming videos, shorts and clips:
 cuts, zooms, layouts, captions, motion graphics and sound, exported as an MP4.
 
 ## Working with AI agents
 
-AeroEdits has no built-in chat, by choice. AI comes from your own agent (Claude Code, Codex, the Claude
+Aero Studio has no built-in chat, by choice. AI comes from your own agent (Claude Code, Codex, the Claude
 app…) over MCP or the `aeroedits do` command line. The app runs the editing passes; the agent
 runs them in order, asks you with real numbers, and you approve. Agent proposals wait in the
 Agent panel, and timeline edits are undoable. Publish packages and production-stage records

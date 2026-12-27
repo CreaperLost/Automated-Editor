@@ -6,7 +6,7 @@ import { Button, IconButton } from "../ui";
 
 /**
  * Accounts (PUB-2), a page of Settings: uploads go to YouTube through Zernio, using the channel connected in the
- * Zernio dashboard, so AeroEdits needs no Google sign-in. Paste a Zernio key once; the key is
+ * Zernio dashboard, so Aero Studio needs no Google sign-in. Paste a Zernio key once; the key is
  * kept in the system's keychain.
  */
 export const AccountsPage: React.FC = () => {
@@ -79,7 +79,7 @@ export const AccountsPage: React.FC = () => {
       <div className="flex items-start gap-2">
         <p className="flex-1 text-studio-400">
           Uploads go to YouTube, TikTok and Instagram through <b className="text-studio-200">Zernio</b>, with the
-          accounts you connect in Zernio's dashboard. AeroEdits never signs in to Google, TikTok or Instagram.
+          accounts you connect in Zernio's dashboard. Aero Studio never signs in to Google, TikTok or Instagram.
         </p>
         <IconButton icon={RefreshCw} size="sm" label="Check again" onClick={load} disabled={busy} />
       </div>

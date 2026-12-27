@@ -199,6 +199,7 @@ and audio paths, installers and real recordings need their target computer.
 
 ## Engineering gotchas learned the hard way
 
+- Never change `productName` in `tauri.conf.json` (still AeroEdits since the Aero Studio name, STU-8): Windows would install a second app beside the first. The shown name is set in `windows/hooks.nsh` and `Info.plist`.
 - `cargo fmt`, `sed -i` and Python rewrites turn CRLF files into LF on the Windows checkout.
   Heredocs in Git Bash eat backslashes and Rust escapes: use an edit tool for those.
 - Parakeet words swallow pauses: run `transcript::pauses::tighten_loose_words` before trusting

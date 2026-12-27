@@ -93,7 +93,7 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $exe --clobber
           } else {
-            gh release create $tag $exe --draft --title "AeroEdits $($tag.TrimStart('v'))" --generate-notes
+            gh release create $tag $exe --draft --title "Aero Studio $($tag.TrimStart('v'))" --generate-notes
           }
 
   macos:
@@ -151,7 +151,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dmg/*.dmg --clobber
           else
-            gh release create "$tag" dmg/*.dmg --verify-tag --draft --title "AeroEdits ${tag#v}" --generate-notes
+            gh release create "$tag" dmg/*.dmg --verify-tag --draft --title "Aero Studio ${tag#v}" --generate-notes
           fi
           gh release view "$tag" --json body --jq .body > notes.md
           if ! grep -q '^## Installing on a Mac' notes.md; then

@@ -13,11 +13,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub const NO_PROJECT_MESSAGE: &str = "No project is open in AeroEdits. Ask the user to open one.";
+pub const NO_PROJECT_MESSAGE: &str = "No project is open in Aero Studio. Ask the user to open one.";
 
 /// A call bound to a project that isn't the one open now.
 pub const OTHER_PROJECT_MESSAGE: &str = "This call was for another project: the project open in \
-    AeroEdits changed (or was closed and opened again) since you read it. Nothing was changed. \
+    Aero Studio changed (or was closed and opened again) since you read it. Nothing was changed. \
     Read project_info or status again, check it is the project the user means, and use its \
     `project` id.";
 
@@ -1679,7 +1679,7 @@ mod tests {
         };
         for part in [
             "No project is open",
-            "Readiness: AeroEdits ",
+            "Readiness: Aero Studio ",
             "Transcription local (Parakeet, English): ",
             "AI key (",
             "Graphics renderer (HyperFrames ",

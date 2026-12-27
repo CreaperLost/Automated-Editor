@@ -1,7 +1,7 @@
 # Preset: Shorts (from a take)
 
 A vertical short (9:16) told again for shorts: the user recorded a new take, a camera video
-(often with its own microphone), maybe a separate microphone file, or an AeroEdits recording,
+(often with its own microphone), maybe a separate microphone file, or an AeroShoot recording,
 retelling one part of the long video (one myth, one tip, one step). The take is the short's
 camera, voice and captions. It goes through the same process as any recording (transcribe,
 clean), then you pick the footage from the long video that shows what each sentence talks

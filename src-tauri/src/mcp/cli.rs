@@ -430,7 +430,7 @@ pub async fn session(
                         .to_string()),
                     None => Ok(message["result"].clone()),
                 },
-                None => Err("AeroEdits closed the connection".to_string()),
+                None => Err("Aero Studio closed the connection".to_string()),
             }
         }};
     }
