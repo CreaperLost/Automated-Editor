@@ -2327,13 +2327,14 @@ fn split_model(ctx: &Ctx, args: &VideoResearchArgs) -> Result<(), String> {
     }
     sound_split::download(
         &sound_split::default_model_dir(),
-        &|f| ctx.progress(f, "Downloading the sound effects model"),
+        &|f| ctx.progress(f, "Downloading the sound split model"),
         &|| ctx.stopped(),
     )
 }
 
-/// Takes `read`'s hits from the video's sound effects alone, when the model for it is ready or
-/// `asked` for; kept beside the video. Left as they are when it fails unasked.
+/// Takes `read`'s hits from the video's sound effects alone and its bed from the music alone,
+/// when the model for it is ready or `asked` for; kept beside the video. Left as they are when
+/// it fails unasked.
 fn split_hits(
     dir: &std::path::Path,
     video: &std::path::Path,
@@ -2346,29 +2347,43 @@ fn split_hits(
     if !asked && !sound_split::ready() {
         return Ok(());
     }
-    let effects = sound_split::kept(
-        &dir.join("effects.json"),
+    let split = sound_split::kept(
+        &dir.join("split.json"),
         video,
         read.from_us,
         read.to_us,
         &|| sound_split::load(&sound_split::default_model_dir()),
         stop,
     );
-    match effects {
-        Ok(effects) => read.split(&effects, speech),
+    match split {
+        Ok(split) => read.split(&split, speech),
         Err(e) if asked || stop() => return Err(e),
         Err(_) => {}
     }
     Ok(())
 }
 
-/// How many sounds land on a picture event, against how many would by chance.
+/// How many sounds land on a picture event, against how many would by chance. Chance is
+/// measured around each event: a game in a loud fight puts many sounds near a cut placed there,
+/// and edits cut most where the game is loudest, so the share of the time near an event
+/// says too little (RES-12). On 3 minutes of GTA with 30 stock sounds placed, and cuts put
+/// near the game's own sounds, the count was off by 2.6 this way and by 8.1 the old way.
 struct OnPicture {
     on: usize,
-    all: usize,
-    /// The share of the time that is within [`ON_PICTURE_US`] of a picture event.
-    near: f64,
+    /// Each stretch near an event (events closer than that joined): its time, how many sounds
+    /// would land in it by chance, judged by the sounds around it, and the sounds in it.
+    windows: Vec<Window>,
 }
+
+struct Window {
+    from: u64,
+    to: u64,
+    chance: f64,
+    hits: usize,
+}
+
+/// The sounds this far around an event tell how busy the sound is there.
+const AROUND_US: u64 = 2_000_000;
 
 impl OnPicture {
     fn of(
@@ -2377,49 +2392,89 @@ impl OnPicture {
         moves: &[Move],
         graphics: &[(u64, u64)],
     ) -> OnPicture {
-        let mut events: Vec<u64> = transitions
+        let events: Vec<(u64, u64)> = transitions
             .iter()
             .flat_map(|t| [t.start_us, t.shot_start()])
             .chain(moves.iter().map(|m| m.start_us))
             .chain(graphics.iter().map(|g| g.0))
+            .map(|at| {
+                (
+                    at.saturating_sub(ON_PICTURE_US).max(read.from_us),
+                    (at + ON_PICTURE_US).min(read.to_us),
+                )
+            })
             .collect();
-        events.sort_unstable();
-        let (mut covered, mut until) = (0, read.from_us);
-        for at in events {
-            let from = at.saturating_sub(ON_PICTURE_US).max(until);
-            let to = (at + ON_PICTURE_US).min(read.to_us);
-            covered += to.saturating_sub(from);
-            until = until.max(to);
-        }
-        OnPicture {
-            on: read
-                .hits
+        let joined = crate::ranges::merge(events);
+        let inside = |t: u64| joined.iter().any(|&(a, b)| t >= a && t <= b);
+        let covered_in = |a: u64, b: u64| -> u64 {
+            joined
                 .iter()
-                .filter(|h| picture_event(h.at_us, transitions, moves, graphics).is_some())
-                .count(),
-            all: read.hits.len(),
-            near: covered as f64 / read.to_us.saturating_sub(read.from_us).max(1) as f64,
+                .map(|&(x, y)| y.min(b).saturating_sub(x.max(a)))
+                .sum()
+        };
+        let windows = joined
+            .iter()
+            .map(|&(from, to)| {
+                let (a, b) = (
+                    from.saturating_sub(AROUND_US).max(read.from_us),
+                    (to + AROUND_US).min(read.to_us),
+                );
+                let clear = (b - a).saturating_sub(covered_in(a, b));
+                let around = read
+                    .hits
+                    .iter()
+                    .filter(|h| h.at_us >= a && h.at_us < b && !inside(h.at_us))
+                    .count();
+                Window {
+                    from,
+                    to,
+                    chance: if clear == 0 {
+                        0.0
+                    } else {
+                        around as f64 * (to - from) as f64 / clear as f64
+                    },
+                    hits: read
+                        .hits
+                        .iter()
+                        .filter(|h| h.at_us >= from && h.at_us <= to)
+                        .count(),
+                }
+            })
+            .collect();
+        OnPicture {
+            on: read.hits.iter().filter(|h| inside(h.at_us)).count(),
+            windows,
         }
     }
 
     fn by_chance(&self) -> f64 {
-        self.near * self.all as f64
+        self.windows.iter().map(|w| w.chance).sum()
     }
 
-    /// About how many are the edit's: those on the picture, less what the rest put there by
+    /// About how many are the edit's: those on the picture, less what would land there by
     /// chance.
     fn edits(&self) -> f64 {
-        if self.near >= 0.95 {
-            return 0.0;
-        }
-        ((self.on as f64 - self.by_chance()) / (1.0 - self.near)).max(0.0)
+        (self.on as f64 - self.by_chance()).max(0.0)
     }
 
     /// Whether the edit's sounds stand out from chance.
     fn clear(&self) -> bool {
         self.on >= 5 && self.on as f64 >= 1.5 * self.by_chance()
     }
+
+    /// For a sound at `at`, whether it is likely the edit's: Some(true) when it lands on the
+    /// picture where little else sounds, Some(false) where the sound around is so busy that it
+    /// may be chance, None off the picture.
+    fn likely(&self, at: u64) -> Option<bool> {
+        self.windows
+            .iter()
+            .find(|w| at >= w.from && at <= w.to)
+            .map(|w| w.chance / w.hits.max(1) as f64 <= LIKELY_CHANCE)
+    }
 }
+
+/// A sound on the picture is likely the edit's when this or less of it would be there anyway.
+const LIKELY_CHANCE: f64 = 0.3;
 
 /// Within this of a picture event, a short sound is taken as the edit's sound effect.
 const ON_PICTURE_US: u64 = 150_000;
@@ -2494,13 +2549,30 @@ fn sound_text(
     }
     if !read.changes.is_empty() {
         out.push(format!(
-            "- The music changes at {} (its level away from speech; a new song as loud is not found).",
+            "- The music changes at {} ({}).",
             read.changes
                 .iter()
                 .take(20)
-                .map(|(at, moved)| format!("{} ({moved:+.0} dB)", moment(*at)))
+                .map(|c| {
+                    let level = if c.moved_db.abs() < 3.0 {
+                        "as loud".to_string()
+                    } else {
+                        format!("{:+.0} dB", c.moved_db)
+                    };
+                    if c.new_song {
+                        format!("{} (a new song, {level})", moment(c.at_us))
+                    } else {
+                        format!("{} ({level})", moment(c.at_us))
+                    }
+                })
                 .collect::<Vec<_>>()
-                .join(", ")
+                .join(", "),
+            if read.split {
+                "the music split from the rest: a new song by its beat or its sound, levels away \
+                 from speech"
+            } else {
+                "its level away from speech; a new song as loud is not found without `split`"
+            }
         ));
     }
     match read.ducks_db() {
@@ -2514,6 +2586,7 @@ fn sound_text(
         out.push("- No short sounds hit.".into());
     } else {
         let on = |at: u64| picture.and_then(|(t, m)| picture_event(at, t, m, &[]));
+        let marks = picture.map(|(t, m)| OnPicture::of(read, t, m, &[]));
         out.push(format!(
             "- {} {} ({} in pauses){}:",
             read.hits.len(),
@@ -2553,7 +2626,14 @@ fn sound_text(
                 (hit.length_us as f64 / 1e6).max(0.1),
                 hit.over_db,
                 if hit.in_speech { ", over speech" } else { "" },
-                on(hit.at_us).map_or(String::new(), |e| format!(", on {e}"))
+                on(hit.at_us).map_or(String::new(), |e| format!(
+                    ", on {e}{}",
+                    match marks.as_ref().and_then(|m| m.likely(hit.at_us)) {
+                        Some(true) => ", likely the edit's",
+                        Some(false) => ", maybe the game's: much else sounds around it",
+                        None => "",
+                    }
+                ))
             ));
         }
     }
@@ -2937,6 +3017,7 @@ mod tests {
                 hits: Vec::new(),
                 split: false,
                 changes: Vec::new(),
+                music: None,
             }),
             graphics: Some(graphics_read::Reading {
                 duration_us: 120_000_000,
@@ -3058,7 +3139,12 @@ mod tests {
                 in_speech: false,
             }],
             split: false,
-            changes: vec![(6_000_000, -8.0)],
+            changes: vec![crate::media::sound_read::Change {
+                at_us: 6_000_000,
+                moved_db: -8.0,
+                new_song: false,
+            }],
+            music: None,
         };
         let cut = Transition {
             kind: Kind::Cut,
@@ -3075,7 +3161,8 @@ mod tests {
             "1 short sound(s) hit (1 in pauses); 1 land on a cut, zoom or pan, 0 would by chance, \
              so which are the edit's is uncertain:",
             "0:04 for 0.3 s, +4 dB against the voice, on a cut",
-            "The music changes at 0:06 (-8 dB)",
+            "The music changes at 0:06 (-8 dB) (its level away from speech; a new song as loud \
+             is not found without `split`).",
         ] {
             assert!(text.contains(said), "{said:?} in:\n{text}");
         }
@@ -3113,29 +3200,51 @@ mod tests {
                     .collect(),
                 split: true,
                 changes: Vec::new(),
+                music: None,
             }
         };
+        // The 12 sounds just after the first cut make it busy: about 0.9 would land on it
+        // anyway (12 in the 4 s around it, 0.3 s of it near the cut).
         let clear = OnPicture::of(&read(8, 12), &cuts, &[], &[]);
-        assert!((clear.near - 0.03).abs() < 1e-9);
-        assert!((clear.by_chance() - 0.6).abs() < 1e-9);
-        assert!((clear.edits() - 7.6).abs() < 0.1, "{}", clear.edits());
-        assert!(clear.clear());
-        // Nothing on the picture, or a handful among many sounds, says nothing.
-        assert!(!OnPicture::of(&read(0, 12), &cuts, &[], &[]).clear());
-        let among_many = OnPicture {
-            on: 7,
-            all: 200,
-            near: 0.03,
-        };
-        assert!(!among_many.clear());
-        let said = sound_text(&read(8, 12), true, Some(&(cuts, Vec::new())));
         assert!(
-            said.contains(
-                "- 20 sound effect(s), split from the voice and music (20 in pauses); 8 land on \
-                 a cut, zoom or pan, 1 would by chance, so about 8 are likely the edit's"
-            ),
-            "{said}"
+            (clear.by_chance() - 0.9).abs() < 1e-9,
+            "{}",
+            clear.by_chance()
         );
+        assert!((clear.edits() - 7.1).abs() < 1e-9, "{}", clear.edits());
+        assert!(clear.clear());
+        assert_eq!(clear.likely(5_000_000), Some(false));
+        assert_eq!(clear.likely(15_000_000), Some(true));
+        assert_eq!(clear.likely(6_000_000), None);
+        // Nothing on the picture says nothing.
+        assert!(!OnPicture::of(&read(0, 12), &cuts, &[], &[]).clear());
+        // A loud game, and every cut in the middle of it: a sound every 0.1 s for 2 s on each
+        // side of each cut, none of them the edit's. A third land near a cut, as chance would put
+        // them there; the share of the time near a cut (3%) would have called 18 the edit's.
+        let mut busy = read(0, 0);
+        busy.hits = (1..=10u64)
+            .flat_map(|n| (0..40).map(move |k| n * 10_000_000 - 7_000_000 + k * 100_000))
+            .map(|at_us| Hit {
+                at_us,
+                over_db: 0.0,
+                length_us: 50_000,
+                in_speech: false,
+            })
+            .collect();
+        let loud = OnPicture::of(&busy, &cuts, &[], &[]);
+        assert_eq!(loud.on, 30);
+        assert!(loud.edits() < 3.0, "{}", loud.edits());
+        assert!(!loud.clear());
+        let said = sound_text(&read(8, 12), true, Some(&(cuts, Vec::new())));
+        for line in [
+            "- 20 sound effect(s), split from the voice and music (20 in pauses); 8 land on a cut, \
+             zoom or pan, 1 would by chance, so about 7 are likely the edit's",
+            "0:05 for 0.1 s, +0 dB against the voice, on a cut, maybe the game's: much else \
+             sounds around it",
+            "0:15 for 0.1 s, +0 dB against the voice, on a cut, likely the edit's",
+        ] {
+            assert!(said.contains(line), "{line:?} in:\n{said}");
+        }
         assert!(!said.contains("`split: true`"), "{said}");
     }
 

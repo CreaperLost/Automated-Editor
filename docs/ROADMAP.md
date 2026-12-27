@@ -125,7 +125,7 @@ likes at least as much, with a test for each rule moved.
   closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
   (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
-RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
+RES-10 and RES-11 are in [Later](#later). RES-12, the one that hurt in that run, is [built](architecture.md#res-12) (27 Dec).
 
 ## Agent quality
 
@@ -261,10 +261,8 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="kit-8"></a>**KIT-8:** a folder of HTML graphics turned into parts. [Built](architecture.md#kit-8), never run on
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
-  - <a id="res-7"></a>**RES-7:** a new song made as loud as the old one, measured on a split music track (S).
   - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
   - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
-  - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
@@ -386,6 +384,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
 - **Graphics for the export leave the list when done (26 Dec).** Needs the next installer. The list of background work
   could keep "Drawing graphic 1 of 1 for the export, 0%" after every graphic was drawn. Does the line go away by itself
   now? On `claude/sound-tags`.
+- **A reference video's sound, split (27 Dec, [RES-7](architecture.md#res-7), [RES-12](architecture.md#res-12)).** Needs the
+  next installer. Ask your agent to read the sound of a gaming video you studied, with `split` (a one-time download of
+  447 MB, read again even if you have the old effects model). Are the new songs where you hear one start, and are the
+  sounds it calls the edit's the ones the editor added?
 - **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
   click the house in the side bar, then the scissors: is the edit exactly as you left it?
   [Where each old button went](transition-to-aero-studio.md#where-it-went).
