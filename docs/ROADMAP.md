@@ -24,7 +24,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 9. Ideas and research | [TRK-3 to TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -81,12 +81,8 @@ First candidates to move into the app:
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
-<<<<<<< HEAD
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
-=======
-10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.
->>>>>>> origin/main
 
 Stays with the agent: what is a myth and its verdict, what is funny, which graphic fits an idea,
 George's notes, looking at the frames. After the talk: one piece per PR, each deleting the text it
@@ -125,7 +121,7 @@ likes at least as much, with a test for each rule moved.
   closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
   (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
-RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
+RES-11 is in [Later](#later). RES-12, the one that hurt in that run, is [built](architecture.md#res-12) (27 Dec).
 
 ## Agent quality
 
@@ -258,14 +254,12 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).
-- <a id="res-9"></a>**RES-9:** read an edit made by hand (Premiere, Final Cut or OTIO file) for exact cuts, sound and music levels (S-M).
 - <a id="kit-8"></a>**KIT-8:** a folder of HTML graphics turned into parts. [Built](architecture.md#kit-8), never run on
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
-  - <a id="res-7"></a>**RES-7:** a new song made as loud as the old one, measured on a split music track (S).
-  - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
-  - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
-  - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
+  - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
+    [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
+    rules tried for them lost real caption words (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
@@ -386,6 +380,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
 - **Graphics for the export leave the list when done (26 Dec).** Needs the next installer. The list of background work
   could keep "Drawing graphic 1 of 1 for the export, 0%" after every graphic was drawn. Does the line go away by itself
   now? On `claude/sound-tags`.
+- **A reference video's sound, split (27 Dec, [RES-7](architecture.md#res-7), [RES-12](architecture.md#res-12)).** Needs the
+  next installer. Ask your agent to read the sound of a gaming video you studied, with `split` (a one-time download of
+  447 MB, read again even if you have the old effects model). Are the new songs where you hear one start, and are the
+  sounds it calls the edit's the ones the editor added?
 - **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
   click the house in the side bar, then the scissors: is the edit exactly as you left it?
   [Where each old button went](transition-to-aero-studio.md#where-it-went).

@@ -79,6 +79,9 @@ pub struct Research {
     /// Which cut finder found them ([`CUT_FINDER`]).
     #[serde(default)]
     pub cut_finder: u32,
+    /// Which namer named the fast transitions ([`LOOK_NAMER`]).
+    #[serde(default)]
+    pub look_namer: u32,
     /// When it was downloaded (RFC 3339).
     #[serde(default)]
     pub researched: String,
@@ -111,6 +114,9 @@ struct Piece {
 /// Raised when cuts are found another way: a video researched before gets its cuts found again,
 /// unless its shots are named already (the names belong to the shots found then).
 pub const CUT_FINDER: u32 = 2;
+
+/// Raised when fast transitions get new names: the ones left unnamed before are read again.
+pub const LOOK_NAMER: u32 = 2;
 
 /// Where research is kept.
 pub fn root() -> PathBuf {
@@ -278,6 +284,12 @@ fn name_looks(
 ) -> Result<bool, String> {
     let video = dir.join(&research.video);
     let all = research.transitions.as_deref_mut().unwrap_or_default();
+    if research.look_namer != LOOK_NAMER {
+        research.look_namer = LOOK_NAMER;
+        all.iter_mut()
+            .filter(|t| t.look == Some(transition_looks::Look::Unnamed))
+            .for_each(|t| t.look = None);
+    }
     let unread = |t: &Transition| t.kind == transitions::Kind::Fast && t.look.is_none();
     if !all.iter().any(unread) {
         return Ok(false);

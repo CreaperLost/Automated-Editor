@@ -506,7 +506,7 @@ static TOOLS: [ToolDef; 14] = [
             faceless_research (the open production's sources and checked facts); \
             faceless_script (its script and reviews, checked against the facts); \
             faceless_sources (the research watchlist: X accounts, YouTube, TikTok, Instagram). \
-            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it).",
+            video_research (research a video from a link: what is said, shots, frames; a recipe to edit like it; a hand-made edit read from its Premiere, Final Cut or OTIO file; a niche's channels, what to make next).",
         schema: schema::<MoreArgs>,
         read_only: false,
         // Runs through `call`, which hands the call to the tool named.

@@ -1,0 +1,358 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCE6Q3MsE_sct7dApmuAszAg"/>
+ <id>yt:channel:E6Q3MsE_sct7dApmuAszAg</id>
+ <yt:channelId>E6Q3MsE_sct7dApmuAszAg</yt:channelId>
+ <title>The Aero</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg"/>
+ <author>
+  <name>The Aero</name>
+  <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+ </author>
+ <published>2020-01-25T16:46:59+00:00</published>
+ <entry>
+  <id>yt:video:AgVKSqiSlmY</id>
+  <yt:videoId>AgVKSqiSlmY</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=AgVKSqiSlmY"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-12-26T11:44:03+00:00</published>
+  <updated>2026-12-26T11:53:54+00:00</updated>
+  <media:group>
+   <media:title>ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!</media:title>
+   <media:content url="https://www.youtube.com/v/AgVKSqiSlmY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/AgVKSqiSlmY/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="38" average="5.00" min="1" max="5"/>
+    <media:statistics views="1477"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:1o3Xtqh02Ts</id>
+  <yt:videoId>1o3Xtqh02Ts</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Νεο σύστημα μάχης στο GTA 6</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/1o3Xtqh02Ts"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-09-12T08:00:09+00:00</published>
+  <updated>2026-11-29T20:13:12+00:00</updated>
+  <media:group>
+   <media:title>Νεο σύστημα μάχης στο GTA 6</media:title>
+   <media:content url="https://www.youtube.com/v/1o3Xtqh02Ts?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/1o3Xtqh02Ts/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="32" average="5.00" min="1" max="5"/>
+    <media:statistics views="1540"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:EG1GtU7wcH0</id>
+  <yt:videoId>EG1GtU7wcH0</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Νέα Σύστημα Αστυνομίας στο GTA 6</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/EG1GtU7wcH0"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-09-09T08:00:16+00:00</published>
+  <updated>2026-11-29T03:53:33+00:00</updated>
+  <media:group>
+   <media:title>Νέα Σύστημα Αστυνομίας στο GTA 6</media:title>
+   <media:content url="https://www.youtube.com/v/EG1GtU7wcH0?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/EG1GtU7wcH0/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="59" average="5.00" min="1" max="5"/>
+    <media:statistics views="2407"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:WKXrwIsQHGw</id>
+  <yt:videoId>WKXrwIsQHGw</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Η σχεση του Jason και της Lucias στο GTA 6</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/WKXrwIsQHGw"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-09-06T08:00:17+00:00</published>
+  <updated>2026-12-01T09:27:00+00:00</updated>
+  <media:group>
+   <media:title>Η σχεση του Jason και της Lucias στο GTA 6</media:title>
+   <media:content url="https://www.youtube.com/v/WKXrwIsQHGw?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/WKXrwIsQHGw/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="16" average="5.00" min="1" max="5"/>
+    <media:statistics views="931"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:p0rO77PUNvk</id>
+  <yt:videoId>p0rO77PUNvk</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Ρεαλισμος και ΑΙ στο GTA 6</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/p0rO77PUNvk"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-09-03T12:47:39+00:00</published>
+  <updated>2026-11-24T20:18:27+00:00</updated>
+  <media:group>
+   <media:title>Ρεαλισμος και ΑΙ στο GTA 6</media:title>
+   <media:content url="https://www.youtube.com/v/p0rO77PUNvk?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/p0rO77PUNvk/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="37" average="5.00" min="1" max="5"/>
+    <media:statistics views="1008"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:yB5JIwqe54M</id>
+  <yt:videoId>yB5JIwqe54M</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΠΡΩΤΕΣ ΛΕΠΤΟΜΕΡΕΙΕΣ ΓΙΑ ΤΟ GTA 6</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/yB5JIwqe54M"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-08-30T08:16:00+00:00</published>
+  <updated>2026-11-30T01:27:40+00:00</updated>
+  <media:group>
+   <media:title>ΠΡΩΤΕΣ ΛΕΠΤΟΜΕΡΕΙΕΣ ΓΙΑ ΤΟ GTA 6</media:title>
+   <media:content url="https://www.youtube.com/v/yB5JIwqe54M?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/yB5JIwqe54M/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="154" average="5.00" min="1" max="5"/>
+    <media:statistics views="6651"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:7cOfTkkPQfY</id>
+  <yt:videoId>7cOfTkkPQfY</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΑΝΤΙΔΡΑΩ ΣΤΟ GTA 6 ΓΙΑ ΠΡΩΤΗ ΦΟΡΑ! (ΑΚΡΑΙΟ)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=7cOfTkkPQfY"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-08-28T13:54:27+00:00</published>
+  <updated>2026-12-14T01:38:02+00:00</updated>
+  <media:group>
+   <media:title>ΑΝΤΙΔΡΑΩ ΣΤΟ GTA 6 ΓΙΑ ΠΡΩΤΗ ΦΟΡΑ! (ΑΚΡΑΙΟ)</media:title>
+   <media:content url="https://www.youtube.com/v/7cOfTkkPQfY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/7cOfTkkPQfY/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="26" average="5.00" min="1" max="5"/>
+    <media:statistics views="785"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:_5PLe3rYMtE</id>
+  <yt:videoId>_5PLe3rYMtE</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΚΟΛΠΟ ΜΕ GRAPPLE HOOK ΣΤΟ STEAL A BRAINROT ROBLOX</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/_5PLe3rYMtE"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-06-21T13:05:26+00:00</published>
+  <updated>2026-11-25T00:03:41+00:00</updated>
+  <media:group>
+   <media:title>ΚΟΛΠΟ ΜΕ GRAPPLE HOOK ΣΤΟ STEAL A BRAINROT ROBLOX</media:title>
+   <media:content url="https://www.youtube.com/v/_5PLe3rYMtE?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i4.ytimg.com/vi/_5PLe3rYMtE/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="51" average="5.00" min="1" max="5"/>
+    <media:statistics views="3813"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:UfYMq4GlAZs</id>
+  <yt:videoId>UfYMq4GlAZs</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΚΟΛΠΟ ΜΕ ΤΟ ΧΑΛΊ ΣΤΟ STEAL A BRAINROT ROBLOX</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/UfYMq4GlAZs"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-06-16T10:30:35+00:00</published>
+  <updated>2026-11-29T13:11:31+00:00</updated>
+  <media:group>
+   <media:title>ΚΟΛΠΟ ΜΕ ΤΟ ΧΑΛΊ ΣΤΟ STEAL A BRAINROT ROBLOX</media:title>
+   <media:content url="https://www.youtube.com/v/UfYMq4GlAZs?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/UfYMq4GlAZs/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="67" average="5.00" min="1" max="5"/>
+    <media:statistics views="4852"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:xMRCBlXrrcE</id>
+  <yt:videoId>xMRCBlXrrcE</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Σπάω 10 Μύθους στο Steal a Brainrot! (Roblox)</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=xMRCBlXrrcE"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-24T07:19:28+00:00</published>
+  <updated>2026-12-20T15:40:33+00:00</updated>
+  <media:group>
+   <media:title>Σπάω 10 Μύθους στο Steal a Brainrot! (Roblox)</media:title>
+   <media:content url="https://www.youtube.com/v/xMRCBlXrrcE?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/xMRCBlXrrcE/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="113" average="5.00" min="1" max="5"/>
+    <media:statistics views="1562"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:qBUI_p6wqTM</id>
+  <yt:videoId>qBUI_p6wqTM</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Δοκιμαζω 67 Ritual στο Steal A brainrot Roblox</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/qBUI_p6wqTM"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-22T11:30:33+00:00</published>
+  <updated>2026-11-24T22:30:08+00:00</updated>
+  <media:group>
+   <media:title>Δοκιμαζω 67 Ritual στο Steal A brainrot Roblox</media:title>
+   <media:content url="https://www.youtube.com/v/qBUI_p6wqTM?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/qBUI_p6wqTM/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="729" average="5.00" min="1" max="5"/>
+    <media:statistics views="80279"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:19gQxUiWrJU</id>
+  <yt:videoId>19gQxUiWrJU</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>Δοκιμάζω Μυθους στο steal a brainrot roblox</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/19gQxUiWrJU"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-20T11:30:02+00:00</published>
+  <updated>2026-11-29T08:30:38+00:00</updated>
+  <media:group>
+   <media:title>Δοκιμάζω Μυθους στο steal a brainrot roblox</media:title>
+   <media:content url="https://www.youtube.com/v/19gQxUiWrJU?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/19gQxUiWrJU/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="1236" average="5.00" min="1" max="5"/>
+    <media:statistics views="175499"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:8F3u992xncY</id>
+  <yt:videoId>8F3u992xncY</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΚΟΛΠΟ ΓΙΑ ΕΥΚΟΛΑ STEALS ΣΤΟ STEAL A BRAINROT ROBLOX</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/8F3u992xncY"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-17T12:46:52+00:00</published>
+  <updated>2026-11-30T20:22:29+00:00</updated>
+  <media:group>
+   <media:title>ΚΟΛΠΟ ΓΙΑ ΕΥΚΟΛΑ STEALS ΣΤΟ STEAL A BRAINROT ROBLOX</media:title>
+   <media:content url="https://www.youtube.com/v/8F3u992xncY?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/8F3u992xncY/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="158" average="5.00" min="1" max="5"/>
+    <media:statistics views="14948"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:YerDqvxRiZ4</id>
+  <yt:videoId>YerDqvxRiZ4</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ROBLOX ΑΛΛΑ ΜΕΓΑΛΩΝΩ ΔΡΑΚΟΥΣ!</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=YerDqvxRiZ4"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-17T09:03:58+00:00</published>
+  <updated>2026-10-02T22:03:21+00:00</updated>
+  <media:group>
+   <media:title>ROBLOX ΑΛΛΑ ΜΕΓΑΛΩΝΩ ΔΡΑΚΟΥΣ!</media:title>
+   <media:content url="https://www.youtube.com/v/YerDqvxRiZ4?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/YerDqvxRiZ4/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="30" average="5.00" min="1" max="5"/>
+    <media:statistics views="668"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:mcqZnmFU5X4</id>
+  <yt:videoId>mcqZnmFU5X4</yt:videoId>
+  <yt:channelId>UCE6Q3MsE_sct7dApmuAszAg</yt:channelId>
+  <title>ΤΡΕΛΟ ΚΟΛΠΟ ΣTO STEAL A BRAINROT ROBLOX</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/mcqZnmFU5X4"/>
+  <author>
+   <name>The Aero</name>
+   <uri>https://www.youtube.com/channel/UCE6Q3MsE_sct7dApmuAszAg</uri>
+  </author>
+  <published>2026-05-07T11:30:45+00:00</published>
+  <updated>2026-11-30T14:14:26+00:00</updated>
+  <media:group>
+   <media:title>ΤΡΕΛΟ ΚΟΛΠΟ ΣTO STEAL A BRAINROT ROBLOX</media:title>
+   <media:content url="https://www.youtube.com/v/mcqZnmFU5X4?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i2.ytimg.com/vi/mcqZnmFU5X4/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="659" average="5.00" min="1" max="5"/>
+    <media:statistics views="76486"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>
