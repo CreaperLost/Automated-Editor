@@ -968,6 +968,23 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
             },
             summary.project_handle,
         )];
+        if let Some(idea) = crate::tracking::page::project_idea(reader.root()) {
+            let left: Vec<&str> = (0..idea.record.len())
+                .filter(|i| !idea.done.contains(i))
+                .map(|i| idea.record[i].as_str())
+                .collect();
+            lines.push(format!(
+                "Made from the idea \"{}\": {} of {} recorded on the Record page{}",
+                idea.title,
+                idea.record.len() - left.len(),
+                idea.record.len(),
+                if left.is_empty() {
+                    ".".to_string()
+                } else {
+                    format!("; still to record: {}.", left.join("; "))
+                }
+            ));
+        }
         let mut sound_lines = Vec::new();
         for sound in sounds(reader) {
             // A take's voice plays on its short's own timeline, not the video's (unless the
@@ -8785,6 +8802,31 @@ mod tests {
         assert!(status.contains("Layout: none (no camera)"), "{status}");
         assert!(
             status.contains("Faceless short: no stage done; next: research"),
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn status_says_what_is_left_to_record_for_an_idea() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::project::folder::create_project_folder(dir.path(), "Idea", None).unwrap();
+        let idea = crate::tracking::page::ProjectIdea {
+            title: "ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ".into(),
+            profile: "gta6".into(),
+            record: vec!["Drive to the prison".into(), "Climb the wall".into()],
+            ..Default::default()
+        };
+        crate::files::save_json(&root.join(crate::tracking::page::IDEA_FILE), &idea).unwrap();
+        crate::tracking::page::tick(&root, 0, true).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        commands::open_project_impl(&host.state, root.to_string_lossy().into()).unwrap();
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let status = call(&ctx, "status", json!({})).unwrap();
+        assert!(
+            status.contains(
+                "Made from the idea \"ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ\": 1 of 2 recorded on the Record \
+                 page; still to record: Climb the wall."
+            ),
             "{status}"
         );
     }
