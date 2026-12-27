@@ -158,7 +158,7 @@ const BatchCard: React.FC<{
         )}
         {batch.kind === "stock" && waiting && (
           <p className="text-meta text-studio-400">
-            Accepting downloads these from Pexels into the project's media and imports them. Rejecting downloads nothing.
+            Accepting downloads these from their sites into the project's media and imports them with their licences. Rejecting downloads nothing.
           </p>
         )}
         {batch.stale && waiting && (

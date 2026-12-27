@@ -627,6 +627,8 @@ export const api = {
   tregKeySource: () => invokeTauri<string | null>("treg_key_source"),
   pexelsSetKey: (key: string) => invokeTauri<string | null>("pexels_set_key", { key }),
   pexelsKeySource: () => invokeTauri<string | null>("pexels_key_source"),
+  pixabaySetKey: (key: string) => invokeTauri<string | null>("pixabay_set_key", { key }),
+  pixabayKeySource: () => invokeTauri<string | null>("pixabay_key_source"),
   // Each publish call names the project it is for; the back end refuses it once another
   // project is open (GAP-011).
   publishPackage: (projectHandle: string, target: string) =>
