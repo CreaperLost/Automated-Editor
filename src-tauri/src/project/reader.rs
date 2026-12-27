@@ -643,12 +643,24 @@ impl ProjectReader {
     /// A new project's document: its preset's settings, and its recording on the timeline,
     /// saved at once so the recording keeps its id (transcripts are kept under it).
     fn starting_document(root: &Path, file: &ProjectFile) -> Result<EditDocument, String> {
+        // A video of a channel starts with its preset and style (STU-9).
+        let dress = |document: EditDocument| -> Result<EditDocument, String> {
+            let config = crate::transcript::settings::config_dir();
+            match file
+                .channel
+                .as_deref()
+                .and_then(|id| crate::channels::get(&config, id))
+            {
+                Some(channel) => crate::channels::dress(&document, &channel),
+                None => Ok(document),
+            }
+        };
         let Some(recording) = &file.recording else {
             return crate::preset::reset(
-                &EditDocument {
+                &dress(EditDocument {
                     audio: crate::project::AudioSettings::for_new_project(),
                     ..EditDocument::default()
-                },
+                })?,
                 None,
             );
         };
@@ -667,7 +679,7 @@ impl ProjectReader {
         )?;
         let mut document = EditDocument::from_recording(asset)?;
         document.audio = crate::project::AudioSettings::for_new_project();
-        let mut document = crate::preset::reset(&document, None)?;
+        let mut document = crate::preset::reset(&dress(document)?, None)?;
         super::format::follow(&mut document);
         revision::save_edit_document(root, &document)?;
         Ok(document)
@@ -1311,6 +1323,15 @@ impl ProjectReader {
             .resync_short(expected_revision, short_id, &self.root)?;
         self.sync_summary();
         self.short_view(short_id)
+    }
+
+    /// Puts the project in channel `channel` (STU-9): only `aeroedits.json` changes.
+    pub fn set_channel(&mut self, channel: Option<String>) -> Result<(), String> {
+        let mut next = self.project_file.clone();
+        next.channel = channel;
+        save_project_file(&self.root, &next)?;
+        self.project_file = next;
+        Ok(())
     }
 
     pub fn rename_project(&mut self, new_name: &str) -> Result<OpenedProject, String> {

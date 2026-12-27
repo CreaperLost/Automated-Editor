@@ -13,6 +13,7 @@ import {
   IdeasPage,
   ProjectIdea,
   HomeVideo,
+  StudioChannel,
   RecorderView,
   RecordingFile,
   ColorSet,
@@ -229,6 +230,14 @@ export const api = {
   openProject: (path: string) => invokeTauri<OpenedProject>("open_project", { path }),
   /** Home's videos, each with its stage; `recent` adds projects kept outside the usual folders. */
   homeVideos: (recent: string[]) => invokeTauri<HomeVideo[]>("home_videos", { recent }),
+  /** The channels; the first read writes The Aero and Aero. */
+  channelsList: () => invokeTauri<StudioChannel[]>("channels_list"),
+  /** Adds a channel (empty id) or changes one; returns them all. */
+  channelSave: (channel: StudioChannel) => invokeTauri<StudioChannel[]>("channel_save", { channel }),
+  /** Removes a channel; its videos stay, with no channel. */
+  channelRemove: (id: string) => invokeTauri<StudioChannel[]>("channel_remove", { id }),
+  /** Puts the video in `path` in a channel, or in none. Its look stays as it is. */
+  projectChannelSet: (path: string, channel: string | null) => invokeTauri<void>("project_channel_set", { path, channel }),
   /** A project's or a recording's picture as a data URL, or null. */
   homePicture: (path: string) => invokeTauri<string | null>("home_picture", { path }),
   /** The recordings AeroShoot saved, newest first. */
@@ -592,11 +601,13 @@ export const api = {
   pickRecordingFolder: () => invokeTauri<string | null>("pick_recording_folder"),
   pickProjectLocation: () => invokeTauri<string | null>("pick_project_location"),
   /** Makes a project folder in `location` (default: the projects folder) and opens it. */
-  projectCreate: (name: string, location?: string, recording?: string) =>
+  /** `channel`: the new video belongs to it and starts with its preset and style. */
+  projectCreate: (name: string, location?: string, recording?: string, channel?: string) =>
     invokeTauri<OpenedProject>("project_create", {
       name,
       location: location || null,
       recording: recording || null,
+      channel: channel || null,
     }),
   facelessList: () => invokeTauri<FacelessProduction[]>("faceless_list"),
   facelessMade: () => invokeTauri<FacelessMade[]>("faceless_made"),

@@ -27,7 +27,7 @@ const OTHER_PROJECT: &str =
 
 /// The folder of project `handle`, while it is the open one. A call made for a project that is
 /// no longer open is refused rather than applied to the one open now.
-pub(super) fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
     with_root(state, handle, |root| Ok(root.to_path_buf()))
 }
 
@@ -299,8 +299,22 @@ pub fn publish_mark_agent_impl(
     })
 }
 
-/// The channel uploads go to, by the name read last; `ask` Zernio when it is not known.
-pub fn upload_channel(ask: bool) -> Option<String> {
+/// The channel uploads go to, by the name read last; `ask` Zernio when it is not known. A
+/// video of a channel with its own YouTube account goes there, named with the channel.
+pub fn upload_channel(ask: bool, root: Option<&Path>) -> Option<String> {
+    if let Some(channel) = root
+        .and_then(crate::channels::of_project)
+        .and_then(|id| crate::channels::get(&config(), &id))
+    {
+        if channel.accounts.youtube.is_some() {
+            let name = channel
+                .accounts
+                .youtube_name
+                .as_deref()
+                .unwrap_or("its YouTube account");
+            return Some(format!("{name} (the channel {})", channel.name));
+        }
+    }
     let settings = publish::settings(&config());
     settings.channel?;
     Some(settings.channel_name.unwrap_or_else(|| {
@@ -646,13 +660,25 @@ pub fn upload_with(
 ) -> Result<Upload, String> {
     let root = root.to_path_buf();
     let settings = publish::settings(&config());
-    let (account, _) = settings.account(place).ok_or(match place {
-        Place::Youtube => "Pick the YouTube channel first: Settings → Accounts".to_string(),
-        other => format!(
-            "Pick the {} account first: Settings → Accounts",
-            other.name()
-        ),
-    })?;
+    // A video of a channel goes to that channel's own account for the place, when it names
+    // one (STU-9); else to the one picked in Accounts.
+    let own = crate::channels::of_project(&root)
+        .and_then(|id| crate::channels::get(&config(), &id))
+        .and_then(|c| match place {
+            Place::Youtube => c.accounts.youtube,
+            Place::Tiktok => c.accounts.tiktok,
+            Place::Instagram => c.accounts.instagram,
+        });
+    let (account, _) = own
+        .map(|id| (id, None))
+        .or_else(|| settings.account(place))
+        .ok_or(match place {
+            Place::Youtube => "Pick the YouTube channel first: Settings → Accounts".to_string(),
+            other => format!(
+                "Pick the {} account first: Settings → Accounts",
+                other.name()
+            ),
+        })?;
     let to = publish::Destination {
         place,
         account: &account,

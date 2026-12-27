@@ -1724,7 +1724,8 @@ mod tests {
         // 27 Dec (WEB-1): `library` image `site` and `focus` (a website as B-roll), 57,050; 57,100.
         // 27 Dec (STU-10): `publish` `places` and `package.captions`, 57,550; 57,600.
         // 27 Dec (AUTO-4): `library` music `op: score` and its `moods`, 57,887; 57,900.
+        // 27 Dec (STU-9): `create` `channel`; 58,000.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 57_900, "the tool list grew to {size} characters");
+        assert!(size < 58_000, "the tool list grew to {size} characters");
     }
 }
