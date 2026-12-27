@@ -172,7 +172,7 @@ pub fn run_recorder() -> i32 {
     }
     #[cfg(not(windows))]
     {
-        eprintln!("Recording from AeroEdits works on Windows only for now.");
+        eprintln!("Recording from Aero Studio works on Windows only for now.");
         1
     }
 }
@@ -299,7 +299,7 @@ async fn hold() -> Result<bool, String> {
         Err(_) => return Err("The recorder is not answering".into()),
     };
     if hello["protocol"].as_u64() != Some(PROTOCOL) {
-        return Err("The recorder and this app don't fit together: start AeroEdits again".into());
+        return Err("The recorder and this app don't fit together: start Aero Studio again".into());
     }
     let open = Arc::new(AtomicBool::new(true));
     let still = open.clone();
@@ -336,7 +336,7 @@ pub async fn connect() -> Result<RecorderView, String> {
         let since = Instant::now();
         while !hold().await? {
             if since.elapsed() > START_WITHIN {
-                return Err("The recorder started, but did not answer. Close AeroEdits, open it again and try once more.".into());
+                return Err("The recorder started, but did not answer. Close Aero Studio, open it again and try once more.".into());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
