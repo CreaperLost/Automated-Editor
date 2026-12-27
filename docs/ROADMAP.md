@@ -258,7 +258,6 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).
-- <a id="res-9"></a>**RES-9:** read an edit made by hand (Premiere, Final Cut or OTIO file) for exact cuts, sound and music levels (S-M).
 - <a id="kit-8"></a>**KIT-8:** a folder of HTML graphics turned into parts. [Built](architecture.md#kit-8), never run on
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
