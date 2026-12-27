@@ -434,6 +434,13 @@ const CLIPS = [
     ],
     edit: {},
     lengthUs: 5_000_000,
+    // Two hooks by two palettes over the clip (VAR-1).
+    versions: [
+      { id: "v1", name: "hook 1, gta 6", hook: { sourceStartUs: 0, sourceEndUs: 1_400_000 }, palette: "gta6", lengthUs: 6_400_000 },
+      { id: "v2", name: "hook 1, workbench", hook: { sourceStartUs: 0, sourceEndUs: 1_400_000 }, palette: "workbench", lengthUs: 6_400_000 },
+      { id: "v3", name: "hook 2, gta 6", hook: { sourceStartUs: 1_500_000, sourceEndUs: 2_900_000 }, palette: "gta6", lengthUs: 6_400_000 },
+      { id: "v4", name: "hook 2, workbench", hook: { sourceStartUs: 1_500_000, sourceEndUs: 2_900_000 }, palette: "workbench", lengthUs: 6_400_000 },
+    ],
   },
   { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
   { id: "clip-2", title: "One more try", sourceStartUs: 0, sourceEndUs: 3_000_000, layout: CLIP_LAYOUT, lengthUs: 3_000_000, editedStartUs: 0, editedEndUs: 3_000_000 },

@@ -609,3 +609,93 @@ fn a_new_pass_reads_every_recording() {
         );
     }
 }
+
+/// VAR-1: two hooks and two palettes make four versions of a clip over its one body; a change
+/// to the body reaches all four, and each wears its palette as it plays.
+#[test]
+fn two_hooks_and_two_palettes_make_four_versions_of_one_body() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some((host, keys)) = six(dir.path()) else {
+        return;
+    };
+    let ctx = Ctx::new(&host, "test", false);
+    let made = json!({ "op": "create", "title": "Body", "scenes": false,
+                       "fromWord": format!("{}:w-0", keys[1]), "toWord": "w-6" });
+    call(&ctx, "clips", made).unwrap();
+    let hooks: Vec<Value> = [3, 4]
+        .iter()
+        .map(|&n| json!({ "fromWord": format!("{}:w-3", keys[n]), "toWord": "w-5" }))
+        .collect();
+    let asked = json!({ "op": "versions", "clip": "Body", "pieces": hooks,
+                        "palettes": ["gta6", "workbench"] });
+    let out = call(&ctx, "clips", asked).unwrap();
+    assert!(out.contains("Made 4 versions"), "{out}");
+    assert!(out.contains("\"hook 2, "), "{out}");
+    let lengths = || -> (u64, Vec<(String, u64, Option<String>)>) {
+        with_reader(ctx.state, |reader| {
+            let document = reader.document();
+            let clip = document.shorts.iter().find(|s| s.title == "Body").unwrap();
+            let body = crate::shorts::short_timeline(document, clip)
+                .unwrap()
+                .duration_us();
+            let versions = clip
+                .versions
+                .iter()
+                .map(|v| {
+                    let key = crate::shorts::version_key(clip, v);
+                    let short = crate::shorts::find(document, &key).unwrap();
+                    let timeline = crate::shorts::short_timeline(document, &short).unwrap();
+                    (key, timeline.duration_us(), timeline.palette.clone())
+                })
+                .collect();
+            Ok((body, versions))
+        })
+        .unwrap()
+    };
+    let (body, versions) = lengths();
+    assert_eq!(versions.len(), 4);
+    let palettes: Vec<_> = versions.iter().map(|v| v.2.clone().unwrap()).collect();
+    assert_eq!(palettes, ["gta6", "workbench", "gta6", "workbench"]);
+    // Each opens on its hook, then plays the body.
+    let hooks: Vec<u64> = versions.iter().map(|v| v.1 - body).collect();
+    assert!(hooks.iter().all(|&h| h > 500_000 && h < 3 * S), "{hooks:?}");
+    assert_eq!(hooks[0], hooks[1]);
+    assert_eq!(hooks[2], hooks[3]);
+    // The palette is what the version is drawn in.
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let short = crate::shorts::find(document, &versions[1].0).unwrap();
+        let shown = crate::shorts::short_document(document, &short, true).unwrap();
+        assert_eq!(crate::style::of(&shown).parts.colours, "workbench");
+        Ok(())
+    })
+    .unwrap();
+    // A change to the body reaches every version.
+    let add = json!({ "op": "add", "clip": "Body",
+                      "fromWord": format!("{}:w-0", keys[2]), "toWord": "w-5" });
+    call(&ctx, "clips", add).unwrap();
+    let (grown, after) = lengths();
+    assert!(grown > body + S, "{body} {grown}");
+    for (was, now) in versions.iter().zip(&after) {
+        assert_eq!(now.1 - was.1, grown - body, "{}", now.0);
+    }
+    // Asked for by key in an export; removed by key.
+    let listed = call(&ctx, "clips", json!({ "op": "versions", "clip": "Body" })).unwrap();
+    assert!(listed.contains(&versions[3].0), "{listed}");
+    let gone = json!({ "op": "remove", "clip": versions[0].0 });
+    assert!(call(&ctx, "clips", gone)
+        .unwrap()
+        .contains("Removed 1 version"));
+    let all = format!("{}~all", versions[0].0.split('~').next().unwrap());
+    let gone = call(&ctx, "clips", json!({ "op": "remove", "clip": all })).unwrap();
+    assert!(gone.contains("Removed 3 versions"), "{gone}");
+    // Too many is refused before anything changes.
+    let hooks: Vec<Value> = [0, 2, 3]
+        .iter()
+        .map(|&n| json!({ "fromWord": format!("{}:w-3", keys[n]), "toWord": "w-5" }))
+        .collect();
+    let many = json!({ "op": "versions", "clip": "Body", "pieces": hooks,
+                       "palettes": ["gta6", "workbench", "app"] });
+    let refused = call(&ctx, "clips", many).unwrap_err();
+    assert!(refused.contains("9 versions"), "{refused}");
+}

@@ -13,6 +13,7 @@ import {
   removeShort,
   renameShort,
   runShorts,
+  saveShorts,
   selectShort,
   setShortsError,
   useSelectedShort,
@@ -23,6 +24,7 @@ import type { Short } from "../../lib/types";
 import { TakeForm } from "./TakeForm";
 import { CheckPanel } from "../export/CheckPanel";
 import { formatTime } from "../../lib/format";
+import { versionKey } from "../../lib/shortVersions";
 
 /// A gathered clip's pieces, in the order they play: each can move up or down or go (its
 /// stretch of the clip's own timeline, own cuts and graphics included, goes with it).
@@ -50,6 +52,39 @@ const PieceList: React.FC<{ clip: Short; disabled: boolean }> = ({ clip, disable
         </li>
       ))}
     </ol>
+  );
+};
+
+/// A clip's versions (other hooks and colours over it, made when asked): each exports on its
+/// own, all at once, or goes. Each plays the clip as it is now, so a change to it reaches all.
+const VersionList: React.FC<{ short: Short; projectHandle: string; disabled: boolean }> = ({ short, projectHandle, disabled }) => {
+  const versions = short.versions ?? [];
+  const exportThese = (keys: string[]) => useExportPage.getState().show(projectHandle, keys);
+  const remove = (id: string) =>
+    void saveShorts((list) => list.map((s) => (s.id === short.id ? { ...s, versions: (s.versions ?? []).filter((v) => v.id !== id) } : s)));
+  return (
+    <div className="mt-1.5 pl-6" onClick={(e) => e.stopPropagation()}>
+      <div className="flex items-center gap-1 text-meta text-studio-400">
+        <span className="flex-1">
+          {versions.length} version{versions.length === 1 ? "" : "s"}: changes to this {short.take ? "short" : "clip"} reach every one
+        </span>
+        <Button size="sm" variant="ghost" icon={Download} disabled={disabled} onClick={() => exportThese(versions.map((v) => versionKey(short, v)))}>
+          Export all
+        </Button>
+      </div>
+      <ol className="space-y-0.5" aria-label={`Versions of ${short.title}`}>
+        {versions.map((version) => (
+          <li key={version.id} className="flex items-center gap-1 text-meta tabular-nums text-studio-400">
+            <span className="flex-1 min-w-0 truncate" title={version.hook ? "Opens on another line, then plays the clip" : "Plays the clip in other colours"}>
+              {version.name}
+              {version.lengthUs !== undefined ? ` · ${(version.lengthUs / 1e6).toFixed(1)}s` : " · its hook was cut from the video"}
+            </span>
+            <IconButton size="sm" icon={Download} label={`Export ${version.name}`} disabled={disabled} onClick={() => exportThese([versionKey(short, version)])} />
+            <IconButton size="sm" icon={X} label={`Remove ${version.name}`} disabled={disabled} onClick={() => remove(version.id)} />
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 };
 
@@ -311,6 +346,7 @@ export const ShortsListPanel: React.FC = () => {
                     : "Part of it was cut; adjust it on its timeline"}
               </div>
               {s.id === selected?.id && (s.pieces?.length ?? 0) > 1 && <PieceList clip={s} disabled={!!busy} />}
+              {s.id === selected?.id && (s.versions?.length ?? 0) > 0 && <VersionList short={s} projectHandle={project.projectHandle} disabled={!!busy} />}
               {row && (
                 <div className="mt-1 pl-6 flex items-center gap-1 text-meta">
                   {row.state === "completed" ? (

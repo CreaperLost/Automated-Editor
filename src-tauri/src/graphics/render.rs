@@ -166,11 +166,12 @@ impl Spec {
             super::entrance_for(full_camera, clip, || whole_frame && !overlay_of(&spec.dir));
         let style = crate::style::of(document);
         let portrait = crate::style::is_portrait(document);
-        spec.dress(&style, portrait, document.color_set);
+        let palette = document.palette.as_deref();
+        spec.dress_in(&style, portrait, document.color_set, palette);
         // Read again only when a source changed: this is asked for every frame.
         if super::place::asks(&spec.look, &page_of(&spec.dir)) {
             spec.place = Some(super::place::of(document, clip.start_us, clip.end_us()));
-            spec.dress(&style, portrait, document.color_set);
+            spec.dress_in(&style, portrait, document.color_set, palette);
         }
         // At the frame rate the export settings ask for, the draft too: a 1080p export then
         // plays the preview's render instead of making its own.
@@ -197,6 +198,17 @@ impl Spec {
         portrait: bool,
         set: crate::style::parts::ColorSet,
     ) {
+        self.dress_in(project, portrait, set, None);
+    }
+
+    /// [`Self::dress`] in `palette` over every other (a short's version, VAR-1): its own too.
+    pub fn dress_in(
+        &mut self,
+        project: &crate::style::Style,
+        portrait: bool,
+        set: crate::style::parts::ColorSet,
+        palette: Option<&str>,
+    ) {
         let source = super::read_source(&self.dir).ok();
         let style = source
             .as_ref()
@@ -220,6 +232,9 @@ impl Spec {
             {
                 kit.motion = pack;
             }
+        }
+        if let Some(palette) = palette.and_then(|n| crate::style::parts::palette(n).ok()) {
+            kit.colours = palette;
         }
         let (own, values) = source.map(|s| (s.look, s.variables)).unwrap_or_default();
         let tune = style.graphics_for(portrait);

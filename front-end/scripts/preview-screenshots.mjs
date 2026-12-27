@@ -505,7 +505,8 @@ try {
     await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Clips" }).click();
     const clips = page.getByRole("listbox", { name: "Clips" });
     await clips.waitFor();
-    await clips.getByRole("option", { name: /Stunt attempts/ }).click();
+    // On its title: an open clip lists its versions (VAR-1), each with buttons.
+    await clips.getByRole("option", { name: /Stunt attempts/ }).click({ position: { x: 60, y: 16 } });
     await openTab("Inspector");
     await page.getByRole("tablist", { name: "Inspector page" }).getByRole("tab", { name: "Video" }).click();
     const look = page.getByRole("complementary", { name: "Short settings" });

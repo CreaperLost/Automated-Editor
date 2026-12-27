@@ -183,13 +183,9 @@ pub(crate) fn target_document<'a>(
     let Some(id) = short else {
         return Ok(std::borrow::Cow::Borrowed(base));
     };
-    let short = base
-        .shorts
-        .iter()
-        .find(|s| s.id == id)
-        .ok_or("That short no longer exists")?;
+    let short = crate::shorts::find(base, id)?;
     Ok(std::borrow::Cow::Owned(crate::shorts::short_timeline(
-        base, short,
+        base, &short,
     )?))
 }
 
@@ -2122,13 +2118,9 @@ pub fn project_check_of(
         }
         Some(id) => {
             let base = reader.document();
-            let short = base
-                .shorts
-                .iter()
-                .find(|s| s.id == id)
-                .ok_or("That short no longer exists")?;
+            let short = crate::shorts::find(base, id)?;
             short_document =
-                crate::shorts::short_document(base, short, has_speech_transcript(reader))?;
+                crate::shorts::short_document(base, &short, has_speech_transcript(reader))?;
             &short_document
         }
     };
@@ -2707,12 +2699,8 @@ pub fn project_short_export_impl(
     let reader = opened.as_ref().ok_or("No opened project")?;
     require_handle(reader, &project_handle)?;
     let base = &reader.history().current;
-    let short = base
-        .shorts
-        .iter()
-        .find(|s| s.id == short_id)
-        .ok_or("That short no longer exists")?;
-    let document = crate::shorts::short_document(base, short, has_speech_transcript(reader))?;
+    let short = crate::shorts::find(base, &short_id)?;
+    let document = crate::shorts::short_document(base, &short, has_speech_transcript(reader))?;
     let root = reader.root().to_path_buf();
     let stem = format!("{} - {}", reader.summary.name, short.title);
     let label = short.title.clone();
@@ -2827,13 +2815,9 @@ pub fn project_sound_effects_impl(
     let base = &reader.history().current;
     let document = match short_id.as_deref() {
         Some(id) => {
-            let short = base
-                .shorts
-                .iter()
-                .find(|s| s.id == id)
-                .ok_or("That short no longer exists")?;
-            crate::shorts::short_document(base, short, false)
-                .or_else(|_| crate::shorts::short_timeline(base, short))?
+            let short = crate::shorts::find(base, id)?;
+            crate::shorts::short_document(base, &short, false)
+                .or_else(|_| crate::shorts::short_timeline(base, &short))?
         }
         None => base.clone(),
     };
@@ -3557,11 +3541,9 @@ pub fn export_deliveries_impl(
         let document = match &request.short_id {
             None if request.vertical => Some(crate::shorts::vertical_document(base, transcribed)),
             None => Some(base.clone()),
-            Some(id) => base
-                .shorts
-                .iter()
-                .find(|s| &s.id == id)
-                .and_then(|short| crate::shorts::short_document(base, short, transcribed).ok()),
+            Some(id) => crate::shorts::find(base, id)
+                .ok()
+                .and_then(|short| crate::shorts::short_document(base, &short, transcribed).ok()),
         };
         let found = document.map(|document| {
             let inputs = crate::export::ExportInputs::capture(&root, &document);
@@ -3759,14 +3741,10 @@ pub fn export_file_impl(
         require_handle(reader, &project_handle)?;
         let base = &reader.history().current;
         let short = match &short_id {
-            Some(id) => Some(
-                base.shorts
-                    .iter()
-                    .find(|s| &s.id == id)
-                    .ok_or("That short no longer exists")?,
-            ),
+            Some(id) => Some(crate::shorts::find(base, id)?),
             None => None,
         };
+        let short = short.as_deref();
         let (stem, title) = match short {
             Some(short) => (
                 format!("{} - {}", reader.summary.name, short.title),
@@ -3909,14 +3887,10 @@ pub fn export_editor_impl(
         let base = &reader.history().current;
         let (stem, document) = match &short_id {
             Some(id) => {
-                let short = base
-                    .shorts
-                    .iter()
-                    .find(|s| &s.id == id)
-                    .ok_or("That short no longer exists")?;
+                let short = crate::shorts::find(base, id)?;
                 (
                     format!("{} - {}", reader.summary.name, short.title),
-                    crate::shorts::short_document(base, short, has_speech_transcript(reader))?,
+                    crate::shorts::short_document(base, &short, has_speech_transcript(reader))?,
                 )
             }
             None => (reader.summary.name.clone(), base.clone()),

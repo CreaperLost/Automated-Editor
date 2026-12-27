@@ -389,6 +389,8 @@ pub fn new_short(
         length_us: None,
         edited_start_us: None,
         edited_end_us: None,
+        versions: Vec::new(),
+        palette: None,
     };
     repick_camera(&mut short)?;
     Ok(short)

@@ -5127,8 +5127,9 @@ pub struct ExportArgs {
     #[serde(default)]
     pub wait: Option<bool>,
     /// Export vertical shorts or clips instead of the video: one's id or title, "shorts" (every
-    /// short made from a take), "clips" (every clip) or "all". They go next to the project,
-    /// named after it and the short (1080x1920), one after another.
+    /// short made from a take), "clips" (every clip) or "all"; a version's key (`clip-12~v2`)
+    /// or `clip-12~all` (its versions). They go next to the project, named after it and the
+    /// short (1080x1920), one after another.
     #[serde(default)]
     pub short: Option<String>,
     /// Stop the export with this job id (from `wait: false` or export_status) instead.
@@ -5308,6 +5309,31 @@ fn export_files(
 }
 
 /// The shorts `wanted` names (id or title), or all of them for "all", as (id, title).
+/// A version of a short by its key (`clip-12~v2`), or every version of one (`clip-12~all`), as
+/// (key, title) pairs: none when `wanted` names no version.
+fn versions_asked(ctx: &Ctx, wanted: &str) -> Result<Vec<(String, String)>, String> {
+    let Some((id, version)) = wanted.split_once(crate::shorts::VERSION_MARK) else {
+        return Ok(Vec::new());
+    };
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let Some(short) = document.shorts.iter().find(|s| s.id == id) else {
+            return Ok(Vec::new());
+        };
+        Ok(short
+            .versions
+            .iter()
+            .filter(|v| version == "all" || v.id == version)
+            .map(|v| {
+                (
+                    crate::shorts::version_key(short, v),
+                    format!("{} ({})", short.title, v.name),
+                )
+            })
+            .collect())
+    })
+}
+
 fn chosen_shorts(ctx: &Ctx, wanted: &str) -> Result<Vec<(String, String)>, String> {
     let shorts: Vec<(String, String, bool)> = with_reader(ctx.state, |reader| {
         Ok(reader
@@ -5333,12 +5359,17 @@ fn chosen_shorts(ctx: &Ctx, wanted: &str) -> Result<Vec<(String, String)>, Strin
         every(Some(false))
     } else {
         let shorts = every(None);
-        shorts
+        let found: Vec<(String, String)> = shorts
             .iter()
             .filter(|(id, title)| id == wanted || title.eq_ignore_ascii_case(wanted.trim()))
             .take(1)
             .cloned()
-            .collect()
+            .collect();
+        if found.is_empty() {
+            versions_asked(ctx, wanted.trim())?
+        } else {
+            found
+        }
     };
     if chosen.is_empty() {
         return Err(if shorts.is_empty() {

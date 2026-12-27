@@ -83,6 +83,10 @@ pub struct EditDocument {
     /// Set only on the document a short renders from: draw a split-screen vertical frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_layout: Option<crate::shorts::ShortLayout>,
+    /// Set only on the document a short's version renders from (VAR-1): the palette it wears
+    /// over its style's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
     /// Auto-zoom settings: how far zooms go, how many, how the camera follows.
     #[serde(default, skip_serializing_if = "crate::zoom::ZoomSettings::is_default")]
     pub zoom_settings: crate::zoom::ZoomSettings,
@@ -176,6 +180,7 @@ impl Default for EditDocument {
             parts: Vec::new(),
             pop_words: Vec::new(),
             short_layout: None,
+            palette: None,
             zoom_settings: Default::default(),
             style: default_style(),
             preset: default_preset(),
@@ -706,6 +711,9 @@ impl EditHistory {
         next.validate()?;
         if next.short_layout.is_some() {
             return Err("A project's own edit cannot use a short's split layout".into());
+        }
+        if next.palette.is_some() {
+            return Err("A project's own edit cannot wear a short version's colours".into());
         }
         next.revision = self
             .current

@@ -35,7 +35,10 @@ pub static TOOLS: [ToolDef; 2] = [
             with `clip` takes the video's cuts again (each piece's; its own cuts go). \
             Gameplay: pieces by time (`fromUs`/`toUs`) where nothing is said; `frame` with \
             `clip` (and `piece`) and `focusX`/`focusY`/`zoom` keeps a HUD out; `stack` with \
-            `title`, two `pieces` and `alignUs` makes a clip of them stacked, in step.",
+            `title`, two `pieces` and `alignUs` makes a clip of them stacked, in step. \
+            Only when the user asks for versions: `versions` with `clip`, hooks as `pieces` \
+            and/or `palettes` makes every hook in every palette over the clip's body (two and two \
+            make four); `remove` with a version's key.",
         schema: schema::<ClipsArgs>,
         read_only: false,
         run: clips,
@@ -221,13 +224,16 @@ pub enum ClipsOp {
     Frame,
     /// A new clip of two `pieces` stacked, lined up on `alignUs`.
     Stack,
+    /// Versions of `clip` (VAR-1): each hook in `pieces` with each of `palettes`, over its
+    /// body; neither lists them (changes nothing).
+    Versions,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ClipsArgs {
     /// list (default), create, find, range, add, trim, arrange, resync, rename, remove, lively,
-    /// frame or stack.
+    /// frame, stack or versions.
     #[serde(default)]
     pub op: ClipsOp,
     /// range, add, trim, arrange, resync, rename, remove: the clip's id or title.
@@ -287,6 +293,9 @@ pub struct ClipsArgs {
     /// Only this sound's words. Default: everything said in the edit.
     #[serde(default)]
     pub stream: Option<String>,
+    /// versions: colours parts (names from `parts`), each worn by every hook's version.
+    #[serde(default)]
+    pub palettes: Vec<String>,
 }
 
 /// One stretch of a clip gathered from anywhere: words, or a time range (edited
@@ -438,10 +447,214 @@ fn clips(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
         ClipsOp::Frame => frame_clip(ctx, args),
         ClipsOp::Stack => stack_clip(ctx, args),
+        ClipsOp::Versions => versions(ctx, args),
+        ClipsOp::Remove
+            if args
+                .clip
+                .as_deref()
+                .is_some_and(|c| c.contains(crate::shorts::VERSION_MARK)) =>
+        {
+            remove_versions(ctx, args.clip.as_deref().unwrap_or_default())
+        }
         ClipsOp::Range | ClipsOp::Resync | ClipsOp::Rename | ClipsOp::Remove => {
             change_clip(ctx, args)
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------
+// Versions (VAR-1)
+
+/// `clip`'s versions: made from its `pieces` (the hooks) and `palettes`, every hook in every
+/// palette, in place of the ones it had; with neither, listed.
+fn versions(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
+    let wanted = args
+        .clip
+        .as_deref()
+        .ok_or("Give `clip`: its id or title (`clips` lists them)")?;
+    let clip = named(ctx, wanted)?;
+    if args.pieces.is_empty() && args.palettes.is_empty() {
+        return text(version_lines(ctx, &clip)?.join("\n"));
+    }
+    if clip.take.is_some() && !args.pieces.is_empty() {
+        return Err(format!(
+            "\"{}\" is a short made from a take: its versions take other `palettes`, not \
+             hooks from the video",
+            clip.title
+        ));
+    }
+    let before = opened(ctx)?;
+    let asked: Vec<Stretch> = args
+        .pieces
+        .iter()
+        .map(|p| Stretch::of((&p.from_word, &p.to_word), (p.from_us, p.to_us)))
+        .collect::<Result<_, _>>()?;
+    let (speech, asset) = if asked.is_empty() {
+        (None, String::new())
+    } else {
+        speech_and_asset(ctx, args.stream.as_deref(), &asked)?
+    };
+    let palettes: Vec<(String, String)> = args
+        .palettes
+        .iter()
+        .map(|name| {
+            let name = name.trim();
+            crate::style::parts::palette(name)
+                .map(|p| (p.name.clone(), p.label.to_lowercase()))
+                .map_err(|_| format!("No palette \"{name}\": `parts` lists the colours"))
+        })
+        .collect::<Result<_, _>>()?;
+    let made = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let mut hooks: Vec<Option<(usize, crate::shorts::ShortPiece)>> = Vec::new();
+        for (n, stretch) in asked.iter().enumerate() {
+            let found = stretch.sources(reader, speech.as_ref(), &asset)?;
+            let [(media, a, b)] = found.as_slice() else {
+                return Err(format!("Hook {}: one recording must play all of it", n + 1));
+            };
+            hooks.push(Some((
+                n + 1,
+                crate::shorts::ShortPiece {
+                    media: Some(media.clone()),
+                    source_start_us: *a,
+                    source_end_us: *b,
+                    edited_start_us: None,
+                },
+            )));
+        }
+        if hooks.is_empty() {
+            hooks.push(None);
+        }
+        let colours: Vec<Option<&(String, String)>> = if palettes.is_empty() {
+            vec![None]
+        } else {
+            palettes.iter().map(Some).collect()
+        };
+        let count = hooks.len() * colours.len();
+        if count > crate::shorts::MAX_VERSIONS {
+            return Err(format!(
+                "That is {count} versions; make at most {}",
+                crate::shorts::MAX_VERSIONS
+            ));
+        }
+        let mut versions = Vec::with_capacity(count);
+        for hook in &hooks {
+            for palette in &colours {
+                let mut name = Vec::new();
+                if let Some((n, _)) = hook {
+                    name.push(format!("hook {n}"));
+                }
+                if let Some((_, label)) = palette {
+                    name.push(label.clone());
+                }
+                let version = crate::shorts::ShortVersion {
+                    id: format!("v{}", versions.len() + 1),
+                    name: name.join(", "),
+                    hook: hook.as_ref().map(|(_, piece)| piece.clone()),
+                    palette: palette.map(|(name, _)| name.clone()),
+                    length_us: None,
+                };
+                let short = crate::shorts::version_short(document, &clip, &version)?;
+                let length = crate::shorts::short_timeline(document, &short)?.duration_us();
+                if !(crate::shorts::MIN_SHORT_US..=crate::shorts::MAX_SHORT_US).contains(&length) {
+                    return Err(format!(
+                        "Version \"{}\" would be {:.1} s; a clip is 3 s to 3 min",
+                        version.name,
+                        length as f64 / 1e6
+                    ));
+                }
+                versions.push(version);
+            }
+        }
+        let mut shorts = document.shorts.clone();
+        let short = shorts
+            .iter_mut()
+            .find(|s| s.id == clip.id)
+            .ok_or("That clip no longer exists")?;
+        let replaced = std::mem::replace(&mut short.versions, versions).len();
+        Ok((shorts, replaced))
+    })?;
+    let (shorts, replaced) = made;
+    save(ctx, &before, shorts)?;
+    let now = named(ctx, &clip.id)?;
+    let mut lines = vec![format!(
+        "Made {} of \"{}\"{}. Each is built from it as it plays: a change to it reaches \
+         every one.",
+        plural(now.versions.len(), "version"),
+        now.title,
+        if replaced > 0 {
+            format!(" in place of its {replaced}")
+        } else {
+            String::new()
+        }
+    )];
+    lines.extend(version_lines(ctx, &now)?.into_iter().skip(1));
+    lines.push(
+        "Look at each with `storyboard` or `frame_render` (`short`: its key); `export` with \
+         `short` set to a key, or `<clip>~all` for all of them."
+            .into(),
+    );
+    text(applied(ctx, "clips", &before, lines)?)
+}
+
+/// `clip`'s versions, a line each: key, name, length.
+fn version_lines(ctx: &Ctx, clip: &Short) -> Result<Vec<String>, String> {
+    if clip.versions.is_empty() {
+        return Ok(vec![format!(
+            "\"{}\" has no versions: `versions` with `pieces` (hooks) and/or `palettes` makes \
+             them.",
+            clip.title
+        )]);
+    }
+    with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let mut lines = vec![format!(
+            "{} of \"{}\":",
+            plural(clip.versions.len(), "version"),
+            clip.title
+        )];
+        for version in &clip.versions {
+            let key = crate::shorts::version_key(clip, version);
+            let plays = crate::shorts::version_short(document, clip, version)
+                .and_then(|s| crate::shorts::short_timeline(document, &s));
+            lines.push(match plays {
+                Ok(timeline) => format!(
+                    "  {key} \"{}\", {:.1} s",
+                    version.name,
+                    timeline.duration_us() as f64 / 1e6
+                ),
+                Err(why) => format!("  {key} \"{}\": {why}", version.name),
+            });
+        }
+        Ok(lines)
+    })
+}
+
+/// Removes a version (`clip-12~v2`) or all of a clip's (`clip-12~all`).
+fn remove_versions(ctx: &Ctx, key: &str) -> Result<Vec<Output>, String> {
+    let before = opened(ctx)?;
+    let (id, version) = key
+        .split_once(crate::shorts::VERSION_MARK)
+        .ok_or("Give the version's key, as `versions` lists it")?;
+    let clip = named(ctx, id)?;
+    let (shorts, line) = change(ctx, &clip.id, |shorts, i| {
+        let versions = &mut shorts[i].versions;
+        let had = versions.len();
+        versions.retain(|v| version != "all" && v.id != version);
+        match had - versions.len() {
+            0 => Err(format!(
+                "\"{}\" has no version {version}: `versions` lists them",
+                clip.title
+            )),
+            n => Ok(format!(
+                "Removed {} of \"{}\".",
+                plural(n, "version"),
+                clip.title
+            )),
+        }
+    })?;
+    save(ctx, &before, shorts)?;
+    text(applied(ctx, "clips", &before, vec![line])?)
 }
 
 /// Numbers the myths of `clip` in the order it plays them; `None` when they already are.
@@ -559,8 +772,12 @@ fn list_clips(ctx: &Ctx) -> Result<Vec<Output>, String> {
         } else {
             format!(": {}", c.reason)
         };
+        let versions = match c.versions.len() {
+            0 => String::new(),
+            n => format!(", {}", plural(n, "version")),
+        };
         std::iter::once(format!(
-            "{} \"{}\"{idea}, {}, {}{notes}{reason}",
+            "{} \"{}\"{idea}, {}, {}{versions}{notes}{reason}",
             c.id,
             c.title,
             place,
