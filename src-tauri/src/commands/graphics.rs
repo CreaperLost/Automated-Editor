@@ -1314,6 +1314,96 @@ pub fn project_graphic_picture_web_impl(
     ))
 }
 
+/// A public web page at `url` taken into graphic `asset_id` as a website graphic (WEB-1): its
+/// picture, its lines, the address and the day, with the part `focus` (words on the page)
+/// boxed and the lines read aloud in `words` (times from the graphic's start) lit as they are
+/// said. Takes up to a minute (the page loads in the renderer's browser, with no sign-in).
+pub fn project_graphic_site_impl(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    asset_id: String,
+    url: &str,
+    focus: Option<&str>,
+    words: &[(u64, String)],
+) -> Result<(PictureBrought, Vec<String>), String> {
+    let (dir, _, _, _) = picture_target(state, &project_handle, &asset_id)?;
+    let declared = graphics::declarations(&dir).unwrap_or_default();
+    if !declared.iter().any(|d| d.id == "lines") || !declared.iter().any(|d| d.id == "focus") {
+        return Err(format!(
+            "Graphic {asset_id} is not a website graphic: add one with template `website`"
+        ));
+    }
+    let address = graphics::site::public_address(url)?;
+    let host = address.host_str().unwrap_or("page").replace('.', "-");
+    let src = graphics::pictures::free_path(&dir, "site", &host, "jpg");
+    // Taken into a folder of its own first: the graphic changes only once it all worked.
+    let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let site = graphics::site::capture(address.as_str(), work.path(), &src)?;
+    let bytes = std::fs::read(work.path().join(&src)).map_err(|e| e.to_string())?;
+    let mut notes = Vec::new();
+    let values = graphics::site::values(&site, focus, words, &mut notes)?;
+    let mut values = values;
+    values.insert(
+        "size".into(),
+        Value::String(format!("{} {}", site.width, site.height)),
+    );
+    let record = serde_json::to_vec_pretty(&site).map_err(|e| e.to_string())?;
+    let picture = graphics::pictures::Picture {
+        file: src.clone(),
+        origin: graphics::pictures::Origin::Web,
+        source: format!(
+            "Screenshot: {}, {}",
+            graphics::site::shown_address(&site.url),
+            graphics::site::shown_date(&site.taken)
+        ),
+        from: Some(site.url.clone()),
+        brief: None,
+        model: None,
+        cost_usd: None,
+        licence: Some("Screenshot of a public page".into()),
+        page: Some(site.url.clone()),
+        mark: None,
+    };
+    let _guard = state.command_lock.lock();
+    let mut opened = state.opened_project.lock();
+    let reader = opened.as_mut().ok_or("No opened project")?;
+    require_handle(reader, &project_handle)?;
+    let asset = graphic_asset(reader, &asset_id)?;
+    if reader.history().current.revision != expected_revision {
+        return Err("Stale edit revision".into());
+    }
+    let before = reader.keep_graphic_files(&asset.id)?;
+    graphics::write_file(&dir, &src, &bytes)?;
+    graphics::write_file(&dir, graphics::site::FILE, &record)?;
+    let pictures = graphics::pictures::record_with(&dir, picture)?;
+    graphics::write_file(&dir, graphics::pictures::RECORD, &pictures)?;
+    let mut source = graphics::read_source(&dir)?;
+    source.variables.extend(values);
+    graphics::write_source(&dir, &source)?;
+    let label = format!(
+        "Bring the page {} into graphic \"{}\"",
+        graphics::site::shown_address(&site.url),
+        asset.name
+    );
+    let project =
+        reader.commit_graphic_files(expected_revision, vec![(asset.id, before)], None, label)?;
+    if !site.title.is_empty() {
+        notes.insert(0, format!("Taken: \"{}\".", site.title));
+    }
+    Ok((
+        PictureBrought {
+            project,
+            src,
+            width: site.width,
+            height: site.height,
+            cost_usd: None,
+            shown: true,
+        },
+        notes,
+    ))
+}
+
 /// An illustration of `brief` drawn in the graphic's look, at the video's shape, by an image
 /// model on the user's OpenRouter key, brought into graphic `asset_id` (FCL-6). Paid: about
 /// 4 cents with the default model. With `mark` (FCL-16) it stands in for the real person, place

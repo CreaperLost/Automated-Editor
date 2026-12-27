@@ -124,7 +124,9 @@ screenshot or the user's picture comes in the same way (`use` with `file` and `s
 credit, "" for the user's own). `draw` (paid) makes an illustration in the look where no library
 picture fits; it is never shown as a real screen, product or event. Into a `picture` part, `use`
 and `draw` set its picture and its depth map: the camera pushes in slowly in 3D (`push` 0 holds
-it flat).
+it flat). A public web page the speaker talks about or reads aloud goes in a `website` graphic
+placed over those words: then `use` with `site` (its address) and `focus` (the part, in the
+page's own words); the app takes the page and boxes the part, and lights each line read aloud.
 
 <!-- own -->
 Build a composition of your own in three passes. First the stills: every element at its final

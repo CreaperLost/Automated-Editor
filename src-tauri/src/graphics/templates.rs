@@ -89,6 +89,7 @@ impl Template {
             "share-grid" => "Show how rare or common something is",
             "in-and-out" => "Show what a tool makes from what",
             "video-page" => "Ask for a like or subscribe inside a video page",
+            "website" => "Show a web page and the part being talked about",
             "blank" => "Start a graphic of your own",
             _ => "",
         }
@@ -176,6 +177,14 @@ impl Template {
             "share-grid" => &["tutorial", "explainer", "story", "number", "share"],
             "in-and-out" => &["tutorial", "explainer", "ai", "picture", "flow"],
             "video-page" => &["any", "overlay", "like", "subscribe"],
+            "website" => &[
+                "tutorial",
+                "explainer",
+                "story",
+                "website",
+                "page",
+                "picture",
+            ],
             _ => &[],
         }
     }
@@ -241,6 +250,7 @@ const ASK: Option<Sound> = one("click", "click-soft", 1100, SOUND_DB);
 /// bar). `blank` is not here: a graphic of the agent's own takes [`own_sound`].
 const SOUNDS: &[(&str, Option<Sound>)] = &[
     ("title", CARD),
+    ("website", CARD),
     ("step", CARD),
     ("shortcut", CARD),
     ("key-point", CARD),
@@ -806,6 +816,16 @@ static TEMPLATES: &[Template] = &[
         "The video itself shrinks into the player of a drawn page, a cursor presses like and \
          subscribe (`ask`) on `cue`, and it grows back. Put in the channel's own name and the \
          video's title. Comes in and leaves by itself."
+    ),
+    template!(
+        "website",
+        "Website",
+        8000,
+        "A public web page in a browser window, its address and the day it was taken in the \
+         bar: it scrolls, zooms to the part being talked about and boxes it, and each line \
+         read aloud lights up as it is said. `library` `kind: image` `use` with `site` (the \
+         address) and `focus` (words on the page) takes the page and sets everything; place \
+         it over the words that talk about or read the page first."
     ),
     template!(
         "blank",
