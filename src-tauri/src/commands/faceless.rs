@@ -400,6 +400,7 @@ pub fn faceless_create_in(
             preset.name
         )
     })?;
+    fits_the_format(&preset, format)?;
     let made = faceless_made_impl();
     let already_made = links
         .iter()
@@ -421,6 +422,47 @@ pub fn faceless_create_in(
         production,
         already_made,
     })
+}
+
+/// Refuses a preset made for the other shape: the other format's explainer, or one whose frame
+/// is fixed to the other side (Stickman long for a short would make a 16:9 short). The
+/// Faceless page leaves these out the same way (`genresFor`).
+fn fits_the_format(preset: &crate::preset::Preset, format: Format) -> Result<(), String> {
+    let (other, explainer) = match format {
+        Format::Long => (crate::preset::FACELESS_SHORT, crate::preset::FACELESS_LONG),
+        Format::Short => (crate::preset::FACELESS_LONG, crate::preset::FACELESS_SHORT),
+    };
+    let frame = preset
+        .values
+        .get("layout")
+        .and_then(|l| l.get("aspectRatio"))
+        .and_then(serde_json::Value::as_str);
+    let wrong = preset.name == other || frame.is_some_and(|f| f != format.aspect_ratio());
+    if !wrong {
+        return Ok(());
+    }
+    let shape = if format == Format::Long {
+        "short"
+    } else {
+        "long"
+    };
+    let theirs = if format == Format::Long {
+        "long"
+    } else {
+        "short"
+    };
+    // "Stickman long" ↔ "Stickman short", when the other one exists.
+    let twin = preset
+        .name
+        .strip_suffix(&format!(" {shape}"))
+        .map(|base| format!("{base} {theirs}"))
+        .filter(|name| crate::preset::store::cached(name).is_some())
+        .unwrap_or_else(|| explainer.to_string());
+    Err(format!(
+        "Preset {} is made for a {shape} video, so a {theirs} one can't use it. Give `preset` \
+         \"{twin}\", or `format` {shape}.",
+        preset.name
+    ))
 }
 
 /// The open project's production; `None` when no project is open or it is an ordinary one.
@@ -1501,6 +1543,36 @@ mod tests {
             crate::fixtures::generate_pcm16_wav(48_000, 1, &samples),
         )
         .unwrap();
+    }
+
+    /// GEN-5 review: a production of one shape never takes a preset fixed to the other.
+    #[test]
+    fn a_preset_for_the_other_shape_is_refused() {
+        let preset = |name: &str| {
+            crate::preset::builtin()
+                .into_iter()
+                .find(|p| p.name == name)
+                .unwrap()
+        };
+        let long = preset(crate::preset::STICKMAN_LONG);
+        let short = preset(crate::preset::STICKMAN_SHORT);
+        assert!(fits_the_format(&long, Format::Long).is_ok());
+        assert!(fits_the_format(&short, Format::Short).is_ok());
+        let wrong = fits_the_format(&long, Format::Short).unwrap_err();
+        assert!(
+            wrong.contains("\"Stickman short\", or `format` long"),
+            "{wrong}"
+        );
+        let wrong = fits_the_format(&short, Format::Long).unwrap_err();
+        assert!(
+            wrong.contains("\"Stickman long\", or `format` short"),
+            "{wrong}"
+        );
+        // The explainers: Faceless long sets no frame, but is still the long one.
+        let explainer = preset(crate::preset::FACELESS_LONG);
+        let wrong = fits_the_format(&explainer, Format::Short).unwrap_err();
+        assert!(wrong.contains("\"Faceless short\""), "{wrong}");
+        assert!(fits_the_format(&preset(crate::preset::FACELESS_SHORT), Format::Short).is_ok());
     }
 
     #[test]
