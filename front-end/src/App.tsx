@@ -9,6 +9,7 @@ import { StatusBar } from "./components/navigation/StatusBar";
 import { SideBar } from "./components/navigation/SideBar";
 import { OverEditor, Page } from "./components/navigation/Page";
 import { HomePage, NewVideoMenu, type NewVideoActions } from "./components/home/HomePage";
+import type { LiveGoes } from "./components/live/LivePage";
 import { RecordingPill } from "./components/record/RecordingPill";
 import { followRecorder } from "./stores/recorderStore";
 import { Button, Notice, cn } from "./components/ui";
@@ -48,6 +49,7 @@ const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWi
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
 const PublishPage = React.lazy(() => import("./components/publish/PublishPage").then((m) => ({ default: m.PublishPage })));
 const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
+const LivePage = React.lazy(() => import("./components/live/LivePage").then((m) => ({ default: m.LivePage })));
 const IdeasPage = React.lazy(() => import("./components/ideas/IdeasPage").then((m) => ({ default: m.IdeasPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
@@ -227,6 +229,21 @@ export const App: React.FC = () => {
     const handle = useProjectStore.getState().openedProject?.projectHandle;
     if (goes === "upload" && handle) useExportPage.getState().show(handle, ["video"], 2);
     go(goes === "record" ? "record" : "edit");
+  };
+
+  /** The Live page's stream, open, with Live still showing; null when it could not open. */
+  const openStream = async (video: HomeVideo) => {
+    const open = useProjectStore.getState();
+    if (!(open.openedProject && open.projectPath && samePath(open.projectPath, video.path))) {
+      if (!(await openPath(video.path))) return null;
+      go("live");
+    }
+    return useProjectStore.getState().openedProject;
+  };
+  const goToStream = async (video: HomeVideo, goes: LiveGoes) => {
+    if (!(await openStream(video))) return;
+    if (goes === "clips") useWorkspaceStore.getState().setWorkspace("clips");
+    go(goes === "thumbnails" ? "thumbnails" : "edit");
   };
 
   const handleOpenFolder = async () => {
@@ -450,6 +467,13 @@ export const App: React.FC = () => {
                       .then((production) => go(production ? "edit" : "record"));
                   }}
                 />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "live" && (
+            <OverEditor key="live" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <LivePage onOpen={openStream} onGo={(video, goes) => void goToStream(video, goes)} />
               </Suspense>
             </OverEditor>
           )}
