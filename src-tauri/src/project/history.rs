@@ -90,6 +90,10 @@ thread_local! {
 /// Runs `change` with every step it makes on this thread joined into one undo step: one call
 /// that changes several things at once.
 pub fn as_one_step<T>(change: impl FnOnce() -> T) -> T {
+    // Inside one already, its steps stay that one.
+    if ONE_STEP.with(|g| g.borrow().is_some()) {
+        return change();
+    }
     struct Reset(Option<String>);
     impl Drop for Reset {
         fn drop(&mut self) {

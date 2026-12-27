@@ -76,6 +76,7 @@ pub mod sound_library;
 pub mod source_notes;
 pub mod source_search;
 pub mod spend;
+pub mod stale;
 pub mod stock;
 pub mod style;
 pub mod suggestions;
