@@ -237,7 +237,11 @@ pub fn transcript_run_impl(
     let dir = config_dir();
     let mut config = settings::load_settings(&dir);
     config.provider = with.provider.unwrap_or(config.provider);
-    config.language = with.language.unwrap_or(config.language);
+    // A video of a channel is spoken in the channel's language, unless the call says another.
+    config.language = with
+        .language
+        .or_else(|| crate::channels::language_of(&dir, &ctx.root))
+        .unwrap_or(config.language);
     config.validate()?;
     // The script's names are spelled its way in this project; the user's own terms come first.
     // A script that can't be read is no reason not to transcribe.

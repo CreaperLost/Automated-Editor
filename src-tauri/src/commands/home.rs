@@ -116,7 +116,7 @@ mod tests {
         let second = crate::smoke::recording(&dir.path().join("b"));
         let state = AppState::new();
         let home = dir.path().join("projects").to_string_lossy().into_owned();
-        let made = create_project_impl(&state, "Parts", Some(&home), None).unwrap();
+        let made = create_project_impl(&state, "Parts", Some(&home), None, None).unwrap();
         let handle = made.project_handle.clone();
         let add = |path: &Path| {
             project_recording_add_impl(&state, handle.clone(), path.to_string_lossy().into_owned())

@@ -21,7 +21,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 3. Styles, and copying them from videos | [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
-| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-8](transition-to-aero-studio.md#stu-8) (STU-9 [built 27 Dec](architecture.md#stu-9-built); George sorts his existing videos into channels once) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
 | 9. Ideas and research | [TRK-7](transition-to-aero-studio.md#trk) (TRK-1 to 3, 5 and 6 [built 27 Dec](architecture.md#trk-built), TRK-4 [too](architecture.md#trk-4-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |

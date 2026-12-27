@@ -8,6 +8,7 @@ import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotReco
 import type { OpenedProject, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { activeSession, useRecorder } from "../../stores/recorderStore";
+import { pickedChannelId } from "../../stores/channelStore";
 import { FolderPicture } from "../home/FolderPicture";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, Fold, IconButton, Menu, Notice, Segmented, Switch, cn } from "../ui";
@@ -285,7 +286,7 @@ export const RecordPage: React.FC<{
       const handle = useProjectStore.getState().openedProject?.projectHandle;
       if (handle) await useProjectStore.getState().applyOpenedProject(await api.projectRecordingAdd(handle, recording.path));
     });
-  const makeVideo = (recording: RecordingFile) => act(recording, async () => onOpened(await api.projectCreate(recording.name, undefined, recording.path)));
+  const makeVideo = (recording: RecordingFile) => act(recording, async () => onOpened(await api.projectCreate(recording.name, undefined, recording.path, pickedChannelId())));
 
   return (
     <Page

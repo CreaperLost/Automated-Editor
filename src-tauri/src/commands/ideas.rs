@@ -55,8 +55,15 @@ pub fn idea_make_impl(
     if let Some(made) = page::made_project(&root, profile, title) {
         return super::open_project_impl(state, made.to_string_lossy().into_owned());
     }
-    let folder =
-        crate::project::folder::create_project_folder(&super::default_projects_dir(), title, None)?;
+    // The video belongs to the channel whose ideas these are (STU-9).
+    let channel =
+        crate::channels::with_profile(&crate::transcript::settings::config_dir(), profile);
+    let folder = crate::project::folder::create_project_folder_in(
+        &super::default_projects_dir(),
+        title,
+        None,
+        channel.as_ref().map(|c| c.id.as_str()),
+    )?;
     let made = page::made_into(&root, profile, title, &folder)
         .and_then(|_| super::open_project_impl(state, folder.to_string_lossy().into_owned()));
     made.inspect_err(|_| {

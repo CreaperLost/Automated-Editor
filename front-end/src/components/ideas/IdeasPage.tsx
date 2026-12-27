@@ -4,7 +4,9 @@ import { api } from "../../lib/ipc";
 import { errorMessage } from "../../lib/format";
 import { ageText, filterVideos, lengthOf, ratioTone, refreshedText, timesText, viewsText, type VideoFilter } from "../../lib/ideas";
 import type { Idea, IdeaStatus, IdeasChannel, IdeasFormat, IdeasPage as Page_, IdeasVideo, OpenedProject } from "../../lib/types";
+import { usePickedChannel } from "../../stores/channelStore";
 import { useJobsStore } from "../../stores/jobsStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, IconButton, Menu, Notice, Segmented, Tabs, cn, type MenuEntry } from "../ui";
 
@@ -211,7 +213,15 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
         .catch((e) => setError(errorMessage(e))),
     [],
   );
-  useEffect(() => void load(), [load]);
+  // A channel picked shows its own research only (STU-9); one with none shows nothing.
+  const channel = usePickedChannel();
+  const channelProfile = channel?.profile;
+  const noResearch = !!channel && !channelProfile;
+  const openSettings = useSettingsWindow((s) => s.openSettings);
+  useEffect(() => {
+    if (noResearch) setPage(null);
+    else void load(channelProfile);
+  }, [load, channelProfile, noResearch]);
 
   const refresh = async () => {
     if (!page) return;
@@ -259,11 +269,11 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
   return (
     <Page
       title="Ideas"
-      detail={page ? `${page.title}: ${page.channels.length} channels followed${when ? `. ${when}` : ""}` : "What to make next"}
+      detail={page ? `${channel ? `${channel.name}, from ` : ""}${page.title}: ${page.channels.length} channels followed${when ? `. ${when}` : ""}` : "What to make next"}
       actions={
         page && (
           <>
-            {page.profiles.length > 1 && (
+            {page.profiles.length > 1 && !channel && (
               <select aria-label="Niche" className="ui-field" value={slug} onChange={(e) => void load(e.target.value)}>
                 {page.profiles.map((p) => (
                   <option key={p.slug} value={p.slug}>
@@ -300,6 +310,14 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
         {said && (
           <Notice tone="accent" onDismiss={() => setSaid(null)} className="rounded-control border">
             {said}
+          </Notice>
+        )}
+        {noResearch && channel && (
+          <Notice tone="suggest" className="rounded-control border">
+            {channel.name} follows no channels yet, so it has no ideas here.{" "}
+            <button type="button" className="underline" onClick={() => openSettings("channels")}>
+              Pick its research in Settings › Channels
+            </button>
           </Notice>
         )}
         {page && !page.refreshed && !refreshing && (

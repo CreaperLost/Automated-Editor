@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { FilePlus2, Film, FolderOpen, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import type { OpenedProject } from "../../lib/types";
+import { pickedChannelId } from "../../stores/channelStore";
 import { DialogBackdrop } from "../ui";
 
 interface NewProjectDialogProps {
@@ -59,7 +60,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
     setBusy(true);
     setError(undefined);
     try {
-      onCreated(await api.projectCreate(name.trim(), location, withRecording ? recording : undefined));
+      onCreated(await api.projectCreate(name.trim(), location, withRecording ? recording : undefined, pickedChannelId()));
     } catch (err) {
       setError(String(err));
     } finally {

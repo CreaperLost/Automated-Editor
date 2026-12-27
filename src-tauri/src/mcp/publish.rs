@@ -193,8 +193,10 @@ fn describe(view: &pc::PackageView) -> String {
     out
 }
 
-fn channel(ask: bool) -> String {
-    pc::upload_channel(ask).unwrap_or("no channel yet (File, Settings, Accounts)".into())
+fn channel(ctx: &Ctx, handle: &str, ask: bool) -> String {
+    let root = pc::project_root(ctx.state, handle).ok();
+    pc::upload_channel(ask, root.as_deref())
+        .unwrap_or("no channel yet (File, Settings, Accounts)".into())
 }
 
 fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -209,7 +211,7 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         PublishOp::Read => text(format!(
             "{}\nUploads go to: {}.",
             describe_full(&pc::publish_package_impl(ctx.state, handle, target)?),
-            channel(false)
+            channel(ctx, handle, false)
         )),
         PublishOp::Set => {
             let change = args.package.ok_or("Give `package`")?;
@@ -287,7 +289,7 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                     "Not uploaded yet. The page with the finished video, thumbnail, title, \
                      description and channel ({}) is open in the app: tell the user to look it \
                      over and press Upload. `uploads` says when it is up.",
-                    channel(true)
+                    channel(ctx, handle, true)
                 ));
             }
             let upload =
@@ -296,7 +298,7 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 })?;
             text(format!(
                 "Uploaded to {}: {}{}{}. AI label and the ads setting can be checked in YouTube Studio.",
-                channel(true),
+                channel(ctx, handle, true),
                 upload.status,
                 upload
                     .visibility

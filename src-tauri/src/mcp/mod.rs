@@ -1721,7 +1721,8 @@ mod tests {
         // 27 Dec (FTG-5): `transcribe` `from`; 56,700.
         // 27 Dec (LOOP-1): `library` presets and styles `op: suggest`; 56,800.
         // 27 Dec (WEB-1): `library` image `site` and `focus` (a website as B-roll), 57,050; 57,100.
+        // 27 Dec (STU-9): `create` `channel`; 57,200.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 57_100, "the tool list grew to {size} characters");
+        assert!(size < 57_200, "the tool list grew to {size} characters");
     }
 }

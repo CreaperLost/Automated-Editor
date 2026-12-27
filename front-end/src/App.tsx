@@ -24,6 +24,7 @@ import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
 import { api } from "./lib/ipc";
+import { pickedChannelId } from "./stores/channelStore";
 import { ExportSettings, ExportStatus, FacelessCreated, HomeVideo, OpenedProject } from "./lib/types";
 import { listenTo } from "./lib/windowSync";
 import { useFacelessStore } from "./stores/facelessStore";
@@ -321,6 +322,9 @@ export const App: React.FC = () => {
 
   const onFacelessCreated = (created: FacelessCreated) => {
     loadOpenedProject(created.opened, created.production.path);
+    // It belongs to the channel picked; a faceless genre keeps its own look.
+    const channel = pickedChannelId();
+    if (channel) void api.projectChannelSet(created.production.path, channel).catch((err) => setError(String(err)));
     setExportDestination("");
     setFacelessHome(false);
     if (created.alreadyMade) {

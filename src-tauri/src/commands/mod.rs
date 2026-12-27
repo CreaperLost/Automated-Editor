@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+pub mod channels;
 pub mod characters;
 pub mod clip_graphics;
 pub mod effects;
@@ -1019,11 +1020,12 @@ mod tests {
             "Desk",
             Some(&location),
             Some(&broken.to_string_lossy()),
+            None,
         )
         .unwrap_err();
         assert!(error.contains("not made"), "{error}");
         assert!(!dir.path().join("Desk").exists());
-        let made = create_project_impl(&state, "Desk", Some(&location), None).unwrap();
+        let made = create_project_impl(&state, "Desk", Some(&location), None, None).unwrap();
         assert_eq!(made.name, "Desk");
         assert!(dir.path().join("Desk").is_dir());
     }
@@ -1060,15 +1062,17 @@ pub fn create_project_impl(
     name: &str,
     location: Option<&str>,
     recording: Option<&str>,
+    channel: Option<&str>,
 ) -> Result<OpenedProject, String> {
     let parent = location
         .filter(|path| !path.trim().is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(default_projects_dir);
-    let folder = crate::project::folder::create_project_folder(
+    let folder = crate::project::folder::create_project_folder_in(
         &parent,
         name,
         recording.map(std::path::Path::new),
+        channel.filter(|id| !id.is_empty()),
     )?;
     open_project_impl(state, folder.to_string_lossy().into_owned()).map_err(|error| {
         let _ = std::fs::remove_dir_all(&folder);

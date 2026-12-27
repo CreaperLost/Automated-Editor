@@ -61,6 +61,9 @@ pub struct HomeVideo {
     /// `long` or `short`, for a faceless video.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faceless: Option<&'static str>,
+    /// The channel it belongs to (STU-9), by id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 /// The parts of `project.json` Home needs; the rest is skipped, so a list of projects reads
@@ -233,6 +236,7 @@ pub fn video(root: &Path) -> Option<HomeVideo> {
         visibility: upload.as_ref().and_then(|u| u.visibility.clone()),
         upload: upload.map(|u| u.status),
         faceless: production.map(|p| p.format.label()),
+        channel: file.channel,
     })
 }
 
@@ -292,6 +296,7 @@ pub fn videos(parents: &[PathBuf], recent: &[String]) -> Vec<HomeVideo> {
             upload: None,
             visibility: None,
             faceless: None,
+            channel: None,
         }));
     }
     found.sort_by_key(|v| (v.missing, std::cmp::Reverse(v.changed_at_ms)));

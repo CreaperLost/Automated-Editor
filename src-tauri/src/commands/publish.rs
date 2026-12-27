@@ -27,7 +27,7 @@ const OTHER_PROJECT: &str =
 
 /// The folder of project `handle`, while it is the open one. A call made for a project that is
 /// no longer open is refused rather than applied to the one open now.
-pub(super) fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_root(state: &AppState, handle: &str) -> Result<PathBuf, String> {
     with_root(state, handle, |root| Ok(root.to_path_buf()))
 }
 
@@ -239,8 +239,22 @@ pub fn publish_mark_agent_impl(
     })
 }
 
-/// The channel uploads go to, by the name read last; `ask` Zernio when it is not known.
-pub fn upload_channel(ask: bool) -> Option<String> {
+/// The channel uploads go to, by the name read last; `ask` Zernio when it is not known. A
+/// video of a channel with its own YouTube account goes there, named with the channel.
+pub fn upload_channel(ask: bool, root: Option<&Path>) -> Option<String> {
+    if let Some(channel) = root
+        .and_then(crate::channels::of_project)
+        .and_then(|id| crate::channels::get(&config(), &id))
+    {
+        if channel.accounts.youtube.is_some() {
+            let name = channel
+                .accounts
+                .youtube_name
+                .as_deref()
+                .unwrap_or("its YouTube account");
+            return Some(format!("{name} (the channel {})", channel.name));
+        }
+    }
     let settings = publish::settings(&config());
     settings.channel?;
     Some(settings.channel_name.unwrap_or_else(|| {
@@ -510,9 +524,11 @@ pub fn publish_upload_impl(
     let root = project_root(state, project_handle)?;
     let (key, _) = key().ok_or("Connect Zernio first: File → Accounts")?;
     let settings = publish::settings(&config());
-    let channel = settings
-        .channel
-        .clone()
+    // A video of a channel goes to that channel's YouTube account, when it names one (STU-9).
+    let channel = crate::channels::of_project(&root)
+        .and_then(|id| crate::channels::get(&config(), &id))
+        .and_then(|c| c.accounts.youtube)
+        .or_else(|| settings.channel.clone())
         .ok_or("Pick the YouTube channel first: File → Accounts")?;
     let web = zernio::Web::new(key)?;
     let client = zernio::Client { http: &web };
