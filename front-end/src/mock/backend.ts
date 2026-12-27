@@ -766,12 +766,22 @@ function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
   return { target: "video", drawings: structuredClone(drawings), title: packages.video.title, style: "App", canDraw: true, priceUsd: 0.04 };
 }
 
+/** The videos of the channel a link in Grab lists. */
+const CHANNEL_TITLES = ["I drove across the whole map", "Every secret in the new city", "I tried the hardest heist", "100 days in the desert", "The fastest car in the game", "Breaking every rule for 24 hours", "I found the hidden island", "Racing a plane with a bike"];
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd.startsWith("thumbnail_")) return thumbnailAnswer(cmd, args);
   if (cmd === "photo_add_link") {
     const video = /[\w-]{11}(?=$|[?&])/.exec(String(args.url))?.[0];
     if (!video) throw "Paste the link of a YouTube video";
-    return photoAdded(`grabbed-${video.toLowerCase()}`, "Sample Channel: I drove across the whole map", "look", quote2);
+    const fromChannel = CHANNEL_TITLES[Number(/^sample(\d)/.exec(video)?.[1] ?? NaN)];
+    return photoAdded(`grabbed-${video.toLowerCase()}`, `Sample Channel: ${fromChannel ?? "I drove across the whole map"}`, "look", quote2);
+  }
+  if (cmd === "photo_channel") {
+    return {
+      name: "Sample Channel",
+      videos: CHANNEL_TITLES.map((title, i) => ({ id: `sample${i}abcd`.slice(0, 11), title, published: `2026-12-${String(24 - i * 3).padStart(2, "0")}T17:00:00+00:00`, views: Math.round(2_400_000 / (i + 1)), preview: [quote0, quote1, quote2, quote3][i % 4] })),
+    };
   }
   if (cmd === "photo_change") {
     const from = photos.find((p) => p.id === args.id);

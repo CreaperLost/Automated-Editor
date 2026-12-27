@@ -1856,6 +1856,22 @@ export interface Photo {
   sheet?: string;
 }
 
+/** A YouTube channel's latest videos, to pick thumbnails from (PUB-3). */
+export interface Channel {
+  name: string;
+  videos: ChannelVideo[];
+}
+
+export interface ChannelVideo {
+  id: string;
+  title: string;
+  /** When it came out (RFC 3339). */
+  published: string;
+  views?: number;
+  /** A small thumbnail to pick by. */
+  preview: string;
+}
+
 /** A character to draw from several sides on one gray picture. */
 export interface SheetAsk {
   name: string;

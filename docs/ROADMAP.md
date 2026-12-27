@@ -213,7 +213,7 @@ George's go came on 25 December: first the menu, then recording in the app.
   - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
     Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
     thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
-  - Fill the styles to copy from a whole channel (one video's link and files work).
+  - A channel's link in Grab (26 Dec, built): try it on a channel he copies from, and say whether its latest 15 videos are enough or the most watched are wanted.
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.
 - <a id="pub-2"></a>**PUB-2, uploads.** The first private upload worked on 23 Dec. Left: a scheduled one, and a retry and
