@@ -1057,7 +1057,8 @@ pub struct Bed {
 /// level for it. With the song's `beats` (SND-8) it starts on a bar, repeats from bar to bar and
 /// ends on a bar, up to [`MAX_EARLY_END_US`] early. `hard` (MUS-1): it comes in at full and
 /// stops dead at `until_us`, for a stop on a fall or a crash: no fade but a click's worth, and
-/// no early end on a bar. A new track takes an id not in `taken`.
+/// no early end on a bar. `to_next`: more music starts at `until_us`, so it plays to there
+/// (no early end) and fades into the next. A new track takes an id not in `taken`.
 #[allow(clippy::too_many_arguments)]
 pub fn place(
     document: &EditDocument,
@@ -1067,6 +1068,7 @@ pub fn place(
     at_us: u64,
     until_us: Option<u64>,
     hard: bool,
+    to_next: bool,
     taken: &[String],
 ) -> Result<(EditDocument, Bed), String> {
     use crate::sequence::edit::{apply_reserving, SequenceEdit};
@@ -1121,9 +1123,10 @@ pub fn place(
     let mut at = start;
     while at < end {
         let mut len = piece.min(end - at);
-        // The last piece: cut back to a bar so the song ends on one.
+        // The last piece: cut back to a bar so the song ends on one, unless more music
+        // starts where this ends (it would leave a hole of up to 4 s).
         if let Some(bar) = grid
-            .filter(|_| len < piece && !hard)
+            .filter(|_| len < piece && !hard && !to_next)
             .and_then(|g| g.bar_at_or_before(from + len))
             .filter(|&bar| from + len - bar <= MAX_EARLY_END_US)
         {
@@ -1224,6 +1227,8 @@ pub struct ScorePiece {
     pub start_us: u64,
     pub end_us: u64,
     pub hard: bool,
+    /// The next piece starts where this one ends: it plays to its end, not back to a bar.
+    pub to_next: bool,
 }
 
 /// Music comes back this long after a fail with no verdict after it in its mood.
@@ -1256,6 +1261,7 @@ pub fn score(moods: &[u64], end_us: u64, fails: &[u64], verdicts: &[u64]) -> Vec
                     start_us: at,
                     end_us: fail,
                     hard: true,
+                    to_next: false,
                 });
             }
             at = verdicts
@@ -1272,7 +1278,13 @@ pub fn score(moods: &[u64], end_us: u64, fails: &[u64], verdicts: &[u64]) -> Vec
                 start_us: at,
                 end_us: to,
                 hard: hard_in,
+                to_next: false,
             });
+        }
+    }
+    for n in 1..out.len() {
+        if out[n].start_us == out[n - 1].end_us {
+            out[n - 1].to_next = true;
         }
     }
     out
@@ -1299,10 +1311,16 @@ mod tests {
                 (1, 84, 120, true)
             ]
         );
+        // Only the pieces another one follows at once play to their end: calm into tense at
+        // 60 s, tense into the 80 s fail.
+        let to_next: Vec<bool> = pieces.iter().map(|p| p.to_next).collect();
+        assert_eq!(to_next, [false, true, false, false]);
         // No fails: one piece a mood, faded.
         let calm = score(&[5 * S], 30 * S, &[], &[]);
         assert_eq!(calm.len(), 1);
-        assert!(!calm[0].hard && calm[0].start_us == 5 * S);
+        assert!(!calm[0].hard && calm[0].start_us == 5 * S && !calm[0].to_next);
+        let two = score(&[0, 20 * S], 40 * S, &[], &[]);
+        assert!(two[0].to_next && !two[1].to_next);
     }
 
     use super::*;
@@ -1417,6 +1435,7 @@ mod tests {
             0,
             None,
             false,
+            false,
             &[],
         )
         .unwrap();
@@ -1445,9 +1464,41 @@ mod tests {
         assert_eq!(clips[1].mix.fade_in_us, BAR_JOIN_FADE_US);
         assert_eq!(clips[2].mix.fade_out_us, FADE_OUT_US);
         // With no beat it fills to the end and repeats the whole song.
-        let (_, plain) = place(&document, &track, song.clone(), None, 0, None, false, &[]).unwrap();
+        let (_, plain) = place(
+            &document,
+            &track,
+            song.clone(),
+            None,
+            0,
+            None,
+            false,
+            false,
+            &[],
+        )
+        .unwrap();
         assert_eq!(plain.end_us, 45 * S);
         assert_eq!(plain.bpm, None);
+        // AUTO-4: another mood's music starts at 45 s, so this one plays to there and fades,
+        // with no hole back to the 44 s bar.
+        let (placed, to_next) = place(
+            &document,
+            &track,
+            song.clone(),
+            Some(&beats),
+            0,
+            None,
+            false,
+            true,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(to_next.end_us, 45 * S);
+        let last = placed
+            .sequence
+            .clip(to_next.clip_ids.last().unwrap())
+            .unwrap()
+            .1;
+        assert_eq!((last.end_us(), last.mix.fade_out_us), (45 * S, FADE_OUT_US));
         // MUS-1: a hard stop at 41.3 s, off the bar: in at full, out dead on the time.
         let (placed, hard) = place(
             &document,
@@ -1457,6 +1508,7 @@ mod tests {
             3 * S,
             Some(41_300_000),
             true,
+            false,
             &[],
         )
         .unwrap();

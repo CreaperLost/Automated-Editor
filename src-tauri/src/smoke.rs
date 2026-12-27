@@ -696,6 +696,7 @@ fn smoke_faceless_bed_sits_under_the_narration() {
         0,
         None,
         false,
+        false,
         None,
     );
     let placed = placed.unwrap();
@@ -794,6 +795,7 @@ fn research_reads_the_bed_and_a_hit_under_our_own_export() {
         track.id.clone(),
         0,
         None,
+        false,
         false,
         None,
     )
@@ -1241,6 +1243,7 @@ fn smoke_freeze_music_drop_voice_and_bleep() {
         track.id.clone(),
         0,
         None,
+        false,
         false,
         None,
     )
