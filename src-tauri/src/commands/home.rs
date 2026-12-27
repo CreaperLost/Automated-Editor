@@ -68,11 +68,21 @@ pub fn project_recording_add_impl(
         }
     }
     let asset_id = find()?.1.ok_or("The recording did not import")?.0;
+    place_at_end(state, &project_handle, asset_id)
+        .map_err(|e| format!("The recording is in Media, but not on the timeline: {e}"))
+}
 
+/// Puts media `asset_id` at the end of the open video, on the track the parts before it show
+/// their screen on, so the parts follow each other.
+fn place_at_end(
+    state: &AppState,
+    project_handle: &str,
+    asset_id: String,
+) -> Result<OpenedProject, String> {
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
-    require_handle(reader, &project_handle)?;
+    require_handle(reader, project_handle)?;
     let document = reader.document();
     // The track the parts before it show their screen on, so the parts follow each other.
     let screens = |asset: &str, stream: &str| {
@@ -100,7 +110,41 @@ pub fn project_recording_add_impl(
     };
     let revision = document.revision;
     super::edit_sequence_locked(state, reader, revision, &edit, None)
-        .map_err(|e| format!("The recording is in Media, but not on the timeline: {e}"))
+}
+
+/// A new stream (STU-11): its project in the projects folder, holding its plan. Nothing opens.
+pub fn live_plan_create_impl(title: &str, plan: crate::live::Plan) -> Result<HomeVideo, String> {
+    let folder = crate::live::create(&super::default_projects_dir(), title, plan)?;
+    home::video(&folder).ok_or_else(|| "The stream's project did not save".into())
+}
+
+/// Keeps the plan of the stream in `path`.
+pub fn live_plan_save_impl(path: &str, plan: crate::live::Plan) -> Result<HomeVideo, String> {
+    let folder = Path::new(path);
+    crate::live::save(folder, plan)?;
+    home::video(folder).ok_or_else(|| "That folder is not a video's project".into())
+}
+
+/// Downloads the finished stream at `request`'s link into the open video and puts it at the
+/// end of its timeline.
+pub fn project_stream_from_link_impl(
+    state: &AppState,
+    project_handle: String,
+    request: &crate::web_video::Request,
+    progress: &dyn Fn(f64, &str),
+    stop: &dyn Fn() -> bool,
+) -> Result<OpenedProject, String> {
+    let (_, _, id) = super::project_media_from_link_impl(
+        state,
+        project_handle.clone(),
+        request,
+        progress,
+        stop,
+    )?;
+    let id = id.ok_or("The stream was downloaded already: it is in Media")?;
+    progress(0.97, "Putting it on the timeline");
+    place_at_end(state, &project_handle, id)
+        .map_err(|e| format!("The stream is in Media, but not on the timeline: {e}"))
 }
 
 #[cfg(test)]

@@ -3365,6 +3365,25 @@ export interface HomeVideo {
   upload?: "published" | "scheduled" | "submitted" | "submitting";
   visibility?: string;
   faceless?: "long" | "short";
+  /** What is planned, for a stream (STU-11). */
+  stream?: StreamPlan;
+}
+
+/** One part of a stream's run list. */
+export interface StreamStep {
+  text: string;
+  /** How long it is meant to last. */
+  minutes: number;
+}
+
+/** What is planned for a stream (`stream.json` in its project). */
+export interface StreamPlan {
+  /** When it starts, the computer's own time: `2026-12-30T20:00`. */
+  startsAt?: string;
+  steps: StreamStep[];
+  notes: string;
+  /** The stream's page once it is on YouTube. */
+  link?: string;
 }
 
 /** A recording made with AeroShoot. */

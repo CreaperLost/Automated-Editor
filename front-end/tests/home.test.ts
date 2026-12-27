@@ -52,8 +52,8 @@ test("Home puts first what is still being made, and knows one folder written two
 
 test("a section that is not finished is not shown", () => {
   const shown = shownSections().map((s) => s.id);
-  assert.ok(shown.includes("home") && shown.includes("edit") && shown.includes("thumbnails") && shown.includes("ideas"));
-  for (const id of ["live", "publish"] as const) assert.ok(!shown.includes(id as never), id);
+  assert.ok(shown.includes("home") && shown.includes("edit") && shown.includes("thumbnails") && shown.includes("ideas") && shown.includes("live"));
+  for (const id of ["publish"] as const) assert.ok(!shown.includes(id as never), id);
 });
 
 test("the app opens on Home, and going between sections keeps the video open", () => {

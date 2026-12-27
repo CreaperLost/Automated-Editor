@@ -8,8 +8,23 @@ const MIN_US: u64 = 15_000_000;
 const MAX_US: u64 = 90_000_000;
 const MAX_PICKS: usize = 10;
 const MAX_PIECES: usize = 4;
+/// A video longer than this (a stream, STU-11) is read a part at a time, so a two-hour stream
+/// gets as many clips from its last hour as from its first.
+const LONG_US: u64 = 30 * 60_000_000;
+/// The length of one part of a long video.
+const PART_US: u64 = 20 * 60_000_000;
+/// A part ends at the longest pause in its last this long, not mid-sentence.
+const PART_SLACK_US: u64 = 2 * 60_000_000;
+/// Ideas asked of one part of a long video, and of a whole short one.
+const PART_PICKS: usize = 3;
+const WHOLE_PICKS: usize = 5;
 
-pub const SYSTEM_PROMPT: &str = "You pick ideas from a long video to post as vertical clips (TikTok, YouTube Shorts, Reels). \
+/// The prompt asking for up to `picks` ideas.
+pub fn system_prompt(picks: usize) -> String {
+    SYSTEM_PROMPT.replace("Pick up to 5 ideas", &format!("Pick up to {picks} ideas"))
+}
+
+const SYSTEM_PROMPT: &str = "You pick ideas from a long video to post as vertical clips (TikTok, YouTube Shorts, Reels). \
 The transcript is numbered lines in the form [index] m:ss text, in playback order. \
 Pick up to 5 ideas that make sense on their own without the rest of the video: a clear tip, a funny or surprising moment, a strong result. \
 Start from the idea, a premise a viewer gets in one sentence, then take the lines that serve it: usually one stretch, or up to 4 pieces from anywhere in the video when the idea is spread out, in the order that tells it best, the hook first. \
@@ -119,12 +134,70 @@ pub fn parse_shorts(reply: &Value, lines: &[Line]) -> Vec<Found> {
     out
 }
 
-pub fn suggest(model: &mut dyn JsonModel, lines: &[Line]) -> Result<Vec<Found>, String> {
+/// Where `lines` split into parts of about [`PART_US`]: the index each part starts at. One part
+/// when the video is not long.
+pub fn parts(lines: &[Line]) -> Vec<usize> {
+    let span = match (lines.first(), lines.last()) {
+        (Some(a), Some(b)) => b.edited_end_us.saturating_sub(a.edited_us),
+        _ => 0,
+    };
+    let mut starts = vec![0];
+    if span <= LONG_US {
+        return starts;
+    }
+    let mut from = lines[0].edited_us;
+    loop {
+        let boundary = from + PART_US;
+        // The line after the longest pause in the last stretch before the boundary.
+        let split = (1..lines.len())
+            .filter(|&i| {
+                (boundary.saturating_sub(PART_SLACK_US)..=boundary).contains(&lines[i].edited_us)
+            })
+            .max_by_key(|&i| {
+                lines[i]
+                    .edited_us
+                    .saturating_sub(lines[i - 1].edited_end_us)
+            })
+            .or_else(|| (1..lines.len()).find(|&i| lines[i].edited_us > boundary));
+        let Some(split) = split.filter(|&i| i > *starts.last().unwrap()) else {
+            break;
+        };
+        // What is left is too short to stand as its own part: it joins this one.
+        let last = lines.last().unwrap().edited_end_us;
+        if last.saturating_sub(lines[split].edited_us) < PART_US / 2 {
+            break;
+        }
+        starts.push(split);
+        from = lines[split].edited_us;
+    }
+    starts
+}
+
+/// The ideas in `lines`. A long video is asked a part at a time, `progress` told after each
+/// (parts done, parts in all); a part that finds nothing is no failure.
+pub fn suggest(
+    model: &mut dyn JsonModel,
+    lines: &[Line],
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<Found>, String> {
     if lines.len() < 2 {
         return Err("The transcript is too short to pick clips from".into());
     }
-    let reply = model.complete_json(SYSTEM_PROMPT, &prompt(lines))?;
-    let found = parse_shorts(&reply, lines);
+    let starts = parts(lines);
+    let mut found = Vec::new();
+    if starts.len() == 1 {
+        let reply = model.complete_json(&system_prompt(WHOLE_PICKS), &prompt(lines))?;
+        found = parse_shorts(&reply, lines);
+    } else {
+        let picks = system_prompt(PART_PICKS);
+        for (n, &start) in starts.iter().enumerate() {
+            let end = starts.get(n + 1).copied().unwrap_or(lines.len());
+            let part = &lines[start..end];
+            let reply = model.complete_json(&picks, &prompt(part))?;
+            found.extend(parse_shorts(&reply, part).into_iter().take(PART_PICKS));
+            progress(n + 1, starts.len());
+        }
+    }
     if found.is_empty() {
         return Err("The AI found no moment that works as a clip on its own".into());
     }
@@ -234,5 +307,90 @@ mod tests {
         assert_eq!(found[0].pieces, vec![rec(580, 589), rec(510, 529)]);
         assert_eq!(found[1].title, "Spread out");
         assert_eq!(found[1].pieces, vec![rec(560, 569), rec(540, 549)]);
+    }
+
+    /// A line every 20 s for `minutes`, with a 9 s pause before each whole minute.
+    fn stream(minutes: u64) -> Vec<Line> {
+        (0..minutes * 3)
+            .map(|i| {
+                let at = i * 20 * S;
+                let end = at + if i % 3 == 2 { 11 * S } else { 19 * S };
+                Line {
+                    edited_us: at,
+                    source_us: at,
+                    edited_end_us: end,
+                    source_end_us: end,
+                    text: format!("line {i}"),
+                    media: "rec".into(),
+                }
+            })
+            .collect()
+    }
+
+    /// Answers each part with picks of its own first two lines and two of its next ones.
+    struct PerPart(Vec<String>);
+
+    impl JsonModel for PerPart {
+        fn describe(&self) -> String {
+            "test/per-part".into()
+        }
+        fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String> {
+            self.0.push(system.to_string());
+            let last = user.lines().count() as u64 - 1;
+            Ok(json!({ "shorts": [
+                { "title": "First", "from": 0, "to": 1 },
+                { "title": "Second", "from": 3, "to": 4 },
+                { "title": "Third", "from": 6, "to": 7 },
+                { "title": "Fourth", "from": 9, "to": 10 },
+                { "title": "Out of the part", "from": last, "to": last + 3 },
+            ]}))
+        }
+    }
+
+    #[test]
+    fn a_short_video_is_read_whole() {
+        let lines = stream(29);
+        assert_eq!(parts(&lines), vec![0]);
+        let mut model = PerPart(Vec::new());
+        let found = suggest(&mut model, &lines, &mut |_, _| panic!("one part")).unwrap();
+        assert_eq!(model.0.len(), 1);
+        assert!(model.0[0].contains("Pick up to 5 ideas"));
+        assert_eq!(found.len(), 4);
+    }
+
+    #[test]
+    fn a_two_hour_stream_is_read_in_parts_at_pauses() {
+        let lines = stream(120);
+        let starts = parts(&lines);
+        // Six parts of about 20 minutes, each starting after a pause (on a whole minute).
+        assert_eq!(starts.len(), 6, "{starts:?}");
+        for pair in starts.windows(2) {
+            let length = lines[pair[1]].edited_us - lines[pair[0]].edited_us;
+            assert!((18 * 60 * S..=20 * 60 * S).contains(&length), "{length}");
+            assert_eq!(lines[pair[1]].edited_us % (60 * S), 0);
+        }
+        // The rest past the last split is a part of its own, not a few minutes.
+        let tail = lines.last().unwrap().edited_end_us - lines[*starts.last().unwrap()].edited_us;
+        assert!(tail >= 10 * 60 * S, "{tail}");
+
+        let mut model = PerPart(Vec::new());
+        let mut told = Vec::new();
+        let found = suggest(&mut model, &lines, &mut |done, all| told.push((done, all))).unwrap();
+        assert_eq!(told, (1..=6).map(|n| (n, 6)).collect::<Vec<_>>());
+        assert!(model.0.iter().all(|p| p.contains("Pick up to 3 ideas")));
+        // Three from each part, at the part's own lines, in the stream's time.
+        assert_eq!(found.len(), 18);
+        let last_part = lines[starts[5]].edited_us;
+        assert_eq!(
+            found[15].pieces,
+            vec![("rec".into(), last_part, last_part + 39 * S)]
+        );
+    }
+
+    #[test]
+    fn a_stream_with_a_short_end_keeps_it_in_the_last_part() {
+        // 45 minutes: 20, then 25 (the 5 left over is no part of its own).
+        let starts = parts(&stream(45));
+        assert_eq!(starts.len(), 2, "{starts:?}");
     }
 }

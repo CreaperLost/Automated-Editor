@@ -1380,7 +1380,27 @@ pub fn project_shorts_generate_impl(
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
     let _run = RunGuard::start(transcripts, "Finding shorts".into())?;
     let said = SaidInEdit::read(state, &project_handle, only.as_deref())?;
-    let found = crate::ai::shorts::suggest(&mut client, &said.lines);
+    // A stream is read a part at a time: one AI call each, a few seconds apiece.
+    let parts = crate::ai::shorts::parts(&said.lines).len();
+    let job = crate::jobs::start(
+        crate::jobs::Task::new(
+            "find clips",
+            "Finding the best moments",
+            if parts > 1 {
+                format!("Reading the video in {parts} parts of about 20 minutes, one AI call each.")
+            } else {
+                "One AI call over what is said.".to_string()
+            },
+        )
+        .cancelled_by(transcripts.cancel.clone()),
+    );
+    let found = crate::ai::shorts::suggest(&mut client, &said.lines, &mut |done, all| {
+        job.progress(
+            done as f32 / all as f32,
+            Some(&format!("{done} of {all} parts read")),
+        )
+    });
+    job.end(&found);
     let provider = client.provider_label();
     crate::spend::record_pass(&said.root, "Clips", provider, client.spent(), &said.sounds);
     let found = found?;

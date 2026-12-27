@@ -28,7 +28,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
-([STU-11](transition-to-aero-studio.md#stu-11), [STU-12](transition-to-aero-studio.md#stu-12)), and everything under [Later](#later).
+([STU-12](transition-to-aero-studio.md#stu-12); STU-11 [built 27 Dec](architecture.md#stu-11-built)), and everything under [Later](#later).
 
 Any time, outside the order: [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
@@ -360,6 +360,9 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
   **Page Down**. Is the whole recording under **Your recordings**?
+- **Clips from a stream (STU-11).** Side bar › **Live** › **Plan a stream**, give it a title and a time, change the run list ›
+  **Save the plan**. After a real stream of an hour or two: **Use this recording** (or paste its YouTube link › **Download it**)
+  › **Find the best moments** › **See the clips**. Would you post most of them? Is any good moment missing?
 - <a id="lay-8"></a>**Shots that move and pick themselves (LAY-8).** Needs the next installer. Open the GTA 6 myths edit ›
   **Layouts** › turn on **Full-face shots move**. Is the slow zoom right, or too much? The top of the hair goes out of the
   frame at its closest (5:16, 20:32). Then, on a copy or a new video with the GTA 6 preset, ask your agent to pick the camera shots:
