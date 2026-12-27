@@ -6005,7 +6005,7 @@ fn format_question(ctx: &Ctx) -> Result<Option<String>, String> {
     })
 }
 
-fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
+pub(super) fn graphic_add(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     // The graphics and their options go in together: one undo step.
     crate::project::history::as_one_step(|| graphic_add_parts(ctx, args))
 }

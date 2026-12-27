@@ -11,8 +11,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
     description: "The user's notes for you, each at a moment of the video, some with a circle \
         or box on the frame, some said while recording (cut those words, then do what they \
         ask). `op`: `list` (the default) gives the open ones, `all` the done \
-        ones too; `resolve` with `id` and `did` (one line: what you changed) closes one. Look \
-        at a note's moment with `frame_render`.",
+        ones too; `resolve` with `id` and `did` (one line: what you changed) closes one; \
+        `arrow` with `id` points an `arrow` graphic at its circle or box, placed by the app \
+        where that spot holds still. Look at a note's moment with `frame_render`.",
     schema: schema::<NotesArgs>,
     read_only: false,
     run: notes,
@@ -24,18 +25,19 @@ pub enum NotesOp {
     #[default]
     List,
     Resolve,
+    Arrow,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NotesArgs {
-    /// list (default) or resolve.
+    /// list (default), resolve or arrow.
     #[serde(default)]
     pub op: NotesOp,
     /// list: the done ones too.
     #[serde(default)]
     pub all: bool,
-    /// resolve: the note's id.
+    /// resolve, arrow: the note's id.
     #[serde(default)]
     pub id: Option<String>,
     /// resolve: what you did about it, one line for the user.
@@ -64,6 +66,14 @@ fn notes(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return text(format!("Closed {id}. {open} open."));
     }
     let list = crate::commands::notes::project_notes_impl(ctx.state, handle)?;
+    if args.op == NotesOp::Arrow {
+        let id = args.id.ok_or("Give the note's `id`")?;
+        let view = list
+            .iter()
+            .find(|n| n.note.id == id)
+            .ok_or_else(|| format!("No note {id}"))?;
+        return arrow(ctx, view);
+    }
     let shown: Vec<&NoteView> = list
         .iter()
         .filter(|n| args.all || n.note.closed.is_none())
@@ -72,6 +82,92 @@ fn notes(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return text("No open notes.");
     }
     text(shown.iter().map(|n| line(n)).collect::<Vec<_>>().join("\n"))
+}
+
+/// The width the finished picture is read at to find where a note's spot holds still.
+const ARROW_READ_W: u32 = 320;
+
+/// Places an `arrow` graphic at `view`'s mark where that spot of the finished picture holds
+/// still near the note's moment (`crate::notes::arrow`).
+fn arrow(ctx: &Ctx, view: &NoteView) -> Result<Vec<Output>, String> {
+    use crate::notes::arrow as a;
+    let id = &view.note.id;
+    let mark = view
+        .note
+        .mark
+        .ok_or_else(|| format!("{id} has no circle or box to point at"))?;
+    let at = view
+        .edited_us
+        .ok_or_else(|| format!("{id}'s moment is cut from the video"))?;
+    let end = with_reader(ctx.state, |r| Ok(r.document().sequence.duration_us()))?;
+    let from = at.saturating_sub(a::LOOK_BEFORE_US);
+    let to = (at + a::LOOK_AFTER_US).min(end.saturating_sub(1));
+    let times: Vec<u64> = (from..=to.max(from)).step_by(a::STEP_US as usize).collect();
+    let (frames, canvas) = super::frames::footage_at(ctx.state, ARROW_READ_W, &times)?;
+    let mut changes = Vec::with_capacity(frames.len());
+    let mut last: Option<Vec<u8>> = None;
+    for frame in &frames {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        let grey = grey(frame)?;
+        if let Some(before) = &last {
+            changes.push(a::change(before, &grey, w, h, &mark));
+        }
+        last = Some(grey);
+    }
+    let stretches = a::still_stretches(&times, &changes);
+    let Some((start, length)) = a::when(&stretches, at) else {
+        return Err(format!(
+            "The spot {id} marks keeps moving from {} to {}: no {} s still to point at. Leave \
+             the arrow out, or ask the user.",
+            clock(times.first().copied().unwrap_or(at)),
+            clock(times.last().copied().unwrap_or(at)),
+            a::STILL_US as f64 / 1e6
+        ));
+    };
+    let aim = a::aim(&mark, canvas);
+    let placed = super::actions::graphic_add(
+        ctx,
+        serde_json::json!({ "items": [{
+            "template": "arrow",
+            "atUs": start,
+            "lengthUs": length,
+            "name": format!("Arrow for {id}"),
+            "variables": { "x": aim.x, "y": aim.y, "angle": aim.angle, "size": aim.size },
+        }] }),
+    )?;
+    let mut out = vec![Output::Text(format!(
+        "Arrow for {id} at {} for {:.1} s, from {}, where the spot holds still. Close {id} once \
+         it is what they asked.",
+        clock(start),
+        length as f64 / 1e6,
+        aim.from
+    ))];
+    out.extend(placed);
+    Ok(out)
+}
+
+/// A BGRA frame in grey, row after row with no padding.
+fn grey(frame: &crate::media::VideoFrame) -> Result<Vec<u8>, String> {
+    if frame.format != crate::media::PixelFormat::Bgra8888 {
+        return Err("Only BGRA frames can be read".into());
+    }
+    let (w, h, stride) = (
+        frame.width as usize,
+        frame.height as usize,
+        frame.stride as usize,
+    );
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let row = frame
+            .data
+            .get(y * stride..y * stride + w * 4)
+            .ok_or("The frame buffer is truncated")?;
+        out.extend(
+            row.chunks_exact(4)
+                .map(|p| ((p[2] as u32 * 77 + p[1] as u32 * 150 + p[0] as u32 * 29) >> 8) as u8),
+        );
+    }
+    Ok(out)
 }
 
 /// `n2 at 1:02.50 (62500000), circle at x 40-52%, y 10-30% of the frame: text`.
@@ -199,5 +295,103 @@ mod tests {
         let kept = crate::commands::notes::project_notes_impl(&host.state, handle.clone()).unwrap();
         let closed = kept[1].note.closed.as_ref().unwrap();
         assert_eq!(closed.by.as_deref(), Some("claude-code"));
+    }
+
+    #[test]
+    fn an_arrow_goes_where_the_noted_spot_holds_still() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        // A white square slides right for 3 s, then stays; a dark one never moves.
+        let screen = dir.path().join("moving.mp4");
+        let made = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap())
+            .args(["-y", "-loglevel", "error", "-f", "lavfi", "-i"])
+            .arg("color=c=0x808080:s=320x180:d=6:r=30,drawbox=x=240:y=100:w=40:h=40:color=black:t=fill")
+            .args(["-f", "lavfi", "-i", "color=c=white:s=40x40:d=6:r=30", "-filter_complex"])
+            .arg("[0][1]overlay=x='if(lt(t,3),20+t*30,110)':y=40,format=yuv420p")
+            .args(["-c:v", "libx264", "-crf", "18"])
+            .arg(&screen)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures");
+        let voice = std::fs::read(fixtures.join("voice.wav")).unwrap();
+        let recording = crate::smoke::recording_with(dir.path(), &screen, &voice, false);
+        let folder =
+            crate::project::folder::create_project_folder(dir.path(), "Arrow", Some(&recording))
+                .unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let opened =
+            crate::commands::open_project_impl(&host.state, folder.to_string_lossy().into())
+                .unwrap();
+        let handle = opened.project_handle.clone();
+        let mut ctx = Ctx::new(&host, "claude-code", true);
+        // The footage's format, as an agent confirms it before the first graphic.
+        let settings = tools::find("settings").unwrap();
+        tools::call(
+            settings,
+            &mut ctx,
+            json!({ "area": "export", "set": { "resolution": "720p", "fps": 30 } }),
+        )
+        .unwrap();
+        let mut run = |args: Value| {
+            let tool = tools::find("more").unwrap();
+            tools::call(tool, &mut ctx, json!({ "tool": "notes", "args": args })).map(|out| {
+                match &out[0] {
+                    Output::Text(text) => text.clone(),
+                    _ => panic!("not text"),
+                }
+            })
+        };
+        let moving = Mark {
+            shape: Shape::Circle,
+            x: 0.05,
+            y: 0.2,
+            w: 0.45,
+            h: 0.3,
+        };
+        let still = Mark {
+            shape: Shape::Box,
+            x: 0.74,
+            y: 0.54,
+            w: 0.14,
+            h: 0.25,
+        };
+        add_at(
+            &host.state,
+            &handle,
+            1_000_000,
+            "Point at this",
+            Some(moving),
+        )
+        .unwrap();
+        add_at(&host.state, &handle, 1_000_000, "And this", Some(still)).unwrap();
+        add_at(&host.state, &handle, 2_000_000, "No mark", None).unwrap();
+
+        // The sliding square is still only from 3 s: the arrow waits for it.
+        let first = run(json!({ "op": "arrow", "id": "n1" })).unwrap();
+        assert!(first.starts_with("Arrow for n1 at 0:03"), "{first}");
+        // The dark one is still all along: in a little before the note.
+        let second = run(json!({ "op": "arrow", "id": "n2" })).unwrap();
+        assert!(
+            second.starts_with("Arrow for n2 at 0:00.50 for 2.5 s, from the top left"),
+            "{second}"
+        );
+        assert!(run(json!({ "op": "arrow", "id": "n3" }))
+            .unwrap_err()
+            .contains("no circle"));
+
+        let listed =
+            crate::commands::graphics::project_graphics_list_impl(&host.state, handle).unwrap();
+        let mut arrows: Vec<(u64, u64)> = listed
+            .iter()
+            .flat_map(|g| g.clips.iter().map(|c| (c.1, c.2)))
+            .collect();
+        arrows.sort_unstable();
+        assert_eq!(arrows.len(), 2, "{arrows:?}");
+        assert_eq!(arrows[0], (500_000, 2_500_000));
+        assert!((2_900_000..=3_300_000).contains(&arrows[1].0), "{arrows:?}");
+        assert!(arrows[1].1 >= crate::notes::arrow::STILL_US, "{arrows:?}");
     }
 }

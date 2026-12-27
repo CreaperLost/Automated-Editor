@@ -80,7 +80,7 @@ through the whole list (`query: overlay`) against the transcript and place each 
 for: like, comment, share or subscribe where the speaker asks for it ("hit like", "πάτα like"; `atWord`
 that word) and at the goodbye, a name tag where they talk about themself, an arrow on a thing they
 say to look at, a progress bar over a long way to something. None where nothing calls for it. `plan` first and look: none on a face, a
-card or another graphic; an arrow only while its target holds still, checked in frames. `language`
+card or another graphic; an arrow only while its target holds still, checked in frames (`notes` `op: arrow` finds that itself). `language`
 (`en`, `el`) gives ready words; the channel's own name and handles, asked for when unknown. Set `at` to a corner
 the camera and the screen's key part leave free.
 

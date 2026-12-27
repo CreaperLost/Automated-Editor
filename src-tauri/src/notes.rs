@@ -5,6 +5,8 @@
 //! A note is held in the time of the recording (or other media) that played there, like
 //! markers and shorts, so a cut before it moves it with the words; when its own moment is cut
 //! it stays listed, as cut.
+pub mod arrow;
+
 use crate::project::revision::EditDocument;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
