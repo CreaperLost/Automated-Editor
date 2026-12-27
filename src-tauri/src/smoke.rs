@@ -1823,3 +1823,118 @@ fn probe_tilted_screen_flattens_into_a_zoom() {
         rendered.contact_sheet
     );
 }
+
+/// VAR-1: a clip with two hooks and two palettes renders as four shorts, each its hook and
+/// then the clip's body, in its own colours (the caption's emphasis word wears the palette's
+/// accent). Stills of each go to `AEROEDITS_SMOKE_DIR` to look at.
+#[test]
+fn smoke_versions_of_one_clip() {
+    use crate::transcript::{store, test_word, ProviderKind, Transcript};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let voice = std::fs::read(fixtures().join("voice.wav")).unwrap();
+    let recording = recording_with(dir.path(), &fixtures().join("screen.mp4"), &voice, true);
+    let (state, opened, folder, mic) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let said = [
+        ("WAIT", 0, 600),
+        ("WHAT", 700, 1300),
+        ("LOOK", 1500, 2100),
+        ("HERE", 2200, 2800),
+        ("THIS", 3000, 3600),
+        ("BUTTON", 3700, 4400),
+        ("SAVES", 4500, 5100),
+        ("HOURS", 5200, 5900),
+    ];
+    let mut transcript = Transcript::new(
+        mic,
+        ProviderKind::ElevenLabs,
+        "scribe_v2".into(),
+        None,
+        said.iter().map(|&(w, a, b)| test_word(w, a, b)).collect(),
+    );
+    // "BUTTON" stands out, in each palette's accent.
+    let button = transcript.words[5].id.clone();
+    transcript.caption_marks.insert(
+        button,
+        crate::transcript::CaptionMark {
+            emphasis: true,
+            ..Default::default()
+        },
+    );
+    store::save_transcript(&folder, &transcript).unwrap();
+    let ms = |ms: u64| ms * 1000;
+    let mut clip = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        let media = document.clock_asset(None).unwrap().to_string();
+        crate::shorts::new_clip(document, media, ms(2900), ms(6000), "Body".into())
+    };
+    let hook = |a: u64, b: u64| {
+        Some(crate::shorts::ShortPiece {
+            media: None,
+            source_start_us: ms(a),
+            source_end_us: ms(b),
+            edited_start_us: None,
+        })
+    };
+    let mut n = 0;
+    for (h, hook) in [(1, hook(0, 1400)), (2, hook(1400, 2900))] {
+        for palette in ["gta6", "workbench"] {
+            n += 1;
+            clip.versions.push(crate::shorts::ShortVersion {
+                id: format!("v{n}"),
+                name: format!("hook {h}, {palette}"),
+                hook: hook.clone(),
+                palette: Some(palette.into()),
+                length_us: None,
+            });
+        }
+    }
+    let id = clip.id.clone();
+    let keys: Vec<String> = clip
+        .versions
+        .iter()
+        .map(|v| crate::shorts::version_key(&clip, v))
+        .collect();
+    crate::commands::project_shorts_set_impl(&state, handle, opened.revision, vec![clip]).unwrap();
+    drop(state);
+    let shoot = |short: &str, name: &str| {
+        let out = output(dir.path(), name);
+        let request = crate::render_cli::parse(&[
+            folder.to_string_lossy().into(),
+            "--out".into(),
+            out.to_string_lossy().into(),
+            "--short".into(),
+            short.into(),
+            "--size".into(),
+            "540x960".into(),
+            "--frames".into(),
+            "4".into(),
+        ])
+        .unwrap();
+        let rendered = crate::render_cli::render(&request, |_, _| {})
+            .unwrap_or_else(|message| panic!("render of {short} failed: {message}"));
+        crate::media::release_decoders();
+        let seconds = crate::render_cli::duration_s(&rendered.video).unwrap();
+        (rendered, seconds)
+    };
+    let (_, body) = shoot(&id, "version-body");
+    let mut lines = vec![format!("body {body:.2} s")];
+    for (n, key) in keys.iter().enumerate() {
+        let (rendered, seconds) = shoot(key, &format!("version-{}", n + 1));
+        let hook = if n < 2 { 1.4 } else { 1.5 };
+        assert!(
+            (seconds - body - hook).abs() < 0.15,
+            "{key}: {seconds:.2} s, the body is {body:.2} s and its hook {hook} s"
+        );
+        lines.push(format!(
+            "{key} {seconds:.2} s, sheet {}",
+            rendered.contact_sheet.unwrap().display()
+        ));
+    }
+    eprintln!("smoke: four versions of one clip: {}", lines.join("; "));
+}

@@ -19,10 +19,12 @@ import broadsheetCard from "./cards/style-broadsheet-card.jpg";
 import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 import type { Suggestion, SuggestionsView } from "../lib/types";
+import ideasData from "./ideas.json";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
 const answers = data as Record<string, unknown>;
+const ideasPage = structuredClone(ideasData) as { ideas: { title: string; status: string }[] };
 
 const DAY = 86_400_000;
 const video = (name: string, stage: string, daysAgo: number, more: object = {}) => ({
@@ -435,6 +437,13 @@ const CLIPS = [
     ],
     edit: {},
     lengthUs: 5_000_000,
+    // Two hooks by two palettes over the clip (VAR-1).
+    versions: [
+      { id: "v1", name: "hook 1, gta 6", hook: { sourceStartUs: 0, sourceEndUs: 1_400_000 }, palette: "gta6", lengthUs: 6_400_000 },
+      { id: "v2", name: "hook 1, workbench", hook: { sourceStartUs: 0, sourceEndUs: 1_400_000 }, palette: "workbench", lengthUs: 6_400_000 },
+      { id: "v3", name: "hook 2, gta 6", hook: { sourceStartUs: 1_500_000, sourceEndUs: 2_900_000 }, palette: "gta6", lengthUs: 6_400_000 },
+      { id: "v4", name: "hook 2, workbench", hook: { sourceStartUs: 1_500_000, sourceEndUs: 2_900_000 }, palette: "workbench", lengthUs: 6_400_000 },
+    ],
   },
   { id: "clip-1", title: "The landing", sourceStartUs: 1_000_000, sourceEndUs: 5_000_000, layout: CLIP_LAYOUT, lengthUs: 4_000_000, editedStartUs: 1_000_000, editedEndUs: 5_000_000 },
   { id: "clip-2", title: "One more try", sourceStartUs: 0, sourceEndUs: 3_000_000, layout: CLIP_LAYOUT, lengthUs: 3_000_000, editedStartUs: 0, editedEndUs: 3_000_000 },
@@ -898,8 +907,16 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "character_voices") return structuredClone(VOICE_CHOICES);
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
+  // Ideas (TRK-5): a live refresh of the GTA 6 profile, 27 Dec, with five ideas an agent kept.
+  if (cmd === "ideas_page") return structuredClone(ideasPage);
+  if (cmd === "ideas_refresh") return "Read 18 channels in 11 s: 1,089 videos, 405 of them shorts.";
+  if (cmd === "idea_status") {
+    ideasPage.ideas = ideasPage.ideas.map((i) => (i.title === args.title ? { ...i, status: String(args.status) } : i));
+    return structuredClone(ideasPage);
+  }
+  if (cmd === "project_idea") return null;
   const name = SAME_AS[cmd] ?? cmd;
-  if (name === "open_project") return project();
+  if (name === "open_project" || cmd === "idea_make") return project();
   if (cmd === "project_export_set") {
     formatAsked = false;
     return { ...(project() as object), export: args.export ?? args.exportPreferences, revision: Number(args.expectedRevision) + 1 };

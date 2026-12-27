@@ -4,6 +4,7 @@
 //! (`video_research` `profiles` .. `idea`, [`crate::mcp::tracking`]). Kept beside
 //! [`crate::video_research`]'s downloads, in its folder's `profiles/`.
 pub mod numbers;
+pub mod page;
 pub mod source;
 
 use serde::{Deserialize, Serialize};
@@ -112,6 +113,21 @@ pub struct Idea {
     pub status: String,
     #[serde(default)]
     pub added: String,
+    /// The project "Make it" made for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+impl Idea {
+    /// What to record, one thing a line: the agent writes lines, or a sentence with `;`.
+    pub fn record_list(&self) -> Vec<String> {
+        self.record
+            .split(['\n', ';'])
+            .map(|l| l.trim().trim_start_matches(['-', '*', '•']).trim())
+            .filter(|l| !l.is_empty())
+            .map(String::from)
+            .collect()
+    }
 }
 
 pub const STATUSES: [&str; 4] = ["idea", "making", "made", "dropped"];
@@ -149,6 +165,41 @@ impl Profile {
     pub fn channel(&self, id: &str) -> Option<&Channel> {
         self.channels.iter().find(|c| c.id == id)
     }
+
+    /// The language of the user's own channel (`el`), which idea titles are written in.
+    pub fn language(&self) -> Option<&str> {
+        self.channels
+            .iter()
+            .find(|c| c.tag == Tag::Mine)
+            .and_then(|c| c.language.as_deref())
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+    }
+}
+
+/// A language's name in English: `el` → Greek.
+pub fn language_name(code: &str) -> String {
+    match code.trim().to_lowercase().as_str() {
+        "el" => "Greek".into(),
+        "en" => "English".into(),
+        "de" => "German".into(),
+        "es" => "Spanish".into(),
+        "fr" => "French".into(),
+        "it" => "Italian".into(),
+        "ru" => "Russian".into(),
+        other => other.into(),
+    }
+}
+
+/// False when the language has its own letters and the text has none of them (an English title
+/// for a Greek channel). Languages written in Latin letters always pass.
+pub fn written_in(code: &str, text: &str) -> bool {
+    let own: fn(char) -> bool = match code.trim().to_lowercase().as_str() {
+        "el" => |c| matches!(c, '\u{0370}'..='\u{03FF}' | '\u{1F00}'..='\u{1FFF}'),
+        "ru" | "uk" | "bg" | "sr" => |c| matches!(c, '\u{0400}'..='\u{04FF}'),
+        _ => return true,
+    };
+    text.chars().any(own)
 }
 
 /// One video as a refresh read it.
@@ -449,6 +500,26 @@ mod tests {
         assert!(!phrase_matches("every rob", "Robbing EVERY BANK"));
         assert!(!phrase_matches("hunt", "Shunting yard"));
         assert!(!phrase_matches("  ", "anything"));
+    }
+
+    #[test]
+    fn a_title_is_checked_for_its_languages_letters() {
+        assert!(written_in("el", "ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!"));
+        assert!(!written_in("el", "Busting 20 myths in GTA 6"));
+        assert!(written_in("en", "Anything"));
+        assert_eq!(language_name("el"), "Greek");
+        let idea = Idea {
+            record: "- Drive to the prison\n- Climb the wall; hide from the guards".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            idea.record_list(),
+            [
+                "Drive to the prison",
+                "Climb the wall",
+                "hide from the guards"
+            ]
+        );
     }
 
     #[test]

@@ -46,6 +46,7 @@ const ExportPage = React.lazy(() => import("./components/export/ExportPage").the
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
 const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
+const IdeasPage = React.lazy(() => import("./components/ideas/IdeasPage").then((m) => ({ default: m.IdeasPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
 );
@@ -426,6 +427,19 @@ export const App: React.FC = () => {
                     setExportDestination("");
                   }}
                   onShowFolder={(target) => void showInFileManager(target)}
+                />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "ideas" && (
+            <OverEditor key="ideas" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <IdeasPage
+                  onOpened={(opened) => {
+                    loadOpenedProject(opened, opened.projectPath ?? "");
+                    setExportDestination("");
+                    go("record");
+                  }}
                 />
               </Suspense>
             </OverEditor>

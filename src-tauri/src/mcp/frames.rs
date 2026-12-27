@@ -71,14 +71,13 @@ pub fn document(
             crate::shorts::vertical_document(base, crate::commands::has_speech_transcript(reader))
         }
         Some(wanted) => {
-            let short = base
-                .shorts
-                .iter()
-                .find(|s| s.id == wanted)
+            let short = crate::shorts::find(base, wanted)
+                .ok()
                 .or_else(|| {
                     base.shorts
                         .iter()
                         .find(|s| s.title.eq_ignore_ascii_case(wanted.trim()))
+                        .map(std::borrow::Cow::Borrowed)
                 })
                 .ok_or_else(|| {
                     let known: Vec<String> = base
@@ -91,7 +90,7 @@ pub fn document(
             key.push_str(&format!(":{}", short.id));
             crate::shorts::short_document(
                 base,
-                short,
+                &short,
                 crate::commands::has_speech_transcript(reader),
             )?
         }

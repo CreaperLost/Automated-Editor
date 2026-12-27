@@ -24,7 +24,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-3, TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built), TRK-4 [too](architecture.md#trk-4-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 9. Ideas and research | [TRK-7](transition-to-aero-studio.md#trk) (TRK-1 to 3, 5 and 6 [built 27 Dec](architecture.md#trk-built), TRK-4 [too](architecture.md#trk-4-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -281,8 +281,6 @@ George's go came on 25 December: first the menu, then recording in the app.
   - Done when the chair and clutter are gone with a clean edge on the 8 Dec recording at 5, 15, 30 and 45 s and
     the GTA 6 edit at 0:13.6, preview and export alike.
   - Waiting for it: <a id="lay-4"></a>LAY-4 (Presenter), <a id="lay-5"></a>LAY-5 (graphics behind him), <a id="fx-1"></a>FX-1 (changed room).
-- <a id="var-1"></a>**VAR-1, versions of one short (M).** Other hooks and other colours over the same body, only when
-  asked. Done when two hooks and two palettes give four shorts, and a change to the body reaches all.
 - <a id="web-1"></a>**WEB-1, a website as B-roll (M).** A public page's picture that scrolls, zooms and boxes the part
   being talked about. When George reads it aloud, each line lights up as it is said. No sign-in; the address
   and date are kept. Done when it passes the graphics gate in both shapes, with each highlight within 0.25 s.

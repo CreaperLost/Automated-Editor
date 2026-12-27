@@ -728,12 +728,13 @@ pub(super) fn game_context(
     let own;
     let timeline = match short {
         Some(wanted) if !crate::shorts::is_vertical(wanted) => {
-            let short = base.shorts.iter().find(|s| s.id == wanted).or_else(|| {
+            let short = crate::shorts::find(base, wanted).ok().or_else(|| {
                 base.shorts
                     .iter()
                     .find(|s| s.title.eq_ignore_ascii_case(wanted.trim()))
+                    .map(std::borrow::Cow::Borrowed)
             });
-            match short.and_then(|s| crate::shorts::short_timeline(base, s).ok()) {
+            match short.and_then(|s| crate::shorts::short_timeline(base, &s).ok()) {
                 Some(timeline) => own = timeline,
                 None => return Vec::new(),
             }
