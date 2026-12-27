@@ -115,6 +115,25 @@ pub(super) fn named(ctx: &Ctx, wanted: &str) -> Result<Short, String> {
     })
 }
 
+/// [`named`], or a version by its key (`clip-12~v2`, VAR-1) built as a short of its own: for
+/// tools that only read a short (its words, captions, check). Its id is the key.
+pub(super) fn named_or_version(ctx: &Ctx, wanted: &str) -> Result<Short, String> {
+    if !wanted.contains(crate::shorts::VERSION_MARK) {
+        return named(ctx, wanted);
+    }
+    let (id, version) = wanted
+        .trim()
+        .split_once(crate::shorts::VERSION_MARK)
+        .unwrap_or_default();
+    let clip = named(ctx, id)?;
+    let key = format!("{}{}{version}", clip.id, crate::shorts::VERSION_MARK);
+    with_reader(ctx.state, |reader| {
+        crate::shorts::find(reader.document(), &key)
+            .map(std::borrow::Cow::into_owned)
+            .map_err(|why| format!("{why}: `clips` with `op: versions` and `clip` lists them"))
+    })
+}
+
 /// A short or clip of `kind` by its id or title; one of the other kind says which tool has it.
 pub(super) fn named_of(ctx: &Ctx, wanted: &str, kind: Kind) -> Result<Short, String> {
     let short = named(ctx, wanted)?;
@@ -294,7 +313,7 @@ pub struct ClipsArgs {
     /// Only this sound's words. Default: everything said in the edit.
     #[serde(default)]
     pub stream: Option<String>,
-    /// versions: colours parts (names from `parts`), each worn by every hook's version.
+    /// versions: colours parts (names from `library` `kind: style` `op: part`), each worn by every hook's version.
     #[serde(default)]
     pub palettes: Vec<String>,
 }
@@ -502,7 +521,7 @@ fn versions(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             let name = name.trim();
             crate::style::parts::palette(name)
                 .map(|p| (p.name.clone(), p.label.to_lowercase()))
-                .map_err(|_| format!("No palette \"{name}\": `parts` lists the colours"))
+                .map_err(|_| format!("No palette \"{name}\": `library` `kind: style` `op: part` lists the colours"))
         })
         .collect::<Result<_, _>>()?;
     let made = with_reader(ctx.state, |reader| {

@@ -1540,15 +1540,14 @@ fn caption_track(
             .unwrap_or_default(),
     };
     // A short's graphics fill its frame or not by their mode, which its own document knows.
-    let shown =
-        match short.and_then(|id| reader.history().current.shorts.iter().find(|s| s.id == id)) {
-            Some(short) => {
-                let mut shown = timeline.clone();
-                shown.short_layout = Some(short.layout.clone());
-                shown
-            }
-            None => timeline.clone(),
-        };
+    let shown = match short.and_then(|id| crate::shorts::find(&reader.history().current, id).ok()) {
+        Some(short) => {
+            let mut shown = timeline.clone();
+            shown.short_layout = Some(short.layout.clone());
+            shown
+        }
+        None => timeline.clone(),
+    };
     let free = crate::graphics::render::caption_free_ranges(reader.root(), &shown);
     let key = key_lines(&timeline, &cues);
     let cues = cues
@@ -1693,14 +1692,8 @@ fn caption_timeline(
 ) -> Result<crate::project::revision::EditDocument, String> {
     let base = &reader.history().current;
     match short {
-        Some(id) => {
-            let short = base
-                .shorts
-                .iter()
-                .find(|s| s.id == id)
-                .ok_or("That short no longer exists")?;
-            crate::shorts::short_timeline(base, short)
-        }
+        // A version's key too (VAR-1).
+        Some(id) => crate::shorts::short_timeline(base, &*crate::shorts::find(base, id)?),
         None => Ok(base.clone()),
     }
 }

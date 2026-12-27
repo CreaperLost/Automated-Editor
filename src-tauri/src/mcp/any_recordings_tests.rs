@@ -679,6 +679,35 @@ fn two_hooks_and_two_palettes_make_four_versions_of_one_body() {
     for (was, now) in versions.iter().zip(&after) {
         assert_eq!(now.1 - was.1, grown - body, "{}", now.0);
     }
+    // Read by key like any clip: its words open on the hook, its captions and its check.
+    let words = call(&ctx, "transcript_get", json!({ "short": versions[2].0 })).unwrap();
+    assert!(
+        words.contains(&format!("on short {}'s timeline", versions[2].0)),
+        "{words}"
+    );
+    let first = words.lines().nth(1).unwrap();
+    assert!(
+        first.starts_with("[0:00.00-") && first.contains("w-3"),
+        "{words}"
+    );
+    let lines = call(&ctx, "captions", json!({ "short": versions[2].0 })).unwrap();
+    assert!(lines.contains("caption lines"), "{lines}");
+    let checked = call(&ctx, "check", json!({ "short": versions[3].0 })).unwrap();
+    assert!(checked.contains("(hook 2, workbench)\":"), "{checked}");
+    let fixing = json!({ "short": versions[3].0, "fix": ["x"] });
+    let refused = call(&ctx, "check", fixing).unwrap_err();
+    assert!(refused.contains("fix the clip"), "{refused}");
+    let edit = json!({ "short": versions[3].0, "join": [1] });
+    assert!(
+        call(&ctx, "captions", edit).is_err(),
+        "a version's lines change on its clip"
+    );
+    let wrong = json!({ "op": "versions", "clip": "Body", "palettes": ["nope"] });
+    let refused = call(&ctx, "clips", wrong).unwrap_err();
+    assert!(
+        refused.contains("`op: part` lists the colours"),
+        "{refused}"
+    );
     // Asked for by key in an export; removed by key.
     let listed = call(&ctx, "clips", json!({ "op": "versions", "clip": "Body" })).unwrap();
     assert!(listed.contains(&versions[3].0), "{listed}");
