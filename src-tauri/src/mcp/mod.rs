@@ -1719,8 +1719,8 @@ mod tests {
         // cards in `layouts`, 56,439; 56,500.
         // 27 Dec (TRK-1): `more` names `video_research`'s channels, 56,513; 56,600.
         // 27 Dec (FTG-5): `transcribe` `from`; 56,700.
-        // 27 Dec (WEB-1): `library` image `site` and `focus` (a website as B-roll), 56,875; 56,900.
+        // 27 Dec (WEB-1): `library` image `site` and `focus` (a website as B-roll), 56,940 with main; 57,000.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 56_900, "the tool list grew to {size} characters");
+        assert!(size < 57_000, "the tool list grew to {size} characters");
     }
 }
