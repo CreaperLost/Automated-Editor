@@ -81,12 +81,8 @@ First candidates to move into the app:
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
-<<<<<<< HEAD
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
-=======
-10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.
->>>>>>> origin/main
 
 Stays with the agent: what is a myth and its verdict, what is funny, which graphic fits an idea,
 George's notes, looking at the frames. After the talk: one piece per PR, each deleting the text it
@@ -125,7 +121,7 @@ likes at least as much, with a test for each rule moved.
   closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
   (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
-RES-10 and RES-11 are in [Later](#later). RES-12, the one that hurt in that run, is [built](architecture.md#res-12) (27 Dec).
+RES-11 is in [Later](#later). RES-12, the one that hurt in that run, is [built](architecture.md#res-12) (27 Dec).
 
 ## Agent quality
 
@@ -261,8 +257,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="kit-8"></a>**KIT-8:** a folder of HTML graphics turned into parts. [Built](architecture.md#kit-8), never run on
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
-  - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
-  - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
+  - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
+    [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
+    rules tried for them lost real caption words (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
