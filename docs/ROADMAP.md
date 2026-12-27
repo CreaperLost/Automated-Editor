@@ -77,7 +77,7 @@ First candidates to move into the app:
 3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
 4. ~~`check` offers one batch of fixes for stretches where nothing changes~~ [built 27 Dec](architecture.md#auto-4-still).
 5. ~~Key-line captions take their emphasis from the myths, and never split after a "not"~~ [built 27 Dec](architecture.md#auto-4-key-lines).
-6. Music in one call with the mood: level, place, stop on a fail, bring back.
+6. ~~Music in one call with the mood: level, place, stop on a fail, bring back~~ [built 27 Dec](architecture.md#auto-4-score).
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. ~~The app knows what a cut made stale, and says so or redoes it~~ [built 27 Dec](architecture.md#auto-4-stale).
 9. The closing summary is written by the app from its own history.
