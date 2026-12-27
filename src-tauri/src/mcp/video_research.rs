@@ -53,7 +53,11 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         `list`: every video researched. `shots` with `id` lists the shots of `fromS`..`toS` \
         to name from a `frames` `shots: true` board of the same part; with `types` (one per \
         shot, in order: talking head, screen, card, word card, map, picture, diagram, b-roll, \
-        other) it keeps them and counts each type's shots, share of the time and length.",
+        other) it keeps them and counts each type's shots, share of the time and length. \
+        `handEdit` with `path` (a Premiere or Final Cut 7 `.xml`, Final Cut `.fcpxml`/`.fcpxmld` \
+        or `.otio` timeline someone cut by hand) reads its exact cuts, jump cuts, speeds, levels \
+        and markers, compares them with the open project's cut of the same files, and drafts a \
+        preset.",
     schema: schema::<VideoResearchArgs>,
     read_only: false,
     run: video_research,
@@ -76,6 +80,7 @@ pub enum Op {
     Recipe,
     Shots,
     Graphics,
+    HandEdit,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -135,6 +140,9 @@ pub struct VideoResearchArgs {
     /// Each shot's type in `fromS`..`toS`, in order (`shots`).
     #[serde(default)]
     pub types: Vec<String>,
+    /// A timeline file cut by hand (`handEdit`).
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// A list, or one value for a list of one (`atS: 12` as well as `atS: [12]`).
@@ -286,6 +294,10 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             text(recipe(&root, &ids, &args, &say, &|| ctx.stopped())?)
         }
         Op::Graphics => text(graphics(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::HandEdit => {
+            let path = args.path.as_deref().ok_or("`handEdit` needs `path`.")?;
+            text(super::hand_edit::hand_edit(ctx, path)?)
+        }
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Rhythm => {
             let id = id()?;
@@ -2862,6 +2874,7 @@ mod tests {
             at_us: Vec::new(),
             short: None,
             types: Vec::new(),
+            path: None,
         }
     }
 
@@ -3417,6 +3430,7 @@ mod tests {
             at_us: Vec::new(),
             short: None,
             types: Vec::new(),
+            path: None,
         };
         assert_eq!(range(&args(None, None), 9_000_000), Ok((0, 9_000_000)));
         assert_eq!(

@@ -29,6 +29,7 @@ pub mod files;
 pub mod fixtures;
 pub mod graphic_sounds;
 pub mod graphics;
+pub mod hand_edit;
 pub mod home;
 pub mod hype;
 pub mod ids;

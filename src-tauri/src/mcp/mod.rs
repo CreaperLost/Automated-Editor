@@ -21,6 +21,7 @@ pub mod first_steps;
 pub(crate) mod frames;
 mod graphic_board;
 pub(crate) mod graphic_checks;
+mod hand_edit;
 pub mod headless;
 pub mod ipc;
 mod layouts;
