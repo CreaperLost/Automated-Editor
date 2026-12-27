@@ -1098,6 +1098,57 @@ async fn home_videos(recent: Vec<String>) -> Result<Vec<home::HomeVideo>, String
     blocking(move || Ok(commands::home::home_videos_impl(recent))).await
 }
 
+/// The Ideas page of a research profile (TRK-5).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_page(profile: Option<String>) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::ideas_page_impl(profile.as_deref())).await
+}
+
+/// Reads a profile's channels again, as a background task with Stop (TRK-5).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_refresh(profile: String) -> Result<String, String> {
+    blocking(move || commands::ideas::ideas_refresh_impl(&profile)).await
+}
+
+/// Changes an idea's status; answers with the page.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn idea_status(
+    profile: String,
+    title: String,
+    status: String,
+) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::idea_status_impl(&profile, &title, &status)).await
+}
+
+/// "Make it": the idea's project with its record list, opened.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn idea_make(
+    app: tauri::AppHandle,
+    profile: String,
+    title: String,
+) -> Result<project::OpenedProject, String> {
+    let app_handle = app.clone();
+    let opened = blocking(move || {
+        commands::ideas::idea_make_impl(&app_handle.state::<AppState>(), &profile, &title)
+    })
+    .await?;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(&commands::window_title_for_project(Some(&opened.name)));
+    }
+    Ok(opened)
+}
+
+/// The idea a project was made from, with its record list.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_idea(path: String) -> Result<Option<tracking::page::ProjectIdea>, String> {
+    blocking(move || Ok(commands::ideas::project_idea_impl(&path))).await
+}
+
 /// A small picture of a project or a recording; nothing when it has none.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -4797,6 +4848,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             home_videos,
+            ideas_page,
+            ideas_refresh,
+            idea_status,
+            idea_make,
+            project_idea,
             home_picture,
             recordings_list,
             project_recording_add,
