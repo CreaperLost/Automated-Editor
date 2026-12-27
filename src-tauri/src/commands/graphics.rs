@@ -1343,11 +1343,6 @@ pub fn project_graphic_site_impl(
     let bytes = std::fs::read(work.path().join(&src)).map_err(|e| e.to_string())?;
     let mut notes = Vec::new();
     let values = graphics::site::values(&site, focus, words, &mut notes)?;
-    let mut values = values;
-    values.insert(
-        "size".into(),
-        Value::String(format!("{} {}", site.width, site.height)),
-    );
     let record = serde_json::to_vec_pretty(&site).map_err(|e| e.to_string())?;
     let picture = graphics::pictures::Picture {
         file: src.clone(),

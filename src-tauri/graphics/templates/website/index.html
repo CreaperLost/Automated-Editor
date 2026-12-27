@@ -7,8 +7,8 @@
   about (`focus`, a box on the page in its pixels: "x y w h") and a box is drawn round it. When
   the page is read aloud, each line (`lines`: "seconds x y w h", split by ;) lights up from the
   moment its first word is said, and the camera follows the line being read. AeroEdits works
-  out `focus`, `lines` and `cue` from the page and the transcript; `size` is the page's
-  picture in pixels ("1280 6000"). With no picture yet it shows an empty window, which the
+  out `focus`, `lines` and `cue` from the page and the transcript; `pageWidth` and
+  `pageHeight` are the page's picture in pixels. With no picture yet it shows an empty window, which the
   visuals check blocks. Every change is a tween or a set on a paused GSAP timeline, so any seek
   draws the same frame.
 -->
@@ -16,11 +16,12 @@
   lang="en"
   data-composition-variables='[
     {"id": "picture", "type": "string", "label": "Page picture (its file in the graphic)", "default": ""},
-    {"id": "size", "type": "string", "label": "Page picture size (width height)", "default": "1280 3000"},
+    {"id": "pageWidth", "type": "number", "label": "Page picture width (px)", "default": 1280, "min": 320, "max": 4000},
+    {"id": "pageHeight", "type": "number", "label": "Page picture height (px)", "default": 3000, "min": 200, "max": 20000},
     {"id": "address", "type": "string", "label": "Address", "default": "example.com/pricing"},
     {"id": "taken", "type": "string", "label": "Taken on", "default": ""},
-    {"id": "focus", "type": "string", "label": "Part boxed (x y w h on the page)", "default": ""},
-    {"id": "lines", "type": "string", "label": "Lines read (seconds x y w h; ...)", "default": ""},
+    {"id": "focus", "type": "string", "label": "Part boxed (x y w h on the page)", "default": "120 250 760 130"},
+    {"id": "lines", "type": "string", "label": "Lines read (seconds x y w h; ...)", "default": "1.6 120 300 700 22;2.2 120 340 700 22"},
     {"id": "cue", "type": "number", "label": "Go to the part at (s)", "default": 1, "min": 0, "max": 60}
   ]'
 >
@@ -186,8 +187,12 @@
         max-width: 80%;
         overflow-wrap: anywhere;
       }
+      /* No page yet: a drawn page of grey lines stands in, with the empty window's cross. */
       [data-empty] #page {
-        display: none;
+        background: repeating-linear-gradient(to bottom, transparent 0 300px, var(--color-line) 300px 322px, transparent 322px 340px) 120px 0 / 700px 1200px no-repeat;
+      }
+      [data-empty] #picture {
+        visibility: hidden;
       }
       [data-empty] #empty {
         display: block;
@@ -294,10 +299,8 @@
       const picture = document.getElementById("picture");
       const view = document.getElementById("view");
       const file = text("picture").trim();
-      const [pageW, pageH] = (() => {
-        const [w, h] = numbers(text("size", "1280 3000"));
-        return [w > 0 ? w : 1280, h > 0 ? h : 3000];
-      })();
+      const pageW = Math.max(num("pageWidth", 1280), 320);
+      const pageH = Math.max(num("pageHeight", 3000), 200);
       const missing = () => {
         root.dataset.empty = "";
         if (file) document.getElementById("missing").textContent = `No picture at ${file}`;

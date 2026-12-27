@@ -383,6 +383,8 @@ pub fn values(
         ),
         ("lines".to_string(), json!(lines.join(";"))),
         ("cue".to_string(), json!(cue)),
+        ("pageWidth".to_string(), json!(site.width)),
+        ("pageHeight".to_string(), json!(site.height)),
     ]))
 }
 
@@ -529,11 +531,7 @@ mod tests {
             .collect();
         words.extend(said(&read.join(" "), 2_200_000));
         let mut notes = Vec::new();
-        let mut values = values(&site, None, &words, &mut notes).unwrap();
-        values.insert(
-            "size".into(),
-            json!(format!("{} {}", site.width, site.height)),
-        );
+        let values = values(&site, None, &words, &mut notes).unwrap();
         println!("{notes:?}\n{}", values["lines"]);
         let mut source = super::super::read_source(&dir).unwrap();
         source.variables.extend(values.clone());
