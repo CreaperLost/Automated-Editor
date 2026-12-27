@@ -200,6 +200,21 @@ function presets(): unknown {
     method: "# Preset: Bedtime stories\n\nA made-up story, lines by a cast.",
     rules: "",
   });
+  // ORG-2: Faceless short changed since Bedtime stories was copied from it, and a preset waits to come back.
+  Object.assign(view, {
+    newer: {
+      "Bedtime stories": {
+        builtin: "Faceless short",
+        parts: [
+          { part: "checks", label: "Checks before export", yours: false },
+          { part: "description", label: "When to use it", yours: true },
+          { part: "method", label: "The agent's method", yours: true },
+          { part: "values.captions", label: "Captions", yours: false },
+        ],
+      },
+    },
+    removed: [{ id: "20261224213600000000000-a1b2c3", name: "Story Gameplay", removedAt: "2026-12-24T21:36:00Z" }],
+  });
   return view;
 }
 
@@ -291,6 +306,12 @@ function styles(): unknown {
       ownGraphics: [{ kind: "verdict", graphic: "neon-stamp" }],
       sound: { policy: "Short and punchy, no risers.", cues: [{ role: "pop", sound: "pop-soft" }, { role: "whoosh", sound: "whoosh-short" }] },
     },
+  });
+  Object.assign(view, {
+    removed: [
+      { id: "20261225101500000000000-d4e5f6", name: "My gta 6 3", removedAt: "2026-12-25T10:15:00Z" },
+      { id: "20261220090000000000000-a7b8c9", name: "My app 2", removedAt: "2026-12-20T09:00:00Z" },
+    ],
   });
   return view;
 }
@@ -745,12 +766,22 @@ function thumbnailAnswer(cmd: string, args: Record<string, unknown>): unknown {
   return { target: "video", drawings: structuredClone(drawings), title: packages.video.title, style: "App", canDraw: true, priceUsd: 0.04 };
 }
 
+/** The videos of the channel a link in Grab lists. */
+const CHANNEL_TITLES = ["I drove across the whole map", "Every secret in the new city", "I tried the hardest heist", "100 days in the desert", "The fastest car in the game", "Breaking every rule for 24 hours", "I found the hidden island", "Racing a plane with a bike"];
+
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd.startsWith("thumbnail_")) return thumbnailAnswer(cmd, args);
   if (cmd === "photo_add_link") {
     const video = /[\w-]{11}(?=$|[?&])/.exec(String(args.url))?.[0];
     if (!video) throw "Paste the link of a YouTube video";
-    return photoAdded(`grabbed-${video.toLowerCase()}`, "Sample Channel: I drove across the whole map", "look", quote2);
+    const fromChannel = CHANNEL_TITLES[Number(/^sample(\d)/.exec(video)?.[1] ?? NaN)];
+    return photoAdded(`grabbed-${video.toLowerCase()}`, `Sample Channel: ${fromChannel ?? "I drove across the whole map"}`, "look", quote2);
+  }
+  if (cmd === "photo_channel") {
+    return {
+      name: "Sample Channel",
+      videos: CHANNEL_TITLES.map((title, i) => ({ id: `sample${i}abcd`.slice(0, 11), title, published: `2026-12-${String(24 - i * 3).padStart(2, "0")}T17:00:00+00:00`, views: Math.round(2_400_000 / (i + 1)), preview: [quote0, quote1, quote2, quote3][i % 4] })),
+    };
   }
   if (cmd === "photo_change") {
     const from = photos.find((p) => p.id === args.id);

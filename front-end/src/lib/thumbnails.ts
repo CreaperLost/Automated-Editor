@@ -145,6 +145,33 @@ export const linksIn = (text: string): string[] => [
   ),
 ];
 
+/** Whether a pasted link is a YouTube channel's, not a video's: `@name`, `/channel/…`, `/c/…`, `/user/…`. */
+export const isChannelLink = (link: string): boolean => {
+  if (/^@[^\s/]+$/.test(link)) return true;
+  const at = /^https?:\/\/((www|m)\.)?youtube\.com\/([^/?#]+)(\/[^/?#]+)?/i.exec(link);
+  if (!at) return false;
+  const [first, second] = [at[3], at[4]];
+  return first.startsWith("@") || (["channel", "c", "user"].includes(first.toLowerCase()) && !!second);
+};
+
+/** The link of a video by its id. */
+export const videoLink = (id: string) => `https://www.youtube.com/watch?v=${id}`;
+
+/** "1.2M views · 16 Dec 2026". */
+export function videoFacts(views: number | undefined, published: string): string {
+  const count =
+    views === undefined
+      ? ""
+      : views >= 1e6
+        ? `${(views / 1e6).toFixed(views >= 1e7 ? 0 : 1).replace(/\.0$/, "")}M views`
+        : views >= 1e3
+          ? `${(views / 1e3).toFixed(views >= 1e4 ? 0 : 1).replace(/\.0$/, "")}K views`
+          : `${views} ${views === 1 ? "view" : "views"}`;
+  const day = new Date(published);
+  const when = Number.isNaN(day.getTime()) ? "" : day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return [count, when].filter(Boolean).join(" · ");
+}
+
 /** What a thumbnail is called in the gallery: its video, and its words or its number. */
 export const galleryName = (video: string, drawing: ThumbnailDrawing) =>
   `${video.slice(0, 60)}: ${drawing.about.words.trim() || `thumbnail ${drawing.number}`}`.slice(0, 120);

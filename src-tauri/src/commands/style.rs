@@ -27,6 +27,8 @@ pub struct StylesView {
     pub folder: String,
     /// The open project's imported `.cube` LUTs, for the camera grade (FX-5).
     pub luts: Vec<String>,
+    /// Styles removed, the newest first; each can be brought back (ORG-2).
+    pub removed: Vec<crate::style::removed::Removed>,
 }
 
 pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<StylesView, String> {
@@ -73,6 +75,7 @@ pub fn styles_impl(state: &AppState, project_handle: Option<String>) -> Result<S
         own,
         folder: dir.display().to_string(),
         luts,
+        removed: store::removed_in(&dir),
     })
 }
 
@@ -285,6 +288,11 @@ pub fn style_patch_impl(
         None => None,
     };
     let copied = copy_name.is_some();
+    // A built-in's copy that would match one of the user's styles already is that one, not
+    // another numbered copy (ORG-2: "My gta 6 3" had the settings of "My gta 6 2").
+    let same = (save_as.is_none() && style::is_builtin(&current.name))
+        .then(|| same_as_own(&next))
+        .flatten();
     let input = match copy_name.as_deref() {
         // A copy: its files are taken from the style it copies.
         Some(target) => {
@@ -309,7 +317,10 @@ pub fn style_patch_impl(
             style: next,
         },
     };
-    let saved = style_save_impl(state, input)?;
+    let saved = match same {
+        Some(own) => own,
+        None => style_save_impl(state, input)?,
+    };
     // The open project wears a copy made for it: one saved under a new name (a style copied
     // or suggested for this video), or a built-in's copy when it wore the built-in. Its
     // graphics are then made in it from the start, not in the old style and changed after.
@@ -331,6 +342,21 @@ pub fn style_patch_impl(
     Ok((saved, copied))
 }
 
+/// The user's style with the same settings as `style`, whatever their names.
+fn same_as_own(style: &style::Style) -> Option<StyleView> {
+    let settings = |s: &style::Style| {
+        let mut s = s.clone().normalized();
+        s.name.clear();
+        serde_json::to_value(&s).ok()
+    };
+    let wanted = settings(style)?;
+    store::list()
+        .into_iter()
+        .filter(|s| !style::is_builtin(&s.name))
+        .find(|s| settings(s).as_ref() == Some(&wanted))
+        .map(|s| style::view(&s))
+}
+
 /// Writes style `name` (one of the user's) as a style file at `path` (UI-17).
 pub fn style_export_impl(name: String, path: String) -> Result<style::transfer::Exported, String> {
     style::transfer::export(&name, std::path::Path::new(&path))
@@ -345,6 +371,13 @@ pub fn style_remove_impl(state: &AppState, name: String) -> Result<(), String> {
     store::remove(&name)?;
     restyled(state);
     Ok(())
+}
+
+/// Brings a removed style back under its name (ORG-2); projects that wore it wear it again.
+pub fn style_bring_back_impl(state: &AppState, id: String) -> Result<StyleView, String> {
+    let back = store::bring_back(&id)?;
+    restyled(state);
+    Ok(style::view(&back))
 }
 
 /// Dresses the open project in style `name`, one undo step; every graphic renders again.

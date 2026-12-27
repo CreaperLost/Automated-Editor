@@ -54,6 +54,11 @@ pub fn library(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 "checks": preset.checks,
                 "approved": preset.approved,
                 "version": preset.version,
+                "builtInNewer": store::newer(&preset.name).map(|n| format!(
+                    "{} changed since this copy: {}. The user takes it in Settings > Presets.",
+                    n.builtin,
+                    n.parts.iter().map(|p| p.label.as_str()).collect::<Vec<_>>().join(", ")
+                )),
                 "method": format!("{} characters (the `preset` tool gives it)", preset.method.len()),
             }))
         }
@@ -183,7 +188,8 @@ pub fn library(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let name = args.name.ok_or("Give the preset's `name`")?;
             commands::preset::preset_remove_impl(ctx.state, name.clone())?;
             text(format!(
-                "Removed preset {name}. Projects that followed it follow Tutorial."
+                "Removed preset {name}. Projects that followed it follow Tutorial until it is \
+                 brought back in Settings > Presets."
             ))
         }
         Op::ProposeRule => {

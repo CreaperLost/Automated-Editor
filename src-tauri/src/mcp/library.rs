@@ -756,7 +756,8 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             let name = args.name.ok_or("Give the style's `name`")?;
             commands::style::style_remove_impl(ctx.state, name.clone())?;
             text(format!(
-                "Removed style {name}. Projects that used it take {}.",
+                "Removed style {name}. Projects that used it take {} until it is brought back in \
+                 Settings > Styles.",
                 crate::style::DEFAULT
             ))
         }
