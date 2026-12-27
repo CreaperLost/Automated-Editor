@@ -8,7 +8,8 @@
 //!
 //! - it has an edge around it that was not there before it came or after it went, and what was
 //!   under it changed; or
-//! - it stays the same through a cut; or
+//! - it stays the same through a cut, with a clear edge, or a weaker one round something with
+//!   detail inside (a flat patch of sky the camera holds still through a cut is not); or
 //! - it starts and ends with its shot, but what is around it moves the whole time.
 //!
 //! What it misses: graphics that never hold still (a wobbling sticker, a clip in a box), ones
@@ -42,6 +43,8 @@ const CARD_EDGE: f32 = 32.0;
 const CARD_FILL: f32 = 0.8;
 /// How far what is under a graphic changes as it comes and goes.
 const CHANGES: f32 = 36.0;
+/// Neighbours inside a part this far apart (grey levels) are detail.
+const BUSY: u8 = 12;
 /// A box on screen for this share of the video, over cuts, is part of the layout.
 const STANDS: f64 = 0.25;
 
@@ -486,7 +489,12 @@ fn is_graphic(
         .map(|q| step(from + (to - from) * q / 4))
         .sum::<f32>()
         / 3.0;
-    if over_cut && edge >= 28.0 && pixels.len() >= 300 {
+    // Over a cut a weaker edge will do, but not round a flat patch: a piece of sky the camera
+    // holds still through the cut has a weak edge where it meets the trees.
+    if over_cut
+        && pixels.len() >= 300
+        && (edge >= EDGE || edge >= 28.0 && !plain(frames, w, pixels, mask, (from + to) / 2))
+    {
         return Some(true);
     }
     let fill = pixels.len() as f32 / ((bx.1 - bx.0) * (by.1 - by.0)) as f32;
@@ -527,6 +535,21 @@ fn is_graphic(
         change = change.min(changed((to + 3).min(n - 1)).max(changed((to + 5).min(n - 1))));
     }
     (edge >= 2.0 * beside && change >= CHANGES).then_some(over_cut)
+}
+
+/// Whether a part is one flat colour inside: under a tenth of its neighbours differ by more than
+/// [`BUSY`].
+fn plain(frames: &[Vec<u8>], w: usize, pixels: &[usize], mask: &[bool], at: usize) -> bool {
+    let (mut pairs, mut busy) = (0usize, 0usize);
+    for &p in pixels {
+        for q in [p + 1, p + w] {
+            if q < mask.len() && mask[q] {
+                pairs += 1;
+                busy += (frames[at][p].abs_diff(frames[at][q]) > BUSY) as usize;
+            }
+        }
+    }
+    busy * 10 < pairs
 }
 
 /// Joins parts near each other that leave together: a line's letters, a card's words, words that
