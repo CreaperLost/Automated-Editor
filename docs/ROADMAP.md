@@ -24,7 +24,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 9. Ideas and research | [TRK-3 to TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming

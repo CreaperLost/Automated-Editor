@@ -43,6 +43,7 @@ pub mod storyboard;
 pub(crate) mod tests_support;
 pub mod tool_groups;
 pub mod tools;
+mod tracking;
 mod video_research;
 mod views;
 

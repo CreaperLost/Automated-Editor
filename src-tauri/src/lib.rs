@@ -81,6 +81,7 @@ pub mod take_short;
 pub mod telemetry;
 pub mod tied;
 pub mod timeline;
+pub mod tracking;
 pub mod transcript;
 pub mod under_take;
 pub mod video_research;

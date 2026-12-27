@@ -189,6 +189,7 @@ fn sentence(tool: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) 
             _ => "Looking at the video's package",
         },
         "video_research" if op == "recipe" => "Drafting a preset from researched videos",
+        "video_research" if op == "refresh" => "Reading the channels' latest uploads",
         "video_research" => "Studying a video",
         _ => return None,
     };
