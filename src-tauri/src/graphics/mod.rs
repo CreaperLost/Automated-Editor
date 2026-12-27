@@ -20,6 +20,7 @@ pub mod place;
 pub mod render;
 pub mod restyle;
 pub mod runtime;
+pub mod site;
 pub mod templates;
 pub mod three;
 pub mod versions;

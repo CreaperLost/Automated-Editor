@@ -1,0 +1,394 @@
+<!doctype html>
+<!--
+  Website: an AeroEdits graphic (a HyperFrames composition), built like picture (WEB-1). A
+  public page's picture, taken by AeroEdits with no sign-in (`library` `kind: image` `use` with
+  `site`), in a browser window whose bar shows the address and the day it was taken. It opens
+  at the top of the page and scrolls a little; on `cue` the camera goes to the part being talked
+  about (`focus`, a box on the page in its pixels: "x y w h") and a box is drawn round it. When
+  the page is read aloud, each line (`lines`: "seconds x y w h", split by ;) lights up from the
+  moment its first word is said, and the camera follows the line being read. AeroEdits works
+  out `focus`, `lines` and `cue` from the page and the transcript; `pageWidth` and
+  `pageHeight` are the page's picture in pixels. With no picture yet it shows an empty window, which the
+  visuals check blocks. Every change is a tween or a set on a paused GSAP timeline, so any seek
+  draws the same frame.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "picture", "type": "string", "label": "Page picture (its file in the graphic)", "default": ""},
+    {"id": "pageWidth", "type": "number", "label": "Page picture width (px)", "default": 1280, "min": 320, "max": 4000},
+    {"id": "pageHeight", "type": "number", "label": "Page picture height (px)", "default": 3000, "min": 200, "max": 20000},
+    {"id": "address", "type": "string", "label": "Address", "default": "example.com/pricing"},
+    {"id": "taken", "type": "string", "label": "Taken on", "default": ""},
+    {"id": "focus", "type": "string", "label": "Part boxed (x y w h on the page)", "default": "120 250 760 130"},
+    {"id": "lines", "type": "string", "label": "Lines read (seconds x y w h; ...)", "default": "1.6 120 300 700 22;2.2 120 340 700 22"},
+    {"id": "cue", "type": "number", "label": "Go to the part at (s)", "default": 1, "min": 0, "max": 60}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Website</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+        font-family: var(--type-font-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background-color: var(--color-ground);
+      }
+      #layout {
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        display: flex;
+        justify-content: center;
+        align-items: stretch;
+        padding: 6vh var(--surface-margin);
+      }
+      #window {
+        position: relative;
+        flex: 1 1 auto;
+        max-width: 150vmin;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+        border: var(--surface-border) solid var(--color-line);
+        border-radius: var(--surface-radius);
+        overflow: hidden;
+        background: var(--color-ground);
+        box-shadow: var(--surface-shadow);
+      }
+      #bar {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 1.2vmin;
+        padding: 1.1vmin 1.6vmin;
+        background: var(--color-surface, var(--color-ground));
+        border-bottom: var(--surface-border) solid var(--color-line);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        line-height: 1.3;
+      }
+      .dots {
+        flex: none;
+        display: flex;
+        gap: 0.8vmin;
+      }
+      .dots i {
+        width: 1.3vmin;
+        height: 1.3vmin;
+        border-radius: 50%;
+        background: var(--color-muted);
+        opacity: 0.55;
+      }
+      #address {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 0.5vmin 1.4vmin;
+        border-radius: 1.2vmin;
+        background: var(--color-ground);
+        color: var(--color-ink);
+        line-height: 1.3;
+        max-height: 2.6em;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+      }
+      #taken {
+        flex: 0 1 auto;
+        min-width: 0;
+        color: var(--color-muted);
+        line-height: 1.3;
+        max-height: 2.6em;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+      }
+      #taken:empty {
+        display: none;
+      }
+      #view {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--color-ground);
+      }
+      #page {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform-origin: 0 0;
+      }
+      #picture {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      /* A line being read: a marker stroke over it, drawn left to right. */
+      .lit {
+        position: absolute;
+        background: var(--color-accent);
+        opacity: 0.32;
+        mix-blend-mode: multiply;
+        border-radius: 0.3em;
+        transform-origin: 0 50%;
+      }
+      #box {
+        position: absolute;
+        box-sizing: border-box;
+        border: calc(var(--surface-border) * 3 + 3px) solid var(--color-accent);
+        border-radius: 10px;
+        display: none;
+      }
+      [data-boxed] #box {
+        display: block;
+      }
+      #empty {
+        position: absolute;
+        inset: 0;
+        display: none;
+      }
+      #empty svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      #empty line {
+        stroke: var(--color-line);
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+      }
+      #empty span {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        padding: 0.4vmin 1.4vmin;
+        background: var(--color-ground);
+        font-family: var(--type-font-data);
+        font-size: var(--type-label);
+        color: var(--color-muted);
+        max-width: 80%;
+        overflow-wrap: anywhere;
+      }
+      /* No page yet: a drawn page of grey lines stands in, with the empty window's cross. */
+      [data-empty] #page {
+        background: repeating-linear-gradient(to bottom, transparent 0 300px, var(--color-line) 300px 322px, transparent 322px 340px) 120px 0 / 700px 1200px no-repeat;
+      }
+      [data-empty] #picture {
+        visibility: hidden;
+      }
+      [data-empty] #empty {
+        display: block;
+      }
+      @media (orientation: portrait) {
+        #layout {
+          /* Off the platform's bottom bar and its buttons on the right. */
+          padding: 9vh 12vw 21vh;
+        }
+        #window {
+          max-width: none;
+        }
+        #bar {
+          font-size: calc(var(--type-label) * 1.3);
+          flex-wrap: wrap;
+          row-gap: 0.6vmin;
+        }
+        .dots {
+          display: none;
+        }
+        #address {
+          flex-basis: 100%;
+        }
+        #empty span {
+          font-size: calc(var(--type-label) * 1.3);
+        }
+      }
+      /* The screen's part of a short's split: less room, no platform buttons below. */
+      [data-mode="split"] #layout {
+        padding: 4vh calc(var(--surface-margin) * 0.7);
+      }
+      [data-mode="split"] #bar {
+        font-size: var(--type-label);
+      }
+    </style>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="8"
+      data-measures-time
+    >
+      <div id="card-back"></div>
+      <div id="layout">
+        <div id="window">
+          <div id="bar">
+            <span class="dots"><i></i><i></i><i></i></span>
+            <span id="address" data-var-text="address">example.com/pricing</span>
+            <span id="taken"></span>
+          </div>
+          <div id="view">
+            <div id="page" data-layout-allow-overflow>
+              <img id="picture" alt="" />
+              <div id="box"></div>
+            </div>
+            <div id="empty">
+              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                <line x1="0" y1="0" x2="100" y2="100" />
+                <line x1="100" y1="0" x2="0" y2="100" />
+              </svg>
+              <span id="missing">Website</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 8;
+      const vars = window.__hyperframes?.getVariables?.() || {};
+      document.querySelectorAll("[data-var-text]").forEach((el) => {
+        const value = vars[el.dataset.varText];
+        if (value != null) el.textContent = String(value);
+      });
+      const text = (id, fallback = "") => String(vars[id] ?? fallback);
+      const num = (id, fallback) => {
+        const value = parseFloat(vars[id]);
+        return Number.isFinite(value) ? value : fallback;
+      };
+      const numbers = (value) => value.trim().split(/\s+/).map(Number).filter(Number.isFinite);
+      // An address too long for the bar gets smaller until it fits in two lines (see picture).
+      function fitText(el) {
+        const unit = Math.min(innerWidth, innerHeight) / 100;
+        let size = parseFloat(getComputedStyle(el).fontSize);
+        for (let n = 0; n < 45 && el.scrollHeight - el.clientHeight > 1; n++) {
+          size *= 0.93;
+          el.style.fontSize = `${size / unit}vmin`;
+        }
+      }
+      const taken = text("taken").trim();
+      if (taken) document.getElementById("taken").textContent = `Seen ${taken}`;
+      fitText(document.getElementById("address"));
+      fitText(document.getElementById("taken"));
+      const m = AeroMotion.timeline();
+      const tl = m.tl;
+      const out = m.n.out / 1000;
+      const page = document.getElementById("page");
+      const picture = document.getElementById("picture");
+      const view = document.getElementById("view");
+      const file = text("picture").trim();
+      const pageW = Math.max(num("pageWidth", 1280), 320);
+      const pageH = Math.max(num("pageHeight", 3000), 200);
+      const missing = () => {
+        root.dataset.empty = "";
+        if (file) document.getElementById("missing").textContent = `No picture at ${file}`;
+      };
+      if (/^[\w./-]+\.(png|jpe?g|webp)$/i.test(file) && !file.includes("..")) {
+        picture.addEventListener("error", missing);
+        picture.src = file;
+      } else {
+        missing();
+      }
+      page.style.width = `${pageW}px`;
+      page.style.height = `${pageH}px`;
+
+      // The camera: where the page is (x, y on screen) and how large (s), kept inside the page.
+      const room = view.getBoundingClientRect();
+      const vw = room.width;
+      const vh = room.height;
+      const fit = vw / pageW;
+      const camera = (cx, cy, s) => {
+        const x = Math.min(0, Math.max(vw - pageW * s, vw / 2 - cx * s));
+        const tall = pageH * s;
+        const y = tall <= vh ? 0 : Math.min(0, Math.max(vh - tall, vh / 2 - cy * s));
+        return { x, y, scale: s };
+      };
+      // A part fills most of the window's width, and its words are large enough to read on
+      // a phone: on a narrow window that is closer than the whole part, so its left edge shows.
+      const closeUp = ([x, y, w, h], lineH) => {
+        const readable = (Math.min(vw, vh) * 0.045) / lineH;
+        const s = Math.min(Math.max(fit, Math.min((vw * 0.86) / w, (vh * 0.62) / h), readable), fit * 3.2);
+        const cx = w * s > vw * 0.92 ? x - (vw * 0.04) / s + vw / (2 * s) : x + w / 2;
+        return { s, cx, cy: y + h / 2 };
+      };
+      const opening = camera(pageW / 2, vh / (2 * fit), fit);
+      tl.set(page, opening, 0);
+      const cue = Math.min(Math.max(num("cue", 1), 0.2), Math.max(0.2, length - 1.2));
+      const go = Math.min(0.7, Math.max(0.3, cue - 0.1));
+      // Before the part: the top of the page scrolls a little, as if looked at.
+      tl.to(page, { ...camera(pageW / 2, vh / (2 * fit) + vh * 0.18 / fit, fit), duration: Math.max(0.1, cue - 0.05), ease: "none" }, 0);
+
+      const focus = numbers(text("focus"));
+      const read = text("lines")
+        .split(";")
+        .map((part) => numbers(part))
+        .filter((n) => n.length === 5 && n[3] > 0 && n[4] > 0)
+        .sort((a, b) => a[0] - b[0]);
+      const heights = read.map((r) => r[4]).sort((a, b) => a - b);
+      const lineH = heights.length ? heights[Math.floor(heights.length / 2)] : 18;
+      let near = null;
+      if (focus.length === 4 && focus[2] > 0 && focus[3] > 0) {
+        near = closeUp(focus, lineH);
+        tl.to(page, { ...camera(near.cx, near.cy, near.s), duration: go, ease: m.n.ease }, cue);
+        const box = document.getElementById("box");
+        const pad = 10 / near.s;
+        Object.assign(box.style, {
+          left: `${focus[0] - pad}px`,
+          top: `${focus[1] - pad}px`,
+          width: `${focus[2] + pad * 2}px`,
+          height: `${focus[3] + pad * 2}px`,
+          borderWidth: `${Math.max(3, 5 / near.s)}px`,
+        });
+        root.dataset.boxed = "";
+        tl.fromTo(box, { opacity: 0, scale: 1.04 }, { opacity: 1, scale: 1, duration: 0.3, ease: m.n.ease }, cue + go * 0.6);
+      }
+      // Each line read lights from the moment its first word is said; the camera keeps it in view.
+      const scale = near ? near.s : fit;
+      let cx = near ? near.cx : pageW / 2;
+      let cy = near ? near.cy : vh / (2 * fit);
+      read.forEach(([at, x, y, w, h], n) => {
+        const lit = document.createElement("div");
+        lit.className = "lit";
+        Object.assign(lit.style, { left: `${x - 4}px`, top: `${y - 2}px`, width: `${w + 8}px`, height: `${h + 4}px` });
+        page.appendChild(lit);
+        const next = read[n + 1]?.[0] ?? at + 1;
+        tl.set(lit, { scaleX: 0 }, 0);
+        tl.to(lit, { scaleX: 1, duration: Math.min(0.5, Math.max(0.15, (next - at) * 0.8)), ease: "none" }, at);
+        // A line low in the window, or out of it, comes up to a little above the middle.
+        const seen = vh / (2 * scale);
+        if (y + h > cy + seen * 0.6 || y < cy - seen) {
+          cy = y + h / 2 + seen * 0.15;
+          if (!near) cx = pageW / 2;
+          tl.to(page, { ...camera(cx, cy, scale), duration: 0.35, ease: m.n.ease }, Math.max(cue + go, at - 0.3));
+        }
+      });
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#layout"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#layout"], Math.max(1.2, length - out), { entry: "fade" });
+      }
+      m.done();
+    </script>
+  </body>
+</html>

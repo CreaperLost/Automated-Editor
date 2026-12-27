@@ -281,9 +281,6 @@ George's go came on 25 December: first the menu, then recording in the app.
   - Done when the chair and clutter are gone with a clean edge on the 8 Dec recording at 5, 15, 30 and 45 s and
     the GTA 6 edit at 0:13.6, preview and export alike.
   - Waiting for it: <a id="lay-4"></a>LAY-4 (Presenter), <a id="lay-5"></a>LAY-5 (graphics behind him), <a id="fx-1"></a>FX-1 (changed room).
-- <a id="web-1"></a>**WEB-1, a website as B-roll (M).** A public page's picture that scrolls, zooms and boxes the part
-  being talked about. When George reads it aloud, each line lights up as it is said. No sign-in; the address
-  and date are kept. Done when it passes the graphics gate in both shapes, with each highlight within 0.25 s.
 - <a id="snd-11"></a>**SND-11, sound effects you feel but don't notice (S).** Three families (moves, landings, build-ups)
   and a keep list of 10 to 15 sounds per style, picked by ear, at least 12 dB under speech. Only when asked.
 - <a id="kit-11"></a>**KIT-11, more 3D graphics (M/L).** Four to six more (a hero object, orbiting cards, floating

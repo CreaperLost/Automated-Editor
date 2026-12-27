@@ -130,6 +130,12 @@ pub struct LibraryArgs {
     /// Images, use: a web `file`'s own page, its licence read there (PD, CC0, CC BY).
     #[serde(default)]
     pub page: Option<String>,
+    /// Images, use: a public page's address, into a `website` graphic.
+    #[serde(default)]
+    pub site: Option<String>,
+    /// Images, use a `site`: the part to box, in the page's words.
+    #[serde(default)]
+    pub focus: Option<String>,
     /// Images, draw: recreation or illustration, shown on it, for a real person, place, document.
     #[serde(default)]
     pub mark: Option<String>,
@@ -170,7 +176,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
         unless `look`; no `query`: its groups; `query`: what the beat shows), show (`name` = \
         a picture or a group: a board of them), use (`name` into `graphic`: copied into its \
-        folder as one undo step; or a `file` and its `source`; or a web `file` and its `page`), \
+        folder as one undo step; or a `file` and its `source`; or a web `file` and its `page`; or \
+        a page's `site` into a `website` graphic), \
         draw (`brief`: drawn in the look, paid, about 4 cents, only where no library picture \
         fits; `mark`). Photos (the user's \
         own, for thumbnails): list/show (a board), save (`file`, `note` what it is: only the \
@@ -391,6 +398,31 @@ fn image_looks(ctx: &Ctx, look: Option<&str>) -> Result<(Vec<String>, String), S
     }
 }
 
+/// The words said while graphic `asset_id` plays (its first clip), times from its start.
+fn site_words(ctx: &Ctx, asset_id: &str) -> Result<Vec<(u64, String)>, String> {
+    let span = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        Ok(document
+            .sequence
+            .clips()
+            .map(|(_, clip)| clip)
+            .filter(|clip| clip.asset == asset_id)
+            .min_by_key(|clip| clip.start_us)
+            .map(|clip| (clip.start_us, clip.end_us())))
+    })?;
+    let Some((start, end)) = span else {
+        return Ok(Vec::new());
+    };
+    let words = super::actions::speech(ctx, None)
+        .map(|speech| speech.words())
+        .unwrap_or_default();
+    Ok(words
+        .into_iter()
+        .filter(|(at, _, _, _)| (start..end).contains(at))
+        .map(|(at, _, _, text)| (at - start, text))
+        .collect())
+}
+
 fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
     use crate::image_library as images;
     match args.op {
@@ -474,6 +506,29 @@ fn image(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             }
             let board = images::board(&shown)?;
             Ok(vec![Output::Text(lines.join("\n")), Output::Jpeg(board)])
+        }
+        Op::Use if args.site.is_some() => {
+            let graphic = args
+                .graphic
+                .ok_or("Give the `graphic` (id of a `website` graphic) the page goes into")?;
+            let url = args.site.unwrap_or_default();
+            let before = opened(ctx)?;
+            let words = site_words(ctx, &graphic)?;
+            let (brought, notes) = commands::graphics::project_graphic_site_impl(
+                ctx.state,
+                before.handle.clone(),
+                before.revision,
+                graphic.clone(),
+                &url,
+                args.focus.as_deref(),
+                &words,
+            )?;
+            let mut lines = vec![format!(
+                "The page is in graphic {graphic} as {} ({}x{} px).",
+                brought.src, brought.width, brought.height
+            )];
+            lines.extend(notes);
+            text(applied(ctx, "library", &before, lines)?)
         }
         Op::Use if args.page.is_some() => {
             let graphic = args
