@@ -1,7 +1,7 @@
 import { create } from "zustand";
-import type { PublishRelease } from "../lib/types";
+import type { PublishPlace, PublishRelease } from "../lib/types";
 
-/** 1: Export the file. 2: Upload to YouTube. */
+/** 1: Export the file. 2: Upload (YouTube, TikTok, Instagram). */
 export type ExportStepNumber = 1 | 2;
 
 /** An upload an agent asks for; it waits for the user's button (PUB-4). */
@@ -9,6 +9,8 @@ export interface AskedUpload {
   target: string;
   file: string;
   release: PublishRelease;
+  /** Where the agent asked it to go (STU-10). */
+  places?: PublishPlace[];
 }
 
 export interface ExportPageView {

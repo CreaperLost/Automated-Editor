@@ -37,6 +37,13 @@ pub fn ideas_refresh_impl(profile: &str) -> Result<String, String> {
     result
 }
 
+/// Adds a starter niche (TRK-7) and answers with its page.
+pub fn ideas_add_niche_impl(slug: &str) -> Result<IdeasPage, String> {
+    let root = crate::video_research::root();
+    let niche = crate::tracking::add_starter(&root, slug)?;
+    page::build(&root, Some(&niche.slug), chrono::Utc::now())
+}
+
 /// `idea`, `making`, `made` or `dropped`.
 pub fn idea_status_impl(profile: &str, title: &str, status: &str) -> Result<IdeasPage, String> {
     let root = crate::video_research::root();
@@ -55,6 +62,10 @@ pub fn idea_make_impl(
     if let Some(made) = page::made_project(&root, profile, title) {
         return super::open_project_impl(state, made.to_string_lossy().into_owned());
     }
+    let niche = crate::tracking::load(&root, profile)?;
+    if let Some(genre) = niche.faceless {
+        return make_faceless(state, &root, &niche.slug, title, genre);
+    }
     // The video belongs to the channel whose ideas these are (STU-9).
     let channel =
         crate::channels::with_profile(&crate::transcript::settings::config_dir(), profile);
@@ -71,6 +82,52 @@ pub fn idea_make_impl(
     })
 }
 
+/// A faceless niche's idea (TRK-7) becomes a faceless production of the niche's genre: the
+/// idea's title is its topic and its sources are its links.
+fn make_faceless(
+    state: &AppState,
+    root: &std::path::Path,
+    profile: &str,
+    title: &str,
+    genre: crate::faceless::genre::Genre,
+) -> Result<OpenedProject, String> {
+    use crate::faceless::Format;
+    let niche = crate::tracking::load(root, profile)?;
+    let idea = niche
+        .ideas
+        .iter()
+        .find(|i| i.title == title)
+        .ok_or_else(|| format!("No idea \"{title}\""))?;
+    let format = match idea.length {
+        crate::tracking::Length::Long => Format::Long,
+        crate::tracking::Length::Short => Format::Short,
+    };
+    let links = idea
+        .sources
+        .iter()
+        .map(|id| format!("https://www.youtube.com/watch?v={id}"))
+        .collect();
+    let preset = crate::preset::store::resolve(match format {
+        Format::Long => crate::preset::FACELESS_LONG,
+        Format::Short => crate::preset::FACELESS_SHORT,
+    });
+    let made = super::faceless::faceless_create_in(
+        state,
+        title.into(),
+        format,
+        links,
+        preset,
+        Some(genre),
+    )?;
+    let folder = made
+        .opened
+        .project_path
+        .clone()
+        .ok_or("The production has no folder")?;
+    page::made_into(root, profile, title, std::path::Path::new(&folder))?;
+    Ok(made.opened)
+}
+
 /// The idea a project was made from: what to record for it.
 pub fn project_idea_impl(path: &str) -> Option<ProjectIdea> {
     page::project_idea(std::path::Path::new(path))
@@ -79,4 +136,45 @@ pub fn project_idea_impl(path: &str) -> Option<ProjectIdea> {
 /// Ticks a thing to record off (or back on) in the project's record list (STU-6).
 pub fn project_idea_tick_impl(path: &str, index: usize, done: bool) -> Result<ProjectIdea, String> {
     page::tick(std::path::Path::new(path), index, done)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A faceless niche's idea becomes a production with its record list. Writes to the projects
+    /// folder, so run it with a throwaway home: `HOME=$(mktemp -d)
+    /// AEROEDITS_RESEARCH_DIR=$(mktemp -d) cargo test --lib a_faceless_idea -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_faceless_idea_makes_a_production() {
+        let root = crate::video_research::root();
+        let mut niche = crate::tracking::add_starter(&root, "Stickman stories").unwrap();
+        niche.ideas.push(crate::tracking::Idea {
+            title: "I Survived 100 Days in a Frozen City".into(),
+            sources: vec!["x3BRi6kDwYw".into()],
+            record: "Day 1: the cold comes\nDay 50: the bunker".into(),
+            length: crate::tracking::Length::Short,
+            status: "idea".into(),
+            ..Default::default()
+        });
+        crate::tracking::save(&root, &niche).unwrap();
+        let host = crate::mcp::tests_support::BareHost::default();
+        let title = "I Survived 100 Days in a Frozen City";
+        let opened = idea_make_impl(&host.state, "stickman", title).unwrap();
+        let folder = std::path::PathBuf::from(opened.project_path.unwrap());
+        let production = crate::faceless::load(&folder).expect("a faceless production");
+        assert_eq!(production.genre.shot_makers, ["stickman"]);
+        assert_eq!(production.format, crate::faceless::Format::Short);
+        assert_eq!(
+            production.links,
+            ["https://www.youtube.com/watch?v=x3BRi6kDwYw"]
+        );
+        assert_eq!(page::project_idea(&folder).unwrap().record.len(), 2);
+        let again = idea_make_impl(&host.state, "stickman", title).unwrap();
+        assert_eq!(
+            again.project_path.as_deref(),
+            Some(folder.to_str().unwrap())
+        );
+    }
 }

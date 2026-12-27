@@ -77,6 +77,7 @@ pub mod sound_library;
 pub mod source_notes;
 pub mod source_search;
 pub mod spend;
+pub mod stale;
 pub mod stock;
 pub mod style;
 pub mod suggestions;
@@ -561,6 +562,36 @@ fn treg_key_source() -> Option<String> {
 #[tauri::command]
 fn publish_set_channel(channel: String) -> Result<(), String> {
     commands::publish::publish_set_channel_impl(channel)
+}
+
+/// Picks the TikTok or Instagram account a place goes to (STU-10); empty takes it away.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn publish_set_account(place: publish::Place, id: String) -> Result<(), String> {
+    commands::publish::publish_set_account_impl(place, id)
+}
+
+/// What each place would refuse or do differently with this video (STU-10; reads the file).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn publish_checks(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    file: Option<String>,
+    release: publish::Release,
+) -> Result<Vec<publish::places::Check>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::publish::publish_checks_impl(
+            &app.state::<AppState>(),
+            &project_handle,
+            target,
+            file,
+            release,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// A video's title, description, tags and thumbnail, and its uploads.
@@ -1050,7 +1081,7 @@ async fn export_playable(
     .await
 }
 
-/// Uploads a finished export to YouTube through Zernio (takes as long as the upload).
+/// Uploads a finished export to one place through Zernio (takes as long as the upload).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn publish_upload(
@@ -1059,6 +1090,7 @@ async fn publish_upload(
     target: String,
     file: String,
     release: publish::Release,
+    place: Option<publish::Place>,
 ) -> Result<publish::Upload, String> {
     tauri::async_runtime::spawn_blocking(move || {
         commands::publish::publish_upload_impl(
@@ -1067,6 +1099,7 @@ async fn publish_upload(
             target,
             file,
             release,
+            place.unwrap_or_default(),
             &|_| {},
         )
     })
@@ -1149,6 +1182,13 @@ async fn ideas_page(profile: Option<String>) -> Result<tracking::page::IdeasPage
 #[tauri::command]
 async fn ideas_refresh(profile: String) -> Result<String, String> {
     blocking(move || commands::ideas::ideas_refresh_impl(&profile)).await
+}
+
+/// Adds a starter niche; answers with its page (TRK-7).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_add_niche(slug: String) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::ideas_add_niche_impl(&slug)).await
 }
 
 /// Changes an idea's status; answers with the page.
@@ -4931,6 +4971,7 @@ pub fn run() {
             ideas_page,
             ideas_refresh,
             idea_status,
+            ideas_add_niche,
             idea_make,
             project_idea,
             project_idea_tick,
@@ -5205,6 +5246,8 @@ pub fn run() {
             publish_accounts,
             publish_set_key,
             publish_set_channel,
+            publish_set_account,
+            publish_checks,
             treg_set_key,
             treg_key_source,
             pexels_set_key,

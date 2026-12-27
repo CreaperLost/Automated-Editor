@@ -381,7 +381,20 @@ pub fn faceless_create_impl(
             Format::Short => crate::preset::FACELESS_SHORT,
         }),
     };
-    let genre = preset.faceless.clone().ok_or_else(|| {
+    faceless_create_in(state, topic, format, links, preset, None)
+}
+
+/// Like [`faceless_create_impl`], with `genre` in place of the preset's own (a faceless niche's,
+/// TRK-7); the preset still gives the look and the method.
+pub fn faceless_create_in(
+    state: &AppState,
+    topic: String,
+    format: Format,
+    links: Vec<String>,
+    preset: crate::preset::Preset,
+    genre: Option<faceless::genre::Genre>,
+) -> Result<FacelessCreated, String> {
+    let genre = genre.or_else(|| preset.faceless.clone()).ok_or_else(|| {
         format!(
             "Preset {} is not a faceless genre: it has no `faceless` part",
             preset.name

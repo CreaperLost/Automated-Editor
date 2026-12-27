@@ -19,7 +19,7 @@ import { useExportPage } from "./stores/exportPageStore";
 import { useShortsStore } from "./stores/shortsStore";
 import { exportTargets } from "./lib/exportTargets";
 import { ofKind, pickShort } from "./stores/shortsStore";
-import type { PublishRelease } from "./lib/types";
+import type { PublishPlace, PublishRelease } from "./lib/types";
 import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
@@ -41,7 +41,7 @@ const FacelessHome = React.lazy(() =>
 const loadWorkspace = () => import("./components/layout/DockWorkspace");
 const DockWorkspace = React.lazy(() => loadWorkspace().then((m) => ({ default: m.DockWorkspace })));
 /** An agent's upload, waiting for the user (`aeroedits-upload-ask`). */
-type UploadAsk = { projectHandle: string; target: string; file: string; release: PublishRelease };
+type UploadAsk = { projectHandle: string; target: string; file: string; release: PublishRelease; places?: PublishPlace[] };
 
 const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
@@ -442,7 +442,11 @@ export const App: React.FC = () => {
                   onOpened={(opened) => {
                     loadOpenedProject(opened, opened.projectPath ?? "");
                     setExportDestination("");
-                    go("record");
+                    // A faceless niche's idea is a faceless video: it opens on its Faceless tab.
+                    void api
+                      .facelessStatus()
+                      .catch(() => null)
+                      .then((production) => go(production ? "edit" : "record"));
                   }}
                 />
               </Suspense>

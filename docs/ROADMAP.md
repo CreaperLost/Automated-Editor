@@ -22,9 +22,9 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-8](transition-to-aero-studio.md#stu-8) (STU-9 [built 27 Dec](architecture.md#stu-9-built); George sorts his existing videos into channels once) |
-| 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
+| 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) ([built 27 Dec](architecture.md#stu-10-built); left: George connects TikTok and Instagram in Zernio and says when a real post may go) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-7](transition-to-aero-studio.md#trk) (TRK-1 to 3, 5 and 6 [built 27 Dec](architecture.md#trk-built), TRK-4 [too](architecture.md#trk-4-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) (Ideas side [built](architecture.md#stu-7-built), Publish left) |
+| 9. Ideas and research | TRK-1 to 7 [built 27 Dec](architecture.md#trk-built) (TRK-4 [too](architecture.md#trk-4-built), TRK-7 [too](architecture.md#trk-7-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) (Ideas side [built](architecture.md#stu-7-built), Publish left) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -79,7 +79,7 @@ First candidates to move into the app:
 5. ~~Key-line captions take their emphasis from the myths, and never split after a "not"~~ [built 27 Dec](architecture.md#auto-4-key-lines).
 6. Music in one call with the mood: level, place, stop on a fail, bring back.
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
-8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
+8. ~~The app knows what a cut made stale, and says so or redoes it~~ [built 27 Dec](architecture.md#auto-4-stale).
 9. The closing summary is written by the app from its own history.
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
 11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.

@@ -102,6 +102,14 @@ try {
       await page.getByRole("tab", { name: tab }).click();
       await shot(`1-ideas-${tab.toLowerCase()}`);
     }
+    // A starter niche (TRK-7): Stickman stories, whose ideas become faceless videos.
+    await page.getByRole("combobox", { name: "Niche" }).selectOption("add:stickman");
+    await page.getByText("Stickman stories: 12 channels followed").waitFor();
+    await page.getByRole("tab", { name: "Formats" }).click();
+    await shot("1-ideas-stickman-formats");
+    await page.getByRole("combobox", { name: "Niche" }).selectOption("gta6");
+    await page.getByRole("tab", { name: /^Ideas/ }).click();
+    await page.getByRole("button", { name: "Make it" }).first().waitFor();
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Pick a video" }).waitFor();
     await shot("1-thumbnails-no-video");
@@ -562,12 +570,23 @@ try {
     await shot("4-clips-replay-stack");
     // The Export page (UI-32): the open clip alone, then three ticked ones with their list.
     const exportButton = page.getByRole("button", { name: "Export", exact: true });
-    const step2 = page.getByRole("button", { name: /Upload to YouTube$/ }).first();
+    const step2 = page.getByRole("button", { name: /^2\s*Upload$/ }).first();
     const back = page.getByRole("button", { name: "Back to editing" });
     await exportButton.click();
     await shot("7-export-clip");
     await step2.click();
     await shot("7-upload-clip");
+    // One short to three places (STU-10): tick TikTok and Instagram, schedule, post (mocked replies).
+    const places = page.getByRole("group", { name: "Where it goes" });
+    await places.getByRole("checkbox", { name: "Send to TikTok" }).check();
+    await places.getByRole("checkbox", { name: "Send to Instagram" }).check();
+    await shot("7-upload-places");
+    // Scheduled on all three, with mocked replies.
+    await page.getByRole("radiogroup", { name: "Release" }).getByText("Scheduled", { exact: true }).click();
+    await page.getByRole("button", { name: /^Schedule on YouTube, TikTok and Instagram/ }).click();
+    await page.getByText(/^YouTube: Scheduled\. TikTok: Scheduled\. Instagram: Scheduled\.$/).waitFor();
+    await page.getByRole("button", { name: /Open on Instagram/ }).first().scrollIntoViewIfNeeded();
+    await shot("7-upload-posted");
     await back.click();
     for (const box of await clips.getByRole("checkbox").all()) await box.click({ force: true });
     await exportButton.click();

@@ -1,7 +1,7 @@
 //! Packaging and uploading exports (PUB-1, PUB-2): the Export dialog's Publish part, the
 //! Accounts dialog, and the MCP `publish` tool call these.
 use super::AppState;
-use crate::publish::{self, zernio, Package, Release, Upload};
+use crate::publish::{self, places, zernio, Package, Place, Release, Upload};
 use base64::Engine;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -48,7 +48,7 @@ pub(super) fn with_root<T>(
     write(reader.root())
 }
 
-/// The Zernio connection: whether a key is set, and the YouTube channels it reaches.
+/// The Zernio connection: whether a key is set, and the accounts it reaches.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Accounts {
@@ -56,10 +56,15 @@ pub struct Accounts {
     /// `keychain`, `environment` or `file`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_source: Option<String>,
+    /// The YouTube channels.
     pub channels: Vec<zernio::Channel>,
     /// The channel uploads go to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// The TikTok and Instagram accounts (STU-10).
+    pub others: Vec<zernio::Channel>,
+    /// The account each of TikTok and Instagram goes to.
+    pub picked: std::collections::BTreeMap<Place, String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     pub dashboard: &'static str,
@@ -69,45 +74,80 @@ fn key() -> Option<(String, &'static str)> {
     crate::secrets::get(&config(), zernio::KEY)
 }
 
-/// Reads the connected channels from Zernio (a network call), and picks the only one as default.
+/// Reads the connected accounts from Zernio (a network call), and picks the only one of a
+/// place as its default.
 pub fn publish_accounts_impl() -> Accounts {
-    let mut settings = publish::settings(&config());
     let Some((key, source)) = key() else {
         return Accounts {
             connected: false,
             key_source: None,
             channels: Vec::new(),
             channel: None,
+            others: Vec::new(),
+            picked: Default::default(),
             error: None,
             dashboard: zernio::DASHBOARD_URL,
         };
     };
-    let result = zernio::Web::new(key).and_then(|web| zernio::Client { http: &web }.channels());
-    let (channels, error) = match result {
+    let result = zernio::Web::new(key).and_then(|web| zernio::Client { http: &web }.accounts());
+    accounts_from(result, source)
+}
+
+fn accounts_from(result: Result<Vec<zernio::Channel>, String>, source: &str) -> Accounts {
+    let mut settings = publish::settings(&config());
+    let before = settings.clone();
+    let (all, error) = match result {
         Ok(c) => (c, None),
         Err(e) => (Vec::new(), Some(e)),
     };
-    let active: Vec<&zernio::Channel> = channels.iter().filter(|c| c.active).collect();
-    let known = settings
-        .channel
-        .as_ref()
-        .is_some_and(|id| channels.iter().any(|c| &c.id == id));
-    if !known && active.len() == 1 && error.is_none() {
-        settings.channel = Some(active[0].id.clone());
+    if error.is_none() {
+        for place in Place::ALL {
+            let of: Vec<&zernio::Channel> = all.iter().filter(|c| c.place == place).collect();
+            let picked = settings.account(place).map(|(id, _)| id);
+            let known = picked
+                .as_ref()
+                .is_some_and(|id| of.iter().any(|c| &c.id == id));
+            let active: Vec<&&zernio::Channel> = of.iter().filter(|c| c.active).collect();
+            let id = match (known, active.as_slice()) {
+                (true, _) => picked,
+                (false, [only]) => Some(only.id.clone()),
+                (false, _) => picked,
+            };
+            let name = of
+                .iter()
+                .find(|c| Some(&c.id) == id.as_ref())
+                .map(|c| c.name.clone());
+            match place {
+                Place::Youtube => {
+                    settings.channel = id;
+                    settings.channel_name = name;
+                }
+                other => match id {
+                    Some(id) => {
+                        settings.places.insert(other, publish::Picked { id, name });
+                    }
+                    None => {
+                        settings.places.remove(&other);
+                    }
+                },
+            }
+        }
+        if settings != before {
+            let _ = publish::save_settings(&config(), &settings);
+        }
     }
-    let name = channels
-        .iter()
-        .find(|c| Some(&c.id) == settings.channel.as_ref())
-        .map(|c| c.name.clone());
-    if error.is_none() && (name != settings.channel_name || !known) {
-        settings.channel_name = name;
-        let _ = publish::save_settings(&config(), &settings);
-    }
+    let (channels, others) = all.into_iter().partition(|c| c.place == Place::Youtube);
     Accounts {
         connected: error.is_none(),
         key_source: Some(source.to_string()),
         channels,
-        channel: settings.channel,
+        channel: settings.channel.clone(),
+        others,
+        picked: settings
+            .places
+            .iter()
+            .map(|(place, p)| (*place, p.id.clone()))
+            .collect(),
         error,
         dashboard: zernio::DASHBOARD_URL,
     }
@@ -119,9 +159,29 @@ pub fn publish_set_key_impl(key: String) -> Result<Accounts, String> {
 }
 
 pub fn publish_set_channel_impl(channel: String) -> Result<(), String> {
+    publish_set_account_impl(Place::Youtube, channel)
+}
+
+/// Picks the account `place` goes to; an empty id leaves the place without one.
+pub fn publish_set_account_impl(place: Place, id: String) -> Result<(), String> {
     let mut settings = publish::settings(&config());
-    settings.channel = Some(channel);
-    settings.channel_name = None;
+    let id = Some(id.trim().to_string()).filter(|id| !id.is_empty());
+    match place {
+        Place::Youtube => {
+            settings.channel = id;
+            settings.channel_name = None;
+        }
+        other => match id {
+            Some(id) => {
+                settings
+                    .places
+                    .insert(other, publish::Picked { id, name: None });
+            }
+            None => {
+                settings.places.remove(&other);
+            }
+        },
+    }
     publish::save_settings(&config(), &settings)
 }
 
@@ -271,6 +331,43 @@ pub fn upload_channel(ask: bool, root: Option<&Path>) -> Option<String> {
     }))
 }
 
+/// What is known of an export before it goes: its length and size, read from the file.
+pub fn file_facts(file: &Path) -> places::Facts {
+    let info = crate::media::ffmpeg::probe_video(file).ok();
+    places::Facts {
+        duration_us: crate::media::ffmpeg::duration_us(file).ok(),
+        width: info.as_ref().map(|i| i.width),
+        height: info.as_ref().map(|i| i.height),
+    }
+}
+
+/// Each place's check of `target` going out with `release` (STU-10), with the file's facts
+/// when there is one. Nothing is sent.
+pub fn publish_checks_impl(
+    state: &AppState,
+    project_handle: &str,
+    target: String,
+    file: Option<String>,
+    release: Release,
+) -> Result<Vec<places::Check>, String> {
+    let root = project_root(state, project_handle)?;
+    let package = publish::package(&root, &target);
+    let facts = file
+        .as_deref()
+        .map(|f| file_facts(Path::new(f)))
+        .unwrap_or_default();
+    Ok(Place::ALL
+        .into_iter()
+        .map(|place| places::check(place, &package, facts, &release))
+        .collect())
+}
+
+/// The account `place` goes to, by the name read last.
+pub fn place_account(place: Place) -> Option<String> {
+    let (id, name) = publish::settings(&config()).account(place)?;
+    Some(name.unwrap_or(id))
+}
+
 /// An agent's upload, for the user to look over and start (PUB-4).
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -279,6 +376,8 @@ pub struct UploadAsk {
     pub target: String,
     pub file: String,
     pub release: Release,
+    /// Where it goes; YouTube when the agent named none.
+    pub places: Vec<Place>,
 }
 
 /// Checks an agent's upload as far as it can be without sending anything.
@@ -288,13 +387,25 @@ pub fn upload_ask(
     target: String,
     file: String,
     release: Release,
+    places: Vec<Place>,
 ) -> Result<UploadAsk, String> {
     if !Path::new(&file).is_file() {
         return Err(format!("{file} is not there: export the video first"));
     }
-    let view = publish_package_impl(state, project_handle, target.clone())?;
-    if let Some(problem) = view.problem {
-        return Err(problem);
+    let mut places = places;
+    places.sort();
+    places.dedup();
+    if places.is_empty() {
+        places.push(Place::Youtube);
+    }
+    let root = project_root(state, project_handle)?;
+    let package = publish::package(&root, &target);
+    let facts = file_facts(Path::new(&file));
+    for place in &places {
+        let check = places::check(*place, &package, facts, &release);
+        if let Some(problem) = check.problems.first() {
+            return Err(format!("{}: {problem}", place.name()));
+        }
     }
     if let Release::Scheduled { at } = &release {
         if *at <= chrono::Utc::now() {
@@ -306,6 +417,7 @@ pub fn upload_ask(
         target,
         file,
         release,
+        places,
     })
 }
 
@@ -519,26 +631,66 @@ pub fn publish_upload_impl(
     target: String,
     file: String,
     release: Release,
+    place: Place,
     progress: &dyn Fn(&str),
 ) -> Result<Upload, String> {
     let root = project_root(state, project_handle)?;
-    let (key, _) = key().ok_or("Connect Zernio first: File → Accounts")?;
-    let settings = publish::settings(&config());
-    // A video of a channel goes to that channel's YouTube account, when it names one (STU-9).
-    let channel = crate::channels::of_project(&root)
-        .and_then(|id| crate::channels::get(&config(), &id))
-        .and_then(|c| c.accounts.youtube)
-        .or_else(|| settings.channel.clone())
-        .ok_or("Pick the YouTube channel first: File → Accounts")?;
+    let (key, _) = key().ok_or("Connect Zernio first: Settings → Accounts")?;
     let web = zernio::Web::new(key)?;
-    let client = zernio::Client { http: &web };
-    let upload = publish::upload(
+    upload_with(
         &root,
-        &client,
+        &zernio::Client { http: &web },
         &target,
-        Path::new(&file),
+        &file,
         release,
-        &channel,
+        place,
+        progress,
+    )
+}
+
+/// [`publish_upload_impl`] with its Zernio client given (tests answer from fixtures).
+pub fn upload_with(
+    root: &Path,
+    client: &zernio::Client,
+    target: &str,
+    file: &str,
+    release: Release,
+    place: Place,
+    progress: &dyn Fn(&str),
+) -> Result<Upload, String> {
+    let root = root.to_path_buf();
+    let settings = publish::settings(&config());
+    // A video of a channel goes to that channel's own account for the place, when it names
+    // one (STU-9); else to the one picked in Accounts.
+    let own = crate::channels::of_project(&root)
+        .and_then(|id| crate::channels::get(&config(), &id))
+        .and_then(|c| match place {
+            Place::Youtube => c.accounts.youtube,
+            Place::Tiktok => c.accounts.tiktok,
+            Place::Instagram => c.accounts.instagram,
+        });
+    let (account, _) = own
+        .map(|id| (id, None))
+        .or_else(|| settings.account(place))
+        .ok_or(match place {
+            Place::Youtube => "Pick the YouTube channel first: Settings → Accounts".to_string(),
+            other => format!(
+                "Pick the {} account first: Settings → Accounts",
+                other.name()
+            ),
+        })?;
+    let to = publish::Destination {
+        place,
+        account: &account,
+        facts: file_facts(Path::new(file)),
+    };
+    let upload = publish::upload_to(
+        &root,
+        client,
+        target,
+        Path::new(file),
+        release,
+        &to,
         settings.category_id.as_deref().unwrap_or("28"),
         chrono::Utc::now(),
         &|package, release| release_check(&root, package, release),
@@ -546,7 +698,7 @@ pub fn publish_upload_impl(
     )?;
     crate::faceless::record_upload(&root, &upload)?;
     // A faceless video goes on the made list, so its story is never made twice.
-    if let Some(production) = crate::faceless::load(&root) {
+    if let Some(production) = crate::faceless::load(&root).filter(|_| place == Place::Youtube) {
         let kind = match (&upload.release, upload.visibility.as_deref()) {
             (_, Some("public")) | (Release::Scheduled { .. }, _) => "public",
             (Release::Draft, _) => "test",
@@ -619,7 +771,7 @@ pub fn publish_refresh_impl(
     id: String,
 ) -> Result<Upload, String> {
     let root = project_root(state, project_handle)?;
-    let (key, _) = key().ok_or("Connect Zernio first: File → Accounts")?;
+    let (key, _) = key().ok_or("Connect Zernio first: Settings → Accounts")?;
     let web = zernio::Web::new(key)?;
     let upload = publish::refresh(&root, &zernio::Client { http: &web }, &id)?;
     // YouTube's id can arrive after the upload.

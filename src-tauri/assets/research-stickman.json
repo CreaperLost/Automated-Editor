@@ -1,0 +1,165 @@
+{
+  "slug": "stickman",
+  "title": "Stickman stories",
+  "keywords": [],
+  "makes": [
+    "long",
+    "shorts"
+  ],
+  "channels": [
+    {
+      "id": "UCZDmrAO-bnBxU4_LiH40CjA",
+      "handle": "NobodyGetsIn",
+      "name": "Nobody Gets In",
+      "tag": "big",
+      "note": "Serial survival stories in parts, told by one stick character"
+    },
+    {
+      "id": "UCXI2sj5kaCfMCkYcGk1m44A",
+      "handle": "SeriousHistory",
+      "name": "Serious History",
+      "tag": "big",
+      "note": "Narrated history with stick figures, dark and odd facts"
+    },
+    {
+      "id": "UCGj5HppBXUUFZ7CoyNUNu2Q",
+      "handle": "BeanieSurvives",
+      "name": "Beanie Survives",
+      "tag": "big",
+      "note": "Zombie outbreak series in seasons (S1E1...)"
+    },
+    {
+      "id": "UCXSpp9uFO-tlOj47fo5DLYw",
+      "handle": "SimVival-TV",
+      "name": "SimVival",
+      "tag": "peer",
+      "note": "Build-to-survive challenges"
+    },
+    {
+      "id": "UCND-rtZrbxwcyz4qA5Bppkg",
+      "handle": "KitVsTheEnd",
+      "name": "Kit vs The End",
+      "tag": "peer",
+      "note": "\"I survived 100 days\" disaster stories"
+    },
+    {
+      "id": "UCd3VHT3n-yitIrdCSjGokjw",
+      "handle": "wwhatifsurvival",
+      "name": "What If Survival",
+      "tag": "peer",
+      "note": "What-if survival stories"
+    },
+    {
+      "id": "UCpgrEMx8diLrw7YNQ6r3uUw",
+      "handle": "Inkexplainer96",
+      "name": "Ink Explainer",
+      "tag": "big",
+      "note": "Ancient humans, every era of Earth"
+    },
+    {
+      "id": "UCb4I0gS8XgRjFQVXHhGKvwg",
+      "handle": "BeStick_Official",
+      "name": "BeStick",
+      "tag": "peer",
+      "note": "Stickman action shorts"
+    },
+    {
+      "id": "UCEwbkI91uCLJnbf9Wf67X9w",
+      "handle": "guyheadlamp",
+      "name": "Headlamp Guy",
+      "tag": "big",
+      "note": "Long survival builds: bunkers, frozen cities"
+    },
+    {
+      "id": "UC6haXydm0z-GSSUTGoqxiYQ",
+      "handle": "doodle.digest",
+      "name": "Doodle Digest",
+      "tag": "big",
+      "note": "Doodle rankings (\"Top letters for ...\")"
+    },
+    {
+      "id": "UCv4DniMRgnBTmfFaxeMTTLA",
+      "handle": "IFOLOGYFILMS",
+      "name": "IFOLOGY",
+      "tag": "peer",
+      "note": "\"What if you became...\" and long compilations"
+    },
+    {
+      "id": "UCqcLurUiuPJJAWxHN0LYX7A",
+      "handle": "BlitzStick1",
+      "name": "BlitzStick",
+      "tag": "peer",
+      "note": "\"Evolution of\" weapons, stickman animation"
+    }
+  ],
+  "formats": [
+    {
+      "name": "I survived N days",
+      "note": "\"I survived 100 days ...\" in a disaster (Kit vs The End 62×)",
+      "words": [
+        "survived days"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Zombie outbreak series",
+      "note": "A zombie outbreak told in episodes (Beanie Survives 22×, IFOLOGY)",
+      "words": [
+        "zombie"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "What if you became",
+      "note": "Turn into something and live with it (IFOLOGY 28×)",
+      "words": [
+        "what if you"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Ancient humans",
+      "note": "How people lived in another era (Ink Explainer 62×)",
+      "words": [
+        "ancient humans",
+        "every era"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Evolution of",
+      "note": "One thing through history, stickman animation (BlitzStick 12×)",
+      "words": [
+        "evolution of"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Survival build",
+      "note": "Build a shelter or bunker to last (Headlamp Guy, SimVival)",
+      "words": [
+        "built a",
+        "bunker"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    }
+  ],
+  "faceless": {
+    "story": "fiction",
+    "script": "narrated",
+    "voices": "narrator",
+    "shotMakers": [
+      "stickman"
+    ],
+    "pace": [
+      2.0,
+      4.0
+    ]
+  }
+}

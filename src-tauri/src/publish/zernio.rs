@@ -121,11 +121,12 @@ fn error_text(label: &str, status: u16, reply: &Value) -> String {
     }
 }
 
-/// A YouTube channel connected in Zernio.
+/// An account connected in Zernio: a YouTube channel, a TikTok or an Instagram account.
 #[derive(Clone, Debug, serde::Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Channel {
     pub id: String,
+    pub place: super::Place,
     pub name: String,
     pub active: bool,
     /// Its picture's address, when Zernio gives one.
@@ -177,21 +178,31 @@ impl Client<'_> {
 
     /// The YouTube channels connected in the Zernio dashboard.
     pub fn channels(&self) -> Result<Vec<Channel>, String> {
-        let reply = self.call("Listing channels", "GET", "/accounts", None, None)?;
+        Ok(self
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.place == super::Place::Youtube)
+            .collect())
+    }
+
+    /// Every YouTube, TikTok and Instagram account connected in the Zernio dashboard.
+    pub fn accounts(&self) -> Result<Vec<Channel>, String> {
+        let reply = self.call("Listing accounts", "GET", "/accounts", None, None)?;
         Ok(reply["accounts"]
             .as_array()
             .cloned()
             .unwrap_or_default()
             .iter()
-            .filter(|a| a["platform"].as_str() == Some("youtube"))
             .filter_map(|a| {
+                let place = super::Place::from_platform(a["platform"].as_str()?)?;
                 Some(Channel {
                     id: a["_id"].as_str()?.to_string(),
+                    place,
                     name: a["displayName"]
                         .as_str()
                         .or(a["username"].as_str())
-                        .unwrap_or("YouTube channel")
-                        .to_string(),
+                        .map(str::to_string)
+                        .unwrap_or_else(|| format!("{} account", place.name())),
                     active: a["isActive"].as_bool().unwrap_or(true),
                     picture: ["profilePicture", "profileImage", "avatar"]
                         .iter()
@@ -291,12 +302,14 @@ impl Client<'_> {
         Ok(reply.get("post").cloned().unwrap_or(reply))
     }
 
-    /// Recent YouTube posts of a channel, to find a post a lost reply made.
-    pub fn recent_posts(&self, channel: &str) -> Result<Vec<Value>, String> {
+    /// Recent posts of an account on `platform`, to find a post a lost reply made.
+    pub fn recent_posts(&self, platform: &str, account: &str) -> Result<Vec<Value>, String> {
         let reply = self.call(
             "Listing posts",
             "GET",
-            &format!("/posts?platform=youtube&accountId={channel}&sortBy=created-desc&limit=100"),
+            &format!(
+                "/posts?platform={platform}&accountId={account}&sortBy=created-desc&limit=100"
+            ),
             None,
             None,
         )?;
@@ -306,9 +319,14 @@ impl Client<'_> {
 
 /// The YouTube part of a post.
 pub fn youtube_target(post: &Value) -> Value {
+    target_of(post, "youtube")
+}
+
+/// The part of a post for `platform`.
+pub fn target_of(post: &Value, platform: &str) -> Value {
     post["platforms"]
         .as_array()
-        .and_then(|p| p.iter().find(|t| t["platform"].as_str() == Some("youtube")))
+        .and_then(|p| p.iter().find(|t| t["platform"].as_str() == Some(platform)))
         .cloned()
         .unwrap_or(Value::Null)
 }

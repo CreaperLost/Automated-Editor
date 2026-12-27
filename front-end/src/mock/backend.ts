@@ -20,6 +20,7 @@ import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 import type { Suggestion, SuggestionsView } from "../lib/types";
 import ideasData from "./ideas.json";
+import stickmanData from "./ideas-stickman.json";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
@@ -139,6 +140,18 @@ const CHECKED_EXPORT = {
   ],
   older: false,
   missing: false,
+};
+
+/** The first clip exported upright, ready to post to three places (STU-10). */
+const CLIP_EXPORT = {
+  ...CHECKED_EXPORT,
+  jobId: "preview-clip-done",
+  label: "Stunt attempts",
+  request: { settings: {}, shortId: "clip-0" },
+  width: 1080,
+  height: 1920,
+  outputPath: `${PROJECT_PATH}/Stunt attempts.mp4`,
+  findings: [],
 };
 
 /** Three versions: two agent runs, and going back to the first. */
@@ -716,12 +729,51 @@ const packages: Record<string, Record<string, unknown>> = {
     aiDisclosure: false,
     agentSet: ["title", "description", "tags"],
   },
+  "clip-0": {
+    title: "Three stunt tries, one landing",
+    description: "The stunt from the GTA 6 myths video, three tries.",
+    tags: ["gta 6", "gta 6 stunts", "the aero"],
+    aiDisclosure: false,
+    captions: { instagram: "Third try lands it 🚗 #gta6 #theaero" },
+  },
 };
 
 function packageOf(target: string, next?: object) {
   if (next) packages[target] = { ...(next as Record<string, unknown>), agentSet: [] };
   const p = packages[target] ?? { title: "", description: "", tags: [], aiDisclosure: false };
-  return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads: [] };
+  const uploads = [...(posted[target] ?? [])].reverse();
+  return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads };
+}
+
+/** Posts sent from the Upload step (STU-10), answered as Zernio would. */
+const posted: Record<string, object[]> = {};
+function postTo(target: string, place: string, release: { kind: string }) {
+  const at = new Date().toISOString();
+  const status = release.kind === "draft" ? "draft" : release.kind === "scheduled" ? "scheduled" : "published";
+  const upload = {
+    id: `u-${posted[target]?.length ?? 0}-${place}`, target, place, file: "", title: "", channel: "", release, attemptedAt: at, status,
+    ...(place === "youtube" ? { youtubeId: "abcdefghijk", ...(release.kind === "private" ? { visibility: "private" } : {}) } : { link: `https://www.${place}.com/@theaero/video/1` }),
+  };
+  (posted[target] ??= []).push(upload);
+  return upload;
+}
+
+/** Each place's check (STU-10), as `publish/places.rs` makes it. */
+function checksOf(target: string, release: { kind: string }) {
+  const p = (packages[target] ?? { title: "", tags: [] }) as { title: string; tags: string[]; captions?: Record<string, string> };
+  const made = [p.title, p.tags.slice(0, 5).map((t) => `#${t.replace(/\s+/g, "")}`).join(" ")].filter(Boolean).join("\n\n");
+  const caption = (place: string) => p.captions?.[place]?.trim() || made;
+  return [
+    { place: "youtube", caption: "", captionMade: false, problems: p.title ? [] : ["Give it a title"], notes: [] },
+    {
+      place: "tiktok", caption: caption("tiktok"), captionMade: !p.captions?.tiktok, problems: [],
+      notes: release.kind === "private" ? ["TikTok business accounts can't post privately: it goes to your TikTok inbox as a draft, and you post it from the TikTok app"] : [],
+    },
+    {
+      place: "instagram", caption: caption("instagram"), captionMade: !p.captions?.instagram,
+      problems: release.kind === "private" ? ["Instagram has no private posts: schedule it, or keep it as a draft in Zernio"] : [], notes: [],
+    },
+  ];
 }
 
 /** The Thumbnails page (PUB-3): three pictures, none chosen yet; drawing adds another. */
@@ -852,7 +904,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.playback_status as object), previewAvailable: true, positionUs: playheadUs };
   if (cmd === "mcp_status") return agentStatus();
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
-  if (cmd === "export_deliveries") return [CHECKED_EXPORT];
+  if (cmd === "export_deliveries") return [CHECKED_EXPORT, CLIP_EXPORT];
   if (cmd === "export_changes") return CHANGES;
   if (cmd === "project_history") return { ...structuredClone(HISTORY), projectHandle: args.projectHandle };
   if (cmd === "graphic_live_waiting") return [];
@@ -932,6 +984,13 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   // Ideas (TRK-5): a live refresh of the GTA 6 profile, 27 Dec, with five ideas an agent kept.
+  // A starter niche added from the Niche list (TRK-7): Stickman stories, refreshed 27 Dec, no ideas yet.
+  if (cmd === "ideas_add_niche" || (cmd === "ideas_page" && args.profile === "stickman")) {
+    const gta = ideasPage as unknown as { profiles: unknown[]; starters: { slug: string }[] };
+    gta.profiles = stickmanData.profiles;
+    gta.starters = gta.starters.filter((p) => p.slug !== "stickman");
+    return structuredClone(stickmanData);
+  }
   if (cmd === "ideas_page") return structuredClone(ideasPage);
   if (cmd === "ideas_refresh") return "Read 18 channels in 11 s: 1,089 videos, 405 of them shorts.";
   if (cmd === "idea_status") {
@@ -988,7 +1047,15 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
   // Settings › Accounts: one channel connected, no Treg, Pexels or Pixabay key.
-  if (cmd === "publish_accounts") return { connected: true, channel: "c1", channels: [{ id: "c1", name: "The Aero", active: true }], dashboard: "https://zernio.com/dashboard" };
+  if (cmd === "publish_accounts")
+    return {
+      connected: true, channel: "c1", channels: [{ id: "c1", place: "youtube", name: "The Aero", active: true }],
+      others: [{ id: "t1", place: "tiktok", name: "@theaero", active: true }, { id: "i1", place: "instagram", name: "@theaero.gr", active: true }],
+      picked: { tiktok: "t1", instagram: "i1" }, dashboard: "https://zernio.com/dashboard",
+    };
+  if (cmd === "publish_checks") return checksOf(String(args.target), args.release as { kind: string });
+  if (cmd === "publish_upload") return postTo(String(args.target), String(args.place ?? "youtube"), args.release as { kind: string });
+  if (cmd === "publish_set_account") return null;
   if (cmd === "treg_key_source" || cmd === "pexels_key_source" || cmd === "pixabay_key_source") return null;
   if (name === "proposals_list") return proposals();
   if (name in answers) return structuredClone(answers[name]);
