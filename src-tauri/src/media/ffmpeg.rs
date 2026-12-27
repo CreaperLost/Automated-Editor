@@ -2355,6 +2355,49 @@ impl Drop for FfmpegExport {
     }
 }
 
+/// Joins video-only pieces written by [`FfmpegExport`] (each starting on a keyframe, all with
+/// the same encoder settings) into one MP4 without encoding them again, with `audio` (raw
+/// 16-bit PCM: file, rate, channels) encoded as AAC beside them (EXP-2).
+pub fn join_export(
+    pieces: &[PathBuf],
+    audio: Option<(&Path, u32, u16)>,
+    out: &Path,
+) -> Result<(), String> {
+    if pieces.is_empty() {
+        return Err("No video to join".into());
+    }
+    let list = sibling(out, ".pieces.txt");
+    let mut text = String::new();
+    for piece in pieces {
+        let absolute = std::path::absolute(piece).map_err(|e| e.to_string())?;
+        let quoted = absolute.to_string_lossy().replace('\'', "'\\''");
+        text.push_str(&format!("file '{quoted}'\n"));
+    }
+    fs::write(&list, text).map_err(|e| format!("Could not list the export's pieces: {e}"))?;
+    let (mut cmd, log) = command(ffmpeg_path()?)?;
+    cmd.args(["-nostdin", "-y", "-f", "concat", "-safe", "0", "-i"])
+        .arg(file_arg(&list));
+    if let Some((path, rate, channels)) = audio {
+        cmd.args(["-f", "s16le", "-ar", &rate.to_string()])
+            .args(["-ac", &channels.to_string(), "-i"])
+            .arg(file_arg(path))
+            .args(["-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy"])
+            .args(["-c:a", "aac", "-b:a", AUDIO_BITRATE]);
+    } else {
+        cmd.args(["-map", "0:v:0", "-c:v", "copy"]);
+    }
+    cmd.args(["-movflags", "+faststart", "-f", "mp4"])
+        .arg(file_arg(out));
+    let result = run(cmd, log, "FFmpeg could not join the export's pieces").map(|_| ());
+    let _ = fs::remove_file(&list);
+    result
+}
+
+/// Decoder processes open now, for the export's log.
+pub fn open_decoders() -> usize {
+    DECODERS.lock().streams.len()
+}
+
 /// Encodes `frames` as a short H.264 MP4 with no audio.
 pub fn encode_bgra_mp4(path: &Path, frames: &[VideoFrame], fps: u32) -> Result<(), String> {
     let first = frames

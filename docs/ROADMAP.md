@@ -153,11 +153,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
-  ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
-  quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
-  again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
-  same frames as today's and takes clearly less time.
+- <a id="exp-2"></a>**EXP-2, export in pieces (M).** [Built](architecture.md#exp-2-built) 27 Dec. Left: George times one minute of the GTA 6
+  myths edit on his PC against EXP-1's 70 to 74 s, and says if the join is clean. The cloud has no GPU or hardware encoder, so it can't show the gain.
 - <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
   GTA 6 edit on George's PC, compared frame by frame.
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George
