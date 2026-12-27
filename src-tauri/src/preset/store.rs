@@ -1018,6 +1018,8 @@ mod tests {
                 "Clips",
                 "Faceless long",
                 "Faceless short",
+                "Stickman long",
+                "Stickman short",
                 "GTA 6",
                 "Racing long"
             ]

@@ -36,6 +36,9 @@ pub const CLIPS: &str = "Clips";
 /// The presets a faceless production follows (FCL-3).
 pub const FACELESS_LONG: &str = "Faceless long";
 pub const FACELESS_SHORT: &str = "Faceless short";
+/// The stickman genre (GEN-5): a made-up story acted by the stickman shot maker.
+pub const STICKMAN_LONG: &str = "Stickman long";
+pub const STICKMAN_SHORT: &str = "Stickman short";
 
 /// The parts of the edit document a preset sets, by their names in it. Everything else (media,
 /// the edit, chapters, shorts, graphics...) is the project's own.
@@ -151,6 +154,21 @@ fn faceless_choices() -> Map<String, Value> {
         "opening": { "apply": true, "sound": "hit-soft" },
         "export": { "resolution": "1080p", "quality": "high" }
     }))
+}
+
+/// The stickman genre: made up, narrated by one voice, every shot by the stickman maker, 2 to 4
+/// s a shot (a picture change about every 3 s). Its `stickman` look is the template's own until a
+/// reference sets it.
+pub fn stickman_genre() -> crate::faceless::genre::Genre {
+    use crate::faceless::genre::{Genre, ScriptKind, Story, Voices};
+    Genre {
+        story: Story::Fiction,
+        script: ScriptKind::Narrated,
+        voices: Voices::Narrator,
+        shot_makers: vec!["stickman".into()],
+        pace: [2.0, 4.0],
+        stickman: Default::default(),
+    }
 }
 
 /// A faceless video's sound: loudness-normalized, with music kept this far under the narration.
@@ -294,6 +312,42 @@ pub fn builtin() -> Vec<Preset> {
             kinds: scenes::story(),
             faceless: Some(crate::faceless::genre::Genre::default()),
             method: include_str!("methods/faceless-short.md").replace("\r\n", "\n"),
+            rules: String::new(),
+            ..Preset::default()
+        },
+        Preset {
+            name: STICKMAN_LONG.into(),
+            description: "A faceless story told by stick figures (16:9, 5 to 8 minutes): a \
+                made-up story, one narrator, every shot acted by the app's stick figures."
+                .into(),
+            style: crate::style::WORKBENCH.into(),
+            values: object(serde_json::json!({
+                "layout": { "aspectRatio": "16:9" },
+                "audio": faceless_audio()
+            })),
+            short: Map::new(),
+            choices: faceless_choices(),
+            faceless: Some(stickman_genre()),
+            method: include_str!("methods/stickman.md").replace("\r\n", "\n"),
+            rules: String::new(),
+            ..Preset::default()
+        },
+        Preset {
+            name: STICKMAN_SHORT.into(),
+            description:
+                "A faceless short told by stick figures (9:16, 30 to 58 seconds): a \
+                made-up story, one narrator, every shot acted by the app's stick figures, captions."
+                    .into(),
+            style: crate::style::WORKBENCH.into(),
+            values: object(serde_json::json!({
+                "layout": { "aspectRatio": "9:16" },
+                "captions": { "enabled": true, "maxWords": 3 },
+                "audio": faceless_audio()
+            })),
+            short: Map::new(),
+            choices: faceless_choices(),
+            faceless: Some(stickman_genre()),
+            method: include_str!("methods/stickman.md").replace("\r\n", "\n"),
             rules: String::new(),
             ..Preset::default()
         },
@@ -848,12 +902,13 @@ mod tests {
         use crate::faceless::genre::Genre;
         for preset in builtin() {
             let faceless = [FACELESS_LONG, FACELESS_SHORT].contains(&preset.name.as_str());
-            assert_eq!(
-                preset.faceless,
-                faceless.then(Genre::default),
-                "{}",
-                preset.name
-            );
+            let stickman = [STICKMAN_LONG, STICKMAN_SHORT].contains(&preset.name.as_str());
+            let want = if stickman {
+                Some(stickman_genre())
+            } else {
+                faceless.then(Genre::default)
+            };
+            assert_eq!(preset.faceless, want, "{}", preset.name);
         }
         let short = builtin()
             .into_iter()

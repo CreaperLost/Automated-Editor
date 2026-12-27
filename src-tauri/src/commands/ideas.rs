@@ -100,9 +100,13 @@ fn make_faceless(
         .iter()
         .map(|id| format!("https://www.youtube.com/watch?v={id}"))
         .collect();
-    let preset = crate::preset::store::resolve(match format {
-        Format::Long => crate::preset::FACELESS_LONG,
-        Format::Short => crate::preset::FACELESS_SHORT,
+    // A stickman niche takes the stickman preset's look and method; the rest the explainer's.
+    let stickman = genre.shot_makers.iter().any(|m| m == "stickman");
+    let preset = crate::preset::store::resolve(match (format, stickman) {
+        (Format::Long, false) => crate::preset::FACELESS_LONG,
+        (Format::Short, false) => crate::preset::FACELESS_SHORT,
+        (Format::Long, true) => crate::preset::STICKMAN_LONG,
+        (Format::Short, true) => crate::preset::STICKMAN_SHORT,
     });
     let made = super::faceless::faceless_create_in(
         state,
@@ -159,6 +163,12 @@ mod tests {
         let production = crate::faceless::load(&folder).expect("a faceless production");
         assert_eq!(production.genre.shot_makers, ["stickman"]);
         assert_eq!(production.format, crate::faceless::Format::Short);
+        // The stickman preset's look and method, 9:16.
+        let opened_now = host.state.opened_project.lock();
+        let document = opened_now.as_ref().unwrap().document();
+        assert_eq!(document.preset, crate::preset::STICKMAN_SHORT);
+        assert_eq!(document.layout.aspect_ratio, "9:16");
+        drop(opened_now);
         assert_eq!(
             production.links,
             ["https://www.youtube.com/watch?v=x3BRi6kDwYw"]
