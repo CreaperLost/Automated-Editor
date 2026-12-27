@@ -767,8 +767,8 @@ mod tests {
                     made(
                         "[a]nullsink;mandelbrot=s=640x360:r=30:start_scale=1.2:end_scale=1.2:\
                          start_x=-0.6:start_y=0,trim=duration=2.4,format=gray,eq=contrast=1.6,\
-                         scale=w='2*trunc(320*(1+2*clip((t-1.1)/0.2,0,1)))':h=-2:eval=frame,\
-                         crop=640:360,setsar=1,format=yuv420p[grow];\
+                         zoompan=z='1+2*clip((it-1.1)/0.2,0,1)':x='iw/2-iw/zoom/2':\
+                         y='ih/2-ih/zoom/2':d=1:s=640x360:fps=30,setsar=1,format=yuv420p[grow];\
                          [grow][b]overlay=enable='gte(t,1.4)'[out]",
                     )
                 }),
