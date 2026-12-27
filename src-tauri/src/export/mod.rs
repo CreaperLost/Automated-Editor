@@ -2870,6 +2870,11 @@ pub fn caption_track_cues(
     }
     let mut cues: Vec<(String, crate::captions::CaptionCue)> = Vec::new();
     let chosen = settings.track_id.is_some();
+    // Each myth's claim and answer are key lines of their own (AUTO-4).
+    let keys = match settings.key_lines_only {
+        true => crate::captions::key_moments(document),
+        false => Vec::new(),
+    };
     for transcript in &transcripts {
         let Ok(source) = document.stream_ref(&transcript.track_id) else {
             continue;
@@ -2882,7 +2887,7 @@ pub fn caption_track_cues(
         for entries in plays {
             let clock = crate::sequence::clock::mapper(&entries);
             cues.extend(
-                crate::captions::build_cues(transcript, &clock, settings)
+                crate::captions::build_cues_with(transcript, &clock, settings, &keys)
                     .into_iter()
                     .map(|cue| (transcript.track_id.clone(), cue)),
             );
