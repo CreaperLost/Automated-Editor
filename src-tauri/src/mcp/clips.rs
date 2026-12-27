@@ -200,7 +200,8 @@ pub enum ClipsOp {
     List,
     /// A new clip of the words `fromWord` to `toWord`.
     Create,
-    /// The app's AI pass finds moments and adds them as clips.
+    /// The app's AI pass finds moments and adds them as clips; past 30 minutes (a stream) it
+    /// reads 20-minute parts, up to 3 clips each.
     Find,
     /// `clip` plays the words `fromWord` to `toWord` instead.
     Range,

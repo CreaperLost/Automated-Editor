@@ -64,6 +64,9 @@ pub struct HomeVideo {
     /// The channel it belongs to (STU-9), by id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// What is planned, for a stream (STU-11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stream: Option<crate::live::Plan>,
 }
 
 /// The parts of `project.json` Home needs; the rest is skipped, so a list of projects reads
@@ -237,6 +240,7 @@ pub fn video(root: &Path) -> Option<HomeVideo> {
         upload: upload.map(|u| u.status),
         faceless: production.map(|p| p.format.label()),
         channel: file.channel,
+        stream: crate::live::load(root),
     })
 }
 
@@ -297,6 +301,7 @@ pub fn videos(parents: &[PathBuf], recent: &[String]) -> Vec<HomeVideo> {
             visibility: None,
             faceless: None,
             channel: None,
+            stream: None,
         }));
     }
     found.sort_by_key(|v| (v.missing, std::cmp::Reverse(v.changed_at_ms)));

@@ -39,6 +39,7 @@ pub mod jobs;
 pub mod joins;
 pub mod layouts;
 pub mod limits;
+pub mod live;
 pub mod lively;
 pub mod mcp;
 pub mod media;
@@ -1612,6 +1613,60 @@ async fn project_media_from_link(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+/// The Live page's finished stream from its link (STU-11): downloaded like the Media panel's
+/// link, with its progress and Stop, then put on the timeline.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_stream_from_link(
+    app: tauri::AppHandle,
+    project_handle: String,
+    url: String,
+) -> Result<project::OpenedProject, String> {
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    LINK_STOP.store(false, Ordering::SeqCst);
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let request = web_video::Request {
+            url,
+            from_s: None,
+            to_s: None,
+        };
+        commands::home::project_stream_from_link_impl(
+            &state,
+            project_handle,
+            &request,
+            &|fraction, message| {
+                let _ = app.emit(
+                    "media-link-progress",
+                    serde_json::json!({ "fraction": fraction, "message": message }),
+                );
+            },
+            &|| LINK_STOP.load(Ordering::SeqCst),
+        )
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// A new stream's project with its plan (STU-11).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn live_plan_create(
+    title: String,
+    plan: live::Plan,
+    channel: Option<String>,
+) -> Result<home::HomeVideo, String> {
+    blocking(move || commands::home::live_plan_create_impl(&title, plan, channel.as_deref())).await
+}
+
+/// Keeps a stream's plan.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn live_plan_save(path: String, plan: live::Plan) -> Result<home::HomeVideo, String> {
+    blocking(move || commands::home::live_plan_save_impl(&path, plan)).await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4978,6 +5033,9 @@ pub fn run() {
             home_picture,
             recordings_list,
             project_recording_add,
+            project_stream_from_link,
+            live_plan_create,
+            live_plan_save,
             recorder_view,
             recorder_connect,
             recorder_ask,

@@ -16,6 +16,7 @@ import {
   StudioChannel,
   RecorderView,
   RecordingFile,
+  StreamPlan,
   ColorSet,
   PublishAccounts,
   PublishCheck,
@@ -244,6 +245,11 @@ export const api = {
   recordingsList: () => invokeTauri<RecordingFile[]>("recordings_list"),
   /** Puts a recording at the end of the open video. */
   projectRecordingAdd: (projectHandle: string, path: string) => invokeTauri<OpenedProject>("project_recording_add", { projectHandle, path }),
+  /** A new stream's project with its plan; nothing opens (STU-11). */
+  livePlanCreate: (title: string, plan: StreamPlan, channel?: string) => invokeTauri<HomeVideo>("live_plan_create", { title, plan, channel }),
+  livePlanSave: (path: string, plan: StreamPlan) => invokeTauri<HomeVideo>("live_plan_save", { path, plan }),
+  /** Downloads the finished stream at `url` into the open video and puts it on the timeline; progress as `media-link-progress`, stopped by `projectMediaLinkStop`. */
+  projectStreamFromLink: (projectHandle: string, url: string) => invokeTauri<OpenedProject>("project_stream_from_link", { projectHandle, url }),
   /** How AeroShoot stands, without starting it. */
   recorderView: () => invokeTauri<RecorderView>("recorder_view"),
   /** Connects to AeroShoot, starting it without a window if needed. */
