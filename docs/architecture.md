@@ -727,6 +727,12 @@ narratives as open bugs.
   is a new version. The agent's guide carries the exceptions and checks. Agents ask for a guide by
   kind before they read `status`, so `preset` with a built-in's name gives the user's preset that the
   open project follows for that kind (`mcp/skill.rs` `meant`), saying so.
+- **Copies and removals (ORG-2):** a preset copied from a built-in (or from such a copy) keeps the
+  built-in as it was in `builtin.json`; `store::newer` compares that, the built-in now and the copy
+  part by part (each field, each `values.<part>`, method, rules) and `take_builtin` takes the parts
+  only the built-in changed, as a new version, then compares with the built-in as it is now.
+  Removing a preset or style moves its folder to `.removed/<id>/` with `removed.json` (name, when,
+  the old names that led to it); `style/removed.rs` keeps the newest 50 and brings one back.
 - **Seek-safe graphics:** all visible changes must follow deterministic timeline state. Avoid
   callback-driven text updates or measurements before HyperFrames sets the root height.
   Use transform-based movement; inspect the actual render and short-duration placements.

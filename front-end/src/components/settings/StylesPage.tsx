@@ -8,6 +8,7 @@ import { useProjectStore } from "../../stores/projectStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
 import { StyleFromReferences } from "../style/StyleFromReferences";
+import { RemovedList } from "./RemovedList";
 import { StyleSample, type SampleLook } from "../style/StyleSample";
 import { Badge, Button, IconButton } from "../ui";
 
@@ -242,6 +243,22 @@ export const StylesPage: React.FC<{ onError: (message: string) => void }> = ({ o
           <h3 className="text-label font-semibold text-studio-300">Built in, to start from</h3>
           {grid("Built-in styles", groups.builtin)}
         </section>
+      )}
+
+      {!!view?.removed?.length && (
+        <RemovedList
+          noun="styles"
+          removed={view.removed}
+          onBringBack={(id) =>
+            api
+              .styleBringBack(id)
+              .then((back) => {
+                stylesChanged();
+                setNotice(`${back.name} is back. Videos that wore it wear it again.`);
+              })
+              .catch((err) => onError(String(err)))
+          }
+        />
       )}
 
       {copying && <StyleFromReferences onClose={() => setCopying(false)} />}

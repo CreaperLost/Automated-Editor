@@ -2,6 +2,9 @@
 //! `<config>/AeroEdits/presets/<name>/` (`preset.json`, `method.md`, `rules.md`). The user's
 //! can be renamed: projects store a preset's name, so `renamed.json` leads old names to it. Each
 //! save that changes one keeps what it replaced in `versions/<n>/`, the same three files.
+//! A copy of a built-in keeps the built-in as it was then in `builtin.json`, so it can say
+//! when the built-in has changed since and take those changes ([`newer_in`]). A removed one
+//! is set aside ([`crate::style::removed`]) and can be brought back.
 use super::{builtin, is_builtin, Preset};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,6 +19,8 @@ const MAX_RENAME_HOPS: usize = 16;
 const VERSIONS: &str = "versions";
 /// Versions kept of a preset; older ones go.
 const MAX_VERSIONS: usize = 50;
+/// The built-in a copy was made from, as it was then.
+const BASE: &str = "builtin.json";
 
 /// The app's presets folder (`AEROEDITS_PRESETS_DIR` overrides it).
 pub fn dir() -> PathBuf {
@@ -403,13 +408,16 @@ pub fn remove_in(presets: &Path, name: &str) -> Result<(), String> {
         ));
     }
     let preset = load_in(presets, name)?;
-    let folder = presets.join(&preset.name);
-    std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    // Its old names lead nowhere now.
+    // Set aside so it can be brought back; its old names go with it.
     let mut map = renames(presets);
-    let before = map.len();
-    map.retain(|_, target| !target.eq_ignore_ascii_case(&preset.name));
-    if map.len() != before {
+    let led: BTreeMap<String, String> = map
+        .iter()
+        .filter(|(_, target)| target.eq_ignore_ascii_case(&preset.name))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    crate::style::removed::set_aside(presets, &preset.name, led.clone())?;
+    if !led.is_empty() {
+        map.retain(|_, target| !target.eq_ignore_ascii_case(&preset.name));
         let _ = crate::style::store::write_renames(&presets.join(RENAMES_FILE), &map);
     }
     Ok(())
@@ -417,6 +425,301 @@ pub fn remove_in(presets: &Path, name: &str) -> Result<(), String> {
 
 pub fn remove(name: &str) -> Result<(), String> {
     remove_in(&dir(), name)
+}
+
+/// The presets removed from `presets`, the newest first.
+pub fn removed_in(presets: &Path) -> Vec<crate::style::removed::Removed> {
+    crate::style::removed::list(presets)
+}
+
+pub fn removed() -> Vec<crate::style::removed::Removed> {
+    removed_in(&dir())
+}
+
+/// Brings removed preset `id` back under its name, with its versions and the old names that
+/// led to it: projects that followed it follow it again.
+pub fn bring_back_in(presets: &Path, id: &str) -> Result<Preset, String> {
+    let back = crate::style::removed::bring_back(presets, id, "preset", |n| {
+        is_builtin(n) || folder_named(presets, n).is_some()
+    })?;
+    if !back.renames.is_empty() {
+        let mut map = renames(presets);
+        for (old, target) in back.renames {
+            map.entry(old).or_insert(target);
+        }
+        crate::style::store::write_renames(&presets.join(RENAMES_FILE), &map)?;
+    }
+    load_in(presets, &back.name)
+}
+
+pub fn bring_back(id: &str) -> Result<Preset, String> {
+    bring_back_in(&dir(), id)
+}
+
+/// `builtin.json`: the built-in a copy was made from, as it was when copied.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Base {
+    builtin: String,
+    preset: Preset,
+    method: String,
+    rules: String,
+}
+
+fn read_base(presets: &Path, name: &str) -> Option<(String, Preset)> {
+    let base: Base = crate::files::load_json(&presets.join(name).join(BASE))?;
+    let mut preset = base.preset;
+    preset.name = base.builtin.clone();
+    preset.method = base.method;
+    preset.rules = base.rules;
+    Some((base.builtin, preset))
+}
+
+fn write_base(presets: &Path, name: &str, builtin: &Preset) -> Result<(), String> {
+    let path = presets.join(name).join(BASE);
+    let text = serde_json::to_string_pretty(&Base {
+        builtin: builtin.name.clone(),
+        preset: builtin.clone(),
+        method: builtin.method.clone(),
+        rules: builtin.rules.clone(),
+    })
+    .map_err(|e| e.to_string())?;
+    std::fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Notes that the user's preset `name` was made as a copy of `from`: a built-in (kept as it is
+/// now), or a copy of one (which built-in, and as it was then). Anything else notes nothing.
+pub fn record_copy_in(presets: &Path, name: &str, from: &str) -> Result<(), String> {
+    let from = from.trim();
+    if let Some(builtin) = builtin()
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case(from))
+    {
+        return write_base(presets, name, &builtin);
+    }
+    let Ok(source) = load_in(presets, from) else {
+        return Ok(());
+    };
+    match read_base(presets, &source.name) {
+        Some((_, base)) => write_base(presets, name, &base),
+        None => Ok(()),
+    }
+}
+
+pub fn record_copy(name: &str, from: &str) -> Result<(), String> {
+    record_copy_in(&dir(), name, from)
+}
+
+/// The parts a preset is compared by: each top-level field, each edit part of its settings
+/// (`values.captions`...), its method and rules. Which save it is and its approval are not parts.
+fn parts_of(preset: &Preset) -> BTreeMap<String, serde_json::Value> {
+    use serde_json::Value;
+    let mut parts = BTreeMap::new();
+    if let Ok(Value::Object(map)) = serde_json::to_value(preset) {
+        for (key, value) in map {
+            match (key.as_str(), value) {
+                ("version" | "savedAt" | "approved", _) => {}
+                ("values", Value::Object(values)) => {
+                    for (part, value) in values {
+                        parts.insert(format!("values.{part}"), value);
+                    }
+                }
+                (_, value) => {
+                    parts.insert(key, value);
+                }
+            }
+        }
+    }
+    parts.insert("method".into(), Value::String(preset.method.clone()));
+    parts.insert("rules".into(), Value::String(preset.rules.clone()));
+    parts.retain(|_, v| !is_empty(v));
+    parts
+}
+
+fn is_empty(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        _ => false,
+    }
+}
+
+/// `preset` with its part `part` set to `value` (absent: taken out).
+fn with_part(
+    preset: &Preset,
+    part: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<Preset, String> {
+    use serde_json::Value;
+    let mut next = preset.clone();
+    match part {
+        "method" => next.method = value.and_then(Value::as_str).unwrap_or_default().into(),
+        "rules" => next.rules = value.and_then(Value::as_str).unwrap_or_default().into(),
+        _ => {
+            let mut whole = serde_json::to_value(preset).map_err(|e| e.to_string())?;
+            let map = whole.as_object_mut().ok_or("Not a preset")?;
+            let (slot, key) = match part.strip_prefix("values.") {
+                Some(key) => (
+                    map.entry("values")
+                        .or_insert_with(|| Value::Object(Default::default()))
+                        .as_object_mut()
+                        .ok_or("Not a preset")?,
+                    key,
+                ),
+                None => (map, part),
+            };
+            match value {
+                Some(value) => slot.insert(key.to_string(), value.clone()),
+                None => slot.remove(key),
+            };
+            let mut read: Preset = serde_json::from_value(whole).map_err(|e| e.to_string())?;
+            read.name.clone_from(&preset.name);
+            read.method.clone_from(&preset.method);
+            read.rules.clone_from(&preset.rules);
+            next = read;
+        }
+    }
+    Ok(next)
+}
+
+/// A part's name in plain words.
+fn part_label(part: &str) -> String {
+    let words = match part {
+        "description" => "When to use it",
+        "style" => "Style",
+        "short" => "How a new short looks",
+        "choices" => "The method's choices",
+        "kinds" => "Graphic kinds",
+        "parts" => "What each part of the video gets",
+        "playbook" => "How the graphics are used",
+        "faceless" => "Faceless genre",
+        "method" => "The agent's method",
+        "rules" => "Rules",
+        "exceptions" => "Exceptions",
+        "checks" => "Checks before export",
+        "values.captions" => "Captions",
+        "values.layout" => "Layout",
+        "values.layouts" => "Layouts",
+        "values.zoomSettings" => "Zooms",
+        "values.audio" => "Sound",
+        "values.cleanup" => "Clean-up",
+        "values.export" => "Export",
+        other => return other.strip_prefix("values.").unwrap_or(other).to_string(),
+    };
+    words.to_string()
+}
+
+/// What changed in the built-in a saved preset was copied from, since it was copied.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Newer {
+    pub builtin: String,
+    pub parts: Vec<NewerPart>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewerPart {
+    pub part: String,
+    pub label: String,
+    /// The saved preset changed this part too: taking the built-in's loses that change, so it
+    /// is taken only when asked for by name.
+    pub yours: bool,
+}
+
+/// What the built-in that preset `name` was copied from changed since, part by part, leaving
+/// out parts the preset already has the same as the built-in now. None when nothing did, or
+/// the preset is no copy of a built-in.
+pub fn newer_in(presets: &Path, name: &str) -> Option<Newer> {
+    let current = load_in(presets, name).ok()?;
+    if is_builtin(&current.name) {
+        return None;
+    }
+    let (builtin_name, base) = read_base(presets, &current.name)?;
+    let now = builtin().into_iter().find(|p| p.name == builtin_name)?;
+    let (base, now, mine) = (parts_of(&base), parts_of(&now), parts_of(&current));
+    let keys: std::collections::BTreeSet<&String> = base.keys().chain(now.keys()).collect();
+    let parts: Vec<NewerPart> = keys
+        .into_iter()
+        .filter(|k| base.get(*k) != now.get(*k) && mine.get(*k) != now.get(*k))
+        .map(|k| NewerPart {
+            part: k.clone(),
+            label: part_label(k),
+            yours: mine.get(k) != base.get(k),
+        })
+        .collect();
+    (!parts.is_empty()).then_some(Newer {
+        builtin: builtin_name,
+        parts,
+    })
+}
+
+pub fn newer(name: &str) -> Option<Newer> {
+    newer_in(&dir(), name)
+}
+
+/// Takes what the built-in changed into preset `name`, as a new version: `parts` by name, or
+/// (none given) every changed part the preset didn't change itself. From then on it is compared
+/// with the built-in as it is now. Returns the preset and the labels of the parts taken.
+pub fn take_builtin_in(
+    presets: &Path,
+    name: &str,
+    parts: Option<&[String]>,
+) -> Result<(Preset, Vec<String>), String> {
+    let current = load_in(presets, name)?;
+    let newer = newer_in(presets, &current.name)
+        .ok_or_else(|| format!("{} has nothing newer to take", current.name))?;
+    let now = builtin()
+        .into_iter()
+        .find(|p| p.name == newer.builtin)
+        .ok_or_else(|| format!("There is no built-in {} any more", newer.builtin))?;
+    let chosen: Vec<&NewerPart> = match parts {
+        Some(wanted) => {
+            for part in wanted {
+                if !newer.parts.iter().any(|p| &p.part == part) {
+                    return Err(format!(
+                        "{} didn't change \"{part}\" (it changed: {})",
+                        newer.builtin,
+                        newer
+                            .parts
+                            .iter()
+                            .map(|p| p.part.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ));
+                }
+            }
+            newer
+                .parts
+                .iter()
+                .filter(|p| wanted.contains(&p.part))
+                .collect()
+        }
+        None => newer.parts.iter().filter(|p| !p.yours).collect(),
+    };
+    let theirs = parts_of(&now);
+    let mut next = current.clone();
+    for part in &chosen {
+        next = with_part(&next, &part.part, theirs.get(&part.part))?;
+    }
+    let saved = save_in(
+        presets,
+        &PresetInput {
+            name: current.name.clone(),
+            previous: Some(current.name.clone()),
+            method: next.method.clone(),
+            rules: next.rules.clone(),
+            preset: next,
+        },
+    )?;
+    write_base(presets, &saved.name, &now)?;
+    Ok((saved, chosen.iter().map(|p| p.label.clone()).collect()))
+}
+
+pub fn take_builtin(name: &str, parts: Option<&[String]>) -> Result<(Preset, Vec<String>), String> {
+    take_builtin_in(&dir(), name, parts)
 }
 
 #[cfg(test)]
@@ -434,6 +737,160 @@ mod tests {
             method: "# Steps\n".into(),
             rules: "Never cut the intro.\n".into(),
         }
+    }
+
+    /// A copy of GTA 6 made when the built-in had an older method and fewer checks.
+    fn old_copy(presets: &Path) -> Preset {
+        let gta = load_in(presets, "GTA 6").unwrap();
+        let mut copy = gta.clone();
+        copy.description = "My own GTA".into();
+        save_in(
+            presets,
+            &PresetInput {
+                name: "My gta 6".into(),
+                previous: None,
+                method: copy.method.clone(),
+                rules: "Keep the crashes.\n".into(),
+                preset: copy,
+            },
+        )
+        .unwrap();
+        record_copy_in(presets, "My gta 6", "GTA 6").unwrap();
+        // The built-in as it was then: another method, no checks, its own description.
+        let mut then = gta;
+        then.method = "# Old steps\n".into();
+        then.checks = vec!["An old check".into()];
+        then.description = "Older words".into();
+        write_base(presets, "My gta 6", &then).unwrap();
+        // The copy was saved with the old method too.
+        let mut mine = load_in(presets, "My gta 6").unwrap();
+        mine.method = then.method.clone();
+        mine.checks = then.checks.clone();
+        save_in(
+            presets,
+            &PresetInput {
+                name: "My gta 6".into(),
+                previous: Some("My gta 6".into()),
+                method: mine.method.clone(),
+                rules: mine.rules.clone(),
+                preset: mine.clone(),
+            },
+        )
+        .unwrap()
+    }
+
+    /// ORG-2: a copy says what its built-in changed since, and takes it as a new version,
+    /// keeping what the user changed unless asked.
+    #[test]
+    fn a_copy_takes_what_its_builtin_changed_since() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = dir.path();
+        let gta = load_in(presets, "GTA 6").unwrap();
+        let before = old_copy(presets);
+        let newer = newer_in(presets, "My gta 6").unwrap();
+        assert_eq!(newer.builtin, "GTA 6");
+        let listed: Vec<(&str, bool)> = newer
+            .parts
+            .iter()
+            .map(|p| (p.part.as_str(), p.yours))
+            .collect();
+        assert_eq!(
+            listed,
+            [("checks", false), ("description", true), ("method", false)]
+        );
+        assert_eq!(newer.parts[2].label, "The agent's method");
+        assert!(newer_in(presets, "GTA 6").is_none());
+
+        let (taken, labels) = take_builtin_in(presets, "My gta 6", None).unwrap();
+        assert_eq!(labels, ["Checks before export", "The agent's method"]);
+        assert_eq!(taken.method, gta.method);
+        assert_eq!(taken.checks, gta.checks);
+        // The user's own words and rules stay.
+        assert_eq!(taken.description, "My own GTA");
+        assert_eq!(taken.rules, "Keep the crashes.\n");
+        assert_eq!(taken.version, before.version + 1);
+        // Compared with the built-in as it is now: nothing newer, and a restore can undo it.
+        assert!(newer_in(presets, "My gta 6").is_none());
+        assert!(take_builtin_in(presets, "My gta 6", None).is_err());
+        let back = restore_in(presets, "My gta 6", before.version).unwrap();
+        assert_eq!(back.method, "# Old steps\n");
+    }
+
+    #[test]
+    fn a_part_the_user_changed_is_taken_only_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = dir.path();
+        old_copy(presets);
+        assert!(
+            take_builtin_in(presets, "My gta 6", Some(&["rules".into()]))
+                .unwrap_err()
+                .contains("didn't change")
+        );
+        let (taken, labels) =
+            take_builtin_in(presets, "My gta 6", Some(&["description".into()])).unwrap();
+        assert_eq!(labels, ["When to use it"]);
+        assert_eq!(
+            taken.description,
+            load_in(presets, "GTA 6").unwrap().description
+        );
+        // What wasn't taken is the user's own from now on.
+        assert!(newer_in(presets, "My gta 6").is_none());
+        assert_eq!(taken.method, "# Old steps\n");
+    }
+
+    /// A copy of a copy is compared with the built-in the first was made from; a preset made
+    /// from scratch says nothing.
+    #[test]
+    fn a_copy_of_a_copy_knows_its_builtin() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = dir.path();
+        let first = old_copy(presets);
+        save_in(
+            presets,
+            &PresetInput {
+                name: "Racing".into(),
+                previous: None,
+                method: first.method.clone(),
+                rules: first.rules.clone(),
+                preset: first,
+            },
+        )
+        .unwrap();
+        record_copy_in(presets, "Racing", "My gta 6").unwrap();
+        assert_eq!(newer_in(presets, "Racing").unwrap().builtin, "GTA 6");
+        save_in(presets, &input("Mine")).unwrap();
+        record_copy_in(presets, "Mine", "Racing long").unwrap();
+        assert!(newer_in(presets, "Mine").is_none());
+    }
+
+    /// ORG-2: a removed preset waits, and comes back with its versions and old names.
+    #[test]
+    fn a_removed_preset_can_be_brought_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = dir.path();
+        save_in(presets, &input("Racing")).unwrap();
+        let mut renamed = input("Racing long");
+        renamed.previous = Some("Racing".into());
+        renamed.rules = "Other\n".into();
+        save_in(presets, &renamed).unwrap();
+        remove_in(presets, "Racing long").unwrap();
+        assert!(load_in(presets, "Racing").is_err());
+        assert_eq!(list_in(presets).len(), builtin().len());
+        let removed = removed_in(presets);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "Racing long");
+        // Not over a preset that took its name meanwhile.
+        save_in(presets, &input("Racing long")).unwrap();
+        assert!(bring_back_in(presets, &removed[0].id)
+            .unwrap_err()
+            .contains("rename that one first"));
+        remove_in(presets, "Racing long").unwrap();
+        let back = bring_back_in(presets, &removed[0].id).unwrap();
+        assert_eq!((back.name.as_str(), back.version), ("Racing long", 2));
+        assert_eq!(versions_in(presets, "Racing long").unwrap().len(), 2);
+        // A project that stored the first name finds it again.
+        assert_eq!(load_in(presets, "Racing").unwrap().name, "Racing long");
+        assert_eq!(removed_in(presets).len(), 1);
     }
 
     /// `preset` lists "gta-6"; `library` and the rest find it by that too (G5 dogfood).
