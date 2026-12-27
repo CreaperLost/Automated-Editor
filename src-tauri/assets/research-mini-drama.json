@@ -1,0 +1,168 @@
+{
+  "slug": "mini-drama",
+  "title": "Mini-dramas",
+  "keywords": [],
+  "makes": [
+    "shorts",
+    "long"
+  ],
+  "channels": [
+    {
+      "id": "UCLWaAExPB3GJRgJNW6FdMRw",
+      "handle": "storytime-s5x",
+      "name": "Nightfall Drama",
+      "tag": "big",
+      "note": "Long story-time dramas"
+    },
+    {
+      "id": "UCA6uye8EVcWG2KOyTLj7zKw",
+      "handle": "HotMiniDrama777",
+      "name": "Hot MiniDrama777",
+      "tag": "peer",
+      "note": "Dubbed Chinese mini-dramas: reborn, hidden powers"
+    },
+    {
+      "id": "UCSw6ioYa5xF7xlSgHjc2Smg",
+      "handle": "NovDrama-TV",
+      "name": "Nov Drama",
+      "tag": "peer",
+      "note": "Fantasy romance: lost family, sea god, dragons"
+    },
+    {
+      "id": "UCpizx5k3N-KfXV0Eihm0-NQ",
+      "handle": "aiVelvetRomance",
+      "name": "Velvet Romance",
+      "tag": "peer",
+      "note": "AI romance mini-dramas, reborn heiress"
+    },
+    {
+      "id": "UC6EP1Gfdpdi92nwd-r47qig",
+      "handle": "ScarletLetters-c1b",
+      "name": "Scarlet Letters 💌",
+      "tag": "peer",
+      "note": "Billionaire and fiancée full episodes"
+    },
+    {
+      "id": "UC0LAMn3lSA8sOB-AXYVQgTw",
+      "handle": "MaazAI-786",
+      "name": "Maaz AI Drama",
+      "tag": "big",
+      "note": "AI-made Pakistani romantic dramas in Urdu"
+    },
+    {
+      "id": "UC-SPvFQwuWMHBcuqgbKxOhQ",
+      "handle": "Hero-AI-Dramas",
+      "name": "Hero AI Dramas",
+      "tag": "peer",
+      "note": "AI dramas: system, cashback, rise to rich"
+    },
+    {
+      "id": "UCg4bKWN64z2sV20ZR24vu6Q",
+      "handle": "Next_Episode-c",
+      "name": "Next_Episode💕",
+      "tag": "peer",
+      "note": "Cheating husband, revenge, full episodes"
+    },
+    {
+      "id": "UCIpOnXLb62nBrY9hVad0Pwg",
+      "handle": "Roseglow-Drama",
+      "name": "Roseglow Drama",
+      "tag": "peer",
+      "note": "Romance twists (\"Unaware...\")"
+    },
+    {
+      "id": "UC8jpOC31Ks-Dr5BL_KKjR0Q",
+      "handle": "DramaDiary10086",
+      "name": "Drama Diary",
+      "tag": "peer",
+      "note": "Lost brothers who are all legends"
+    },
+    {
+      "id": "UCBG302_k2XzS3BBEOOD1_qw",
+      "handle": "BingoReels",
+      "name": "Bingo Reels",
+      "tag": "peer",
+      "note": "Mafia, CEO and werewolf dramas"
+    },
+    {
+      "id": "UClWnLV-Bv6z8cWcGEf5TmEQ",
+      "handle": "OBTMovieAI",
+      "name": "OBTMovieAI",
+      "tag": "peer",
+      "note": "AI-made movies"
+    }
+  ],
+  "formats": [
+    {
+      "name": "Unaware twist",
+      "note": "The hook hides who someone really is: \"...unaware he was...\" (Roseglow 279×, Nov Drama 78×)",
+      "words": [
+        "unaware"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Billionaire or CEO",
+      "note": "A rich man, a contract or a hidden child (Scarlet Letters, Bingo Reels)",
+      "words": [
+        "billionaire",
+        "ceo"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Reborn",
+      "note": "Born again with memories of the future (Hot MiniDrama777, Velvet Romance)",
+      "words": [
+        "reborn"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Cheating and revenge",
+      "note": "A cheating husband and the wife's revenge (Next_Episode 42×, Bingo Reels)",
+      "words": [
+        "cheating",
+        "mistress"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Lost brothers",
+      "note": "She looks for her lost brothers, all powerful (Drama Diary 326×, Nov Drama)",
+      "words": [
+        "brothers"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Fantasy mate",
+      "note": "Wolves, dragons, mermaids and sea gods (Nov Drama, Bingo Reels)",
+      "words": [
+        "wolf",
+        "dragon",
+        "mermaid",
+        "alpha"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    }
+  ],
+  "faceless": {
+    "story": "fiction",
+    "script": "lines",
+    "voices": "cast",
+    "shotMakers": [
+      "still"
+    ],
+    "pace": [
+      2.0,
+      4.0
+    ]
+  }
+}

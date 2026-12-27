@@ -20,6 +20,7 @@ import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
 import type { Suggestion, SuggestionsView } from "../lib/types";
 import ideasData from "./ideas.json";
+import stickmanData from "./ideas-stickman.json";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
@@ -909,6 +910,13 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
   // Ideas (TRK-5): a live refresh of the GTA 6 profile, 27 Dec, with five ideas an agent kept.
+  // A starter niche added from the Niche list (TRK-7): Stickman stories, refreshed 27 Dec, no ideas yet.
+  if (cmd === "ideas_add_niche" || (cmd === "ideas_page" && args.profile === "stickman")) {
+    const gta = ideasPage as unknown as { profiles: unknown[]; starters: { slug: string }[] };
+    gta.profiles = stickmanData.profiles;
+    gta.starters = gta.starters.filter((p) => p.slug !== "stickman");
+    return structuredClone(stickmanData);
+  }
   if (cmd === "ideas_page") return structuredClone(ideasPage);
   if (cmd === "ideas_refresh") return "Read 18 channels in 11 s: 1,089 videos, 405 of them shorts.";
   if (cmd === "idea_status") {

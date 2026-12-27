@@ -5,6 +5,21 @@
       "title": "GTA 6 creators"
     }
   ],
+  "starters": [
+    {
+      "slug": "stickman",
+      "title": "Stickman stories"
+    },
+    {
+      "slug": "mini-drama",
+      "title": "Mini-dramas"
+    },
+    {
+      "slug": "automations",
+      "title": "AI automations"
+    }
+  ],
+  "faceless": false,
   "slug": "gta6",
   "title": "GTA 6 creators",
   "language": "Greek",

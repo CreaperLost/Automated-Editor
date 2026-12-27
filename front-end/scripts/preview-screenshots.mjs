@@ -89,6 +89,14 @@ try {
       await page.getByRole("tab", { name: tab }).click();
       await shot(`1-ideas-${tab.toLowerCase()}`);
     }
+    // A starter niche (TRK-7): Stickman stories, whose ideas become faceless videos.
+    await page.getByRole("combobox", { name: "Niche" }).selectOption("add:stickman");
+    await page.getByText("Stickman stories: 12 channels followed").waitFor();
+    await page.getByRole("tab", { name: "Formats" }).click();
+    await shot("1-ideas-stickman-formats");
+    await page.getByRole("combobox", { name: "Niche" }).selectOption("gta6");
+    await page.getByRole("tab", { name: /^Ideas/ }).click();
+    await page.getByRole("button", { name: "Make it" }).first().waitFor();
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Pick a video" }).waitFor();
     await shot("1-thumbnails-no-video");

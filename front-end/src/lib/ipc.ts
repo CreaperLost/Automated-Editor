@@ -726,6 +726,8 @@ export const api = {
   ideasPage: (profile?: string) => invokeTauri<IdeasPage>("ideas_page", { profile: profile ?? null }),
   /** Reads the profile's channels again, as a background task with Stop; says what it read. */
   ideasRefresh: (profile: string) => invokeTauri<string>("ideas_refresh", { profile }),
+  /** Adds a starter niche (TRK-7); answers with its page. */
+  ideasAddNiche: (slug: string) => invokeTauri<IdeasPage>("ideas_add_niche", { slug }),
   ideaStatus: (profile: string, title: string, status: IdeaStatus) => invokeTauri<IdeasPage>("idea_status", { profile, title, status }),
   /** "Make it": the idea's project with its record list, opened. */
   ideaMake: (profile: string, title: string) => invokeTauri<OpenedProject>("idea_make", { profile, title }),

@@ -438,7 +438,11 @@ export const App: React.FC = () => {
                   onOpened={(opened) => {
                     loadOpenedProject(opened, opened.projectPath ?? "");
                     setExportDestination("");
-                    go("record");
+                    // A faceless niche's idea is a faceless video: it opens on its Faceless tab.
+                    void api
+                      .facelessStatus()
+                      .catch(() => null)
+                      .then((production) => go(production ? "edit" : "record"));
                   }}
                 />
               </Suspense>

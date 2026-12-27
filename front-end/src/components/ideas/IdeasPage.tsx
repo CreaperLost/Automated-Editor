@@ -99,9 +99,11 @@ const STATUS: Record<IdeaStatus, { label: string; tone: "accent" | "suggest" | "
 const IdeaCard: React.FC<{
   idea: Idea;
   busy: boolean;
+  /** Making it starts a faceless video. */
+  faceless: boolean;
   onMake: () => void;
   onStatus: (status: IdeaStatus) => void;
-}> = ({ idea, busy, onMake, onStatus }) => {
+}> = ({ idea, busy, faceless, onMake, onStatus }) => {
   const entries: MenuEntry[] =
     idea.status === "dropped"
       ? [{ label: "Bring it back", icon: Undo2, onSelect: () => onStatus(idea.project ? "making" : "idea") }]
@@ -154,7 +156,11 @@ const IdeaCard: React.FC<{
       )}
       {idea.status !== "dropped" && idea.status !== "made" && (
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <Button variant={idea.project ? "secondary" : "primary"} icon={idea.project ? Play : ListChecks} disabled={busy} onClick={onMake}>
+          <Button variant={idea.project ? "secondary" : "primary"} icon={idea.project ? Play : ListChecks}
+            disabled={busy}
+            onClick={onMake}
+            title={idea.project ? undefined : faceless ? "Starts a faceless video on this idea, in this niche's kind" : "Makes a video with this list of what to record, and opens Record"}
+          >
             {idea.project ? "Open its video" : "Make it"}
           </Button>
           {!idea.project && <span className="text-meta text-studio-400">Makes a video with this list to record, and opens Record.</span>}
@@ -278,6 +284,22 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
     }
   };
 
+  /** A niche of the list, or a starter niche added first (TRK-7). */
+  const pickNiche = async (value: string) => {
+    if (!value.startsWith("add:")) return void load(value);
+    setBusy(true);
+    setError(null);
+    try {
+      const added = await api.ideasAddNiche(value.slice(4));
+      setSlug(added.slug);
+      setPage(added);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const status = async (idea: Idea, to: IdeaStatus) => {
     if (!page) return;
     try {
@@ -299,13 +321,22 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
       actions={
         page && (
           <>
-            {page.profiles.length > 1 && (
-              <select aria-label="Niche" className="ui-field" value={slug} onChange={(e) => void load(e.target.value)}>
+            {(page.profiles.length > 1 || page.starters.length > 0) && (
+              <select aria-label="Niche" className="ui-field" value={slug} disabled={busy} onChange={(e) => void pickNiche(e.target.value)}>
                 {page.profiles.map((p) => (
                   <option key={p.slug} value={p.slug}>
                     {p.title}
                   </option>
                 ))}
+                {page.starters.length > 0 && (
+                  <optgroup label="Add a niche">
+                    {page.starters.map((p) => (
+                      <option key={p.slug} value={`add:${p.slug}`}>
+                        {p.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             )}
             {refreshing ? (
@@ -384,7 +415,7 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
                 )}
                 <div className="grid gap-4 lg:grid-cols-2">
                   {open_.map((idea) => (
-                    <IdeaCard key={idea.title} idea={idea} busy={busy} onMake={() => void make(idea)} onStatus={(to) => void status(idea, to)} />
+                    <IdeaCard key={idea.title} idea={idea} busy={busy} faceless={page.faceless} onMake={() => void make(idea)} onStatus={(to) => void status(idea, to)} />
                   ))}
                 </div>
                 {dropped.length > 0 && (
@@ -392,7 +423,7 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
                     <summary className="cursor-pointer text-label text-studio-300">Dropped ({dropped.length})</summary>
                     <div className="mt-3 grid gap-4 lg:grid-cols-2">
                       {dropped.map((idea) => (
-                        <IdeaCard key={idea.title} idea={idea} busy={busy} onMake={() => void make(idea)} onStatus={(to) => void status(idea, to)} />
+                        <IdeaCard key={idea.title} idea={idea} busy={busy} faceless={page.faceless} onMake={() => void make(idea)} onStatus={(to) => void status(idea, to)} />
                       ))}
                     </div>
                   </details>

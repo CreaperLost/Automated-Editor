@@ -266,7 +266,7 @@ Order: TRK-1, 2, 6, 3, 4, 5, 7.
 | <a id="trk-4"></a>TRK-4 (M) | **[Built 27 Dec](architecture.md#trk-4-built).** **Copy a video:** beats with times, the first 30 s in full, pictures per beat, an ordered list of what to do in the game, RES-2's recipe, title and thumbnail pattern. Done when the list covers every beat of one HJDoogan and one FoltynGaming video |
 | <a id="trk-5"></a>TRK-5 (L) | **[Built 27 Dec](architecture.md#trk-3-built), with the Record page's checklist ([STU-6](architecture.md#stu-6-built)).** **The page,** open with no project: videos table, format cards, ideas with "Make it" (a project with its record list), channels. Done with screenshots at phone and desktop width |
 | <a id="trk-6"></a>TRK-6 (S) | **[Built 27 Dec](architecture.md#trk-built).** **For agents:** `profiles`, `refresh`, `channels`, `dashboard`, `formats`, `suggest`, `idea` on `video_research`. Done when "what GTA 6 video next?" cites real videos |
-| <a id="trk-7"></a>TRK-7 (S each) | **More niches:** stickman, mini-drama, automations; a faceless one starts a faceless production |
+| <a id="trk-7"></a>TRK-7 (S each) | **[Built 27 Dec](architecture.md#trk-7-built).** **More niches:** stickman, mini-drama, automations; a faceless one starts a faceless production |
 
 ### First read (12 Dec, 21 days)
 

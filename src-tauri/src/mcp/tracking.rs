@@ -233,6 +233,19 @@ fn profiles(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String,
         .map(str::trim)
         .filter(|t| !t.is_empty())
     {
+        if let Ok(starter) = track::add_starter(root, title) {
+            return Ok(format!(
+                "Profile `{}` added from the starter: {} channels, {} formats{}. Next: `refresh`.",
+                starter.slug,
+                starter.channels.len(),
+                starter.formats.len(),
+                if starter.faceless.is_some() {
+                    "; its ideas become faceless videos"
+                } else {
+                    ""
+                }
+            ));
+        }
         let slug = track::slug_of(title);
         if slug.is_empty() {
             return Err("Give the profile a title with letters or digits".into());
@@ -274,6 +287,18 @@ fn profiles(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String,
             )
         })
         .collect();
+    let mut lines = lines;
+    let starters = track::starters(root);
+    if !starters.is_empty() {
+        lines.push(format!(
+            "Starter niches, added by `profiles` with the title: {}.",
+            starters
+                .iter()
+                .map(|p| p.title.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     Ok(lines.join("\n"))
 }
 
