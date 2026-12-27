@@ -68,3 +68,8 @@ pub fn idea_make_impl(
 pub fn project_idea_impl(path: &str) -> Option<ProjectIdea> {
     page::project_idea(std::path::Path::new(path))
 }
+
+/// Ticks a thing to record off (or back on) in the project's record list (STU-6).
+pub fn project_idea_tick_impl(path: &str, index: usize, done: bool) -> Result<ProjectIdea, String> {
+    page::tick(std::path::Path::new(path), index, done)
+}

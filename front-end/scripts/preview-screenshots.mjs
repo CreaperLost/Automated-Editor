@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, Ideas and its four tabs (TRK-5), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), Edit with no video open, Ideas and its five tabs (TRK-5, STU-7), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page (with its newer built-in), the removed presets and styles, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -85,7 +85,7 @@ try {
     await sections.getByRole("button", { name: "Ideas" }).click();
     await page.getByRole("button", { name: "Make it" }).first().waitFor();
     await shot("1-ideas");
-    for (const tab of ["Videos", "Formats", "Channels"]) {
+    for (const tab of ["Yours", "Videos", "Formats", "Channels"]) {
       await page.getByRole("tab", { name: tab }).click();
       await shot(`1-ideas-${tab.toLowerCase()}`);
     }
@@ -191,6 +191,13 @@ try {
     await shot("2-thumbnails-gallery-large");
     await page.keyboard.press("Escape");
     await parts.getByRole("tab", { name: "Make" }).click();
+    // An idea made into a video (STU-6): the Record page shows its record list as a checklist.
+    await sections.getByRole("button", { name: "Ideas" }).click();
+    await page.getByRole("button", { name: "Make it" }).first().click();
+    const toRecord = page.getByRole("region", { name: "To record" });
+    await toRecord.getByRole("checkbox").first().click();
+    await toRecord.getByText("1 of 3 done").waitFor();
+    await shot("2-record-idea");
     // Record for the open video: gaming with its settings, then a recording that shows in Edit too.
     await sections.getByRole("button", { name: "Record" }).click();
     await page.getByRole("radio", { name: /^Gaming/ }).click();

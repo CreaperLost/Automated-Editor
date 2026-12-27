@@ -147,11 +147,10 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
 ## 7. Captions and music (automatic)
 
 - Captions show on key lines only (`keyLinesOnly`), at most 5 words a line, centred. A line shows
-  when it has an emphasis word, so none show until you mark them: read every line (`captions`)
-  and mark each myth's claim, verdict, joke, shout and question, about a third of the time. Mark
-  whole sentences, a "not" with what it denies. Show the user the lines first. Captions all the
-  time only when the user asks. The game's own subtitles don't matter. Where a
-  split hides a "not" (a verdict's "ούτε", "δεν"), put it back on the verdict's line.
+  when it has an emphasis word. Each myth's claim and verdict show by themselves once `parts` has
+  the list; read the lines (`captions`) and mark the jokes, shouts and questions, about a third of
+  the time with those. Show the user the lines first. Captions all the time only when the user
+  asks. The game's own subtitles don't matter.
 - Music, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`. A long video
   takes a few tracks, changing with its mood at a myth's title (about five in 17 minutes): show the
   plan with times first, then `op: use` each. The app sets its level (steady, 24 dB under the voice), the
@@ -169,8 +168,8 @@ there, as long as it was, on its line. Fix it all in one `propose_edit`.
 ## 9. Check, status and summary (automatic)
 
 `check` and fix what it offers in automatic mode. Read each "said twice" first: a word repeated for
-effect stays. Fill each "Nothing changes on screen" with a
-snap zoom, `cam_punch`, sticker or cut; for each "Long stretch with no talking" speed it up
+effect stays. The fix for "Nothing changes on screen" adds
+snap zooms; where it says zooms can't, add a `cam_punch`, sticker or cut. For each "Long stretch with no talking" speed it up
 (`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. Look at the storyboard the check ends with, `status`, then sum up under
 **Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,
 then **Still open**.

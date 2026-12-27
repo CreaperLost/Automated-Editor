@@ -13,6 +13,8 @@ pub const IDEA_FILE: &str = "idea.json";
 pub const WINDOW_DAYS: f64 = 30.0;
 /// The most rows the videos table shows.
 const MAX_VIDEOS: usize = 150;
+/// The user's own newest long videos, and newest shorts, shown per channel.
+const YOURS_SHOWN: usize = 15;
 /// Best videos shown on a format's card.
 const FORMAT_VIDEOS: usize = 3;
 
@@ -56,6 +58,30 @@ pub struct PageVideo {
     pub duration_s: Option<u32>,
     pub formats: Vec<String>,
     pub on_topic: bool,
+    /// Views a day since it came out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub per_day: Option<f64>,
+    /// Views a day between the refresh before and the latest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub growth: Option<f64>,
+}
+
+/// One of the user's own channels (STU-7): its usual views and how its newest videos do.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YourChannel {
+    pub name: String,
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subscribers: Option<u64>,
+    /// The median of its last 30 long videos (8 at least).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long_usual: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub short_usual: Option<u64>,
+    /// Newest first.
+    pub long: Vec<PageVideo>,
+    pub shorts: Vec<PageVideo>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -141,8 +167,8 @@ pub struct IdeasPage {
     pub refreshed: Option<Refreshed>,
     /// Other channels' videos on the topic in the window, best × first.
     pub videos: Vec<PageVideo>,
-    /// The user's own in the window, newest first.
-    pub yours: Vec<PageVideo>,
+    /// The user's own channels, each against its own usual.
+    pub yours: Vec<YourChannel>,
     pub formats: Vec<PageFormat>,
     pub ideas: Vec<PageIdea>,
     pub channels: Vec<PageChannel>,
@@ -169,7 +195,47 @@ fn video(profile: &Profile, row: &Row) -> PageVideo {
             .map(|f| f.name.clone())
             .collect(),
         on_topic: row.on_topic,
+        per_day: row.per_day.map(f64::round),
+        growth: row.growth.map(f64::round),
     }
+}
+
+fn channel_url(c: &super::Channel) -> String {
+    if c.handle.is_empty() {
+        format!("https://www.youtube.com/channel/{}", c.id)
+    } else {
+        format!("https://www.youtube.com/@{}", c.handle)
+    }
+}
+
+/// The user's own channels with their newest videos, long and short apart.
+fn yours(profile: &Profile, latest: Option<&Snapshot>, rows: &[Row]) -> Vec<YourChannel> {
+    profile
+        .channels
+        .iter()
+        .filter(|c| c.tag == Tag::Mine)
+        .map(|c| {
+            let snap = latest.and_then(|s| s.channels.iter().find(|x| x.id == c.id));
+            let newest = |short: bool| {
+                rows.iter()
+                    .filter(|r| r.channel == c.name && r.video.short == short)
+                    .take(YOURS_SHOWN)
+                    .map(|r| video(profile, r))
+                    .collect()
+            };
+            YourChannel {
+                name: c.name.clone(),
+                url: channel_url(c),
+                subscribers: snap.and_then(|s| s.subscribers),
+                long_usual: snap
+                    .and_then(|s| numbers::usual(s, false))
+                    .map(|m| m as u64),
+                short_usual: snap.and_then(|s| numbers::usual(s, true)).map(|m| m as u64),
+                long: newest(false),
+                shorts: newest(true),
+            }
+        })
+        .collect()
 }
 
 fn idea(profile: &Profile, rows: &[Row], idea: &Idea) -> PageIdea {
@@ -271,11 +337,7 @@ fn page(
                 id: c.id.clone(),
                 name: c.name.clone(),
                 handle: c.handle.clone(),
-                url: if c.handle.is_empty() {
-                    format!("https://www.youtube.com/channel/{}", c.id)
-                } else {
-                    format!("https://www.youtube.com/@{}", c.handle)
-                },
+                url: channel_url(c),
                 tag: c.tag,
                 note: c.note.clone(),
                 subscribers: snap.and_then(|s| s.subscribers),
@@ -318,11 +380,7 @@ fn page(
             .take(MAX_VIDEOS)
             .map(|r| video(profile, r))
             .collect(),
-        yours: rows
-            .iter()
-            .filter(|r| r.tag == Tag::Mine && numbers::within(r, WINDOW_DAYS))
-            .map(|r| video(profile, r))
-            .collect(),
+        yours: yours(profile, latest, &rows),
         formats,
         ideas: profile
             .ideas
@@ -352,11 +410,32 @@ pub struct ProjectIdea {
     /// The videos it comes from.
     #[serde(default)]
     pub sources: Vec<String>,
+    /// The places in `record` ticked off on the Record page, in order (STU-6).
+    #[serde(default)]
+    pub done: Vec<usize>,
 }
 
 /// The idea a project was made from, if it was.
 pub fn project_idea(project: &Path) -> Option<ProjectIdea> {
     crate::files::load_json(&project.join(IDEA_FILE))
+}
+
+/// Ticks a thing to record off, or back on, in the project's record list.
+pub fn tick(project: &Path, index: usize, done: bool) -> Result<ProjectIdea, String> {
+    let mut idea = project_idea(project).ok_or("This video was not made from an idea")?;
+    if index >= idea.record.len() {
+        return Err(format!(
+            "The record list has {} things to record",
+            idea.record.len()
+        ));
+    }
+    idea.done.retain(|&i| i != index && i < idea.record.len());
+    if done {
+        idea.done.push(index);
+    }
+    idea.done.sort_unstable();
+    crate::files::save_json(&project.join(IDEA_FILE), &idea)?;
+    Ok(idea)
 }
 
 /// Changes an idea's status: `idea`, `making`, `made` or `dropped`.
@@ -397,6 +476,7 @@ pub fn made_into(
         record: idea.record_list(),
         length: idea.length,
         sources: idea.sources.clone(),
+        done: Vec::new(),
     };
     crate::files::save_json(&project.join(IDEA_FILE), &written)?;
     idea.project = Some(project.to_string_lossy().into_owned());
@@ -473,10 +553,33 @@ mod tests {
         assert!(first.title.contains("Breached The Prison"), "{first:?}");
         assert_eq!(first.formats, ["Break in unseen"]);
         assert!(page.videos.iter().all(|v| v.tag != Tag::Mine));
-        assert!(page
-            .yours
-            .iter()
-            .any(|v| v.title == "ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!"));
+        let aero = &page.yours[0];
+        assert_eq!(page.yours.len(), 1);
+        assert!(
+            aero.long
+                .iter()
+                .chain(&aero.shorts)
+                .any(|v| v.title == "ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!"),
+            "{aero:?}"
+        );
+        assert!(aero.long.iter().all(|v| !v.short) && aero.shorts.iter().all(|v| v.short));
+        assert!(aero.long.len() <= YOURS_SHOWN && aero.shorts.len() <= YOURS_SHOWN);
+        assert!(
+            aero.long_usual.is_some() && aero.short_usual.is_some(),
+            "{aero:?}"
+        );
+        // Each against the channel's own usual.
+        for v in aero.long.iter().chain(&aero.shorts) {
+            let usual = if v.short {
+                aero.short_usual
+            } else {
+                aero.long_usual
+            };
+            if let (Some(views), Some(usual)) = (v.views, usual) {
+                let ratio = views as f64 / usual as f64;
+                assert!((v.ratio.unwrap() - ratio).abs() < 0.06, "{v:?} {usual}");
+            }
+        }
         let myths = page
             .formats
             .iter()
@@ -518,5 +621,20 @@ mod tests {
         set_status(dir.path(), "gta6", title, "dropped").unwrap();
         assert!(set_status(dir.path(), "gta6", title, "gone").is_err());
         assert!(made_into(dir.path(), "gta6", "nothing", project.path()).is_err());
+    }
+
+    #[test]
+    fn the_record_list_is_ticked_off_and_kept() {
+        let dir = refreshed();
+        let project = tempfile::tempdir().unwrap();
+        made_into(dir.path(), "gta6", "ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ", project.path()).unwrap();
+        assert_eq!(tick(project.path(), 1, true).unwrap().done, [1]);
+        assert_eq!(tick(project.path(), 0, true).unwrap().done, [0, 1]);
+        assert_eq!(tick(project.path(), 0, true).unwrap().done, [0, 1]);
+        assert_eq!(tick(project.path(), 1, false).unwrap().done, [0]);
+        assert_eq!(project_idea(project.path()).unwrap().done, [0]);
+        assert!(tick(project.path(), 2, true).is_err());
+        let other = tempfile::tempdir().unwrap();
+        assert!(tick(other.path(), 0, true).is_err());
     }
 }

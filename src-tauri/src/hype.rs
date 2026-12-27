@@ -185,7 +185,7 @@ fn visual_for(kind: Kind, strength: f32) -> (EffectKind, f32, u64) {
 }
 
 /// A graphic shows at `at_us`.
-fn in_graphic(document: &EditDocument, at_us: u64) -> bool {
+pub(crate) fn in_graphic(document: &EditDocument, at_us: u64) -> bool {
     document
         .sequence
         .video_tracks()
