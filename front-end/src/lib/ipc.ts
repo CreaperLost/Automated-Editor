@@ -741,6 +741,8 @@ export const api = {
   /** "Make it": the idea's project with its record list, opened. */
   ideaMake: (profile: string, title: string) => invokeTauri<OpenedProject>("idea_make", { profile, title }),
   projectIdea: (path: string) => invokeTauri<ProjectIdea | null>("project_idea", { path }),
+  /** Ticks a thing to record off, or back on, in the project's record list (STU-6). */
+  projectIdeaTick: (path: string, index: number, done: boolean) => invokeTauri<ProjectIdea>("project_idea_tick", { path, index, done }),
   /** The open production's research, or null before any. */
   facelessDossier: () => invokeTauri<FacelessDossier | null>("faceless_dossier"),
   /** The open production's script with its check, cited facts and review, or null before one. */

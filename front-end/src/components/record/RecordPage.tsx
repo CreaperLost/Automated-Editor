@@ -5,7 +5,7 @@ import { dayText, lengthText, samePath } from "../../lib/home";
 import { errorMessage } from "../../lib/format";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, recordingWarning, resolved, takeOf, type Pick, type RecordMode } from "../../lib/recording";
-import type { OpenedProject, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
+import type { OpenedProject, ProjectIdea, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { activeSession, useRecorder } from "../../stores/recorderStore";
 import { pickedChannelId } from "../../stores/channelStore";
@@ -227,6 +227,55 @@ const OnlyOpened: React.FC = () => {
   );
 };
 
+/** The record list of the idea the open video was made from, ticked off as it is recorded (STU-6). */
+const ToRecord: React.FC<{ path: string }> = ({ path }) => {
+  const [idea, setIdea] = useState<ProjectIdea | null>(null);
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    setIdea(null);
+    api
+      .projectIdea(path)
+      .then((found) => live && setIdea(found))
+      .catch(() => live && setIdea(null));
+    return () => {
+      live = false;
+    };
+  }, [path]);
+  if (!idea || idea.record.length === 0) return null;
+  const done = new Set(idea.done);
+  const tick = async (index: number, on: boolean) => {
+    setProblem(undefined);
+    try {
+      setIdea(await api.projectIdeaTick(path, index, on));
+    } catch (err) {
+      setProblem(errorMessage(err));
+    }
+  };
+  return (
+    <Card title="To record" actions={<span className="text-label text-studio-400">{`${done.size} of ${idea.record.length} done`}</span>}>
+      <p className="text-body font-semibold text-studio-100">{idea.title}</p>
+      {idea.why && <p className="mt-1 text-label text-studio-400">{idea.why}</p>}
+      {problem && (
+        <Notice tone="danger" className="mt-3 rounded-control border" onDismiss={() => setProblem(undefined)}>
+          {problem}
+        </Notice>
+      )}
+      <ol className="mt-3 space-y-1.5">
+        {idea.record.map((step, i) => (
+          <li key={i}>
+            <label className="flex cursor-pointer items-start gap-3 rounded-control px-1 py-1 hover:bg-studio-850">
+              <input type="checkbox" checked={done.has(i)} onChange={(e) => void tick(i, e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-accent-hover" />
+              <span className={cn("text-body", done.has(i) ? "text-studio-500 line-through" : "text-studio-200")}>{step}</span>
+            </label>
+          </li>
+        ))}
+      </ol>
+      {done.size === idea.record.length && <p className="mt-3 text-label text-accent-fg">All recorded. Go to the edit when you are ready.</p>}
+    </Card>
+  );
+};
+
 /** What Page Up starts follows the page: armed while it can record, with what is chosen now. */
 function useArmed(session: RecorderSession | undefined, devices: RecorderDevices | null, video: string | undefined) {
   const choices = useRecorder((s) => s.choices);
@@ -344,64 +393,67 @@ export const RecordPage: React.FC<{
           )}
         </Card>
 
-        <Card title="Your recordings" actions={<IconButton icon={RefreshCw} label="Read the list again" onClick={() => void readRecordings()} />}>
-          {problem && (
-            <Notice tone="danger" className="mb-3 rounded-control border" onDismiss={() => setProblem(undefined)}>
-              {problem}
-            </Notice>
-          )}
-          {recordings === null ? (
-            <p className="text-body text-studio-400">Reading the list…</p>
-          ) : recordings.length === 0 ? (
-            <p className="text-body text-studio-400">None yet. They are kept in Documents, in AeroShootRec.</p>
-          ) : (
-            <ul className="divide-y divide-studio-800">
-              {recordings.map((recording) => {
-                const busy = adding === recording.path;
-                const used = inVideo(recording);
-                const now = !!running?.projectPath && samePath(running.projectPath, recording.path);
-                return (
-                  <li key={recording.path} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <FolderPicture path={recording.path} className="w-20 sm:w-24" />
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2">
-                        <span className="truncate text-body font-semibold text-studio-100" title={recording.path}>
-                          {recording.name}
+        <div className="space-y-4">
+          {project?.projectPath && <ToRecord path={project.projectPath} />}
+          <Card title="Your recordings" actions={<IconButton icon={RefreshCw} label="Read the list again" onClick={() => void readRecordings()} />}>
+            {problem && (
+              <Notice tone="danger" className="mb-3 rounded-control border" onDismiss={() => setProblem(undefined)}>
+                {problem}
+              </Notice>
+            )}
+            {recordings === null ? (
+              <p className="text-body text-studio-400">Reading the list…</p>
+            ) : recordings.length === 0 ? (
+              <p className="text-body text-studio-400">None yet. They are kept in Documents, in AeroShootRec.</p>
+            ) : (
+              <ul className="divide-y divide-studio-800">
+                {recordings.map((recording) => {
+                  const busy = adding === recording.path;
+                  const used = inVideo(recording);
+                  const now = !!running?.projectPath && samePath(running.projectPath, recording.path);
+                  return (
+                    <li key={recording.path} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
+                      <FolderPicture path={recording.path} className="w-20 sm:w-24" />
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-2">
+                          <span className="truncate text-body font-semibold text-studio-100" title={recording.path}>
+                            {recording.name}
+                          </span>
+                          {fresh.some((path) => samePath(path, recording.path)) && <Badge tone="accent">New</Badge>}
+                        </p>
+                        <p className="truncate text-label text-studio-400">
+                          {now
+                            ? "Recording now"
+                            : [dayText(recording.createdAtMs), recording.finished ? lengthText(recording.durationUs) : "did not end properly", recording.camera && "camera", !recording.microphone && "no microphone"]
+                                .filter(Boolean)
+                                .join(" · ")}
+                        </p>
+                      </div>
+                      {now ? null : used ? (
+                        <span className="flex shrink-0 items-center gap-1.5 text-label text-accent-fg">
+                          <Check className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">In this video</span>
                         </span>
-                        {fresh.some((path) => samePath(path, recording.path)) && <Badge tone="accent">New</Badge>}
-                      </p>
-                      <p className="truncate text-label text-studio-400">
-                        {now
-                          ? "Recording now"
-                          : [dayText(recording.createdAtMs), recording.finished ? lengthText(recording.durationUs) : "did not end properly", recording.camera && "camera", !recording.microphone && "no microphone"]
-                              .filter(Boolean)
-                              .join(" · ")}
-                      </p>
-                    </div>
-                    {now ? null : used ? (
-                      <span className="flex shrink-0 items-center gap-1.5 text-label text-accent-fg">
-                        <Check className="h-4 w-4" aria-hidden /> <span className="max-sm:sr-only">In this video</span>
-                      </span>
-                    ) : (
-                      <Button icon={busy ? Loader2 : undefined} disabled={!!adding} onClick={() => void (project ? useIt(recording) : makeVideo(recording))}>
-                        {project ? "Use in this video" : "Make a video"}
-                      </Button>
-                    )}
-                    <Menu
-                      label={`More for ${recording.name}`}
-                      align="right"
-                      entries={[
-                        { label: "Make a new video from it", icon: FilePlus2, onSelect: () => void makeVideo(recording), disabled: !!adding || now },
-                        { label: `Show in ${FILE_MANAGER}`, icon: Folder, onSelect: () => onShowFolder(recording.path) },
-                      ]}
-                      trigger={({ open, toggle, ref }) => <IconButton ref={ref} icon={EllipsisVertical} label={`More for ${recording.name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
+                      ) : (
+                        <Button icon={busy ? Loader2 : undefined} disabled={!!adding} onClick={() => void (project ? useIt(recording) : makeVideo(recording))}>
+                          {project ? "Use in this video" : "Make a video"}
+                        </Button>
+                      )}
+                      <Menu
+                        label={`More for ${recording.name}`}
+                        align="right"
+                        entries={[
+                          { label: "Make a new video from it", icon: FilePlus2, onSelect: () => void makeVideo(recording), disabled: !!adding || now },
+                          { label: `Show in ${FILE_MANAGER}`, icon: Folder, onSelect: () => onShowFolder(recording.path) },
+                        ]}
+                        trigger={({ open, toggle, ref }) => <IconButton ref={ref} icon={EllipsisVertical} label={`More for ${recording.name}`} aria-haspopup="menu" aria-expanded={open} onClick={toggle} />}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
     </Page>
   );

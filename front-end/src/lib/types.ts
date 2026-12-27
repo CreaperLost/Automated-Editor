@@ -3602,4 +3602,6 @@ export interface ProjectIdea {
   record: string[];
   length: "long" | "short";
   sources: string[];
+  /** The places in `record` ticked off on the Record page. */
+  done: number[];
 }
