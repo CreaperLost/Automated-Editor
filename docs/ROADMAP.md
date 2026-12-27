@@ -258,7 +258,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
   - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
     [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
-    rules tried for them lost real caption words (M).
+    rules tried for them lost real caption words. Two readers for moving graphics were [tried](architecture.md#res-11) the
+    same day and not kept: both found far more shelves and walls than graphics. Needs a new signal, such as tracking a
+    part's own motion (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
