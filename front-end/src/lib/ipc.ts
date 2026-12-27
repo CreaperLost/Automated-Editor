@@ -18,6 +18,8 @@ import {
   StreamPlan,
   ColorSet,
   PublishAccounts,
+  PublishCheck,
+  PublishPlace,
   PublishPackage,
   PublishPackageView,
   PublishRelease,
@@ -632,6 +634,8 @@ export const api = {
   publishAccounts: () => invokeTauri<PublishAccounts>("publish_accounts"),
   publishSetKey: (key: string) => invokeTauri<PublishAccounts>("publish_set_key", { key }),
   publishSetChannel: (channel: string) => invokeTauri<void>("publish_set_channel", { channel }),
+  /** Picks the TikTok or Instagram account a place goes to (STU-10); "" takes it away. */
+  publishSetAccount: (place: PublishPlace, id: string) => invokeTauri<void>("publish_set_account", { place, id }),
   /** Saves the Treg key (research); answers where the key now comes from. */
   tregSetKey: (key: string) => invokeTauri<string | null>("treg_set_key", { key }),
   tregKeySource: () => invokeTauri<string | null>("treg_key_source"),
@@ -722,8 +726,11 @@ export const api = {
     const { convertFileSrc } = await import("@tauri-apps/api/core");
     return convertFileSrc(file);
   },
-  publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
-    invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),
+  publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease, place: PublishPlace = "youtube") =>
+    invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release, place }),
+  /** What each place would refuse or do differently (STU-10); reads the file, sends nothing. */
+  publishChecks: (projectHandle: string, target: string, file: string | undefined, release: PublishRelease) =>
+    invokeTauri<PublishCheck[]>("publish_checks", { projectHandle, target, file: file ?? null, release }),
   publishRefresh: (projectHandle: string, id: string) =>
     invokeTauri<PublishUpload>("publish_refresh", { projectHandle, id }),
   /** Opens a Zernio or YouTube page in the browser. */
@@ -732,6 +739,8 @@ export const api = {
   ideasPage: (profile?: string) => invokeTauri<IdeasPage>("ideas_page", { profile: profile ?? null }),
   /** Reads the profile's channels again, as a background task with Stop; says what it read. */
   ideasRefresh: (profile: string) => invokeTauri<string>("ideas_refresh", { profile }),
+  /** Adds a starter niche (TRK-7); answers with its page. */
+  ideasAddNiche: (slug: string) => invokeTauri<IdeasPage>("ideas_add_niche", { slug }),
   ideaStatus: (profile: string, title: string, status: IdeaStatus) => invokeTauri<IdeasPage>("idea_status", { profile, title, status }),
   /** "Make it": the idea's project with its record list, opened. */
   ideaMake: (profile: string, title: string) => invokeTauri<OpenedProject>("idea_make", { profile, title }),

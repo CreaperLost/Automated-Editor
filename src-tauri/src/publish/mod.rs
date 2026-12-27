@@ -5,7 +5,10 @@
 //! a retry after a lost reply never posts twice. Nothing is public without the user's click.
 pub mod drawings;
 pub mod generate;
+pub mod places;
 pub mod zernio;
+
+pub use places::Place;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -51,6 +54,10 @@ pub struct Package {
     /// `thumbnail`): the user sees which, until they change one (PUB-4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_set: Vec<String>,
+    /// TikTok's and Instagram's own caption (STU-10); an empty one is made from the title and
+    /// tags.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub captions: BTreeMap<Place, String>,
 }
 
 /// The fields of `new` that differ from `old`, named as in [`Package::agent_set`].
@@ -60,6 +67,7 @@ pub fn changed_fields(old: &Package, new: &Package) -> Vec<&'static str> {
         ("description", old.description != new.description),
         ("tags", old.tags != new.tags),
         ("aiDisclosure", old.ai_disclosure != new.ai_disclosure),
+        ("captions", old.captions != new.captions),
     ]
     .into_iter()
     .filter_map(|(name, changed)| changed.then_some(name))
@@ -194,6 +202,9 @@ pub fn save_package(root: &Path, target: &str, mut package: Package) -> Result<P
         .map(|t| t.trim().trim_start_matches('#').to_string())
         .filter(|t| !t.is_empty())
         .collect();
+    package
+        .captions
+        .retain(|place, c| *place != Place::Youtube && !c.trim().is_empty());
     let mut all = read_packages(root)?;
     let saved = all.get(target).cloned().unwrap_or_default();
     package.thumbnail = saved.thumbnail.clone();
@@ -364,6 +375,31 @@ pub struct Settings {
     pub channel_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub category_id: Option<String>,
+    /// The TikTok and Instagram account each place goes to (STU-10).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub places: BTreeMap<Place, Picked>,
+}
+
+/// An account picked for a place, with its name when it was last read.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Picked {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl Settings {
+    /// The account `place` goes to: its id and the name read last.
+    pub fn account(&self, place: Place) -> Option<(String, Option<String>)> {
+        match place {
+            Place::Youtube => Some((self.channel.clone()?, self.channel_name.clone())),
+            other => self
+                .places
+                .get(&other)
+                .map(|p| (p.id.clone(), p.name.clone())),
+        }
+    }
 }
 
 pub fn settings(config: &Path) -> Settings {
@@ -393,6 +429,9 @@ pub enum Release {
 pub struct Upload {
     pub id: String,
     pub target: String,
+    /// Where it went (STU-10).
+    #[serde(default)]
+    pub place: Place,
     pub file: String,
     pub title: String,
     /// The description, tags, labels and thumbnail it was sent with (a digest).
@@ -414,6 +453,9 @@ pub struct Upload {
     pub visibility: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The post's address on TikTok or Instagram, once the app gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
 }
 
 impl Upload {
@@ -467,7 +509,16 @@ fn file_digest(path: &Path) -> Result<String, String> {
 
 /// A stable key per file, channel and title, shaped like a UUID.
 pub fn upload_key(digest: &str, channel: &str, title: &str) -> String {
-    let hash = Sha256::digest(format!("aeroedits:{channel}:{title}:{digest}").as_bytes());
+    upload_key_for(Place::Youtube, digest, channel, title)
+}
+
+/// [`upload_key`] for `place`; YouTube's is the one it always was.
+pub fn upload_key_for(place: Place, digest: &str, channel: &str, title: &str) -> String {
+    let seed = match place {
+        Place::Youtube => format!("aeroedits:{channel}:{title}:{digest}"),
+        other => format!("aeroedits:{}:{channel}:{title}:{digest}", other.platform()),
+    };
+    let hash = Sha256::digest(seed.as_bytes());
     let h: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
     format!(
         "{}-{}-{}-{}-{}",
@@ -479,7 +530,7 @@ pub fn upload_key(digest: &str, channel: &str, title: &str) -> String {
     )
 }
 
-/// The request Zernio gets, built in full before anything is sent.
+/// The request Zernio gets, built in full before anything is sent (YouTube's).
 pub fn post_body(
     package: &Package,
     channel: &str,
@@ -488,32 +539,43 @@ pub fn post_body(
     video_url: &str,
     thumbnail_url: Option<&str>,
 ) -> Value {
+    post_body_for(
+        Place::Youtube,
+        package,
+        channel,
+        category,
+        release,
+        video_url,
+        thumbnail_url,
+    )
+}
+
+/// The request Zernio gets for `place`. TikTok and Instagram take their caption as the post's
+/// text and pick their own cover from the video.
+pub fn post_body_for(
+    place: Place,
+    package: &Package,
+    account: &str,
+    category: &str,
+    release: &Release,
+    video_url: &str,
+    thumbnail_url: Option<&str>,
+) -> Value {
     let mut media = json!({ "type": "video", "url": video_url });
-    if let Some(thumb) = thumbnail_url {
+    if let (Some(thumb), Place::Youtube) = (thumbnail_url, place) {
         media["thumbnail"] = json!(thumb);
     }
-    let visibility = match release {
-        Release::Scheduled { .. } => "public",
-        _ => "private",
+    let content = match place {
+        // YouTube takes the description from the post's content.
+        Place::Youtube => package.description.clone(),
+        _ => places::caption(package, place).0,
     };
     let mut body = json!({
         "title": package.title.trim(),
-        // YouTube takes the description from the post's content.
-        "content": package.description,
+        "content": content,
         "tags": package.tags,
         "mediaItems": [media],
-        "platforms": [{
-            "platform": "youtube",
-            "accountId": channel,
-            "platformSpecificData": {
-                "title": package.title.trim(),
-                "visibility": visibility,
-                "categoryId": package.category_id.as_deref().unwrap_or(category),
-                // Sent every time: YouTube may block views when it is unset.
-                "madeForKids": false,
-                "containsSyntheticMedia": package.ai_disclosure,
-            }
-        }],
+        "platforms": [places::target(place, package, account, category, release)],
     });
     match release {
         Release::Draft => body["isDraft"] = json!(true),
@@ -527,7 +589,12 @@ pub fn post_body(
 
 /// A digest of what an upload sends besides the file and title: description, tags, labels,
 /// category and the thumbnail's bytes.
-fn package_digest(root: &Path, package: &Package) -> String {
+fn package_digest(root: &Path, package: &Package, place: Place) -> String {
+    if place != Place::Youtube {
+        let sent = (places::caption(package, place).0, package.ai_disclosure);
+        let hash = Sha256::digest(serde_json::to_vec(&sent).unwrap_or_default());
+        return hash.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    }
     let thumbnail = thumbnail_path(root, package)
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| Sha256::digest(&b).to_vec())
@@ -564,8 +631,10 @@ fn changed_since(earlier: &Upload, release: &Release, digest: &str) -> Option<St
     if &earlier.release != release {
         return Some(format!("you asked for {} now", release_label(release)));
     }
-    (earlier.package_digest != digest)
-        .then(|| "its description, tags, labels or thumbnail changed since".to_string())
+    (earlier.package_digest != digest).then(|| match earlier.place {
+        Place::Youtube => "its description, tags, labels or thumbnail changed since".to_string(),
+        _ => "its caption or AI label changed since".to_string(),
+    })
 }
 
 /// Fills an upload from Zernio's post: its status, the YouTube id and real visibility.
@@ -573,9 +642,16 @@ fn apply_post(upload: &mut Upload, post: &Value) {
     if let Some(id) = post["_id"].as_str() {
         upload.post_id = Some(id.into());
     }
-    let target = zernio::youtube_target(post);
-    if let Some(id) = zernio::video_id(&target) {
-        upload.youtube_id = Some(id);
+    let target = zernio::target_of(post, upload.place.platform());
+    if upload.place == Place::Youtube {
+        if let Some(id) = zernio::video_id(&target) {
+            upload.youtube_id = Some(id);
+        }
+    } else if let Some(link) = target["platformPostUrl"]
+        .as_str()
+        .filter(|l| l.starts_with("https://"))
+    {
+        upload.link = Some(link.into());
     }
     if let Some(v) = target["platformSpecificData"]["visibility"].as_str() {
         upload.visibility = Some(v.into());
@@ -612,6 +688,48 @@ pub fn upload(
     before_send: BeforeSend,
     progress: &dyn Fn(&str),
 ) -> Result<Upload, String> {
+    let to = Destination {
+        place: Place::Youtube,
+        account: channel,
+        facts: places::Facts::default(),
+    };
+    upload_to(
+        root,
+        client,
+        target,
+        file,
+        release,
+        &to,
+        category,
+        now,
+        before_send,
+        progress,
+    )
+}
+
+/// Where one upload goes: the place, its account in Zernio, and what is known of the file.
+pub struct Destination<'a> {
+    pub place: Place,
+    pub account: &'a str,
+    pub facts: places::Facts,
+}
+
+/// [`upload`] to any place (STU-10): each place is a post of its own, journaled on its own.
+#[allow(clippy::too_many_arguments)]
+pub fn upload_to(
+    root: &Path,
+    client: &zernio::Client,
+    target: &str,
+    file: &Path,
+    release: Release,
+    to: &Destination,
+    category: &str,
+    now: DateTime<Utc>,
+    before_send: BeforeSend,
+    progress: &dyn Fn(&str),
+) -> Result<Upload, String> {
+    let place = to.place;
+    let channel = to.account;
     check_target(target)?;
     let mut package = read_packages(root)?.remove(target).unwrap_or_default();
     // The pictures' credits the description doesn't give yet go at its end (FCL-16).
@@ -619,8 +737,13 @@ pub fn upload(
         &package.description,
         &crate::graphics::pictures::credits(root),
     );
-    if let Some(problem) = package_problem(&package) {
-        return Err(problem);
+    let checked = places::check(place, &package, to.facts, &release);
+    if let Some(problem) = checked.problems.first() {
+        return Err(if place == Place::Youtube {
+            problem.clone()
+        } else {
+            format!("{}: {problem}", place.name())
+        });
     }
     if let Release::Scheduled { at } = &release {
         if *at <= now + chrono::Duration::minutes(5) {
@@ -634,8 +757,8 @@ pub fn upload(
         ));
     }
     progress("Checking the file");
-    let key = upload_key(&file_digest(file)?, channel, package.title.trim());
-    let sent = package_digest(root, &package);
+    let key = upload_key_for(place, &file_digest(file)?, channel, package.title.trim());
+    let sent = package_digest(root, &package, place);
     if let Some(mut earlier) = read_uploads(root)?
         .into_iter()
         .find(|u| u.key == key && u.status != "failed")
@@ -666,7 +789,7 @@ pub fn upload(
         }
         // Sent, but the reply was lost: look for the post Zernio may have made.
         let found: Vec<Value> = client
-            .recent_posts(channel)?
+            .recent_posts(place.platform(), channel)?
             .into_iter()
             .filter(|p| p["title"].as_str() == Some(package.title.trim()))
             .collect();
@@ -682,14 +805,15 @@ pub fn upload(
     before_send(&package, &release)?;
     progress("Uploading the video to Zernio");
     let video_url = client.upload_media(file)?;
-    let thumb_url = match thumbnail_path(root, &package) {
+    let thumb_url = match thumbnail_path(root, &package).filter(|_| place == Place::Youtube) {
         Some(path) => {
             progress("Uploading the thumbnail");
             Some(client.upload_media(&path)?)
         }
         None => None,
     };
-    let body = post_body(
+    let body = post_body_for(
+        place,
         &package,
         channel,
         category,
@@ -698,8 +822,13 @@ pub fn upload(
         thumb_url.as_deref(),
     );
     let mut upload = Upload {
-        id: format!("u-{}", now.format("%Y%m%d%H%M%S%3f")),
+        // Places sent in the same millisecond still get ids of their own.
+        id: match place {
+            Place::Youtube => format!("u-{}", now.format("%Y%m%d%H%M%S%3f")),
+            other => format!("u-{}-{}", now.format("%Y%m%d%H%M%S%3f"), other.platform()),
+        },
         target: target.into(),
+        place,
         file: file.to_string_lossy().into_owned(),
         title: package.title.trim().into(),
         package_digest: sent,
@@ -712,10 +841,11 @@ pub fn upload(
         youtube_id: None,
         visibility: None,
         error: None,
+        link: None,
     };
     // Journaled before sending: a lost reply is found again, never posted twice.
     record(root, &upload)?;
-    progress("Posting to YouTube");
+    progress(&format!("Posting to {}", place.name()));
     match client.create_post(&body, &key) {
         Ok(post) => {
             apply_post(&mut upload, &post);
@@ -1282,5 +1412,165 @@ mod tests {
             Some("abcdefghijk")
         );
         assert_eq!(video_id(&json!({ "platformPostId": "short" })), None);
+    }
+
+    /// Zernio as it answers a post to TikTok or Instagram: the post's part for that platform,
+    /// with its link.
+    #[derive(Default)]
+    struct Places {
+        bodies: Mutex<Vec<Value>>,
+        keys: Mutex<Vec<String>>,
+    }
+
+    impl Http for Places {
+        fn json(
+            &self,
+            method: &str,
+            url: &str,
+            body: Option<&Value>,
+            key: Option<&str>,
+        ) -> Result<(u16, Value), String> {
+            if url.ends_with("/media/presign") {
+                return Ok((
+                    200,
+                    json!({ "uploadUrl": "https://s3/v?sig", "publicUrl": "https://cdn/v.mp4" }),
+                ));
+            }
+            if url.ends_with("/posts") && method == "POST" {
+                let body = body.unwrap().clone();
+                let n = self.bodies.lock().len();
+                let platform = body["platforms"][0]["platform"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                self.bodies.lock().push(body);
+                self.keys.lock().push(key.unwrap().into());
+                let part = match platform.as_str() {
+                    "youtube" => json!({ "platform": "youtube", "status": "published",
+                        "platformPostId": "abcdefghijk", "platformSpecificData": { "visibility": "public" } }),
+                    other => json!({ "platform": other, "status": "published",
+                        "platformPostUrl": format!("https://www.{other}.com/p/{n}") }),
+                };
+                return Ok((
+                    200,
+                    json!({ "post": { "_id": format!("p{n}"), "status": "published", "platforms": [part] } }),
+                ));
+            }
+            Ok((404, json!({ "error": "no" })))
+        }
+
+        fn put_file(&self, _url: &str, _path: &Path, _kind: &str) -> Result<u16, String> {
+            Ok(200)
+        }
+    }
+
+    /// STU-10: one short goes to three places, each its own post with its own caption and key;
+    /// a second press posts none of them again.
+    #[test]
+    fn one_short_goes_to_three_places() {
+        let (_dir, root, file) = project();
+        let mut captions = BTreeMap::new();
+        captions.insert(Place::Tiktok, "Third try lands it #gta6".to_string());
+        save_package(
+            &root,
+            "clip-0",
+            Package {
+                title: "Three stunt tries".into(),
+                description: "The stunt, three tries.".into(),
+                tags: vec!["gta 6".into(), "stunts".into()],
+                captions,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fake = Places::default();
+        let client = Client { http: &fake };
+        let at = Utc::now() + chrono::Duration::hours(2);
+        let facts = places::Facts {
+            duration_us: Some(40_000_000),
+            width: Some(1080),
+            height: Some(1920),
+        };
+        let send = |place: Place, account: &str| {
+            let to = Destination {
+                place,
+                account,
+                facts,
+            };
+            upload_to(
+                &root,
+                &client,
+                "clip-0",
+                &file,
+                Release::Scheduled { at },
+                &to,
+                "28",
+                Utc::now(),
+                &|_, _| Ok(()),
+                &|_| {},
+            )
+        };
+        let sent: Vec<Upload> = [
+            (Place::Youtube, "yt1"),
+            (Place::Tiktok, "tt1"),
+            (Place::Instagram, "ig1"),
+        ]
+        .into_iter()
+        .map(|(place, account)| send(place, account).unwrap())
+        .collect();
+        let bodies = fake.bodies.lock().clone();
+        assert_eq!(bodies.len(), 3);
+        assert_eq!(bodies[0]["content"], "The stunt, three tries.");
+        assert_eq!(bodies[1]["content"], "Third try lands it #gta6");
+        assert_eq!(bodies[1]["platforms"][0]["accountId"], "tt1");
+        assert_eq!(
+            bodies[2]["platforms"][0]["customContent"],
+            "Three stunt tries\n\n#gta6 #stunts"
+        );
+        for body in &bodies {
+            assert!(body["scheduledFor"].is_string());
+        }
+        let keys = fake.keys.lock().clone();
+        assert!(keys[0] != keys[1] && keys[1] != keys[2] && keys[0] != keys[2]);
+        assert_eq!(sent[0].youtube_id.as_deref(), Some("abcdefghijk"));
+        assert_eq!(sent[1].link.as_deref(), Some("https://www.tiktok.com/p/1"));
+        assert_eq!(sent[2].place, Place::Instagram);
+        let journal = uploads(&root);
+        assert_eq!(
+            journal.iter().map(|u| u.place).collect::<Vec<_>>(),
+            Place::ALL
+        );
+        // Again: each is read from the journal, nothing is posted twice.
+        for (place, account) in [(Place::Tiktok, "tt1"), (Place::Instagram, "ig1")] {
+            send(place, account).unwrap();
+        }
+        assert_eq!(fake.bodies.lock().len(), 3);
+        // A refusal of one place stops only that one, before anything is sent.
+        let long = Destination {
+            place: Place::Tiktok,
+            account: "tt1",
+            facts: places::Facts {
+                duration_us: Some(700_000_000),
+                ..facts
+            },
+        };
+        let err = upload_to(
+            &root,
+            &client,
+            "clip-0",
+            &file,
+            Release::Draft,
+            &long,
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap_err();
+        assert!(
+            err.starts_with("TikTok: TikTok takes videos up to 10 minutes"),
+            "{err}"
+        );
+        assert_eq!(fake.bodies.lock().len(), 3);
     }
 }

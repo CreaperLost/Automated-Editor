@@ -14,6 +14,13 @@ use std::path::{Path, PathBuf};
 pub const DIR: &str = "profiles";
 /// The profile every computer starts with.
 const BUILT_IN: &str = include_str!("../../assets/research-gta6.json");
+/// Niches ready to add (TRK-7): channels and formats picked on 27 Dec. Added when the user asks,
+/// by `profiles` with the niche's title or from the Ideas page.
+const STARTERS: [&str; 3] = [
+    include_str!("../../assets/research-stickman.json"),
+    include_str!("../../assets/research-mini-drama.json"),
+    include_str!("../../assets/research-automations.json"),
+];
 
 /// How a channel counts: its owner's own is compared, never ranked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,6 +157,9 @@ pub struct Profile {
     pub formats: Vec<Format>,
     #[serde(default)]
     pub ideas: Vec<Idea>,
+    /// A faceless niche's genre: "Make it" starts a faceless production of it, not a recording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faceless: Option<crate::faceless::genre::Genre>,
 }
 
 impl Profile {
@@ -330,6 +340,27 @@ pub fn list(root: &Path) -> Vec<Profile> {
     all
 }
 
+/// The starter niches not added yet.
+pub fn starters(root: &Path) -> Vec<Profile> {
+    let have: Vec<String> = list(root).into_iter().map(|p| p.slug).collect();
+    STARTERS
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Profile>(json).ok())
+        .filter(|p| !have.contains(&p.slug))
+        .collect()
+}
+
+/// Adds the starter niche with this slug or title.
+pub fn add_starter(root: &Path, name: &str) -> Result<Profile, String> {
+    let slug = slug_of(name);
+    let starter = starters(root)
+        .into_iter()
+        .find(|p| p.slug == slug || slug_of(&p.title) == slug)
+        .ok_or_else(|| format!("No starter niche \"{name}\" left to add"))?;
+    save(root, &starter)?;
+    Ok(starter)
+}
+
 pub fn load(root: &Path, slug: &str) -> Result<Profile, String> {
     let slug = checked(slug)?;
     list(root)
@@ -457,6 +488,37 @@ pub fn today() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starter_niches_are_added_by_title_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let starters = starters(dir.path());
+        assert_eq!(starters.len(), 3);
+        for niche in &starters {
+            assert!(niche.channels.len() >= 10, "{}", niche.slug);
+            assert!(niche.formats.len() >= 5, "{}", niche.slug);
+            assert!(niche.channels.iter().all(|c| c.id.starts_with("UC")));
+            assert!(niche.channels.iter().all(|c| c.tag != Tag::Mine));
+            if let Some(genre) = &niche.faceless {
+                genre.validate().unwrap();
+            }
+        }
+        let faceless: Vec<&str> = starters
+            .iter()
+            .filter(|p| p.faceless.is_some())
+            .map(|p| p.slug.as_str())
+            .collect();
+        assert_eq!(faceless, ["stickman", "mini-drama"]);
+        let added = add_starter(dir.path(), "Stickman stories").unwrap();
+        assert_eq!(added.slug, "stickman");
+        assert_eq!(load(dir.path(), "stickman").unwrap(), added);
+        assert!(add_starter(dir.path(), "stickman").is_err(), "added once");
+        add_starter(dir.path(), "mini-drama").unwrap();
+        assert_eq!(super::starters(dir.path()).len(), 1);
+        assert!(add_starter(dir.path(), "Knitting").is_err());
+        // The built-in GTA 6 profile is still written first.
+        assert!(list(dir.path()).iter().any(|p| p.slug == "gta6"));
+    }
 
     #[test]
     fn the_built_in_profile_reads_and_is_written_once() {

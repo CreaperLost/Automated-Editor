@@ -1829,14 +1829,42 @@ export interface ExportPreferences {
   mbps: number;
 }
 
-/** The Zernio connection that uploads to YouTube. */
+/** Where a post goes (STU-10). */
+export type PublishPlace = "youtube" | "tiktok" | "instagram";
+
+/** An account connected in Zernio. */
+export interface PublishAccount {
+  id: string;
+  place: PublishPlace;
+  name: string;
+  active: boolean;
+  picture?: string;
+}
+
+/** The Zernio connection that uploads to YouTube, TikTok and Instagram. */
 export interface PublishAccounts {
   connected: boolean;
   keySource?: string;
-  channels: { id: string; name: string; active: boolean; picture?: string }[];
+  /** The YouTube channels. */
+  channels: PublishAccount[];
   channel?: string;
+  /** The TikTok and Instagram accounts. */
+  others: PublishAccount[];
+  /** The account each of TikTok and Instagram goes to. */
+  picked: Partial<Record<PublishPlace, string>>;
   error?: string;
   dashboard: string;
+}
+
+/** One place's check before a post (STU-10): problems stop it, notes are said. */
+export interface PublishCheck {
+  place: PublishPlace;
+  /** The caption the place gets (empty for YouTube). */
+  caption: string;
+  /** Made from the title and tags, not written for this place. */
+  captionMade: boolean;
+  problems: string[];
+  notes: string[];
 }
 
 /** What a video is published with. */
@@ -1847,8 +1875,10 @@ export interface PublishPackage {
   thumbnail?: string;
   aiDisclosure: boolean;
   categoryId?: string;
-  /** The fields as an agent set them: title, description, tags, aiDisclosure or thumbnail. */
+  /** The fields as an agent set them: title, description, tags, aiDisclosure, thumbnail or captions. */
   agentSet?: string[];
+  /** TikTok's and Instagram's own caption; an empty one is made from the title and tags. */
+  captions?: Partial<Record<PublishPlace, string>>;
 }
 
 export type PublishRelease = { kind: "private" } | { kind: "scheduled"; at: string } | { kind: "draft" };
@@ -1856,6 +1886,8 @@ export type PublishRelease = { kind: "private" } | { kind: "scheduled"; at: stri
 export interface PublishUpload {
   id: string;
   target: string;
+  /** Where it went; YouTube when missing. */
+  place?: PublishPlace;
   file: string;
   title: string;
   channel: string;
@@ -1866,6 +1898,8 @@ export interface PublishUpload {
   youtubeId?: string;
   visibility?: string;
   error?: string;
+  /** The post's address on TikTok or Instagram. */
+  link?: string;
 }
 
 /** `thing`: a person or thing to put in a drawing. `look`: a thumbnail whose look is copied. */
@@ -3590,6 +3624,10 @@ export interface IdeasChannel {
 
 export interface IdeasPage {
   profiles: { slug: string; title: string }[];
+  /** Niches ready to add (TRK-7). */
+  starters: { slug: string; title: string }[];
+  /** Its ideas become faceless videos, not recordings. */
+  faceless: boolean;
   slug: string;
   title: string;
   language?: string;

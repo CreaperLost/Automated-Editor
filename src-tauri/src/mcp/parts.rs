@@ -413,6 +413,65 @@ mod tests {
         assert!(place(json!([])).is_err(), "nothing left to take away");
     }
 
+    /// A cut after the parts were placed places them again, in the cut's own undo step.
+    #[test]
+    fn a_cut_places_the_parts_again_in_its_own_step() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let mut ctx = Ctx::new(&host, "claude-code", false);
+        let run = |ctx: &mut Ctx, name: &str, args: Value| -> String {
+            crate::mcp::tools::call(find(name).unwrap(), ctx, args)
+                .unwrap()
+                .into_iter()
+                .filter_map(|o| match o {
+                    Output::Text(text) => Some(text),
+                    _ => None,
+                })
+                .collect()
+        };
+        run(
+            &mut ctx,
+            "library",
+            json!({ "kind": "preset", "op": "use", "name": "GTA 6" }),
+        );
+        run(
+            &mut ctx,
+            "parts",
+            json!({ "parts": [{ "title": "Next step", "atWord": "w-4",
+                "answers": [{ "atWord": "w-6", "isTrue": false }] }] }),
+        );
+        let placed = ctx
+            .state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .clone();
+        let out = run(&mut ctx, "fillers", json!({}));
+        assert!(!out.contains("could not be placed again"), "{out}");
+        let opened = ctx.state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        assert!(reader.document().duration_us() < placed.duration_us());
+        assert!(!reader.document().parts.is_empty());
+        drop(opened);
+        // One undo takes the cut and what came of it back together.
+        run(&mut ctx, "undo", json!({}));
+        let back = ctx
+            .state
+            .opened_project
+            .lock()
+            .as_ref()
+            .unwrap()
+            .document()
+            .clone();
+        assert_eq!(back.sequence, placed.sequence);
+        assert_eq!(back.parts, placed.parts);
+    }
+
     /// The list on a COPY of a real project: `AEROEDITS_PARTS_PROJECT=<copy>
     /// AEROEDITS_PARTS_LIST=<the tool's arguments, a JSON file> AEROEDITS_SMOKE_DIR=<out>`, and
     /// `AEROEDITS_GRAPHICS_RUNTIME` for the frames. The copy ends as it began, by undo.
