@@ -3,12 +3,12 @@ import { Check, EllipsisVertical, Lightbulb, ListChecks, Loader2, Play, RefreshC
 import { api } from "../../lib/ipc";
 import { errorMessage } from "../../lib/format";
 import { ageText, filterVideos, lengthOf, ratioTone, refreshedText, timesText, viewsText, type VideoFilter } from "../../lib/ideas";
-import type { Idea, IdeaStatus, IdeasChannel, IdeasFormat, IdeasPage as Page_, IdeasVideo, OpenedProject } from "../../lib/types";
+import type { Idea, IdeaStatus, IdeasChannel, IdeasFormat, IdeasPage as Page_, IdeasVideo, OpenedProject, YourChannel } from "../../lib/types";
 import { useJobsStore } from "../../stores/jobsStore";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, IconButton, Menu, Notice, Segmented, Tabs, cn, type MenuEntry } from "../ui";
 
-type Tab = "ideas" | "videos" | "formats" | "channels";
+type Tab = "ideas" | "yours" | "videos" | "formats" | "channels";
 
 const open = (url: string) => void api.openUrl(url);
 
@@ -26,7 +26,7 @@ const Times: React.FC<{ ratio?: number; className?: string }> = ({ ratio, classN
 };
 
 /** One video in a line: its numbers, its channel and title, a link to it. */
-const VideoLine: React.FC<{ video: IdeasVideo; showFormats?: boolean; compact?: boolean }> = ({ video, showFormats = true, compact = false }) => (
+const VideoLine: React.FC<{ video: IdeasVideo; showFormats?: boolean; compact?: boolean; daily?: boolean }> = ({ video, showFormats = true, compact = false, daily = false }) => (
   <button
     type="button"
     onClick={() => open(video.url)}
@@ -43,15 +43,51 @@ const VideoLine: React.FC<{ video: IdeasVideo; showFormats?: boolean; compact?: 
       <span className="block truncate text-body text-studio-100 group-hover:underline">{video.title}</span>
       <span className="block truncate text-meta text-studio-400">
         <span className={cn(!compact && "sm:hidden")}>
-          {video.channel} · {viewsText(video.views, video.viewsExact)} ·{" "}
+          {video.channel && `${video.channel} · `}
+          {viewsText(video.views, video.viewsExact)} ·{" "}
         </span>
         {ageText(video.ageDays, video.dateExact)}
         {lengthOf(video) && ` · ${lengthOf(video)}`}
+        {daily && video.perDay !== undefined && ` · ${viewsText(video.perDay)} a day`}
+        {daily && video.growth !== undefined && ` · ${viewsText(video.growth)} a day since the refresh before`}
         {showFormats && video.formats.length > 0 && <span className="text-suggest-fg"> · {video.formats.join(", ")}</span>}
       </span>
     </span>
   </button>
 );
+
+/** One of your channels: its usual, then its newest long videos and shorts against it (STU-7). */
+const YourChannelCard: React.FC<{ channel: YourChannel }> = ({ channel }) => {
+  const usual = (views: number | undefined, kind: string) => (views === undefined ? `too few ${kind} for a usual` : `usually ${viewsText(views)} a ${kind.replace(/s$/, "")}`);
+  const list = (title: string, videos: IdeasVideo[]) =>
+    videos.length > 0 && (
+      <div className="mt-3">
+        <h3 className="px-2 text-label font-semibold text-studio-300">{title}</h3>
+        <div className="-mx-2 mt-1">
+          {videos.map((v) => (
+            <VideoLine key={v.id} video={{ ...v, channel: "" }} showFormats={false} compact daily />
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <Card
+      title={channel.name}
+      actions={
+        <Button size="sm" variant="ghost" onClick={() => open(channel.url)}>
+          Open on YouTube
+        </Button>
+      }
+    >
+      <p className="text-label text-studio-400">
+        {[channel.subscribers !== undefined && `${viewsText(channel.subscribers)} subscribers`, usual(channel.longUsual, "long videos"), usual(channel.shortUsual, "shorts")].filter(Boolean).join(" · ")}
+      </p>
+      {channel.long.length + channel.shorts.length === 0 && <p className="mt-3 text-body text-studio-400">No videos read yet. Refresh to read them.</p>}
+      {list("Long videos", channel.long)}
+      {list("Shorts", channel.shorts)}
+    </Card>
+  );
+};
 
 const STATUS: Record<IdeaStatus, { label: string; tone: "accent" | "suggest" | "success" | "neutral" }> = {
   idea: { label: "Idea", tone: "accent" },
@@ -318,11 +354,12 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
         <>
           <Tabs
             label="Ideas pages"
-            className="mt-4 border-b border-studio-800"
+            className="mt-4 overflow-x-auto border-b border-studio-800 [&>button]:shrink-0 [&>button]:whitespace-nowrap"
             value={tab}
             onChange={setTab}
             items={[
               { value: "ideas", label: `Ideas${open_.length ? ` (${open_.length})` : ""}` },
+              { value: "yours", label: "Yours" },
               { value: "videos", label: "Videos" },
               { value: "formats", label: "Formats" },
               { value: "channels", label: "Channels" },
@@ -350,15 +387,6 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
                     <IdeaCard key={idea.title} idea={idea} busy={busy} onMake={() => void make(idea)} onStatus={(to) => void status(idea, to)} />
                   ))}
                 </div>
-                {page.yours.length > 0 && (
-                  <Card title="Yours, last 30 days" actions={<span className="text-meta text-studio-400">against your own usual</span>}>
-                    <div className="-mx-2">
-                      {page.yours.map((v) => (
-                        <VideoLine key={v.id} video={v} />
-                      ))}
-                    </div>
-                  </Card>
-                )}
                 {dropped.length > 0 && (
                   <details className="rounded-panel border border-studio-800 bg-studio-900 p-4">
                     <summary className="cursor-pointer text-label text-studio-300">Dropped ({dropped.length})</summary>
@@ -427,6 +455,21 @@ export const IdeasPage: React.FC<{ onOpened: (opened: OpenedProject) => void }> 
                     }}
                   />
                 ))}
+              </div>
+            )}
+
+            {tab === "yours" && (
+              <div className="space-y-4">
+                {page.yours.length === 0 ? (
+                  <Card>
+                    <p className="text-body text-studio-400">None of these channels is yours. Ask your agent to follow your channel, tagged as yours, with a link to it.</p>
+                  </Card>
+                ) : (
+                  page.yours.map((c) => <YourChannelCard key={c.url} channel={c} />)
+                )}
+                <p className="text-meta text-studio-500">
+                  Each number is views against the channel's own usual: the middle of its last 30 long videos, or 30 shorts. Public numbers only; “~” means YouTube rounded it.
+                </p>
               </div>
             )}
 

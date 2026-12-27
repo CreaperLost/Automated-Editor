@@ -50,6 +50,23 @@ fn days_between(a: &str, b: &str) -> Option<f64> {
     Some((b - a).num_days() as f64)
 }
 
+/// A channel's usual views for a long video or a short: the median of its last 30 of that kind,
+/// once it has at least 8.
+pub fn usual(channel: &super::ChannelSnap, short: bool) -> Option<f64> {
+    let mut views: Vec<f64> = channel
+        .videos
+        .iter()
+        .filter(|v| v.short == short)
+        .filter_map(|v| v.views)
+        .take(MEDIAN_OF)
+        .map(|v| v as f64)
+        .collect();
+    (views.len() >= MEDIAN_MIN)
+        .then(|| median(&mut views))
+        .flatten()
+        .filter(|m| *m > 0.0)
+}
+
 /// Every video of the snapshot with its numbers, channel by channel, newest first.
 pub fn rows<'a>(
     profile: &Profile,
@@ -63,21 +80,7 @@ pub fn rows<'a>(
             .channel(&channel.id)
             .map(|c| c.tag)
             .unwrap_or_default();
-        let median_of = |short: bool| {
-            let mut views: Vec<f64> = channel
-                .videos
-                .iter()
-                .filter(|v| v.short == short)
-                .filter_map(|v| v.views)
-                .take(MEDIAN_OF)
-                .map(|v| v as f64)
-                .collect();
-            (views.len() >= MEDIAN_MIN)
-                .then(|| median(&mut views))
-                .flatten()
-                .filter(|m| *m > 0.0)
-        };
-        let (long_median, short_median) = (median_of(false), median_of(true));
+        let (long_median, short_median) = (usual(channel, false), usual(channel, true));
         for video in &channel.videos {
             let views = video.views.map(|v| v as f64);
             let age_days = video
