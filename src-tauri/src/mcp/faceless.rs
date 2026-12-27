@@ -109,7 +109,8 @@ pub static TOOLS: [ToolDef; 4] = [
         many words to read, the same kind twice, a start between words and too few kinds are \
         noted; `fill: true` first starts the first graphic at 0:00 and stretches each to meet the next. \
         `shots` places the script's planned shots of `scenes` (default all) back to back from \
-        each scene's first word, each by its `maker` (graphics: its `template`; still: a picture).",
+        each scene's first word, each by its `maker` (graphics: its `template`; still: a picture; \
+        stickman: its `characters` act the `what` (waves, walks in, sits...) and say their lines).",
         schema: schema::<FacelessArgs>,
         read_only: false,
         run: faceless,

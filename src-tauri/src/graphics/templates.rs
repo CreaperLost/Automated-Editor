@@ -52,6 +52,7 @@ impl Template {
             "chart" => "Show a number over time",
             "dates" => "Say when things happened",
             "picture" => "Show what something looks like",
+            "stickman" => "Act a scene with stick figures",
             "myth-card" => "Say the myth being tested",
             "myth-verdict" => "Settle a myth, big",
             "check-verdict" => "Settle a myth, quickly",
@@ -140,6 +141,7 @@ impl Template {
             "bars" | "chart" => &["explainer", "story", "chart", "number"],
             "dates" => &["story", "explainer", "chart"],
             "picture" => &["story", "explainer", "picture"],
+            "stickman" => &["story", "faceless", "stickman", "character"],
             "myth-card" => &["gaming", "gta", "myth", "card"],
             "myth-verdict" => &["gaming", "gta", "myth", "verdict", "stamp"],
             "check-verdict" => &["gaming", "gta", "myth", "verdict"],
@@ -271,6 +273,8 @@ const SOUNDS: &[(&str, Option<Sound>)] = &[
     ("dates", CARD),
     ("chart", CARD),
     ("picture", CARD),
+    // A scene, not a card: its sounds come from what happens in it.
+    ("stickman", None),
     ("scene-title", CARD),
     ("device", CARD),
     ("levels", CARD),
@@ -605,6 +609,15 @@ static TEMPLATES: &[Template] = &[
         "One picture as a paper prints it: a kicker, the picture as large as the frame allows, \
          a caption under it and a source tag; on `cue` the caption lands. `library` \
          `kind: image` `use` or `draw` into it sets `picture` and `depth` (a slow 3D push). For \n         what something looks like."
+    ),
+    template!(
+        "stickman",
+        "Stick figures",
+        6000,
+        "One to four stick figures on a ground line, drawn from a rig every frame: key poses \
+         in time (`moves`), each mouth's shapes (`talk`) and the camera (`camera`), with the \
+         line, head, face and way of moving as settings. The `stickman` shot maker of a \
+         faceless video writes them from the shot and the voice."
     ),
     template!(
         "scene-title",

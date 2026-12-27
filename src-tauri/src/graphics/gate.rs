@@ -892,7 +892,7 @@ fn after_attribute(lower: &str, at: usize) -> bool {
 fn reading_seconds(values: &Map<String, Value>, declared: &[VariableDecl]) -> (usize, f64) {
     let words: usize = declared
         .iter()
-        .filter(|d| d.kind == "string")
+        .filter(|d| d.kind == "string" && !super::is_data(d))
         .filter_map(|d| values.get(&d.id).and_then(Value::as_str))
         .map(|text| text.split_whitespace().count())
         .sum();
@@ -1396,7 +1396,10 @@ pub fn run(
     let strings: Vec<&VariableDecl> = declared
         .iter()
         .filter(|d| {
-            d.kind == "string" && d.id != super::depth::VARIABLE && d.id != super::SPOKEN_VARIABLE
+            d.kind == "string"
+                && d.id != super::depth::VARIABLE
+                && d.id != super::SPOKEN_VARIABLE
+                && !super::is_data(d)
         })
         .collect();
     let mut long = values.clone();
@@ -1809,6 +1812,7 @@ pub fn run(
             &results,
             &source.manifest.verbs,
             super::root_has(&html, super::MEASURES_TIME_ATTR),
+            super::root_has(&html, super::ACTS_ATTR),
         ));
     }
     let (words, needs) = reading_seconds(&values, &declared);
@@ -1968,8 +1972,22 @@ fn matrix(runs: &[Run], results: &[RunResult], holds: bool) -> Check {
 /// Every move done before the hold: each 8 s copy changes at most `HOLD_STILL_MAX` of the
 /// frame between 4 s and 6 s, unless it idles on purpose (the `idle` verb) or measures
 /// time ([`super::MEASURES_TIME_ATTR`]).
-fn hold(runs: &[Run], results: &[RunResult], verbs: &[String], measures_time: bool) -> Check {
+fn hold(
+    runs: &[Run],
+    results: &[RunResult],
+    verbs: &[String],
+    measures_time: bool,
+    acts: bool,
+) -> Check {
     const LABEL: &str = "Motion done before the hold";
+    if acts {
+        return check(
+            "hold",
+            LABEL,
+            Status::Pass,
+            "it is a scene that acts to its end",
+        );
+    }
     if verbs.iter().any(|v| v == "idle") {
         return check(
             "hold",
@@ -3068,7 +3086,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        let c = hold(&runs, &results, &[], false);
+        let c = hold(&runs, &results, &[], false, false);
         assert_eq!(c.status, Status::Fail);
         assert!(
             c.reason.contains("light, snappy: 3.0%") && !c.reason.contains("calm"),
@@ -3076,12 +3094,13 @@ mod tests {
             c.reason
         );
         assert_eq!(
-            hold(&runs, &results, &["idle".into()], false).status,
+            hold(&runs, &results, &["idle".into()], false, false).status,
             Status::Pass
         );
-        assert_eq!(hold(&runs, &results, &[], true).status, Status::Pass);
+        assert_eq!(hold(&runs, &results, &[], true, false).status, Status::Pass);
+        assert_eq!(hold(&runs, &results, &[], false, true).status, Status::Pass);
         assert_eq!(
-            hold(&runs[..1], &results[..1], &[], false).status,
+            hold(&runs[..1], &results[..1], &[], false, false).status,
             Status::Pass
         );
     }

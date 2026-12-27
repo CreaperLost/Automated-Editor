@@ -3,8 +3,9 @@
 //! it starts and each character's block for the maker. Two makers are built over today's
 //! graphics: `graphics` (a template, its main text the shot's `what` and its other example text
 //! cleared, rewritten after with `graphic_set`) and `still` (the
-//! `picture` template, a library or drawn picture with the FCL-11 depth push). `stickman`,
-//! `scene3d` and `aivideo` are named by genres but not built yet: they refuse.
+//! `picture` template, a library or drawn picture with the FCL-11 depth push). `stickman`
+//! ([`super::stickman`]) acts the shot with stick figures on the voice. `scene3d` and `aivideo`
+//! are named by genres but not built yet: they refuse.
 //!
 //! The visuals check reads the genre's pace through [`hold_us`] and [`shortest_us`] and which
 //! maker made a graphic through [`maker_of`].
@@ -23,6 +24,15 @@ pub struct ShotCharacter {
     pub block: Option<Value>,
 }
 
+/// A word of the voice on the timeline, and who says it ("narrator" for narration).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpokenWord {
+    pub text: String,
+    pub start_us: u64,
+    pub end_us: u64,
+    pub speaker: String,
+}
+
 /// What a maker is asked for.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ShotSpec {
@@ -30,6 +40,8 @@ pub struct ShotSpec {
     /// Where it starts on the timeline.
     pub at_us: u64,
     pub characters: Vec<ShotCharacter>,
+    /// The voice's words from where it starts (a maker keeps those inside its length).
+    pub words: Vec<SpokenWord>,
 }
 
 /// A maker of shots: a spec in, a clip to place out.
@@ -102,6 +114,9 @@ impl ShotMaker for Graphics {
         match template {
             "blank" => return Err("A graphics shot uses a template, not `blank`".into()),
             STILL_TEMPLATE => return Err("A picture is the `still` maker's shot".into()),
+            super::stickman::TEMPLATE => {
+                return Err("Stick figures are the `stickman` maker's shot".into())
+            }
             _ => {}
         }
         Ok(VideoGraphic {
@@ -167,7 +182,8 @@ pub fn maker(name: &str) -> Result<&'static dyn ShotMaker, String> {
     match name {
         "graphics" => Ok(&Graphics),
         "still" => Ok(&Still),
-        "stickman" | "scene3d" | "aivideo" => Err(format!(
+        "stickman" => Err("The stickman maker needs the genre's settings: use `make`".into()),
+        "scene3d" | "aivideo" => Err(format!(
             "The {name} shot maker is not built yet: use graphics or still"
         )),
         _ => Err(format!(
@@ -202,17 +218,22 @@ pub fn make(spec: &ShotSpec, genre: &Genre) -> Result<VideoGraphic, String> {
         .seconds
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or((genre.pace[0] + genre.pace[1]) / 2.0);
-    maker(name)?.make(spec, (seconds * 1e6).round() as u64)
+    let length_us = (seconds * 1e6).round() as u64;
+    if name == "stickman" {
+        return super::stickman::make(spec, length_us, &genre.stickman);
+    }
+    maker(name)?.make(spec, length_us)
 }
 
 /// The clips for the planned shots of `scenes` (1-based; none: every scene with shots), back to
 /// back from where each scene starts (`starts`, one per scene). `block`: a character's block
-/// for a maker (character name, maker name).
+/// for a maker (character name, maker name). `words`: the voice on the timeline, in order.
 pub fn plan(
     script: &super::script::Script,
     genre: &Genre,
     starts: &[u64],
     scenes: &[usize],
+    words: &[SpokenWord],
     block: impl Fn(&str, &str) -> Option<Value>,
 ) -> Result<Vec<VideoGraphic>, String> {
     let wanted: Vec<usize> = if scenes.is_empty() {
@@ -247,6 +268,7 @@ pub fn plan(
                         block: block(name, maker),
                     })
                     .collect(),
+                words: words.iter().filter(|w| w.end_us > at_us).cloned().collect(),
             };
             let clip = make(&spec, genre).map_err(|e| format!("Scene {n} shot {}: {e}", k + 1))?;
             at_us += clip.length_us.unwrap_or_default();
@@ -258,10 +280,10 @@ pub fn plan(
 
 /// The maker a placed graphic came from, by its template.
 pub fn maker_of(template: Option<&str>) -> &'static str {
-    if template == Some(STILL_TEMPLATE) {
-        "still"
-    } else {
-        "graphics"
+    match template {
+        Some(STILL_TEMPLATE) => "still",
+        Some(super::stickman::TEMPLATE) => "stickman",
+        _ => "graphics",
     }
 }
 
@@ -295,6 +317,7 @@ mod tests {
                 name: "Ana".into(),
                 block: Some(serde_json::json!({"rig": "thin"})),
             }],
+            words: Vec::new(),
         }
     }
 
@@ -348,7 +371,7 @@ mod tests {
         let explainer = Genre::default();
         for template in crate::graphics::templates::all() {
             // The gaming overlays (a check mark, a stamp) are not explainer shots.
-            if matches!(template.name, "blank" | STILL_TEMPLATE)
+            if matches!(template.name, "blank" | STILL_TEMPLATE | "stickman")
                 || crate::graphics::has_own_entrance(template.html())
             {
                 continue;
@@ -426,6 +449,7 @@ mod tests {
             &Genre::default(),
             &[0, 9_000_000],
             &[],
+            &[],
             |name, maker| {
                 seen.borrow_mut().push(format!("{name}/{maker}"));
                 None
@@ -435,13 +459,16 @@ mod tests {
         let starts: Vec<u64> = clips.iter().map(|c| c.at_us).collect();
         assert_eq!(starts, [9_000_000, 14_000_000]);
         assert_eq!(seen.into_inner(), ["Ana/still", "Ana/graphics"]);
-        assert!(
-            plan(&script, &Genre::default(), &[0, 9_000_000], &[1], |_, _| {
-                None
-            })
-            .unwrap_err()
-            .contains("Scene 1 plans no shots")
-        );
+        assert!(plan(
+            &script,
+            &Genre::default(),
+            &[0, 9_000_000],
+            &[1],
+            &[],
+            |_, _| { None }
+        )
+        .unwrap_err()
+        .contains("Scene 1 plans no shots"));
     }
 
     #[test]
@@ -450,8 +477,12 @@ mod tests {
             shot_makers: vec!["stickman".into()],
             ..Genre::default()
         };
-        let refused = make(&spec("Ana waves", None, None, ""), &stickman).unwrap_err();
-        assert!(refused.contains("not built yet"), "{refused}");
+        // Built since GEN-3's stickman: the genre's settings come with it.
+        let waves = make(&spec("Ana waves", None, None, ""), &stickman).unwrap();
+        assert!(
+            matches!(&waves.from, ShortGraphicFrom::Template { template } if template == "stickman")
+        );
+        assert_eq!(maker_of(Some("stickman")), "stickman");
         for name in ["scene3d", "aivideo"] {
             assert!(maker(name).err().unwrap().contains("not built yet"));
         }

@@ -798,6 +798,16 @@ pub const OVERLAY_ATTR: &str = "data-overlay";
 /// myth card types its title as it is said).
 pub const SPOKEN_VARIABLE: &str = "spoken";
 
+/// A string variable that holds data for the script (a JSON list or object: a stick figure's
+/// key poses), not words on screen: the gate's text checks leave it out.
+pub fn is_data(decl: &VariableDecl) -> bool {
+    decl.kind == "string"
+        && decl.default.as_str().is_some_and(|t| {
+            let t = t.trim();
+            (t.starts_with('[') || t.starts_with('{')) && serde_json::from_str::<Value>(t).is_ok()
+        })
+}
+
 /// `words` (edited start, text) said from `at_us` for `span_us`, as `word@seconds|...`.
 pub fn spoken_text(words: &[(u64, String)], at_us: u64, span_us: u64) -> String {
     words
@@ -823,6 +833,10 @@ pub fn has_own_entrance(html: &str) -> bool {
 
 /// On the root: a graphic that measures time (a progress bar), so part of it moves until its end.
 pub const MEASURES_TIME_ATTR: &str = "data-measures-time";
+
+/// On the root: a scene that acts for its whole clip (stick figures), not a card that lands and
+/// holds.
+pub const ACTS_ATTR: &str = "data-acts";
 
 /// Where the root composition element's `data-composition-id` attribute is: the first one
 /// given a value, so a `[data-composition-id]` selector in a style (the look's) is passed by.

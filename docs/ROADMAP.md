@@ -182,7 +182,8 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 
 - <a id="gen-2"></a>**GEN-2:** a line's emotion reaches a character's Inworld voice only; the narrator and Eleven voices read it plainly (S).
 - <a id="gen-3"></a>**GEN-3, shot makers (L).** `stickman` (drawn, free), `scene3d` (three.js, CC0 models) and `aivideo` (paid, price
-  first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes.
+  first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes. `stickman` is
+  [built](architecture.md#gen-3-stickman) and passes the gate; its look and pace wait for George's stickman references.
 - <a id="gen-4"></a>**GEN-4 (M):** a kind drafted from a reference video, with a pace within 20% of it.
 - <a id="gen-5"></a>**GEN-5 (M/L):** the first new kind from start to end. Suggested: stickman, then documentary. A blocky look
   uses our own characters, never a game's.
