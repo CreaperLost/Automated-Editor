@@ -385,18 +385,67 @@ pub fn call(tool: &ToolDef, ctx: &mut Ctx, mut args: Value) -> Result<Vec<Output
     ctx.project = project;
     let agent = ctx.agent.clone();
     crate::project::history::as_agent(&agent, tool.name, || {
+        if tool.read_only {
+            return (tool.run)(ctx, args);
+        }
         // Before an agent's run changes anything, the app saves where things are.
-        if !tool.read_only && tool.name != "checkpoint" {
-            if let Some(reader) = ctx.state.opened_project.lock().as_mut() {
+        let before = ctx.state.opened_project.lock().as_mut().map(|reader| {
+            if tool.name != "checkpoint" {
                 reader.checkpoint_before_agent(&agent);
             }
-        }
-        (tool.run)(ctx, args)
+            reader.document().clone()
+        });
+        // One call is one undo step, with what the app redoes after a cut.
+        crate::project::history::as_one_step(|| {
+            let mut out = (tool.run)(ctx, args)?;
+            if let Some(line) = before.and_then(|b| after_cut(ctx.state, tool.name, &b)) {
+                out.push(Output::Text(line));
+            }
+            Ok(out)
+        })
     })
     .map_err(|error| match missing {
         Err(all) if error.starts_with("Invalid arguments: missing field") => all,
         _ => error,
     })
+}
+
+/// When the call cut something and the video has parts, they are placed again from the list
+/// the edit keeps, in the call's undo step, and the line says what moved ([`crate::stale`]).
+fn after_cut(
+    state: &AppState,
+    tool: &str,
+    before: &crate::project::revision::EditDocument,
+) -> Option<String> {
+    if tool == "parts" {
+        return None;
+    }
+    let (after, handle) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref()?;
+        (
+            reader.document().clone(),
+            reader.summary.project_handle.clone(),
+        )
+    };
+    if after.parts.is_empty() || !crate::stale::cut(before, &after) {
+        return None;
+    }
+    let list = crate::stale::parts_now(&after);
+    // The cut's own step takes these too, under its name.
+    let label = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref()?;
+        let cut = reader.history().undo_label().unwrap_or("Cut").to_string();
+        format!("{cut}, and the parts placed again")
+    };
+    match crate::commands::parts::place_named(state, handle, after.revision, list, label) {
+        Ok(placed) => crate::stale::parts_line(&placed),
+        Err(error) => Some(format!(
+            "After the cut the video's parts could not be placed again ({error}): send `parts` \
+             with the list."
+        )),
+    }
 }
 
 /// Refuses an argument `tool` does not take, naming the ones it does: a misspelt or guessed
