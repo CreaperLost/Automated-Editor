@@ -181,6 +181,13 @@ try {
     await shot("2-thumbnails-gallery-large");
     await page.keyboard.press("Escape");
     await parts.getByRole("tab", { name: "Make" }).click();
+    // An idea made into a video (STU-6): the Record page shows its record list as a checklist.
+    await sections.getByRole("button", { name: "Ideas" }).click();
+    await page.getByRole("button", { name: "Make it" }).first().click();
+    const toRecord = page.getByRole("region", { name: "To record" });
+    await toRecord.getByRole("checkbox").first().click();
+    await toRecord.getByText("1 of 3 done").waitFor();
+    await shot("2-record-idea");
     // Record for the open video: gaming with its settings, then a recording that shows in Edit too.
     await sections.getByRole("button", { name: "Record" }).click();
     await page.getByRole("radio", { name: /^Gaming/ }).click();

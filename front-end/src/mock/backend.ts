@@ -24,6 +24,7 @@ import ideasData from "./ideas.json";
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
 const answers = data as Record<string, unknown>;
+let madeIdea: (Record<string, unknown> & { record: string[]; done: number[] }) | null = null;
 const ideasPage = structuredClone(ideasData) as { ideas: { title: string; status: string }[] };
 
 const DAY = 86_400_000;
@@ -965,7 +966,17 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     ideasPage.ideas = ideasPage.ideas.map((i) => (i.title === args.title ? { ...i, status: String(args.status) } : i));
     return structuredClone(ideasPage);
   }
-  if (cmd === "project_idea") return null;
+  // The Record page's checklist (STU-6): the idea "Make it" made, ticked off here.
+  if (cmd === "idea_make") {
+    const idea = (ideasData as unknown as { ideas: { title: string; format?: string; why: string; record: string[]; length: string; sources: { id: string }[] }[] }).ideas.find((i) => i.title === args.title);
+    madeIdea = idea ? { ...idea, profile: "gta6", sources: idea.sources.map((v) => v.id), done: [] } : null;
+  }
+  if (cmd === "project_idea") return structuredClone(madeIdea);
+  if (cmd === "project_idea_tick" && madeIdea) {
+    const index = Number(args.index);
+    madeIdea.done = [...madeIdea.done.filter((i) => i !== index), ...(args.done ? [index] : [])].sort((a, b) => a - b);
+    return structuredClone(madeIdea);
+  }
   const name = SAME_AS[cmd] ?? cmd;
   if (name === "open_project" || cmd === "idea_make") return project();
   if (cmd === "project_export_set") {

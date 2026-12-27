@@ -67,10 +67,30 @@ pub trait Speak: Sync {
     }
 }
 
-/// Whether `model` reads a line the way its `instructions` say (Inworld's TTS-2).
+/// How a model is told a line's emotion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Steer {
+    /// Inworld's TTS-2: `instructions` "Say it <emotion>.".
+    Instructions,
+    /// ElevenLabs v3 and v4: an audio tag before the words, "[<emotion>] ...", not read aloud.
+    Tag,
+}
+
+fn steer(model: &str) -> Option<Steer> {
+    if model == super::voices::INWORLD_MODEL {
+        Some(Steer::Instructions)
+    } else if model.starts_with("elevenlabs/eleven-v3") || model.starts_with("elevenlabs/eleven-v4")
+    {
+        Some(Steer::Tag)
+    } else {
+        None
+    }
+}
+
+/// Whether `model` reads a line the way its emotion says (Inworld TTS-2, ElevenLabs v3/v4).
 /// Other models are sent the words alone, so a line's emotion doesn't reach them.
 pub fn takes_emotion(model: &str) -> bool {
-    model == super::voices::INWORLD_MODEL
+    steer(model).is_some()
 }
 
 /// OpenRouter's speech endpoint on the key the app already keeps for transcription and review.
@@ -116,13 +136,19 @@ fn refusal(status: u16, body: &str) -> String {
 
 impl Speak for OpenRouter {
     fn speak(&self, model: &str, voice: &str, text: &str, how: &str) -> Result<Vec<u8>, String> {
+        let how = how.trim_matches(|c: char| c == '[' || c == ']' || c.is_whitespace());
+        let steer = if how.is_empty() { None } else { steer(model) };
+        let input = match steer {
+            Some(Steer::Tag) => format!("[{how}] {text}"),
+            _ => text.to_string(),
+        };
         let mut body = serde_json::json!({
             "model": model,
-            "input": text,
+            "input": input,
             "voice": super::voices::exact(voice),
             "response_format": "mp3",
         });
-        if !how.is_empty() && takes_emotion(model) {
+        if steer == Some(Steer::Instructions) {
             body["instructions"] = format!("Say it {how}.").into();
         }
         let response = self
@@ -400,6 +426,7 @@ pub fn make(
                 ));
             }
             let speaker = line.speaker.trim().to_string();
+            let how = line.emotion.trim().to_string();
             // A cast voice is read by the model that has it; the narrator by the channel's.
             let (voice, model) = match cast.get(&speaker) {
                 Some(voice) => (
@@ -410,6 +437,12 @@ pub fn make(
                     (settings.voice.clone(), settings.model.as_str())
                 }
                 None => return Err(format!("{speaker} has no voice: cast them first")),
+            };
+            // A line with an emotion goes to the same voice's model that can say it.
+            let model = if how.is_empty() {
+                model
+            } else {
+                super::voices::model_for_emotion(model)
             };
             takes.push(Take {
                 scene: i,
@@ -422,7 +455,7 @@ pub fn make(
                 model: model.to_string(),
                 voice,
                 text,
-                how: line.emotion.trim().to_string(),
+                how,
             });
         }
     }
@@ -1141,10 +1174,11 @@ mod tests {
         (url, rx)
     }
 
-    /// GEN-2: a line's emotion goes to a model that takes instructions, and to no other.
+    /// GEN-2: a line's emotion goes to Inworld TTS-2 as instructions and to ElevenLabs v3/v4
+    /// as an audio tag before the words; other models get the words alone.
     #[test]
     fn the_emotion_is_sent_to_a_voice_that_takes_it() {
-        let (url, sent) = speech_server(3);
+        let (url, sent) = speech_server(6);
         let mut speak = OpenRouter::new("key".into()).unwrap();
         speak.url = url;
         speak
@@ -1158,18 +1192,41 @@ mod tests {
             .unwrap();
         assert!(sent.recv().unwrap().get("instructions").is_none());
         speak.speak(MODEL, VOICE, "Get out.", "angry").unwrap();
-        assert!(sent.recv().unwrap().get("instructions").is_none());
+        let body = sent.recv().unwrap();
+        assert!(body.get("instructions").is_none());
+        assert_eq!(body["input"], "Get out.");
+        speak
+            .speak(
+                "elevenlabs/eleven-v4-turbo",
+                "will",
+                "Get out.",
+                "[whispers]",
+            )
+            .unwrap();
+        let body = sent.recv().unwrap();
+        assert_eq!(body["input"], "[whispers] Get out.");
+        assert!(body.get("instructions").is_none());
+        speak
+            .speak("elevenlabs/eleven-v4-turbo", "will", "Get out.", "")
+            .unwrap();
+        assert_eq!(sent.recv().unwrap()["input"], "Get out.");
+        speak
+            .speak("elevenlabs/eleven-flash-v2.5", "will", "Get out.", "angry")
+            .unwrap();
+        assert_eq!(sent.recv().unwrap()["input"], "Get out.");
     }
 
-    /// GEN-2: a changed emotion re-voices only its line on a model that takes it; elsewhere it
-    /// changes nothing and is counted as not sent.
+    /// GEN-2: a line with an emotion is read by the model of its voice that can say it (the
+    /// narrator's TTS-2 Flash by TTS-2, an old Eleven model by v4 Turbo); a changed emotion
+    /// re-voices that line alone, and lines without one stay on the channel's model.
     #[test]
     fn a_changed_emotion_voices_only_that_line_again() {
         use crate::faceless::script::Line;
         if !crate::media::ffmpeg::available() {
             return;
         }
-        struct Heard(Tone, std::sync::Mutex<Vec<(String, String)>>);
+        type Said = (String, String, String);
+        struct Heard(Tone, std::sync::Mutex<Vec<Said>>);
         impl Speak for Heard {
             fn speak(
                 &self,
@@ -1178,7 +1235,10 @@ mod tests {
                 text: &str,
                 how: &str,
             ) -> Result<Vec<u8>, String> {
-                self.1.lock().unwrap().push((text.into(), how.into()));
+                self.1
+                    .lock()
+                    .unwrap()
+                    .push((model.into(), text.into(), how.into()));
                 self.0.speak(model, voice, text, how)
             }
         }
@@ -1190,19 +1250,27 @@ mod tests {
         let script = |first: &str| Script {
             scenes: vec![Scene {
                 lines: vec![
-                    line("Mara", "Who keeps the light on?", first),
-                    line("Lamp", "I do.", "calm"),
+                    line(
+                        super::super::genre::NARRATOR,
+                        "Who keeps the light on?",
+                        first,
+                    ),
+                    line("Lamp", "I do.", ""),
                 ],
                 ..Default::default()
             }],
             ..Default::default()
         };
-        let cast = BTreeMap::from([
-            ("Mara".to_string(), "x1".to_string()),
-            ("Lamp".to_string(), "x2".to_string()),
-        ]);
+        let cast = BTreeMap::from([("Lamp".to_string(), "x2".to_string())]);
         let heard = Heard(Tone(Default::default()), Default::default());
-        for model in ["inworld/inworld-tts-2", MODEL] {
+        let draft = super::super::kokoro::MODEL;
+        for (model, reads) in [
+            ("inworld/inworld-tts-2", "inworld/inworld-tts-2"),
+            (MODEL, "inworld/inworld-tts-2"),
+            ("elevenlabs/eleven-v4-turbo", "elevenlabs/eleven-v4-turbo"),
+            ("elevenlabs/eleven-flash-v2.5", "elevenlabs/eleven-v4-turbo"),
+            (draft, draft),
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let settings = VoiceSettings {
                 model: model.into(),
@@ -1211,20 +1279,33 @@ mod tests {
             let voice = |s: &Script| {
                 make(dir.path(), s, &settings, &cast, &heard, &[], &|_, _| {}).unwrap()
             };
+            heard.1.lock().unwrap().clear();
             let first = voice(&script("curious"));
             assert_eq!(first.generated, 2);
+            let said = heard.1.lock().unwrap().clone();
+            let model_of = |text: &str| said.iter().find(|s| s.1 == text).unwrap().0.clone();
+            assert_eq!(model_of("Who keeps the light on?"), reads, "{model}");
+            assert_eq!(
+                model_of("I do."),
+                model,
+                "a line without an emotion stays put"
+            );
             heard.1.lock().unwrap().clear();
             let changed = voice(&script("afraid"));
-            if takes_emotion(model) {
-                assert_eq!(changed.generated, 1);
+            if takes_emotion(reads) {
+                assert_eq!(changed.generated, 1, "{model}");
                 assert_eq!(changed.emotions_unsent, 0);
                 assert_eq!(
                     *heard.1.lock().unwrap(),
-                    [("Who keeps the light on?".to_string(), "afraid".to_string())]
+                    [(
+                        reads.to_string(),
+                        "Who keeps the light on?".to_string(),
+                        "afraid".to_string()
+                    )]
                 );
             } else {
                 assert_eq!(changed.generated, 0, "nothing new to say to {model}");
-                assert_eq!(changed.emotions_unsent, 2);
+                assert_eq!(changed.emotions_unsent, 1);
             }
         }
     }

@@ -1182,6 +1182,17 @@ async fn project_idea(path: String) -> Result<Option<tracking::page::ProjectIdea
     blocking(move || Ok(commands::ideas::project_idea_impl(&path))).await
 }
 
+/// Ticks a thing to record off, or back on, in the project's record list (STU-6).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_idea_tick(
+    path: String,
+    index: usize,
+    done: bool,
+) -> Result<tracking::page::ProjectIdea, String> {
+    blocking(move || commands::ideas::project_idea_tick_impl(&path, index, done)).await
+}
+
 /// A small picture of a project or a recording; nothing when it has none.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -4912,6 +4923,7 @@ pub fn run() {
             idea_status,
             idea_make,
             project_idea,
+            project_idea_tick,
             home_picture,
             recordings_list,
             project_recording_add,
