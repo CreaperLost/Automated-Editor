@@ -26,8 +26,7 @@ schemas, source and lockfiles own arguments, settings and versions.
   separately.
 - [AUTO-4, for the talk](auto-4-talk.md) is one page of measurements; it goes when AUTO-4 is decided.
 - Not documents, but used: [plans/eval](plans/eval/) (the EVAL-1 runner),
-  [plans/review-eval](plans/review-eval/) (labelled speech cases) and [gaming-research](gaming-research/) (the GTA 6
-  channels and a snapshot, read by `scripts/gaming_research.py`).
+  [plans/review-eval](plans/review-eval/) (labelled speech cases).
 - Run `python scripts/check_doc_links.py --all` (`python3` on Linux). It checks file targets,
   not anchors; check changed fragments by hand.
 - Removed text is in Git: `git log -- docs/<path>`, then `git show <commit>:docs/<path>`.

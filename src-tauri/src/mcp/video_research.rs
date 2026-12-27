@@ -54,6 +54,18 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         to name from a `frames` `shots: true` board of the same part; with `types` (one per \
         shot, in order: talking head, screen, card, word card, map, picture, diagram, b-roll, \
         other) it keeps them and counts each type's shots, share of the time and length. \
+        Channels a niche follows (research profiles, GTA 6 built in; `profile` picks one): \
+        `profiles` lists them (`title`, `keywords` adds one); `channels` lists a profile's, \
+        `url` (the channel's link, its @name or one of its videos; `tag` mine, peer or big) adds \
+        one, `remove: true` with `name` drops one; `refresh` reads every channel's latest uploads \
+        from YouTube's public lists (no key, about a minute; once a day is enough); `dashboard` \
+        ranks uploads by views against their channel's median, long and shorts apart (`days`, \
+        default 21), and compares the user's own; `formats` scores the formats (ideas several \
+        channels repeat) and lists big hits with none: `name` with `words` (title phrases, each \
+        word starting a title word, in order) or `videos` (ids) keeps one, `remove: true` drops \
+        it; `suggest` gives what to make next from; `idea` keeps one (`title`, `videos` it comes \
+        from, known ids only, `format`, `why`, `record`, `length` long or short, `status` idea, \
+        making, made or dropped), without `title` lists them. \
         `handEdit` with `path` (a Premiere or Final Cut 7 `.xml`, Final Cut `.fcpxml`/`.fcpxmld` \
         or `.otio` timeline someone cut by hand) reads its exact cuts, jump cuts, speeds, levels \
         and markers, compares them with the open project's cut of the same files, and drafts a \
@@ -80,6 +92,13 @@ pub enum Op {
     Recipe,
     Shots,
     Graphics,
+    Profiles,
+    Channels,
+    Refresh,
+    Dashboard,
+    Formats,
+    Suggest,
+    Idea,
     HandEdit,
 }
 
@@ -140,6 +159,8 @@ pub struct VideoResearchArgs {
     /// Each shot's type in `fromS`..`toS`, in order (`shots`).
     #[serde(default)]
     pub types: Vec<String>,
+    #[serde(flatten)]
+    pub track: super::tracking::TrackArgs,
     /// A timeline file cut by hand (`handEdit`).
     #[serde(default)]
     pub path: Option<String>,
@@ -174,6 +195,20 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             .ok_or_else(|| "Give `id`, from `get` or `list`".to_string())
     };
     match args.op {
+        op @ (Op::Profiles
+        | Op::Channels
+        | Op::Refresh
+        | Op::Dashboard
+        | Op::Formats
+        | Op::Suggest
+        | Op::Idea) => text(super::tracking::run(
+            &root,
+            op,
+            &args.track,
+            args.url.as_deref(),
+            &|f, m| ctx.progress(f, m),
+            ctx.stop_flag(),
+        )?),
         Op::List => {
             let all = research::list(&root);
             if all.is_empty() {
@@ -2954,6 +2989,7 @@ mod tests {
             at_us: Vec::new(),
             short: None,
             types: Vec::new(),
+            track: Default::default(),
             path: None,
         }
     }
@@ -3539,6 +3575,7 @@ mod tests {
             at_us: Vec::new(),
             short: None,
             types: Vec::new(),
+            track: Default::default(),
             path: None,
         };
         assert_eq!(range(&args(None, None), 9_000_000), Ok((0, 9_000_000)));
