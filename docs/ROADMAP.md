@@ -299,7 +299,6 @@ George's go came on 25 December: first the menu, then recording in the app.
   changes. George accepts each one (L).
 - <a id="dep-2"></a>**DEP-2:** the next [dependency review](architecture.md#dependency-review) is February 2027, or sooner for a security notice.
 - <a id="dep-4"></a>**DEP-4:** `ort` 2.0 and parakeet-rs 0.4 when `ort` leaves release candidates (S-M).
-- <a id="ftg-5"></a>**FTG-5:** import a word transcript made elsewhere, only if trivially small.
 
 George's checks on faceless videos wait too ("leave faceless for the future", 24 Dec):
 
