@@ -3536,6 +3536,22 @@ export interface IdeasVideo {
   durationS?: number;
   formats: string[];
   onTopic: boolean;
+  /** Views a day since it came out. */
+  perDay?: number;
+  /** Views a day between the refresh before and the latest. */
+  growth?: number;
+}
+
+/** One of the user's own channels (STU-7): its usual views and its newest videos. */
+export interface YourChannel {
+  name: string;
+  url: string;
+  subscribers?: number;
+  /** The median of its last 30 long videos. */
+  longUsual?: number;
+  shortUsual?: number;
+  long: IdeasVideo[];
+  shorts: IdeasVideo[];
 }
 
 export interface IdeasFormat {
@@ -3587,7 +3603,7 @@ export interface IdeasPage {
   language?: string;
   refreshed?: { date: string; daysAgo: number; old: boolean; source: string };
   videos: IdeasVideo[];
-  yours: IdeasVideo[];
+  yours: YourChannel[];
   formats: IdeasFormat[];
   ideas: Idea[];
   channels: IdeasChannel[];
