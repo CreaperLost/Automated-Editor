@@ -2,7 +2,8 @@ import React, { useEffect, useState } from "react";
 import { ExternalLink, Film, Loader2, RefreshCw, Upload } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
-import type { PublishAccounts, PublishPackageView, PublishRelease } from "../../lib/types";
+import type { PublishAccounts, PublishCheck, PublishPackageView, PublishPlace, PublishRelease } from "../../lib/types";
+import { PLACES, accountOf, placeName, placesText } from "../../lib/places";
 import { PackageEditor } from "./PackageEditor";
 import { Button, IconButton, Segmented, cn } from "../ui";
 import { useExportPage } from "../../stores/exportPageStore";
@@ -13,7 +14,7 @@ const STATUS_TEXT: Record<string, string> = {
   submitting: "Sent, no answer yet: upload again to check (it won't post twice)",
   submitted: "With Zernio",
   scheduled: "Scheduled",
-  published: "On YouTube",
+  published: "Posted",
   draft: "Draft in Zernio",
   failed: "Failed",
   partial: "Failed",
@@ -48,12 +49,16 @@ export const UploadStep: React.FC<{
   older?: boolean;
   /** An agent asks for this upload, with this release. */
   asked?: PublishRelease;
+  /** The places the agent named. */
+  askedPlaces?: PublishPlace[];
   onOpenAccounts: () => void;
   /** To step 1, to make the file. */
   onExport: () => void;
   /** It went up, or its state was read again. */
   onUploaded?: () => void;
-}> = ({ projectHandle, target, label, file, older, asked, onOpenAccounts, onExport, onUploaded }) => {
+}> = ({ projectHandle, target, label, file, older, asked, askedPlaces, onOpenAccounts, onExport, onUploaded }) => {
+  const [places, setPlaces] = useState<PublishPlace[]>(askedPlaces?.length ? askedPlaces : ["youtube"]);
+  const [checks, setChecks] = useState<PublishCheck[]>([]);
   const [view, setView] = useState<PublishPackageView | null>(null);
   const [accounts, setAccounts] = useState<PublishAccounts | null>(null);
   const [release, setRelease] = useState<PublishRelease["kind"]>(asked?.kind ?? "private");
@@ -97,6 +102,23 @@ export const UploadStep: React.FC<{
     }
   };
 
+  const releaseNow = (): PublishRelease =>
+    release === "scheduled" ? { kind: "scheduled", at: new Date(at).toISOString() } : { kind: release };
+  // Each place's check, again when the file, the release or the package changes.
+  const packageKey = view ? JSON.stringify(view.package) : "";
+  useEffect(() => {
+    let current = true;
+    const r: PublishRelease = release === "scheduled" ? { kind: "scheduled", at: new Date(at).toISOString() } : { kind: release };
+    void api
+      .publishChecks(projectHandle, target, file, r)
+      .then((all) => current && setChecks(all))
+      .catch(() => current && setChecks([]));
+    return () => {
+      current = false;
+    };
+  }, [projectHandle, target, file, release, at, packageKey]);
+  const checkOf = (place: PublishPlace) => checks.find((c) => c.place === place);
+
   const upload = () =>
     run("upload", async () => {
       if (!file) return;
@@ -104,17 +126,26 @@ export const UploadStep: React.FC<{
       // land; a failed save or a package that isn't ready stops the upload (GAP-016).
       const saved = await packageSaver.flush(projectHandle, target);
       setView(saved);
-      if (saved.problem) throw new Error(saved.problem);
-      const r: PublishRelease =
-        release === "scheduled" ? { kind: "scheduled", at: new Date(at).toISOString() } : { kind: release };
-      const result = await api.publishUpload(projectHandle, target, file, r);
-      setDone(
-        result.youtubeId
-          ? `Uploaded (${STATUS_TEXT[result.status] ?? result.status}${result.visibility ? `, YouTube says ${result.visibility}` : ""}).`
-          : `Sent to Zernio: ${STATUS_TEXT[result.status] ?? result.status}.`,
-      );
+      if (places.includes("youtube") && saved.problem) throw new Error(saved.problem);
+      const r = releaseNow();
+      // One place after another, each its own post: one that fails leaves the others sent.
+      const lines: string[] = [];
+      const failed: string[] = [];
+      for (const place of PLACES.map((p) => p.id).filter((p) => places.includes(p))) {
+        setBusy(`upload:${place}`);
+        try {
+          const result = await api.publishUpload(projectHandle, target, file, r, place);
+          lines.push(
+            `${placeName(place)}: ${STATUS_TEXT[result.status] ?? result.status}${result.visibility ? ` (YouTube says ${result.visibility})` : ""}`,
+          );
+        } catch (err) {
+          failed.push(`${placeName(place)}: ${String(err)}`);
+        }
+      }
+      setDone(lines.length ? `${lines.join(". ")}.` : undefined);
       setView(await api.publishPackage(projectHandle, target));
       onUploaded?.();
+      if (failed.length) throw new Error(failed.join("\n"));
     });
 
   const channel = channelOf(accounts);
@@ -122,8 +153,23 @@ export const UploadStep: React.FC<{
   const tall = size ? size.height > size.width : target !== "video";
   const field = "w-full rounded-control border border-studio-700 bg-studio-950 px-2 text-label text-studio-100 placeholder:text-studio-600 focus:outline-hidden focus:border-accent";
 
-  const goes = release === "scheduled" ? "Schedule on" : "Upload to";
-  const waits = !file ? "The upload waits for the finished file." : (view?.problem && `${view.problem}.`) || (accounts && !channel ? "Connect a channel first." : undefined);
+  const goes = release === "scheduled" ? "Schedule on" : places.length > 1 || places[0] !== "youtube" ? "Post to" : "Upload to";
+  // TikTok and Instagram take upright video: a short or clip, or the video's 9:16 version.
+  const shown = PLACES.filter((p) => p.id === "youtube" || target !== "video" || tall || places.includes(p.id));
+  const noAccount = places.filter((p) => !accountOf(accounts, p));
+  const problems = places.flatMap((p) => (checkOf(p)?.problems ?? []).map((x) => `${placeName(p)}: ${x}`));
+  const waits = !file
+    ? "The upload waits for the finished file."
+    : !places.length
+      ? "Tick where it goes."
+      : problems[0]
+        ? `${problems[0]}.`
+        : accounts && noAccount.length
+          ? `Connect ${placesText(noAccount)} first.`
+          : undefined;
+  const ticked = PLACES.filter((p) => places.includes(p.id));
+  const toggle = (place: PublishPlace) => setPlaces((all) => (all.includes(place) ? all.filter((p) => p !== place) : [...all, place]));
+  const uploading = busy?.startsWith("upload");
   return (
     <>
       <div className="flex-1 min-w-0 overflow-y-auto px-6 py-5 space-y-6 max-lg:flex-none max-lg:overflow-visible" aria-label="Upload to YouTube" role="region">
@@ -140,7 +186,8 @@ export const UploadStep: React.FC<{
           durationUs={size?.durationUs}
           onChange={setView}
           refreshKey={`${changes}:${done ?? ""}`}
-          locked={busy === "upload"}
+          locked={!!uploading}
+          captionPlaces={places.filter((p) => p !== "youtube")}
         />
         {view && (
           <section className="max-w-80 space-y-1.5">
@@ -195,21 +242,39 @@ export const UploadStep: React.FC<{
               </>
             )}
           </div>
-          <div className="space-y-1.5">
-            <p className="text-meta text-studio-400">Upload to</p>
-            <div className="flex items-center gap-3 rounded-control border border-studio-700 px-3 py-2">
-              {accounts?.connected && channel ? (
-                <>
-                  <ChannelPicture name={channel.name} picture={channel.picture} className="h-8 w-8" />
-                  <span className="min-w-0 flex-1 truncate text-label font-medium text-studio-100">{channel.name}</span>
-                </>
-              ) : (
-                <span className="flex-1 text-label text-studio-500">{accounts ? "No channel connected" : "Reading the channel…"}</span>
-              )}
-              <Button size="sm" variant="ghost" onClick={onOpenAccounts}>
-                {channel ? "Change channel…" : "Connect…"}
-              </Button>
-            </div>
+          <div className="space-y-1.5" role="group" aria-label="Where it goes">
+            <p className="text-meta text-studio-400">Where it goes</p>
+            {shown.map(({ id, name }) => {
+              const account = accountOf(accounts, id);
+              const check = checkOf(id);
+              const on = places.includes(id);
+              return (
+                <div key={id} className={cn("rounded-control border px-3 py-2", on ? "border-accent/50 bg-accent/5" : "border-studio-700")}>
+                  <div className="flex items-center gap-3">
+                    <input type="checkbox" checked={on} disabled={!!uploading} onChange={() => toggle(id)} aria-label={`Send to ${name}`} />
+                    {account ? (
+                      <ChannelPicture name={account.name} picture={account.picture} className="h-7 w-7" />
+                    ) : (
+                      <span className="h-7 w-7 shrink-0 rounded-full bg-studio-800" aria-hidden />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-label">
+                      <span className="font-medium text-studio-100">{name}</span>{" "}
+                      <span className="text-studio-400">{account ? account.name : accounts ? "not connected" : "reading…"}</span>
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={onOpenAccounts}>
+                      {account ? "Change…" : "Connect…"}
+                    </Button>
+                  </div>
+                  {on &&
+                    check &&
+                    [...check.problems.map((t) => ({ t, bad: true })), ...check.notes.map((t) => ({ t, bad: false }))].map(({ t, bad }) => (
+                      <p key={t} className={cn("mt-1 pl-7 text-meta", bad ? "text-danger-fg" : "text-studio-400")}>
+                        {t}
+                      </p>
+                    ))}
+                </div>
+              );
+            })}
           </div>
           <div className="space-y-1.5">
             <p className="text-meta text-studio-400">Who sees it</p>
@@ -234,7 +299,8 @@ export const UploadStep: React.FC<{
           {view && view.uploads.length > 0 && (
             <ul className="space-y-1">
               {view.uploads.map((u) => (
-                <li key={u.id} className="flex items-center gap-2 text-meta text-studio-400">
+                <li key={u.id} className="flex flex-wrap items-center gap-x-2 text-meta text-studio-400">
+                  <span className="font-medium text-studio-200">{placeName(u.place)}</span>
                   <span className="text-studio-300">{new Date(u.attemptedAt).toLocaleString()}</span>
                   <span>{u.release.kind}</span>
                   <span className={cn(u.status === "failed" && "text-danger-fg")}>{STATUS_TEXT[u.status] ?? u.status}</span>
@@ -262,6 +328,11 @@ export const UploadStep: React.FC<{
                       Open in YouTube Studio <ExternalLink className="w-3 h-3" />
                     </button>
                   )}
+                  {u.link && (
+                    <button type="button" className="inline-flex items-center gap-1 text-accent-fg hover:underline" onClick={() => void api.openUrl(u.link!)}>
+                      Open on {placeName(u.place)} <ExternalLink className="w-3 h-3" />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -276,11 +347,13 @@ export const UploadStep: React.FC<{
             className="w-full"
             variant="primary"
             size="lg"
-            icon={busy === "upload" ? Loader2 : Upload}
-            disabled={!file || !!busy || !accounts?.connected || !channel || !view || !!view.problem}
+            icon={uploading ? Loader2 : Upload}
+            disabled={!file || !!busy || !accounts?.connected || !view || !places.length || noAccount.length > 0 || problems.length > 0}
             onClick={() => void upload()}
           >
-            {busy === "upload" ? "Uploading…" : `${goes} ${channel?.name ?? "YouTube"}${release === "scheduled" ? "" : `, ${WHO[release]}`}`}
+            {uploading
+              ? `Sending to ${placeName(busy?.split(":")[1] as PublishPlace)}…`
+              : `${goes} ${ticked.length === 1 && ticked[0].id === "youtube" ? (channel?.name ?? "YouTube") : placesText(ticked.map((p) => p.id))}${release === "scheduled" ? "" : `, ${WHO[release]}`}`}
           </Button>
         </div>
       </aside>

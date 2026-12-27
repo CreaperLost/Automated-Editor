@@ -27,7 +27,7 @@ const STATE_TONE: Record<TargetState["kind"], string> = {
 
 const STEPS: { step: ExportStepNumber; label: string }[] = [
   { step: 1, label: "Export the file" },
-  { step: 2, label: "Upload to YouTube" },
+  { step: 2, label: "Upload" },
 ];
 
 const lengthOf = (short: Short) => short.lengthUs ?? short.sourceEndUs - short.sourceStartUs;
@@ -206,6 +206,7 @@ export const ExportPage: React.FC<{
               file={file}
               older={older}
               asked={ask?.release}
+              askedPlaces={ask?.places}
               onOpenAccounts={() => useSettingsWindow.getState().openSettings("accounts")}
               onExport={() => setStep(1)}
               onUploaded={() => setUploaded((n) => n + 1)}

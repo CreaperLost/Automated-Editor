@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Film, ImagePlus, Images, Loader2, Search, Sparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
-import type { Photo, PublishPackage, PublishPackageView, TregKeyword } from "../../lib/types";
+import type { Photo, PublishPackage, PublishPackageView, PublishPlace, TregKeyword } from "../../lib/types";
+import { MAX_CAPTION, madeCaption, placeName } from "../../lib/places";
 import { useProjectStore } from "../../stores/projectStore";
 import { useSection } from "../../stores/sectionStore";
 import { Button, Switch, cn } from "../ui";
@@ -41,7 +42,9 @@ export const PackageEditor: React.FC<{
   refreshKey?: unknown;
   /** Fields can't change: an upload is using the package as saved. */
   locked?: boolean;
-}> = ({ projectHandle, target, file, durationUs, onChange, refreshKey, locked = false }) => {
+  /** TikTok and Instagram, when ticked: each gets a caption of its own (STU-10). */
+  captionPlaces?: PublishPlace[];
+}> = ({ projectHandle, target, file, durationUs, onChange, refreshKey, locked = false, captionPlaces = [] }) => {
   const [view, setView] = useState<PublishPackageView | null>(null);
   const [draft, setDraft] = useState<PublishPackage | null>(null);
   const [tags, setTags] = useState("");
@@ -232,6 +235,32 @@ export const PackageEditor: React.FC<{
             </div>
           )}
         </div>
+        {captionPlaces.map((place) => {
+          const own = draft.captions?.[place] ?? "";
+          const made = madeCaption({ title: draft.title, tags: tagList(tags) });
+          const length = (own.trim() ? own : made).length;
+          return (
+            <label key={place} className="block">
+              <span className="flex justify-between text-meta text-studio-400">
+                <span className="flex items-center gap-2">
+                  {placeName(place)} caption <AgentMark view={view} field="captions" />
+                  {!own.trim() && <span className="text-studio-500">made from the title and tags</span>}
+                </span>
+                <span className={cn(length > MAX_CAPTION && "text-danger-fg")}>
+                  {length}/{MAX_CAPTION}
+                </span>
+              </span>
+              <textarea
+                className={cn(field, "mt-1 h-20 py-1.5 resize-y")}
+                value={own}
+                disabled={locked}
+                aria-label={`${placeName(place)} caption`}
+                onChange={(e) => change({ ...draft, captions: { ...draft.captions, [place]: e.target.value } })}
+                placeholder={made || "What it is, and a few hashtags"}
+              />
+            </label>
+          );
+        })}
         <div className="flex items-center gap-3">
           <Switch
             checked={draft.aiDisclosure}

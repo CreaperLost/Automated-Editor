@@ -17,6 +17,8 @@ import {
   RecordingFile,
   ColorSet,
   PublishAccounts,
+  PublishCheck,
+  PublishPlace,
   PublishPackage,
   PublishPackageView,
   PublishRelease,
@@ -626,6 +628,8 @@ export const api = {
   publishAccounts: () => invokeTauri<PublishAccounts>("publish_accounts"),
   publishSetKey: (key: string) => invokeTauri<PublishAccounts>("publish_set_key", { key }),
   publishSetChannel: (channel: string) => invokeTauri<void>("publish_set_channel", { channel }),
+  /** Picks the TikTok or Instagram account a place goes to (STU-10); "" takes it away. */
+  publishSetAccount: (place: PublishPlace, id: string) => invokeTauri<void>("publish_set_account", { place, id }),
   /** Saves the Treg key (research); answers where the key now comes from. */
   tregSetKey: (key: string) => invokeTauri<string | null>("treg_set_key", { key }),
   tregKeySource: () => invokeTauri<string | null>("treg_key_source"),
@@ -716,8 +720,11 @@ export const api = {
     const { convertFileSrc } = await import("@tauri-apps/api/core");
     return convertFileSrc(file);
   },
-  publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease) =>
-    invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release }),
+  publishUpload: (projectHandle: string, target: string, file: string, release: PublishRelease, place: PublishPlace = "youtube") =>
+    invokeTauri<PublishUpload>("publish_upload", { projectHandle, target, file, release, place }),
+  /** What each place would refuse or do differently (STU-10); reads the file, sends nothing. */
+  publishChecks: (projectHandle: string, target: string, file: string | undefined, release: PublishRelease) =>
+    invokeTauri<PublishCheck[]>("publish_checks", { projectHandle, target, file: file ?? null, release }),
   publishRefresh: (projectHandle: string, id: string) =>
     invokeTauri<PublishUpload>("publish_refresh", { projectHandle, id }),
   /** Opens a Zernio or YouTube page in the browser. */
