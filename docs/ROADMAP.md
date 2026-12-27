@@ -23,8 +23,8 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) ([built 27 Dec](architecture.md#stu-10-built); left: George connects TikTok and Instagram in Zernio and says when a real post may go) |
-| 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | TRK-1 to 7 [built 27 Dec](architecture.md#trk-built) (TRK-4 [too](architecture.md#trk-4-built), TRK-7 [too](architecture.md#trk-7-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) (Ideas side [built](architecture.md#stu-7-built), Publish left) |
+| 8. Thumbnails (built, a few leftovers) and Publish pages | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) (Publish [built 27 Dec](architecture.md#stu-3-built) with defaults George can change; left: his look at it) |
+| 9. Ideas and research | TRK-1 to 7 [built 27 Dec](architecture.md#trk-built) (TRK-4 [too](architecture.md#trk-4-built), TRK-7 [too](architecture.md#trk-7-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) ([built 27 Dec](architecture.md#stu-7-built), in Ideas and Publish) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming

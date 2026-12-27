@@ -45,6 +45,7 @@ type UploadAsk = { projectHandle: string; target: string; file: string; release:
 const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
+const PublishPage = React.lazy(() => import("./components/publish/PublishPage").then((m) => ({ default: m.PublishPage })));
 const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
 const IdeasPage = React.lazy(() => import("./components/ideas/IdeasPage").then((m) => ({ default: m.IdeasPage })));
 const NewProjectDialog = React.lazy(() =>
@@ -452,6 +453,13 @@ export const App: React.FC = () => {
             <OverEditor key="thumbnails" videoOpen={!!project} className={besideBar}>
               <Suspense fallback={null}>
                 <ThumbnailsPage onChangeVideo={() => go("home")} />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "publish" && (
+            <OverEditor key="publish" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <PublishPage />
               </Suspense>
             </OverEditor>
           )}
