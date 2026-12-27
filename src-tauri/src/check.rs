@@ -147,6 +147,11 @@ pub enum Fix {
         clip_id: String,
         end_us: u64,
     },
+    /// Adds these effects (snap zooms over a stretch where nothing changes). Every one the
+    /// check offers is added in one undo step.
+    AddEffects {
+        effects: Vec<crate::effects::ScreenEffect>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -982,20 +987,40 @@ fn pace(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
     let (change_every, quiet) = pace_choices(document);
     let end = document.duration_us();
     if let Some(most) = change_every {
+        let words = word_starts(speech);
+        let mut zooms = crate::limits::zooms(document);
         for (start, stop) in longer_gaps(&picture_changes(document), end, most) {
-            out.push(
-                Kind::NothingChanges,
-                Severity::Warning,
-                "Nothing changes on screen".into(),
-                format!(
-                    "{} with no cut, zoom, effect or graphic at {} (the preset wants a change \
-                     every {}): add a snap zoom, a camera punch, a sticker or a cut.",
-                    seconds(stop - start),
-                    clock(start),
-                    seconds(most)
-                ),
-            )
-            .at(start, stop);
+            let found = out
+                .push(
+                    Kind::NothingChanges,
+                    Severity::Warning,
+                    "Nothing changes on screen".into(),
+                    format!(
+                        "{} with no cut, zoom, effect or graphic at {} (the preset wants a \
+                         change every {}).",
+                        seconds(stop - start),
+                        clock(start),
+                        seconds(most)
+                    ),
+                )
+                .at(start, stop);
+            let effects = still_zooms(document, (start, stop), most, &words, &mut zooms);
+            let fills = effects.len() >= zooms_needed(stop - start, most);
+            if !effects.is_empty() {
+                found.fix(
+                    match effects.len() {
+                        1 => "Add a snap zoom".to_string(),
+                        n => format!("Add {n} snap zooms"),
+                    },
+                    Fix::AddEffects { effects },
+                );
+            }
+            if !fills {
+                found.detail.push_str(
+                    " Add a camera punch, a sticker or a cut: zooms can't fill it (a graphic, \
+                     no screen recording or the preset's zooms a minute).",
+                );
+            }
         }
     }
     let Some(most) = quiet else {
@@ -1025,6 +1050,102 @@ fn pace(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
         )
         .at(start, stop);
     }
+}
+
+/// A snap zoom the check offers where nothing changes: gentle, on the middle of the picture,
+/// easing back out.
+const STILL_ZOOM_US: u64 = 1_200_000;
+const STILL_ZOOM_SCALE: f32 = 1.2;
+/// A zoom moves this far at most to start on a word.
+const STILL_ZOOM_REACH_US: u64 = 1_500_000;
+
+/// Where words start on the edited timeline, sorted.
+fn word_starts(speech: &[(Transcript, TimelineMapper)]) -> Vec<u64> {
+    let mut at: Vec<u64> = speech
+        .iter()
+        .flat_map(|(transcript, mapper)| {
+            transcript
+                .words
+                .iter()
+                .filter(|w| w.kind == WordKind::Word)
+                .filter_map(|w| mapper.source_to_edited_us(w.source_start_us))
+        })
+        .collect();
+    at.sort_unstable();
+    at
+}
+
+/// How many changes a still stretch `length` long needs so none of its parts is longer than
+/// `most`.
+fn zooms_needed(length: u64, most: u64) -> usize {
+    (length.div_ceil(most.max(1)) as usize)
+        .saturating_sub(1)
+        .max(1)
+}
+
+/// Snap zooms that leave no part of the still stretch `span` longer than `most`: evenly
+/// spaced, each moved onto the nearest word starting near it, none under a graphic and none
+/// over the preset's zooms a minute (`taken` holds the zooms there are, and gets these).
+fn still_zooms(
+    document: &EditDocument,
+    (start, stop): (u64, u64),
+    most: u64,
+    words: &[u64],
+    taken: &mut Vec<u64>,
+) -> Vec<crate::effects::ScreenEffect> {
+    use crate::effects::{Area, EffectKind, Hype, ScreenEffect};
+    let per_minute = crate::limits::of(document).zooms_per_minute;
+    let n = zooms_needed(stop - start, most);
+    let step = (stop - start) / (n as u64 + 1);
+    let mut next = document.clone();
+    let mut effects = Vec::new();
+    for k in 1..=n as u64 {
+        let even = start + k * step;
+        let at = words
+            .iter()
+            .copied()
+            .filter(|&w| w > start && w.abs_diff(even) <= STILL_ZOOM_REACH_US)
+            .min_by_key(|&w| w.abs_diff(even))
+            .unwrap_or(even);
+        let until = at + STILL_ZOOM_US;
+        if until >= stop || crate::hype::in_graphic(document, at) {
+            continue;
+        }
+        if per_minute.is_some_and(|most| !crate::limits::room_in_a_minute(taken, at, most)) {
+            continue;
+        }
+        let Ok((asset, source_start, source_end)) = crate::effects::anchor(document, at, until)
+        else {
+            continue;
+        };
+        let effect = ScreenEffect {
+            id: crate::effects::new_id(&next),
+            kind: EffectKind::SnapZoom,
+            asset: Some(asset),
+            start_us: source_start,
+            end_us: source_end,
+            area: Area {
+                x: 0.0,
+                y: 0.0,
+                w: 1.0,
+                h: 1.0,
+            },
+            amount: Some(STILL_ZOOM_SCALE),
+            graphic: None,
+            hype: Some(Hype {
+                frames: Some(2),
+                ease_out: true,
+                ..Hype::default()
+            }),
+        };
+        let Ok(effect) = crate::effects::checked(&next, effect) else {
+            continue;
+        };
+        next.effects.push(effect.clone());
+        taken.push(at);
+        effects.push(effect);
+    }
+    effects
 }
 
 /// Graphics that come in with no sound where the preset wants one on each (SND-14).
@@ -2323,6 +2444,37 @@ mod tests {
             words,
         );
         store::save_transcript(root, &transcript).unwrap();
+    }
+
+    #[test]
+    fn a_still_stretch_gets_snap_zooms_in_one_fix_and_then_passes() {
+        // GTA 6 wants a change every 4 s; 30 s of one shot has none.
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = document(30);
+        doc.preset = crate::preset::GTA6.into();
+        let report = run(dir.path(), &doc, &[]);
+        let still: Vec<&Finding> = report
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::NothingChanges)
+            .collect();
+        assert_eq!(still.len(), 1);
+        let Some(Fix::AddEffects { effects }) = still[0].fix.clone() else {
+            panic!("no zooms offered: {:?}", still[0]);
+        };
+        // 30 s at a change every 4 s needs 7, and 6 a minute is the preset's most.
+        assert_eq!(effects.len(), 6);
+        assert!(still[0].detail.contains("zooms can't fill it"));
+        doc.effects = effects;
+        let gaps = longer_gaps(&picture_changes(&doc), 30 * S, 4 * S);
+        assert_eq!(gaps.len(), 1, "{gaps:?}");
+        // Asked again, no more zooms fit in that minute.
+        let again = run(dir.path(), &doc, &[]);
+        assert!(again
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::NothingChanges)
+            .all(|f| f.fix.is_none()));
     }
 
     fn kinds(report: &CheckReport) -> Vec<Kind> {
