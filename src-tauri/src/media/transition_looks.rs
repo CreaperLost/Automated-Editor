@@ -270,23 +270,7 @@ fn moved(frames: &[Frame]) -> Look {
             (w, fastest, n)
         })
     };
-    let (across, up) = smears(&grey);
-    for (horizontal, smeared) in [(true, across), (false, up)] {
-        let w = way(horizontal);
-        if smeared >= 2 {
-            return Look::Whip(w.map(|w| w.0));
-        }
-        if let Some((w, fastest, n)) = w {
-            let enough = if smeared == 1 {
-                SMEARED_STEP
-            } else {
-                WHIP_STEP
-            };
-            if fastest >= enough && n >= 3 {
-                return Look::Whip(Some(w));
-            }
-        }
-    }
+    let mut zoom = None;
     let sizes: Vec<f32> = steps
         .iter()
         .filter_map(|m| match *m {
@@ -302,10 +286,28 @@ fn moved(frames: &[Frame]) -> Look {
             .collect();
         let by: f32 = them.iter().map(|s| s.ln()).sum::<f32>().abs();
         if them.len() >= 2 && them.len() * 4 >= sizes.len() * 3 && by >= ZOOM_BY {
-            return Look::Zoom(depth);
+            zoom = Some(depth);
         }
     }
-    Look::Unnamed
+    let (across, up) = smears(&grey);
+    for (horizontal, smeared) in [(true, across), (false, up)] {
+        let w = way(horizontal);
+        // A zoom smears too, all round: one with clear steps is a zoom, not a whip with no way.
+        if smeared >= 2 && (w.is_some() || zoom.is_none()) {
+            return Look::Whip(w.map(|w| w.0));
+        }
+        if let Some((w, fastest, n)) = w {
+            let enough = if smeared == 1 {
+                SMEARED_STEP
+            } else {
+                WHIP_STEP
+            };
+            if fastest >= enough && n >= 3 {
+                return Look::Whip(Some(w));
+            }
+        }
+    }
+    zoom.map_or(Look::Unnamed, Look::Zoom)
 }
 
 /// How a frame follows the one before.
