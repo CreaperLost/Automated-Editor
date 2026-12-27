@@ -106,11 +106,16 @@ likes at least as much, with a test for each rule moved.
     show only on the Faceless screen; they move into the faceless tab when that is made.
   - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
     `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
-  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
-    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
-  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
-    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
-  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
+  - **Done 26 Dec (branch `claude/project-thread-68bufb`), the parts that need no answer from George:** numbered copies
+    came from the Style panel: the first change to a built-in made "My gta 6 2", the panel snapped back to the built-in
+    while that saved, and the next change made "My gta 6 3" with the same settings. Later changes now go into the first
+    copy, and an agent's copy of a built-in that matches one of the user's styles is that style. A copy of a built-in
+    keeps the built-in as it was (`builtin.json`); the preset's page says what the built-in changed since and takes it
+    as a new version (parts the user also changed only one by one). Removed presets and styles are set aside
+    (`.removed/`, last 50) and come back from "Removed presets" / "Removed styles" with their versions and old names.
+    George's existing copies predate `builtin.json`, so they show nothing newer.
+  - **Left, on the PC with George:** back up and remove his old copies and move the GTA 6 project; go through his
+    styles with pictures; the faceless presets' place.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 
 <a id="res"></a>
@@ -148,11 +153,8 @@ RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in tha
 
 ## Gaming
 
-- <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
-  ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
-  quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
-  again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
-  same frames as today's and takes clearly less time.
+- <a id="exp-2"></a>**EXP-2, export in pieces (M).** [Built](architecture.md#exp-2-built) 27 Dec. Left: George times one minute of the GTA 6
+  myths edit on his PC against EXP-1's 70 to 74 s, and says if the join is clean. The cloud has no GPU or hardware encoder, so it can't show the gain.
 - <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
   GTA 6 edit on George's PC, compared frame by frame.
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George

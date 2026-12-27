@@ -3869,8 +3869,25 @@ fn preset_restore(
 fn preset_save(
     state: State<'_, AppState>,
     input: preset::store::PresetInput,
+    from: Option<String>,
 ) -> Result<preset::PresetView, String> {
-    commands::preset::preset_save_impl(&state, input)
+    commands::preset::preset_save_impl(&state, input, from)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn preset_take_builtin(
+    state: State<'_, AppState>,
+    name: String,
+    parts: Option<Vec<String>>,
+) -> Result<commands::preset::TakenView, String> {
+    commands::preset::preset_take_builtin_impl(&state, name, parts)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn preset_bring_back(state: State<'_, AppState>, id: String) -> Result<preset::PresetView, String> {
+    commands::preset::preset_bring_back_impl(&state, id)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4038,6 +4055,12 @@ async fn style_import(app: tauri::AppHandle) -> Result<Option<style::transfer::I
 #[tauri::command]
 fn style_remove(state: State<'_, AppState>, name: String) -> Result<(), String> {
     commands::style::style_remove_impl(&state, name)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn style_bring_back(state: State<'_, AppState>, id: String) -> Result<style::StyleView, String> {
+    commands::style::style_bring_back_impl(&state, id)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4788,6 +4811,8 @@ pub fn run() {
             preset_save_from_project,
             preset_save,
             preset_remove,
+            preset_take_builtin,
+            preset_bring_back,
             preset_rename,
             preset_versions,
             preset_restore,
@@ -4800,6 +4825,7 @@ pub fn run() {
             pick_lut_source,
             style_save,
             style_remove,
+            style_bring_back,
             style_export,
             style_import,
             project_style_set,
