@@ -203,6 +203,21 @@ export const AccountsPage: React.FC = () => {
         Stock video and photos the agent can propose for B-roll. Free with your own key; each file is downloaded
         only when you accept it in the Agent panel, and keeps its licence (free to use, no credit needed).
       </KeyRow>
+      <KeyRow
+        name="Pixabay"
+        env="PIXABAY_API_KEY"
+        keysUrl="https://pixabay.com/api/docs/"
+        load={api.pixabayKeySource}
+        save={api.pixabaySetKey}
+        onError={setError}
+      >
+        More stock video and photos, searched together with Pexels. Free: make an account, then copy the key shown
+        on that page. Free to use, no credit needed. Searches are kept for a day.
+      </KeyRow>
+      <p className="text-meta text-studio-400">
+        NASA space footage and photos need no key and are always searched. Their licence asks you to name NASA
+        in the video's description.
+      </p>
       {error && <p className="text-meta text-danger-fg">{error}</p>}
     </div>
   );

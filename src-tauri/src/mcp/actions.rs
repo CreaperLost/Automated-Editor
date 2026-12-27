@@ -229,7 +229,7 @@ pub static ACTIONS: [ToolDef; 37] = [
             another preset was read already. Answers each new media id and its streams. `roles` \
             (`media`, `stream`, `role`) sets what streams stand for, after importing or on media \
             already in the project; music and sound effects get `music` / `effects` and their \
-            `licences` (music must need no credit). `stock`: proposes Pexels stock to import. \
+            `licences` (music must need no credit). `stock`: proposes stock to import. \
             `url`: downloads a linked video.",
         schema: schema::<MediaImportArgs>,
         read_only: false,
@@ -4254,7 +4254,7 @@ pub(crate) fn propose_stock(
         .collect::<Result<Vec<_>, _>>()?;
     let reason = reason
         .map(str::to_string)
-        .unwrap_or_else(|| format!("Import {} from Pexels", plural(items.len(), "stock file")));
+        .unwrap_or_else(|| format!("Import {}", plural(items.len(), "stock file")));
     let agent = ctx.agent.clone();
     super::propose::propose(ctx, |reader, proposals| {
         crate::proposals::propose_stock(reader, proposals, &agent, items, &reason)
@@ -8648,8 +8648,10 @@ mod tests {
         };
         let args: super::super::search::SearchArgs =
             serde_json::from_value(json!({ "stock": "harbour", "limit": 2 })).unwrap();
-        let shown = super::super::search::stock_results(&fake, "harbour", &args).unwrap();
-        assert!(matches!(&shown[0], Output::Text(t) if t.contains("1. pexels-video-11: 12 s")));
+        let shown = super::super::search::stock_results(&fake, "harbour", &args, None).unwrap();
+        assert!(
+            matches!(&shown[0], Output::Text(t) if t.contains("1. pexels-video-11: Pexels, 12 s"))
+        );
         assert!(matches!(shown.get(1), Some(Output::Jpeg(_))));
 
         let answer =

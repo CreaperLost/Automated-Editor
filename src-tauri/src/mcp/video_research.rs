@@ -7,6 +7,8 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+mod copy;
+
 /// Videos up to this long get their shots found by `get`; longer ones when frames ask.
 const SHOTS_IN_GET_US: u64 = 20 * 60 * 1_000_000;
 /// A transcript this short comes with `get`'s answer.
@@ -66,6 +68,10 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         it; `suggest` gives what to make next from; `idea` keeps one (`title`, `videos` it comes \
         from, known ids only, `format`, `why`, `record`, `length` long or short, `status` idea, \
         making, made or dropped), without `title` lists them. \
+        `copy` with `id` lays out how to make a video like it: beats with times (what each \
+        holds and says), the first 30 s in full, pictures per beat, the recipe, the title \
+        against the channel's, the thumbnail; `atS` redraws the beats; `steps` [{`beat`, `do`}] \
+        keeps what to do in the game, refused while a beat has none. \
         `handEdit` with `path` (a Premiere or Final Cut 7 `.xml`, Final Cut `.fcpxml`/`.fcpxmld` \
         or `.otio` timeline someone cut by hand) reads its exact cuts, jump cuts, speeds, levels \
         and markers, compares them with the open project's cut of the same files, and drafts a \
@@ -100,6 +106,7 @@ pub enum Op {
     Suggest,
     Idea,
     HandEdit,
+    Copy,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -164,6 +171,9 @@ pub struct VideoResearchArgs {
     /// A timeline file cut by hand (`handEdit`).
     #[serde(default)]
     pub path: Option<String>,
+    /// What to do in the game, a step per beat or beats (`copy`).
+    #[serde(default)]
+    pub steps: Vec<copy::StepArg>,
 }
 
 /// A list, or one value for a list of one (`atS: 12` as well as `atS: [12]`).
@@ -332,6 +342,12 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         Op::HandEdit => {
             let path = args.path.as_deref().ok_or("`handEdit` needs `path`.")?;
             text(super::hand_edit::hand_edit(ctx, path)?)
+        }
+        Op::Copy => {
+            split_model(ctx, &args)?;
+            copy::copy(&root, id()?, &args, &|f, m| ctx.progress(f, m), &|| {
+                ctx.stopped()
+            })
         }
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Rhythm => {
@@ -2991,6 +3007,7 @@ mod tests {
             types: Vec::new(),
             track: Default::default(),
             path: None,
+            steps: Vec::new(),
         }
     }
 
@@ -3577,6 +3594,7 @@ mod tests {
             types: Vec::new(),
             track: Default::default(),
             path: None,
+            steps: Vec::new(),
         };
         assert_eq!(range(&args(None, None), 9_000_000), Ok((0, 9_000_000)));
         assert_eq!(

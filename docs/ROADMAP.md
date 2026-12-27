@@ -24,7 +24,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-3 to TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 9. Ideas and research | [TRK-3, TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built), TRK-4 [too](architecture.md#trk-4-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -308,28 +308,27 @@ exporting a chosen range as a reference; reduced motion; versioned safe zones; m
 on the beat. What stays out is in [Product](product.md#out-of-scope).
 
 <a id="mem-3"></a>
-## MEM-3: more B-roll, from several free sources (M-L)
+## MEM-3: more B-roll, from several free sources (M-L). Steps 1 to 3 built
 
 Moved to the end by George, 24 Dec. The way of choosing clips is [built](architecture.md#mem-3-built), and so is
 Pexels ([FTG-6](architecture.md#ftg-6)), never run with a real key: George could not get one on 24 Dec.
 
-1. **The sources, looked up 24 Dec** on their own pages. When George takes this up, start with **Pixabay**: a free key with an
-   account, commercial use with no credit in the video, 100 searches a minute, Greek too. The app must say "Pixabay" beside the
-   results and keep them for 24 hours.
-   - **NASA:** for space only. No key, but it asks to be named as the source.
-   - **Wikimedia Commons:** not now. Each file has its own licence, and its search was always "too busy".
-   - **Coverr** (its free key needs a visible link in the app) and **Mixkit** (no way in for apps): no.
-2. **Connect them.** Each key goes in **Settings** → **Accounts**, with the steps to get it. One source without a
-   key, or down, never stops the others.
-3. **One good search.** One question goes to every connected source and gives one numbered board: best fit first,
-   the same clip only once, with source, length, shape and size. Nothing downloads before George accepts;
-   licence and source are kept with each file.
+1. **The sources.** Built 27 Dec ([how](architecture.md#mem-3-sources)): **Pixabay** (free key with an account, no credit,
+   Greek too, answers kept 24 hours) and **NASA** (no key; space only; credit NASA; files others own are left out) beside
+   Pexels. Not taken: Wikimedia Commons (a licence per file, search "too busy"), Coverr (its free key needs a visible
+   link in the app), Mixkit (no way in for apps).
+2. **Connect them.** Built 27 Dec: Pixabay's key in **Settings** → **Accounts** under Pexels, with the link to get it;
+   NASA needs none. A site with no key, or down, is named in the answer; the others still answer.
+3. **One good search.** Built 27 Dec: one question goes to every connected site and gives one numbered board: best fit
+   first, the same clip only once, with site, length, shape and size. Nothing downloads before George accepts; licence
+   and source are kept with each file. Checked live on NASA only: no Pexels or Pixabay key in the cloud.
 4. **Better reaction clips.** Sharper, modern and funny at a glance, in place of the weakest of the first 25.
    Each licence checked, and shown to George on a board before they go in.
 5. **Proof.** On a copy of the GTA 6 edit (George's PC): at least 10 clips that fit, none twice, and George
    likes them.
 
-Needs George: the free keys, his picks from the board, and a look at the edit.
+Needs George: a free Pixabay key (pixabay.com/api/docs, after making an account) in Settings → Accounts, his picks
+from the board, and a look at the edit.
 
 <a id="mem-1"></a>
 ## MEM-1: George's own reactions (S)
