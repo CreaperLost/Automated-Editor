@@ -10,7 +10,8 @@ use crate::tied::Tied;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-const USAGE: &str = "Usage: aeroedits render <project folder> [--out <file.mp4>] [--short <id>] \
+const USAGE: &str =
+    "Usage: aeroedits render <project folder> [--out <file.mp4>] [--short <id or version key>] \
 [--size <W>x<H>] [--fps <n>] [--frames <n>]";
 
 #[derive(Debug, PartialEq)]
@@ -85,12 +86,13 @@ pub fn render(request: &Request, progress: impl FnMut(u32, u32)) -> Result<Rende
     let (document, name) = match &request.short {
         None => (base.clone(), reader.summary.name.clone()),
         Some(id) => {
-            let short = base.shorts.iter().find(|s| &s.id == id).ok_or_else(|| {
+            // A short by its id, or one of its versions by its key (VAR-1).
+            let short = crate::shorts::find(base, id).map_err(|why| {
                 let ids: Vec<&str> = base.shorts.iter().map(|s| s.id.as_str()).collect();
-                format!("No short {id:?}; this project has {ids:?}")
+                format!("No short {id:?} ({why}); this project has {ids:?}")
             })?;
             let captions = crate::commands::has_speech_transcript(&reader);
-            let document = crate::shorts::short_document(base, short, captions)?;
+            let document = crate::shorts::short_document(base, &short, captions)?;
             (
                 document,
                 format!("{} - {}", reader.summary.name, short.title),

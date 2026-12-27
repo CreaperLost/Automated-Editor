@@ -9,6 +9,9 @@ import {
   PresetVersion,
   PresetWorkflow,
   OpenedProject,
+  IdeaStatus,
+  IdeasPage,
+  ProjectIdea,
   HomeVideo,
   RecorderView,
   RecordingFile,
@@ -627,6 +630,8 @@ export const api = {
   tregKeySource: () => invokeTauri<string | null>("treg_key_source"),
   pexelsSetKey: (key: string) => invokeTauri<string | null>("pexels_set_key", { key }),
   pexelsKeySource: () => invokeTauri<string | null>("pexels_key_source"),
+  pixabaySetKey: (key: string) => invokeTauri<string | null>("pixabay_set_key", { key }),
+  pixabayKeySource: () => invokeTauri<string | null>("pixabay_key_source"),
   // Each publish call names the project it is for; the back end refuses it once another
   // project is open (GAP-011).
   publishPackage: (projectHandle: string, target: string) =>
@@ -716,6 +721,14 @@ export const api = {
     invokeTauri<PublishUpload>("publish_refresh", { projectHandle, id }),
   /** Opens a Zernio or YouTube page in the browser. */
   openUrl: (url: string) => invokeTauri<void>("open_url", { url }),
+  /** The Ideas page of a research profile, or of the first one (TRK-5). */
+  ideasPage: (profile?: string) => invokeTauri<IdeasPage>("ideas_page", { profile: profile ?? null }),
+  /** Reads the profile's channels again, as a background task with Stop; says what it read. */
+  ideasRefresh: (profile: string) => invokeTauri<string>("ideas_refresh", { profile }),
+  ideaStatus: (profile: string, title: string, status: IdeaStatus) => invokeTauri<IdeasPage>("idea_status", { profile, title, status }),
+  /** "Make it": the idea's project with its record list, opened. */
+  ideaMake: (profile: string, title: string) => invokeTauri<OpenedProject>("idea_make", { profile, title }),
+  projectIdea: (path: string) => invokeTauri<ProjectIdea | null>("project_idea", { path }),
   /** The open production's research, or null before any. */
   facelessDossier: () => invokeTauri<FacelessDossier | null>("faceless_dossier"),
   /** The open production's script with its check, cited facts and review, or null before one. */

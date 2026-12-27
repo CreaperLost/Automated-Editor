@@ -5,6 +5,7 @@ use crate::project::revision::EditDocument;
 use crate::sequence::Sequence;
 use crate::timeline::TimelineMapper;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 
 pub const MAX_SHORTS: usize = 50;
 pub const MIN_SHORT_US: u64 = 3_000_000;
@@ -648,6 +649,176 @@ pub struct Short {
     pub edited_start_us: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edited_end_us: Option<u64>,
+    /// Other openings and colours over this one as the body (VAR-1), made only when asked.
+    /// Each is built from the body when it plays, so a change to the body reaches every one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<ShortVersion>,
+    /// The palette it wears over its style's: set on a version as it plays (see
+    /// [`version_short`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
+}
+
+/// The most versions of one short.
+pub const MAX_VERSIONS: usize = 8;
+/// Between a short's id and its version's in the version's key (`clip-12~v2`).
+pub const VERSION_MARK: char = '~';
+/// A hook is a line or two: at most this long.
+pub const MAX_HOOK_US: u64 = 10_000_000;
+
+/// Another opening and colours over a short's body (VAR-1). It keeps no timeline of its own:
+/// [`version_short`] builds it from the body each time.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortVersion {
+    /// Unique within its short (`v1`, `v2`...).
+    pub id: String,
+    /// What sets it apart, shown with the short's title ("hook 2, ember").
+    pub name: String,
+    /// A stretch of the video that plays before the body, on the video's edit as it is when
+    /// the version plays. Absent: the body opens it, as in the short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hook: Option<ShortPiece>,
+    /// A colours part it wears over its style's palette, graphics and captions alike.
+    /// Absent: the short's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
+    /// How long it plays now. Filled in for the UI and cleared before storing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub length_us: Option<u64>,
+}
+
+/// The key a version is asked for by, as a short is by its id.
+pub fn version_key(short: &Short, version: &ShortVersion) -> String {
+    format!("{}{VERSION_MARK}{}", short.id, version.id)
+}
+
+/// A short, or one of its versions by its key, as a short to play or export. Each version is
+/// built from its short as it is now.
+pub fn find<'a>(document: &'a EditDocument, key: &str) -> Result<Cow<'a, Short>, String> {
+    if let Some(short) = document.shorts.iter().find(|s| s.id == key) {
+        return Ok(Cow::Borrowed(short));
+    }
+    let (id, version) = key
+        .split_once(VERSION_MARK)
+        .ok_or("That short no longer exists")?;
+    let short = document
+        .shorts
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or("That short no longer exists")?;
+    let version = short
+        .versions
+        .iter()
+        .find(|v| v.id == version)
+        .ok_or("That version of the short no longer exists")?;
+    version_short(document, short, version).map(Cow::Owned)
+}
+
+/// `short`'s `version` as a short of its own: the hook (when it has one) and then the short's
+/// body, its clip ids kept so its framing and graphic places hold, in the version's palette.
+pub fn version_short(
+    document: &EditDocument,
+    short: &Short,
+    version: &ShortVersion,
+) -> Result<Short, String> {
+    let mut out = short.clone();
+    out.id = version_key(short, version);
+    out.title = format!("{} ({})", short.title, version.name);
+    out.versions.clear();
+    if version.palette.is_some() {
+        out.palette = version.palette.clone();
+    }
+    let Some(hook) = &version.hook else {
+        return Ok(out);
+    };
+    if short.take.is_some() {
+        return Err(
+            "A short made from a take takes other colours, not a hook from the video".into(),
+        );
+    }
+    let (body, noise_mutes) = match &short.edit {
+        Some(own) => (own.sequence.clone(), own.noise_mutes.clone()),
+        None => (
+            video_sequence(short, document)?,
+            document.noise_mutes.clone(),
+        ),
+    };
+    let asset = document
+        .clock_asset(hook.media.as_deref().or(short.media.as_deref()))
+        .ok_or("The hook's recording is not in the project")?;
+    let (start, end) = edited_span(
+        &document.asset_clock(asset),
+        hook.source_start_us,
+        hook.source_end_us,
+    )
+    .ok_or(format!(
+        "The video's edit has since cut the first or last words of version \"{}\"'s hook; \
+         give it another",
+        version.name
+    ))?;
+    let (start, end) = without_slivers(&document.sequence, start, end);
+    if end <= start {
+        return Err(format!("Version \"{}\"'s hook plays nothing", version.name));
+    }
+    out.edit = Some(ShortEdit {
+        sequence: before_body(
+            slice_sequence(&document.sequence, &document.assets, start, end),
+            end - start,
+            body,
+        ),
+        noise_mutes,
+    });
+    out.pieces.clear();
+    Ok(out)
+}
+
+/// `hook` (`length` long) and then `body`, every track by its id. The body's clips keep their
+/// ids; the hook's get new ones where they would clash.
+fn before_body(hook: Sequence, length: u64, body: Sequence) -> Sequence {
+    let mut out = body;
+    let mut ids: std::collections::HashSet<String> =
+        out.clips().map(|(_, c)| c.id.clone()).collect();
+    for track in &mut out.tracks {
+        for clip in &mut track.clips {
+            clip.start_us += length;
+        }
+    }
+    for sliced in hook.tracks {
+        let at = match out.tracks.iter().position(|t| t.id == sliced.id) {
+            Some(at) => at,
+            None => {
+                let at = if sliced.kind == crate::sequence::TrackKind::Video {
+                    out.video_tracks().count()
+                } else {
+                    out.tracks.len()
+                };
+                let mut track = sliced.clone();
+                track.clips.clear();
+                out.tracks.insert(at, track);
+                at
+            }
+        };
+        for mut clip in sliced.clips {
+            let (id, link) = (clip.id.clone(), clip.link.clone());
+            let mut n = 1;
+            while ids.contains(&clip.id) {
+                let mark = if n == 1 {
+                    "-hook".to_string()
+                } else {
+                    format!("-hook{n}")
+                };
+                clip.id = format!("{id}{mark}");
+                clip.link = link.as_ref().map(|l| format!("{l}{mark}"));
+                clip.follows = None;
+                n += 1;
+            }
+            ids.insert(clip.id.clone());
+            out.tracks[at].clips.insert(0, clip);
+        }
+        out.tracks[at].clips.sort_by_key(|c| c.start_us);
+    }
+    out
 }
 
 /// The look and base layout a new short starts with: those of the first one of its kind made
@@ -1075,6 +1246,8 @@ pub fn new_clip(
         length_us: None,
         edited_start_us: None,
         edited_end_us: None,
+        versions: Vec::new(),
+        palette: None,
     }
 }
 
@@ -1625,6 +1798,7 @@ pub fn short_timeline(base: &EditDocument, short: &Short) -> Result<EditDocument
     timeline.shorts.clear();
     timeline.chapters.clear();
     timeline.short_layout = None;
+    timeline.palette = short.palette.clone();
     timeline.layouts = short.layouts.clone();
     timeline.captions.own_marks = short.caption_marks.clone();
     // A short is often watched muted: it keeps every line.
@@ -1694,6 +1868,56 @@ pub fn validate(shorts: &[Short]) -> Result<(), String> {
         }
         short.layout.validate()?;
         short.layouts.validate()?;
+        validate_versions(short)?;
+    }
+    Ok(())
+}
+
+fn validate_versions(short: &Short) -> Result<(), String> {
+    if short.versions.len() > MAX_VERSIONS {
+        return Err(format!("Keep at most {MAX_VERSIONS} versions of a short"));
+    }
+    let palette = |name: &str| {
+        crate::style::parts::palette(name)
+            .map(|_| ())
+            .map_err(|_| format!("No palette \"{name}\": `parts` lists the colours"))
+    };
+    if let Some(name) = &short.palette {
+        palette(name)?;
+    }
+    let mut ids = std::collections::HashSet::new();
+    for version in &short.versions {
+        let id = version.id.as_str();
+        if id.is_empty()
+            || id.len() > 16
+            || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+            || !ids.insert(id)
+        {
+            return Err("A short's version ids must be unique letters and digits".into());
+        }
+        let name = version.name.trim();
+        if name.is_empty() || name.chars().count() > 40 || name.chars().any(char::is_control) {
+            return Err("A version needs a name of at most 40 characters".into());
+        }
+        if let Some(hook) = &version.hook {
+            if hook.source_end_us <= hook.source_start_us {
+                return Err("A version's hook must end after it starts".into());
+            }
+            if hook.source_end_us - hook.source_start_us > MAX_HOOK_US {
+                return Err(format!(
+                    "A hook is at most {} s: a line or two",
+                    MAX_HOOK_US / 1_000_000
+                ));
+            }
+        }
+        if let Some(name) = &version.palette {
+            palette(name)?;
+        }
+        if version.hook.is_none() && version.palette.is_none() {
+            return Err(format!(
+                "Version \"{name}\" has no hook and no palette: it would be the short itself"
+            ));
+        }
     }
     Ok(())
 }
@@ -1707,6 +1931,9 @@ pub fn normalized(mut shorts: Vec<Short>) -> Vec<Short> {
         short.length_us = None;
         for piece in &mut short.pieces {
             piece.edited_start_us = None;
+        }
+        for version in &mut short.versions {
+            version.length_us = None;
         }
     }
     shorts.sort_by(|a, b| {
@@ -1742,6 +1969,31 @@ pub fn edited_span(mapper: &TimelineMapper, start: u64, end: u64) -> Option<(u64
 /// short's own timeline or its stretch of the video, without building a whole document per
 /// short (the summary is refreshed after every edit).
 pub fn attach_edited(shorts: &mut [Short], document: &EditDocument) {
+    attach_places(shorts, document);
+    // A version plays its hook, as the video has it now, and then the body.
+    for short in shorts.iter_mut() {
+        let body = short.length_us;
+        let media = short.media.clone();
+        for version in &mut short.versions {
+            let hook = match &version.hook {
+                None => Some(0),
+                Some(hook) => document
+                    .clock_asset(hook.media.as_deref().or(media.as_deref()))
+                    .and_then(|asset| {
+                        edited_span(
+                            &document.asset_clock(asset),
+                            hook.source_start_us,
+                            hook.source_end_us,
+                        )
+                    })
+                    .map(|(a, b)| b - a),
+            };
+            version.length_us = body.zip(hook).map(|(a, b)| a + b);
+        }
+    }
+}
+
+fn attach_places(shorts: &mut [Short], document: &EditDocument) {
     // One clock per source, not one per short: building one walks the whole sequence.
     let mut clocks: std::collections::HashMap<String, TimelineMapper> = Default::default();
     for short in shorts {
@@ -1834,6 +2086,73 @@ pub(crate) mod tests {
     use super::*;
 
     const S: u64 = 1_000_000;
+
+    /// VAR-1: a version plays its hook and then the body, whose clips keep their ids (their
+    /// framing and graphic places hold); a hook of the body's own words gets new ids.
+    #[test]
+    fn a_version_opens_on_its_hook_and_keeps_the_bodys_clips() {
+        let base = doc(20 * S);
+        let mut clip = short(10 * S, 16 * S);
+        let body_ids: Vec<String> = video_sequence(&clip, &base)
+            .unwrap()
+            .clips()
+            .map(|(_, c)| c.id.clone())
+            .collect();
+        let hook = |a: u64, b: u64| ShortVersion {
+            id: "v1".into(),
+            name: "hook 1".into(),
+            hook: Some(ShortPiece {
+                media: None,
+                source_start_us: a * S,
+                source_end_us: b * S,
+                edited_start_us: None,
+            }),
+            palette: Some("gta6".into()),
+            length_us: None,
+        };
+        clip.versions = vec![hook(12, 14)];
+        validate(std::slice::from_ref(&clip)).unwrap();
+        let version = version_short(&base, &clip, &clip.versions[0]).unwrap();
+        assert_eq!(version.id, "s1~v1");
+        assert_eq!(version.title, "Best bit (hook 1)");
+        let timeline = short_timeline(&base, &version).unwrap();
+        assert_eq!(timeline.duration_us(), 8 * S);
+        assert_eq!(timeline.palette.as_deref(), Some("gta6"));
+        for track in &timeline.sequence.tracks {
+            let ids: Vec<&str> = track.clips.iter().map(|c| c.id.as_str()).collect();
+            assert!(ids
+                .iter()
+                .all(|id| ids.iter().filter(|x| *x == id).count() == 1));
+            let first = &track.clips[0];
+            assert_eq!((first.start_us, first.in_us), (0, 12 * S));
+            assert!(first.id.ends_with("-hook"), "{}", first.id);
+            assert_eq!(track.clips[1].start_us, 2 * S);
+        }
+        assert!(body_ids
+            .iter()
+            .all(|id| timeline.sequence.clips().any(|(_, c)| &c.id == id)));
+        // Found by its key, as a short is by its id; gone with its short.
+        assert_eq!(find(&base, "s1~v1").is_err(), true, "not saved yet");
+        let mut saved = base.clone();
+        saved.shorts.push(clip.clone());
+        assert_eq!(find(&saved, "s1~v1").unwrap().id, "s1~v1");
+        assert!(find(&saved, "s1~v9").is_err());
+        // Neither hook nor palette, an unknown palette or a long hook is refused.
+        let mut bare = clip.clone();
+        bare.versions[0].hook = None;
+        bare.versions[0].palette = None;
+        assert!(validate(&[bare]).is_err());
+        let mut unknown = clip.clone();
+        unknown.versions[0].palette = Some("no-such-colours".into());
+        assert!(validate(&[unknown]).is_err());
+        let mut long = clip.clone();
+        long.versions = vec![hook(0, 11)];
+        assert!(validate(&[long]).is_err());
+        // A hook cut from the video since says so.
+        let mut cut_base = saved.clone();
+        cut(&mut cut_base, 12 * S, 14 * S);
+        assert!(find(&cut_base, "s1~v1").unwrap_err().contains("hook"));
+    }
 
     /// The whole video at 9:16: the same edit, both pictures stacked as in a short, its
     /// sections kept, captions on when transcribed, and no shorts of its own.
@@ -1953,6 +2272,8 @@ pub(crate) mod tests {
             length_us: None,
             edited_start_us: None,
             edited_end_us: None,
+            versions: Vec::new(),
+            palette: None,
         }
     }
 

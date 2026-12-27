@@ -14,7 +14,11 @@ use std::sync::atomic::AtomicBool;
 /// Lines of each list in an answer.
 const LISTED: usize = 12;
 /// A snapshot older than this is said to be old.
-const STALE_DAYS: i64 = 2;
+pub const STALE_DAYS: i64 = 2;
+/// How many ideas `suggest` asks for (TRK-3).
+const IDEAS: usize = 5;
+/// The user's own titles shown as the style to write in.
+const STYLE_EXAMPLES: usize = 8;
 
 #[derive(Deserialize, JsonSchema, Default)]
 #[serde(rename_all = "camelCase")]
@@ -758,11 +762,17 @@ fn suggest(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, 
         profile.title,
         when(&snap, now)
     )];
+    let made = numbers::made_lately(&profile, &rows);
+    let made_it = |name: &str| made.iter().any(|(f, _)| f.name == name);
     out.push(String::new());
     out.push(format!(
         "Formats that work now (last {window:.0} days), best first:"
     ));
-    for s in scores.iter().filter(|s| !s.rows.is_empty()).take(5) {
+    for s in scores
+        .iter()
+        .filter(|s| !s.rows.is_empty() && !made_it(&s.format.name))
+        .take(5)
+    {
         out.push(format!(
             "{}: {} across {} channels, {} videos ({} this week); yours: {}.",
             s.format.name,
@@ -804,9 +814,30 @@ fn suggest(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, 
         out.push("Ideas kept already:".into());
         out.extend(open.iter().map(|i| format!("- {} ({})", i.title, i.status)));
     }
+    if !made.is_empty() {
+        out.push(String::new());
+        out.push(format!(
+            "Made by the user in the last {:.0} days, so not suggested (`idea` refuses them):",
+            numbers::MADE_LATELY_DAYS
+        ));
+        out.extend(
+            made.iter()
+                .map(|(f, r)| format!("- {}: \"{}\", {}", f.name, r.video.title, age(r))),
+        );
+    }
+    let language = profile.language().map(track::language_name);
+    let examples = own_titles(&rows);
+    if !examples.is_empty() {
+        out.push(String::new());
+        out.push("The user's own titles, newest first (write in this style):".into());
+        out.extend(examples.iter().map(|t| format!("- {t}")));
+    }
     out.push(String::new());
     out.push(format!(
-        "Answer with 3 to 5 videos to make. Each cites the ids it comes from, says why now with the numbers, long or short ({}), and what to record. Skip what the user made in the last 30 days. Keep the ones the user likes with `idea`.",
+        "Answer with {IDEAS} videos to make. Each has a title{}, cites the ids it comes from, says why now with the numbers, long or short ({}), and what to record, one thing a line. Keep the ones the user likes with `idea`.",
+        language
+            .map(|l| format!(" in {l}, in the user's style"))
+            .unwrap_or_default(),
         if profile.makes.is_empty() {
             "the user's choice".to_string()
         } else {
@@ -814,6 +845,32 @@ fn suggest(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, 
         }
     ));
     Ok(out.join("\n"))
+}
+
+/// The user's newest titles on the topic: how the user writes them.
+fn own_titles(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .filter(|r| r.tag == Tag::Mine && r.on_topic)
+        .take(STYLE_EXAMPLES)
+        .map(|r| r.video.title.clone())
+        .collect()
+}
+
+/// Each source of an idea with its numbers, as the latest refresh has it.
+fn sources_line(rows: &[Row], idea: &Idea) -> String {
+    idea.sources
+        .iter()
+        .map(|id| match rows.iter().find(|r| &r.video.id == id) {
+            Some(r) => format!(
+                "{} {} · {} [{id}]",
+                r.channel,
+                times(r.ratio),
+                views(r.video.views, r.video.views_exact)
+            ),
+            None => format!("[{id}], not in the latest refresh"),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, String> {
@@ -829,12 +886,17 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
                 "No idea kept yet: `suggest`, then `idea` with `title` and `videos`.".into(),
             );
         }
+        let (latest, before) = track::latest_two(root, &profile.slug);
+        let rows = latest
+            .as_ref()
+            .map(|s| numbers::rows(&profile, s, before.as_ref(), now))
+            .unwrap_or_default();
         return Ok(profile
             .ideas
             .iter()
             .map(|i| {
                 format!(
-                    "- {} ({}, {}{}). From [{}]. {}{}",
+                    "- {} ({}, {}{}). From {}. {}{}",
                     i.title,
                     i.status,
                     match i.length {
@@ -845,12 +907,11 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
                         .as_deref()
                         .map(|f| format!(", {f}"))
                         .unwrap_or_default(),
-                    i.sources.join("], ["),
+                    sources_line(&rows, i),
                     sentence(&i.why),
-                    if i.record.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" Record: {}", i.record)
+                    match i.record_list() {
+                        list if list.is_empty() => String::new(),
+                        list => format!(" Record: {}.", list.join("; ").trim_end_matches('.')),
                     }
                 )
             })
@@ -889,6 +950,40 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
             .any(|f| f.name.eq_ignore_ascii_case(format.trim()))
         {
             return Err(format!("No format \"{format}\": `formats` lists them"));
+        }
+    }
+    if at.is_none() {
+        if let Some(code) = profile.language() {
+            if !track::written_in(code, title) {
+                return Err(format!(
+                    "Write the title in {}, as the user's channel is: the idea is not kept",
+                    track::language_name(code)
+                ));
+            }
+        }
+    }
+    let old_format = at.and_then(|i| profile.ideas[i].format.clone());
+    let new_format = args
+        .format
+        .as_deref()
+        .map(str::trim)
+        .filter(|f| old_format.as_deref() != Some(*f));
+    if let Some(format) = new_format {
+        let (latest, before) = track::latest_two(root, &profile.slug);
+        if let Some(snap) = &latest {
+            let rows = numbers::rows(&profile, snap, before.as_ref(), now);
+            if let Some((f, r)) = numbers::made_lately(&profile, &rows)
+                .into_iter()
+                .find(|(f, _)| f.name.eq_ignore_ascii_case(format))
+            {
+                return Err(format!(
+                    "The user made a \"{}\" video {} (\"{}\"): formats made in the last {:.0} days are skipped, so the idea is not kept",
+                    f.name,
+                    age(r),
+                    r.video.title,
+                    numbers::MADE_LATELY_DAYS
+                ));
+            }
         }
     }
     let length = match args.length.as_deref().map(|l| l.trim().to_lowercase()) {
@@ -996,7 +1091,7 @@ mod tests {
     fn an_idea_citing_an_unknown_video_is_refused() {
         let dir = refreshed();
         let idea = |videos: Vec<&str>| TrackArgs {
-            title: Some("Break into the Vice City jail unseen".into()),
+            title: Some("ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ ΤΟΥ GTA 6".into()),
             videos: videos.into_iter().map(String::from).collect(),
             format: Some("Break in unseen".into()),
             why: Some("28× for HJDoogan".into()),
@@ -1018,10 +1113,57 @@ mod tests {
         let kept = ask(dir.path(), Op::Idea, idea(vec![&prison])).unwrap();
         assert!(kept.contains("kept (idea)"));
         let listed = ask(dir.path(), Op::Idea, TrackArgs::default()).unwrap();
-        assert!(listed.contains(&format!("[{prison}]")));
+        assert!(
+            listed.contains(&format!("From HJDoogan 28× · ~5.0M views [{prison}]")),
+            "{listed}"
+        );
         assert!(ask(dir.path(), Op::Suggest, TrackArgs::default())
             .unwrap()
-            .contains("Ideas kept already:\n- Break into the Vice City jail unseen (idea)"));
+            .contains("Ideas kept already:\n- ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ ΤΟΥ GTA 6 (idea)"));
+    }
+
+    #[test]
+    fn ideas_are_in_the_users_language_and_skip_what_the_user_made_lately() {
+        let dir = refreshed();
+        // The Aero busted 20 myths on 26 Dec.
+        let page = ask(dir.path(), Op::Suggest, TrackArgs::default()).unwrap();
+        let made = page
+            .split("Made by the user in the last 30 days")
+            .nth(1)
+            .unwrap();
+        assert!(
+            made.contains("- Myths with a count: \"ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!\""),
+            "{made}"
+        );
+        let working = page.split("Made by the user").next().unwrap();
+        assert!(!working.contains("Myths with a count:"));
+        assert!(page.contains("The user's own titles, newest first (write in this style):\n- ΣΠΑΩ 20 ΜΥΘΟΥΣ ΣΤΟ GTA 6!"));
+        assert!(page.contains(
+            "Answer with 5 videos to make. Each has a title in Greek, in the user's style,"
+        ));
+        let source = track::known_ids(dir.path(), "gta6")
+            .into_iter()
+            .next()
+            .unwrap();
+        let idea = |title: &str, format: &str| TrackArgs {
+            title: Some(title.into()),
+            videos: vec![source.clone()],
+            format: Some(format.into()),
+            ..Default::default()
+        };
+        let english = ask(dir.path(), Op::Idea, idea("Busting 40 myths", "24 hours")).unwrap_err();
+        assert!(english.starts_with("Write the title in Greek"), "{english}");
+        let myths = ask(
+            dir.path(),
+            Op::Idea,
+            idea("ΣΠΑΩ 40 ΜΥΘΟΥΣ ΣΤΟ GTA 6", "Myths with a count"),
+        )
+        .unwrap_err();
+        assert!(
+            myths.contains("\"Myths with a count\" video today"),
+            "{myths}"
+        );
+        assert!(ask(dir.path(), Op::Idea, idea("24 ΩΡΕΣ ΣΤΟ GTA 6", "24 hours")).is_ok());
     }
 
     #[test]

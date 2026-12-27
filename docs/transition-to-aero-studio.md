@@ -222,8 +222,8 @@ video into a script, key moments and a list of what to record. GTA 6 first. It b
 recordings for highlights. The app gathers and counts; his own agent reads and writes. Downloads stay in
 `video_research`'s folder ([RES-1](architecture.md#res-1)). New operations go on an existing tool.
 
-**Today.** `video_research` studies one video, and since 27 Dec follows channels: TRK-1, TRK-2 and TRK-6 are
-[built](architecture.md#trk-built) for agents. The GTA 6 profile (17 channels plus The Aero, 17 formats) is built in.
+**Today.** `video_research` studies one video, and since 27 Dec follows channels: TRK-1, TRK-2, TRK-4 and TRK-6 are
+[built](architecture.md#trk-built) for agents, and TRK-3 and TRK-5 give five ideas and the Ideas section. The GTA 6 profile (17 channels plus The Aero, 17 formats) is built in.
 
 ### Where the numbers come from (measured 12 Dec)
 
@@ -262,9 +262,9 @@ Order: TRK-1, 2, 6, 3, 4, 5, 7.
 |---|---|
 | <a id="trk-1"></a>TRK-1 (M) | **[Built 27 Dec](architecture.md#trk-built).** **Profiles and refresh.** Four channels at a time, with progress and Stop; shorts of the last 30 days; add a channel from any link. Done when 18 channels refresh in under 3 minutes, then under 1, with tests on saved answers |
 | <a id="trk-2"></a>TRK-2 (M) | **[Built 27 Dec](architecture.md#trk-built).** **Formats,** kept between refreshes. Done when the six below are found and every video over 3 times its median has one |
-| <a id="trk-3"></a>TRK-3 (M) | **Five ideas** with sources and numbers, titles in Greek in his style, skipping what The Aero made in the last 30 days. Done when an idea citing an unknown video is refused |
-| <a id="trk-4"></a>TRK-4 (M) | **Copy a video:** beats with times, the first 30 s in full, pictures per beat, an ordered list of what to do in the game, RES-2's recipe, title and thumbnail pattern. Done when the list covers every beat of one HJDoogan and one FoltynGaming video |
-| <a id="trk-5"></a>TRK-5 (L) | **The page,** open with no project: videos table, format cards, ideas with "Make it" (a project with its record list), channels. Done with screenshots at phone and desktop width |
+| <a id="trk-3"></a>TRK-3 (M) | **[Built 27 Dec](architecture.md#trk-3-built).** **Five ideas** with sources and numbers, titles in Greek in his style, skipping what The Aero made in the last 30 days. Done when an idea citing an unknown video is refused |
+| <a id="trk-4"></a>TRK-4 (M) | **[Built 27 Dec](architecture.md#trk-4-built).** **Copy a video:** beats with times, the first 30 s in full, pictures per beat, an ordered list of what to do in the game, RES-2's recipe, title and thumbnail pattern. Done when the list covers every beat of one HJDoogan and one FoltynGaming video |
+| <a id="trk-5"></a>TRK-5 (L) | **[Built 27 Dec](architecture.md#trk-3-built); the Record page's checklist is STU-6.** **The page,** open with no project: videos table, format cards, ideas with "Make it" (a project with its record list), channels. Done with screenshots at phone and desktop width |
 | <a id="trk-6"></a>TRK-6 (S) | **[Built 27 Dec](architecture.md#trk-built).** **For agents:** `profiles`, `refresh`, `channels`, `dashboard`, `formats`, `suggest`, `idea` on `video_research`. Done when "what GTA 6 video next?" cites real videos |
 | <a id="trk-7"></a>TRK-7 (S each) | **More niches:** stickman, mini-drama, automations; a faceless one starts a faceless production |
 

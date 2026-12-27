@@ -514,16 +514,36 @@ fn treg_set_key(key: String) -> Result<Option<String>, String> {
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn pexels_set_key(key: String) -> Result<Option<String>, String> {
-    let config = transcript::settings::config_dir();
-    secrets::set(&config, stock::KEY, &key)?;
-    Ok(secrets::get(&config, stock::KEY).map(|(_, s)| s.to_string()))
+    stock_set_key(stock::PEXELS_KEY, &key)
 }
 
 /// Where the Pexels key comes from, or nothing when none is set.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn pexels_key_source() -> Option<String> {
-    secrets::get(&transcript::settings::config_dir(), stock::KEY).map(|(_, s)| s.to_string())
+    secrets::get(&transcript::settings::config_dir(), stock::PEXELS_KEY).map(|(_, s)| s.to_string())
+}
+
+/// Saves the Pixabay key (stock footage and photos, MEM-3) in the keychain.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn pixabay_set_key(key: String) -> Result<Option<String>, String> {
+    stock_set_key(stock::PIXABAY_KEY, &key)
+}
+
+/// Where the Pixabay key comes from, or nothing when none is set.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn pixabay_key_source() -> Option<String> {
+    secrets::get(&transcript::settings::config_dir(), stock::PIXABAY_KEY)
+        .map(|(_, s)| s.to_string())
+}
+
+#[cfg(feature = "tauri-app")]
+fn stock_set_key(spec: secrets::KeySpec, key: &str) -> Result<Option<String>, String> {
+    let config = transcript::settings::config_dir();
+    secrets::set(&config, spec, key)?;
+    Ok(secrets::get(&config, spec).map(|(_, s)| s.to_string()))
 }
 
 /// Where the Treg key comes from (`keychain`, `environment`), or nothing when none is set.
@@ -1076,6 +1096,57 @@ fn faceless_status(state: tauri::State<'_, AppState>) -> Option<faceless::Produc
 #[tauri::command]
 async fn home_videos(recent: Vec<String>) -> Result<Vec<home::HomeVideo>, String> {
     blocking(move || Ok(commands::home::home_videos_impl(recent))).await
+}
+
+/// The Ideas page of a research profile (TRK-5).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_page(profile: Option<String>) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::ideas_page_impl(profile.as_deref())).await
+}
+
+/// Reads a profile's channels again, as a background task with Stop (TRK-5).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_refresh(profile: String) -> Result<String, String> {
+    blocking(move || commands::ideas::ideas_refresh_impl(&profile)).await
+}
+
+/// Changes an idea's status; answers with the page.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn idea_status(
+    profile: String,
+    title: String,
+    status: String,
+) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::idea_status_impl(&profile, &title, &status)).await
+}
+
+/// "Make it": the idea's project with its record list, opened.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn idea_make(
+    app: tauri::AppHandle,
+    profile: String,
+    title: String,
+) -> Result<project::OpenedProject, String> {
+    let app_handle = app.clone();
+    let opened = blocking(move || {
+        commands::ideas::idea_make_impl(&app_handle.state::<AppState>(), &profile, &title)
+    })
+    .await?;
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_title(&commands::window_title_for_project(Some(&opened.name)));
+    }
+    Ok(opened)
+}
+
+/// The idea a project was made from, with its record list.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_idea(path: String) -> Result<Option<tracking::page::ProjectIdea>, String> {
+    blocking(move || Ok(commands::ideas::project_idea_impl(&path))).await
 }
 
 /// A small picture of a project or a recording; nothing when it has none.
@@ -4777,6 +4848,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             home_videos,
+            ideas_page,
+            ideas_refresh,
+            idea_status,
+            idea_make,
+            project_idea,
             home_picture,
             recordings_list,
             project_recording_add,
@@ -5049,6 +5125,8 @@ pub fn run() {
             treg_key_source,
             pexels_set_key,
             pexels_key_source,
+            pixabay_set_key,
+            pixabay_key_source,
             publish_package,
             publish_package_save,
             export_playable,

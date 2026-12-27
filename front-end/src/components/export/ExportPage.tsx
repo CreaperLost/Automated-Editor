@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { api } from "../../lib/ipc";
+import { withVersions } from "../../lib/shortVersions";
 import { finishedFile, targetState, type TargetState } from "../../lib/exportTargets";
 import { pausePlayback } from "../../lib/playbackControl";
 import { formatTime } from "../../lib/format";
@@ -50,7 +51,8 @@ export const ExportPage: React.FC<{
   // Shorts report on their own: the list is read again as each one starts and ends.
   const shortExports = useShortsStore((s) => Object.values(s.exports).map((e) => e.state).join());
   const deliveries = useDeliveries(projectHandle, revision, `${exportJob?.jobId}:${exportJob?.state}:${saves}:${shortExports}`);
-  const shorts = project?.shorts ?? [];
+  // A short's versions export as shorts of their own (VAR-1).
+  const shorts = withVersions(project?.shorts ?? []);
   // A short deleted meanwhile (by an agent) leaves the page.
   const targets = page.targets.filter((id) => id === "video" || shorts.some((s) => s.id === id));
   const target = targets.includes(page.target) ? page.target : (targets[0] ?? "video");
