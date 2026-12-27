@@ -105,6 +105,19 @@ pub fn model_for<'a>(voice: &str, model: &'a str) -> &'a str {
     }
 }
 
+/// The model that reads a line with an emotion in the voice `model` has: Inworld's TTS-2
+/// Flash ignores an emotion, so TTS-2 reads it (the same voices); an ElevenLabs model before
+/// v3 has no audio tags, so v4 Turbo reads it. Others stay as they are.
+pub fn model_for_emotion(model: &str) -> &str {
+    if model == "inworld/inworld-tts-2-flash" {
+        INWORLD_MODEL
+    } else if model.starts_with("elevenlabs/") && !super::voice::takes_emotion(model) {
+        ELEVEN_MODEL
+    } else {
+        model
+    }
+}
+
 fn about(male: Option<bool>, accent: &str) -> String {
     match male {
         Some(true) => format!("male, {accent}"),
@@ -194,6 +207,34 @@ mod tests {
             all.iter().find(|v| v.id == "river").unwrap().about,
             "American"
         );
+    }
+
+    #[test]
+    fn a_line_with_an_emotion_goes_to_a_model_that_says_it() {
+        assert_eq!(
+            model_for_emotion("inworld/inworld-tts-2-flash"),
+            INWORLD_MODEL
+        );
+        assert_eq!(model_for_emotion(INWORLD_MODEL), INWORLD_MODEL);
+        assert_eq!(
+            model_for_emotion("elevenlabs/eleven-turbo-v2.5"),
+            ELEVEN_MODEL
+        );
+        assert_eq!(
+            model_for_emotion("elevenlabs/eleven-v3"),
+            "elevenlabs/eleven-v3"
+        );
+        assert_eq!(
+            model_for_emotion(super::super::kokoro::MODEL),
+            super::super::kokoro::MODEL
+        );
+        for voice in ["Mark", "will"] {
+            let model = model_for(voice, super::super::voice::MODEL);
+            assert!(
+                super::super::voice::takes_emotion(model_for_emotion(model)),
+                "{voice}"
+            );
+        }
     }
 
     #[test]

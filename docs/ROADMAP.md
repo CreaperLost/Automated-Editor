@@ -180,7 +180,6 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 [characters](architecture.md#gen-2-built) and [shot makers](architecture.md#gen-3-built), is built.
 **Waits for George:** one reference video of the first kind.
 
-- <a id="gen-2"></a>**GEN-2:** a line's emotion reaches a character's Inworld voice only; the narrator and Eleven voices read it plainly (S).
 - <a id="gen-3"></a>**GEN-3, shot makers (L).** `stickman` (drawn, free), `scene3d` (three.js, CC0 models) and `aivideo` (paid, price
   first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes.
 - <a id="gen-4"></a>**GEN-4 (M):** a kind drafted from a reference video, with a pace within 20% of it.
