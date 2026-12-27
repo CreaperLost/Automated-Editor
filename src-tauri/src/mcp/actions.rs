@@ -1871,6 +1871,9 @@ pub struct TranscribeArgs {
     /// auto (default online: Scribe detects it), en or el. Parakeet is always English.
     #[serde(default)]
     pub language: Option<crate::transcript::SpokenLanguage>,
+    /// A file of timed words made elsewhere (JSON, SRT, VTT), read instead.
+    #[serde(default)]
+    pub from: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq)]
@@ -1925,12 +1928,43 @@ fn transcribe(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 
 fn run_transcribe(ctx: &Ctx, args: TranscribeArgs) -> Result<String, String> {
     let keys = heard_keys(ctx, args.stream.clone())?;
+    if let Some(from) = &args.from {
+        let [key] = keys.as_slice() else {
+            return Err("`from` reads one sound's words: give `stream` too.".into());
+        };
+        return import_one(ctx, key.to_string(), from);
+    }
     let lines = on_each(&keys, |key| {
         // Stopped: the recordings done so far keep their words.
         ctx.stop_point()?;
         transcribe_one(ctx, key.to_string(), &args).map(|line| vec![line])
     })?;
     Ok(lines.join("\n"))
+}
+
+fn import_one(ctx: &Ctx, key: String, from: &str) -> Result<String, String> {
+    let open = opened(ctx)?;
+    let result = tc::transcript_import_impl(
+        ctx.state,
+        open.handle,
+        key.clone(),
+        std::path::Path::new(from),
+    )?;
+    ctx.host.transcript_changed();
+    let kept = result
+        .view
+        .words
+        .iter()
+        .filter(|w| w.edited_start_us.is_some())
+        .count();
+    let mut line = format!(
+        "Imported {key} from {from}: {}, {kept} on the timeline.",
+        plural(result.view.words.len(), "word")
+    );
+    for diagnostic in result.diagnostics {
+        line.push_str(&format!(" {diagnostic}"));
+    }
+    Ok(line)
 }
 
 fn transcribe_one(ctx: &Ctx, key: String, args: &TranscribeArgs) -> Result<String, String> {
@@ -7985,6 +8019,37 @@ mod tests {
             "<p>hi</p>"
         );
         assert!(crate::graphics::read_file(dir.path(), "../outside.html").is_err());
+    }
+
+    #[test]
+    fn transcribe_from_reads_a_file_of_timed_words() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let file = dir.path().join("words.srt");
+        std::fs::write(
+            &file,
+            "1\n00:00:00,500 --> 00:00:01,000\nHello there\n\n2\n00:00:09,000 --> 00:00:09,500\nlate\n",
+        )
+        .unwrap();
+        let from = file.to_string_lossy().into_owned();
+        let line = call(&ctx, "transcribe", json!({"stream": key, "from": from})).unwrap();
+        assert!(line.starts_with(&format!("Imported {key} from")), "{line}");
+        assert!(
+            line.contains("2 words") && line.contains("1 word starts after"),
+            "{line}"
+        );
+        let root = with_reader(ctx.state, |reader| Ok(reader.root().to_path_buf())).unwrap();
+        let saved = crate::transcript::store::load_transcript(&root, &key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.provider, crate::transcript::ProviderKind::Imported);
+        let texts: Vec<&str> = saved.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Hello", "there"]);
+        assert!(call(&ctx, "transcribe", json!({"from": "/no/such/file.json"})).is_err());
     }
 
     #[test]

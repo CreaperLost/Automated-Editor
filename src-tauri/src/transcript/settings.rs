@@ -47,6 +47,9 @@ impl Default for TranscriptSettings {
 
 impl TranscriptSettings {
     pub fn validate(&self) -> Result<(), String> {
+        if self.provider == ProviderKind::Imported {
+            return Err("An imported transcript is not a transcription service".into());
+        }
         if self.provider == ProviderKind::Parakeet && !self.language.runs_locally() {
             return Err(match self.language {
                 SpokenLanguage::Auto => {

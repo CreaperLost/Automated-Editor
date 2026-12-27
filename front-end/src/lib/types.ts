@@ -2677,7 +2677,7 @@ export interface ExportLogLine {
 }
 
 // Transcription (src-tauri/src/transcript)
-export type TranscriptProvider = "parakeet" | "elevenlabs" | "openrouter";
+export type TranscriptProvider = "parakeet" | "elevenlabs" | "openrouter" | "imported";
 
 /** What is spoken. Greek is transcribed online only (Scribe or Scribe via OpenRouter). */
 /** What is spoken: `auto` lets the online transcriber detect it. */

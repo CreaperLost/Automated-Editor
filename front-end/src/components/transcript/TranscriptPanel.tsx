@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Captions, Check, Eye, EyeOff, Loader2, Pencil, Play, RefreshCw, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
+import { AudioLines, Captions, Check, Eye, EyeOff, FileUp, Loader2, Pencil, Play, RefreshCw, RotateCcw, Scissors, Settings2, Sparkles } from "lucide-react";
 import { useProjectStore } from "../../stores/projectStore";
 import { useAgentStore } from "../../stores/agentStore";
 import { api } from "../../lib/ipc";
@@ -474,6 +474,31 @@ export const TranscriptPanel: React.FC = () => {
     }
   };
 
+  // FTG-5: words timed by another tool, read instead of transcribing.
+  const importTranscript = async () => {
+    if (!handle || !trackId) return;
+    setRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api.transcriptImport(handle, trackId);
+      if (!result) return;
+      bumpCaptions();
+      if (!stillShowing(handle, trackId)) return;
+      setView(result.view);
+      const nextSuggestions = await api.transcriptSuggestions(handle, trackId);
+      if (!stillShowing(handle, trackId)) return;
+      setSuggestions(nextSuggestions);
+      setNotice(
+        `Imported ${result.view.words.length} words.` + (result.diagnostics.length ? ` ${result.diagnostics.join(" · ")}` : ""),
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setRunning(false);
+    }
+  };
+
   const runAiReview = async () => {
     if (!handle || !trackId) return;
     // The online review's fillers are cut at once (George, 26 Oct: its filler cuts were clean
@@ -729,6 +754,15 @@ export const TranscriptPanel: React.FC = () => {
                 Transcribe
               </Button>
             )
+          )}
+          {!running && (
+            <IconButton
+              size="sm"
+              icon={FileUp}
+              label={view ? "Import a transcript made elsewhere (replaces these words)" : "Import a transcript made elsewhere"}
+              disabled={!trackId}
+              onClick={() => void importTranscript()}
+            />
           )}
           <IconButton size="sm" icon={Settings2} label="Transcription settings" onClick={() => setSettingsOpen(true)} />
         </div>
