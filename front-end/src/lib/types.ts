@@ -3571,6 +3571,10 @@ export interface IdeasChannel {
 
 export interface IdeasPage {
   profiles: { slug: string; title: string }[];
+  /** Niches ready to add (TRK-7). */
+  starters: { slug: string; title: string }[];
+  /** Its ideas become faceless videos, not recordings. */
+  faceless: boolean;
   slug: string;
   title: string;
   language?: string;

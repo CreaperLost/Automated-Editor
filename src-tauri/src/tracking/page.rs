@@ -158,6 +158,10 @@ pub struct PageChannel {
 #[serde(rename_all = "camelCase")]
 pub struct IdeasPage {
     pub profiles: Vec<ProfileItem>,
+    /// Niches ready to add (TRK-7).
+    pub starters: Vec<ProfileItem>,
+    /// Its ideas become faceless videos, not recordings.
+    pub faceless: bool,
     pub slug: String,
     pub title: String,
     /// The user's channel's language, in English (`Greek`).
@@ -361,6 +365,14 @@ fn page(
                 title: p.title,
             })
             .collect(),
+        starters: super::starters(root)
+            .into_iter()
+            .map(|p| ProfileItem {
+                slug: p.slug,
+                title: p.title,
+            })
+            .collect(),
+        faceless: profile.faceless.is_some(),
         slug: profile.slug.clone(),
         title: profile.title.clone(),
         language: profile.language().map(super::language_name),
@@ -594,13 +606,15 @@ mod tests {
     }
 
     /// The page of a real research folder as JSON (the preview build's `mock/ideas.json`):
-    /// `AEROEDITS_RESEARCH_DIR=<dir> AEROEDITS_IDEAS_JSON=<file> cargo test --lib ideas_page_json -- --ignored`.
+    /// `AEROEDITS_RESEARCH_DIR=<dir> AEROEDITS_IDEAS_JSON=<file> cargo test --lib ideas_page_json -- --ignored`
+    /// (`AEROEDITS_IDEAS_PROFILE=stickman` for another niche: `mock/ideas-stickman.json`).
     #[test]
     #[ignore]
     fn ideas_page_json() {
         let root = std::env::var(crate::video_research::ENV).expect("AEROEDITS_RESEARCH_DIR");
         let out = std::env::var("AEROEDITS_IDEAS_JSON").expect("AEROEDITS_IDEAS_JSON");
-        let page = build(Path::new(&root), None, Utc::now()).unwrap();
+        let profile = std::env::var("AEROEDITS_IDEAS_PROFILE").ok();
+        let page = build(Path::new(&root), profile.as_deref(), Utc::now()).unwrap();
         std::fs::write(out, serde_json::to_string_pretty(&page).unwrap() + "\n").unwrap();
     }
 

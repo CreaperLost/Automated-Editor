@@ -1114,6 +1114,13 @@ async fn ideas_refresh(profile: String) -> Result<String, String> {
     blocking(move || commands::ideas::ideas_refresh_impl(&profile)).await
 }
 
+/// Adds a starter niche; answers with its page (TRK-7).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn ideas_add_niche(slug: String) -> Result<tracking::page::IdeasPage, String> {
+    blocking(move || commands::ideas::ideas_add_niche_impl(&slug)).await
+}
+
 /// Changes an idea's status; answers with the page.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -4890,6 +4897,7 @@ pub fn run() {
             ideas_page,
             ideas_refresh,
             idea_status,
+            ideas_add_niche,
             idea_make,
             project_idea,
             project_idea_tick,
