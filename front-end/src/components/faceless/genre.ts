@@ -24,11 +24,16 @@ export function genreLine(genre: FacelessGenre): string {
   return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
-/** The genres a new video of `format` can take: every preset with a faceless part but the
- *  other format's explainer (its frame is the other shape). The format's explainer first. */
+/** The genres a new video of `format` can take: every preset with a faceless part but those
+ *  made for the other shape (the other format's explainer, a preset whose frame is the other
+ *  shape, such as Stickman long for a short). The format's explainer first. */
 export function genresFor(presets: PresetView[], format: FacelessFormat): PresetView[] {
   const other = EXPLAINER[format === "long" ? "short" : "long"];
+  const shape = format === "long" ? "16:9" : "9:16";
   return presets
-    .filter((p) => p.preset.faceless && p.name !== other)
+    .filter((p) => {
+      const frame = p.preset.values?.layout?.aspectRatio;
+      return p.preset.faceless && p.name !== other && (frame == null || frame === shape);
+    })
     .sort((a, b) => Number(b.name === EXPLAINER[format]) - Number(a.name === EXPLAINER[format]));
 }

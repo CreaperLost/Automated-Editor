@@ -185,7 +185,8 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
   [built](architecture.md#gen-3-stickman) and passes the gate; its look and pace wait for George's stickman references.
 - <a id="gen-4"></a>**GEN-4 (M):** a kind drafted from a reference video, with a pace within 20% of it.
 - <a id="gen-5"></a>**GEN-5 (M/L):** the first new kind from start to end. Suggested: stickman, then documentary. A blocky look
-  uses our own characters, never a game's.
+  uses our own characters, never a game's. The built-in presets Stickman short and Stickman long are
+  [made](architecture.md#gen-5-stickman-presets); a stickman video from start to end waits for George's references.
 
 ## Aero Studio, thumbnails and publishing
 
