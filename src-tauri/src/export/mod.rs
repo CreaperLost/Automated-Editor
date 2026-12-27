@@ -2957,20 +2957,6 @@ struct Painter {
     nv12: bool,
 }
 
-/// Work for the export's drawing thread. The sound goes through it too, so the writer gets
-/// both in the order they were made.
-enum DrawJob {
-    Scene(Scene, u64),
-    Audio(Vec<i16>),
-}
-
-/// Work for the export's writer thread.
-enum WriteJob {
-    Video(VideoFrame),
-    /// Interleaved samples.
-    Audio(Vec<i16>),
-}
-
 /// While exporting, decoders start this far (in video time) ahead of the cuts coming up:
 /// about as much wall time as a decoder takes to start, at export speed. Further ahead,
 /// they crowd out the ones playing (and each other) in the decoder cache.
@@ -3460,6 +3446,191 @@ pub fn run_job(
     }
 }
 
+/// An export at least this long is made in [`PIECES`] pieces at the same time (EXP-2).
+const PIECES_FROM_US: u64 = 60_000_000;
+/// Two: each piece has its own encoder, and older NVIDIA drivers allow three encoders at once
+/// on a GeForce card, one of which another program may be using.
+const PIECES: u32 = 2;
+
+/// The frames of each piece of an export of `frames` at `fps`, in order.
+fn pieces_of(frames: u32, fps: u32) -> Vec<std::ops::Range<u32>> {
+    let length_us = frames as u64 * 1_000_000 / fps.max(1) as u64;
+    let count = if length_us < PIECES_FROM_US {
+        1
+    } else {
+        PIECES
+    };
+    #[cfg(test)]
+    let count = tests::FORCE_PIECES.with(|n| n.get()).unwrap_or(count);
+    (0..count)
+        .map(|i| {
+            let at = |i: u32| (frames as u64 * i as u64 / count as u64) as u32;
+            at(i)..at(i + 1)
+        })
+        .collect()
+}
+
+fn sibling_of(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(std::ffi::OsString::from)
+        .unwrap_or_default();
+    name.push(suffix);
+    path.with_file_name(name)
+}
+
+/// The export's pieces and sound, removed when it ends.
+struct Leftovers(Vec<PathBuf>);
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The whole export's sound as raw PCM in `path`.
+fn write_pcm(
+    mixer: &AudioMixer,
+    path: &Path,
+    stopped: &(dyn Fn() -> bool + Sync),
+) -> Result<(), ExportFailure> {
+    use std::io::Write;
+    let io = |e: std::io::Error| ExportFailure::Io {
+        message: format!("Could not write the export's sound: {e}"),
+    };
+    let mut file = std::io::BufWriter::new(File::create(path).map_err(io)?);
+    let mut at = 0;
+    while at < mixer.total_frames {
+        if stopped() {
+            return Err(ExportFailure::Cancelled {
+                message: "Export cancelled".into(),
+            });
+        }
+        let count = CHUNK_FRAMES.min((mixer.total_frames - at) as usize);
+        let chunk = mixer
+            .read_frames(at, count)
+            .map_err(|message| ExportFailure::Io { message })?;
+        let bytes: Vec<u8> = chunk.iter().flat_map(|s| s.to_le_bytes()).collect();
+        file.write_all(&bytes).map_err(io)?;
+        at += count as u64;
+    }
+    file.flush().map_err(io)
+}
+
+/// Frames `range` of the export as a video-only MP4 at `out`: read on this thread, drawn on a
+/// second (EXP-1) and encoded on a third, a couple of frames behind each other. Adds each
+/// frame written to `done`.
+fn write_piece(
+    captured: &CapturedExport,
+    range: std::ops::Range<u32>,
+    out: &Path,
+    graphics_quality: crate::graphics::render::Quality,
+    pinned: &std::collections::HashMap<crate::graphics::render::Spec, PathBuf>,
+    stopped: &(dyn Fn() -> bool + Sync),
+    done: &std::sync::atomic::AtomicU32,
+) -> Result<(), ExportFailure> {
+    let native = |message| ExportFailure::Native { message };
+    let cancelled = || ExportFailure::Cancelled {
+        message: "Export cancelled".into(),
+    };
+    let duration_us = captured.document.duration_us();
+    let mut evaluator = SceneEvaluator::new(
+        captured.root.clone(),
+        captured.document.clone(),
+        captured.settings.width,
+        captured.settings.height,
+    )
+    .map_err(native)?
+    .with_decode_limit(export_decode_limit(
+        captured.settings.width,
+        captured.settings.height,
+        captured.settings.fps,
+    ))
+    .with_graphics_quality(graphics_quality)
+    .with_pinned_graphics(pinned.clone())
+    .with_transcripts(captured.inputs.transcripts.clone())
+    // The GPU converts frames to the encoder's YUV: a third of the bytes to read back and
+    // pipe, and no conversion on the CPU.
+    .with_nv12_output(true);
+    let mut session = FfmpegExport::begin_with_rate(
+        out,
+        captured.settings.width,
+        captured.settings.height,
+        captured.settings.fps,
+        0,
+        0,
+        captured.settings.rate_control(),
+        evaluator.output_format(),
+    )
+    .map_err(native)?;
+    let painter = evaluator.painter().map_err(native)?;
+    std::thread::scope(|scope| {
+        let (frames_out, to_write) = std::sync::mpsc::sync_channel::<VideoFrame>(2);
+        let writer = scope.spawn(move || -> Result<FfmpegExport, String> {
+            for frame in to_write {
+                session.write_video(&frame)?;
+                done.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(session)
+        });
+        let (scenes, to_draw) = std::sync::mpsc::sync_channel::<(Scene, u64)>(2);
+        let drawer = scope.spawn(move || -> Result<(), String> {
+            for (scene, pts_us) in to_draw {
+                let frame = draw(painter.compositor.as_ref(), painter.nv12, &scene, pts_us)?;
+                let started = std::time::Instant::now();
+                // A writer that stopped has dropped its end: its error comes when it is joined.
+                if frames_out.send(frame).is_err() {
+                    break;
+                }
+                crate::media::profile("export encode (waiting)", started);
+            }
+            Ok(())
+        });
+        let mut read = Ok(());
+        for index in range {
+            if stopped() {
+                read = Err(cancelled());
+                break;
+            }
+            let pts_us = frame_time_us(index, captured.settings.fps);
+            if pts_us >= duration_us {
+                break;
+            }
+            let scene = match evaluator.composed_scene(pts_us) {
+                Ok(scene) => scene,
+                Err(message) => {
+                    read = Err(native(message));
+                    break;
+                }
+            };
+            // Decoders for the cuts coming up start while this stretch is exported.
+            evaluator.prefetch(pts_us, EXPORT_PREFETCH_US);
+            let started = std::time::Instant::now();
+            // A thread that stopped has dropped its end: its error comes back when joined.
+            if scenes.send((scene, pts_us)).is_err() {
+                break;
+            }
+            crate::media::profile("export drawing (waiting)", started);
+        }
+        drop(scenes);
+        let drawn = drawer
+            .join()
+            .unwrap_or_else(|_| Err("The export's drawing stopped unexpectedly".into()));
+        let written = writer
+            .join()
+            .unwrap_or_else(|_| Err("The export writer stopped unexpectedly".into()));
+        read?;
+        drawn.map_err(native)?;
+        let session = written.map_err(native)?;
+        if stopped() {
+            return Err(cancelled());
+        }
+        session.finish().map_err(native)
+    })
+}
+
 struct TempGuard {
     path: PathBuf,
     keep: bool,
@@ -3646,201 +3817,103 @@ fn export_to_temp(
         ExportLogLevel::Info,
         format!("Writing {frames} frames"),
     ));
-    let (sample_rate, channels) = if mixer.has_audio() {
-        (SAMPLE_RATE, CHANNELS)
-    } else {
-        (0, 0)
-    };
-    let mut evaluator = SceneEvaluator::new(
-        captured.root.clone(),
-        captured.document.clone(),
-        captured.settings.width,
-        captured.settings.height,
-    )
-    .map_err(|message| ExportFailure::Native { message })?
-    .with_decode_limit(export_decode_limit(
-        captured.settings.width,
-        captured.settings.height,
-        captured.settings.fps,
-    ))
-    .with_graphics_quality(graphics_quality)
-    .with_pinned_graphics(pinned.renders.clone())
-    .with_transcripts(captured.inputs.transcripts.clone())
-    // The GPU converts frames to the encoder's YUV: a third of the bytes to read back and
-    // pipe, and no conversion on the CPU.
-    .with_nv12_output(true);
-    let mut session = FfmpegExport::begin_with_rate(
-        &captured.temp,
-        captured.settings.width,
-        captured.settings.height,
-        captured.settings.fps,
-        sample_rate,
-        channels,
-        captured.settings.rate_control(),
-        evaluator.output_format(),
-    )
-    .map_err(|message| ExportFailure::Native { message })?;
-
-    // The encoder is fed on a thread of its own, a couple of frames behind: while it takes
-    // one frame, the next is decoded and composited.
-    let (jobs, queue) = std::sync::mpsc::sync_channel::<WriteJob>(2);
-    let writer = std::thread::Builder::new()
-        .name("aeroedits-export-writer".into())
-        .spawn(move || -> Result<FfmpegExport, String> {
-            for job in queue {
-                match job {
-                    WriteJob::Video(frame) => session.write_video(&frame)?,
-                    WriteJob::Audio(pcm) => session.write_audio(&pcm)?,
-                }
-            }
-            Ok(session)
-        })
-        .map_err(|e| ExportFailure::Native {
-            message: format!("Could not start the export writer: {e}"),
-        })?;
-    // Frames are drawn on a thread of their own too (EXP-1): while the GPU draws one, the
-    // next is decoded, so neither waits for the other.
-    let painter = evaluator
-        .painter()
-        .map_err(|message| ExportFailure::Native { message })?;
-    let (scenes, to_draw) = std::sync::mpsc::sync_channel::<DrawJob>(2);
-    let drawer = std::thread::Builder::new()
-        .name("aeroedits-export-drawer".into())
-        .spawn(move || -> Result<(), String> {
-            for job in to_draw {
-                let job = match job {
-                    DrawJob::Scene(scene, pts_us) => WriteJob::Video(draw(
-                        painter.compositor.as_ref(),
-                        painter.nv12,
-                        &scene,
-                        pts_us,
-                    )?),
-                    DrawJob::Audio(pcm) => WriteJob::Audio(pcm),
-                };
-                let started = std::time::Instant::now();
-                // A writer that stopped has dropped its end: its error comes when it is joined.
-                if jobs.send(job).is_err() {
-                    break;
-                }
-                crate::media::profile("export encode (waiting)", started);
-            }
-            Ok(())
-        })
-        .map_err(|e| ExportFailure::Native {
-            message: format!("Could not start the export's drawing: {e}"),
-        })?;
-    // Stops both threads and gives back the writer's session, or the error that stopped them.
-    let stop = |scenes: std::sync::mpsc::SyncSender<DrawJob>,
-                drawer: std::thread::JoinHandle<Result<(), String>>,
-                writer: std::thread::JoinHandle<Result<FfmpegExport, String>>| {
-        drop(scenes);
-        let drawn = drawer
-            .join()
-            .map_err(|_| "The export's drawing stopped unexpectedly".to_string());
-        // The drawing thread is gone, so the writer has no more work and ends.
-        let written = writer
-            .join()
-            .map_err(|_| "The export writer stopped unexpectedly".to_string())?;
-        drawn??;
-        written
-    };
-    let cancelled = || ExportFailure::Cancelled {
-        message: "Export cancelled".into(),
-    };
-    // The sound is mixed ahead on its own thread as well. It ends when the export drops `sound`.
-    let total_audio = mixer.total_frames;
-    let (mixed, sound) = std::sync::mpsc::sync_channel::<Result<Vec<i16>, String>>(8);
-    if channels > 0 {
-        std::thread::Builder::new()
-            .name("aeroedits-export-mixer".into())
-            .spawn(move || {
-                let mut at = 0;
-                while at < total_audio {
-                    let count = CHUNK_FRAMES.min((total_audio - at) as usize);
-                    let chunk = mixer.read_frames(at, count);
-                    let failed = chunk.is_err();
-                    if mixed.send(chunk).is_err() || failed {
-                        break;
-                    }
-                    at += count as u64;
-                }
-            })
-            .map_err(|e| ExportFailure::Native {
-                message: format!("Could not start the export's sound: {e}"),
-            })?;
+    let channels = if mixer.has_audio() { CHANNELS } else { 0 };
+    // The video in pieces made at the same time (EXP-2), each on its own decoders, drawing and
+    // encoder; the sound mixed once for the whole, beside them.
+    let pieces = pieces_of(frames, captured.settings.fps);
+    if pieces.len() > 1 {
+        note(ExportNote::Line(
+            ExportLogLevel::Info,
+            format!("In {} pieces made at the same time", pieces.len()),
+        ));
     }
-
-    let mut audio_frame = 0u64;
-    let mut written = Ok(());
-    for index in 0..frames {
-        if cancel.load(Ordering::SeqCst) {
-            drop(stop(scenes, drawer, writer));
-            return Err(cancelled());
+    let leftovers = Leftovers(
+        (0..pieces.len())
+            .map(|i| sibling_of(&captured.temp, &format!(".piece{i}.mp4")))
+            .chain([sibling_of(&captured.temp, ".audio.pcm")])
+            .collect(),
+    );
+    let piece_files = &leftovers.0[..pieces.len()];
+    let pcm_path = &leftovers.0[pieces.len()];
+    let failed = AtomicBool::new(false);
+    let done = std::sync::atomic::AtomicU32::new(0);
+    let most_decoders = std::sync::atomic::AtomicUsize::new(0);
+    let stopped = || cancel.load(Ordering::SeqCst) || failed.load(Ordering::SeqCst);
+    let results: Vec<Result<(), ExportFailure>> = std::thread::scope(|scope| {
+        let mut work = Vec::new();
+        for (range, out) in pieces.iter().zip(piece_files) {
+            let (range, pinned) = (range.clone(), &pinned.renders);
+            let (failed, done, stopped) = (&failed, &done, &stopped);
+            work.push(scope.spawn(move || {
+                let result = write_piece(
+                    captured,
+                    range,
+                    out,
+                    graphics_quality,
+                    pinned,
+                    stopped,
+                    done,
+                );
+                if result.is_err() {
+                    failed.store(true, Ordering::SeqCst);
+                }
+                result
+            }));
         }
-        let pts_us = frame_time_us(index, captured.settings.fps);
-        if pts_us >= duration_us {
-            break;
-        }
-        let scene = match evaluator.composed_scene(pts_us) {
-            Ok(scene) => scene,
-            Err(message) => {
-                drop(stop(scenes, drawer, writer));
-                return Err(ExportFailure::Native { message });
-            }
-        };
-        // Decoders for the cuts coming up start while this stretch is exported.
-        evaluator.prefetch(pts_us, EXPORT_PREFETCH_US);
-        let started = std::time::Instant::now();
-        // A thread that stopped has dropped its end: its error comes back when it is joined.
-        if scenes.send(DrawJob::Scene(scene, pts_us)).is_err() {
-            break;
-        }
-        crate::media::profile("export drawing (waiting)", started);
-        let started = std::time::Instant::now();
         if channels > 0 {
-            // Audio runs a second ahead of video.
-            let end = ((index as u128 + 1) * SAMPLE_RATE as u128 / captured.settings.fps as u128)
-                as u64
-                + SAMPLE_RATE as u64;
-            let end = end.min(total_audio);
-            while audio_frame < end && written.is_ok() {
-                if cancel.load(Ordering::SeqCst) {
-                    drop(stop(scenes, drawer, writer));
-                    return Err(cancelled());
+            let (mixer, failed, stopped) = (&mixer, &failed, &stopped);
+            work.push(scope.spawn(move || {
+                let result = write_pcm(mixer, pcm_path, stopped);
+                if result.is_err() {
+                    failed.store(true, Ordering::SeqCst);
                 }
-                let chunk = sound
-                    .recv()
-                    .unwrap_or_else(|_| Err("The export's sound stopped unexpectedly".into()));
-                let chunk = match chunk {
-                    Ok(chunk) => chunk,
-                    Err(message) => {
-                        drop(stop(scenes, drawer, writer));
-                        return Err(ExportFailure::Io { message });
-                    }
-                };
-                audio_frame += (chunk.len() / CHANNELS as usize) as u64;
-                if scenes.send(DrawJob::Audio(chunk)).is_err() {
-                    written = Err(());
-                }
-            }
+                result
+            }));
         }
-        crate::media::profile("export audio", started);
-        if written.is_err() {
-            break;
+        while work.iter().any(|w| !w.is_finished()) {
+            on_progress(done.load(Ordering::SeqCst).min(frames), frames);
+            most_decoders.fetch_max(crate::media::ffmpeg::open_decoders(), Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        on_progress(index + 1, frames);
-    }
-    let session =
-        stop(scenes, drawer, writer).map_err(|message| ExportFailure::Native { message })?;
-    let started = std::time::Instant::now();
-    session
-        .finish()
-        .map_err(|message| ExportFailure::Native { message })?;
+        work.into_iter()
+            .map(|w| {
+                w.join().unwrap_or_else(|_| {
+                    Err(ExportFailure::Native {
+                        message: "A piece of the export stopped unexpectedly".into(),
+                    })
+                })
+            })
+            .collect()
+    });
     if cancel.load(Ordering::SeqCst) {
         return Err(ExportFailure::Cancelled {
             message: "Export cancelled".into(),
         });
     }
+    // The first real failure, not the pieces stopped because of it.
+    if let Some(failure) = results
+        .into_iter()
+        .filter_map(Result::err)
+        .find(|f| !matches!(f, ExportFailure::Cancelled { .. }))
+    {
+        return Err(failure);
+    }
+    on_progress(frames, frames);
+    note(ExportNote::Line(
+        ExportLogLevel::Info,
+        format!(
+            "At most {} decoders were open",
+            most_decoders.load(Ordering::SeqCst)
+        ),
+    ));
+    let started = std::time::Instant::now();
+    crate::media::ffmpeg::join_export(
+        piece_files,
+        (channels > 0).then_some((pcm_path.as_path(), SAMPLE_RATE, CHANNELS)),
+        &captured.temp,
+    )
+    .map_err(|message| ExportFailure::Native { message })?;
+    drop(leftovers);
     crate::media::profile("export finish", started);
     let started = std::time::Instant::now();
     let actual_duration =
@@ -4025,6 +4098,11 @@ fn move_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    thread_local! {
+        /// Makes this thread's exports in this many pieces, whatever their length.
+        pub(super) static FORCE_PIECES: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+    }
+
     /// The recorder starts a new file every 55 s, a frame or two after the last: the camera
     /// keeps its picture there, and still leaves when it really was off.
     #[test]
@@ -4946,6 +5024,137 @@ mod tests {
             "level {level} after the cut, expected about {expected}"
         );
         crate::media::release_decoders();
+    }
+
+    /// An export in pieces has the frames and the sound of one made whole (EXP-2).
+    #[test]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        ignore = "needs a GPU adapter and FFmpeg; run with --ignored on a machine that has them"
+    )]
+    fn gpu_an_export_in_pieces_has_the_frames_of_one_made_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, mut reader) = opened(&project_with_tracks(dir.path(), true));
+        reader.ripple_cuts(0, &[(500_000, 1_200_000)]).unwrap();
+        let document = reader.history().current.clone();
+        let made = |pieces: u32, name: &str| {
+            FORCE_PIECES.with(|n| n.set(Some(pieces)));
+            let out = export(&root, document.clone(), small());
+            FORCE_PIECES.with(|n| n.set(None));
+            let kept = dir.path().join(name);
+            fs::rename(&out, &kept).unwrap();
+            crate::media::release_decoders();
+            kept
+        };
+        let whole = made(1, "whole.mp4");
+        let pieces = made(3, "pieces.mp4");
+        assert_eq!(pieces_of(39, 30).len(), 1, "a short export stays whole");
+        assert_eq!(pieces_of(1800, 30), vec![0..900, 900..1800]);
+        assert_eq!(
+            media_duration_us(&pieces).unwrap(),
+            media_duration_us(&whole).unwrap()
+        );
+        let count = |path: &Path| {
+            let out = std::process::Command::new(crate::media::ffmpeg::ffprobe_path().unwrap())
+                .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+                .args(["-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"])
+                .arg(path)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        assert_eq!(count(&pieces), count(&whole));
+        let leftovers: Vec<_> = fs::read_dir(dir.path().join("projects"))
+            .unwrap()
+            .flat_map(|e| fs::read_dir(e.unwrap().path()).into_iter().flatten())
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.contains(".piece") || n.contains(".pcm"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        // Every frame shows the same picture, give or take the encoder.
+        for index in 0..39u32 {
+            let at = frame_time_us(index, 30);
+            let (a, b) = (
+                crate::media::ffmpeg::decode_bgra(&whole, at).unwrap(),
+                crate::media::ffmpeg::decode_bgra(&pieces, at).unwrap(),
+            );
+            let diff = a
+                .data
+                .iter()
+                .zip(b.data.iter())
+                .map(|(x, y)| x.abs_diff(*y) as u64)
+                .sum::<u64>() as f64
+                / a.data.len() as f64;
+            assert!(diff < 2.0, "frame {index}: {diff:.2} apart on average");
+        }
+        crate::media::release_decoders();
+    }
+
+    /// Times an export of a long video whole and in pieces:
+    /// `AEROEDITS_PIECES_PROBE=<seconds> cargo test --lib pieces_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn pieces_probe() {
+        use crate::sequence::edit::SequenceEdit;
+        let Ok(seconds) = std::env::var("AEROEDITS_PIECES_PROBE") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (root, mut reader) = opened(&screen_and_mic_project(dir.path()));
+        let video = dir.path().join("long.mp4");
+        let status = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap())
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc2=size=1280x720:rate=30:duration={seconds}"))
+            .args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:duration={seconds}"))
+            .args([
+                "-c:v", "libx264", "-preset", "veryfast", "-g", "60", "-pix_fmt", "yuv420p",
+            ])
+            .args(["-c:a", "aac", "-shortest"])
+            .arg(&video)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let summary = reader.import_media(0, &[video]).unwrap();
+        let id = summary.assets.last().unwrap().id.clone();
+        edit(
+            &mut reader,
+            SequenceEdit::AddTrack {
+                track_kind: crate::sequence::TrackKind::Video,
+            },
+        );
+        let v2 = track_id(&reader, "V2");
+        edit(
+            &mut reader,
+            SequenceEdit::PlaceAsset {
+                asset_id: id,
+                at_us: 0,
+                track_id: Some(v2),
+                streams: vec![],
+                range: None,
+            },
+        );
+        let document = reader.history().current.clone();
+        let settings = ExportSettings {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            ..ExportSettings::default()
+        };
+        for pieces in std::env::var("AEROEDITS_PIECES").map_or(vec![1, 2, 3, 1, 2, 3], |p| {
+            p.split(",").map(|n| n.parse().unwrap()).collect()
+        }) {
+            FORCE_PIECES.with(|n| n.set(Some(pieces)));
+            let started = std::time::Instant::now();
+            let out = export(&root, document.clone(), settings.clone());
+            eprintln!(
+                "{pieces} piece(s): {:.1} s for {:.1} s of video",
+                started.elapsed().as_secs_f64(),
+                media_duration_us(&out).unwrap() as f64 / 1e6
+            );
+            fs::remove_file(out).unwrap();
+            crate::media::release_decoders();
+        }
     }
 
     /// The webview preview path: small canvas, capped decode, JPEG out.

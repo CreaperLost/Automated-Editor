@@ -1278,6 +1278,21 @@ export interface StylesView {
   folder: string;
   /** The open project's imported .cube LUTs (FX-5). */
   luts?: string[];
+  /** Styles removed, the newest first; each can be brought back (ORG-2). */
+  removed?: Removed[];
+}
+
+/** A removed preset or style, kept so it can be brought back (ORG-2). */
+export interface Removed {
+  id: string;
+  name: string;
+  removedAt: string;
+}
+
+/** What the built-in a saved preset was copied from changed since (ORG-2). */
+export interface PresetNewer {
+  builtin: string;
+  parts: { part: string; label: string; /** The saved preset changed it too: taken only when asked. */ yours: boolean }[];
 }
 
 /** A colour grade (FX-5): all 0 and no LUT is the picture as filmed. */
@@ -1393,6 +1408,10 @@ export interface PresetsView {
    *  `shorts` for shorts made from a take, `clips` for clips cut from the video. */
   shortLooks: Partial<Record<"shorts" | "clips", Record<string, unknown>>>;
   folder: string;
+  /** Saved presets whose built-in changed since they were copied, by name (ORG-2). */
+  newer?: Record<string, PresetNewer>;
+  /** Presets removed, the newest first; each can be brought back. */
+  removed?: Removed[];
 }
 
 /** Something the check of a finished export's file found. */
@@ -1835,6 +1854,22 @@ export interface Photo {
   topic?: string;
   /** The character it shows from several sides, when it is a character sheet. */
   sheet?: string;
+}
+
+/** A YouTube channel's latest videos, to pick thumbnails from (PUB-3). */
+export interface Channel {
+  name: string;
+  videos: ChannelVideo[];
+}
+
+export interface ChannelVideo {
+  id: string;
+  title: string;
+  /** When it came out (RFC 3339). */
+  published: string;
+  views?: number;
+  /** A small thumbnail to pick by. */
+  preview: string;
 }
 
 /** A character to draw from several sides on one gray picture. */

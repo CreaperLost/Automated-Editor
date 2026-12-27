@@ -30,6 +30,11 @@ pub struct PresetsView {
     /// graphic places are its own and left out.
     pub short_looks: Map<String, Value>,
     pub folder: String,
+    /// The user's presets whose built-in changed since they were copied from it, by name
+    /// (ORG-2).
+    pub newer: std::collections::BTreeMap<String, store::Newer>,
+    /// Presets removed, the newest first; each can be brought back.
+    pub removed: Vec<crate::style::removed::Removed>,
 }
 
 /// A preset's short look without what is always a short's own.
@@ -75,8 +80,14 @@ pub fn presets_impl(
         };
     // Made before a preset of the user's own is saved, so "Open the presets folder" has one.
     let _ = std::fs::create_dir_all(store::dir());
+    let presets = store::list();
+    let newer = presets
+        .iter()
+        .filter(|p| !preset::is_builtin(&p.name))
+        .filter_map(|p| store::newer(&p.name).map(|n| (p.name.clone(), n)))
+        .collect();
     Ok(PresetsView {
-        presets: store::list().iter().map(preset::view).collect(),
+        presets: presets.iter().map(preset::view).collect(),
         project_preset,
         shorts_preset,
         clips_preset,
@@ -85,6 +96,8 @@ pub fn presets_impl(
         inherited,
         short_looks,
         folder: store::dir().display().to_string(),
+        newer,
+        removed: store::removed(),
     })
 }
 
@@ -304,6 +317,9 @@ pub fn preset_save_from_project_impl(
         rules: current.rules.clone(),
         preset: next,
     })?;
+    if fresh {
+        store::record_copy(&target, &current.name)?;
+    }
     commit(state, &project_handle, expected_revision, |document| {
         let mut next = preset::switch(document, &target)?;
         next.preset = target.clone();
@@ -313,12 +329,67 @@ pub fn preset_save_from_project_impl(
 }
 
 /// Saves a preset as written (the editor's method and rules editor, agents' choices). Projects
-/// following it follow the new values; the open one redraws.
-pub fn preset_save_impl(state: &AppState, input: store::PresetInput) -> Result<PresetView, String> {
+/// following it follow the new values; the open one redraws. `from`: the preset a new one is
+/// a copy of, so it can say later when its built-in is newer.
+pub fn preset_save_impl(
+    state: &AppState,
+    input: store::PresetInput,
+    from: Option<String>,
+) -> Result<PresetView, String> {
     let before = changes_before(state, input.previous.as_deref().unwrap_or(&input.name));
     let saved = store::save(&input)?;
+    if let (None, Some(from)) = (&input.previous, from) {
+        store::record_copy(&saved.name, &from)?;
+    }
     follow(state, before);
     Ok(preset::view(&saved))
+}
+
+/// What taking a built-in's changes did.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenView {
+    pub preset: PresetView,
+    /// The parts taken, in plain words.
+    pub taken: Vec<String>,
+}
+
+/// Takes into the user's preset `name` what its built-in changed since it was copied (ORG-2):
+/// `parts` by name, or every changed part the preset didn't change itself. A new version, so
+/// it can be restored; projects following it follow, the open one redraws.
+pub fn preset_take_builtin_impl(
+    state: &AppState,
+    name: String,
+    parts: Option<Vec<String>>,
+) -> Result<TakenView, String> {
+    let before = changes_before(state, &name);
+    let (saved, taken) = store::take_builtin(&name, parts.as_deref())?;
+    follow(state, before);
+    Ok(TakenView {
+        preset: preset::view(&saved),
+        taken,
+    })
+}
+
+/// Brings a removed preset back (ORG-2). A project that followed it follows it again.
+pub fn preset_bring_back_impl(state: &AppState, id: String) -> Result<PresetView, String> {
+    let name = store::removed()
+        .into_iter()
+        .find(|r| r.id == id)
+        .map(|r| r.name)
+        .unwrap_or_default();
+    // The open project still names it, read against Tutorial meanwhile.
+    let before = {
+        let opened = state.opened_project.lock();
+        opened.as_ref().and_then(|reader| {
+            let document = reader.document();
+            (!name.is_empty() && document.preset.eq_ignore_ascii_case(&name))
+                .then(|| preset::stored(document).ok())?
+        })
+    };
+    let back = store::bring_back(&id)?;
+    follow(state, before);
+    Ok(preset::view(&back))
 }
 
 /// Makes an earlier version of preset `name` the current one, as a new version. Projects
@@ -419,6 +490,9 @@ pub fn preset_patch_impl(
         method,
         rules,
     })?;
+    if copy.is_some() {
+        store::record_copy(&target, &current.name)?;
+    }
     follow(state, before);
     // The open project follows the copy of the preset it followed.
     if copy.is_some() {

@@ -24,7 +24,7 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) |
 | 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | [TRK-1 to TRK-7](transition-to-aero-studio.md#trk), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
+| 9. Ideas and research | [TRK-3 to TRK-5, TRK-7](transition-to-aero-studio.md#trk) (TRK-1, 2 and 6 [built 27 Dec](architecture.md#trk-built)), [STU-6](transition-to-aero-studio.md#stu-6), [STU-7](transition-to-aero-studio.md#stu-7) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -81,12 +81,8 @@ First candidates to move into the app:
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. The app knows what a cut made stale, and says so or redoes it. (A chapter or part set on a cut word already moves.)
 9. The closing summary is written by the app from its own history.
-<<<<<<< HEAD
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
-=======
-10. Freeze frames in the hype pass become a preset choice, off in GTA 6.
 11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.
->>>>>>> origin/main
 
 Stays with the agent: what is a myth and its verdict, what is funny, which graphic fits an idea,
 George's notes, looking at the frames. After the talk: one piece per PR, each deleting the text it
@@ -106,11 +102,16 @@ likes at least as much, with a test for each rule moved.
     show only on the Faceless screen; they move into the faceless tab when that is made.
   - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
     `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
-  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
-    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
-  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
-    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
-  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
+  - **Done 26 Dec (branch `claude/project-thread-68bufb`), the parts that need no answer from George:** numbered copies
+    came from the Style panel: the first change to a built-in made "My gta 6 2", the panel snapped back to the built-in
+    while that saved, and the next change made "My gta 6 3" with the same settings. Later changes now go into the first
+    copy, and an agent's copy of a built-in that matches one of the user's styles is that style. A copy of a built-in
+    keeps the built-in as it was (`builtin.json`); the preset's page says what the built-in changed since and takes it
+    as a new version (parts the user also changed only one by one). Removed presets and styles are set aside
+    (`.removed/`, last 50) and come back from "Removed presets" / "Removed styles" with their versions and old names.
+    George's existing copies predate `builtin.json`, so they show nothing newer.
+  - **Left, on the PC with George:** back up and remove his old copies and move the GTA 6 project; go through his
+    styles with pictures; the faceless presets' place.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 
 <a id="res"></a>
@@ -120,7 +121,7 @@ likes at least as much, with a test for each rule moved.
   closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
   (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
-RES-7, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
+RES-11 is in [Later](#later). RES-12, the one that hurt in that run, is [built](architecture.md#res-12) (27 Dec).
 
 ## Agent quality
 
@@ -148,11 +149,8 @@ RES-7, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
 
 ## Gaming
 
-- <a id="exp-2"></a>**EXP-2, export in pieces (M). Later (George, 26 Dec).** Reading, drawing, sound and encoding overlap now
-  ([EXP-1](architecture.md#exp-1-built)), but the video is still read one frame after another: the GTA 6 myths video ran at 40 to 50 frames a second on an RTX 3060 with the card about a
-  quarter busy. Wanted: two or three stretches of the video made at the same time, each cut at a keyframe, joined without encoding
-  again; the sound made once for the whole. Watch the joins, the number of decoders open and the memory. Done when the file has the
-  same frames as today's and takes clearly less time.
+- <a id="exp-2"></a>**EXP-2, export in pieces (M).** [Built](architecture.md#exp-2-built) 27 Dec. Left: George times one minute of the GTA 6
+  myths edit on his PC against EXP-1's 70 to 74 s, and says if the join is clean. The cloud has no GPU or hardware encoder, so it can't show the gain.
 - <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
   GTA 6 edit on George's PC, compared frame by frame.
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George
@@ -208,7 +206,7 @@ George's go came on 25 December: first the menu, then recording in the app.
   - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
     Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
     thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
-  - Fill the styles to copy from a whole channel (one video's link and files work).
+  - A channel's link in Grab (26 Dec, built): try it on a channel he copies from, and say whether its latest 15 videos are enough or the most watched are wanted.
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.
 - <a id="pub-2"></a>**PUB-2, uploads.** The first private upload worked on 23 Dec. Left: a scheduled one, and a retry and
@@ -256,15 +254,12 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="eval-3"></a>**EVAL-3:** the test edit driven by a free local model on George's RTX 3060, with a list of what trips it (S-M).
 - <a id="gen-6"></a>**GEN-6:** AI shots on the user's own footage: light, background, a second angle. Price and one sample first.
   Waits for George (L).
-- <a id="res-9"></a>**RES-9:** read an edit made by hand (Premiere, Final Cut or OTIO file) for exact cuts, sound and music levels (S-M).
 - <a id="kit-8"></a>**KIT-8:** a folder of HTML graphics turned into parts. [Built](architecture.md#kit-8), never run on
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
-  - <a id="res-7"></a>**RES-7:** a new song made as loud as the old one, measured on a split music track (S).
   - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
     [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
     rules tried for them lost real caption words (M).
-  - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
@@ -386,6 +381,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
 - **Graphics for the export leave the list when done (26 Dec).** Needs the next installer. The list of background work
   could keep "Drawing graphic 1 of 1 for the export, 0%" after every graphic was drawn. Does the line go away by itself
   now? On `claude/sound-tags`.
+- **A reference video's sound, split (27 Dec, [RES-7](architecture.md#res-7), [RES-12](architecture.md#res-12)).** Needs the
+  next installer. Ask your agent to read the sound of a gaming video you studied, with `split` (a one-time download of
+  447 MB, read again even if you have the old effects model). Are the new songs where you hear one start, and are the
+  sounds it calls the edit's the ones the editor added?
 - **Home (STU-2).** Start the app. Is each video at the right stage, and does its button lead where you expect? Open one,
   click the house in the side bar, then the scissors: is the edit exactly as you left it?
   [Where each old button went](transition-to-aero-studio.md#where-it-went).

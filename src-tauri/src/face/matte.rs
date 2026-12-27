@@ -949,6 +949,7 @@ mod tests {
             dir.path(),
             &asset,
             &stream,
+            &[(0, u64::MAX)],
             model.as_mut(),
             &cancel,
             &mut |_| {},

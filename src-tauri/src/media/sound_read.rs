@@ -2,7 +2,9 @@
 //! voice is, whether a bed (music or another steady sound) plays, how far under the voice it
 //! sits, whether it ducks while someone speaks, and where short sounds hit. It splits nothing:
 //! levels come from the sound as it is, in 20 ms frames, against when the transcript says
-//! someone speaks. A bed is measured where nobody speaks and in the dips between words.
+//! someone speaks. A bed is measured where nobody speaks and in the dips between words. When
+//! the sound is split ([`super::sound_split`]), the music's own level and the effects alone
+//! take over.
 use crate::tied::Tied;
 use std::io::Read;
 use std::path::Path;
@@ -55,10 +57,28 @@ pub struct Reading {
     /// Whether the hits come from the sound effects alone, split from the voice and music
     /// ([`Reading::split`]), not from jumps in the whole sound.
     pub split: bool,
-    /// Where the bed changes (a new song, a drop, a build): when, and how far its level moved
-    /// (dB, + louder). Read from its level away from speech only, so a duck is not a change,
-    /// and a new song as loud as the old one is not found.
-    pub changes: Vec<(u64, f32)>,
+    /// Where the bed changes (a new song, a drop, a build). Read from its level away from
+    /// speech only, so a duck is not a change; a new song as loud as the old one is found only
+    /// in the split music.
+    pub changes: Vec<Change>,
+    /// The music alone, when the sound is split.
+    pub music: Option<MusicLevels>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub at_us: u64,
+    /// How far the level moved (dB, + louder).
+    pub moved_db: f32,
+    /// Whether the split music says a new song starts (its beat or its sound changes).
+    pub new_song: bool,
+}
+
+/// The split music's median level while someone speaks and in the pauses (dBFS).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MusicLevels {
+    pub speech_db: Option<f32>,
+    pub pause_db: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,9 +92,11 @@ pub struct Hit {
 }
 
 impl Reading {
-    /// Takes the hits from the video's sound effects alone ([`super::sound_split`]).
-    pub fn split(&mut self, effects: &[super::sound_split::Effect], speech: &[(u64, u64)]) {
-        self.hits = effects
+    /// Takes the hits from the video's sound effects alone and the bed's levels and changes from
+    /// its music alone ([`super::sound_split`]).
+    pub fn split(&mut self, split: &super::sound_split::Split, speech: &[(u64, u64)]) {
+        self.hits = split
+            .effects
             .iter()
             .map(|e| Hit {
                 at_us: e.at_us,
@@ -84,19 +106,66 @@ impl Reading {
             })
             .collect();
         self.split = true;
+        let levels = &split.music.levels;
+        let at = |i: usize| self.from_us + i as u64 * FRAME_US;
+        let (voiced, paused) = by_speech(levels, self.from_us, speech);
+        let median = |v: &Vec<f32>| enough(v).then(|| percentile(v, 0.5));
+        self.music = Some(MusicLevels {
+            speech_db: median(&voiced),
+            pause_db: median(&paused),
+        });
+        let near = |t: u64| near_speech(t, speech);
+        self.changes = bed_changes(levels, self.from_us, &self.bed, &near);
+        for &song in &split.music.songs {
+            match self
+                .changes
+                .iter_mut()
+                .find(|c| c.at_us.abs_diff(song) < CHANGE_GAP_US)
+            {
+                Some(change) => change.new_song = true,
+                None => {
+                    // How far the level moved across it, away from speech.
+                    let side = |from: u64, to: u64| {
+                        let clear: Vec<f32> = (0..levels.len())
+                            .filter(|&i| (from..to).contains(&at(i)) && !near(at(i)))
+                            .map(|i| levels[i])
+                            .collect();
+                        (!clear.is_empty()).then(|| percentile(&clear, 0.5))
+                    };
+                    let span = CHANGE_SIDE as u64 * STEP as u64 * FRAME_US;
+                    let moved = side(song, song + span)
+                        .zip(side(song.saturating_sub(span), song))
+                        .map_or(0.0, |(after, before)| after - before);
+                    self.changes.push(Change {
+                        at_us: song,
+                        moved_db: moved,
+                        new_song: true,
+                    });
+                }
+            }
+        }
+        self.changes.sort_by_key(|c| c.at_us);
     }
 
     /// How far under the voice the bed sits: in the dips between words if they show it, else
     /// in the pauses.
+    /// With the music split, its own level while someone speaks.
     pub fn bed_under_voice_db(&self) -> Option<f32> {
         let voice = self.voice_db?;
-        let bed = self.dip_db.or(self.pause_db)?;
+        let bed = match &self.music {
+            Some(music) => music.speech_db?,
+            None => self.dip_db.or(self.pause_db)?,
+        };
         (bed > BED_FLOOR_DB).then_some(voice - bed)
     }
 
-    /// How much the bed is lowered while someone speaks: the pauses against the dips.
+    /// How much the bed is lowered while someone speaks: the pauses against the dips, or the
+    /// split music's pauses against its level under speech.
     pub fn ducks_db(&self) -> Option<f32> {
-        let (pause, dip) = (self.pause_db?, self.dip_db?);
+        let (pause, dip) = match &self.music {
+            Some(music) => (music.pause_db?, music.speech_db?),
+            None => (self.pause_db?, self.dip_db?),
+        };
         (pause > BED_FLOOR_DB).then_some(pause - dip)
     }
 }
@@ -158,23 +227,7 @@ pub fn read(
 pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
     let at = |i: usize| from_us + i as u64 * FRAME_US;
     let speaking = |t: u64| speech.iter().any(|&(a, b)| t >= a && t < b);
-    let near_speech = |t: u64| {
-        speech
-            .iter()
-            .any(|&(a, b)| t + PAUSE_GAP_US >= a && t < b + PAUSE_GAP_US)
-    };
-    let mut voiced = Vec::new();
-    let mut paused = Vec::new();
-    for (i, &level) in levels.iter().enumerate() {
-        let t = at(i);
-        if speaking(t) {
-            voiced.push(level);
-        } else if !near_speech(t) {
-            paused.push(level);
-        }
-    }
-    // At least a quarter second of each to say anything.
-    let enough = |v: &Vec<f32>| v.len() * FRAME_US as usize >= 250_000;
+    let (voiced, paused) = by_speech(levels, from_us, speech);
     let voice_db = enough(&voiced).then(|| percentile(&voiced, 0.5));
     let pause_db = enough(&paused).then(|| percentile(&paused, 0.5));
     let dip_db = voice_db.and_then(|voice| {
@@ -230,7 +283,7 @@ pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
         }
         i += 1;
     }
-    let changes = bed_changes(levels, from_us, &bed, &|t| near_speech(t));
+    let changes = bed_changes(levels, from_us, &bed, &|t| near_speech(t, speech));
     Reading {
         from_us,
         to_us: at(levels.len()),
@@ -241,7 +294,35 @@ pub fn analyse(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> Reading {
         hits,
         split: false,
         changes,
+        music: None,
     }
+}
+
+/// The frames of `levels` while someone speaks, and those in pauses (clear of speech by
+/// [`PAUSE_GAP_US`]).
+fn by_speech(levels: &[f32], from_us: u64, speech: &[(u64, u64)]) -> (Vec<f32>, Vec<f32>) {
+    let mut voiced = Vec::new();
+    let mut paused = Vec::new();
+    for (i, &level) in levels.iter().enumerate() {
+        let t = from_us + i as u64 * FRAME_US;
+        if speech.iter().any(|&(a, b)| t >= a && t < b) {
+            voiced.push(level);
+        } else if !near_speech(t, speech) {
+            paused.push(level);
+        }
+    }
+    (voiced, paused)
+}
+
+fn near_speech(t: u64, speech: &[(u64, u64)]) -> bool {
+    speech
+        .iter()
+        .any(|&(a, b)| t + PAUSE_GAP_US >= a && t < b + PAUSE_GAP_US)
+}
+
+/// At least a quarter second of frames to say anything.
+fn enough(v: &[f32]) -> bool {
+    v.len() * FRAME_US as usize >= 250_000
 }
 
 /// Where the bed's level away from speech moves by `CHANGE_DB` or more and stays: each half
@@ -252,7 +333,7 @@ fn bed_changes(
     from_us: u64,
     bed: &[(u64, u64)],
     near_speech: &dyn Fn(u64) -> bool,
-) -> Vec<(u64, f32)> {
+) -> Vec<Change> {
     let at = |i: usize| from_us + i as u64 * FRAME_US;
     let floors: Vec<Option<f32>> = (0..levels.len() / STEP)
         .map(|step| {
@@ -267,7 +348,7 @@ fn bed_changes(
         let measured: Vec<f32> = floors[range].iter().flatten().copied().collect();
         (measured.len() >= CHANGE_SIDE_MEASURED).then(|| percentile(&measured, 0.5))
     };
-    let mut found: Vec<(u64, f32)> = Vec::new();
+    let mut found: Vec<Change> = Vec::new();
     for step in CHANGE_SIDE..floors.len().saturating_sub(CHANGE_SIDE - 1) {
         let (a, b) = (
             at((step - CHANGE_SIDE) * STEP),
@@ -287,13 +368,18 @@ fn bed_changes(
             continue;
         }
         let t = at(step * STEP);
+        let change = Change {
+            at_us: t,
+            moved_db: moved,
+            new_song: false,
+        };
         match found.last_mut() {
-            Some(last) if t - last.0 < CHANGE_GAP_US => {
-                if moved.abs() > last.1.abs() {
-                    *last = (t, moved);
+            Some(last) if t - last.at_us < CHANGE_GAP_US => {
+                if moved.abs() > last.moved_db.abs() {
+                    *last = change;
                 }
             }
-            _ => found.push((t, moved)),
+            _ => found.push(change),
         }
     }
     found
@@ -390,9 +476,13 @@ mod tests {
         let read = analyse(&levels, 0, &speech);
         assert_eq!(read.bed, vec![(0, 24_000_000)]);
         assert_eq!(read.changes.len(), 1, "{:?}", read.changes);
-        let (at, moved) = read.changes[0];
+        let Change {
+            at_us: at,
+            moved_db: moved,
+            new_song,
+        } = read.changes[0];
         assert!((10_000_000..=14_000_000).contains(&at), "{at}");
-        assert_eq!(moved, -10.0);
+        assert_eq!((moved, new_song), (-10.0, false));
         // A steady bed ducked under speech: no change.
         let steady = frames(24.0, |t, _| {
             let talking = speech
@@ -405,5 +495,64 @@ mod tests {
             }
         });
         assert!(analyse(&steady, 0, &speech).changes.is_empty());
+    }
+    /// With the music split, the bed is measured on it: its level under speech gives how far
+    /// under the voice it sits and its pauses the ducking, a level change it makes is marked a
+    /// new song when the split music says so, and a new song as loud as the old one is found.
+    #[test]
+    fn the_split_music_gives_the_bed_and_its_new_songs() {
+        use super::super::sound_split::{Effect, Music, Split};
+        let speech: Vec<(u64, u64)> = (0..10)
+            .map(|n| (1_000_000 + n * 4_000_000, 3_000_000 + n * 4_000_000))
+            .collect();
+        let talking = |t: f64| {
+            speech
+                .iter()
+                .any(|&(a, b)| t >= a as f64 / 1e6 && t < b as f64 / 1e6)
+        };
+        // The mix: a voice at -18 and the bed at -24 in the pauses.
+        let mix = frames(40.0, |t, _| if talking(t) { -18.0 } else { -24.0 });
+        let mut read = analyse(&mix, 0, &speech);
+        // The music alone: -24 in the pauses, ducked to -34 under speech, 10 dB quieter from
+        // 20 s; the split also heard a new song at 12 s, as loud as the first, and one at 20.2 s.
+        let music = frames(40.0, |t, _| {
+            let level = if t < 20.0 { -24.0 } else { -34.0 };
+            if talking(t) {
+                level - 10.0
+            } else {
+                level
+            }
+        });
+        let split = Split {
+            effects: vec![Effect {
+                at_us: 5_000_000,
+                peak_db: -12.0,
+                length_us: 200_000,
+            }],
+            music: Music {
+                levels: music,
+                songs: vec![12_000_000, 20_200_000],
+            },
+        };
+        read.split(&split, &speech);
+        assert!(read.split);
+        assert_eq!(read.hits.len(), 1);
+        let levels = read.music.clone().unwrap();
+        assert_eq!(levels.speech_db, Some(-34.0));
+        assert_eq!(levels.pause_db, Some(-24.0));
+        assert_eq!(read.bed_under_voice_db(), Some(16.0));
+        assert_eq!(read.ducks_db(), Some(10.0));
+        let found: Vec<(u64, f32, bool)> = read
+            .changes
+            .iter()
+            .map(|c| (c.at_us, c.moved_db, c.new_song))
+            .collect();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(
+            (found[0].0, found[0].1, found[0].2),
+            (12_000_000, 0.0, true)
+        );
+        assert!((18_000_000..=22_000_000).contains(&found[1].0), "{found:?}");
+        assert_eq!((found[1].1, found[1].2), (-10.0, true));
     }
 }
