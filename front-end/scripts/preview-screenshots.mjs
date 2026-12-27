@@ -113,6 +113,9 @@ try {
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Pick a video" }).waitFor();
     await shot("1-thumbnails-no-video");
+    await sections.getByRole("button", { name: "Publish" }).click();
+    await page.getByText(/^No video is open\. Open one on Home/).waitFor();
+    await shot("1-publish-no-video");
     await sections.getByRole("button", { name: "Edit" }).click();
     await page.getByText("No video is open").waitFor();
     await shot("1-edit-no-video");
@@ -138,6 +141,14 @@ try {
     await sections.getByRole("button", { name: "Home" }).click();
     await page.getByText("Open now").waitFor();
     await shot("2-home-video-open");
+    // Publish (STU-3): the video and its shorts with where each stands, the posts so far, and the
+    // same Upload step as the Export page; then a clip, with TikTok and Instagram beside YouTube.
+    await sections.getByRole("button", { name: "Publish" }).click();
+    await page.getByRole("region", { name: "Posts so far" }).waitFor();
+    await shot("2-publish");
+    await page.getByRole("navigation", { name: "Videos to publish" }).getByRole("button", { name: /^Stunt attempts \d/ }).click();
+    await page.getByRole("group", { name: "Where it goes" }).getByRole("checkbox", { name: "Send to TikTok" }).waitFor();
+    await shot("2-publish-clip");
     // Thumbnails (PUB-3): the video's pictures, one chosen, then a style to copy picked.
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Look at thumbnail 2" }).click();

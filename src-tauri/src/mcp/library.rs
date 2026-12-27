@@ -43,6 +43,7 @@ pub enum Op {
     Restore,
     Draw,
     Cues,
+    Score,
     Part,
     Look,
     Kit,
@@ -117,6 +118,9 @@ pub struct LibraryArgs {
     /// Music, use: in at full, stopped dead at `untilUs`.
     #[serde(default)]
     pub hard: bool,
+    /// Music, score: each to the next.
+    #[serde(default)]
+    pub moods: Vec<MoodArg>,
     /// Music, use: into a short (id or title), at `atUs`.
     #[serde(default)]
     pub short: Option<String>,
@@ -148,6 +152,17 @@ pub struct LibraryArgs {
     pub look: Option<String>,
 }
 
+#[derive(Deserialize, JsonSchema, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MoodArg {
+    #[serde(default)]
+    pub at_us: Option<u64>,
+    #[serde(default)]
+    pub at_word: Option<String>,
+    /// Tag words: `calm`, `tense`.
+    pub mood: String,
+}
+
 pub static TOOLS: [ToolDef; 1] = [ToolDef {
     name: "library",
     description: "The user's styles (how graphics, captions and the frame look, move and \
@@ -171,7 +186,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         user accepts it in the Agent panel). Both also: suggest (`set` or `rule`, `example`: a \
         pattern across projects, for the user to accept). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
         (each graphic gets the sound its template names where none plays yet). Memes (the user's silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
-        (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech. \
+        (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech; score (`moods`: all of it at once). \
         Images (still pictures for graphics, one set per look so a video keeps one; sourced \
         flags, maps, wordmarks and portraits with every look): list (the project style's look \
         unless `look`; no `query`: its groups; `query`: what the beat shows), show (`name` = \
@@ -936,7 +951,8 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
         | Op::Versions
         | Op::Restore
         | Op::Draw
-        | Op::Cues => Err(
+        | Op::Cues
+        | Op::Score => Err(
             "Styles take list, show, use, set, remove, preview, check, bring_in_line or propose"
                 .into(),
         ),
@@ -1875,8 +1891,127 @@ fn music(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             }
             text(applied(ctx, "library", &before, vec![line])?)
         }
-        _ => Err("Music takes `op: list` or `op: use`; the user adds their own in the app".into()),
+        Op::Score => score(ctx, args.moods),
+        _ => Err(
+            "Music takes `op: list`, `use` or `score`; the user adds their own in the app".into(),
+        ),
     }
+}
+
+/// `score`: the video's music from its moods in one call and one undo step (AUTO-4). The app
+/// picks a track a mood, stops it dead on each fail the moments found and brings it back at
+/// full on the verdict (`music_library::score`); what was on the music tracks goes.
+fn score(ctx: &Ctx, moods: Vec<MoodArg>) -> Result<Vec<Output>, String> {
+    use crate::commands::music;
+    use crate::project::history::as_one_step;
+    if moods.is_empty() {
+        return Err("Give `moods`: each with `mood` and `atUs` or `atWord`".into());
+    }
+    let mut at: Vec<(u64, String)> = Vec::new();
+    for m in &moods {
+        let us = match (m.at_us, &m.at_word) {
+            (Some(us), _) => us,
+            (None, Some(word)) => super::actions::word_edited_us(ctx, None, word)?,
+            (None, None) => 0,
+        };
+        at.push((us, m.mood.trim().to_string()));
+    }
+    at.sort_by_key(|(us, _)| *us);
+    let (fails, verdicts, end) = with_reader(ctx.state, |reader| {
+        let document = reader.document();
+        let fails: Vec<u64> = crate::moments::load(reader.root(), document)
+            .map(|stored| {
+                stored
+                    .moments
+                    .iter()
+                    .filter(|m| m.kind == crate::moments::Kind::Fail && !m.unsure)
+                    .map(|m| m.at_us)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let verdicts: Vec<u64> = document
+            .parts
+            .iter()
+            .flat_map(|p| &p.answers)
+            .filter_map(|a| a.at.edited(document))
+            .collect();
+        Ok((fails, verdicts, document.duration_us()))
+    })?;
+    let starts: Vec<u64> = at.iter().map(|(us, _)| *us).collect();
+    let pieces = crate::music_library::score(&starts, end, &fails, &verdicts);
+    if pieces.is_empty() {
+        return Err("No mood plays long enough to place music".into());
+    }
+    // A track for each mood, a new one each where the library has one.
+    let mut tracks: Vec<String> = Vec::new();
+    for (_, mood) in &at {
+        let found = music::music_library_list_impl(Some(mood.clone()))?;
+        let pick = found
+            .iter()
+            .find(|t| !tracks.contains(&t.id))
+            .or(found.first())
+            .map(|t| t.id.clone())
+            .ok_or_else(|| format!("No music for \"{mood}\": `op: list` shows the tags"))?;
+        tracks.push(pick);
+    }
+    let before = opened(ctx)?;
+    let mut lines = Vec::new();
+    as_one_step(|| -> Result<(), String> {
+        let cleared = commands::mutate_opened(ctx.state, before.handle.clone(), |reader| {
+            let mut next = reader.document().clone();
+            let music: Vec<String> = next
+                .sequence
+                .clips()
+                .filter(|(t, c)| {
+                    crate::sequence::clip_role(&next.assets, t, c)
+                        == Some(crate::sequence::Role::Music)
+                })
+                .map(|(_, c)| c.id.clone())
+                .collect();
+            for track in &mut next.sequence.tracks {
+                track.clips.retain(|c| !music.contains(&c.id));
+            }
+            reader.name_next_step("Score the video's music".into());
+            if next == *reader.document() {
+                reader.clear_next_step();
+                return Ok(reader.summary.clone());
+            }
+            reader.commit_document(before.revision, next)
+        })?;
+        let mut revision = cleared.revision;
+        for piece in &pieces {
+            let id = &tracks[piece.mood];
+            let placed = music::project_music_place_impl(
+                ctx.state,
+                before.handle.clone(),
+                revision,
+                id.clone(),
+                piece.start_us,
+                Some(piece.end_us),
+                piece.hard,
+                None,
+            )?;
+            revision = placed.project.revision;
+            lines.push(format!(
+                "{} ({id}) {}-{}{}",
+                at[piece.mood].1,
+                super::tools::clock(placed.bed.start_us),
+                super::tools::clock(placed.bed.end_us),
+                if piece.hard {
+                    ", in at full, stops dead"
+                } else {
+                    ""
+                }
+            ));
+        }
+        Ok(())
+    })?;
+    let mut said = vec![format!(
+        "Music in {} (the level is the app's; fails stop it, verdicts bring it back):",
+        plural(lines.len(), "piece")
+    )];
+    said.extend(lines);
+    text(applied(ctx, "library", &before, said)?)
 }
 
 fn layout(args: LibraryArgs) -> Result<Vec<Output>, String> {
@@ -1971,6 +2106,83 @@ mod tests {
             mark: None,
         };
         assert_eq!(picture.credit(), None);
+    }
+
+    /// `score`: the whole video's music in one call and one undo step, replacing what was there.
+    #[test]
+    fn the_music_is_scored_in_one_call() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let mut ctx = Ctx::new(&host, "agent", false);
+        let song = dir.path().join("song.wav");
+        let status = std::process::Command::new(crate::media::ffmpeg::ffmpeg_path().unwrap())
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=330:duration=12",
+            ])
+            .arg(&song)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let _library = crate::music_library::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let library_dir = crate::music_library::dir();
+        let mine = crate::music_library::add(
+            &library_dir,
+            &song,
+            Some("Score test".into()),
+            vec!["scoretest".into()],
+            crate::sequence::Licence {
+                kind: crate::sequence::LicenceKind::NoCredit,
+                source: None,
+            },
+        )
+        .unwrap();
+        let music = |ctx: &Ctx| -> usize {
+            let opened = ctx.state.opened_project.lock();
+            let document = opened.as_ref().unwrap().document();
+            document
+                .sequence
+                .clips()
+                .filter(|(t, c)| {
+                    crate::sequence::clip_role(&document.assets, t, c)
+                        == Some(crate::sequence::Role::Music)
+                })
+                .count()
+        };
+        let args = json!({ "kind": "music", "op": "score",
+            "moods": [{ "atUs": 0, "mood": "scoretest" }] });
+        let tool = super::super::tools::find("library").unwrap();
+        let out = said(super::super::tools::call(tool, &mut ctx, args.clone()).unwrap());
+        let again = super::super::tools::call(tool, &mut ctx, args);
+        crate::music_library::remove(&library_dir, &mine.id).unwrap();
+        assert!(out.contains("Music in 1 piece"), "{out}");
+        assert!(out.contains(&mine.id), "{out}");
+        again.unwrap();
+        // Scored again, it replaced what was there; one undo takes it all.
+        assert_eq!(music(&ctx), 1);
+        super::super::tools::call(
+            super::super::tools::find("undo").unwrap(),
+            &mut ctx,
+            json!({}),
+        )
+        .unwrap();
+        assert_eq!(music(&ctx), 1);
+        super::super::tools::call(
+            super::super::tools::find("undo").unwrap(),
+            &mut ctx,
+            json!({}),
+        )
+        .unwrap();
+        assert_eq!(music(&ctx), 0);
     }
 
     #[test]
