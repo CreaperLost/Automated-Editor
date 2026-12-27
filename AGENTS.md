@@ -1,7 +1,7 @@
 # AeroEdits
 
 AeroEdits is a desktop video editor (Tauri v2: Rust back end, React/Vite front end) for
-screen-recorded tutorials made with George's own recorder (AeroShoot, `.aero` folders holding
+screen-recorded tutorials made with George's own recorder (from AeroShoot, now built in; `.aero` folders holding
 screen, webcam, mic, system audio and mouse/keyboard telemetry). It cleans recordings up
 (silence and filler cuts, mouth-noise muting, zooms from telemetry, layouts, captions, chapters),
 makes shorts and clips, adds HyperFrames motion graphics, builds faceless explainer videos and
@@ -37,7 +37,8 @@ here: no copies of graphics, drafts, plans or notes. Graphics go into the projec
 | `src-tauri/src/preset/`, `style/` | Presets (what to do, `preset/methods/*.md`) and styles (how it looks) |
 | `src-tauri/src/graphics/` | HyperFrames graphics: runtime download, templates, render gate |
 | `src-tauri/src/faceless/`, `publish/` | Faceless explainer pipeline (FCL), package + Zernio upload (PUB) |
-| `src-tauri/src/home.rs`, `recorder.rs` | Home's videos and their stages, the recordings list; driving AeroShoot from the Record page |
+| `src-tauri/src/home.rs`, `recorder.rs` | Home's videos and their stages, the recordings list; driving the recorder from the Record page |
+| `src-tauri/recorder/` | The recorder (crate `aero-recorder`, from AeroShoot): run as `aeroedits record --from-editor`, its own process; contract in [architecture](docs/architecture.md#recorder-control) |
 | `src-tauri/src/jobs.rs`, `tied.rs` | The list of background work every slow task reports to; child programs that end with the app |
 | `src-tauri/src/check.rs`, `check/` | `check`: what is wrong with an edit before export |
 | `src-tauri/src/effects.rs`, `hype.rs`, `moments.rs` | Screen effects; the hype pass; finding jokes, fails and wins |
@@ -62,7 +63,7 @@ bash scripts/test-all.sh         # everything below
 | Check | Command |
 |---|---|
 | Rust format (gate) | `cd src-tauri && cargo fmt --check` (run `cargo fmt` before every commit touching Rust) |
-| Rust tests | `cd src-tauri && cargo test --lib` (~1,400 tests; media tests need FFmpeg) |
+| Rust tests | `cd src-tauri && cargo test --lib` (~1,400 tests; media tests need FFmpeg); the recorder: `cargo test -p aero-recorder` |
 | GPU compositor/export tests | `cd src-tauri && cargo test --lib gpu -- --include-ignored` (software Vulkan via `mesa-vulkan-drivers`) |
 | Smoke test | `cd src-tauri && AEROEDITS_SMOKE_OUT=/tmp/smoke.mp4 AEROEDITS_SMOKE_DIR=/tmp/smoke cargo test --lib smoke -- --nocapture` (the other smoke exports go to the folder) |
 | Look at an output | `bash scripts/snapshot-frames.sh /tmp/smoke.mp4 6` then Read the PNGs / `contact-sheet.png` |

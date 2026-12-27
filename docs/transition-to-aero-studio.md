@@ -148,6 +148,9 @@ Two steps, and the second only if the first feels clumsy:
    microphone and mode controls, and drives the recorder process over a private local connection.
    The recorder keeps its small on-screen controls and hotkeys. Its settings screens are rebuilt on
    the editor's kit rather than carried over, because of the version gap above.
+   Done 27 Dec ([REC-1](architecture.md#rec-1-built)): AeroShoot's Rust core is the crate
+   `src-tauri/recorder/`, and the program records as `aeroedits record --from-editor`, a process
+   of its own. Its window was not carried over: the Record page has the preview and the meters.
 
 ## Steps
 

@@ -1201,16 +1201,86 @@ Variety inside a video comes from the graphics and the motion, not from flipping
 - <a id="stu-7-built"></a>**STU-7:** How my videos do, in Ideas. Built 27 Dec. The Ideas page's **Yours** tab shows each channel tagged *mine*: subscribers, its usual views (`numbers::usual`: the median of its last 30 long videos, or shorts, from 8 on) and its newest 15 long videos and 15 shorts, each with × its usual, views (`~` when rounded), age, views a day and growth since the refresh before. Same keyless source as TRK-1: the RSS feed's 15 newest are exact, the rest rounded or unknown (shorts past the feed need a per-video lookup, which YouTube refuses from the cloud). Publish shows each channel's newest five the same way, under its posts ([STU-3](#stu-3-built)).
 - <a id="trk-7-built"></a>**TRK-7:** More niches. Built 27 Dec. Three starter niches are ready to add, from the Niche list on the Ideas page (`ideas_add_niche`) or by `video_research` `profiles` with the title (`tracking::starters`, `add_starter`; `profiles` lists those not added): **Stickman stories** (12 channels, 6 formats), **Mini-dramas** (12, 6) and **AI automations** (12, 7), in `assets/research-<slug>.json`. The channels came from YouTube searches on 27 Dec and a refresh of each; the formats from the titles that beat their channel's usual 2.5 times or more. None has a channel of the user's. A profile's `faceless` is a genre: stickman (fiction, narrated, `stickman` shots, 2 to 4 s) and mini-drama (fiction, lines, a cast, stills). There "Make it" starts a faceless production of that genre (`commands::faceless::faceless_create_in`, the Faceless short or long preset by the idea's length, its sources as links) with `idea.json` in it, and the app opens it on its Faceless tab instead of Record.
 - <a id="stu-11-built"></a>**STU-11:** Live, before and after. Built 27 Dec (`live.rs`, `components/live/LivePage.tsx`, `lib/live.ts`). A stream is a project like any video, with `stream.json` beside it: when it starts (the computer's own time), the run list (steps with minutes, at most 40), notes and the stream's YouTube link. Its title is the project's name and its thumbnail the project's; Home lists it as any video and carries the plan (`HomeVideo.stream`), which the Live page reads, so nothing is kept twice. **Plan a stream** makes the project without opening it; the page shows when each step starts and when the stream ends. **After the stream:** "Use this recording" (an AeroShoot recording, as on the Record page) or "Download it" (the stream's link, yt-dlp as [FTG-8](#ftg-8), with progress and Stop; `project_stream_from_link`) puts it at the end of the timeline. **Find the best moments** transcribes the voices with no transcript, then runs the clip pass. The clip pass (`ai::shorts::suggest`, also `clips` `op: find`) reads a video over 30 minutes in parts of about 20 minutes, each ending at the longest pause in its last 2 minutes (a last bit under 10 minutes joins the part before), up to 3 clips a part, one AI call each, shown as "Finding the best moments" in the background list with Stop. A two-hour stream is 6 calls and up to 18 clips. Going live stays in George's own program ([STU-12](transition-to-aero-studio.md#stu-12)).
-- <a id="stu-5-built"></a>**STU-5:** Recording from the Record page, on Windows. Built 25 Dec, **never yet tried with a real recording** ([check](ROADMAP.md#checks-waiting-on-george)). AeroShoot records in its own process; `recorder.rs` starts it with `--from-editor` (no window, no camera before a recording) and talks to it over a named pipe of this Windows account. The contract is `docs/editor-control.md` in AeroShoot's repository (`src-tauri/src/control/`, from 0.2.0).
+- <a id="stu-5-built"></a>**STU-5:** Recording from the Record page, on Windows. Built 25 Dec, **never yet tried with a real recording** ([check](ROADMAP.md#checks-waiting-on-george)). The recorder records in its own process; `recorder.rs` starts it (since [REC-1](#rec-1-built) as `aeroedits record --from-editor`: no window, no camera before the page asks) and talks to it over a named pipe of this Windows account. The contract is [below](#recorder-control).
   - **It outlives the editor.** One connection says the editor is there. When it breaks, a recording goes on: with the keys on, Page Down ends it; without them, or when another app holds them, AeroShoot opens its window with the buttons. An idle recorder quits after 5 s. The recorder is never tied to the app's life (`tied.rs`). An editor that starts again finds the recording and shows it.
   - **The page** (`lib/recording.ts`, `recorderStore.ts`) keeps its own choices, a set for Gaming and one for Tutorial, starting from AeroShoot's presets; AeroShoot's window keeps its own. While the page is open and the keys are on, Page Up starts what is chosen, with no countdown. The recording is named "<video> - Part N". It is followed once a second, and shows in the side bar in every section.
-  - **Leaving the page** lets go of the recorder 1.5 s later, unless it records. There is no live preview on the page: "See yourself first" opens AeroShoot's window.
-  - **Trying it with nothing recorded:** AeroShoot's `fake_recorder` example and `AEROEDITS_RECORDER_DEV=<name>` (debug builds). The ignored test `a_recorder_is_driven_from_start_to_end` runs against it.
+  - **Leaving the page** lets go of the recorder 1.5 s later, unless it records, and closes the preview.
+  - **Trying it with nothing recorded:** the recorder's `fake_recorder` example (`cargo run -p aero-recorder --example fake_recorder`) and `AEROEDITS_RECORDER_DEV=<name>` (debug builds). The ignored test `a_recorder_is_driven_from_start_to_end` runs against it.
+- <a id="rec-1-built"></a>**REC-1:** The recorder inside AeroEdits. Built 27 Dec, **never yet run on Windows**: it compiles for Windows (`cargo check -p aero-recorder --target x86_64-pc-windows-msvc`) and its 149 tests pass on Linux. AeroShoot's Rust core (CreaperLost/AeroShoot.AI, `claude/studio-control` at `b89140f` with `feat/nvidia-gameplay` at `405e13c`) is the crate `src-tauri/recorder/` (`aero-recorder`, a workspace member; `vendor/` is left out of the workspace). Its Tauri window and React front end were not carried over: the Record page is its window. One program, one installer, two processes: `main.rs` runs `aeroedits record --from-editor` as `aero_recorder::editor::run`, a process with no window that serves the pipe, takes Page Up and Page Down (`hotkeys.rs`) and sets per-monitor DPI awareness as a window would. When the editor goes away during a recording no key can end, it starts the editor again (`Host::show`), whose Record page finds the recording. The pipe is now `aeroedits-recorder-<SID>`.
+  - **Preview and meters** (`look.rs`, `capture/windows/look.rs`, `LivePreview.tsx`): `preview` opens the chosen screen, camera, microphone and computer sound as AeroShoot's window did (`capture::preview`); `look` scales the newest screen picture to 640×360 NV12 on the graphics card (the recorder's own `Converter`), reads that back, draws the camera in its corner (140×79, bottom right; alone it fills the picture) and answers a JPEG data URL only when the picture changed, with both peaks. The page asks every 100 ms and has Hide (remembered; the camera's light goes off). A Gaming recording feeds no picture.
+  - **NVIDIA gameplay** (`gameplay/`, from AeroShoot's branch, untried with a real NVIDIA recording): Gaming's "The NVIDIA app records the game" sends `nvidiaGameplay`; turning it on asks `nvidia` (shortcut, folder, fps). After the recording the game's video is lined up by the game sound and added as the screen; `status.gameplay` shows its progress above Your recordings. Its FFmpeg is the one beside the program. The recorder does not quit while it adds one.
+  - **Not on the Mac yet:** the crate is a dependency only off macOS (its Swift capture bridge would need its own build there); the page opens an installed AeroShoot as before.
 
 ## Recorder contracts
 
 These specifications are retained in full because a different application writes the files.
 They are not subject to the editor's no-project-migration rule.
+
+<a id="recorder-control"></a>
+## The Record page drives the recorder (Windows), protocol 1
+
+The Record page chooses what to record, shows what the recorder sees and hears, and starts,
+pauses and ends a recording. Recording runs in a process of its own: an editor that hangs, closes
+or is ended by force never costs a recording, and a game being recorded loses no frames to the
+editor. Code: the recorder is `src-tauri/recorder/` (crate `aero-recorder`, from AeroShoot), its
+connection `src-tauri/recorder/src/control/`; the editor's side is `src-tauri/src/recorder.rs`
+and `front-end/src/stores/recorderStore.ts`.
+
+### Starting it
+
+The editor starts itself again as `aeroedits record --from-editor`. That process opens no window
+and touches no camera or microphone until the page turns the preview on or a recording starts. It
+quits when no editor connects within 20 s, and 5 s after the last one left if nothing records.
+Started a second time it ends at once.
+
+### The connection
+
+A named pipe, `\\.\pipe\aeroedits-recorder-<the account's SID>`, that only this Windows account
+can open and no other computer can reach. A connection carries one JSON line each way:
+`{"cmd":"status"}` answers `{"ok":{…}}` or `{"error":"why, in words"}`. `hold` alone stays open:
+it tells the recorder that the editor is there.
+
+| `cmd` | Does |
+|---|---|
+| `hello` | `protocol` (now 1) and `version` |
+| `hold` | The same, then the connection stays until the editor closes it |
+| `devices` | `sources`, `cameras`, `mics`, `permissions` |
+| `status` | The session, with `armed`, `keys`, `problem`, `finished` (the last recording that ended) and `gameplay` (NVIDIA's video being added to it) |
+| `preview` | `on`, `sourceId`, `captureScreen`, `captureSystemAudio`, `cameraId`, `micId`, `micGainDb`: opens those for the live preview and meters, or closes them. A recording owns them while it runs |
+| `look` | `since` (the last `sequence` seen): answers `sequence`, `picture` (a 640×360 JPEG data URL, only when it changed) and `micPeakDb`, `systemAudioPeakDb` |
+| `nvidia` | Whether the NVIDIA app can record the game here: its `shortcut`, `folder`, `fps`, `warning` |
+| `start` | Records, and answers after the countdown |
+| `arm`, `disarm` | Page Up starts this recording from any app, without a countdown |
+| `pause`, `resume`, `stop` | `stop` answers once the files are finished |
+| `show` | Opens the editor again |
+
+`start` and `arm` take `options` (`StartRecordingOptions`, with `nvidiaGameplay` for Gaming),
+`partOf` (the video's name: the recording is called "<video> - Part N", the first free number) and
+`keys` (Page Up pauses and resumes, Page Down ends).
+
+The preview picture is scaled on the graphics card and only 640×360 crosses to the processor; the
+page asks about ten times a second. A Gaming recording feeds no picture, so the game keeps its
+speed.
+
+### When the editor goes away
+
+- Nothing records: `arm` is undone, the preview closes, and the process quits.
+- It records with the keys on: it goes on without a window, and Page Down ends it.
+- It records without the keys, or another app holds them: the recorder opens the editor again,
+  whose Record page shows the recording and its buttons.
+
+An editor that comes back connects again and finds the recording in `status`.
+
+### Trying it without recording anything
+
+`cargo run -p aero-recorder --example fake_recorder -- test C:\some\folder` serves the same
+connection with made-up recordings; start a debug build of the editor with
+`AEROEDITS_RECORDER_DEV=test`.
+
+### On a Mac
+
+The recorder does not build there yet (its Swift capture bridge is in `recorder/native/macos/`).
+The Record page opens an installed AeroShoot, which records in its own window.
 
 <a id="keyboard-telemetry"></a>
 ## Keyboard telemetry (`telemetry/keys.jsonl`), version 1

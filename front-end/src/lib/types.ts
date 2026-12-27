@@ -3485,6 +3485,18 @@ export interface RecorderSession {
   problem?: string | null;
   /** The recording that ended last. */
   finished?: { projectPath: string; durationUs: number } | null;
+  /** The NVIDIA app's gameplay being added to the recording that ended. */
+  gameplay?: GameplayImport;
+}
+
+/** Adding the NVIDIA app's gameplay video to a recording, after it ended. */
+export interface GameplayImport {
+  state: "idle" | "waiting" | "aligning" | "converting" | "done" | "failed";
+  /** 0 to 1, while converting. */
+  progress: number;
+  projectPath?: string | null;
+  error?: string | null;
+  warnings: string[];
 }
 
 export interface RecorderView {

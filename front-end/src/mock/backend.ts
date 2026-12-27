@@ -133,6 +133,10 @@ const recorderView = () =>
   recorderScene === "old" ? { installed: true, version: "0.1.0", driven: false } : { installed: true, version: "0.2.0", driven: true, session: recorderSession() };
 function recorderAnswer(cmd: string): unknown {
   if (cmd === "devices") return DEVICES;
+  // The live preview (REC-1): a screen picture, a voice at a good level and a quiet game.
+  if (cmd === "preview") return { on: true };
+  if (cmd === "nvidia") return { shortcut: "Alt+F9", folder: "C:\\Users\\George\\Videos", fps: 60 };
+  if (cmd === "look") return { sequence: 1, picture: frameUrl, micPeakDb: -16, systemAudioPeakDb: -34 };
   if (cmd === "start") recorderScene = "recording";
   if (cmd === "stop") recorderScene = "ready";
   return recorderSession();

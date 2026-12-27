@@ -1,4 +1,4 @@
-import type { RecorderDevices, RecorderSession } from "./types";
+import type { GameplayImport, RecorderDevices, RecorderSession } from "./types";
 
 /** What is being recorded (STU-5). Each kind starts from its own settings and keeps the user's changes. */
 export type RecordMode = "gaming" | "tutorial";
@@ -22,14 +22,16 @@ export interface ModeSettings {
   keys: boolean;
   cameraSize: (typeof CAMERA_SIZES)[number];
   cameraFps: (typeof RATES)[number];
+  /** Gaming: the NVIDIA app records the game, which then replaces the screen in the recording. */
+  nvidia: boolean;
 }
 
 /** As AeroShoot's own two modes start. */
 export const PRESETS: Record<RecordMode, ModeSettings> = {
   // Hooks on every mouse move would cost the game; the countdown is time to go back to it.
-  gaming: { size: "1080p", fps: 60, mbps: 30, countdown: 5, mouse: false, keyboard: false, keys: true, cameraSize: "720p", cameraFps: 30 },
+  gaming: { size: "1080p", fps: 60, mbps: 30, countdown: 5, mouse: false, keyboard: false, keys: true, cameraSize: "720p", cameraFps: 30, nvidia: false },
   // Page Up and Page Down are for scrolling here.
-  tutorial: { size: "1080p", fps: 30, mbps: 20, countdown: 3, mouse: true, keyboard: true, keys: false, cameraSize: "720p", cameraFps: 30 },
+  tutorial: { size: "1080p", fps: 30, mbps: 20, countdown: 3, mouse: true, keyboard: true, keys: false, cameraSize: "720p", cameraFps: 30, nvidia: false },
 };
 
 /** A device picked, kept while it is off or unplugged; no id is the usual one. */
@@ -81,6 +83,7 @@ export function parseChoices(stored: unknown): RecordChoices {
       keys: flag(m.keys, start.keys),
       cameraSize: oneOf(CAMERA_SIZES, m.cameraSize, start.cameraSize),
       cameraFps: oneOf(RATES, m.cameraFps, start.cameraFps),
+      nvidia: flag(m.nvidia, start.nvidia),
     };
   };
   const gain = Number(raw.micGainDb ?? 0);
@@ -125,7 +128,7 @@ export function cannotRecord(choices: RecordChoices, devices: RecorderDevices): 
   return undefined;
 }
 
-/** The recording as AeroShoot takes it (its `docs/editor-control.md`), for `start` and `arm`. */
+/** The recording as the recorder takes it (`docs/architecture.md#recorder-control`), for `start` and `arm`. */
 export function takeOf(choices: RecordChoices, devices: RecorderDevices, video: string | undefined) {
   const settings = choices.modes[choices.mode];
   const { screen, camera, mic } = resolved(choices, devices);
@@ -145,6 +148,7 @@ export function takeOf(choices: RecordChoices, devices: RecorderDevices, video: 
       captureMouse: settings.mouse,
       captureKeyboard: settings.keyboard,
       gameMode: choices.mode === "gaming",
+      nvidiaGameplay: choices.mode === "gaming" && settings.nvidia,
       startDelayMs: settings.countdown * 1000,
       ...(mic ? { micId: mic.id, micGainDb: choices.micGainDb } : {}),
       ...(camera ? { cameraId: camera.id, cameraWidth: cam.width, cameraHeight: cam.height, cameraFps: cam.fps, cameraBitrateBps: cam.mbps * 1_000_000 } : {}),
@@ -165,4 +169,65 @@ export function recordingWarning(session: RecorderSession): string | undefined {
   if (quiet(session.micLastSampleAgeMs)) return "Nothing has come from the microphone for a few seconds.";
   if (quiet(session.cameraLastSampleAgeMs)) return "No picture has come from the camera for a few seconds.";
   return undefined;
+}
+
+/** What the live preview shows for these choices: the recorder's `preview` request (REC-1). */
+export function watchOf(choices: RecordChoices, devices: RecorderDevices) {
+  const { screen, camera, mic } = resolved(choices, devices);
+  return {
+    on: !!(screen || camera || mic || choices.computerSound),
+    sourceId: screen?.id ?? "",
+    captureScreen: !!screen,
+    captureSystemAudio: choices.computerSound,
+    cameraId: camera?.id ?? "",
+    micId: mic?.id ?? "",
+    micGainDb: choices.micGainDb,
+  };
+}
+
+/** The live preview's answer: a picture when it changed, and the sound peaks in dBFS. */
+export interface RecorderLook {
+  sequence: number;
+  picture?: string;
+  micPeakDb?: number;
+  systemAudioPeakDb?: number;
+}
+
+/** The quietest level a meter shows. */
+export const METER_FLOOR_DB = -60;
+
+/** How full a meter is, 0 to 1, for a peak in dBFS; nothing heard is empty. */
+export const meterFill = (db: number | undefined): number =>
+  typeof db === "number" && Number.isFinite(db) ? Math.max(0, Math.min(1, (db - METER_FLOOR_DB) / -METER_FLOOR_DB)) : 0;
+
+/** What a meter's peak means, in words. */
+export function levelText(db: number | undefined): string {
+  if (typeof db !== "number" || !Number.isFinite(db) || db <= METER_FLOOR_DB) return "Nothing heard";
+  if (db > -3) return "Too loud: turn it down";
+  if (db < -40) return "Very quiet";
+  return "Good";
+}
+
+/** Whether the NVIDIA app can record the game on this computer (the recorder's `nvidia`). */
+export interface NvidiaCheck {
+  shortcut: string;
+  folder: string;
+  fps: number;
+  warning?: string | null;
+}
+
+/** What adding the NVIDIA app's gameplay is doing, in words; undefined when there is nothing to say. */
+export function gameplayText(gameplay: GameplayImport | undefined): string | undefined {
+  switch (gameplay?.state) {
+    case "waiting":
+      return "Waiting for the NVIDIA app to finish its video…";
+    case "aligning":
+      return "Lining the game's video up with the recording…";
+    case "converting":
+      return `Adding the game's video to the recording: ${Math.round(gameplay.progress * 100)}%`;
+    case "failed":
+      return `The game's video was not added: ${gameplay.error ?? "something went wrong"}`;
+    default:
+      return undefined;
+  }
 }

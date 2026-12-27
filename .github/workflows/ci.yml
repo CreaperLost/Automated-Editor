@@ -130,6 +130,11 @@ jobs:
           AEROEDITS_REQUIRE_FFMPEG: "1"
           AEROEDITS_FFMPEG: ${{ github.workspace }}\src-tauri\binaries\ffmpeg-x86_64-pc-windows-msvc.exe
           AEROEDITS_FFPROBE: ${{ github.workspace }}\src-tauri\binaries\ffprobe-x86_64-pc-windows-msvc.exe
+      # The recorder (REC-1) records on Windows only: its capture, pipe and key code is tested here.
+      - name: Recorder tests
+        run: cargo test -p aero-recorder
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: "0"
 
   # What ships on a Mac, with the FFmpeg it ships with. The window preview only builds on macOS,
   # so this is also the one place it is compiled. One job, in one target folder: Mac minutes cost
