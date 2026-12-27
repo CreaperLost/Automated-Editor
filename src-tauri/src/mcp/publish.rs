@@ -2,7 +2,7 @@
 //! export to YouTube through Zernio (PUB-1, PUB-2). For every kind of video.
 use super::tools::{params, schema, text, Ctx, Output, ToolDef};
 use crate::commands::publish as pc;
-use crate::publish::{Package, Release};
+use crate::publish::{Package, Place, Release};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -15,9 +15,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         export), `image`, or `brief` (drawn in the project's style by an image model, about 7 \
         cents on OpenRouter; `photos`: `library` photo ids put in it); `keywords` with `seed` (the subject): what people search around \
         it, monthly volume and trend (Treg, about 2 cents), for the title's wording and tags; \
-        `upload` with `file` (a finished export) and `release`, only when the user says so, \
-        with the release they named: a page opens with everything and it goes up when the user \
-        presses Upload there; `uploads` reads the status again.",
+        `upload` with `file` (a finished export), `release` and `places`, only when the user \
+        says so, with the release and places they named: a page opens with everything and it \
+        goes up when the user presses the button there; `uploads` reads the status again.",
     schema: schema::<PublishArgs>,
     read_only: false,
     run: publish,
@@ -68,6 +68,9 @@ pub struct PublishArgs {
     /// keywords: the word or phrase to start from.
     #[serde(default)]
     pub seed: Option<String>,
+    /// upload: youtube (default), tiktok, instagram (9:16 only).
+    #[serde(default)]
+    pub places: Vec<Place>,
 }
 
 /// A release by its plain name, or with its time.
@@ -116,6 +119,9 @@ pub struct PackageChange {
     /// YouTube category, 28 is Science & Technology, 27 Education.
     #[serde(default)]
     pub category_id: Option<String>,
+    /// tiktok, instagram: own caption (else title and tags).
+    #[serde(default)]
+    pub captions: Option<std::collections::BTreeMap<Place, String>>,
 }
 
 impl PackageChange {
@@ -134,6 +140,15 @@ impl PackageChange {
         }
         if let Some(category) = self.category_id {
             package.category_id = Some(category).filter(|c| !c.trim().is_empty());
+        }
+        if let Some(captions) = self.captions {
+            for (place, caption) in captions {
+                if caption.trim().is_empty() || place == Place::Youtube {
+                    package.captions.remove(&place);
+                } else {
+                    package.captions.insert(place, caption);
+                }
+            }
         }
         package
     }
@@ -177,20 +192,43 @@ fn describe(view: &pc::PackageView) -> String {
     if let Some(problem) = &view.problem {
         out.push_str(&format!(" Not ready to upload: {problem}."));
     }
+    for (place, caption) in &p.captions {
+        out.push_str(&format!("\n{} caption: {caption}", place.name()));
+    }
     for u in &view.uploads {
         out.push_str(&format!(
-            "\nUpload {} ({:?}) {}: {}{}{}",
+            "\nUpload {} to {} ({:?}) {}: {}{}{}{}",
             u.id,
+            u.place.name(),
             u.release,
             u.attempted_at.format("%Y-%m-%d %H:%M"),
             u.status,
             u.visibility
                 .as_deref()
                 .map_or(String::new(), |v| format!(", YouTube says {v}")),
-            u.studio_link().map_or(String::new(), |l| format!(", {l}"))
+            u.studio_link().map_or(String::new(), |l| format!(", {l}")),
+            u.link
+                .as_deref()
+                .map_or(String::new(), |l| format!(", {l}"))
         ));
     }
     out
+}
+
+/// The places and the account each goes to.
+fn places_text(places: &[Place], ask: bool) -> String {
+    places
+        .iter()
+        .map(|p| match p {
+            Place::Youtube => format!("YouTube, {}", channel(ask)),
+            other => format!(
+                "{}, {}",
+                other.name(),
+                pc::place_account(*other).unwrap_or("no account yet (Settings, Accounts)".into())
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn channel(ask: bool) -> String {
@@ -279,32 +317,46 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .release
                 .ok_or("Give `release`: the one the user named")?
                 .release()?;
+            let ask = pc::upload_ask(ctx.state, handle, target, file, release, args.places)?;
+            let to = places_text(&ask.places, true);
             // With a window the user sees it all once more and starts it themself (PUB-4).
             if ctx.host.has_window() {
-                let ask = pc::upload_ask(ctx.state, handle, target, file, release)?;
                 ctx.host.upload_asked(&ask);
                 return text(format!(
                     "Not uploaded yet. The page with the finished video, thumbnail, title, \
-                     description and channel ({}) is open in the app: tell the user to look it \
-                     over and press Upload. `uploads` says when it is up.",
-                    channel(true)
+                     captions and places ({to}) is open in the app: tell the user to look it \
+                     over and press the button. `uploads` says when it is up."
                 ));
             }
-            let upload =
-                pc::publish_upload_impl(ctx.state, handle, target, file, release, &|step| {
-                    ctx.progress(0.5, step)
-                })?;
+            let mut lines = Vec::new();
+            for place in &ask.places {
+                let sent = pc::publish_upload_impl(
+                    ctx.state,
+                    handle,
+                    ask.target.clone(),
+                    ask.file.clone(),
+                    ask.release.clone(),
+                    *place,
+                    &|step| ctx.progress(0.5, step),
+                );
+                lines.push(match sent {
+                    Ok(u) => format!(
+                        "{}: {}{}{}",
+                        place.name(),
+                        u.status,
+                        u.visibility
+                            .as_deref()
+                            .map_or(String::new(), |v| format!(", YouTube says {v}")),
+                        u.studio_link()
+                            .or(u.link.clone())
+                            .map_or(String::new(), |l| format!(", {l}"))
+                    ),
+                    Err(e) => format!("{}: not sent: {e}", place.name()),
+                });
+            }
             text(format!(
-                "Uploaded to {}: {}{}{}. AI label and the ads setting can be checked in YouTube Studio.",
-                channel(true),
-                upload.status,
-                upload
-                    .visibility
-                    .as_deref()
-                    .map_or(String::new(), |v| format!(", YouTube says {v}")),
-                upload
-                    .studio_link()
-                    .map_or(String::new(), |l| format!(", {l}"))
+                "Sent to {to}.\n{}\nThe ads setting can be checked in YouTube Studio.",
+                lines.join("\n")
             ))
         }
         PublishOp::Keywords => {
