@@ -236,7 +236,7 @@ test("one video shows no list, and nothing uploads without the button", async ()
   assert.equal(list(), null);
   assert.match(text(), /Full video/);
   assert.ok(button(/^Export video$/), "step 1 has the export button");
-  await act(async () => button(/Upload to YouTube$/).click());
+  await act(async () => button(/^2\s*Upload$/).click());
   await settle();
   assert.equal(title().value, "Saved A");
   // An agent's upload opens step 2 on its video and waits there.

@@ -111,7 +111,7 @@ export const UploadStep: React.FC<{
     const r: PublishRelease = release === "scheduled" ? { kind: "scheduled", at: new Date(at).toISOString() } : { kind: release };
     void api
       .publishChecks(projectHandle, target, file, r)
-      .then((all) => current && setChecks(all))
+      .then((all) => current && setChecks(all ?? []))
       .catch(() => current && setChecks([]));
     return () => {
       current = false;
