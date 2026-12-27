@@ -883,6 +883,13 @@ async fn photo_add_link(url: String, topic: String) -> Result<photo_library::Pho
     blocking(move || commands::thumbnails::photo_add_link_impl(&url, &topic)).await
 }
 
+/// A YouTube channel's latest videos, to pick thumbnails from.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn photo_channel(url: String) -> Result<photo_library::Channel, String> {
+    blocking(move || commands::thumbnails::photo_channel_impl(&url)).await
+}
+
 /// Settings › Characters (GEN-2): the series' cast.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -3832,8 +3839,25 @@ fn preset_restore(
 fn preset_save(
     state: State<'_, AppState>,
     input: preset::store::PresetInput,
+    from: Option<String>,
 ) -> Result<preset::PresetView, String> {
-    commands::preset::preset_save_impl(&state, input)
+    commands::preset::preset_save_impl(&state, input, from)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn preset_take_builtin(
+    state: State<'_, AppState>,
+    name: String,
+    parts: Option<Vec<String>>,
+) -> Result<commands::preset::TakenView, String> {
+    commands::preset::preset_take_builtin_impl(&state, name, parts)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn preset_bring_back(state: State<'_, AppState>, id: String) -> Result<preset::PresetView, String> {
+    commands::preset::preset_bring_back_impl(&state, id)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4001,6 +4025,12 @@ async fn style_import(app: tauri::AppHandle) -> Result<Option<style::transfer::I
 #[tauri::command]
 fn style_remove(state: State<'_, AppState>, name: String) -> Result<(), String> {
     commands::style::style_remove_impl(&state, name)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn style_bring_back(state: State<'_, AppState>, id: String) -> Result<style::StyleView, String> {
+    commands::style::style_bring_back_impl(&state, id)
 }
 
 #[cfg(feature = "tauri-app")]
@@ -4751,6 +4781,8 @@ pub fn run() {
             preset_save_from_project,
             preset_save,
             preset_remove,
+            preset_take_builtin,
+            preset_bring_back,
             preset_rename,
             preset_versions,
             preset_restore,
@@ -4763,6 +4795,7 @@ pub fn run() {
             pick_lut_source,
             style_save,
             style_remove,
+            style_bring_back,
             style_export,
             style_import,
             project_style_set,
@@ -5017,6 +5050,7 @@ pub fn run() {
             thumbnail_save,
             photo_change,
             photo_add_link,
+            photo_channel,
             publish_upload,
             publish_refresh,
             open_url,

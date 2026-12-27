@@ -356,11 +356,16 @@ pub fn remove_in(styles: &Path, name: &str) -> Result<(), String> {
     if !dir.join(FILE).is_file() {
         return Err(format!("There is no style \"{name}\""));
     }
-    std::fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Set aside so it can be brought back; its old names go with it.
     let mut map = renames(styles);
-    let before = map.len();
-    map.retain(|_, target| *target != name);
-    if map.len() != before {
+    let led: BTreeMap<String, String> = map
+        .iter()
+        .filter(|(_, target)| **target == name)
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    super::removed::set_aside(styles, &name, led.clone())?;
+    if !led.is_empty() {
+        map.retain(|_, target| *target != name);
         let _ = write_renames(&styles.join(RENAMES_FILE), &map);
     }
     crate::graphics::render::sources_changed();
@@ -369,6 +374,31 @@ pub fn remove_in(styles: &Path, name: &str) -> Result<(), String> {
 
 pub fn remove(name: &str) -> Result<(), String> {
     remove_in(&dir(), name)
+}
+
+/// The styles removed from `styles`, the newest first.
+pub fn removed_in(styles: &Path) -> Vec<super::removed::Removed> {
+    super::removed::list(styles)
+}
+
+/// Brings removed style `id` back under its name, with the old names that led to it.
+pub fn bring_back_in(styles: &Path, id: &str) -> Result<Style, String> {
+    let back = super::removed::bring_back(styles, id, "style", |n| {
+        is_builtin(n) || styles.join(n).join(FILE).is_file()
+    })?;
+    if !back.renames.is_empty() {
+        let mut map = renames(styles);
+        for (old, target) in back.renames {
+            map.entry(old).or_insert(target);
+        }
+        write_renames(&styles.join(RENAMES_FILE), &map)?;
+    }
+    crate::graphics::render::sources_changed();
+    load_in(styles, &back.name)
+}
+
+pub fn bring_back(id: &str) -> Result<Style, String> {
+    bring_back_in(&dir(), id)
 }
 
 fn renames(styles: &Path) -> BTreeMap<String, String> {
@@ -551,7 +581,17 @@ mod tests {
         }
         remove_in(styles, "Acme").unwrap();
         assert!(load_in(styles, "Acme Dark").is_err());
+        assert!(load_in(styles, "Acme").is_err());
         assert!(remove_in(styles, "App").is_err());
+        // Brought back, with its logo and the old name that led to it (ORG-2).
+        let removed = removed_in(styles);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].name, "Acme Dark");
+        let back = bring_back_in(styles, &removed[0].id).unwrap();
+        assert_eq!(back.logo.as_deref(), Some("logo.svg"));
+        assert_eq!(load_in(styles, "Acme").unwrap().name, "Acme Dark");
+        assert_eq!(list_in(styles).len(), expected.len() + 1);
+        assert!(removed_in(styles).is_empty());
     }
 
     #[test]

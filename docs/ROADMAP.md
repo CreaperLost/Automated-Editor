@@ -106,11 +106,16 @@ likes at least as much, with a test for each rule moved.
     show only on the Faceless screen; they move into the faceless tab when that is made.
   - **His saved styles:** `My gta 6 3` has the same settings as `My gta 6 2`, which the GTA 6 project uses; `My gta 6` and
     `My app` / `My app 2` differ. Go through all of them with George, with pictures: keep, rename or remove.
-  - **Find why copies pile up** (numbered names), so they don't come back. `My gta 6 3` appeared 24 Dec at 21:36, the same as
-    `My gta 6 2`; what made it is not known (`style/transfer.rs` `free_name` gives such names).
-  - **A saved preset goes out of date without a word:** `preset/store.rs` saves the whole method, so later improvements to the
-    built-in one never reach it. Save only what differs, or say that the built-in one is newer and offer to take it.
-  - **Removing a saved preset can't be undone** (`remove_in` deletes the folder). Keep it so it can be brought back.
+  - **Done 26 Dec (branch `claude/project-thread-68bufb`), the parts that need no answer from George:** numbered copies
+    came from the Style panel: the first change to a built-in made "My gta 6 2", the panel snapped back to the built-in
+    while that saved, and the next change made "My gta 6 3" with the same settings. Later changes now go into the first
+    copy, and an agent's copy of a built-in that matches one of the user's styles is that style. A copy of a built-in
+    keeps the built-in as it was (`builtin.json`); the preset's page says what the built-in changed since and takes it
+    as a new version (parts the user also changed only one by one). Removed presets and styles are set aside
+    (`.removed/`, last 50) and come back from "Removed presets" / "Removed styles" with their versions and old names.
+    George's existing copies predate `builtin.json`, so they show nothing newer.
+  - **Left, on the PC with George:** back up and remove his old copies and move the GTA 6 project; go through his
+    styles with pictures; the faceless presets' place.
   - Done when the lists show Tutorial, Gaming, GTA 6, Shorts, Clips and only the presets and styles George chose to keep.
 
 <a id="res"></a>
@@ -208,7 +213,7 @@ George's go came on 25 December: first the menu, then recording in the app.
   - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
     Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
     thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
-  - Fill the styles to copy from a whole channel (one video's link and files work).
+  - A channel's link in Grab (26 Dec, built): try it on a channel he copies from, and say whether its latest 15 videos are enough or the most watched are wanted.
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.
 - <a id="pub-2"></a>**PUB-2, uploads.** The first private upload worked on 23 Dec. Left: a scheduled one, and a retry and

@@ -12,6 +12,7 @@ pub mod brand;
 pub mod intake;
 pub mod measure;
 pub mod parts;
+pub mod removed;
 pub mod request;
 pub mod store;
 pub mod transfer;

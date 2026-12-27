@@ -2,8 +2,8 @@ import { create } from "zustand";
 import { errorMessage } from "../lib/format";
 import { sketchImage } from "../lib/sketch";
 import { api } from "../lib/ipc";
-import { EMPTY_DRAFT, FIRST, MOST_OF_CHARACTER, keepReferences, linksIn, nameFromPath, numbered, pickLimit, sameStep, stepsTo, togglePicture, type DrawDraft, type RefineStep } from "../lib/thumbnails";
-import type { Photo, SheetAsk, ThumbnailStudio } from "../lib/types";
+import { EMPTY_DRAFT, FIRST, MOST_OF_CHARACTER, isChannelLink, keepReferences, linksIn, videoLink, nameFromPath, numbered, pickLimit, sameStep, stepsTo, togglePicture, type DrawDraft, type RefineStep } from "../lib/thumbnails";
+import type { Channel, Photo, SheetAsk, ThumbnailStudio } from "../lib/types";
 import { forgetPhoto } from "../components/thumbnails/StudioPicture";
 import { useExportPage } from "./exportPageStore";
 
@@ -41,6 +41,10 @@ interface ThumbnailStore {
   /** Ids of what was grabbed since the app started, newest first. */
   grabbed: string[];
   grabbing: boolean;
+  /** A channel's latest videos, to pick which thumbnails to keep. `kept` are video ids kept already. */
+  channel: (Channel & { picked: string[]; kept: string[] }) | null;
+  /** How far keeping the picked ones has come. */
+  keeping: { done: number; of: number } | null;
   /** The drawing shown large. Looking at one never makes it the thumbnail. */
   selected: string | null;
   draft: DrawDraft;
@@ -75,6 +79,12 @@ interface ThumbnailStore {
   addToCast: (id: string) => Promise<void>;
   /** Gets the thumbnails of the YouTube links in `text` into the library. Answers the links that failed. */
   grab: (text: string) => Promise<string[]>;
+  pickVideo: (id: string) => void;
+  /** Picks every video of the channel not kept yet, or none. */
+  pickAllVideos: (all: boolean) => void;
+  /** Keeps the picked videos' thumbnails in the library, under the channel's name. */
+  keepPicked: () => Promise<void>;
+  closeChannel: () => void;
   /** Keeps a drawing in the library, for every video. */
   saveToGallery: (id: string, label: string) => Promise<void>;
   /** Copies one of the library's pictures to a file. */
@@ -196,6 +206,8 @@ export const useThumbnails = create<ThumbnailStore>((set, get) => {
     sheeting: false,
     grabbed: [],
     grabbing: false,
+    channel: null,
+    keeping: null,
     selected: null,
     draft: EMPTY_DRAFT,
     change: "",
@@ -408,10 +420,26 @@ export const useThumbnails = create<ThumbnailStore>((set, get) => {
       }),
 
     grab: async (text) => {
-      const links = linksIn(text);
-      if (get().grabbing || links.length === 0) return links;
+      const all = linksIn(text);
+      if (get().grabbing || get().keeping || all.length === 0) return all;
       set({ grabbing: true, error: undefined });
       const [got, failed, why]: [string[], string[], string[]] = [[], [], []];
+      // A channel's link lists its videos to pick from; one channel at a time.
+      const channels = all.filter(isChannelLink);
+      const links = all.filter((link) => !isChannelLink(link));
+      if (channels.length > 0) {
+        try {
+          const channel = await api.photoChannel(channels[0]);
+          set({ channel: { ...channel, picked: [], kept: [] } });
+        } catch (err) {
+          failed.push(channels[0]);
+          why.push(errorMessage(err));
+        }
+        if (channels.length > 1) {
+          failed.push(...channels.slice(1));
+          why.push("One channel at a time: the others stay in the box");
+        }
+      }
       // One after another: YouTube is asked twice for each.
       for (const link of links) {
         try {
@@ -425,6 +453,40 @@ export const useThumbnails = create<ThumbnailStore>((set, get) => {
       set((s) => ({ grabbing: false, grabbed: [...new Set([...got, ...s.grabbed])], ...(why.length > 0 ? { error: why.join(". ") } : {}) }));
       return failed;
     },
+    pickVideo: (id) =>
+      set(({ channel }) => {
+        if (!channel || channel.kept.includes(id)) return {};
+        const picked = channel.picked.includes(id) ? channel.picked.filter((p) => p !== id) : [...channel.picked, id];
+        return { channel: { ...channel, picked } };
+      }),
+    pickAllVideos: (all) =>
+      set(({ channel }) => (channel ? { channel: { ...channel, picked: all ? channel.videos.map((v) => v.id).filter((id) => !channel.kept.includes(id)) : [] } } : {})),
+    keepPicked: async () => {
+      const channel = get().channel;
+      if (!channel || get().keeping || get().grabbing || channel.picked.length === 0) return;
+      // In the channel's order, so the gallery reads like the channel.
+      const picked = channel.videos.map((v) => v.id).filter((id) => channel.picked.includes(id));
+      set({ keeping: { done: 0, of: picked.length }, error: undefined });
+      const [got, kept, why]: [string[], string[], string[]] = [[], [], []];
+      for (const id of picked) {
+        try {
+          got.push((await api.photoAddLink(videoLink(id), channel.name)).id);
+          kept.push(id);
+        } catch (err) {
+          const title = channel.videos.find((v) => v.id === id)?.title ?? id;
+          why.push(`${title}: ${errorMessage(err)}`);
+        }
+        set({ keeping: { done: got.length + why.length, of: picked.length } });
+      }
+      if (got.length > 0) await get().readPhotos();
+      set((s) => ({
+        keeping: null,
+        grabbed: [...new Set([...got, ...s.grabbed])],
+        channel: s.channel && s.channel.name === channel.name ? { ...s.channel, picked: s.channel.picked.filter((id) => !kept.includes(id)), kept: [...s.channel.kept, ...kept] } : s.channel,
+        ...(why.length > 0 ? { error: why.join(". ") } : {}),
+      }));
+    },
+    closeChannel: () => set((s) => (s.keeping ? {} : { channel: null })),
     saveToGallery: (id, label) =>
       run(async (handle) => {
         const before = get().photos;
