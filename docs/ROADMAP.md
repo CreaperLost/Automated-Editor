@@ -222,7 +222,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 [Built and measured](architecture.md#mac).
 
 - <a id="mac-20"></a>**MAC-20, AeroShoot leaves its temporary files (S, in AeroShoot).** The 24 Dec recording keeps a second copy of the
-  screen and the camera (`000001.mp4.tmp.sb-…`) and two empty ones, so it takes twice the room.
+  screen and the camera (`000001.mp4.tmp.sb-…`) and two empty ones, so it takes twice the room. The recorder in the app
+  [removes them](architecture.md#mac-20-built) since 27 Dec, but on the Mac the Record page still opens the installed AeroShoot,
+  so this is left until the recorder runs on the Mac (or AeroShoot gets the same fix).
 - Not measured: two displays, changing headphones, 10 minutes of playback in sync, an hour-long edit, the
   models' speed (words, faces, cut-out, local review).
 - George has a branch on another computer that is not on GitHub and may touch the same files.

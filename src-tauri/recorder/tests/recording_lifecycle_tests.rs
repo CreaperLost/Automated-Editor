@@ -552,3 +552,25 @@ fn native_prepare_failure_stop_does_not_complete() {
     assert!(second.contains("never started"), "unexpected: {second}");
     assert!(state.active_session.read().is_some());
 }
+
+#[test]
+fn stop_removes_the_writers_scratch_copies() {
+    let dir = tempdir().unwrap();
+    let state = AppState::new_test(dir.path().to_path_buf());
+    start_recording_impl(&state, start_opts(true)).unwrap();
+    let root = project_root(&state);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    // What AVFoundation leaves beside a file it optimised, and an empty one (MAC-20).
+    let scratch = root.join("media/screen/000001.mp4.tmp.sb-5f2a91c0-Xq3LpR");
+    let empty = root.join("media/webcam/000009.mp4.tmp");
+    fs::write(&scratch, vec![7u8; 4096]).unwrap();
+    fs::write(&empty, b"").unwrap();
+
+    let stop = stop_recording_impl(&state).unwrap();
+
+    assert_eq!(stop.state, SessionState::Completed);
+    assert!(!scratch.exists());
+    assert!(!empty.exists());
+    assert!(root.join("media/screen/000001.mp4").exists());
+    assert!(root.join("media/webcam/000001.mp4").exists());
+}
