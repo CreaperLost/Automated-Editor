@@ -151,12 +151,10 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
   the list; read the lines (`captions`) and mark the jokes, shouts and questions, about a third of
   the time with those. Show the user the lines first. Captions all the time only when the user
   asks. The game's own subtitles don't matter.
-- Music, as the choices' `music` says: `library` `kind: music` `op: list` with its `query`. A long video
-  takes a few tracks, changing with its mood at a myth's title (about five in 17 minutes): show the
-  plan with times first, then `op: use` each. The app sets its level (steady, 24 dB under the voice), the
-  game's and the effects' against the voice (`voiceOnTopDb`): don't mix them by hand. It runs through verdicts; stop it dead on a death or fail
-  screen and bring it back at full on the verdict: `op: use` fades and ends on a full bar, so set those fades to
-  20 to 60 ms and check that the last track reaches the end.
+- Music, as the choices' `music` says: one `library` `kind: music` `op: score` call with `moods`, a mood
+  where it changes (at a myth's title; about five in 17 minutes, the choices' `query` for the first).
+  Show the user the moods with times first. The app picks the tracks, sets the levels, stops the
+  music dead on each fail `moments` found and brings it back at full on the verdict: don't place or mix it by hand.
 
 ## 8. Chapters (automatic, last edit)
 
