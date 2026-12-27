@@ -256,7 +256,8 @@ mod tests {
                         template.name
                     );
                 }
-                None => assert_eq!(template.name, "progress-bar"),
+                // A bar that measures time, and a scene whose sounds come from what happens in it.
+                None => assert!(matches!(template.name, "progress-bar" | "stickman")),
             }
         }
     }

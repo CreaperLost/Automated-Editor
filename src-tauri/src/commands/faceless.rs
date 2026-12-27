@@ -1306,24 +1306,39 @@ pub fn faceless_shots_impl(
     let voice = faceless::voice::load(&root)
         .ok_or("Voice the script first: a scene's shots start where it is said")?;
     let sound = voice.sound.clone().ok_or("Voice the script first")?;
-    // Each scene starts at its first word on the timeline; the first at 0:00.
+    // Each scene starts at its first word on the timeline; the first at 0:00. The words on the
+    // timeline, each with who says it, go to the makers (a stick figure's mouth).
+    let spoken: Vec<faceless::shots::SpokenWord>;
     let starts: Vec<u64> = {
         let opened = state.opened_project.lock();
         let reader = opened.as_ref().ok_or("No opened project")?;
         let document = reader.document();
-        let words: Vec<(u64, u64)> = match crate::transcript::store::load_transcript(&root, &sound)?
-        {
-            Some(transcript) => crate::transcript::edit::view(
-                &transcript,
-                &document.transcript_clock(&sound)?,
-                document.revision,
-            )
-            .words
-            .into_iter()
-            .filter_map(|w| Some((w.word.source_start_us, w.edited_start_us?)))
-            .collect(),
+        let view = match crate::transcript::store::load_transcript(&root, &sound)? {
+            Some(transcript) => {
+                crate::transcript::edit::view(
+                    &transcript,
+                    &document.transcript_clock(&sound)?,
+                    document.revision,
+                )
+                .words
+            }
             None => Vec::new(),
         };
+        let words: Vec<(u64, u64)> = view
+            .iter()
+            .filter_map(|w| Some((w.word.source_start_us, w.edited_start_us?)))
+            .collect();
+        spoken = view
+            .iter()
+            .filter_map(|w| {
+                Some(faceless::shots::SpokenWord {
+                    text: w.word.text.clone(),
+                    start_us: w.edited_start_us?,
+                    end_us: w.edited_end_us?,
+                    speaker: speaker_at(&voice, w.word.source_start_us),
+                })
+            })
+            .collect();
         voice
             .scenes
             .iter()
@@ -1344,6 +1359,7 @@ pub fn faceless_shots_impl(
         &production.genre,
         &starts,
         scenes,
+        &spoken,
         |name, maker| {
             let id = cast.characters.get(name)?;
             library
@@ -1355,6 +1371,19 @@ pub fn faceless_shots_impl(
         },
     )?;
     super::graphics::project_graphics_add_impl(state, project_handle, expected_revision, graphics)
+}
+
+/// Who says the narration at `source_us`: the speaker of a scene's line there, else the narrator.
+fn speaker_at(voice: &faceless::voice::Voice, source_us: u64) -> String {
+    voice
+        .scenes
+        .iter()
+        .flat_map(|scene| scene.lines.iter())
+        .find(|line| (line.start_us..line.end_us).contains(&source_us))
+        .map_or_else(
+            || faceless::genre::NARRATOR.to_string(),
+            |line| line.speaker.clone(),
+        )
 }
 
 /// The open production's last visuals check, if any.

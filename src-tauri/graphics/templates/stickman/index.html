@@ -1,0 +1,538 @@
+<!doctype html>
+<!--
+  Stickman: an AeroEdits graphic (a HyperFrames composition) for the stickman shot maker (GEN-3).
+  One to four stick figures on a ground line, each drawn from a rig of joint angles every frame,
+  so any seek draws the same picture.
+  - The rig: a hip, a torso that leans, a head that tilts, two arms (shoulder, elbow) and two legs
+    (hip, knee). Angles are in degrees in the picture's plane, 0 straight down, positive towards
+    the way the figure faces. The lower foot always stands on the ground; `lift` raises a jump.
+  - Poses are the table in #stickman-poses (the app reads the same table). `walk` and `run` are
+    cycles, worked out from the distance walked. A move can also give its own pose object.
+  - `figures`: [{name, x (0-1 across), facing (1 right, -1 left, 0 front), color (a role: ink,
+    accent, accent-2, good, bad, muted), line, head, scale}].
+  - `moves`: [{who, at (s), pose, x, ease}], each figure's key poses in time. A figure holds a pose
+    and blends to the next over `blend` seconds before it; `x` walks it there from its last place.
+  - `talk`: [[who, at, shape], ...], the mouth from that moment (rest, m, a, e, o, u, f).
+  - `camera`: [{at, zoom, x, y}], where the camera looks (0-1) and how close; `shake` on top.
+  - The look and the way of moving are variables, so a reference video can set them: line,
+    head, face, ground, size; blend, ease, bob, fps (12 draws on twos, like hand animation), boil.
+  It cuts in and out unless AeroEdits asks for an ease.
+-->
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id": "figures", "type": "string", "label": "Figures (JSON)", "default": "[{\"name\": \"Stick\", \"x\": 0.5, \"facing\": 1}]"},
+    {"id": "moves", "type": "string", "label": "Key poses (JSON)", "default": "[{\"who\": 0, \"at\": 0, \"pose\": \"wave1\"}, {\"who\": 0, \"at\": 0.35, \"pose\": \"wave2\"}, {\"who\": 0, \"at\": 0.7, \"pose\": \"wave1\"}, {\"who\": 0, \"at\": 1.05, \"pose\": \"wave2\"}, {\"who\": 0, \"at\": 1.6, \"pose\": \"explain\"}, {\"who\": 0, \"at\": 4.2, \"pose\": \"point\"}, {\"who\": 0, \"at\": 5.4, \"pose\": \"stand\"}]"},
+    {"id": "talk", "type": "string", "label": "Mouth shapes (JSON)", "default": "[[0, 1.6, \"e\"], [0, 1.8, \"a\"], [0, 2.0, \"m\"], [0, 2.1, \"o\"], [0, 2.35, \"rest\"], [0, 2.6, \"a\"], [0, 2.8, \"e\"], [0, 3.0, \"rest\"]]"},
+    {"id": "camera", "type": "string", "label": "Camera (JSON)", "default": "[]"},
+    {"id": "shake", "type": "number", "label": "Camera shake", "default": 0, "min": 0, "max": 1},
+    {"id": "line", "type": "number", "label": "Line (% of the figure)", "default": 3.2, "min": 0.5, "max": 10},
+    {"id": "head", "type": "number", "label": "Head size", "default": 1, "min": 0.5, "max": 2.5},
+    {"id": "face", "type": "enum", "label": "Face", "default": "dots", "options": [{"value": "dots", "label": "Eyes and mouth"}, {"value": "none", "label": "No face"}]},
+    {"id": "fill", "type": "boolean", "label": "Filled head", "default": false},
+    {"id": "ground", "type": "boolean", "label": "Ground line", "default": true},
+    {"id": "size", "type": "number", "label": "Figure size", "default": 1, "min": 0.3, "max": 2.5},
+    {"id": "blend", "type": "number", "label": "Seconds to move between poses", "default": 0.25, "min": 0, "max": 2},
+    {"id": "ease", "type": "enum", "label": "Way of moving", "default": "smooth", "options": [{"value": "smooth", "label": "Smooth"}, {"value": "snap", "label": "Snappy"}, {"value": "back", "label": "Overshoot"}, {"value": "linear", "label": "Even"}]},
+    {"id": "bob", "type": "number", "label": "Breathing", "default": 0.3, "min": 0, "max": 1},
+    {"id": "fps", "type": "number", "label": "Drawings a second (0 every frame)", "default": 0, "min": 0, "max": 60},
+    {"id": "boil", "type": "number", "label": "Hand-drawn wobble", "default": 0, "min": 0, "max": 1}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>Stickman</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+      #root {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        color: var(--color-ink);
+      }
+      #card-back {
+        position: absolute;
+        inset: 0;
+        background: var(--ground);
+        background-color: var(--color-ground);
+      }
+      /* Where the ground is, down the frame: higher in a short, leaving room for captions. */
+      #root {
+        --ground-at: 0.84;
+      }
+      @media (orientation: portrait) {
+        #root {
+          --ground-at: 0.7;
+        }
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .ink {
+        fill: none;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .groundline {
+        stroke: var(--color-line);
+        stroke-linecap: round;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="graphic"
+      data-start="0"
+      data-width="1920"
+      data-height="1080"
+      data-duration="5"
+      data-acts
+    >
+      <div id="card-back"></div>
+      <svg id="stage"><g id="world" data-layout-allow-overflow></g></svg>
+    </div>
+    <script type="application/json" id="stickman-poses">
+      {
+        "stand": { "a1": [8, 6], "a2": [-8, 6], "l1": [5, -3], "l2": [-5, -3] },
+        "talk": { "a1": [35, 70], "a2": [-10, 8], "l1": [5, -3], "l2": [-5, -3] },
+        "explain": { "a1": [45, 45], "a2": [-40, -45], "l1": [6, -3], "l2": [-6, -3] },
+        "open": { "a1": [60, 20], "a2": [-60, -20], "head": -4, "l1": [6, -3], "l2": [-6, -3] },
+        "point": { "a1": [90, 0], "a2": [-8, 6], "lean": 4, "l1": [8, -3], "l2": [-6, -3] },
+        "point_up": { "a1": [165, 0], "a2": [-8, 6], "head": -10, "l1": [5, -3], "l2": [-5, -3] },
+        "wave1": { "a1": [140, 35], "a2": [-8, 6], "l1": [5, -3], "l2": [-5, -3] },
+        "wave2": { "a1": [140, -25], "a2": [-8, 6], "l1": [5, -3], "l2": [-5, -3] },
+        "cheer": { "a1": [160, 15], "a2": [-160, -15], "head": -12, "l1": [10, -3], "l2": [-10, -3] },
+        "shrug": { "a1": [35, 115], "a2": [-35, -115], "head": 12, "l1": [5, -3], "l2": [-5, -3] },
+        "think": { "a1": [25, 150], "a2": [-20, -110], "head": 10, "l1": [5, -3], "l2": [-5, -3] },
+        "hands_hips": { "a1": [45, -110], "a2": [-45, 110], "l1": [10, -3], "l2": [-10, -3] },
+        "facepalm": { "a1": [30, 160], "a2": [-6, 4], "head": 18, "lean": 6, "l1": [5, -3], "l2": [-5, -3] },
+        "sad": { "a1": [3, 2], "a2": [-3, 2], "head": 28, "lean": 10, "brows": "sad", "l1": [3, -2], "l2": [-3, -2] },
+        "angry": { "a1": [35, 125], "a2": [-35, -125], "lean": 6, "brows": "angry", "l1": [14, -3], "l2": [-14, -3] },
+        "scared": { "a1": [110, 70], "a2": [-110, -70], "lean": -12, "head": -8, "brows": "sad", "l1": [25, -40], "l2": [-20, -30] },
+        "laugh": { "a1": [25, 110], "a2": [-25, -110], "lean": -10, "head": -18, "l1": [6, -3], "l2": [-6, -3] },
+        "nod": { "a1": [8, 6], "a2": [-8, 6], "head": 18, "l1": [5, -3], "l2": [-5, -3] },
+        "sit": { "a1": [30, 40], "a2": [-10, 30], "lean": -6, "l1": [90, -90], "l2": [85, -85] },
+        "crouch": { "a1": [40, 30], "a2": [20, 30], "lean": 30, "head": -20, "l1": [75, -120], "l2": [55, -110] },
+        "jump": { "a1": [150, 20], "a2": [-150, -20], "head": -10, "l1": [20, -60], "l2": [-10, -50], "lift": 18 },
+        "fall": { "a1": [120, -30], "a2": [-150, 30], "lean": -70, "head": -20, "l1": [50, -10], "l2": [80, -40] },
+        "lie": { "a1": [-80, 0], "a2": [-100, 0], "lean": -90, "head": 0, "l1": [-90, 0], "l2": [-95, 0] },
+        "walk": { "cycle": "walk" },
+        "run": { "cycle": "run" }
+      }
+    </script>
+    <script src="gsap.min.js"></script>
+    <script src="motion.js"></script>
+    <script>
+      const root = document.getElementById("root");
+      const length = parseFloat(root.dataset.duration) || 5;
+      // What is set, over what the composition declares (HyperFrames gives only what is set).
+      const vars = {};
+      try {
+        for (const d of JSON.parse(document.documentElement.dataset.compositionVariables)) vars[d.id] = d.default;
+      } catch (_) {}
+      Object.assign(vars, window.__hyperframes?.getVariables?.() || {});
+      const num = (id, fallback, low, high) => {
+        const value = parseFloat(vars[id]);
+        return Math.min(Math.max(Number.isFinite(value) ? value : fallback, low), high);
+      };
+      const json = (id, fallback) => {
+        try {
+          const value = JSON.parse(String(vars[id] ?? ""));
+          return Array.isArray(value) ? value : fallback;
+        } catch (_) {
+          return fallback;
+        }
+      };
+      const flag = (id, fallback) =>
+        vars[id] == null ? fallback : vars[id] === true || vars[id] === "true";
+      const POSES = JSON.parse(document.getElementById("stickman-poses").textContent);
+
+      // The look and the way of moving: what a reference video sets.
+      const look = {
+        line: num("line", 3.2, 0.5, 10),
+        head: num("head", 1, 0.5, 2.5),
+        face: String(vars.face ?? "dots"),
+        fill: flag("fill", false),
+        ground: flag("ground", true),
+        size: num("size", 1, 0.3, 2.5),
+      };
+      const motion = {
+        blend: num("blend", 0.25, 0, 2),
+        ease: String(vars.ease ?? "smooth"),
+        bob: num("bob", 0.3, 0, 1),
+        fps: num("fps", 0, 0, 60),
+        boil: num("boil", 0, 0, 1),
+        shake: num("shake", 0, 0, 1),
+      };
+      const EASES = {
+        smooth: (p) => 0.5 - Math.cos(Math.PI * p) / 2,
+        snap: (p) => 1 - Math.pow(1 - p, 4),
+        back: (p) => {
+          const c = 1.7;
+          const q = p - 1;
+          return 1 + (c + 1) * q * q * q + c * q * q;
+        },
+        linear: (p) => p,
+      };
+      const ROLES = ["ink", "accent", "accent-2", "good", "bad", "muted", "line"];
+
+      const figures = json("figures", [{ name: "Stick", x: 0.5, facing: 1 }]).slice(0, 4);
+      const moves = json("moves", []);
+      const talk = json("talk", []);
+      const camera = json("camera", [])
+        .filter((k) => k && Number.isFinite(+k.at))
+        .sort((a, b) => a.at - b.at);
+
+      // The rig's bones, in hundredths of the figure's height.
+      const BONES = { thigh: 24, shin: 24, torso: 30, neck: 4, upper: 17, fore: 16, head: 8.5 };
+      const ZERO = { lean: 0, head: 0, a1: [0, 0], a2: [0, 0], l1: [0, 0], l2: [0, 0], lift: 0 };
+
+      function poseOf(given) {
+        const base = typeof given === "string" ? POSES[given] || POSES.stand : given || POSES.stand;
+        const pose = Object.assign({}, ZERO, POSES.stand, base);
+        for (const limb of ["a1", "a2", "l1", "l2"]) {
+          const v = Array.isArray(pose[limb]) ? pose[limb] : [0, 0];
+          pose[limb] = [+v[0] || 0, +v[1] || 0];
+        }
+        return pose;
+      }
+
+      function mix(a, b, p) {
+        const out = { brows: p < 0.5 ? a.brows : b.brows };
+        for (const k of ["lean", "head", "lift"]) out[k] = (+a[k] || 0) + ((+b[k] || 0) - (+a[k] || 0)) * p;
+        for (const limb of ["a1", "a2", "l1", "l2"])
+          out[limb] = [0, 1].map((i) => a[limb][i] + (b[limb][i] - a[limb][i]) * p);
+        return out;
+      }
+
+      // A walk or run, from how far the figure has gone (in figure heights) and the time.
+      function cycle(kind, travelled, t) {
+        const run = kind === "run";
+        const stride = run ? 0.9 : 0.55;
+        // Still on the spot: step in time.
+        const phase = travelled > 0.01 ? (travelled / stride) * Math.PI : t * (run ? 9 : 5.5);
+        const swing = run ? 40 : 24;
+        const s = Math.sin(phase);
+        const c = Math.cos(phase);
+        const leg = (k) => {
+          const hip = swing * k;
+          const knee = -Math.max(0, (run ? 75 : 35) * (k < 0 ? -k : 0.25 * k));
+          return [hip, knee];
+        };
+        return {
+          lean: run ? 14 : 3,
+          head: run ? -6 : 0,
+          a1: [-swing * 0.9 * s, run ? 80 : 20],
+          a2: [swing * 0.9 * s, run ? 80 : 20],
+          l1: leg(s),
+          l2: leg(-s),
+          lift: Math.abs(c) * (run ? 3 : 1.2),
+          brows: null,
+        };
+      }
+
+      // One figure's key poses and places, in time.
+      const tracks = figures.map((figure, i) => {
+        const keys = moves
+          .filter((k) => k && (+k.who || 0) === i && Number.isFinite(+k.at))
+          .map((k) => ({ at: +k.at, pose: k.pose ?? "stand", x: k.x, ease: k.ease }))
+          .sort((a, b) => a.at - b.at);
+        if (!keys.length || keys[0].at > 0) keys.unshift({ at: 0, pose: figure.pose ?? "stand" });
+        // Where it stands at each key: the last given place until a new one.
+        let x = Number.isFinite(+figure.x) ? +figure.x : (i + 1) / (figures.length + 1);
+        // A first key with a place starts it there (off the frame, for a walk in).
+        if (Number.isFinite(+keys[0].x)) x = +keys[0].x;
+        for (const k of keys) {
+          k.from = x;
+          if (Number.isFinite(+k.x)) x = +k.x;
+          k.to = x;
+        }
+        const mouth = talk
+          .filter((k) => Array.isArray(k) && (+k[0] || 0) === i && Number.isFinite(+k[1]))
+          .map((k) => ({ at: +k[1], shape: String(k[2] ?? "rest") }))
+          .sort((a, b) => a.at - b.at);
+        return { keys, mouth };
+      });
+
+      // A figure at time t: its pose and where it is (0-1 across).
+      function figureAt(i, t) {
+        const { keys } = tracks[i];
+        let k = 0;
+        while (k + 1 < keys.length && keys[k + 1].at <= t) k++;
+        const now = keys[k];
+        const next = keys[k + 1];
+        // It walks from the last place to this key's over the time up to the next key.
+        const span = next ? Math.max(0.01, next.at - now.at) : Math.max(0.01, length - now.at);
+        const walked = Math.min(1, (t - now.at) / span);
+        const place = now.from + (now.to - now.from) * walked;
+        const kind = typeof now.pose === "string" ? POSES[now.pose]?.cycle : null;
+        const height = figureHeight(figures[i]);
+        let pose = kind
+          ? cycle(kind, (Math.abs(now.to - now.from) * walked * innerWidth) / height, t)
+          : poseOf(now.pose);
+        // Blend into the next pose over the last `blend` seconds before it.
+        if (next) {
+          const window = Math.min(motion.blend, (next.at - now.at) * 0.6);
+          const into = window > 0 ? (t - (next.at - window)) / window : 0;
+          if (into > 0) {
+            const ease = EASES[next.ease] || EASES[motion.ease] || EASES.smooth;
+            const nextKind = typeof next.pose === "string" ? POSES[next.pose]?.cycle : null;
+            const target = nextKind ? cycle(nextKind, 0, t) : poseOf(next.pose);
+            pose = mix(pose, target, ease(Math.min(1, into)));
+          }
+        }
+        // Each one breathes on its own beat.
+        if (motion.bob > 0 && !kind) {
+          const breath = Math.sin((t + i * 0.9) * 2.1);
+          pose.breath = breath * motion.bob;
+          pose.a1[0] += breath * motion.bob * 2;
+          pose.a2[0] -= breath * motion.bob * 2;
+        }
+        // Walking somewhere, it faces the way it goes.
+        const heading = now.to > now.from ? 1 : now.to < now.from ? -1 : 0;
+        return { pose, place, heading: walked < 1 ? heading : 0 };
+      }
+
+      function figureHeight(figure) {
+        const portrait = innerHeight > innerWidth;
+        const scale = Math.min(Math.max(+figure?.scale || 1, 0.3), 2.5);
+        return look.size * scale * Math.min(innerHeight * 0.6, innerWidth * (portrait ? 0.75 : 0.5));
+      }
+
+      const groundAt = parseFloat(getComputedStyle(root).getPropertyValue("--ground-at")) || 0.84;
+      const groundY = () => innerHeight * groundAt;
+
+      // A little noise for the wobble: the same every time for a frame and a joint.
+      function noise(frame, joint) {
+        const v = Math.sin(frame * 127.1 + joint * 311.7) * 43758.5453;
+        return v - Math.floor(v) - 0.5;
+      }
+
+      const world = document.getElementById("world");
+      const SVG = world.namespaceURI;
+      const make = (tag, attrs) => {
+        const el = document.createElementNS(SVG, tag);
+        for (const [k, v] of Object.entries(attrs || {})) el.setAttribute(k, v);
+        return el;
+      };
+      const groundLine = make("line", { class: "groundline" });
+      world.appendChild(groundLine);
+      const drawn = figures.map((figure) => {
+        const role = ROLES.includes(figure.color) ? figure.color : "ink";
+        const g = make("g", { class: "ink", style: `stroke: var(--color-${role}); color: var(--color-${role})` });
+        const far = make("path");
+        const body = make("path");
+        const head = make("circle");
+        const face = make("g");
+        const eyes = make("path", { "stroke-linecap": "round" });
+        const brows = make("path");
+        const mouth = make("ellipse");
+        face.append(eyes, brows, mouth);
+        g.append(far, body, head, face);
+        world.appendChild(g);
+        return { g, far, body, head, eyes, brows, mouth, face };
+      });
+
+      function mouthAt(i, t) {
+        let shape = "rest";
+        for (const k of tracks[i].mouth) {
+          if (k.at > t) break;
+          shape = k.shape;
+        }
+        return shape;
+      }
+
+      const MOUTHS = {
+        rest: [0.2, 0.02],
+        m: [0.14, 0.02],
+        a: [0.18, 0.2],
+        e: [0.24, 0.1],
+        o: [0.12, 0.15],
+        u: [0.09, 0.1],
+        f: [0.18, 0.06],
+      };
+
+      // Where each head is now, for a camera that looks at a figure.
+      const heads = [];
+
+      function draw(time) {
+        // Drawn on twos (or any rate): the picture changes only so often.
+        const t = motion.fps > 0 ? Math.floor(time * motion.fps + 1e-6) / motion.fps : time;
+        const frame = Math.round(t * (motion.fps || 30));
+        const W = innerWidth;
+        const H = innerHeight;
+        const ground = groundY();
+        groundLine.setAttribute("x1", -W);
+        groundLine.setAttribute("x2", W * 2);
+        groundLine.setAttribute("y1", ground);
+        groundLine.setAttribute("y2", ground);
+        groundLine.setAttribute("stroke-width", look.ground ? Math.max(2, H * 0.004) : 0);
+        figures.forEach((figure, i) => {
+          const { pose, place, heading } = figureAt(i, t);
+          const height = figureHeight(figure);
+          const u = height / 100;
+          const facing = heading || +figure.facing || 0;
+          const f = facing < 0 ? -1 : 1;
+          const wob = (j) => (motion.boil > 0 ? noise(frame, j + i * 17) * motion.boil * 2.2 * u : 0);
+          // Angles from straight down, towards the facing side.
+          const down = (deg, len) => {
+            const r = (deg * Math.PI) / 180;
+            return [Math.sin(r) * f * len * u, Math.cos(r) * len * u];
+          };
+          const add = (p, d, j) => [p[0] + d[0] + wob(j), p[1] + d[1] + wob(j + 50)];
+          const hip0 = [0, 0];
+          const leg = (l, j) => {
+            const knee = add(hip0, down(l[0], BONES.thigh), j);
+            const foot = add(knee, down(l[0] + l[1], BONES.shin), j + 1);
+            return [knee, foot];
+          };
+          const [k1, f1] = leg(pose.l1, 1);
+          const [k2, f2] = leg(pose.l2, 3);
+          // The lower foot stands on the ground, the whole figure lifted for a jump.
+          const lowest = Math.max(f1[1], f2[1], 0);
+          const breath = (pose.breath || 0) * 0.8 * u;
+          const ox = place * W;
+          const oy = ground - lowest - (pose.lift || 0) * u;
+          // Facing the viewer, a lean forward is mostly towards the viewer: little of it shows.
+          const lean = (pose.lean || 0) * (facing === 0 ? 0.35 : 1);
+          const up = (deg, len) => {
+            const r = (deg * Math.PI) / 180;
+            return [Math.sin(r) * f * len * u, -Math.cos(r) * len * u];
+          };
+          const chest = add(hip0, up(lean, BONES.torso), 5);
+          chest[1] += breath;
+          const shoulder = add(hip0, up(lean, BONES.torso * 0.88), 6);
+          shoulder[1] += breath;
+          const neck = add(chest, up(lean + (pose.head || 0) * 0.3, BONES.neck), 7);
+          const arm = (a, j) => {
+            const elbow = add(shoulder, down(a[0] + lean, BONES.upper), j);
+            const hand = add(elbow, down(a[0] + a[1] + lean, BONES.fore), j + 1);
+            return [elbow, hand];
+          };
+          const [e1, h1] = arm(pose.a1, 8);
+          const [e2, h2] = arm(pose.a2, 10);
+          const at = (p) => `${(p[0] + ox).toFixed(1)} ${(p[1] + oy).toFixed(1)}`;
+          const line = Math.max(1.5, look.line * (+figure.line > 0 ? +figure.line / 3.2 : 1) * u);
+          const d = drawn[i];
+          d.g.setAttribute("stroke-width", line.toFixed(2));
+          // The far arm and leg first, then the body, the near limbs over it.
+          d.far.setAttribute("d", `M${at(shoulder)} L${at(e2)} L${at(h2)} M${at(hip0)} L${at(k2)} L${at(f2)}`);
+          d.body.setAttribute(
+            "d",
+            `M${at(hip0)} L${at(chest)} L${at(neck)} M${at(shoulder)} L${at(e1)} L${at(h1)} M${at(hip0)} L${at(k1)} L${at(f1)}`,
+          );
+          const r = BONES.head * look.head * (+figure.head > 0 ? +figure.head : 1) * u;
+          const tilt = lean + (pose.head || 0);
+          const c = add(neck, up(tilt, r / u), 12);
+          heads[i] = [c[0] + ox, c[1] + oy];
+          d.head.setAttribute("cx", (c[0] + ox).toFixed(1));
+          d.head.setAttribute("cy", (c[1] + oy).toFixed(1));
+          d.head.setAttribute("r", r.toFixed(1));
+          d.head.style.fill = look.fill ? "currentColor" : "var(--color-ground)";
+          // The face looks the way the figure faces (front: straight out), unless filled.
+          const showFace = look.face !== "none" && !look.fill;
+          d.face.style.display = showFace ? "" : "none";
+          if (!showFace) return;
+          const side = facing === 0 ? 0 : f;
+          const rot = `rotate(${(tilt * f).toFixed(1)} ${(c[0] + ox).toFixed(1)} ${(c[1] + oy).toFixed(1)})`;
+          d.face.setAttribute("transform", rot);
+          const cx = c[0] + ox + side * r * 0.3;
+          const cy = c[1] + oy;
+          const gap = r * (side ? 0.28 : 0.36);
+          const blink = (t + i * 1.3) % 3.4 < 0.12;
+          const eyeY = cy - r * 0.15;
+          // The face's lines go with the head, not the body's line.
+          const fine = Math.max(1, Math.min(line * 0.5, r * 0.1));
+          const dot = Math.max(1, r * 0.09);
+          d.eyes.setAttribute("stroke-width", blink ? fine : dot * 1.6);
+          d.eyes.setAttribute(
+            "d",
+            blink
+              ? `M${cx - gap - dot} ${eyeY} h${dot * 2} M${cx + gap - dot} ${eyeY} h${dot * 2}`
+              : `M${cx - gap} ${eyeY} h0.01 M${cx + gap} ${eyeY} h0.01`,
+          );
+          const browY = eyeY - r * 0.28;
+          const tiltIn = pose.brows === "angry" ? 1 : pose.brows === "sad" ? -1 : 0;
+          d.brows.setAttribute("stroke-width", fine);
+          d.brows.setAttribute(
+            "d",
+            tiltIn
+              ? `M${cx - gap - r * 0.15} ${browY - tiltIn * r * 0.08} L${cx - gap + r * 0.12} ${browY + tiltIn * r * 0.08} ` +
+                  `M${cx + gap + r * 0.15} ${browY - tiltIn * r * 0.08} L${cx + gap - r * 0.12} ${browY + tiltIn * r * 0.08}`
+              : "",
+          );
+          const [mw, mh] = MOUTHS[mouthAt(i, t)] || MOUTHS.rest;
+          d.mouth.setAttribute("cx", cx);
+          d.mouth.setAttribute("cy", cy + r * 0.42);
+          d.mouth.setAttribute("rx", Math.max(0.5, mw * r));
+          d.mouth.setAttribute("ry", Math.max(0.5, mh * r));
+          d.mouth.setAttribute("stroke-width", fine);
+          d.mouth.style.fill = mh > 0.05 ? "currentColor" : "none";
+        });
+        // The camera: where it looks and how close, eased between keys, shaken on top. A key
+        // with `on` looks at that figure's head.
+        const resolve = (k) => {
+          const head = Number.isInteger(+k.on) ? heads[+k.on] : null;
+          const at = (v, fallback) => (Number.isFinite(+v) ? +v : fallback);
+          return {
+            zoom: Math.min(Math.max(at(k.zoom, 1), 0.5), 4),
+            x: head ? head[0] / W : at(k.x, 0.5),
+            // A little under the head, so the face sits in the upper middle.
+            y: head ? head[1] / H + 0.06 : at(k.y, 0.5),
+          };
+        };
+        let view = { zoom: 1, x: 0.5, y: 0.5 };
+        if (camera.length) {
+          let k = 0;
+          while (k + 1 < camera.length && camera[k + 1].at <= t) k++;
+          const a = resolve(camera[k]);
+          const next = camera[k + 1];
+          if (!next || t < camera[k].at) view = a;
+          else {
+            const b = resolve(next);
+            const p = EASES.smooth(Math.min(1, (t - camera[k].at) / Math.max(0.01, next.at - camera[k].at)));
+            view = { zoom: a.zoom + (b.zoom - a.zoom) * p, x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p };
+          }
+        }
+        // Closer than the whole frame, it never looks past the frame's edge.
+        if (view.zoom >= 1) {
+          const half = 0.5 / view.zoom;
+          view.x = Math.min(Math.max(view.x, half), 1 - half);
+          view.y = Math.min(Math.max(view.y, half), 1 - half);
+        } else {
+          view.x = 0.5;
+          view.y = 0.5;
+        }
+        const shakeX = motion.shake * noise(Math.floor(time * 24), 91) * H * 0.02;
+        const shakeY = motion.shake * noise(Math.floor(time * 24), 37) * H * 0.02;
+        world.setAttribute(
+          "transform",
+          `translate(${W / 2 + shakeX} ${H / 2 + shakeY}) scale(${view.zoom}) translate(${-view.x * W} ${-view.y * H})`,
+        );
+      }
+
+      const stage = document.getElementById("stage");
+      stage.setAttribute("viewBox", `0 0 ${innerWidth} ${innerHeight}`);
+      draw(0);
+      // HyperFrames seeks every frame: draw that moment, and nothing on a clock of its own.
+      window.addEventListener("hf-seek", (event) => draw(Number(event.detail?.time) || 0));
+      const m = AeroMotion.timeline();
+      if (root.dataset.entrance === "ease") {
+        m.enter(["#card-back", "#stage"], 0, { entry: "fade", duration: 300 });
+        m.exit(["#card-back", "#stage"], Math.max(1.2, length - m.n.out / 1000), { entry: "fade" });
+      }
+      // One paused timeline, exactly as long as the clip; HyperFrames seeks it.
+      m.done();
+    </script>
+  </body>
+</html>
