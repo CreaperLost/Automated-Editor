@@ -13,6 +13,11 @@ fn main() {
     if args.first().map(String::as_str) == Some("do") {
         std::process::exit(aeroedits_lib::mcp::cli::run(&args[1..]));
     }
+    // `aeroedits record --from-editor`: the recorder, in a process of its own that the Record page
+    // drives. A frozen or closed editor never costs a recording.
+    if args.first().map(String::as_str) == Some("record") {
+        std::process::exit(aeroedits_lib::recorder::run_recorder());
+    }
     // `aeroedits serve`: the agent server with no window, for cloud sessions and CI.
     if args.first().map(String::as_str) == Some("serve") {
         std::process::exit(aeroedits_lib::mcp::headless::run(&args[1..]));

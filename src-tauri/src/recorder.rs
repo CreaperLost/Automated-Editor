@@ -1,12 +1,13 @@
-//! AeroShoot, the recorder, driven from the Record page (STU-4, STU-5). Recording always runs in
-//! AeroShoot's own process: this app only says what to record and asks how it goes, so a frozen
-//! or closed editor never costs a recording.
+//! The recorder, driven from the Record page (STU-4, STU-5, REC-1). Recording always runs in a
+//! process of its own: this app only says what to record and asks how it goes, so a frozen or
+//! closed editor never costs a recording, and a game being recorded loses no frames to it.
 //!
-//! The contract is AeroShoot's `docs/editor-control.md`: it is started with `--from-editor`
-//! (0.2.0 and later; no window, no camera until it records) and listens on a pipe of this Windows
-//! account. One connection stays open while the Record page shows or something records
-//! ([`hold`]); each request is a connection of its own, one JSON line each way. An older
-//! AeroShoot, or one on a Mac, is only opened.
+//! On Windows the recorder is part of this program (the `aero-recorder` crate, which came from
+//! AeroShoot): this app starts itself again as `aeroedits record --from-editor`, which opens no
+//! window and touches no camera before the page asks, and talks to it over a pipe of this Windows
+//! account (`docs/architecture.md#recorder-control`). One connection stays open while the Record page shows or
+//! something records ([`hold`]); each request is a connection of its own, one JSON line each way.
+//! On a Mac an installed AeroShoot is only opened.
 use serde::Serialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// The first version that can be driven.
+#[cfg(target_os = "macos")]
 const DRIVEN_SINCE: (u16, u16, u16) = (0, 2, 0);
 const PROTOCOL: u64 = 1;
 /// How long a started recorder may take to listen.
@@ -47,7 +49,8 @@ pub struct RecorderView {
     pub session: Option<Value>,
 }
 
-/// Debug builds only: `AEROEDITS_RECORDER_DEV=<name>` drives AeroShoot's `fake_recorder`, which
+/// Debug builds only: `AEROEDITS_RECORDER_DEV=<name>` drives the recorder's `fake_recorder`
+/// (`cargo run -p aero-recorder --example fake_recorder -- <name> <folder>`), which
 /// records nothing, or a development copy of it, on a pipe of its own.
 fn dev_name() -> Option<String> {
     #[cfg(debug_assertions)]
@@ -62,22 +65,10 @@ fn dev_name() -> Option<String> {
     None
 }
 
-/// Where AeroShoot's installers put it, and beside this app.
+/// Where AeroShoot is installed on a Mac.
+#[cfg(target_os = "macos")]
 fn places() -> Vec<PathBuf> {
     let mut found = Vec::new();
-    if let Some(folder) = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
-    {
-        found.push(folder.join("aeroshoot.exe"));
-    }
-    #[cfg(windows)]
-    for var in ["LOCALAPPDATA", "ProgramFiles"] {
-        if let Some(base) = std::env::var_os(var) {
-            found.push(PathBuf::from(base).join("AeroShoot").join("aeroshoot.exe"));
-        }
-    }
-    #[cfg(target_os = "macos")]
     {
         found.push("/Applications/AeroShoot.app".into());
         if let Some(home) = dirs::home_dir() {
@@ -87,7 +78,25 @@ fn places() -> Vec<PathBuf> {
     found
 }
 
-/// The newest AeroShoot installed.
+/// The arguments this program records with, in a process of its own.
+pub const RECORD_ARGS: [&str; 2] = ["record", "--from-editor"];
+
+/// The recorder is this program, on Windows.
+#[cfg(not(target_os = "macos"))]
+pub fn installed() -> Installed {
+    Installed {
+        installed: true,
+        version: Some(RECORDER_VERSION.into()),
+        driven: cfg!(windows),
+        program: std::env::current_exe().ok(),
+    }
+}
+
+/// The recorder's version, for the page and the protocol check.
+pub const RECORDER_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// The newest AeroShoot installed (a Mac).
+#[cfg(target_os = "macos")]
 pub fn installed() -> Installed {
     if dev_name().is_some() {
         return Installed {
@@ -115,6 +124,7 @@ pub fn installed() -> Installed {
 
 /// The version a Windows program carries in its file.
 #[cfg(windows)]
+#[allow(dead_code)]
 fn file_version(path: &Path) -> Option<(u16, u16, u16)> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{
@@ -144,21 +154,43 @@ fn file_version(path: &Path) -> Option<(u16, u16, u16)> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn file_version(_: &Path) -> Option<(u16, u16, u16)> {
     None
 }
 
-/// Opens AeroShoot's own window. A copy running for this app shows its window instead of
-/// starting twice.
-pub fn open_window() -> Result<(), String> {
-    let program = installed()
-        .program
-        .ok_or("AeroShoot is not installed on this computer")?;
-    start(&program, &[])
+/// `aeroedits record --from-editor`: serves the Record page until nothing needs the recorder.
+/// When the editor goes away during a recording that no key can end, it opens the editor again.
+pub fn run_recorder() -> i32 {
+    #[cfg(windows)]
+    {
+        aero_recorder::editor::run(|| {
+            let editor = std::env::current_exe().map_err(|e| e.to_string())?;
+            start(&editor, &[])
+        });
+        0
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("Recording from AeroEdits works on Windows only for now.");
+        1
+    }
 }
 
-/// Starts AeroShoot as a program of its own: it must outlive this app, so it is never tied to it
+/// Opens AeroShoot's own window (a Mac). On Windows the Record page is the recorder's window.
+pub fn open_window() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let program = installed()
+            .program
+            .ok_or("AeroShoot is not installed on this computer")?;
+        start(&program, &[])
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err("The recorder has no window of its own: the Record page shows it".into())
+}
+
+/// Starts the recorder as a program of its own: it must outlive this app, so it is never tied to it
 /// ([`crate::tied`]).
 fn start(program: &Path, args: &[&str]) -> Result<(), String> {
     #[cfg(target_os = "macos")]
@@ -177,11 +209,11 @@ fn start(program: &Path, args: &[&str]) -> Result<(), String> {
     command
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("AeroShoot did not start: {e}"))
+        .map_err(|e| format!("The recorder did not start: {e}"))
 }
 
 fn endpoint() -> Result<crate::mcp::ipc::Endpoint, String> {
-    let mut endpoint = crate::mcp::ipc::account_endpoint("aeroshoot-control")?;
+    let mut endpoint = crate::mcp::ipc::account_endpoint("aeroedits-recorder")?;
     if let Some(name) = dev_name() {
         endpoint.0 = format!("{}-{name}", endpoint.0);
     }
@@ -210,7 +242,7 @@ async fn converse(
     let mut pipe = crate::mcp::ipc::connect(endpoint)
         .await
         .map_err(|_| NOT_RUNNING.to_string())?;
-    let gone = |e: std::io::Error| format!("AeroShoot did not answer: {e}");
+    let gone = |e: std::io::Error| format!("The recorder did not answer: {e}");
     pipe.write_all(format!("{request}\n").as_bytes())
         .await
         .map_err(gone)?;
@@ -220,14 +252,14 @@ async fn converse(
         .await
         .map_err(gone)?;
     let answer: Value =
-        serde_json::from_str(&line).map_err(|_| "AeroShoot did not answer".to_string())?;
+        serde_json::from_str(&line).map_err(|_| "The recorder did not answer".to_string())?;
     if let Some(error) = answer["error"].as_str() {
         return Err(error.to_string());
     }
     Ok((answer["ok"].clone(), pipe))
 }
 
-const NOT_RUNNING: &str = "AeroShoot is not running";
+const NOT_RUNNING: &str = "The recorder is not running";
 
 /// Asks the recorder. Starting and stopping take as long as they take: the countdown, the files.
 pub async fn ask(request: Value) -> Result<Value, String> {
@@ -246,7 +278,7 @@ pub async fn ask(request: Value) -> Result<Value, String> {
     }
     tokio::time::timeout(ANSWER_WITHIN, talk)
         .await
-        .map_err(|_| "AeroShoot is not answering".to_string())?
+        .map_err(|_| "The recorder is not answering".to_string())?
 }
 
 /// Tells a running recorder that this app is there, until [`let_go`] or this app's end. Whether
@@ -264,10 +296,10 @@ async fn hold() -> Result<bool, String> {
         Ok(Ok(connected)) => connected,
         Ok(Err(e)) if e == NOT_RUNNING => return Ok(false),
         Ok(Err(e)) => return Err(e),
-        Err(_) => return Err("AeroShoot is not answering".into()),
+        Err(_) => return Err("The recorder is not answering".into()),
     };
     if hello["protocol"].as_u64() != Some(PROTOCOL) {
-        return Err("This AeroShoot and this app don't fit together: update both".into());
+        return Err("The recorder and this app don't fit together: start AeroEdits again".into());
     }
     let open = Arc::new(AtomicBool::new(true));
     let still = open.clone();
@@ -298,13 +330,13 @@ pub async fn connect() -> Result<RecorderView, String> {
         return Err("This AeroShoot can only be opened".into());
     }
     if !hold().await? {
-        if let Some(program) = &recorder.program {
-            start(program, &["--from-editor"])?;
+        if let Some(program) = recorder.program.as_ref().filter(|_| dev_name().is_none()) {
+            start(program, &RECORD_ARGS)?;
         }
         let since = Instant::now();
         while !hold().await? {
             if since.elapsed() > START_WITHIN {
-                return Err("AeroShoot started, but did not answer. Open it once and close it, then try again.".into());
+                return Err("The recorder started, but did not answer. Close AeroEdits, open it again and try once more.".into());
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
@@ -339,16 +371,17 @@ mod tests {
         assert_eq!(file_version(Path::new("no such file.exe")), None);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn an_older_recorder_is_opened_not_driven() {
         assert!((0, 1, 9) < DRIVEN_SINCE && (0, 2, 0) >= DRIVEN_SINCE);
         assert!((1, 0, 0) >= DRIVEN_SINCE);
     }
 
-    /// Against AeroShoot's `fake_recorder`, which records nothing:
+    /// Against the recorder's `fake_recorder`, which records nothing:
     /// `AEROEDITS_RECORDER_DEV=test cargo test --lib recorder -- --ignored`
     #[test]
-    #[ignore = "needs AeroShoot's fake_recorder running"]
+    #[ignore = "needs the recorder's fake_recorder running"]
     fn a_recorder_is_driven_from_start_to_end() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
