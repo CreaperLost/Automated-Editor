@@ -28,7 +28,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         subtitles, else Parakeet on this computer; with neither, `online: true` uses Scribe \
         (about $0.20 an hour of sound): ask the user first. `transcript` with `id` gives `[m:ss]` \
         lines (`fromS`, `toS` for a part). `rhythm` with `id` gives the cuts, dissolves, fast transitions by name \
-        (white flash, dip to black, graphic wipe, slide left), zooms (how \
+        (white flash, dip to black, graphic wipe, slide left, whip left, zoom in), zooms (how \
         far, toward where, eased or not), pans and the change every half second (`fromS`, `toS`). `colours` with `id` and `atS` gives the \
         main colours and the palette roles they likely play (`region` [left, top, width, \
         height] as shares: one box only). `compare` with `id`, `atS` and `atUs` (the open \
