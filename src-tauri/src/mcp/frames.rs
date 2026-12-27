@@ -179,6 +179,45 @@ pub fn with_document_evaluator<T>(
     use_it(evaluator, &document)
 }
 
+/// The edit's picture at each of `times`, `width` pixels wide, with no graphics and no captions:
+/// the footage as it plays, zooms and layouts included. Placeholders of graphics still being
+/// drawn, and the graphics themselves, would read as the picture changing. With the full
+/// canvas size.
+pub fn footage_at(
+    state: &AppState,
+    width: u32,
+    times: &[u64],
+) -> Result<(Vec<VideoFrame>, (u32, u32)), String> {
+    let (mut document, root, _) = document(state, None)?;
+    let graphics: std::collections::HashSet<String> = document
+        .assets
+        .iter()
+        .filter(|a| a.is_graphic())
+        .map(|a| a.id.clone())
+        .collect();
+    for track in &mut document.sequence.tracks {
+        track.clips.retain(|c| !graphics.contains(&c.asset));
+    }
+    document.captions.enabled = false;
+    let canvas = document.layout.preview_dimensions()?;
+    let height = ((canvas.1 as u64 * width as u64 / canvas.0.max(1) as u64) as u32 & !1).max(2);
+    let width = width & !1;
+    let mut evaluator = SceneEvaluator::new_reusing(root, document, width, height, None)?
+        .with_decode_limit(DecodeLimit {
+            max_width: width * 2,
+            max_height: height * 2,
+            max_rate: 0,
+            interactive: true,
+            yuv: false,
+        })
+        .settled();
+    let frames = times
+        .iter()
+        .map(|&t| evaluator.preview_at(t))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((frames, canvas))
+}
+
 /// Runs `use_it` on an evaluator of the open project's current edit (or `short`'s) at `width`
 /// (the height follows the canvas shape), with `at_us` clamped into the edit. Returns its
 /// result, the moment used, and the full canvas size.
