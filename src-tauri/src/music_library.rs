@@ -1215,8 +1215,96 @@ pub fn place(
     ))
 }
 
+/// A piece of the video's music as `score` lays it out (AUTO-4): the mood it plays, and
+/// whether it comes in at full or stops dead (MUS-1's `hard`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScorePiece {
+    /// Which of the moods given.
+    pub mood: usize,
+    pub start_us: u64,
+    pub end_us: u64,
+    pub hard: bool,
+}
+
+/// Music comes back this long after a fail with no verdict after it in its mood.
+const BACK_AFTER_FAIL_US: u64 = 3_000_000;
+/// A piece shorter than this is not placed.
+const LEAST_PIECE_US: u64 = 1_500_000;
+
+/// The music of a video `end_us` long from `moods` (where each starts, edited time, sorted):
+/// each plays to the next. It stops dead on each fail and comes back at full on the next
+/// verdict in its mood, or [`BACK_AFTER_FAIL_US`] after the fail.
+pub fn score(moods: &[u64], end_us: u64, fails: &[u64], verdicts: &[u64]) -> Vec<ScorePiece> {
+    let mut out = Vec::new();
+    for (n, &from) in moods.iter().enumerate() {
+        let to = moods.get(n + 1).copied().unwrap_or(end_us).min(end_us);
+        let mut at = from;
+        let mut hard_in = false;
+        let mut stops: Vec<u64> = fails
+            .iter()
+            .copied()
+            .filter(|&f| f > from && f < to)
+            .collect();
+        stops.sort_unstable();
+        for fail in stops {
+            if fail <= at {
+                continue;
+            }
+            if fail - at >= LEAST_PIECE_US {
+                out.push(ScorePiece {
+                    mood: n,
+                    start_us: at,
+                    end_us: fail,
+                    hard: true,
+                });
+            }
+            at = verdicts
+                .iter()
+                .copied()
+                .filter(|&v| v > fail && v < to)
+                .min()
+                .unwrap_or(fail + BACK_AFTER_FAIL_US);
+            hard_in = true;
+        }
+        if at < to && to - at >= LEAST_PIECE_US {
+            out.push(ScorePiece {
+                mood: n,
+                start_us: at,
+                end_us: to,
+                hard: hard_in,
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_score_stops_dead_on_a_fail_and_comes_back_on_the_verdict() {
+        const S: u64 = 1_000_000;
+        // Calm from 0, tense from 60 s; a fail at 80 s answered at 84 s, one at 20 s with no
+        // verdict after it in its mood.
+        let pieces = score(&[0, 60 * S], 120 * S, &[20 * S, 80 * S], &[84 * S, 130 * S]);
+        let spans: Vec<(usize, u64, u64, bool)> = pieces
+            .iter()
+            .map(|p| (p.mood, p.start_us / S, p.end_us / S, p.hard))
+            .collect();
+        assert_eq!(
+            spans,
+            [
+                (0, 0, 20, true),
+                (0, 23, 60, true),
+                (1, 60, 80, true),
+                (1, 84, 120, true)
+            ]
+        );
+        // No fails: one piece a mood, faded.
+        let calm = score(&[5 * S], 30 * S, &[], &[]);
+        assert_eq!(calm.len(), 1);
+        assert!(!calm[0].hard && calm[0].start_us == 5 * S);
+    }
+
     use super::*;
 
     #[test]

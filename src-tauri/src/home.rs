@@ -61,6 +61,9 @@ pub struct HomeVideo {
     /// `long` or `short`, for a faceless video.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub faceless: Option<&'static str>,
+    /// The channel it belongs to (STU-9), by id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     /// What is planned, for a stream (STU-11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stream: Option<crate::live::Plan>,
@@ -236,6 +239,7 @@ pub fn video(root: &Path) -> Option<HomeVideo> {
         visibility: upload.as_ref().and_then(|u| u.visibility.clone()),
         upload: upload.map(|u| u.status),
         faceless: production.map(|p| p.format.label()),
+        channel: file.channel,
         stream: crate::live::load(root),
     })
 }
@@ -296,6 +300,7 @@ pub fn videos(parents: &[PathBuf], recent: &[String]) -> Vec<HomeVideo> {
             upload: None,
             visibility: None,
             faceless: None,
+            channel: None,
             stream: None,
         }));
     }

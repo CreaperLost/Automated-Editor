@@ -7,6 +7,7 @@ import { FIRST_STEPS, endTime, minutesText, moveStep, planKey, runTimes, streamS
 import { soundSources } from "../../lib/sequence";
 import { listenTo } from "../../lib/windowSync";
 import type { HomeVideo, OpenedProject, RecordingFile, StreamPlan } from "../../lib/types";
+import { pickedChannelId, usePickedChannel } from "../../stores/channelStore";
 import { useHome } from "../../stores/homeStore";
 import { useProjectStore } from "../../stores/projectStore";
 import { FolderPicture } from "../home/FolderPicture";
@@ -40,7 +41,7 @@ const NewStream: React.FC<{ onMade: (video: HomeVideo) => void; onCancel: () => 
     setBusy(true);
     setError(undefined);
     try {
-      onMade(await api.livePlanCreate(title, { ...empty(), startsAt: startsAt || undefined }));
+      onMade(await api.livePlanCreate(title, { ...empty(), startsAt: startsAt || undefined }, pickedChannelId()));
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -325,7 +326,9 @@ export const LivePage: React.FC<LiveActions> = (actions) => {
   const [adding, setAdding] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
   useEffect(() => void refresh(), [refresh]);
-  const list = useMemo(() => streams(videos ?? []), [videos]);
+  // Like Home: only the picked channel's streams, or every one.
+  const channel = usePickedChannel();
+  const list = useMemo(() => streams((videos ?? []).filter((v) => !channel || v.channel === channel.id)), [videos, channel]);
   const current = list.find((v) => chosen && samePath(v.path, chosen)) ?? list[0];
   const state = current && streamState(current);
 

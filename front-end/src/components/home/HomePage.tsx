@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { Check, Clapperboard, EllipsisVertical, FilePlus2, Film, Folder, FolderOpen, Plus, Scissors, X } from "lucide-react";
+import { Check, ChevronsUpDown, Clapperboard, EllipsisVertical, FilePlus2, Film, Folder, FolderOpen, Plus, Scissors, Tv, X } from "lucide-react";
 import { STAGES, dayText, nextStep, samePath, stageText, stepsReached, toContinue, videoFacts, type NextGoes } from "../../lib/home";
 import { FILE_MANAGER } from "../../lib/projectActions";
-import type { HomeVideo } from "../../lib/types";
+import { api } from "../../lib/ipc";
+import type { HomeVideo, StudioChannel } from "../../lib/types";
+import { useChannels, usePickedChannel } from "../../stores/channelStore";
 import { useHome } from "../../stores/homeStore";
+import { useSettingsWindow } from "../../stores/settingsWindowStore";
+import { ChannelDot, channelEntries, channelLabel } from "../navigation/ChannelSwitcher";
 import { useProjectStore } from "../../stores/projectStore";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, IconButton, Menu, MenuButton, Notice, cn, type MenuEntry } from "../ui";
@@ -24,19 +28,25 @@ const waysToStart = (on: NewVideoActions) => [
   { icon: FolderOpen, label: "Open a project or recording folder…", detail: "One that is not on Home.", go: on.onOpenFolder },
 ];
 
-export const NewVideoMenu: React.FC<{ busy: boolean } & NewVideoActions> = ({ busy, ...on }) => (
-  <Menu
-    label="New video"
-    align="right"
-    width={320}
-    entries={waysToStart(on).map(({ icon, label, detail, go }): MenuEntry => ({ icon, label, hint: detail, onSelect: go, disabled: busy }))}
-    trigger={({ open, toggle, ref }) => (
-      <MenuButton ref={ref} open={open} onClick={toggle} icon={Plus} className="border-accent-hover/40! bg-accent! text-white! hover:bg-accent-hover! [&>svg]:text-white!">
-        New video
-      </MenuButton>
-    )}
-  />
-);
+export const NewVideoMenu: React.FC<{ busy: boolean } & NewVideoActions> = ({ busy, ...on }) => {
+  const channel = usePickedChannel();
+  const heading: MenuEntry = channel
+    ? { kind: "heading", label: `In ${channel.name}`, detail: `It starts with the ${channel.preset} preset${channel.style ? ` and the ${channel.style} style` : ""}.` }
+    : { kind: "heading", label: "In no channel", detail: "Pick a channel in the side bar first, and the video starts with its look." };
+  return (
+    <Menu
+      label="New video"
+      align="right"
+      width={320}
+      entries={[heading, ...waysToStart(on).map(({ icon, label, detail, go }): MenuEntry => ({ icon, label, hint: detail, onSelect: go, disabled: busy }))]}
+      trigger={({ open, toggle, ref }) => (
+        <MenuButton ref={ref} open={open} onClick={toggle} icon={Plus} className="border-accent-hover/40! bg-accent! text-white! hover:bg-accent-hover! [&>svg]:text-white!">
+          New video
+        </MenuButton>
+      )}
+    />
+  );
+};
 
 /** Five steps with their names, for the video Home puts first. */
 const Steps: React.FC<{ video: HomeVideo }> = ({ video }) => {
@@ -77,9 +87,20 @@ const StepBars: React.FC<{ video: HomeVideo }> = ({ video }) => {
   );
 };
 
-const Facts: React.FC<{ video: HomeVideo; open: boolean }> = ({ video, open }) => (
+/** The channel a video belongs to, shown while Home lists all of them. */
+const ChannelBadge: React.FC<{ channel: StudioChannel }> = ({ channel }) => (
+  <Badge title={channelLabel(channel)}>
+    <span className="inline-flex items-center gap-1.5">
+      <ChannelDot channel={channel} className="h-2 w-2" />
+      {channel.name}
+    </span>
+  </Badge>
+);
+
+const Facts: React.FC<{ video: HomeVideo; open: boolean; channel?: StudioChannel }> = ({ video, open, channel }) => (
   <span className="flex flex-wrap items-center gap-1.5">
     {open && <Badge tone="accent">Open now</Badge>}
+    {channel && <ChannelBadge channel={channel} />}
     {videoFacts(video).map((fact) => (
       <Badge key={fact}>{fact}</Badge>
     ))}
@@ -101,11 +122,25 @@ export const HomePage: React.FC<
   const openPath = useProjectStore((s) => (s.openedProject ? s.projectPath : null));
   const removeRecent = useProjectStore((s) => s.removeRecentProject);
   const [showHidden, setShowHidden] = useState(false);
+  const channels = useChannels((s) => s.channels) ?? [];
+  const picked = useChannels((s) => s.picked);
+  const pick = useChannels((s) => s.pick);
+  const channel = usePickedChannel();
+  const openSettings = useSettingsWindow((s) => s.openSettings);
 
   useEffect(() => void refresh(), [refresh]);
 
   const isHidden = (video: HomeVideo) => hidden.some((path) => samePath(path, video.path));
-  const all = videos ?? [];
+  const channelOf = (video: HomeVideo) => channels.find((c) => c.id === video.channel);
+  // A channel picked shows only its own videos; those in none show under All channels.
+  const every = videos ?? [];
+  const all = channel ? every.filter((v) => v.channel === channel.id) : every;
+  const unsorted = channel ? every.filter((v) => !v.missing && !channelOf(v)).length : 0;
+  const putIn = (video: HomeVideo, id: string | null) =>
+    void api
+      .projectChannelSet(video.path, id)
+      .then(refresh)
+      .catch((err) => useHome.setState({ error: String(err) }));
   const shown = all.filter((v) => showHidden || !isHidden(v));
   const hiddenCount = all.filter(isHidden).length;
   const first = toContinue(shown.filter((v) => !isHidden(v)));
@@ -127,6 +162,16 @@ export const HomePage: React.FC<
       : [
           { label: "Open the edit", icon: Scissors, onSelect: () => onGo(video, "edit"), disabled: busy },
           { label: `Show in ${FILE_MANAGER}`, icon: Folder, onSelect: () => onShowFolder(video.path) },
+          {
+            kind: "submenu",
+            label: channelOf(video) ? `Channel: ${channelOf(video)?.name}` : "Put in a channel",
+            icon: Tv,
+            entries: [
+              ...channels.map((c): MenuEntry => ({ label: channelLabel(c), checked: video.channel === c.id, onSelect: () => putIn(video, c.id) })),
+              { kind: "separator" },
+              { label: "No channel", checked: !channelOf(video), onSelect: () => putIn(video, null) },
+            ],
+          },
           { kind: "separator" },
           isHidden(video)
             ? { label: "Put back on Home", icon: Plus, onSelect: () => setHidden(video.path, false) }
@@ -151,7 +196,37 @@ export const HomePage: React.FC<
   };
 
   return (
-    <Page title="Home" detail="Every video and its next step" actions={<NewVideoMenu busy={busy} {...start} />}>
+    <Page
+      title="Home"
+      detail={channel ? `${channelLabel(channel)}: its videos and their next step` : "Every video and its next step"}
+      actions={
+        <>
+          {/* On a phone the side bar is along the bottom, without the switcher. */}
+          <span className="sm:hidden">
+            <Menu
+              label="Channels"
+              width={260}
+              entries={channelEntries(channels, picked, pick, () => openSettings("channels"))}
+              trigger={({ open, toggle, ref }) => (
+                <MenuButton ref={ref} open={open} onClick={toggle} icon={ChevronsUpDown}>
+                  {channel?.name ?? "All channels"}
+                </MenuButton>
+              )}
+            />
+          </span>
+          <NewVideoMenu busy={busy} {...start} />
+        </>
+      }
+    >
+      {channel && unsorted > 0 && (
+        <Notice tone="accent" className="mt-5 rounded-control border">
+          {unsorted === 1 ? "1 video has" : `${unsorted} videos have`} no channel yet, so {channel.name} doesn&apos;t show{" "}
+          {unsorted === 1 ? "it" : "them"}. In All channels, ⋮ › Put in a channel sorts each one.{" "}
+          <button type="button" className="underline" onClick={() => pick("all")}>
+            Show all channels
+          </button>
+        </Notice>
+      )}
       {error && (
         <Notice tone="danger" className="mt-5 rounded-control border">
           Your videos could not be read: {error}
@@ -198,7 +273,7 @@ export const HomePage: React.FC<
                   <p className="text-body text-studio-400">
                     {stageText(first)}. Last changed: {dayText(first.changedAtMs).toLowerCase()}.
                   </p>
-                  <Facts video={first} open={isOpen(first)} />
+                  <Facts video={first} open={isOpen(first)} channel={channel ? undefined : channelOf(first)} />
                 </div>
                 {more(first)}
               </div>
@@ -241,7 +316,7 @@ export const HomePage: React.FC<
                           {stageText(video)} · {dayText(video.changedAtMs)}
                         </span>
                         <span className="hidden sm:block">
-                          <Facts video={video} open={isOpen(video)} />
+                          <Facts video={video} open={isOpen(video)} channel={channel ? undefined : channelOf(video)} />
                         </span>
                       </>
                     )}

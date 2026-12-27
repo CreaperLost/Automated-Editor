@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, Ideas and its five tabs (TRK-5, STU-7), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), one channel picked and Settings' Channels page (STU-9), Edit with no video open, Ideas and its five tabs (TRK-5, STU-7), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page (with its newer built-in), the removed presets and styles, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -71,6 +71,19 @@ try {
     await page.getByRole("button", { name: "New video" }).click();
     await shot("1-home-new-video");
     await page.keyboard.press("Escape");
+    // Channels (STU-9): The Aero picked shows only its own videos, and a new video starts with its look.
+    const channelMenu = name === "phone" ? page.getByRole("button", { name: "All channels", exact: true }) : page.getByRole("button", { name: /^Channel: all channels/ });
+    await channelMenu.click();
+    await page.getByRole("menuitemcheckbox", { name: /^The Aero/ }).click();
+    await page.getByRole("button", { name: "Open Smoke" }).waitFor({ state: "detached" });
+    await shot("1-home-channel");
+    await page.getByRole("button", { name: "New video" }).click();
+    await shot("1-home-channel-new-video");
+    await page.keyboard.press("Escape");
+    await (name === "phone" ? page.getByRole("button", { name: "The Aero", exact: true }) : page.getByRole("button", { name: /^Channel: The Aero/ })).click();
+    await shot("1-channel-menu");
+    await page.getByRole("menuitemcheckbox", { name: /^All channels/ }).click();
+    await smoke.waitFor();
     // Record (STU-4, STU-5) with no video open, and with a recorder too old to be driven.
     await sections.getByRole("button", { name: "Record" }).click();
     await page.getByRole("button", { name: "Start recording" }).waitFor();
@@ -110,6 +123,9 @@ try {
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Pick a video" }).waitFor();
     await shot("1-thumbnails-no-video");
+    await sections.getByRole("button", { name: "Publish" }).click();
+    await page.getByText(/^No video is open\. Open one on Home/).waitFor();
+    await shot("1-publish-no-video");
     await sections.getByRole("button", { name: "Edit" }).click();
     await page.getByText("No video is open").waitFor();
     await shot("1-edit-no-video");
@@ -135,6 +151,14 @@ try {
     await sections.getByRole("button", { name: "Home" }).click();
     await page.getByText("Open now").waitFor();
     await shot("2-home-video-open");
+    // Publish (STU-3): the video and its shorts with where each stands, the posts so far, and the
+    // same Upload step as the Export page; then a clip, with TikTok and Instagram beside YouTube.
+    await sections.getByRole("button", { name: "Publish" }).click();
+    await page.getByRole("region", { name: "Posts so far" }).waitFor();
+    await shot("2-publish");
+    await page.getByRole("navigation", { name: "Videos to publish" }).getByRole("button", { name: /^Stunt attempts \d/ }).click();
+    await page.getByRole("group", { name: "Where it goes" }).getByRole("checkbox", { name: "Send to TikTok" }).waitFor();
+    await shot("2-publish-clip");
     // Thumbnails (PUB-3): the video's pictures, one chosen, then a style to copy picked.
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Look at thumbnail 2" }).click();
@@ -272,6 +296,14 @@ try {
     await shot("2-preset-graphics-edit");
     await page.getByRole("button", { name: "All presets" }).click();
     // The other Settings pages (UI-15): General, Accounts, AI agents, Shortcuts.
+    // Channels (STU-9): both, then one channel's page.
+    await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Channels" }).click();
+    await page.getByRole("list", { name: "Your channels" }).waitFor();
+    await shot("2-settings-channels");
+    await page.getByRole("list", { name: "Your channels" }).getByRole("button", { name: /^The Aero/ }).click();
+    await page.getByRole("region", { name: "The Aero channel" }).waitFor();
+    await shot("2-settings-channel");
+    await page.getByRole("button", { name: "All channels", exact: true }).click();
     for (const [tab, step] of [["General", "2-settings-general"], ["Accounts", "2-settings-accounts"],
       ["AI agents", "2-settings-agents"], ["Shortcuts", "2-settings-shortcuts"]]) {
       await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: tab }).click();

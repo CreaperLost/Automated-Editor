@@ -25,6 +25,7 @@ import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
 import { api } from "./lib/ipc";
+import { pickedChannelId } from "./stores/channelStore";
 import { ExportSettings, ExportStatus, FacelessCreated, HomeVideo, OpenedProject } from "./lib/types";
 import { listenTo } from "./lib/windowSync";
 import { useFacelessStore } from "./stores/facelessStore";
@@ -46,6 +47,7 @@ type UploadAsk = { projectHandle: string; target: string; file: string; release:
 const ExportPage = React.lazy(() => import("./components/export/ExportPage").then((m) => ({ default: m.ExportPage })));
 const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWindow").then((m) => ({ default: m.SettingsWindow })));
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
+const PublishPage = React.lazy(() => import("./components/publish/PublishPage").then((m) => ({ default: m.PublishPage })));
 const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
 const LivePage = React.lazy(() => import("./components/live/LivePage").then((m) => ({ default: m.LivePage })));
 const IdeasPage = React.lazy(() => import("./components/ideas/IdeasPage").then((m) => ({ default: m.IdeasPage })));
@@ -338,6 +340,9 @@ export const App: React.FC = () => {
 
   const onFacelessCreated = (created: FacelessCreated) => {
     loadOpenedProject(created.opened, created.production.path);
+    // It belongs to the channel picked; a faceless genre keeps its own look.
+    const channel = pickedChannelId();
+    if (channel) void api.projectChannelSet(created.production.path, channel).catch((err) => setError(String(err)));
     setExportDestination("");
     setFacelessHome(false);
     if (created.alreadyMade) {
@@ -476,6 +481,13 @@ export const App: React.FC = () => {
             <OverEditor key="thumbnails" videoOpen={!!project} className={besideBar}>
               <Suspense fallback={null}>
                 <ThumbnailsPage onChangeVideo={() => go("home")} />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "publish" && (
+            <OverEditor key="publish" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <PublishPage />
               </Suspense>
             </OverEditor>
           )}

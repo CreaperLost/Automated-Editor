@@ -216,11 +216,11 @@ fn describe(view: &pc::PackageView) -> String {
 }
 
 /// The places and the account each goes to.
-fn places_text(places: &[Place], ask: bool) -> String {
+fn places_text(places: &[Place], ask: bool, root: Option<&std::path::Path>) -> String {
     places
         .iter()
         .map(|p| match p {
-            Place::Youtube => format!("YouTube, {}", channel(ask)),
+            Place::Youtube => format!("YouTube, {}", channel(ask, root)),
             other => format!(
                 "{}, {}",
                 other.name(),
@@ -231,8 +231,8 @@ fn places_text(places: &[Place], ask: bool) -> String {
         .join("; ")
 }
 
-fn channel(ask: bool) -> String {
-    pc::upload_channel(ask).unwrap_or("no channel yet (File, Settings, Accounts)".into())
+fn channel(ask: bool, root: Option<&std::path::Path>) -> String {
+    pc::upload_channel(ask, root).unwrap_or("no channel yet (File, Settings, Accounts)".into())
 }
 
 fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
@@ -247,7 +247,7 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         PublishOp::Read => text(format!(
             "{}\nUploads go to: {}.",
             describe_full(&pc::publish_package_impl(ctx.state, handle, target)?),
-            channel(false)
+            channel(false, pc::project_root(ctx.state, handle).ok().as_deref())
         )),
         PublishOp::Set => {
             let change = args.package.ok_or("Give `package`")?;
@@ -318,7 +318,11 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 .ok_or("Give `release`: the one the user named")?
                 .release()?;
             let ask = pc::upload_ask(ctx.state, handle, target, file, release, args.places)?;
-            let to = places_text(&ask.places, true);
+            let to = places_text(
+                &ask.places,
+                true,
+                pc::project_root(ctx.state, handle).ok().as_deref(),
+            );
             // With a window the user sees it all once more and starts it themself (PUB-4).
             if ctx.host.has_window() {
                 ctx.host.upload_asked(&ask);

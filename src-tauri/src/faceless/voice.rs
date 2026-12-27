@@ -1473,6 +1473,7 @@ mod tests {
             voices: genre::Voices::Cast,
             shot_makers: vec!["stickman".into()],
             pace: [2.0, 4.0],
+            ..Default::default()
         };
         let scene = Scene {
             lines: vec![

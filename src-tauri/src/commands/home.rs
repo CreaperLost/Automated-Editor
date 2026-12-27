@@ -113,8 +113,12 @@ fn place_at_end(
 }
 
 /// A new stream (STU-11): its project in the projects folder, holding its plan. Nothing opens.
-pub fn live_plan_create_impl(title: &str, plan: crate::live::Plan) -> Result<HomeVideo, String> {
-    let folder = crate::live::create(&super::default_projects_dir(), title, plan)?;
+pub fn live_plan_create_impl(
+    title: &str,
+    plan: crate::live::Plan,
+    channel: Option<&str>,
+) -> Result<HomeVideo, String> {
+    let folder = crate::live::create(&super::default_projects_dir(), title, plan, channel)?;
     home::video(&folder).ok_or_else(|| "The stream's project did not save".into())
 }
 
@@ -160,7 +164,7 @@ mod tests {
         let second = crate::smoke::recording(&dir.path().join("b"));
         let state = AppState::new();
         let home = dir.path().join("projects").to_string_lossy().into_owned();
-        let made = create_project_impl(&state, "Parts", Some(&home), None).unwrap();
+        let made = create_project_impl(&state, "Parts", Some(&home), None, None).unwrap();
         let handle = made.project_handle.clone();
         let add = |path: &Path| {
             project_recording_add_impl(&state, handle.clone(), path.to_string_lossy().into_owned())

@@ -71,6 +71,9 @@ pub struct Genre {
     pub shot_makers: Vec<String>,
     /// Seconds a shot, shortest and longest.
     pub pace: [f64; 2],
+    /// How stick figures look and move, for the `stickman` maker (a reference video sets it).
+    #[serde(skip_serializing_if = "super::stickman::Settings::is_empty")]
+    pub stickman: super::stickman::Settings,
 }
 
 impl Default for Genre {
@@ -82,6 +85,7 @@ impl Default for Genre {
             voices: Voices::Narrator,
             shot_makers: vec!["graphics".into(), "still".into()],
             pace: [5.0, 8.0],
+            stickman: Default::default(),
         }
     }
 }
@@ -105,7 +109,7 @@ impl Genre {
         if !(0.5..=60.0).contains(&low) || !(low..=60.0).contains(&high) {
             return Err("A genre's pace is [shortest, longest] seconds a shot, 0.5 to 60".into());
         }
-        Ok(())
+        self.stickman.validate()
     }
 
     /// The stages a production of this genre runs, in order: fiction skips research, a cast
@@ -322,6 +326,7 @@ mod tests {
             voices: Voices::Cast,
             shot_makers: vec!["stickman".into()],
             pace: [2.0, 4.0],
+            ..Default::default()
         }
     }
 

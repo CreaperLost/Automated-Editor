@@ -12,6 +12,7 @@ pub mod ai;
 pub mod assemble;
 pub mod bubble_hide;
 pub mod captions;
+pub mod channels;
 pub mod chapters;
 pub mod character_library;
 pub mod check;
@@ -201,6 +202,7 @@ async fn project_create(
     name: String,
     location: Option<String>,
     recording: Option<String>,
+    channel: Option<String>,
 ) -> Result<project::OpenedProject, String> {
     let app_handle = app.clone();
     let opened = tauri::async_runtime::spawn_blocking(move || {
@@ -209,6 +211,7 @@ async fn project_create(
             &name,
             location.as_deref(),
             recording.as_deref(),
+            channel.as_deref(),
         )
     })
     .await
@@ -1133,6 +1136,41 @@ async fn home_videos(recent: Vec<String>) -> Result<Vec<home::HomeVideo>, String
     blocking(move || Ok(commands::home::home_videos_impl(recent))).await
 }
 
+/// The channels (STU-9); the first read writes The Aero and Aero.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn channels_list() -> Result<Vec<channels::Channel>, String> {
+    blocking(|| Ok(commands::channels::channels_list_impl())).await
+}
+
+/// Adds a channel (no id) or changes one; returns them all.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn channel_save(channel: channels::Channel) -> Result<Vec<channels::Channel>, String> {
+    blocking(move || commands::channels::channel_save_impl(channel)).await
+}
+
+/// Removes a channel; its videos stay, with no channel.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn channel_remove(id: String) -> Result<Vec<channels::Channel>, String> {
+    blocking(move || commands::channels::channel_remove_impl(&id)).await
+}
+
+/// Puts a video in a channel, or in none.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn project_channel_set(
+    app: tauri::AppHandle,
+    path: String,
+    channel: Option<String>,
+) -> Result<(), String> {
+    blocking(move || {
+        commands::channels::project_channel_set_impl(&app.state::<AppState>(), &path, channel)
+    })
+    .await
+}
+
 /// The Ideas page of a research profile (TRK-5).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -1616,8 +1654,12 @@ async fn project_stream_from_link(
 /// A new stream's project with its plan (STU-11).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-async fn live_plan_create(title: String, plan: live::Plan) -> Result<home::HomeVideo, String> {
-    blocking(move || commands::home::live_plan_create_impl(&title, plan)).await
+async fn live_plan_create(
+    title: String,
+    plan: live::Plan,
+    channel: Option<String>,
+) -> Result<home::HomeVideo, String> {
+    blocking(move || commands::home::live_plan_create_impl(&title, plan, channel.as_deref())).await
 }
 
 /// Keeps a stream's plan.
@@ -4977,6 +5019,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             home_videos,
+            channels_list,
+            channel_save,
+            channel_remove,
+            project_channel_set,
             ideas_page,
             ideas_refresh,
             idea_status,

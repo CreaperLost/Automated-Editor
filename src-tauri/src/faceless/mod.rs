@@ -18,6 +18,7 @@ pub mod profile;
 pub mod release;
 pub mod script;
 pub mod shots;
+pub mod stickman;
 pub mod stories;
 pub mod treg;
 pub mod visuals;

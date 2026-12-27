@@ -105,12 +105,17 @@ pub fn save(project: &Path, plan: Plan) -> Result<Plan, String> {
 }
 
 /// A new stream: a project in `parent` named `title`, holding `plan`.
-pub fn create(parent: &Path, title: &str, plan: Plan) -> Result<std::path::PathBuf, String> {
+pub fn create(
+    parent: &Path,
+    title: &str,
+    plan: Plan,
+    channel: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
     if title.trim().is_empty() {
         return Err("Give the stream a title".into());
     }
     let plan = plan.cleaned()?;
-    let folder = crate::project::folder::create_project_folder(parent, title, None)?;
+    let folder = crate::project::folder::create_project_folder_in(parent, title, None, channel)?;
     if let Err(why) = crate::files::save_json(&folder.join(FILE), &plan) {
         let _ = std::fs::remove_dir_all(&folder);
         return Err(why);
@@ -177,12 +182,13 @@ mod tests {
             steps: vec![step("Intro", 10)],
             ..Default::default()
         };
-        let folder = create(dir.path(), "GTA 6 myths live", plan.clone()).unwrap();
+        let folder = create(dir.path(), "GTA 6 myths live", plan.clone(), Some("aero")).unwrap();
         assert_eq!(load(&folder), Some(plan.clone()));
         let video = crate::home::video(&folder).unwrap();
         assert_eq!(video.name, "GTA 6 myths live");
         assert_eq!(video.stage, crate::home::Stage::Idea);
         assert_eq!(video.stream, Some(plan));
+        assert_eq!(video.channel.as_deref(), Some("aero"));
 
         let changed = Plan {
             notes: "Bring the map".into(),
@@ -192,6 +198,6 @@ mod tests {
         assert_eq!(load(&folder), Some(changed));
         // Only a project's folder takes a plan.
         assert!(save(dir.path(), Plan::default()).is_err());
-        assert!(create(dir.path(), "  ", Plan::default()).is_err());
+        assert!(create(dir.path(), "  ", Plan::default(), None).is_err());
     }
 }

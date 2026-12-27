@@ -21,10 +21,10 @@ Take the first block that is not done. **Talk** means: talk with George before b
 | 3. Styles, and copying them from videos | [ORG-2](#org-2), [RES-2](#res) |
 | 4. Agent quality | [HEAR-1](#hear-1) (**talk**: the model), [AGT-8](#agt-8) |
 | 5. Gaming | [HYP-1](#hyp-1): George looks at a few sounds |
-| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-9](transition-to-aero-studio.md#stu-9), [STU-8](transition-to-aero-studio.md#stu-8) |
+| 6. Aero Studio: the rest of recording in the app, the two channels, the name | [What is left of STU-5](#aero-studio), then [STU-8](transition-to-aero-studio.md#stu-8) (STU-9 [built 27 Dec](architecture.md#stu-9-built); George sorts his existing videos into channels once) |
 | 7. Aero Studio: TikTok and Instagram | [STU-10](transition-to-aero-studio.md#stu-10) ([built 27 Dec](architecture.md#stu-10-built); left: George connects TikTok and Instagram in Zernio and says when a real post may go) |
-| 8. Thumbnails (built, a few leftovers) and Publish pages (**talk**) | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) |
-| 9. Ideas and research | TRK-1 to 7 [built 27 Dec](architecture.md#trk-built) (TRK-4 [too](architecture.md#trk-4-built), TRK-7 [too](architecture.md#trk-7-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) (Ideas side [built](architecture.md#stu-7-built), Publish left) |
+| 8. Thumbnails (built, a few leftovers) and Publish pages | [PUB-3](#pub-3), [STU-3](transition-to-aero-studio.md#stu-3) (Publish [built 27 Dec](architecture.md#stu-3-built) with defaults George can change; left: his look at it) |
+| 9. Ideas and research | TRK-1 to 7 [built 27 Dec](architecture.md#trk-built) (TRK-4 [too](architecture.md#trk-4-built), TRK-7 [too](architecture.md#trk-7-built), STU-6 [too](architecture.md#stu-6-built)), [STU-7](transition-to-aero-studio.md#stu-7) ([built 27 Dec](architecture.md#stu-7-built), in Ideas and Publish) |
 | 10. More B-roll and George's own reactions | [MEM-3](#mem-3), [MEM-1](#mem-1) |
 
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
@@ -77,10 +77,10 @@ First candidates to move into the app:
 3. ~~Limits are kept by the app~~ [built 26 Dec](architecture.md#auto-4-limits), George's pick.
 4. ~~`check` offers one batch of fixes for stretches where nothing changes~~ [built 27 Dec](architecture.md#auto-4-still).
 5. ~~Key-line captions take their emphasis from the myths, and never split after a "not"~~ [built 27 Dec](architecture.md#auto-4-key-lines).
-6. Music in one call with the mood: level, place, stop on a fail, bring back.
+6. ~~Music in one call with the mood: level, place, stop on a fail, bring back~~ [built 27 Dec](architecture.md#auto-4-score).
 7. <a id="fx-7"></a>From a note's circle, an arrow is placed where the thing holds still (the rest of FX-7).
 8. ~~The app knows what a cut made stale, and says so or redoes it~~ [built 27 Dec](architecture.md#auto-4-stale).
-9. The closing summary is written by the app from its own history.
+9. ~~The closing summary is written by the app from its own history~~ [built 27 Dec](architecture.md#auto-4-summary).
 10. ~~Freeze frames in the hype pass become a preset choice, off in GTA 6~~ [built 26 Dec](architecture.md#auto-4-limits).
 11. ~~The last pass shows the edit~~ [built 26 Dec](architecture.md#auto-4-storyboard): `check` ends with the storyboard.
 
@@ -181,7 +181,8 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 **Waits for George:** one reference video of the first kind.
 
 - <a id="gen-3"></a>**GEN-3, shot makers (L).** `stickman` (drawn, free), `scene3d` (three.js, CC0 models) and `aivideo` (paid, price
-  first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes.
+  first). One at a time, as its kind comes. Done when each passes the graphics gate in both shapes. `stickman` is
+  [built](architecture.md#gen-3-stickman) and passes the gate; its look and pace wait for George's stickman references.
 - <a id="gen-4"></a>**GEN-4 (M):** a kind drafted from a reference video, with a pace within 20% of it.
 - <a id="gen-5"></a>**GEN-5 (M/L):** the first new kind from start to end. Suggested: stickman, then documentary. A blocky look
   uses our own characters, never a game's.
@@ -258,7 +259,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
   - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
     [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
-    rules tried for them lost real caption words (M).
+    rules tried for them lost real caption words. Two readers for moving graphics were [tried](architecture.md#res-11) the
+    same day and not kept: both found far more shelves and walls than graphics. Needs a new signal, such as tracking a
+    part's own motion (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
 - <a id="lay-6"></a>**LAY-6, remove the background properly (M, needs the PC). Research speed first.** Today's cut-out keeps the chair, smudges the
