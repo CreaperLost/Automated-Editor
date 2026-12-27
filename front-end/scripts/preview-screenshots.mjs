@@ -137,6 +137,9 @@ try {
     await shot("1-faceless");
     await page.getByRole("combobox", { name: "Genre" }).selectOption("Bedtime stories");
     await shot("1-faceless-genre");
+    // A built-in stickman genre (GEN-5): only the short one is offered for a short.
+    await page.getByRole("combobox", { name: "Genre" }).selectOption("Stickman short");
+    await shot("1-faceless-stickman");
     await page.getByRole("button", { name: "Back" }).click();
     await smoke.waitFor();
     // A new project asks for its resolution and frame rate until they are confirmed (FPS-1).
