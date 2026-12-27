@@ -674,6 +674,26 @@ mod tests {
             look: None,
         }];
         name(&path, &mut all, &|| false).unwrap();
+        // What was read, printed with a failure.
+        let program = super::super::ffmpeg::ffmpeg_path().unwrap();
+        if let Some(frames) = window(program, &path, 800_000, 1_850_000) {
+            let grey: Vec<Vec<f32>> = frames
+                .iter()
+                .map(|f| {
+                    f.iter()
+                        .map(|p| (p[0] as f32 + p[1] as f32 + p[2] as f32) / 3.0)
+                        .collect()
+                })
+                .collect();
+            let steps: Vec<Option<Move>> =
+                grey.windows(2).map(|p| best_move(&p[0], &p[1])).collect();
+            eprintln!(
+                "{:?} from {} frames: smears {:?}, steps {steps:?}",
+                all[0].look,
+                frames.len(),
+                smears(&grey)
+            );
+        }
         all[0].look.unwrap()
     }
 
