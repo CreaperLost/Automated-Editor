@@ -478,6 +478,9 @@ export const api = {
     invokeTauri<TranscriptView | null>("transcript_get", { projectHandle, trackId, shortId: null }),
   transcriptRun: (projectHandle: string, trackId: string) =>
     invokeTauri<TranscriptRunResult>("transcript_run", { projectHandle, trackId }),
+  /** Asks for a word transcript made elsewhere (JSON, SRT, VTT) and reads it in; null when cancelled. */
+  transcriptImport: (projectHandle: string, trackId: string) =>
+    invokeTauri<TranscriptRunResult | null>("transcript_import", { projectHandle, trackId }),
   transcriptCancel: () => invokeTauri<void>("transcript_cancel"),
   transcriptSuggestions: (projectHandle: string, trackId: string) =>
     invokeTauri<TranscriptCutSuggestion[]>("transcript_suggestions", { projectHandle, trackId, shortId: editTarget }),

@@ -311,6 +311,89 @@ pub fn transcript_run_impl(
     })
 }
 
+/// Reads a word transcript made in another tool (FTG-5) as the transcript of sound
+/// `track_id`, replacing the one there was. The file's times count from the sound's start.
+pub fn transcript_import_impl(
+    state: &AppState,
+    project_handle: String,
+    track_id: String,
+    path: &std::path::Path,
+) -> Result<TranscriptRunResult, String> {
+    use std::io::Read;
+    let ctx = audio_track(state, &project_handle, &track_id)?;
+    let file =
+        std::fs::File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take(crate::transcript::import::MAX_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > crate::transcript::import::MAX_IMPORT_BYTES {
+        return Err("The transcript file is too big".into());
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let first = ctx.segments.iter().map(|s| s.start_us).min().unwrap_or(0);
+    let last = ctx.segments.iter().map(|s| s.end_us).max().unwrap_or(0);
+    let length = last.saturating_sub(first);
+    let imported = crate::transcript::import::parse(&text, length)?;
+    let mut diagnostics = imported.notes;
+    let total = imported.words.len();
+    let words: Vec<_> = imported
+        .words
+        .into_iter()
+        .filter(|w| length == 0 || w.source_start_us < length)
+        .map(|mut w| {
+            w.source_start_us += first;
+            w.source_end_us = (w.source_end_us + first)
+                .min(first + length.max(1))
+                .max(w.source_start_us);
+            w
+        })
+        .collect();
+    if words.is_empty() {
+        return Err(
+            "Every word in the file starts after this sound ends: is it for another recording?"
+                .into(),
+        );
+    }
+    let late = total - words.len();
+    if late > 0 {
+        diagnostics.push(format!(
+            "{} after the sound ends and {} left out: check the file is for this recording.",
+            if late == 1 {
+                "1 word starts".to_string()
+            } else {
+                format!("{late} words start")
+            },
+            if late == 1 { "was" } else { "were" }
+        ));
+    }
+    let model = path
+        .file_name()
+        .map(|n| n.to_string_lossy().chars().take(120).collect())
+        .unwrap_or_default();
+    let transcript = crate::transcript::Transcript::new(
+        track_id.clone(),
+        ProviderKind::Imported,
+        model,
+        imported.language,
+        words,
+    );
+    {
+        let _guard = state.command_lock.lock();
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        super::require_handle(reader, &project_handle)?;
+        if reader.root() != ctx.root {
+            return Err("The project changed during the import".into());
+        }
+        store::save_transcript(reader.root(), &transcript)?;
+    }
+    refresh_playback(state);
+    let view = current_view(state, &project_handle, &track_id, None)?
+        .ok_or("The transcript was saved but could not be read back")?;
+    Ok(TranscriptRunResult { view, diagnostics })
+}
+
 /// The language a new transcript keeps. Scribe says what it heard: with a set language, a
 /// mismatch means the setting is probably wrong for this recording; on auto, what it heard is
 /// the language.

@@ -3282,6 +3282,37 @@ async fn transcript_run(
     .await
 }
 
+/// Asks for a word transcript made in another tool, then reads it as sound `track_id`'s
+/// transcript (FTG-5); None when cancelled.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn transcript_import(
+    app: tauri::AppHandle,
+    project_handle: String,
+    track_id: String,
+) -> Result<Option<commands::transcript::TranscriptRunResult>, String> {
+    let picked = on_main_thread(app.clone(), move || {
+        rfd::FileDialog::new()
+            .set_title("Import a transcript")
+            .add_filter("Timed words (JSON, SRT, VTT)", &["json", "srt", "vtt"])
+            .pick_file()
+    })
+    .await?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    blocking(move || {
+        commands::transcript::transcript_import_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            track_id,
+            &path,
+        )
+    })
+    .await
+    .map(Some)
+}
+
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn transcript_cancel(state: State<'_, commands::transcript::TranscriptState>) {
@@ -4973,6 +5004,7 @@ pub fn run() {
             project_current,
             transcript_get,
             transcript_run,
+            transcript_import,
             transcript_cancel,
             transcript_suggestions,
             transcript_cut_words,

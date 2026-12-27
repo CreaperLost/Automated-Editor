@@ -19,6 +19,8 @@ pub enum ProviderKind {
     /// ElevenLabs Scribe v3 through OpenRouter, on the OpenRouter key.
     #[serde(rename = "openrouter")]
     OpenRouter,
+    /// Read from a file made in another tool (FTG-5).
+    Imported,
 }
 
 impl ProviderKind {
@@ -27,6 +29,7 @@ impl ProviderKind {
             ProviderKind::Parakeet => "Parakeet (local)",
             ProviderKind::ElevenLabs => "ElevenLabs Scribe",
             ProviderKind::OpenRouter => "Scribe via OpenRouter",
+            ProviderKind::Imported => "an imported file",
         }
     }
 }
