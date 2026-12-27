@@ -531,6 +531,82 @@ pub fn build_cues(
     mapper: &TimelineMapper,
     settings: &CaptionSettings,
 ) -> Vec<CaptionCue> {
+    build_cues_with(transcript, mapper, settings, &[])
+}
+
+/// A moment the video's parts make a key line of (AUTO-4): where a myth's claim is said, with
+/// its title, or where it is answered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyMoment {
+    /// Edited time.
+    pub at_us: u64,
+    /// The claim's title: its longest word in the line stands out. None for an answer: the
+    /// word said there stands out.
+    pub title: Option<String>,
+}
+
+/// The key moments of `document`'s myths, in edited time.
+pub fn key_moments(document: &crate::project::revision::EditDocument) -> Vec<KeyMoment> {
+    let mut moments = Vec::new();
+    for part in document
+        .parts
+        .iter()
+        .filter(|p| p.kind == crate::parts::PartKind::Myth)
+    {
+        if let Some(at_us) = part.said.as_ref().unwrap_or(&part.at).edited(document) {
+            moments.push(KeyMoment {
+                at_us,
+                title: Some(part.title.clone()),
+            });
+        }
+        for answer in &part.answers {
+            if let Some(at_us) = answer.at.edited(document) {
+                moments.push(KeyMoment { at_us, title: None });
+            }
+        }
+    }
+    moments
+}
+
+/// A key moment this far before a line's first word still makes it the key line.
+const KEY_REACH_US: u64 = 1_000_000;
+
+/// The word of `cue` a key moment gives the emphasis to, if the moment falls in its line.
+fn key_word(cue: &CaptionCue, moment: &KeyMoment) -> Option<usize> {
+    let first = cue.words.first()?;
+    let last = cue.words.last()?;
+    if moment.at_us + KEY_REACH_US < first.start_us || moment.at_us >= last.end_us {
+        return None;
+    }
+    match &moment.title {
+        Some(title) => {
+            let said: Vec<String> = title.split_whitespace().map(bare).collect();
+            let in_title = cue
+                .words
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| said.contains(&bare(&w.text)))
+                .max_by_key(|(n, w)| (bare(&w.text).chars().count(), usize::MAX - n))
+                .map(|(n, _)| n);
+            Some(in_title.unwrap_or(0))
+        }
+        None => Some(
+            cue.words
+                .iter()
+                .position(|w| w.end_us > moment.at_us)
+                .unwrap_or(0),
+        ),
+    }
+}
+
+/// [`build_cues`] where the lines holding `keys` are key lines too: with key lines only they
+/// show, a line with no emphasis word taking one from the moment ([`key_word`]).
+pub fn build_cues_with(
+    transcript: &Transcript,
+    mapper: &TimelineMapper,
+    settings: &CaptionSettings,
+    keys: &[KeyMoment],
+) -> Vec<CaptionCue> {
     let max_words = settings
         .max_words
         .clamp(MAX_WORDS_RANGE.0, MAX_WORDS_RANGE.1) as usize;
@@ -645,6 +721,18 @@ pub fn build_cues(
     // After the lines are made, so a key line reads the same with the others gone; it may
     // then stay up into their time.
     if settings.key_lines_only {
+        // Each moment makes one line: the first that holds it.
+        for key in keys {
+            let found = cues
+                .iter()
+                .enumerate()
+                .find_map(|(c, cue)| Some((c, key_word(cue, key)?)));
+            if let Some((c, n)) = found {
+                if !cues[c].words.iter().any(|word| word.emphasis) {
+                    cues[c].words[n].emphasis = true;
+                }
+            }
+        }
         cues.retain(|cue| cue.words.iter().any(|word| word.emphasis));
         for cue in &mut cues {
             let least = cue.start_us + u64::from(settings.min_on_screen_ms) * 1_000;
@@ -698,7 +786,8 @@ fn grouped(
             || *source_start < prev.2
             || (!mark.cue_join
                 && (ends_sentence(&prev.0.text)
-                    || word.start_us.saturating_sub(prev.0.end_us) >= CUE_PAUSE_US))
+                    || (word.start_us.saturating_sub(prev.0.end_us) >= CUE_PAUSE_US
+                        && !denies_next(&prev.0.text))))
     };
     let mut groups = Vec::new();
     let mut start = 0;
@@ -730,6 +819,50 @@ const LEANS_ON_NEXT: &[&str] = &[
     "ο", "η", "το", "τα", "οι", "τον", "την", "του", "της", "των", "στο", "στη", "στην", "στον",
     "στα",
 ];
+/// Words that deny what follows: a caption never ends on one, so a line never reads the
+/// opposite of what was said (a key line would show "it works" with its "not" left behind).
+const DENIES: &[&str] = &[
+    "not",
+    "no",
+    "never",
+    "nor",
+    "cannot",
+    "don't",
+    "doesn't",
+    "didn't",
+    "can't",
+    "won't",
+    "isn't",
+    "aren't",
+    "wasn't",
+    "weren't",
+    "haven't",
+    "hasn't",
+    "hadn't",
+    "wouldn't",
+    "shouldn't",
+    "couldn't",
+    "mustn't",
+    "ain't",
+    "δεν",
+    "δε",
+    "ούτε",
+    "ουτε",
+    "μην",
+    "μη",
+    "όχι",
+    "οχι",
+    "ποτέ",
+    "ποτε",
+    "κανείς",
+    "τίποτα",
+];
+
+/// `text` denies the word after it and is not the end of a clause ("not," may end a line).
+fn denies_next(text: &str) -> bool {
+    !ends_sentence(text) && !ends_clause(text) && DENIES.contains(&bare(text).as_str())
+}
+
 /// Particles that belong to the verb before them ("set up", "log out").
 const PARTICLES: &[&str] = &["up", "out", "off", "down", "back", "away"];
 /// Conjunctions and prepositions: a caption breaks well before one.
@@ -825,7 +958,8 @@ fn break_cost(prev: &str, next: &str, gap_us: u64) -> f32 {
 /// The words `run` (with no natural break inside) split into captions of at most `max_words`
 /// and [`MAX_CUE_US`] where the breaks cost least ([`break_cost`]), with captions of even
 /// length (8 words at 6 a caption are 4 + 4, not 6 + 2), never a last caption of one word and
-/// rarely of two. A word joined by hand never starts a caption.
+/// rarely of two. A word joined by hand, or the one after a "not" ([`DENIES`]), never starts a
+/// caption.
 fn chunked(
     words: &[ShownWord],
     marks: &[crate::transcript::CaptionMark],
@@ -834,7 +968,8 @@ fn chunked(
 ) -> Vec<Vec<usize>> {
     let (base, n) = (run.start, run.len());
     let word = |i: usize| &words[base + i].0;
-    let breakable = |i: usize| i > 0 && !marks[base + i].cue_join;
+    let breakable =
+        |i: usize| i > 0 && !marks[base + i].cue_join && !denies_next(&word(i - 1).text);
     let max = max_words as f32;
     let chunk_cost = |i: usize, k: usize| -> f32 {
         let len = k - i;
@@ -1997,6 +2132,77 @@ mod tests {
         crate::shorts::set_caption_mark(&mut short, &t, "w-2", |m| m.cue_break = false).unwrap();
         assert!(short.caption_marks.is_empty());
         assert!(crate::shorts::set_caption_mark(&mut short, &t, "w-9", |_| {}).is_err());
+    }
+
+    #[test]
+    fn a_myths_claim_and_answer_are_key_lines_of_their_own() {
+        let t = transcript(&[
+            ("Can", 0, 100),
+            ("you", 150, 250),
+            ("fly", 300, 400),
+            ("planes?", 450, 600),
+            ("Some", 1500, 1600),
+            ("filler", 1650, 1750),
+            ("here.", 1800, 1900),
+            ("Busted.", 3000, 3300),
+        ]);
+        let settings = CaptionSettings {
+            key_lines_only: true,
+            ..Default::default()
+        };
+        let keys = [
+            KeyMoment {
+                at_us: 0,
+                title: Some("Fly planes".into()),
+            },
+            KeyMoment {
+                at_us: 2_950_000,
+                title: None,
+            },
+        ];
+        let map = mapper(&[(0, 4000)]);
+        let cues = build_cues_with(&t, &map, &settings, &keys);
+        let marked: Vec<&str> = cues
+            .iter()
+            .map(|c| c.words.iter().find(|w| w.emphasis).unwrap().text.as_str())
+            .collect();
+        // The title's longest word, then the word the answer is said on; the filler stays out.
+        assert_eq!(marked, ["planes?", "Busted."]);
+        assert!(build_cues(&t, &map, &settings).is_empty());
+    }
+
+    #[test]
+    fn a_caption_never_ends_on_a_not() {
+        // "not" falls where four words a line would break, and a pause follows it.
+        let t = transcript(&[
+            ("You", 0, 100),
+            ("can", 150, 250),
+            ("still", 300, 400),
+            ("not", 450, 550),
+            ("fly", 1400, 1500),
+            ("the", 1550, 1650),
+            ("plane.", 1700, 1900),
+        ]);
+        let settings = CaptionSettings {
+            max_words: 4,
+            ..Default::default()
+        };
+        let cues = build_cues(&t, &mapper(&[(0, 3000)]), &settings);
+        let lines: Vec<String> = cues
+            .iter()
+            .map(|c| {
+                c.words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        assert!(lines.iter().all(|l| !l.ends_with("not")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("not fly")), "{lines:?}");
+        // Greek too, and "not," with a comma may still end a line.
+        assert!(denies_next("δεν") && denies_next("Ούτε"));
+        assert!(!denies_next("not,") && !denies_next("No."));
     }
 
     #[test]
