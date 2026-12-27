@@ -1870,6 +1870,7 @@ fn music(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                 at,
                 args.until_us,
                 args.hard,
+                false,
                 short.clone(),
             )?;
             let bed = &placed.bed;
@@ -1989,6 +1990,7 @@ fn score(ctx: &Ctx, moods: Vec<MoodArg>) -> Result<Vec<Output>, String> {
                 piece.start_us,
                 Some(piece.end_us),
                 piece.hard,
+                piece.to_next,
                 None,
             )?;
             revision = placed.project.revision;

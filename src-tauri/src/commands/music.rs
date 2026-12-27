@@ -75,6 +75,7 @@ pub fn project_music_place_impl(
     at_us: u64,
     until_us: Option<u64>,
     hard: bool,
+    to_next: bool,
     short_id: Option<String>,
 ) -> Result<MusicPlaced, String> {
     // Downloaded before taking the project's locks: it can take a few seconds.
@@ -95,6 +96,7 @@ pub fn project_music_place_impl(
                 at_us,
                 until_us,
                 hard,
+                to_next,
                 taken,
             )
         },
@@ -164,6 +166,7 @@ mod tests {
             mine.id.clone(),
             0,
             None,
+            false,
             false,
             None,
         )
@@ -310,6 +313,7 @@ mod tests {
             mine.id.clone(),
             0,
             None,
+            false,
             false,
             None,
         );
