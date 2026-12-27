@@ -936,9 +936,9 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
     return { ...(answers.playback_status as object), previewAvailable: true, state: "playing", positionUs: Number(args.startUs ?? 0) };
   if (cmd === "playback_focus_short") return { ...(answers.playback_status as object), previewAvailable: true };
   if (cmd === "project_face_tracks") return [];
-  // Settings › Accounts: one channel connected, no Treg or Pexels key.
+  // Settings › Accounts: one channel connected, no Treg, Pexels or Pixabay key.
   if (cmd === "publish_accounts") return { connected: true, channel: "c1", channels: [{ id: "c1", name: "The Aero", active: true }], dashboard: "https://zernio.com/dashboard" };
-  if (cmd === "treg_key_source" || cmd === "pexels_key_source") return null;
+  if (cmd === "treg_key_source" || cmd === "pexels_key_source" || cmd === "pixabay_key_source") return null;
   if (name === "proposals_list") return proposals();
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;

@@ -515,16 +515,36 @@ fn treg_set_key(key: String) -> Result<Option<String>, String> {
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn pexels_set_key(key: String) -> Result<Option<String>, String> {
-    let config = transcript::settings::config_dir();
-    secrets::set(&config, stock::KEY, &key)?;
-    Ok(secrets::get(&config, stock::KEY).map(|(_, s)| s.to_string()))
+    stock_set_key(stock::PEXELS_KEY, &key)
 }
 
 /// Where the Pexels key comes from, or nothing when none is set.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 fn pexels_key_source() -> Option<String> {
-    secrets::get(&transcript::settings::config_dir(), stock::KEY).map(|(_, s)| s.to_string())
+    secrets::get(&transcript::settings::config_dir(), stock::PEXELS_KEY).map(|(_, s)| s.to_string())
+}
+
+/// Saves the Pixabay key (stock footage and photos, MEM-3) in the keychain.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn pixabay_set_key(key: String) -> Result<Option<String>, String> {
+    stock_set_key(stock::PIXABAY_KEY, &key)
+}
+
+/// Where the Pixabay key comes from, or nothing when none is set.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn pixabay_key_source() -> Option<String> {
+    secrets::get(&transcript::settings::config_dir(), stock::PIXABAY_KEY)
+        .map(|(_, s)| s.to_string())
+}
+
+#[cfg(feature = "tauri-app")]
+fn stock_set_key(spec: secrets::KeySpec, key: &str) -> Result<Option<String>, String> {
+    let config = transcript::settings::config_dir();
+    secrets::set(&config, spec, key)?;
+    Ok(secrets::get(&config, spec).map(|(_, s)| s.to_string()))
 }
 
 /// Where the Treg key comes from (`keychain`, `environment`), or nothing when none is set.
@@ -5079,6 +5099,8 @@ pub fn run() {
             treg_key_source,
             pexels_set_key,
             pexels_key_source,
+            pixabay_set_key,
+            pixabay_key_source,
             publish_package,
             publish_package_save,
             export_playable,

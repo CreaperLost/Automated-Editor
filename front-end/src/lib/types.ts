@@ -2882,7 +2882,7 @@ export interface ProposalBatch {
   createdAt: string;
   baseRevision: number;
   /** `action`: one of the app's own actions the agent ran, applied at once. */
-  /** `stock`: Pexels files to download and import, only once the user accepts. */
+  /** `stock`: stock files (Pexels, Pixabay, NASA) to download and import, only once the user accepts. */
   kind: "cuts" | "edits" | "action" | "rule" | "stock" | "hype";
   /** For an action: which (`silence`, `fillers`, ...). */
   action?: string;
