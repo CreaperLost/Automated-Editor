@@ -18,6 +18,7 @@ import broadsheetTitle from "./cards/style-broadsheet-title.jpg";
 import broadsheetCard from "./cards/style-broadsheet-card.jpg";
 import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
+import type { Suggestion, SuggestionsView } from "../lib/types";
 import ideasData from "./ideas.json";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
@@ -876,6 +877,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "faceless_made" || cmd === "faceless_watchlist") return [];
   if (cmd === "faceless_ideas") return { profile: "Aero", about: "AI news", stories: 0, ideas: [] };
   if (cmd === "styles") return styles();
+  if (cmd === "suggestions" || cmd === "suggestion_accept" || cmd === "suggestion_skip") return suggestionAnswer(cmd, args);
   if (cmd === "graphics_templates") return TEMPLATES;
   if (cmd === "graphics_runtime_status") return RUNTIME;
   if (cmd === "graphics_library") return [];
@@ -958,4 +960,74 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (name in answers) return structuredClone(answers[name]);
   if (QUIET.has(cmd)) return null;
   return undefined;
+}
+
+/** Settings › Suggestions (LOOP-1): three found across videos, one decided already. */
+const SUGGESTIONS: SuggestionsView = {
+  waiting: [
+    {
+      id: "s-2",
+      kind: "preset",
+      name: "Tutorial",
+      set: { values: { captions: { maxWords: 3 } } },
+      lines: ["Captions › max words: 5 → 3"],
+      why: "You changed this in 3 videos made with Tutorial.",
+      projects: ["Agent booking demo", "Keys and settings", "Deploy in 5 minutes"],
+      by: "app",
+      state: "waiting",
+      createdAt: "2026-12-27T08:10:00Z",
+    },
+    {
+      id: "s-3",
+      kind: "preset",
+      name: "Tutorial",
+      rule: "Keep \"so\" when it starts a sentence",
+      lines: ["Add to the rules: Keep \"so\" when it starts a sentence"],
+      why: "Filler cuts of \"so\" at a sentence start were rejected 6 times in 3 videos.",
+      projects: [],
+      by: "claude-code",
+      state: "waiting",
+      createdAt: "2026-12-27T08:12:00Z",
+    },
+    {
+      id: "s-4",
+      kind: "style",
+      name: "Gaming neon",
+      set: { parts: { motion: "calm" } },
+      lines: ["Parts › motion: \"snappy\" → \"calm\""],
+      why: "Graphics' entrances were slowed by hand in 2 videos.",
+      projects: [],
+      by: "claude-code",
+      state: "waiting",
+      createdAt: "2026-12-27T08:13:00Z",
+    },
+  ],
+  decided: [
+    {
+      id: "s-1",
+      kind: "preset",
+      name: "Tutorial",
+      lines: ["Layout › padding: 0.05 → 0"],
+      why: "You changed this in 2 videos made with Tutorial.",
+      projects: ["Agent booking demo", "Keys and settings"],
+      by: "app",
+      state: "accepted",
+      createdAt: "2026-12-20T09:00:00Z",
+      decidedAt: "2026-12-20T09:05:00Z",
+      savedIn: "My tutorial",
+    },
+  ],
+  projects: 7,
+};
+let suggestionsNow = structuredClone(SUGGESTIONS);
+
+function suggestionAnswer(cmd: string, args: Record<string, unknown> | undefined) {
+  if (cmd === "suggestions") return structuredClone(suggestionsNow);
+  const id = String(args?.id ?? "");
+  const found = suggestionsNow.waiting.find((s) => s.id === id);
+  if (!found) throw new Error(`No suggestion ${id}`);
+  suggestionsNow.waiting = suggestionsNow.waiting.filter((s) => s.id !== id);
+  const decided: Suggestion = { ...found, state: cmd === "suggestion_accept" ? "accepted" : "skipped", decidedAt: "2026-12-27T08:20:00Z", savedIn: cmd === "suggestion_accept" ? found.name : undefined };
+  suggestionsNow.decided = [decided, ...suggestionsNow.decided];
+  return { ...structuredClone(suggestionsNow), projects: 0 };
 }

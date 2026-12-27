@@ -37,6 +37,7 @@ pub enum Op {
     Save,
     Reset,
     ProposeRule,
+    Suggest,
     Propose,
     Versions,
     Restore,
@@ -167,7 +168,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         `saveAs`; with `exceptions`, `checks`, `note` it is a workflow the user approved on this \
         edit: only at their word), versions and restore (`version`: each change to one is a new \
         version), reset (the project's changes back), propose_rule (`rule`, `example`: the \
-        user accepts it in the Agent panel). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
+        user accepts it in the Agent panel). Both also: suggest (`set` or `rule`, `example`: a \
+        pattern across projects, for the user to accept). Sounds (CC0 and the user's own): list (`query`), use (`name` = id, at `atUs`/`atWord`), cues \
         (each graphic gets the sound its template names where none plays yet). Memes (the user's silent reaction clips over the whole frame): list, use (to `untilUs`). Music \
         (CC0 beds by mood): the same, until `untilUs` or the end, kept under the speech. \
         Images (still pictures for graphics, one set per look so a video keeps one; sourced \
@@ -701,6 +703,30 @@ fn brought_lines(
 }
 
 /// The open project's style name, if a project is open.
+/// `op: suggest` (LOOP-1): a change learned across projects, waiting for the user in Settings ›
+/// Suggestions; nothing changes until they accept it.
+pub(super) fn suggest(
+    ctx: &Ctx,
+    kind: crate::suggestions::Kind,
+    name: String,
+    args: LibraryArgs,
+) -> Result<Vec<Output>, String> {
+    let id = commands::suggestions::suggestion_add_impl(crate::suggestions::Ask {
+        kind,
+        name,
+        set: args.set,
+        rule: args.rule,
+        why: args.example.unwrap_or_default(),
+        projects: Vec::new(),
+        by: ctx.agent.clone(),
+    })?;
+    text(format!(
+        "Suggested {id}. It waits for the user in Settings › Suggestions (never autopilot); \
+         nothing changes until they accept it.\n{}",
+        commands::suggestions::suggestions_text()
+    ))
+}
+
 fn project_style(ctx: &Ctx) -> Option<String> {
     with_reader(ctx.state, |reader| Ok(reader.document().style.clone())).ok()
 }
@@ -897,6 +923,7 @@ fn style(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
             )?;
             text(applied(ctx, "bring_in_line", &before, lines)?)
         }
+        Op::Suggest => suggest(ctx, crate::suggestions::Kind::Style, named(), args),
         Op::Propose => {
             let out = propose(&args.references, args.brief.as_deref())?;
             // The Style panel's request is taken up (STY-3).

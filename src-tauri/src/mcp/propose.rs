@@ -597,13 +597,19 @@ fn listing(view: &ProposalsView, agent: &str, pending_only: bool, mine: bool) ->
 pub fn proposals_list(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: ListParams = params(args)?;
     if args.corrections {
-        let report = super::tools::with_reader(ctx.state, |reader| {
+        // This project's, when one is open, then across the user's projects (LOOP-1) with
+        // what already waits for them.
+        let here = super::tools::with_reader(ctx.state, |reader| {
             let proposals = proposals::load(reader.root())?;
             let mut steps = reader.history().steps().recent_steps(500);
             steps.reverse();
             Ok(crate::corrections::gather(&proposals, &steps).text())
-        })?;
-        return super::tools::text(report);
+        })
+        .map(|report| format!("{report}\n\n"))
+        .unwrap_or_default();
+        let (across, _) = crate::commands::suggestions::refreshed(ctx.state, &[])?;
+        let waiting = crate::commands::suggestions::suggestions_text();
+        return super::tools::text(format!("{here}{}\n{waiting}", across.text()));
     }
     let (project, view) = super::tools::with_reader(ctx.state, |reader| {
         let view = proposals::view(reader, &proposals::load(reader.root())?);

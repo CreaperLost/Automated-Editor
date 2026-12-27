@@ -185,7 +185,9 @@ way, says "always" or "never"; `proposals_list` `corrections: true` counts them)
 rule: `library` `kind: preset`
 `op: propose_rule` with the `rule` in their words and the `example` that taught it. They accept
 it in the Agent panel; never write rules yourself, and one rejected cut is not a rule. When one
-of their rules shaped a proposal, name it in the reason.
+of their rules shaped a proposal, name it in the reason. The same report lists what repeats
+across their projects: a pattern there goes to `op: suggest` (presets: `set` or `rule`; styles:
+`set`; with `example`), one change each, which they accept or skip in Settings › Suggestions.
 
 ## A video in several parts
 

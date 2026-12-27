@@ -34,6 +34,7 @@ pub mod proposals;
 pub mod publish;
 pub mod sounds;
 pub mod style;
+pub mod suggestions;
 pub mod thumbnails;
 pub mod thumbs;
 pub mod transcript;
