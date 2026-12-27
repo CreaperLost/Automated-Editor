@@ -141,7 +141,7 @@ export const NewProjectDialog: React.FC<NewProjectDialogProps> = ({
                 className={option(withRecording)}
               >
                 <div className="font-semibold">A recording</div>
-                <div className="text-studio-400 mt-0.5">Edit an AeroEdits recording. It is never changed.</div>
+                <div className="text-studio-400 mt-0.5">Edit an AeroShoot recording. It is never changed.</div>
               </button>
             </div>
             {withRecording && (

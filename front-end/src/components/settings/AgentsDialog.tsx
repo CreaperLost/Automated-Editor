@@ -45,9 +45,9 @@ function setup(client: Other, exe: string): { where: string; text: string; inste
     case "cli":
       return {
         where:
-          "Agents with a shell (Claude Code, Codex) can drive AeroEdits from the command line with nothing to set up, which keeps their context small. Add this to the agent's notes (CLAUDE.md or AGENTS.md):",
+          "Agents with a shell (Claude Code, Codex) can drive Aero Studio from the command line with nothing to set up, which keeps their context small. Add this to the agent's notes (CLAUDE.md or AGENTS.md):",
         text: [
-          `AeroEdits (the video editor) is driven with: "${exe}" do <action> [--key value]`,
+          `Aero Studio (the video editor) is driven with: "${exe}" do <action> [--key value]`,
           `List the actions: "${exe}" do. Options of one: "${exe}" do <action> --help.`,
           "For an edit, start with `do template tutorial`: the steps, what to ask me, and how to export. Each action is one undo step and answers in a line or two.",
         ].join("\n"),
@@ -105,7 +105,7 @@ const AppRow: React.FC<{
   const note = !state.installed
     ? "Not installed"
     : state.otherCopy
-      ? "Set up for another copy of AeroEdits"
+      ? "Set up for another copy of Aero Studio"
       : state.connected
         ? justConnected
           ? `Connected. ${restart}`
@@ -133,7 +133,7 @@ const AppRow: React.FC<{
           icon={Link2}
           disabled={busy || !state.installed}
           onClick={() => onConnect(true)}
-          title={`Adds AeroEdits to ${state.configPath} (the old file is backed up)`}
+          title={`Adds Aero Studio to ${state.configPath} (the old file is backed up)`}
         >
           {state.otherCopy ? "Use this copy" : "Connect"}
         </Button>
@@ -187,7 +187,7 @@ const SkillRow: React.FC<{
 };
 
 /// AI agents, a page of Settings: lets an agent the user already runs (the Claude app, Codex,
-/// ...) work on the open project. The agent starts AeroEdits' bridge, which reaches this window over a private pipe:
+/// ...) work on the open project. The agent starts Aero Studio's bridge, which reaches this window over a private pipe:
 /// nothing listens on the network and only this computer account can connect.
 export const AgentsPage: React.FC = () => {
   const [status, setStatus] = useState<McpStatus>();
@@ -288,8 +288,8 @@ export const AgentsPage: React.FC = () => {
               ))}
             </div>
             <p className="text-meta text-studio-400">
-              Your agent app may ask you to allow each AeroEdits action the first time. That
-              question is the agent app's, not AeroEdits'. Only transcribing, the filler and
+              Your agent app may ask you to allow each Aero Studio action the first time. That
+              question is the agent app's, not Aero Studio's. Only transcribing, the filler and
               retake review, and installing the graphics renderer go online; they are marked
               so, so you can allow them once.
             </p>
@@ -298,7 +298,7 @@ export const AgentsPage: React.FC = () => {
           <section className="space-y-1.5">
             <h3 className="text-label font-semibold text-studio-300">Editing skill</h3>
             <p className="text-meta text-studio-400">
-              Agents get AeroEdits' editing templates (a tutorial edit: what to ask you, the
+              Agents get Aero Studio's editing templates (a tutorial edit: what to ask you, the
               order of the passes, how to export) from the app on their own. Agents that read
               skills from disk also pick them up when you ask for an edit; the app keeps the
               installed copy up to date.

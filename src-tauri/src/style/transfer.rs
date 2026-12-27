@@ -151,7 +151,7 @@ fn bundle_part(kind: Kind, name: &str) -> Result<BundledPart, String> {
 pub fn export(name: &str, out: &Path) -> Result<Exported, String> {
     if is_builtin(name) {
         return Err(format!(
-            "\"{name}\" is built in: every AeroEdits has it. Make a copy to export your own version"
+            "\"{name}\" is built in: every Aero Studio has it. Make a copy to export your own version"
         ));
     }
     let mut style = store::load(name)?;
@@ -232,7 +232,7 @@ pub fn export(name: &str, out: &Path) -> Result<Exported, String> {
 }
 
 fn read_bundle(path: &Path) -> Result<Bundle, String> {
-    let not_ours = || format!("{} is not a style file from AeroEdits", path.display());
+    let not_ours = || format!("{} is not a style file from Aero Studio", path.display());
     let size = std::fs::metadata(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
         .len();
@@ -254,7 +254,7 @@ fn read_bundle(path: &Path) -> Result<Bundle, String> {
     }
     if bundle.version > VERSION {
         return Err(format!(
-            "{} was made by a newer AeroEdits: update this one to import it",
+            "{} was made by a newer Aero Studio: update this one to import it",
             path.display()
         ));
     }
@@ -663,7 +663,7 @@ mod tests {
         let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
         std::io::Write::write_all(&mut encoder, json.to_string().as_bytes()).unwrap();
         std::fs::write(&junk, encoder.finish().unwrap()).unwrap();
-        assert!(import(&junk).unwrap_err().contains("newer AeroEdits"));
+        assert!(import(&junk).unwrap_err().contains("newer Aero Studio"));
     }
 
     #[test]

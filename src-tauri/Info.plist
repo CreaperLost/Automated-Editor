@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- The name shown in the Dock, the menu bar and Finder (STU-8). The bundle stays
+       AeroEdits.app, so an update replaces the app instead of adding a second one. -->
+  <key>CFBundleDisplayName</key>
+  <string>Aero Studio</string>
+  <key>CFBundleName</key>
+  <string>Aero Studio</string>
+</dict>
+</plist>

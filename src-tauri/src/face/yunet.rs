@@ -288,7 +288,7 @@ pub fn load(dir: &Path) -> Result<Box<dyn FaceModel>, String> {
     #[cfg(not(feature = "parakeet"))]
     {
         let _ = dir;
-        Err("This build of AeroEdits does not include face detection".into())
+        Err("This build of Aero Studio does not include face detection".into())
     }
 }
 

@@ -446,7 +446,7 @@ export const AgentPanel: React.FC = () => {
               <EmptyState className="m-0">
                 Nothing yet.
                 <Help>
-                  Ask your agent, for example: "Clean up the open AeroEdits project: mouth noises, silences, fillers and zooms." Everything it does is listed here, each with Undo.
+                  Ask your agent, for example: "Clean up the open Aero Studio project: mouth noises, silences, fillers and zooms." Everything it does is listed here, each with Undo.
                 </Help>
               </EmptyState>
             )}

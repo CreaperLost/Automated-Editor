@@ -874,7 +874,7 @@ impl Kokoro {
     /// Loads the voice from `dir`, downloading what is missing first.
     pub fn load(dir: &Path, progress: &dyn Fn(f64)) -> Result<Self, String> {
         if !compiled_in() {
-            return Err("This build of AeroEdits does not include the draft voice".into());
+            return Err("This build of Aero Studio does not include the draft voice".into());
         }
         if !present(dir) {
             download(dir, progress)?;
@@ -910,7 +910,7 @@ impl Kokoro {
         #[cfg(not(feature = "parakeet"))]
         {
             let _ = (lexicon, styles);
-            Err("This build of AeroEdits does not include the draft voice".into())
+            Err("This build of Aero Studio does not include the draft voice".into())
         }
     }
 
@@ -961,7 +961,7 @@ impl Kokoro {
 
     #[cfg(not(feature = "parakeet"))]
     fn run(&self, _ids: &[i64], _style: &[f32]) -> Result<Vec<f32>, String> {
-        Err("This build of AeroEdits does not include the draft voice".into())
+        Err("This build of Aero Studio does not include the draft voice".into())
     }
 }
 

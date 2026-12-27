@@ -991,11 +991,11 @@ mod tests {
     fn test_window_title_formatting() {
         assert_eq!(
             window_title_for_project(Some("Launch Demo")),
-            "AeroEdits \u{2014} Launch Demo"
+            "Aero Studio \u{2014} Launch Demo"
         );
-        assert_eq!(window_title_for_project(None), "AeroEdits");
-        assert_eq!(window_title_for_project(Some("")), "AeroEdits");
-        assert_eq!(window_title_for_project(Some("   ")), "AeroEdits");
+        assert_eq!(window_title_for_project(None), "Aero Studio");
+        assert_eq!(window_title_for_project(Some("")), "Aero Studio");
+        assert_eq!(window_title_for_project(Some("   ")), "Aero Studio");
     }
 
     #[test]
@@ -4011,11 +4011,11 @@ pub fn export_editor_impl(
 }
 
 /// Formats the window title for project editing.
-/// When a project is open, produces "AeroEdits — <Project Name>" (e.g. "AeroEdits — Launch Demo").
-/// When no project is open (None or empty), produces "AeroEdits".
+/// When a project is open, produces "Aero Studio — <Project Name>" (e.g. "Aero Studio — Launch Demo").
+/// When no project is open (None or empty), produces "Aero Studio".
 pub fn window_title_for_project(project_name: Option<&str>) -> String {
     match project_name.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(name) => format!("AeroEdits \u{2014} {}", name),
-        None => "AeroEdits".to_string(),
+        Some(name) => format!("Aero Studio \u{2014} {}", name),
+        None => "Aero Studio".to_string(),
     }
 }

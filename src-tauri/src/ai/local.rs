@@ -307,7 +307,10 @@ pub struct LocalModel;
 #[cfg(not(feature = "local-llm"))]
 impl LocalModel {
     pub fn load(_dir: &Path) -> Result<Self, String> {
-        Err("This build of AeroEdits does not include the local model (feature `local-llm`)".into())
+        Err(
+            "This build of Aero Studio does not include the local model (feature `local-llm`)"
+                .into(),
+        )
     }
 
     pub fn with_cancel(self, _cancel: std::sync::Arc<AtomicBool>) -> Self {

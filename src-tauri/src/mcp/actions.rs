@@ -482,7 +482,7 @@ pub(super) struct Open {
 }
 
 const PROJECT_SWITCHED: &str =
-    "Another project was opened in AeroEdits while this ran, so it stopped there.";
+    "Another project was opened in Aero Studio while this ran, so it stopped there.";
 
 /// The project open now, whichever it is.
 fn current(ctx: &Ctx) -> Result<Open, String> {
@@ -811,7 +811,7 @@ fn status(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
 /// What this computer is ready for, a line a part: what's missing says why and where to fix it.
 fn readiness_text() -> String {
     let mut lines = vec![format!(
-        "Readiness: AeroEdits {}{}; agents reach it through this same program ({}).",
+        "Readiness: Aero Studio {}{}; agents reach it through this same program ({}).",
         env!("CARGO_PKG_VERSION"),
         if cfg!(debug_assertions) {
             " (development build)"
@@ -3893,7 +3893,7 @@ fn settings(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             // The user's own consent: an agent can neither give it nor take it back.
             if patch.get("agentsOnline").is_some() {
                 return Err(
-                    "Only the user lets agents transcribe online, in AeroEdits' \
+                    "Only the user lets agents transcribe online, in Aero Studio's \
                      Transcription settings (AI agents: Allow); ask them."
                         .into(),
                 );

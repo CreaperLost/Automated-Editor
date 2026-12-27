@@ -80,7 +80,7 @@ pub(crate) fn load_project_file(root: &Path) -> Result<Option<ProjectFile>, Stri
         serde_json::from_slice(&bytes).map_err(|e| format!("{PROJECT_FILE} is damaged: {e}"))?;
     if file.version != PROJECT_FILE_VERSION {
         return Err(format!(
-            "This project was made by a newer AeroEdits (format {})",
+            "This project was made by a newer Aero Studio (format {})",
             file.version
         ));
     }
@@ -142,7 +142,7 @@ pub fn create_project_folder_in(
                 .map_err(|_| format!("There is no recording at {}", path.display()))?;
             if !path.join("manifest.json").is_file() {
                 return Err(format!(
-                    "{} is not an AeroEdits recording (it has no manifest.json)",
+                    "{} is not an AeroShoot recording (it has no manifest.json)",
                     path.display()
                 ));
             }

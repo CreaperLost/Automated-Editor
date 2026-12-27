@@ -1,10 +1,10 @@
 ---
 name: aeroedits
-description: Edit videos in AeroEdits (screen-recorded tutorials first) with its own editing passes, through the aeroedits MCP tools or the `aeroedits do` command. Use when the user asks to edit, clean up, cut, tighten, add zooms or chapters to, caption, or export a recording or project in AeroEdits.
+description: Edit videos in Aero Studio (once called AeroEdits; screen-recorded tutorials first) with its own editing passes, through the aeroedits MCP tools or the `aeroedits do` command. Use when the user asks to edit, clean up, cut, tighten, add zooms or chapters to, caption, or export a recording or project in Aero Studio or AeroEdits.
 ---
 <!-- Installed by AeroEdits, which keeps this folder up to date. Remove this line to keep your own changes. -->
 
-# Editing in AeroEdits
+# Editing in Aero Studio
 
 Everything you need comes from the app, so it always matches its actions: call the `preset`
 tool with the kind of video (`aeroedits do preset --name tutorial` in a shell) and follow what
@@ -22,6 +22,6 @@ user may have presets of their own):
 If none fits, say so and ask which is closest. The user's own instructions win over the
 preset. Never export before the user says go.
 
-On a computer AeroEdits has not edited on before, call `status` with `selfTest: true` first
+On a computer Aero Studio has not edited on before, call `status` with `selfTest: true` first
 (about a minute): it exports 4 s with a caption and a graphic and shows the frames, or says
 what is missing.

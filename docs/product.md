@@ -5,7 +5,7 @@ what George still has to try is in its [checks](ROADMAP.md#checks-waiting-on-geo
 
 ## Purpose and success
 
-AeroEdits is a free, open-source desktop editor for screen-recorded tutorials, Windows first,
+Aero Studio (AeroEdits until 27 Dec 2026) is a free, open-source desktop editor for screen-recorded tutorials, Windows first,
 macOS second. It opens AeroShoot `.aero` recordings with screen, camera, microphone, system
 sound and mouse/keyboard/window telemetry. George's English and Greek channel is the first
 customer. The milestones stay in order: a great long-form tutorial, tutorial shorts, then gaming.

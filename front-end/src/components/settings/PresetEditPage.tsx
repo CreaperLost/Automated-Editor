@@ -173,7 +173,7 @@ export const PresetEditPage: React.FC<{
         <span className="flex items-center gap-2 text-meta text-studio-500">
           {preset.name === projectPreset && <Badge tone="accent">This video</Badge>}
           {preset.builtin ? (
-            <span>Built in · ships with AeroEdits {appVersion}</span>
+            <span>Built in · ships with Aero Studio {appVersion}</span>
           ) : (
             <span>
               Version {preset.preset.version ?? 1}
