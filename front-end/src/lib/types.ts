@@ -1283,6 +1283,36 @@ export interface StylesView {
 }
 
 /** A removed preset or style, kept so it can be brought back (ORG-2). */
+/** A change to a preset or style learned from the user's corrections across projects (LOOP-1). */
+export interface Suggestion {
+  id: string;
+  kind: "preset" | "style";
+  /** The preset or style it changes. */
+  name: string;
+  set?: Record<string, unknown>;
+  rule?: string;
+  /** What changes, one line each. */
+  lines: string[];
+  why: string;
+  /** The videos it was learned from. */
+  projects: string[];
+  /** "app", or the agent's name. */
+  by: string;
+  state: "waiting" | "accepted" | "skipped";
+  createdAt: string;
+  decidedAt?: string;
+  /** Where an accepted one went (a built-in's copy). */
+  savedIn?: string;
+}
+
+export interface SuggestionsView {
+  waiting: Suggestion[];
+  decided: Suggestion[];
+  /** How many videos were read (0 after accepting or skipping). */
+  projects: number;
+  project?: OpenedProject;
+}
+
 export interface Removed {
   id: string;
   name: string;

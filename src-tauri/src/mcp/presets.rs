@@ -221,9 +221,18 @@ pub fn library(ctx: &Ctx, args: LibraryArgs) -> Result<Vec<Output>, String> {
                  autopilot); once accepted it is in {preset}'s rules for every project."
             ))
         }
+        Op::Suggest => {
+            let name = match args.name.clone() {
+                Some(name) => name,
+                None => super::tools::with_reader(ctx.state, |reader| {
+                    Ok(crate::preset::of(reader.document()).name)
+                })?,
+            };
+            super::library::suggest(ctx, crate::suggestions::Kind::Preset, name, args)
+        }
         _ => Err(
-            "Presets take list, show, use, set, save, versions, restore, reset, remove or \
-             propose_rule"
+            "Presets take list, show, use, set, save, versions, restore, reset, remove, \
+             propose_rule or suggest"
                 .into(),
         ),
     }

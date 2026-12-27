@@ -147,6 +147,7 @@ import {
   StyleImported,
   StylesView,
   StyleView,
+  SuggestionsView,
   InLinePlan,
   GraphicLibraryItem,
   GraphicLibrarySave,
@@ -886,6 +887,12 @@ export const api = {
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
   /** Brings a removed style back under its name (ORG-2). */
   styleBringBack: (id: string) => invokeTauri<StyleView>("style_bring_back", { id }),
+  /** Changes learned from corrections across the videos (Home's and the `recent` ones). */
+  suggestions: (recent: string[]) => invokeTauri<SuggestionsView>("suggestions", { recent }),
+  /** Makes a suggestion's change in its preset or style. */
+  suggestionAccept: (id: string) => invokeTauri<SuggestionsView>("suggestion_accept", { id }),
+  /** Leaves a suggestion out; it is never suggested again. */
+  suggestionSkip: (id: string) => invokeTauri<SuggestionsView>("suggestion_skip", { id }),
   /** Asks where, then writes one of the user's styles as a style file; null when cancelled. */
   styleExport: (name: string) => invokeTauri<StyleExported | null>("style_export", { name }),
   /** Asks for a style file, then adds its style and the parts it carries; null when cancelled. */

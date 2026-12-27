@@ -78,6 +78,7 @@ pub mod source_search;
 pub mod spend;
 pub mod stock;
 pub mod style;
+pub mod suggestions;
 pub mod take_short;
 pub mod telemetry;
 pub mod tied;
@@ -4061,6 +4062,32 @@ fn style_remove(state: State<'_, AppState>, name: String) -> Result<(), String> 
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
+async fn suggestions(
+    app: tauri::AppHandle,
+    recent: Vec<String>,
+) -> Result<commands::suggestions::SuggestionsView, String> {
+    blocking(move || commands::suggestions::suggestions_impl(&app.state::<AppState>(), recent))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn suggestion_accept(
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<commands::suggestions::SuggestionsView, String> {
+    blocking(move || commands::suggestions::suggestion_accept_impl(&app.state::<AppState>(), id))
+        .await
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+fn suggestion_skip(id: String) -> Result<commands::suggestions::SuggestionsView, String> {
+    commands::suggestions::suggestion_skip_impl(id)
+}
+
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
 fn style_bring_back(state: State<'_, AppState>, id: String) -> Result<style::StyleView, String> {
     commands::style::style_bring_back_impl(&state, id)
 }
@@ -4828,6 +4855,9 @@ pub fn run() {
             style_save,
             style_remove,
             style_bring_back,
+            suggestions,
+            suggestion_accept,
+            suggestion_skip,
             style_export,
             style_import,
             project_style_set,
