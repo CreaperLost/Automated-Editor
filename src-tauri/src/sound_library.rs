@@ -891,11 +891,11 @@ pub(crate) fn add_track<'t>(
         &document.assets,
         &SequenceEdit::SetTrack {
             track_id: id.clone(),
-            name: name.into(),
-            hidden: false,
-            muted: false,
-            locked: false,
-            role: Some(role),
+            name: Some(name.into()),
+            hidden: Some(false),
+            muted: Some(false),
+            locked: Some(false),
+            role: Some(Some(role)),
         },
         taken,
     )?;

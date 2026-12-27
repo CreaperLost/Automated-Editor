@@ -39,6 +39,16 @@ pub enum TrimSide {
     Next,
 }
 
+/// A field that was given, `null` included: `Some(None)` for `null`, `None` (by `default`) when
+/// left out.
+fn given<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(
     tag = "kind",
@@ -54,17 +64,26 @@ pub enum SequenceEdit {
     RemoveTrack {
         track_id: String,
     },
-    /// Changes a track's name, visibility, mute, lock and role.
+    /// Changes a track's name, visibility, mute, lock and role. A field left out stays as it
+    /// is; `"role": null` takes the role off.
     SetTrack {
         track_id: String,
-        #[serde(default)]
-        name: String,
-        hidden: bool,
-        muted: bool,
-        #[serde(default)]
-        locked: bool,
-        #[serde(default)]
-        role: Option<Role>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hidden: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        muted: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked: Option<bool>,
+        /// Left out: kept. `null`: no role.
+        #[serde(
+            default,
+            deserialize_with = "given",
+            skip_serializing_if = "Option::is_none"
+        )]
+        #[schemars(with = "Option<Role>")]
+        role: Option<Option<Role>>,
     },
     /// Gives a video track its own screen framing, or (`None`) puts it back on the project's.
     SetTrackLook {
@@ -830,11 +849,21 @@ impl<'a> Editor<'a> {
             } => {
                 let t = self.track_index(track_id)?;
                 let track = &mut self.seq.tracks[t];
-                track.name = name.trim().to_string();
-                track.hidden = *hidden;
-                track.muted = *muted;
-                track.locked = *locked;
-                track.role = *role;
+                if let Some(name) = name {
+                    track.name = name.trim().to_string();
+                }
+                if let Some(hidden) = hidden {
+                    track.hidden = *hidden;
+                }
+                if let Some(muted) = muted {
+                    track.muted = *muted;
+                }
+                if let Some(locked) = locked {
+                    track.locked = *locked;
+                }
+                if let Some(role) = role {
+                    track.role = *role;
+                }
                 Ok(())
             }
             SequenceEdit::SetTrackLook { track_id, look } => {
@@ -3006,10 +3035,10 @@ mod tests {
             &assets,
             SequenceEdit::SetTrack {
                 track_id: a2,
-                name: "Music".into(),
-                hidden: false,
-                muted: false,
-                locked: true,
+                name: Some("Music".into()),
+                hidden: None,
+                muted: None,
+                locked: Some(true),
                 role: None,
             },
         );
@@ -3018,6 +3047,55 @@ mod tests {
         assert_eq!(cut.tracks[0].clips.len(), 2);
         assert_eq!(cut.number(&cut.tracks[3].id).unwrap(), "A2");
         assert_eq!(cut.tracks[3].name, "Music");
+    }
+
+    /// An agent's `setTrack` with only `muted` mutes the track and keeps its name, lock and role.
+    #[test]
+    fn set_track_keeps_what_it_leaves_out() {
+        let (assets, seq) = rec_project();
+        let id = seq.tracks[3].id.clone();
+        let edit = |json: String| serde_json::from_str::<SequenceEdit>(&json).unwrap();
+        let named = run(
+            &seq,
+            &assets,
+            edit(format!(
+                r#"{{"kind":"setTrack","trackId":"{id}","name":"Music","role":"background"}}"#
+            )),
+        );
+        let muted = run(
+            &named,
+            &assets,
+            edit(format!(
+                r#"{{"kind":"setTrack","trackId":"{id}","muted":true}}"#
+            )),
+        );
+        let track = &muted.tracks[3];
+        assert!(track.muted);
+        assert_eq!(track.name, "Music");
+        assert_eq!(track.role, Some(Role::Background));
+        assert_eq!(track.hidden, named.tracks[3].hidden);
+        // `null` takes the role off; the name stays.
+        let plain = run(
+            &muted,
+            &assets,
+            edit(format!(
+                r#"{{"kind":"setTrack","trackId":"{id}","role":null}}"#
+            )),
+        );
+        assert_eq!(plain.tracks[3].role, None);
+        assert_eq!(plain.tracks[3].name, "Music");
+        assert!(plain.tracks[3].muted);
+        // Written back the same way: a left-out field stays left out, a `null` stays.
+        let back = serde_json::to_string(&edit(format!(
+            r#"{{"kind":"setTrack","trackId":"{id}","role":null}}"#
+        )))
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<SequenceEdit>(&back).unwrap(),
+            edit(format!(
+                r#"{{"kind":"setTrack","trackId":"{id}","role":null}}"#
+            ))
+        );
     }
 
     #[test]

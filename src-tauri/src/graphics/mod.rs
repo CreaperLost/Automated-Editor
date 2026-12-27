@@ -601,11 +601,11 @@ pub fn place_on(
                 assets,
                 &SequenceEdit::SetTrack {
                     track_id: id.clone(),
-                    name: TRACK_NAME.into(),
-                    hidden: false,
-                    muted: false,
-                    locked: false,
-                    role: None,
+                    name: Some(TRACK_NAME.into()),
+                    hidden: Some(false),
+                    muted: Some(false),
+                    locked: Some(false),
+                    role: Some(None),
                 },
                 taken.iter().map(String::as_str),
             )?;
