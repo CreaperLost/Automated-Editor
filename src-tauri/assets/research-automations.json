@@ -1,0 +1,164 @@
+{
+  "slug": "automations",
+  "title": "AI automations",
+  "keywords": [],
+  "makes": [
+    "long",
+    "shorts"
+  ],
+  "channels": [
+    {
+      "id": "UC2ojq-nuP8ceeHqiroeKhBA",
+      "handle": "nateherk",
+      "name": "Nate Herk",
+      "tag": "big",
+      "note": "n8n and Claude agent builds, AI news"
+    },
+    {
+      "id": "UCbo-KbSjJDG6JWQ_MTZ_rNA",
+      "handle": "nicksaraev",
+      "name": "Nick Saraev",
+      "tag": "big",
+      "note": "Claude and automation lists and courses"
+    },
+    {
+      "id": "UC0yHbz4OxdQFwmVX2BBQqLg",
+      "handle": "iamAImaster",
+      "name": "AI Master",
+      "tag": "peer",
+      "note": "Step-by-step AI tool tutorials (HeyGen, Claude Code)"
+    },
+    {
+      "id": "UCrB7UFnkosBjAhOg3a9NdWw",
+      "handle": "graceleungyl",
+      "name": "Grace Leung",
+      "tag": "big",
+      "note": "No-code AI agents, Claude Code for marketers"
+    },
+    {
+      "id": "UCROsCSoY7I_QZuS4QGQckOA",
+      "handle": "ItsKeaton",
+      "name": "ItsKeaton",
+      "tag": "peer",
+      "note": "AI agency business stories"
+    },
+    {
+      "id": "UCde0vB0fTwC8AT3sJofFV0w",
+      "handle": "mikeynocode",
+      "name": "Mikey No Code",
+      "tag": "big",
+      "note": "No-code tool tutorials"
+    },
+    {
+      "id": "UCdR7eGozLjafYMTd2BFnJaQ",
+      "handle": "Yourivanhofwegen",
+      "name": "Youri van Hofwegen",
+      "tag": "big",
+      "note": "AI video tools"
+    },
+    {
+      "id": "UCruRBI2b_5r9T6mcvIA_5BA",
+      "handle": "aliHossain021",
+      "name": "Ali Hossain",
+      "tag": "peer",
+      "note": "Free AI tools, editing with AI"
+    },
+    {
+      "id": "UCjSOwkYUtTDjDoPczoTv_Hw",
+      "handle": "automationhelpers",
+      "name": "Automation Helpers",
+      "tag": "peer",
+      "note": "Small automation tutorials"
+    },
+    {
+      "id": "UC6_wVrgvF4tR3YS-dCEOVOQ",
+      "handle": "DimitrisKamaritis",
+      "name": "Dimitris Solutions",
+      "tag": "peer",
+      "note": "Make.com and Notion automations, step by step"
+    },
+    {
+      "id": "UCfJT_eYDTmDE-ovKaxVE1ig",
+      "handle": "KevinStratvert",
+      "name": "Kevin Stratvert",
+      "tag": "big",
+      "note": "Plain tutorials: local AI, Office, Claude"
+    },
+    {
+      "id": "UCnzxPyNnn8jk4bHFk3JUBhA",
+      "handle": "jonocatliff",
+      "name": "Jono Catliff",
+      "tag": "peer",
+      "note": "Claude Code builds that earn: SEO, ads, websites"
+    }
+  ],
+  "formats": [
+    {
+      "name": "Claude Code builds",
+      "note": "Build a real thing with Claude Code (Jono Catliff 20×, AI Master 19×)",
+      "words": [
+        "claude code"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Full course",
+      "note": "A whole course for beginners in one video (AI Master 12×, Dimitris Solutions 11×)",
+      "words": [
+        "full course",
+        "for beginners",
+        "course"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "AI agent build",
+      "note": "Build one AI agent step by step (Grace Leung, Dimitris Solutions)",
+      "words": [
+        "ai agent",
+        "ai agents"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Free local AI",
+      "note": "Run AI for free on your own computer (Kevin Stratvert 7×)",
+      "words": [
+        "for free",
+        "ollama"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Edit videos with AI",
+      "note": "Edit a video with a chat AI (Kevin Stratvert 6×, Ali Hossain 9×)",
+      "words": [
+        "edit videos with"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Agency money",
+      "note": "An AI agency and what it earns (ItsKeaton 7×)",
+      "words": [
+        "agency"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    },
+    {
+      "name": "Ways to use",
+      "note": "A numbered list of ways to use a tool (Nick Saraev 13×)",
+      "words": [
+        "ways to use"
+      ],
+      "videos": [],
+      "added": "2026-12-27"
+    }
+  ]
+}

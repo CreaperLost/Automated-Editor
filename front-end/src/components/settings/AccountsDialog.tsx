@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../../lib/ipc";
-import type { PublishAccounts } from "../../lib/types";
+import type { PublishAccounts, PublishPlace } from "../../lib/types";
 import { Button, IconButton } from "../ui";
 
 /**
@@ -62,6 +62,15 @@ export const AccountsPage: React.FC = () => {
     }
   };
 
+  const pickFor = async (place: PublishPlace, id: string) => {
+    try {
+      await api.publishSetAccount(place, id);
+      setAccounts((a) => (a ? { ...a, picked: { ...a.picked, [place]: id || undefined } } : a));
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const dashboard = accounts?.dashboard ?? "https://zernio.com/dashboard";
   const youtube = accounts?.channels ?? [];
 
@@ -69,8 +78,8 @@ export const AccountsPage: React.FC = () => {
     <div className="space-y-4 text-label">
       <div className="flex items-start gap-2">
         <p className="flex-1 text-studio-400">
-          Uploads go to YouTube through <b className="text-studio-200">Zernio</b>, with the channel you connect in
-          Zernio's dashboard. AeroEdits never signs in to Google.
+          Uploads go to YouTube, TikTok and Instagram through <b className="text-studio-200">Zernio</b>, with the
+          accounts you connect in Zernio's dashboard. AeroEdits never signs in to Google, TikTok or Instagram.
         </p>
         <IconButton icon={RefreshCw} size="sm" label="Check again" onClick={load} disabled={busy} />
       </div>
@@ -102,7 +111,7 @@ export const AccountsPage: React.FC = () => {
                 Open Zernio <ExternalLink className="w-3 h-3" />
               </button>
             </li>
-            <li>Connect your YouTube channel there.</li>
+            <li>Connect your YouTube channel there, and your TikTok and Instagram accounts for shorts.</li>
             <li>Paste the key here.</li>
           </ol>
           <form
@@ -147,6 +156,38 @@ export const AccountsPage: React.FC = () => {
                 ))
               )}
             </div>
+          )}
+          {accounts.connected &&
+            (["tiktok", "instagram"] as const).map((place) => {
+              const of = (accounts.others ?? []).filter((a) => a.place === place);
+              const name = place === "tiktok" ? "TikTok" : "Instagram";
+              return (
+                <div key={place} className="space-y-1">
+                  <p className="text-meta text-studio-400">Shorts to {name}</p>
+                  {of.length === 0 ? (
+                    <p className="text-meta text-studio-500">No {name} account is connected in Zernio yet. Connect one there, then check again.</p>
+                  ) : (
+                    <>
+                      {of.map((c) => (
+                        <label key={c.id} className="flex items-center gap-2 text-label text-studio-200">
+                          <input type="radio" name={place} checked={accounts.picked?.[place] === c.id} onChange={() => void pickFor(place, c.id)} />
+                          {c.name}
+                          {!c.active && <span className="text-meta text-studio-500">(inactive)</span>}
+                        </label>
+                      ))}
+                      <label className="flex items-center gap-2 text-label text-studio-400">
+                        <input type="radio" name={place} checked={!accounts.picked?.[place]} onChange={() => void pickFor(place, "")} />
+                        None
+                      </label>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          {accounts.connected && (
+            <p className="text-meta text-studio-500">
+              TikTok business accounts can only post publicly: a private post goes to your TikTok inbox as a draft, and you post it from the app.
+            </p>
           )}
         </div>
       )}
