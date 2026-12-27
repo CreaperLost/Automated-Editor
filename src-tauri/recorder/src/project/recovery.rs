@@ -304,6 +304,15 @@ impl RecoveryEngine {
             }
         }
 
+        // Every segment is placed now: drop scratch and empty files (MAC-20).
+        let mut kept = indexed_relative_paths.clone();
+        kept.extend(
+            recovered_unindexed_records
+                .iter()
+                .map(|record| record.relative_path.clone()),
+        );
+        remove_capture_leftovers(&canonical_dir, &kept);
+
         // Calculate net active duration minus pauses
         let total_paused_us: u64 = pause_intervals
             .iter()
@@ -538,6 +547,75 @@ fn collect_orphan_candidates(
     }
     tracks.sort_by(|a, b| a.0.cmp(&b.0));
     tracks
+}
+
+/// Deletes files under `media/<track>/` that a finished recording never needs,
+/// and returns the bytes freed. `kept` holds the journaled relative paths
+/// (`media/screen/000001.mp4`); those are never touched. Removed:
+/// - AVFoundation's scratch copies (`000001.mp4.tmp.sb-…`), which it leaves
+///   beside a file written with `shouldOptimizeForNetworkUse` (MAC-20);
+/// - empty files;
+/// - a `.tmp` whose committed name is journaled (a second link to the same media).
+///
+/// A non-empty `.tmp` that is not journaled stays, so recovery can still save it.
+pub fn remove_capture_leftovers(project_dir: &Path, kept: &HashSet<String>) -> u64 {
+    let Ok(root) = project_dir.canonicalize() else {
+        return 0;
+    };
+    let media_dir = root.join("media");
+    if !media_dir.is_dir() || is_symlink(&media_dir) {
+        return 0;
+    }
+    let Ok(tracks) = fs::read_dir(&media_dir) else {
+        return 0;
+    };
+    let mut freed = 0;
+    for track in tracks.flatten() {
+        let track_path = track.path();
+        if is_symlink(&track_path) || !track_path.is_dir() || !contained_in(&track_path, &root) {
+            continue;
+        }
+        let track_name = track.file_name().to_string_lossy().to_string();
+        let Ok(files) = fs::read_dir(&track_path) else {
+            continue;
+        };
+        for file in files.flatten() {
+            let path = file.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.file_type().is_file() {
+                continue;
+            }
+            let name = file.file_name().to_string_lossy().to_string();
+            if kept.contains(&format!("media/{track_name}/{name}")) {
+                continue;
+            }
+            let duplicate = name
+                .strip_suffix(".tmp")
+                .is_some_and(|committed| kept.contains(&format!("media/{track_name}/{committed}")));
+            if (name.contains(".sb-") || meta.len() == 0 || duplicate)
+                && fs::remove_file(&path).is_ok()
+            {
+                freed += meta.len();
+            }
+        }
+    }
+    freed
+}
+
+/// The relative paths of every segment the journal holds.
+pub fn journaled_segment_paths(records: &[JournalRecord]) -> HashSet<String> {
+    records
+        .iter()
+        .filter_map(|record| match record {
+            JournalRecord::SegmentCommitted { relative_path, .. }
+            | JournalRecord::UnindexedSegmentRecovered { relative_path, .. } => {
+                Some(relative_path.clone())
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn determine_track_type(track_id: &str, relative_path: &str) -> TrackType {
@@ -857,5 +935,64 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn leftovers_go_and_the_recording_stays() {
+        let dir = tempdir().unwrap();
+        let screen = dir.path().join("media/screen");
+        let mic = dir.path().join("media/mic");
+        fs::create_dir_all(&screen).unwrap();
+        fs::create_dir_all(&mic).unwrap();
+        fs::write(screen.join("000001.mp4"), b"kept media").unwrap();
+        fs::write(
+            screen.join("000001.mp4.tmp.sb-5f2a91c0-Xq3LpR"),
+            b"scratch copy",
+        )
+        .unwrap();
+        fs::write(screen.join("000001.mp4.tmp"), b"second link").unwrap();
+        fs::write(screen.join("000002.mp4.tmp"), b"").unwrap();
+        fs::write(screen.join("000003.mp4.tmp"), b"salvageable").unwrap();
+        fs::write(mic.join("000001.wav"), b"").unwrap();
+        fs::write(mic.join("notes.txt"), b"not ours").unwrap();
+        let kept: HashSet<String> = ["media/screen/000001.mp4", "media/mic/000001.wav"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+
+        let freed = remove_capture_leftovers(dir.path(), &kept);
+
+        assert_eq!(freed, ("scratch copy".len() + "second link".len()) as u64);
+        let mut left: Vec<String> = fs::read_dir(&screen)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["000001.mp4", "000003.mp4.tmp"]);
+        // A journaled file is never touched, even an empty one.
+        assert!(mic.join("000001.wav").exists());
+        assert!(mic.join("notes.txt").exists());
+    }
+
+    #[test]
+    fn recovery_drops_scratch_copies() {
+        let dir = tempdir().unwrap();
+        let screen = dir.path().join("media/screen");
+        fs::create_dir_all(&screen).unwrap();
+        let temp_seg = screen.join("000001.mp4.tmp");
+        write_valid_fmp4_header(&temp_seg);
+        let scratch = screen.join("000001.mp4.tmp.sb-0b1c2d3e-AbCdEf");
+        fs::copy(&temp_seg, &scratch).unwrap();
+        let empty = screen.join("000002.mp4.tmp.sb-0b1c2d3e-GhIjKl");
+        fs::write(&empty, b"").unwrap();
+
+        RecoveryEngine::scan_and_recover(dir.path()).unwrap();
+
+        assert!(screen.join("000001.mp4").exists());
+        assert!(!scratch.exists());
+        assert!(!empty.exists());
+        // A second pass finds nothing more to do.
+        RecoveryEngine::scan_and_recover(dir.path()).unwrap();
+        assert!(screen.join("000001.mp4").exists());
     }
 }

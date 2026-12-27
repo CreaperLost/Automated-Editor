@@ -20,7 +20,10 @@ pub use qualification::{
     CaptureQualificationReport, MouseQualificationReport, QualificationFailure,
     QualificationRuntimeError, QualificationTrackReport,
 };
-pub use recovery::{ProjectRecoveryReport, RecoveryEngine, RecoveryError, TrackRecoveryReport};
+pub use recovery::{
+    journaled_segment_paths, remove_capture_leftovers, ProjectRecoveryReport, RecoveryEngine,
+    RecoveryError, TrackRecoveryReport,
+};
 pub use revision::{load_edit_document, save_edit_document, EditDocument, RetainedInterval};
 pub use segment_writer::{
     DurabilityFault, SegmentCommitResult, SegmentWriterError, TrackSegmentWriter,

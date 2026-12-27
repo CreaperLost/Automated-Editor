@@ -1553,6 +1553,12 @@ pub fn stop_recording_impl(state: &AppState) -> Result<StopRecordingResult, Stri
             return Err(msg);
         }
     };
+    // Every segment is journaled: drop the writer's scratch copies and empty
+    // files so a recording takes only the room its media needs (MAC-20).
+    crate::project::remove_capture_leftovers(
+        session.project_bundle.root_path(),
+        &crate::project::journaled_segment_paths(&final_records),
+    );
     let mut gaps_by_track = std::collections::HashMap::<String, u64>::new();
     for record in &final_records {
         if let JournalRecord::Discontinuity { track_id, .. } = record {
