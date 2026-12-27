@@ -803,6 +803,25 @@ impl History {
         })
     }
 
+    /// `agent`'s newest run still in the undo history: its steps, then the user's own steps
+    /// made since it began, oldest first.
+    pub fn run_of(&self, agent: &str) -> Option<(Vec<&Step>, Vec<&Step>)> {
+        let agent = clean_label(agent);
+        let run = self
+            .undo
+            .iter()
+            .rev()
+            .find(|s| s.agent.as_deref() == Some(agent.as_str()) && s.run.is_some())?
+            .run
+            .clone();
+        let first = self.undo.iter().position(|s| s.run == run)?;
+        let (mine, users): (Vec<&Step>, Vec<&Step>) = self.undo[first..]
+            .iter()
+            .filter(|s| s.run == run || s.by == Author::User)
+            .partition(|s| s.run == run);
+        Some((mine, users))
+    }
+
     /// What undoing the newest run would take back, or why it cannot be.
     pub fn run_to_undo(&self) -> Result<RunUndo, String> {
         let Some(steps) = self.top_run() else {

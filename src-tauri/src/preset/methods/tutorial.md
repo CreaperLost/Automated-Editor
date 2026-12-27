@@ -226,25 +226,20 @@ Once everything else is cut, write the chapters as the rules' Chapters say.
 Run `check`. Errors and warnings with a fix: apply them in automatic mode (`fix` with their
 ids), otherwise list them and ask. Notes (such as loudness) are the
 user's call: list them, fix only at the user's word. The check ends with the storyboard (the
-rules' Looking at the edit): say what you would do about a tile that looks wrong. Then `status`, and sum
-up the edit. Keep four kinds of claim apart, under these headings, and never let one stand in
-for another (a storyboard is not a review of the whole edit; a clean `check` reads the edit, not
-the sound):
+rules' Looking at the edit): say what you would do about a tile that looks wrong. It also ends
+with the summary the app wrote from its history (**Done**, **Looked at**, **Still open**): send
+it, keeping four kinds of claim apart, and never let one stand in for another (a storyboard is
+not a review of the whole edit; a clean `check` reads the edit, not the sound). Add:
 
-- **Done:** what each step cut or changed, with seconds where it cut; length from → to; what
-  the check fixed.
-- **Looked at:** what you actually read or saw, and how much of it: every kept word (thorough)
-  or only the flagged windows (fast); the joins you viewed with `timeline_view`; the storyboard;
-  any frames.
+- **Looked at:** every kept word (thorough) or only the flagged windows (fast); the joins you
+  viewed with `timeline_view`; any frames.
 - **Not heard:** you cannot listen, so no join has been heard yet. List the ones to play first
   (the listening list from 3b, or with fast review: the first and last ten seconds and each
   retake cut), with times.
 - **Approved by you:** which passes and proposal batches the user said yes to, and which ran
   automatically on the preset's choices.
-
-Then **Still open:** what the check left (with times), proposals still waiting in the Agent
-panel, and anything you were unsure about. Any step can be undone from the Agent panel's
-history.
+- **Still open:** proposals still waiting in the Agent panel, and anything you were unsure
+  about. Any step can be undone from the Agent panel's history.
 
 ## 9. Export (ask)
 

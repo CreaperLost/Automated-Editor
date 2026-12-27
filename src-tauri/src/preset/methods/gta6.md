@@ -167,9 +167,8 @@ that stayed.
 `check` and fix what it offers in automatic mode. Read each "said twice" first: a word repeated for
 effect stays. The fix for "Nothing changes on screen" adds
 snap zooms; where it says zooms can't, add a `cam_punch`, sticker or cut. For each "Long stretch with no talking" speed it up
-(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. Look at the storyboard the check ends with, `status`, then sum up under
-**Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,
-then **Still open**.
+(`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. Look at the storyboard the check ends with, then send the summary it
+ends with, adding what it asks (**Not heard**: the first minute, a few hits).
 
 ## 10. Export (ask)
 

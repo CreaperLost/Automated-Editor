@@ -5105,7 +5105,10 @@ fn check_of(ctx: &Ctx, args: CheckArgs) -> Result<Vec<Output>, String> {
     let on = on.as_deref();
     let Some(ids) = args.fix.filter(|ids| !ids.is_empty()) else {
         let report = commands::project_check_whole(ctx.state, before.handle, None)?;
-        return text(crate::check::report_text(&report));
+        // The whole video's check is the last pass: the app writes what it knows of the summary.
+        let mut said = vec![crate::check::report_text(&report)];
+        said.extend(super::closing::summary(ctx, &report));
+        return text(said.join("\n\n"));
     };
     let report = commands::project_check_of(ctx.state, before.handle.clone(), on)?;
     let all = ids.iter().any(|id| id == "all");
@@ -5122,13 +5125,20 @@ fn check_of(ctx: &Ctx, args: CheckArgs) -> Result<Vec<Output>, String> {
     commands::project_check_fix_impl(ctx.state, before.handle.clone(), before.revision, ids, on)?;
     let after = commands::project_check_whole(ctx.state, before.handle.clone(), on)?;
     let mut lines = vec![format!(
-        "Fixed {}, each its own undo step: {}.",
+        "Fixed {}, one undo step: {}.",
         plural(fixed.len(), "finding"),
         fixed.join("; ")
     )];
     // What is left, briefly: this is the check after the fixes, so no need to run it again.
     lines.push(crate::check::left_text(&after));
-    text(applied(ctx, "check", &before, lines)?)
+    let mut said = applied(ctx, "check", &before, lines)?;
+    if on.is_none() {
+        if let Some(summary) = super::closing::summary(ctx, &after) {
+            said.push_str("\n\n");
+            said.push_str(&summary);
+        }
+    }
+    text(said)
 }
 
 #[derive(Deserialize, JsonSchema, Default)]

@@ -14,6 +14,7 @@ pub mod bridge;
 pub mod cli;
 pub mod clients;
 mod clips;
+mod closing;
 mod colour;
 mod effects;
 mod faceless;
