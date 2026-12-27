@@ -18,10 +18,12 @@ import broadsheetTitle from "./cards/style-broadsheet-title.jpg";
 import broadsheetCard from "./cards/style-broadsheet-card.jpg";
 import broadsheetCaption from "./cards/style-broadsheet-caption.png";
 import { PREVIEW_FRAME_HEADER } from "../lib/ipc";
+import ideasData from "./ideas.json";
 
 export const PROJECT_PATH = "/home/george/AeroEdits/Smoke";
 
 const answers = data as Record<string, unknown>;
+const ideasPage = structuredClone(ideasData) as { ideas: { title: string; status: string }[] };
 
 const DAY = 86_400_000;
 const video = (name: string, stage: string, daysAgo: number, more: object = {}) => ({
@@ -896,8 +898,16 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "character_voices") return structuredClone(VOICE_CHOICES);
   if (cmd === "project_zoom_suggestions")
     return { ...(answers.project_zoom_suggestions as object), diagnostics: [], suggestions: structuredClone(ZOOM_SUGGESTIONS) };
+  // Ideas (TRK-5): a live refresh of the GTA 6 profile, 27 Dec, with five ideas an agent kept.
+  if (cmd === "ideas_page") return structuredClone(ideasPage);
+  if (cmd === "ideas_refresh") return "Read 18 channels in 11 s: 1,089 videos, 405 of them shorts.";
+  if (cmd === "idea_status") {
+    ideasPage.ideas = ideasPage.ideas.map((i) => (i.title === args.title ? { ...i, status: String(args.status) } : i));
+    return structuredClone(ideasPage);
+  }
+  if (cmd === "project_idea") return null;
   const name = SAME_AS[cmd] ?? cmd;
-  if (name === "open_project") return project();
+  if (name === "open_project" || cmd === "idea_make") return project();
   if (cmd === "project_export_set") {
     formatAsked = false;
     return { ...(project() as object), export: args.export ?? args.exportPreferences, revision: Number(args.expectedRevision) + 1 };

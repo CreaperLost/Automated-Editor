@@ -10,6 +10,8 @@ pub const MEDIAN_OF: usize = 30;
 pub const MEDIAN_MIN: usize = 8;
 /// A hit is this many times its channel's median.
 pub const HIT: f64 = 3.0;
+/// A format the user made within this many days is not suggested again (TRK-3).
+pub const MADE_LATELY_DAYS: f64 = 30.0;
 
 /// One video with its numbers.
 #[derive(Clone, Debug)]
@@ -209,6 +211,29 @@ pub fn formats<'a>(profile: &'a Profile, rows: &'a [Row<'a>], days: f64) -> Vec<
             .then(b.median.unwrap_or(0.0).total_cmp(&a.median.unwrap_or(0.0)))
     });
     out
+}
+
+/// The formats the user made within [`MADE_LATELY_DAYS`], each with its newest video of the user's.
+pub fn made_lately<'a>(
+    profile: &'a Profile,
+    rows: &'a [Row<'a>],
+) -> Vec<(&'a Format, &'a Row<'a>)> {
+    profile
+        .formats
+        .iter()
+        .filter_map(|format| {
+            rows.iter()
+                .filter(|r| {
+                    r.tag == Tag::Mine && within(r, MADE_LATELY_DAYS) && format.has(r.video)
+                })
+                .min_by(|a, b| {
+                    a.age_days
+                        .unwrap_or(f64::MAX)
+                        .total_cmp(&b.age_days.unwrap_or(f64::MAX))
+                })
+                .map(|row| (format, row))
+        })
+        .collect()
 }
 
 /// Other people's videos on the topic in the window at [`HIT`] times their median or more that no format

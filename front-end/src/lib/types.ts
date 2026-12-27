@@ -3437,3 +3437,94 @@ export interface BackgroundJob {
 }
 
 export type JobAsk = "pause" | "resume" | "cancel" | "again" | "dismiss";
+
+// ---------------------------------------------------------------- Ideas (TRK-5)
+
+export type ChannelTag = "mine" | "peer" | "big";
+export type IdeaStatus = "idea" | "making" | "made" | "dropped";
+
+/** One video of a followed channel, with its numbers. */
+export interface IdeasVideo {
+  id: string;
+  url: string;
+  title: string;
+  channel: string;
+  tag: ChannelTag;
+  views?: number;
+  /** False when YouTube's listing rounded it. */
+  viewsExact: boolean;
+  /** Views ÷ the channel's median. */
+  ratio?: number;
+  ageDays?: number;
+  dateExact: boolean;
+  short: boolean;
+  durationS?: number;
+  formats: string[];
+  onTopic: boolean;
+}
+
+export interface IdeasFormat {
+  name: string;
+  note: string;
+  score?: number;
+  channels: number;
+  videos: number;
+  lastWeek: number;
+  /** 3 videos on 2 channels or more. */
+  sure: boolean;
+  bestLength?: string;
+  best: IdeasVideo[];
+  /** The user made one in the last 30 days, so it is not suggested. */
+  madeByYou?: { title: string; url: string; ageDays?: number };
+}
+
+export interface Idea {
+  title: string;
+  format?: string;
+  why: string;
+  record: string[];
+  length: "long" | "short";
+  status: IdeaStatus;
+  added: string;
+  sources: IdeasVideo[];
+  project?: string;
+}
+
+export interface IdeasChannel {
+  id: string;
+  name: string;
+  handle: string;
+  url: string;
+  tag: ChannelTag;
+  note?: string;
+  subscribers?: number;
+  longMedian?: number;
+  longRead: number;
+  onTopic: number;
+  newestDays?: number;
+  problem?: string;
+}
+
+export interface IdeasPage {
+  profiles: { slug: string; title: string }[];
+  slug: string;
+  title: string;
+  language?: string;
+  refreshed?: { date: string; daysAgo: number; old: boolean; source: string };
+  videos: IdeasVideo[];
+  yours: IdeasVideo[];
+  formats: IdeasFormat[];
+  ideas: Idea[];
+  channels: IdeasChannel[];
+}
+
+/** The idea a project was made from: what to record. */
+export interface ProjectIdea {
+  title: string;
+  profile: string;
+  format?: string;
+  why: string;
+  record: string[];
+  length: "long" | "short";
+  sources: string[];
+}

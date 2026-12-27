@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), Edit with no video open, the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), Edit with no video open, Ideas and its four tabs (TRK-5), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page (with its newer built-in), the removed presets and styles, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -81,6 +81,14 @@ try {
     await page.getByRole("button", { name: "Open recorder" }).waitFor();
     await shot("1-record-old");
     await page.evaluate(() => window.__mock.recorder("ready"));
+    // Ideas (TRK-5): five kept ideas, the videos table, format cards and the channels.
+    await sections.getByRole("button", { name: "Ideas" }).click();
+    await page.getByRole("button", { name: "Make it" }).first().waitFor();
+    await shot("1-ideas");
+    for (const tab of ["Videos", "Formats", "Channels"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await shot(`1-ideas-${tab.toLowerCase()}`);
+    }
     await sections.getByRole("button", { name: "Thumbnails" }).click();
     await page.getByRole("button", { name: "Pick a video" }).waitFor();
     await shot("1-thumbnails-no-video");
