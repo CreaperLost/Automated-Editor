@@ -19,6 +19,7 @@ import {
   PublishRelease,
   PublishUpload,
   ThumbnailGenerated,
+  Channel,
   Photo,
   PhotoKind,
   SheetAsk,
@@ -648,6 +649,8 @@ export const api = {
     invokeTauri<Photo>("photo_add", { path, label, kind, topic }),
   /** A YouTube video's thumbnail, kept as a look to copy. */
   photoAddLink: (url: string, topic: string) => invokeTauri<Photo>("photo_add_link", { url, topic }),
+  /** A YouTube channel's latest videos, shorts left out. Free; nothing is kept. */
+  photoChannel: (url: string) => invokeTauri<Channel>("photo_channel", { url }),
   photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
   /** A small copy of one of them, as a data URL. */
   photoPicture: (id: string, longest?: number) => invokeTauri<string>("photo_picture", { id, longest: longest ?? null }),
