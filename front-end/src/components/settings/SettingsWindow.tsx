@@ -1,6 +1,6 @@
 import React, { Suspense, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Bot, Keyboard, Layers, Lightbulb, Palette, SlidersHorizontal, Upload, UsersRound, X, type LucideIcon } from "lucide-react";
+import { Bot, Keyboard, Layers, Tv, Lightbulb, Palette, SlidersHorizontal, Upload, UsersRound, X, type LucideIcon } from "lucide-react";
 import { DialogBackdrop, IconButton, Switch, cn, groupKey } from "../ui";
 import { SETTINGS_PAGES, useSettingsWindow, type SettingsPage } from "../../stores/settingsWindowStore";
 import { useUiMode } from "../../stores/uiModeStore";
@@ -12,10 +12,12 @@ const HotkeysPage = React.lazy(() => import("./HotkeysDialog").then((m) => ({ de
 const PresetsPage = React.lazy(() => import("./PresetsPage").then((m) => ({ default: m.PresetsPage })));
 const StylesPage = React.lazy(() => import("./StylesPage").then((m) => ({ default: m.StylesPage })));
 const SuggestionsPage = React.lazy(() => import("./SuggestionsPage").then((m) => ({ default: m.SuggestionsPage })));
+const ChannelsPage = React.lazy(() => import("./ChannelsPage").then((m) => ({ default: m.ChannelsPage })));
 const CharactersPage = React.lazy(() => import("./CharactersPage").then((m) => ({ default: m.CharactersPage })));
 
 const PAGES: Record<SettingsPage, { label: string; icon: LucideIcon }> = {
   general: { label: "General", icon: SlidersHorizontal },
+  channels: { label: "Channels", icon: Tv },
   accounts: { label: "Accounts", icon: Upload },
   agents: { label: "AI agents", icon: Bot },
   presets: { label: "Presets", icon: Layers },
@@ -29,7 +31,7 @@ const PAGES: Record<SettingsPage, { label: string; icon: LucideIcon }> = {
 /// shortcuts, once dialogs of their own, are pages here; Presets lists every preset and what
 /// the agent can do; Styles shows every style as a card with a sketch of its look (UI-17);
 /// Suggestions are changes to them learned across videos (LOOP-1); Characters is the series'
-/// cast (GEN-2).
+/// cast (GEN-2); Channels are The Aero and Aero, and what a new video of each starts with (STU-9).
 export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = ({ onError }) => {
   const page = useSettingsWindow((s) => s.page);
   const openSettings = useSettingsWindow((s) => s.openSettings);
@@ -107,6 +109,7 @@ export const SettingsWindow: React.FC<{ onError: (message: string) => void }> = 
           <div role="tabpanel" aria-label={label} className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
             <Suspense fallback={null}>
               {page === "general" && <GeneralPage />}
+              {page === "channels" && <ChannelsPage onError={onError} />}
               {page === "accounts" && <AccountsPage />}
               {page === "agents" && <AgentsPage />}
               {page === "presets" && <PresetsPage onError={onError} />}

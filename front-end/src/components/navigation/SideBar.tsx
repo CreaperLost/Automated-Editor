@@ -5,6 +5,7 @@ import { useAgentStore } from "../../stores/agentStore";
 import { useSection } from "../../stores/sectionStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { cn } from "../ui";
+import { ChannelSwitcher } from "./ChannelSwitcher";
 
 /** What each entry looks like, wide (icon and name) or narrow (icon, the name as its tooltip). */
 const entry = (narrow: boolean, on: boolean) =>
@@ -41,7 +42,9 @@ export const SideBar: React.FC<{ narrow: boolean; children?: React.ReactNode }> 
         <img src="/aeroedits-icon.svg" alt="" className="h-7 w-7" draggable={false} />
         {!narrow && <span className="font-display text-title text-studio-100">AeroEdits</span>}
       </div>
-      {/* The channel switcher goes here (STU-9). */}
+      <div className={cn("hidden sm:block", narrow ? "self-center" : "w-full")}>
+        <ChannelSwitcher narrow={narrow} />
+      </div>
       <ul className={cn("flex gap-1 sm:flex-col", narrow && "sm:items-center")}>
         {shownSections().map(({ id, label, icon: Icon, title }) => (
           <li key={id}>

@@ -9,6 +9,7 @@ import { StatusBar } from "./components/navigation/StatusBar";
 import { SideBar } from "./components/navigation/SideBar";
 import { OverEditor, Page } from "./components/navigation/Page";
 import { HomePage, NewVideoMenu, type NewVideoActions } from "./components/home/HomePage";
+import type { LiveGoes } from "./components/live/LivePage";
 import { RecordingPill } from "./components/record/RecordingPill";
 import { followRecorder } from "./stores/recorderStore";
 import { Button, Notice, cn } from "./components/ui";
@@ -24,6 +25,7 @@ import { useProjectStore } from "./stores/projectStore";
 import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
 import { api } from "./lib/ipc";
+import { pickedChannelId } from "./stores/channelStore";
 import { ExportSettings, ExportStatus, FacelessCreated, HomeVideo, OpenedProject } from "./lib/types";
 import { listenTo } from "./lib/windowSync";
 import { useFacelessStore } from "./stores/facelessStore";
@@ -47,6 +49,7 @@ const SettingsWindow = React.lazy(() => import("./components/settings/SettingsWi
 const RecordPage = React.lazy(() => import("./components/record/RecordPage").then((m) => ({ default: m.RecordPage })));
 const PublishPage = React.lazy(() => import("./components/publish/PublishPage").then((m) => ({ default: m.PublishPage })));
 const ThumbnailsPage = React.lazy(() => import("./components/thumbnails/ThumbnailsPage").then((m) => ({ default: m.ThumbnailsPage })));
+const LivePage = React.lazy(() => import("./components/live/LivePage").then((m) => ({ default: m.LivePage })));
 const IdeasPage = React.lazy(() => import("./components/ideas/IdeasPage").then((m) => ({ default: m.IdeasPage })));
 const NewProjectDialog = React.lazy(() =>
   import("./components/project/NewProjectDialog").then((m) => ({ default: m.NewProjectDialog })),
@@ -228,6 +231,21 @@ export const App: React.FC = () => {
     go(goes === "record" ? "record" : "edit");
   };
 
+  /** The Live page's stream, open, with Live still showing; null when it could not open. */
+  const openStream = async (video: HomeVideo) => {
+    const open = useProjectStore.getState();
+    if (!(open.openedProject && open.projectPath && samePath(open.projectPath, video.path))) {
+      if (!(await openPath(video.path))) return null;
+      go("live");
+    }
+    return useProjectStore.getState().openedProject;
+  };
+  const goToStream = async (video: HomeVideo, goes: LiveGoes) => {
+    if (!(await openStream(video))) return;
+    if (goes === "clips") useWorkspaceStore.getState().setWorkspace("clips");
+    go(goes === "thumbnails" ? "thumbnails" : "edit");
+  };
+
   const handleOpenFolder = async () => {
     setBusy(true);
     setError(undefined);
@@ -322,6 +340,9 @@ export const App: React.FC = () => {
 
   const onFacelessCreated = (created: FacelessCreated) => {
     loadOpenedProject(created.opened, created.production.path);
+    // It belongs to the channel picked; a faceless genre keeps its own look.
+    const channel = pickedChannelId();
+    if (channel) void api.projectChannelSet(created.production.path, channel).catch((err) => setError(String(err)));
     setExportDestination("");
     setFacelessHome(false);
     if (created.alreadyMade) {
@@ -446,6 +467,13 @@ export const App: React.FC = () => {
                       .then((production) => go(production ? "edit" : "record"));
                   }}
                 />
+              </Suspense>
+            </OverEditor>
+          )}
+          {section === "live" && (
+            <OverEditor key="live" videoOpen={!!project} className={besideBar}>
+              <Suspense fallback={null}>
+                <LivePage onOpen={openStream} onGo={(video, goes) => void goToStream(video, goes)} />
               </Suspense>
             </OverEditor>
           )}

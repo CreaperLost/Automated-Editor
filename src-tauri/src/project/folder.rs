@@ -23,6 +23,9 @@ pub struct ProjectFile {
     /// The recording this project was made from; it becomes the project's first asset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recording: Option<String>,
+    /// The channel it belongs to (STU-9), by id; a new video starts with the channel's look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
 }
 
 /// Project roots and the recording folders seen inside them, by asset id.
@@ -117,6 +120,16 @@ pub fn create_project_folder(
     name: &str,
     recording: Option<&Path>,
 ) -> Result<PathBuf, String> {
+    create_project_folder_in(parent, name, recording, None)
+}
+
+/// [`create_project_folder`] for a video of `channel` (an id).
+pub fn create_project_folder_in(
+    parent: &Path,
+    name: &str,
+    recording: Option<&Path>,
+    channel: Option<&str>,
+) -> Result<PathBuf, String> {
     let name = super::display_name_from_input(name);
     if !parent.is_absolute() {
         return Err("Choose a full folder path for the project".into());
@@ -162,6 +175,7 @@ pub fn create_project_folder(
         name,
         created_at: chrono::Utc::now().to_rfc3339(),
         recording: recording.map(|path| path.to_string_lossy().into_owned()),
+        channel: channel.map(str::to_string),
     };
     if let Err(error) = save_project_file(&folder, &file) {
         let _ = fs::remove_dir_all(&folder);

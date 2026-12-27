@@ -3399,6 +3399,52 @@ export interface HomeVideo {
   upload?: "published" | "scheduled" | "submitted" | "submitting";
   visibility?: string;
   faceless?: "long" | "short";
+  /** The channel it belongs to, by id. */
+  channel?: string;
+  /** What is planned, for a stream (STU-11). */
+  stream?: StreamPlan;
+}
+
+/** One part of a stream's run list. */
+export interface StreamStep {
+  text: string;
+  /** How long it is meant to last. */
+  minutes: number;
+}
+
+/** What is planned for a stream (`stream.json` in its project). */
+export interface StreamPlan {
+  /** When it starts, the computer's own time: `2026-12-30T20:00`. */
+  startsAt?: string;
+  steps: StreamStep[];
+  notes: string;
+  /** The stream's page once it is on YouTube. */
+  link?: string;
+}
+
+/** Where a channel's videos go: Zernio account ids; none: the one picked in Accounts. */
+export interface ChannelAccounts {
+  youtube?: string;
+  youtubeName?: string;
+  tiktok?: string;
+  instagram?: string;
+}
+
+/** One of the user's channels (STU-9): what a new video of it starts with, and where its ideas come from. */
+export interface StudioChannel {
+  /** Empty for a new one. */
+  id: string;
+  name: string;
+  topic: string;
+  language: "auto" | "en" | "el";
+  /** One of `CHANNEL_COLOURS`. */
+  colour: string;
+  preset: string;
+  /** Empty: the preset's own style. */
+  style: string;
+  /** The research profile its ideas come from. */
+  profile?: string;
+  accounts: ChannelAccounts;
 }
 
 /** A recording made with AeroShoot. */

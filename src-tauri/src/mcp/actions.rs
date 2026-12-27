@@ -1116,6 +1116,9 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
         if let Some(line) = crate::style::request::status_line(&ctx.host.config_dir()) {
             lines.push(line);
         }
+        if let Some(line) = crate::channels::status_line(&ctx.host.config_dir(), reader.root()) {
+            lines.push(line);
+        }
         let spent = crate::spend::report(&crate::spend::load(reader.root()));
         if spent.total.calls > 0 {
             lines.push(format!(
@@ -1507,15 +1510,23 @@ pub struct CreateArgs {
     /// The folder to make the project in. Default: the app's projects folder.
     #[serde(default)]
     pub location: Option<String>,
+    /// A channel's name: the video starts with its preset and style.
+    #[serde(default)]
+    pub channel: Option<String>,
 }
 
 fn create(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: CreateArgs = params(args)?;
+    let channel = match args.channel.as_deref() {
+        Some(name) => Some(crate::channels::find(&ctx.host.config_dir(), name)?.id),
+        None => None,
+    };
     let opened = commands::create_project_impl(
         ctx.state,
         &args.name,
         args.location.as_deref(),
         args.recording.as_deref(),
+        channel.as_deref(),
     )?;
     let path = opened.project_path.unwrap_or_default();
     ctx.host.project_opened(&path);

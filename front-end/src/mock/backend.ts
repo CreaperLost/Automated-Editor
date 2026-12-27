@@ -42,17 +42,56 @@ const video = (name: string, stage: string, daysAgo: number, more: object = {}) 
   changedSinceExport: false,
   ...more,
 });
+/** `days` from today at `hour`:00, the computer's own time, as a date and time field gives it. */
+function localTime(days: number, hour: number) {
+  const t = new Date(Date.now() + days * DAY);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}T${two(hour)}:00`;
+}
 /** Home (STU-2): a video in every stage, and one whose folder is gone. */
 const HOME_VIDEOS = [
   video("Smoke", "editing", 0, { durationUs: 6_000_000, recordings: ["/home/george/Smoke.aero"], shorts: 1, clips: 2 }),
-  video("GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2", "ready", 1, { durationUs: 322_000_000, exportedAt: "2026-12-24 01:03", clips: 2 }),
-  video("Build an agent that books meetings", "recorded", 2, { durationUs: 1_052_000_000, recordings: ["/a", "/b"] }),
+  video("GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2", "ready", 1, { durationUs: 322_000_000, exportedAt: "2026-12-24 01:03", clips: 2, channel: "the-aero" }),
+  video("Build an agent that books meetings", "recorded", 2, { durationUs: 1_052_000_000, recordings: ["/a", "/b"], channel: "aero" }),
   video("How your heart valves work", "idea", 4, { faceless: "short" }),
-  video("Claude Code from your phone", "published", 9, { durationUs: 668_000_000, upload: "published", visibility: "private" }),
-  video("Rob every bank", "idea", 12),
+  video("Claude Code from your phone", "published", 9, { durationUs: 668_000_000, upload: "published", visibility: "private", channel: "aero" }),
+  video("Rob every bank", "idea", 12, { channel: "the-aero" }),
   video("Old laptop project", "idea", 0, { missing: true, changedAtMs: 0 }),
+  // Live (STU-11): a stream planned for the day after tomorrow, and one streamed last night.
+  video("GTA 6 myths, live", "idea", 3, {
+    channel: "the-aero",
+    stream: {
+      startsAt: localTime(2, 20),
+      steps: [
+        { text: "Hello, and what today is about", minutes: 5 },
+        { text: "Myth 1: the hidden bunker under Vice City", minutes: 25 },
+        { text: "Myth 2: the ghost train at 3 am", minutes: 25 },
+        { text: "Chat picks the next myth", minutes: 20 },
+        { text: "What is next, and goodbye", minutes: 5 },
+      ],
+      notes: "Bring the map. Ask chat for myths to test on Sunday.",
+    },
+  }),
+  video("Sunday GTA 6 stream", "recorded", 5, {
+    channel: "the-aero",
+    durationUs: 7_412_000_000,
+    recordings: ["/home/george/Documents/AeroShootRec/GTA 6 - Part 3.aero"],
+    stream: { startsAt: localTime(-1, 20), steps: [{ text: "Rob every store in Leonida", minutes: 120 }], notes: "", link: "https://www.youtube.com/live/abc123" },
+  }),
 ];
 const HOME_PICTURES: Record<string, string> = { Smoke: frameUrl, "GTA 6: \u03a3\u03c0\u03ac\u03bc\u03b5 \u03bc\u03cd\u03b8\u03bf\u03c5\u03c2": keyPoint2, "Build an agent that books meetings": quote1, "Claude Code from your phone": keyPoint0 };
+
+/** The channels (STU-9), as the first read writes them. */
+let channels = [
+  { id: "the-aero", name: "The Aero", topic: "GTA 6 and myths", language: "el", colour: "#e0533d", preset: "GTA 6", style: "", profile: "gta6", accounts: {} },
+  { id: "aero", name: "Aero", topic: "AI education", language: "en", colour: "#3d8be0", preset: "Tutorial", style: "", accounts: {} },
+];
+const channelSave = (channel: (typeof channels)[number]) => {
+  if (!channel.name.trim()) throw new Error("Give the channel a name");
+  if (channel.id) channels = channels.map((c) => (c.id === channel.id ? channel : c));
+  else channels = [...channels, { ...channel, id: channel.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") }];
+  return structuredClone(channels);
+};
 
 /** The Record page (STU-4, STU-5): AeroShoot as a stand-in, `window.__mock.recorder` sets how it is. */
 const RECORDING_FILES = ["GTA 6 - Part 3", "GTA 6 - Part 2", "smoke", "Untitled 10 Dec 2026"].map((name, i) => ({
@@ -864,6 +903,27 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "photo_save_as") return true;
   if (cmd === "photo_picture") return PHOTO_PICTURES[String(args.id)] ?? frameUrl;
   if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
+  if (cmd === "live_plan_create") {
+    const made = video(String(args.title), "idea", 0, { stream: args.plan, channel: args.channel ?? undefined });
+    HOME_VIDEOS.push(made);
+    return structuredClone(made);
+  }
+  if (cmd === "live_plan_save") {
+    const kept = HOME_VIDEOS.find((v) => v.path === args.path);
+    if (kept) Object.assign(kept, { stream: args.plan });
+    return structuredClone(kept);
+  }
+  if (cmd === "channels_list") return structuredClone(channels);
+  if (cmd === "channel_save") return channelSave(args.channel as (typeof channels)[number]);
+  if (cmd === "channel_remove") {
+    channels = channels.filter((c) => c.id !== args.id);
+    return structuredClone(channels);
+  }
+  if (cmd === "project_channel_set") {
+    const found = HOME_VIDEOS.find((v) => v.path === args.path) as { channel?: string } | undefined;
+    if (found) found.channel = (args.channel as string | null) ?? undefined;
+    return null;
+  }
   if (cmd === "recordings_list") return structuredClone(RECORDING_FILES);
   if (cmd === "recorder_view" || cmd === "recorder_connect") return recorderView();
   if (cmd === "recorder_ask") return recorderAnswer(String((args.request as { cmd: string }).cmd));
