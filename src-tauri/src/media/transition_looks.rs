@@ -745,8 +745,11 @@ mod tests {
                 Look::Zoom(Depth::In),
                 Box::new(|| {
                     made(
-                        "[a]scale=w='2*trunc(320*(1+2*clip((t-1)/0.4,0,1)))':h=-2:eval=frame,\
-                         crop=640:360[grow];[grow][b]overlay=enable='gte(t,1.4)'[out]",
+                        "[a]nullsink;mandelbrot=s=640x360:r=30:start_scale=0.3:end_scale=0.3:\
+                         start_x=-0.75:start_y=0.1,trim=duration=2.4,format=gray,eq=contrast=1.6,\
+                         scale=w='2*trunc(320*(1+1.5*clip((t-1.1)/0.25,0,1)))':h=-2:eval=frame,\
+                         crop=640:360,setsar=1,format=yuv420p[grow];\
+                         [grow][b]overlay=enable='gte(t,1.4)'[out]",
                     )
                 }),
             ),
