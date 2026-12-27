@@ -721,6 +721,11 @@ pub fn photo_add_link_impl(url: &str, topic: &str) -> Result<Photo, String> {
     photo_library::add_link(&photo_library::dir(), url, topic)
 }
 
+/// The latest videos of a YouTube channel, to pick thumbnails from. Nothing is kept.
+pub fn photo_channel_impl(url: &str) -> Result<photo_library::Channel, String> {
+    photo_library::channel(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

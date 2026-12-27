@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_DRAFT, MOST_OF_CHARACTER, cannotDraw, findPhotos, galleryName, keepReferences, linksIn, nameFromPath, numbered, pickLimit, priceText, sheetsOf, stepsTo, togglePicture, withFix, withReference, wrongReference } from "../src/lib/thumbnails";
+import { EMPTY_DRAFT, MOST_OF_CHARACTER, cannotDraw, findPhotos, galleryName, isChannelLink, keepReferences, linksIn, videoFacts, videoLink, nameFromPath, numbered, pickLimit, priceText, sheetsOf, stepsTo, togglePicture, withFix, withReference, wrongReference } from "../src/lib/thumbnails";
 import type { Photo, ThumbnailDrawing } from "../src/lib/types";
 
 const photo = (id: string, more: Partial<Photo> = {}): Photo => ({ id, file: `${id}.png`, label: id, added: "2026-12-26", ...more });
@@ -106,4 +106,22 @@ test("the library is searched by name, topic and kind, newest first", () => {
 test("a file's name is the first guess at what it shows", () => {
   assert.equal(nameFromPath("C:\\Pictures\\my-face_shocked.png"), "my face shocked");
   assert.equal(nameFromPath("/home/me/car.final.jpg"), "car.final");
+});
+
+test("a channel's link is told from a video's", () => {
+  for (const link of ["@someone", "https://www.youtube.com/@someone", "https://m.youtube.com/@some.one/videos", "https://youtube.com/channel/UCX6OQ3DkcsbYNE6H8uQQuVA", "https://www.youtube.com/c/Someone"]) {
+    assert.ok(isChannelLink(link), link);
+  }
+  for (const link of ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/shorts/dQw4w9WgXcQ", "https://www.youtube.com/channel", "myths", "https://example.com/@someone"]) {
+    assert.ok(!isChannelLink(link), link);
+  }
+  assert.equal(videoLink("dQw4w9WgXcQ"), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+});
+
+test("a channel's video says its views and day", () => {
+  assert.equal(videoFacts(2_400_000, "2026-12-16T17:00:07+00:00"), "2.4M views · 16 Dec 2026");
+  assert.equal(videoFacts(12_345_678, "x"), "12M views");
+  assert.equal(videoFacts(1_000, ""), "1K views");
+  assert.equal(videoFacts(1, ""), "1 view");
+  assert.equal(videoFacts(undefined, "2026-01-02T00:00:00Z"), "2 Jan 2026");
 });
