@@ -1107,11 +1107,11 @@ pub fn propose_stock(
         return Err("Name at least one stock id".into());
     }
     let mut summary: Vec<String> = items.iter().map(|i| i.line()).collect();
-    summary.push(format!(
-        "Pexels licence ({}): free to use, no credit needed. Downloaded into the project only \
-         when accepted.",
-        crate::stock::LICENCE_URL
-    ));
+    let mut sources: Vec<crate::stock::Source> = items.iter().map(|i| i.source).collect();
+    sources.sort();
+    sources.dedup();
+    summary.extend(sources.iter().map(|s| s.licence_line()));
+    summary.push("Downloaded into the project only when accepted.".into());
     proposals.add(Batch {
         id: String::new(),
         agent: agent.to_string(),

@@ -124,7 +124,7 @@ export function changeText(batch: ProposalBatch): string {
   if (batch.kind === "cuts") return cutsText(batch.items, done);
   if (batch.kind === "action") return actionText(batch);
   if (batch.kind === "rule") return `${done ? "Added" : "Add"} a rule to ${batch.preset ?? "a preset"}${own ? `: ${lower(own)}` : ""}`;
-  if (batch.kind === "stock") return own ?? `${done ? "Added" : "Add"} stock clips from Pexels`;
+  if (batch.kind === "stock") return own ?? `${done ? "Added" : "Add"} stock clips`;
   if (batch.kind === "hype") return own ?? `${done ? "Added" : "Add"} sounds and effects to the big moments`;
   return own ?? `${done ? "Changed" : "Change"} the timeline`;
 }

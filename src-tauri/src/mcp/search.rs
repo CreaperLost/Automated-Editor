@@ -18,7 +18,7 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         (`propose_edit` `restoreCuts`). It also finds footage by its notes (what it shows). \
         `media` alone: a board of 12 frames spread over it and its notes; footage without \
         notes gets them once with `media_import` `notes`, kept by its bytes for every project. \
-        `stock`: Pexels previews to propose.",
+        `stock`: one board of free stock (Pexels, Pixabay, NASA) to propose.",
     schema: schema::<SearchArgs>,
     read_only: true,
     run: source_search_tool,
@@ -39,8 +39,9 @@ pub struct SearchArgs {
     /// At most this many hits. Default 20, at most 100.
     #[serde(default)]
     pub limit: Option<usize>,
-    /// Instead: words for stock on Pexels (the user's key), shown as previews; nothing is
-    /// downloaded. `media_import` `stock` proposes the ones to import.
+    /// Instead: words for stock, asked of every connected site (Pexels, Pixabay: the user's
+    /// keys; NASA) and shown as previews; nothing is downloaded. `media_import` `stock`
+    /// proposes the ones to import.
     #[serde(default)]
     pub stock: Option<String>,
     /// Stock: video (default) or photo.
@@ -60,7 +61,8 @@ fn source_search_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let args: SearchArgs = params(args)?;
     if let Some(words) = &args.stock {
         let web = crate::stock::Web::from_keychain()?;
-        return stock_results(&web, words, &args);
+        let root = with_reader(ctx.state, |r| Ok(r.root().to_path_buf())).ok();
+        return stock_results(&web, words, &args, root.as_deref());
     }
     let notes_dir = crate::source_notes::dir(&ctx.host.config_dir());
     if let Some(media) = &args.media {
@@ -107,40 +109,75 @@ fn source_search_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     text(out)
 }
 
-/// Pexels' stock for `words`: a line each and a board of their previews.
+/// Stock for `words` from every connected site: one numbered list, best fit first, each
+/// clip once, and a board of their previews. `root` marks what the project already has.
 pub(crate) fn stock_results(
     fetch: &dyn crate::stock::Fetch,
     words: &str,
     args: &SearchArgs,
+    root: Option<&std::path::Path>,
 ) -> Result<Vec<Output>, String> {
+    let (sources, mut notes) = fetch.sources();
     let found = crate::stock::search(
         fetch,
+        &sources,
         words,
         args.stock_kind,
         args.orientation.as_deref(),
         args.limit.unwrap_or(crate::stock::LIMIT_DEFAULT),
     )?;
-    if found.is_empty() {
-        return text(format!("Pexels has nothing for \"{}\".", words.trim()));
+    notes.extend(found.notes);
+    let names: Vec<&str> = sources.iter().map(|s| s.name()).collect();
+    if found.hits.is_empty() {
+        notes.insert(
+            0,
+            format!("Nothing for \"{}\" on {}.", words.trim(), names.join(", ")),
+        );
+        return text(notes.join("\n"));
     }
     let mut lines = vec![format!(
-        "{} on Pexels (free, no credit needed; nothing downloaded). Numbered as on the board. \
-         Propose the ones that fit with `media_import` `stock` (their ids): the user accepts \
-         and the app imports them.",
-        found.len()
+        "{} from {}, best fit first, each clip once; nothing downloaded. Numbered as on the \
+         board. Propose the ones that fit with `media_import` `stock` (their ids): the user \
+         accepts and the app imports them with their licence.",
+        found.hits.len(),
+        names.join(", ")
     )];
     let mut tiles = Vec::new();
-    for (n, item) in found.iter().enumerate() {
-        lines.push(format!("{}. {}", n + 1, item.line()));
-        let picture = fetch
-            .preview(&item.preview_url)
-            .ok()
-            .and_then(|bytes| image::load_from_memory(&bytes).ok())
-            .map(|p| p.resize(TILE_HEIGHT * 16 / 9, TILE_HEIGHT, image::imageops::Triangle));
-        if let Some(picture) = picture {
-            tiles.push((format!("{}", n + 1), picture.to_rgba8()));
+    for (n, hit) in found.hits.iter().enumerate() {
+        let had = root.is_some_and(|r| {
+            r.join(crate::stock::DIR)
+                .join(hit.item.file_name())
+                .exists()
+        });
+        lines.push(format!(
+            "{}. {}{}",
+            n + 1,
+            hit.item.line(),
+            if had {
+                " (already in this project)"
+            } else {
+                ""
+            }
+        ));
+        if let Some(picture) = &hit.preview {
+            let picture =
+                picture.resize(TILE_HEIGHT * 16 / 9, TILE_HEIGHT, image::imageops::Triangle);
+            tiles.push((
+                format!("{}  {}", n + 1, hit.item.source.name()),
+                picture.to_rgba8(),
+            ));
         }
     }
+    if found
+        .hits
+        .iter()
+        .any(|h| !h.item.licence().kind.needs_no_credit())
+    {
+        lines.push(
+            "NASA's need NASA named as the source in the description (`publish` `op: set`).".into(),
+        );
+    }
+    lines.extend(notes);
     let mut out = vec![Output::Text(lines.join("\n"))];
     if !tiles.is_empty() {
         out.push(Output::Jpeg(board(&tiles)?));
@@ -178,7 +215,7 @@ pub(super) fn board_sized(
             &mut board,
             x as i64,
             label_top,
-            x as i64 + 64,
+            x as i64 + (8 + 8 * label.chars().count() as i64).max(64),
             (y + tile_height) as i64,
             image::Rgba([0, 0, 0, 200]),
         );
@@ -300,4 +337,40 @@ fn media_board(ctx: &Ctx, id: &str, notes_dir: &std::path::Path) -> Result<Vec<O
         frames.into_iter().map(|(at, f)| (clock(at), f)).collect();
     let jpeg = board(&tiles)?;
     Ok(vec![Output::Text(lines.join("\n")), Output::Jpeg(jpeg)])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A real search on every site with a key here (NASA needs none):
+    /// `STOCK_PROBE="rocket launch" STOCK_PROBE_OUT=/tmp/board.jpg cargo test --lib
+    /// stock_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn stock_probe() {
+        let words = std::env::var("STOCK_PROBE").unwrap_or_else(|_| "rocket launch".into());
+        let web = crate::stock::Web::from_keychain().unwrap();
+        let args: SearchArgs = serde_json::from_value(serde_json::json!({
+            "stock": words,
+            "stockKind": std::env::var("STOCK_PROBE_KIND").unwrap_or_else(|_| "video".into()),
+        }))
+        .unwrap();
+        if let Ok(id) = std::env::var("STOCK_PROBE_ITEM") {
+            eprintln!("{:#?}", crate::stock::item(&web, &id));
+            return;
+        }
+        let out = stock_results(&web, &words, &args, None).unwrap();
+        for o in &out {
+            match o {
+                Output::Text(t) => eprintln!("{t}"),
+                Output::Jpeg(j) => {
+                    if let Ok(path) = std::env::var("STOCK_PROBE_OUT") {
+                        std::fs::write(path, j).unwrap();
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }

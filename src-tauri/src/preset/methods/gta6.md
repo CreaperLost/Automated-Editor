@@ -123,8 +123,8 @@ except where the user wants another. Then:
    - A line that names or explains something the gameplay does not show (money, police, a
      crash, a city, waiting): footage (`source_search` `stock`: two or three plain English
      words for the picture, the best of the previews). `media_import` `stock` proposes the
-     picks, then `propose_edit` `broll` places them. No Pexels key: say it is free and where
-     to add it, and go on with the reaction clips.
+     picks, then `propose_edit` `broll` places them. A site with no key is said in the
+     answer: tell the user it is free and where to add it.
    Show one list: the time, the words said, the clip and what it shows. Under it, the lines
    where nothing fits, each with the picture that would: that is what to add to the library
    next. Place only what the user keeps. On screen 0.9 to 1.5 s (`untilUs`), full frame, the voice
