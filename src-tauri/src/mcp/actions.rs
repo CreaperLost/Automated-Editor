@@ -7723,6 +7723,20 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             look.face.label
         )];
         lines.extend(counts_line(&track.counts, settings.min_on_screen_ms));
+        if settings.key_lines_only {
+            let keys = track.cues.iter().filter(|c| c.key).count();
+            let marked = track.cues.iter().filter(|c| c.emphasis.is_some()).count();
+            lines.push(format!(
+                "Key lines only: {} of {} show, {marked} with an emphasis word{}.",
+                marked + keys,
+                track.cues.len(),
+                if keys > 0 {
+                    format!(" and {keys} where a myth is said or answered (marked \"key\")")
+                } else {
+                    String::new()
+                }
+            ));
+        }
         let mut without = 0;
         for (i, cue) in track.cues.iter().enumerate() {
             if cue.emphasis.is_none() {
@@ -7753,7 +7767,8 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             } else {
                 ""
             };
-            lines.push(format!("{i} {} {text}{covered}", clock(cue.start_us)));
+            let key = if cue.key { " (key)" } else { "" };
+            lines.push(format!("{i} {} {text}{key}{covered}", clock(cue.start_us)));
         }
         lines.push(format!("{without} without an emphasis word."));
         if short.is_none() {

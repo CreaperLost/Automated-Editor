@@ -413,6 +413,52 @@ mod tests {
         assert!(place(json!([])).is_err(), "nothing left to take away");
     }
 
+    /// With key lines only, the lines a myth is said and answered on show in the video, and
+    /// the caption list and the timeline's track say so, though no word on them is marked.
+    #[test]
+    fn the_caption_list_shows_a_myths_key_lines() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "preset", "op": "use", "name": "GTA 6" }),
+        )
+        .unwrap();
+        let before = call(&ctx, "captions", json!({})).unwrap();
+        assert!(before.contains("Key lines only: 0 of"), "{before}");
+        assert!(!before.contains("(key)"), "{before}");
+        call(
+            &ctx,
+            "parts",
+            json!({ "parts": [{ "title": "Next step", "atWord": "w-3",
+                "answers": [{ "atWord": "w-6", "isTrue": true }] }] }),
+        )
+        .unwrap();
+        let after = call(&ctx, "captions", json!({})).unwrap();
+        assert!(
+            after.contains("where a myth is said or answered"),
+            "{after}"
+        );
+        assert!(after.contains("(key)"), "{after}");
+        let handle = super::opened(&ctx).unwrap().handle;
+        let track =
+            crate::commands::transcript::project_caption_cues_impl(&host.state, handle, None)
+                .unwrap();
+        let keys: Vec<&str> = track
+            .cues
+            .iter()
+            .filter(|c| c.key)
+            .map(|c| c.text.as_str())
+            .collect();
+        assert!(!keys.is_empty(), "{:?}", track.cues);
+        assert!(track.cues.iter().all(|c| c.emphasis.is_none()));
+    }
+
     /// A cut after the parts were placed places them again, in the cut's own undo step.
     #[test]
     fn a_cut_places_the_parts_again_in_its_own_step() {

@@ -150,9 +150,10 @@ RES-11 is in [Later](#later). RES-12, the one that hurt in that run, is [built](
 ## Gaming
 
 - <a id="exp-2"></a>**EXP-2, export in pieces (M).** [Built](architecture.md#exp-2-built) 27 Dec. Left: George times one minute of the GTA 6
-  myths edit on his PC against EXP-1's 70 to 74 s, and says if the join is clean. The cloud has no GPU or hardware encoder, so it can't show the gain.
+  myths edit on his PC against EXP-1's 70 to 74 s, and says if the join is clean. The cloud has no GPU or hardware encoder, so it can't show the gain. On an 80 s dummy clip
+  (27 Dec) it made two halves and the join doubled or skipped no frame.
 - <a id="exp-3"></a>**EXP-3, the same edit gives the same frames (S).** [Built](architecture.md#exp-3-built) 26 Dec. Left: two exports of the
-  GTA 6 edit on George's PC, compared frame by frame.
+  GTA 6 edit on George's PC, compared frame by frame. Two exports of an 80 s dummy clip matched in every frame and the sound (27 Dec).
 - <a id="mat-1"></a>**MAT-1, find the person only where it is needed (S).** [Built](architecture.md#mat-1-built) 26 Dec. Left: George
   exports the GTA 6 edit with its 1.5 s green background again and says whether "Finding the person in the camera" now takes seconds.
 - <a id="hyp-1"></a>**HYP-1, the moment finder's key press rule (S).** [Built](architecture.md#hyp-1-built), and tried on a second gameplay
@@ -379,11 +380,15 @@ What he still judges is with its item: [GFX-13](#gfx-13).
 - **Captions on key lines only, from the start (26 Dec).** Needs the next installer. Start a video with the GTA 6 preset:
   your agent shows you the lines it would keep before any caption appears. On `claude/sound-tags`.
 - **The timeline's caption track (26 Dec).** Needs the next installer. With **Key lines only** on, are the captions the
-  video leaves out faint, and does the track's name say how many show? On `claude/sound-tags`.
+  video leaves out faint, and does the track's name say how many show? On `claude/sound-tags`. Fixed 27 Dec: the lines where a
+  myth is said or answered showed in the video but the track counted them as not shown.
 - **The video is made as it was recorded (26 Dec, [FPS-1](architecture.md#fps-1-built)).** Needs the next installer. Make a new
-  project from a recording: does a bar at the top say what you recorded at, and does Confirm make it go away?
+  project from a recording: does a bar at the top say what you recorded at, and does Confirm make it go away? A 24 fps
+  dummy recording made a 720p, 24 fps video (27 Dec).
 - **Music at one level (26 Dec).** Needs the next installer. In a new GTA 6 video, does the music stay at the same low level when
-  you stop talking? 24 dB under the voice. On `claude/sound-tags`.
+  you stop talking? 24 dB under the voice. On `claude/sound-tags`. Measured on a dummy clip (27 Dec): the music's level held
+  within 1.4 dB between its fades, with no rise between sentences. Changing mood leaves about 2 s with no music (the first
+  song ends on a bar and fades).
 - **Graphics for the export leave the list when done (26 Dec).** Needs the next installer. The list of background work
   could keep "Drawing graphic 1 of 1 for the export, 0%" after every graphic was drawn. Does the line go away by itself
   now? On `claude/sound-tags`.
