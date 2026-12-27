@@ -429,6 +429,8 @@ mod tests {
             length_us: None,
             edited_start_us: None,
             edited_end_us: None,
+            versions: Vec::new(),
+            palette: None,
         };
         let project =
             super::super::project_shorts_set_impl(state, handle.clone(), revision, vec![short])

@@ -1131,9 +1131,14 @@ pub fn is_portrait(document: &EditDocument) -> bool {
     document.short_layout.is_some() || document.layout.aspect_ratio == "9:16"
 }
 
-/// The style `document` names (Light when it is missing).
+/// The style `document` names (Light when it is missing), in a short version's own palette
+/// when it renders one (VAR-1).
 pub fn of(document: &EditDocument) -> Style {
-    store::resolve(&document.style)
+    let mut style = store::resolve(&document.style);
+    if let Some(palette) = &document.palette {
+        style.parts.colours = palette.clone();
+    }
+    style
 }
 
 /// Puts `document`'s style onto it, as it is drawn: the frame's look onto its layout (a

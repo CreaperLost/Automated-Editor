@@ -4908,6 +4908,8 @@ mod tests {
             length_us: None,
             edited_start_us: None,
             edited_end_us: None,
+            versions: Vec::new(),
+            palette: None,
         };
         // Real shorts are at least 3 s; this fixture is 2 s, so build the document by hand.
         assert!(short_document(&base, &short, false).is_err());

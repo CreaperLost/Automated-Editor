@@ -3161,6 +3161,24 @@ export interface Short {
   /** Absent when an end was cut from the video. Filled in by the backend. */
   editedStartUs?: number;
   editedEndUs?: number;
+  /** Other hooks and colours over it as the body (VAR-1), made when the user asks. */
+  versions?: ShortVersion[];
+  /** The palette a version wears over its style's. */
+  palette?: string;
+}
+
+/** Another opening and colours over a short's body; built from the body each time it plays. */
+export interface ShortVersion {
+  /** Unique within its short; the version is asked for as `<short id>~<id>`. */
+  id: string;
+  /** What sets it apart ("hook 2, ember"). */
+  name: string;
+  /** A stretch of the video played before the body (source time). */
+  hook?: { media?: string; sourceStartUs: number; sourceEndUs: number };
+  /** A colours part over the style's palette. */
+  palette?: string;
+  /** How long it plays now. Filled in by the backend. */
+  lengthUs?: number;
 }
 
 /** How a word sits in the captions (src-tauri/src/transcript/mod.rs `CaptionMark`); all off is left out. */
