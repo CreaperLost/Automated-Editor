@@ -352,11 +352,32 @@ pub struct ProjectIdea {
     /// The videos it comes from.
     #[serde(default)]
     pub sources: Vec<String>,
+    /// The places in `record` ticked off on the Record page, in order (STU-6).
+    #[serde(default)]
+    pub done: Vec<usize>,
 }
 
 /// The idea a project was made from, if it was.
 pub fn project_idea(project: &Path) -> Option<ProjectIdea> {
     crate::files::load_json(&project.join(IDEA_FILE))
+}
+
+/// Ticks a thing to record off, or back on, in the project's record list.
+pub fn tick(project: &Path, index: usize, done: bool) -> Result<ProjectIdea, String> {
+    let mut idea = project_idea(project).ok_or("This video was not made from an idea")?;
+    if index >= idea.record.len() {
+        return Err(format!(
+            "The record list has {} things to record",
+            idea.record.len()
+        ));
+    }
+    idea.done.retain(|&i| i != index && i < idea.record.len());
+    if done {
+        idea.done.push(index);
+    }
+    idea.done.sort_unstable();
+    crate::files::save_json(&project.join(IDEA_FILE), &idea)?;
+    Ok(idea)
 }
 
 /// Changes an idea's status: `idea`, `making`, `made` or `dropped`.
@@ -397,6 +418,7 @@ pub fn made_into(
         record: idea.record_list(),
         length: idea.length,
         sources: idea.sources.clone(),
+        done: Vec::new(),
     };
     crate::files::save_json(&project.join(IDEA_FILE), &written)?;
     idea.project = Some(project.to_string_lossy().into_owned());
@@ -518,5 +540,20 @@ mod tests {
         set_status(dir.path(), "gta6", title, "dropped").unwrap();
         assert!(set_status(dir.path(), "gta6", title, "gone").is_err());
         assert!(made_into(dir.path(), "gta6", "nothing", project.path()).is_err());
+    }
+
+    #[test]
+    fn the_record_list_is_ticked_off_and_kept() {
+        let dir = refreshed();
+        let project = tempfile::tempdir().unwrap();
+        made_into(dir.path(), "gta6", "ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ", project.path()).unwrap();
+        assert_eq!(tick(project.path(), 1, true).unwrap().done, [1]);
+        assert_eq!(tick(project.path(), 0, true).unwrap().done, [0, 1]);
+        assert_eq!(tick(project.path(), 0, true).unwrap().done, [0, 1]);
+        assert_eq!(tick(project.path(), 1, false).unwrap().done, [0]);
+        assert_eq!(project_idea(project.path()).unwrap().done, [0]);
+        assert!(tick(project.path(), 2, true).is_err());
+        let other = tempfile::tempdir().unwrap();
+        assert!(tick(other.path(), 0, true).is_err());
     }
 }
