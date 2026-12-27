@@ -65,7 +65,11 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         word starting a title word, in order) or `videos` (ids) keeps one, `remove: true` drops \
         it; `suggest` gives what to make next from; `idea` keeps one (`title`, `videos` it comes \
         from, known ids only, `format`, `why`, `record`, `length` long or short, `status` idea, \
-        making, made or dropped), without `title` lists them.",
+        making, made or dropped), without `title` lists them. \
+        `handEdit` with `path` (a Premiere or Final Cut 7 `.xml`, Final Cut `.fcpxml`/`.fcpxmld` \
+        or `.otio` timeline someone cut by hand) reads its exact cuts, jump cuts, speeds, levels \
+        and markers, compares them with the open project's cut of the same files, and drafts a \
+        preset.",
     schema: schema::<VideoResearchArgs>,
     read_only: false,
     run: video_research,
@@ -95,6 +99,7 @@ pub enum Op {
     Formats,
     Suggest,
     Idea,
+    HandEdit,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -156,6 +161,9 @@ pub struct VideoResearchArgs {
     pub types: Vec<String>,
     #[serde(flatten)]
     pub track: super::tracking::TrackArgs,
+    /// A timeline file cut by hand (`handEdit`).
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 /// A list, or one value for a list of one (`atS: 12` as well as `atS: [12]`).
@@ -321,6 +329,10 @@ fn video_research(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             text(recipe(&root, &ids, &args, &say, &|| ctx.stopped())?)
         }
         Op::Graphics => text(graphics(&root, id()?, &args, &|| ctx.stopped())?),
+        Op::HandEdit => {
+            let path = args.path.as_deref().ok_or("`handEdit` needs `path`.")?;
+            text(super::hand_edit::hand_edit(ctx, path)?)
+        }
         Op::Shots => text(shots(&root, id()?, &args, &|| ctx.stopped())?),
         Op::Rhythm => {
             let id = id()?;
@@ -2898,6 +2910,7 @@ mod tests {
             short: None,
             types: Vec::new(),
             track: Default::default(),
+            path: None,
         }
     }
 
@@ -3454,6 +3467,7 @@ mod tests {
             short: None,
             types: Vec::new(),
             track: Default::default(),
+            path: None,
         };
         assert_eq!(range(&args(None, None), 9_000_000), Ok((0, 9_000_000)));
         assert_eq!(

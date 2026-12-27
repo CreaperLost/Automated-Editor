@@ -21,6 +21,7 @@ pub mod first_steps;
 pub(crate) mod frames;
 mod graphic_board;
 pub(crate) mod graphic_checks;
+mod hand_edit;
 pub mod headless;
 pub mod ipc;
 mod layouts;
@@ -1716,7 +1717,8 @@ mod tests {
         // 23 Dec (FX-7): a freeze's `arrow` in `color`, undimmed; 56,200.
         // 23 Dec (STY-3): `effects` `marker`, `verdict`, `fail_face`, `clear_in`, and the tall
         // cards in `layouts`, 56,439; 56,500.
+        // 27 Dec (TRK-1): `more` names `video_research`'s channels, 56,513; 56,600.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 56_500, "the tool list grew to {size} characters");
+        assert!(size < 56_600, "the tool list grew to {size} characters");
     }
 }
