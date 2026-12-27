@@ -19,6 +19,7 @@ import {
   PublishRelease,
   PublishUpload,
   ThumbnailGenerated,
+  Channel,
   Photo,
   PhotoKind,
   SheetAsk,
@@ -645,6 +646,8 @@ export const api = {
     invokeTauri<Photo>("photo_add", { path, label, kind, topic }),
   /** A YouTube video's thumbnail, kept as a look to copy. */
   photoAddLink: (url: string, topic: string) => invokeTauri<Photo>("photo_add_link", { url, topic }),
+  /** A YouTube channel's latest videos, shorts left out. Free; nothing is kept. */
+  photoChannel: (url: string) => invokeTauri<Channel>("photo_channel", { url }),
   photoRemove: (id: string) => invokeTauri<Photo>("photo_remove", { id }),
   /** A small copy of one of them, as a data URL. */
   photoPicture: (id: string, longest?: number) => invokeTauri<string>("photo_picture", { id, longest: longest ?? null }),
@@ -852,8 +855,14 @@ export const api = {
   presetVersions: (name: string) => invokeTauri<PresetVersion[]>("preset_versions", { name }),
   /** Makes an earlier version the current one, as a new version. */
   presetRestore: (name: string, version: number) => invokeTauri<PresetView>("preset_restore", { name, version }),
-  presetSave: (input: PresetInput) => invokeTauri<PresetView>("preset_save", { input }),
+  /** `from`: the preset a new one copies, so it can say later when its built-in is newer. */
+  presetSave: (input: PresetInput, from?: string) => invokeTauri<PresetView>("preset_save", { input, from: from ?? null }),
   presetRemove: (name: string) => invokeTauri<void>("preset_remove", { name }),
+  /** Takes what the preset's built-in changed since it was copied: `parts`, or every one it didn't change itself. */
+  presetTakeBuiltin: (name: string, parts?: string[]) =>
+    invokeTauri<{ preset: PresetView; taken: string[] }>("preset_take_builtin", { name, parts: parts ?? null }),
+  /** Brings a removed preset back under its name. */
+  presetBringBack: (id: string) => invokeTauri<PresetView>("preset_bring_back", { id }),
   /** What running the open project's preset would do: its first steps (online ones only when `online`). */
   presetRunPlan: (online: boolean) => invokeTauri<PresetRunPlan>("preset_run_plan", { online }),
   /** Runs them, each one undo step, up to where the agent takes over; each step comes as `aeroedits-preset-run`. */
@@ -872,6 +881,8 @@ export const api = {
   /** Saves a style app-wide (new, changed, renamed, or a copy of a built-in). */
   styleSave: (input: StyleInput) => invokeTauri<StyleView>("style_save", { input }),
   styleRemove: (name: string) => invokeTauri<void>("style_remove", { name }),
+  /** Brings a removed style back under its name (ORG-2). */
+  styleBringBack: (id: string) => invokeTauri<StyleView>("style_bring_back", { id }),
   /** Asks where, then writes one of the user's styles as a style file; null when cancelled. */
   styleExport: (name: string) => invokeTauri<StyleExported | null>("style_export", { name }),
   /** Asks for a style file, then adds its style and the parts it carries; null when cancelled. */
