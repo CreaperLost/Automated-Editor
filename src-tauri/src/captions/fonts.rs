@@ -318,7 +318,7 @@ pub fn availability(
         };
     }
     if !crate::style::brand::shipped(family).is_empty() {
-        return Ok(format!("{family}, built into AeroEdits"));
+        return Ok(format!("{family}, built into Aero Studio"));
     }
     let faces = installed_faces(family);
     if faces.is_empty() {

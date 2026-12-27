@@ -4,7 +4,7 @@ import { api } from "../lib/ipc";
 
 export function formatWindowTitle(openedProjectName?: string | null): string {
   const trimmed = openedProjectName?.trim();
-  return trimmed ? `AeroEdits \u2014 ${trimmed}` : "AeroEdits";
+  return trimmed ? `Aero Studio \u2014 ${trimmed}` : "Aero Studio";
 }
 
 export function useWindowTitle(): void {

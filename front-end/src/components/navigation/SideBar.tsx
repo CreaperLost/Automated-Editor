@@ -40,7 +40,7 @@ export const SideBar: React.FC<{ narrow: boolean; children?: React.ReactNode }> 
     >
       <div className={cn("hidden items-center gap-2.5 pb-4 sm:flex", narrow ? "justify-center" : "px-2")}>
         <img src="/aeroedits-icon.svg" alt="" className="h-7 w-7" draggable={false} />
-        {!narrow && <span className="font-display text-title text-studio-100">AeroEdits</span>}
+        {!narrow && <span className="font-display text-title text-studio-100">Aero Studio</span>}
       </div>
       <div className={cn("hidden sm:block", narrow ? "self-center" : "w-full")}>
         <ChannelSwitcher narrow={narrow} />

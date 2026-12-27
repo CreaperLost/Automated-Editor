@@ -1,4 +1,4 @@
-# AeroEdits documentation
+# Aero Studio documentation
 
 Six documents, each with one job. Start with [Handoff](HANDOFF.md), then take the next task from the
 [Roadmap](ROADMAP.md).

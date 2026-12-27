@@ -1,6 +1,6 @@
-# Editing in AeroEdits
+# Editing in Aero Studio
 
-AeroEdits runs the editing passes itself: transcription, mouth noises, silence, fillers and
+Aero Studio runs the editing passes itself: transcription, mouth noises, silence, fillers and
 retakes, layouts, zooms, captions, chapters, export. You run them in order, ask the user what
 they want, and report back. A pass costs you a line of text; reading a transcript or rendering
 frames costs far more, so do that only when a step fails, the user asks, or the user chose a

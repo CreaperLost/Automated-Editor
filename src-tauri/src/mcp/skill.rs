@@ -187,13 +187,13 @@ fn online_rule() -> String {
     match settings.agents_online.as_deref() {
         Some(since) => format!(
             "Transcribing online is the user's own choice, recorded by the app: on {} they \
-             turned on \"AI agents may transcribe online\" in AeroEdits' Transcription settings. \
+             turned on \"AI agents may transcribe online\" in Aero Studio' Transcription settings. \
              So `transcribe` (`provider: auto`) sends the speech to ElevenLabs, or OpenRouter \
              when ElevenLabs has no key, without asking again.",
             since.get(..10).unwrap_or(since)
         ),
         None => "Transcribing online: the user has not turned on \"AI agents may transcribe \
-             online\" in AeroEdits' Transcription settings. Before the first `transcribe` that \
+             online\" in Aero Studio' Transcription settings. Before the first `transcribe` that \
              sends the speech online (`provider: auto`, `elevenlabs` or `openrouter`), ask them \
              once whether it may go to ElevenLabs (or OpenRouter), even in an automatic run; \
              with a no, `provider: parakeet` transcribes English on this computer. Allowing it \
@@ -413,13 +413,15 @@ pub fn prompt_get(
     let what = match (argument("recording"), argument("name")) {
         (Some(recording), Some(project)) => {
             format!(
-                "Edit the recording {recording} in AeroEdits, as a new project named \"{project}\""
+                "Edit the recording {recording} in Aero Studio, as a new project named \"{project}\""
             )
         }
         (Some(recording), None) => {
-            format!("Edit the recording {recording} in AeroEdits (ask me what to name the project)")
+            format!(
+                "Edit the recording {recording} in Aero Studio (ask me what to name the project)"
+            )
         }
-        (None, _) => "Edit the project open in AeroEdits".to_string(),
+        (None, _) => "Edit the project open in Aero Studio".to_string(),
     };
     let message = format!(
         "{what}, following the {} preset. All of it is below, so there is no need to call \
@@ -674,7 +676,7 @@ mod tests {
             !guide.starts_with("---") && !guide.contains(MARKER),
             "{guide}"
         );
-        assert!(guide.starts_with("# Editing in AeroEdits"), "{guide}");
+        assert!(guide.starts_with("# Editing in Aero Studio"), "{guide}");
         let (rules, method, export, choices) = (
             guide
                 .find("## Choices")
@@ -891,7 +893,7 @@ mod tests {
         let message = serde_json::to_value(&prompt.messages[0]).unwrap();
         let text = message["content"]["text"].as_str().unwrap();
         assert!(
-            text.starts_with(r#"Edit the recording C:\Rec\Lesson.aero in AeroEdits, as a new project named "Lesson 1""#),
+            text.starts_with(r#"Edit the recording C:\Rec\Lesson.aero in Aero Studio, as a new project named "Lesson 1""#),
             "{text}"
         );
         assert!(
@@ -904,7 +906,7 @@ mod tests {
         assert!(text
             .as_str()
             .unwrap()
-            .starts_with("Edit the project open in AeroEdits"));
+            .starts_with("Edit the project open in Aero Studio"));
     }
 
     #[test]

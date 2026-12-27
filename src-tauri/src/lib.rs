@@ -4238,7 +4238,7 @@ async fn style_export(
         rfd::FileDialog::new()
             .set_title("Export a style")
             .set_file_name(&file_name)
-            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .add_filter("Aero Studio style", &[style::transfer::EXTENSION])
             .save_file()
     })
     .await?;
@@ -4257,7 +4257,7 @@ async fn style_import(app: tauri::AppHandle) -> Result<Option<style::transfer::I
     let picked = on_main_thread(app, move || {
         rfd::FileDialog::new()
             .set_title("Import a style")
-            .add_filter("AeroEdits style", &[style::transfer::EXTENSION])
+            .add_filter("Aero Studio style", &[style::transfer::EXTENSION])
             .pick_file()
     })
     .await?;
@@ -4688,7 +4688,7 @@ fn get_default_projects_dir() -> String {
 async fn pick_project_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
     pick_directory_dialog(
         app,
-        "Open AeroEdits Project",
+        "Open an Aero Studio project",
         commands::default_projects_dir(),
     )
     .await

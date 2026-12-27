@@ -131,7 +131,7 @@ async fn connect<S: super::ipc::Stream>(stream: S, hello: &Value) -> Result<App<
     match answered {
         Ok(Ok(())) => {}
         Ok(Err(error)) => return Err(error),
-        Err(_) => return Err("AeroEdits did not answer. Is it busy? Try again.".into()),
+        Err(_) => return Err("Aero Studio did not answer. Is it busy? Try again.".into()),
     }
     let initialized = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
     write_line(&mut write, &initialized)

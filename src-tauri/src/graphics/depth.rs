@@ -147,7 +147,7 @@ fn run(pixels: &[f32], w: u32, h: u32) -> Result<Vec<f32>, String> {
 
 #[cfg(not(feature = "parakeet"))]
 fn run(_pixels: &[f32], _w: u32, _h: u32) -> Result<Vec<f32>, String> {
-    Err("This build of AeroEdits does not include the depth model".into())
+    Err("This build of Aero Studio does not include the depth model".into())
 }
 
 /// Whether the depth model's file is here.
