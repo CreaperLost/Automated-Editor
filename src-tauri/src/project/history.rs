@@ -931,6 +931,17 @@ impl History {
         (history, note)
     }
 
+    /// The steps saved in `root`'s log, only read: nothing on disk is repaired or rewritten,
+    /// so another project's history can be looked at while it is closed (LOOP-1). A log that
+    /// cannot be read gives none.
+    pub fn read(root: &Path) -> Self {
+        let mut history = Self::empty();
+        for line in read_log(root).ok().flatten().unwrap_or_default() {
+            history.replay(line);
+        }
+        history
+    }
+
     fn replay(&mut self, line: Line) {
         if let Line::Commit { step } | Line::Join { step } = &line {
             self.last_version = self.last_version.max(step.version.unwrap_or(0));

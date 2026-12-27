@@ -273,6 +273,15 @@ try {
     await page.getByRole("region", { name: "Captions" }).getByRole("button", { name: "Play the captions" }).click();
     await page.getByRole("list", { name: "App playing" }).waitFor();
     await shot("2-style-page-playing");
+    // Suggestions (LOOP-1): changes learned across videos, each with Accept and Skip; then one
+    // accepted, with the decided list open.
+    await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Suggestions" }).click();
+    await page.getByRole("list", { name: "Waiting suggestions" }).waitFor();
+    await shot("2-settings-suggestions");
+    await page.getByRole("list", { name: "Waiting suggestions" }).getByRole("button", { name: "Accept" }).first().click();
+    await page.getByText("Decided", { exact: true }).click();
+    await page.getByRole("list", { name: "Decided suggestions" }).scrollIntoViewIfNeeded();
+    await shot("2-suggestions-decided");
     // Characters (GEN-2): the cast with their first look pictures, then one character's page.
     await page.getByRole("tablist", { name: "Settings pages" }).getByRole("tab", { name: "Characters" }).click();
     await page.getByRole("list", { name: "Your characters" }).waitFor();

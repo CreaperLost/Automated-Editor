@@ -289,8 +289,9 @@ George's go came on 25 December: first the menu, then recording in the app.
 - <a id="kit-11"></a>**KIT-11, more 3D graphics (M/L).** Four to six more (a hero object, orbiting cards, floating
   icons, an isometric diagram, a globe) in the style's materials, with free CC0 models. Jack Roberts'
   look is the reference. Talk it through with George, after he has judged GFX-9.
-- <a id="loop-1"></a>**LOOP-1:** learn from corrections [across projects](architecture.md#loop-1), and suggest style and template
-  changes. George accepts each one (L).
+- <a id="loop-1"></a>**LOOP-1:** learn from corrections across projects, and suggest preset and style changes.
+  [Built](architecture.md#loop-1) 27 Dec: Settings › Suggestions, accept or skip each. Left: George tries it on his
+  own videos (do the suggestions make sense?).
 - <a id="dep-2"></a>**DEP-2:** the next [dependency review](architecture.md#dependency-review) is February 2027, or sooner for a security notice.
 - <a id="dep-4"></a>**DEP-4:** `ort` 2.0 and parakeet-rs 0.4 when `ort` leaves release candidates (S-M).
 
