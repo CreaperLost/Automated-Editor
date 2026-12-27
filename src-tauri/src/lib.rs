@@ -1254,21 +1254,21 @@ async fn recordings_list() -> Result<Vec<home::Recording>, String> {
     blocking(move || Ok(commands::home::recordings_list_impl())).await
 }
 
-/// How AeroShoot stands, without starting it (STU-4).
+/// How the recorder stands, without starting it (STU-4).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn recorder_view() -> Result<recorder::RecorderView, String> {
     Ok(recorder::view().await)
 }
 
-/// Connects to AeroShoot, starting it without a window if needed (STU-5).
+/// Connects to the recorder, starting it without a window if needed (STU-5, REC-1).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn recorder_connect() -> Result<recorder::RecorderView, String> {
     recorder::connect().await
 }
 
-/// A request to AeroShoot, as its `docs/editor-control.md` writes them.
+/// A request to the recorder, as `docs/architecture.md#recorder-control` writes them.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn recorder_ask(request: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -1282,7 +1282,7 @@ async fn recorder_let_go() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens AeroShoot's own window.
+/// Opens AeroShoot's own window (a Mac).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
 async fn recorder_open() -> Result<(), String> {

@@ -6,6 +6,12 @@ authors = ["AeroEdits contributors"]
 license = "MIT OR Apache-2.0"
 edition = "2021"
 
+# The recorder is its own crate, built and tested with the app (`cargo test -p aero-recorder`).
+[workspace]
+members = ["recorder"]
+# Vendored crates keep their own formatting and lints.
+exclude = ["vendor"]
+
 [lib]
 name = "aeroedits_lib"
 # Only the app's own binary links the library. Tauri's template also asks for a staticlib and
@@ -75,6 +81,9 @@ ndarray-df = { package = "ndarray", version = "0.15" }
 # The built-in model for fillers and retakes (Qwen3.5 4B), on the GPU: Vulkan, or Metal on a Mac.
 # No OpenMP: it would need the MSVC OpenMP runtime next to the app.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
+# The recorder (came from AeroShoot), run as `aeroedits record --from-editor`. Not on the Mac yet:
+# there the Record page opens an installed AeroShoot.
+aero-recorder = { path = "recorder" }
 llama-cpp-2 = { version = "=0.1.160", optional = true, default-features = false, features = ["common", "vulkan"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

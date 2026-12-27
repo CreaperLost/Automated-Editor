@@ -195,12 +195,15 @@ One app for ideas, recording, live, editing, thumbnails and publishing. The plan
 George's go came on 25 December: first the menu, then recording in the app.
 
 - <a id="aero-studio"></a>**STU-5, the rest of recording in the app (S-M).** The side bar, Home, the Record page and recording from it
-  on Windows are [built](architecture.md#stu-5-built). It needs AeroShoot 0.2.0: the branch `claude/studio-control` in its
-  repository, not merged and not installed. Left:
-  - George's real recordings, below. Nothing was recorded for real yet, so frames, sound and the game's speed are unproven.
-  - One installer for both programs. The editor already finds an `aeroshoot.exe` beside its own.
-  - A live preview and sound meters on the page, before recording. Today AeroShoot's window has them.
-  - The Mac: the page opens AeroShoot there, and can't drive it.
+  on Windows are [built](architecture.md#stu-5-built). Since 27 Dec the recorder is part of AeroEdits ([REC-1](architecture.md#rec-1-built),
+  George: "aero recorder natively integrated"): one program and one installer, recording still in a process of its own, a live preview
+  and sound meters on the page, and AeroShoot's NVIDIA gameplay recording as a Gaming switch. AeroShoot 0.2.0 is no longer needed. Left:
+  - George's real recordings, below. Nothing was recorded for real yet, so frames, sound, the preview and the game's speed are unproven,
+    and the recorder has never run on Windows (it compiles for Windows; its tests pass on Linux).
+  - The NVIDIA gameplay recording with a real NVIDIA app, from start to finish.
+  - The Mac: the page opens AeroShoot there, and can't drive it. The recorder's Swift capture bridge is in `src-tauri/recorder/native/macos/`.
+  - AeroShoot's own repository and the old `claude/aeroshoot-in-repo` branch (26 Dec, the same code copied whole) are no longer needed once
+    George has tried a recording.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio.** [Built](architecture.md#pub-3-built) 26 Dec and tried on the real key: one
   "Improve" and one picture with two subjects and a style, 4.5 cents, each `@` number on its own picture. Left:
@@ -358,11 +361,14 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 What he still judges is with its item: [GFX-13](#gfx-13).
 
-- **Recording from the app (STU-5).** Needs AeroShoot 0.2.0. Side bar › **Record** › **Tutorial**, pick the screen, camera and
+- **Recording from the app (STU-5, REC-1).** Needs the next installer, nothing else. Side bar › **Record**: do you see your screen with
+  the camera in its corner, and do the two meters move when you talk and when the computer plays something? **Hide** turns the
+  camera's light off. Then **Tutorial**, pick the screen, camera and
   microphone › **Start recording**, talk for a minute › **End recording** › **Make a video**. Are picture, camera and sound
   there and in step? Then with **Gaming** and a video open: leave the page open, go to the game, **Page Up**, play for ten
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
-  **Page Down**. Is the whole recording under **Your recordings**?
+  **Page Down**. Is the whole recording under **Your recordings**? With the NVIDIA app: Gaming › More settings › **The NVIDIA app
+  records the game**, record a minute of a game. Does the game's video come in after **Page Down**, in step with the camera?
 - **Clips from a stream (STU-11).** Side bar › **Live** › **Plan a stream**, give it a title and a time, change the run list ›
   **Save the plan**. After a real stream of an hour or two: **Use this recording** (or paste its YouTube link › **Download it**)
   › **Find the best moments** › **See the clips**. Would you post most of them? Is any good moment missing?

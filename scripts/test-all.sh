@@ -95,11 +95,13 @@ rust_part() {
   [[ -x "$tests" ]] || { echo "FAIL  Rust tests: no test program found" >>"$out/rust.results"; return; }
   # Built: clippy (its own compile) runs beside the tests, which mostly wait on FFmpeg.
   if cargo clippy --version >/dev/null 2>&1; then
-    step clippy "clippy (lib, no warnings)" cargo clippy --lib -- -D warnings &
+    step clippy "clippy (lib and recorder, no warnings)" cargo clippy --lib -p aeroedits -p aero-recorder -- -D warnings &
   else
     skip clippy "clippy" "not installed (rustup component add clippy)"
   fi
   step rust "Rust tests" "$tests" --skip smoke::
+  # The recorder (REC-1) is its own crate: its lib and integration tests, and its lints.
+  step rust "recorder tests" cargo test -p aero-recorder
   # The mistakes George reported, by name (test/past-mistakes.json): seconds.
   local python
   for python in python3 python; do

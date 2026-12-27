@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 (globalThis as unknown as { window: unknown }).window ??= globalThis;
-import { DEFAULT_CHOICES, PRESETS, cameraFormat, cannotRecord, isRecording, parseChoices, recordingWarning, resolved, takeOf } from "../src/lib/recording";
+import { DEFAULT_CHOICES, PRESETS, cameraFormat, cannotRecord, isRecording, gameplayText, levelText, meterFill, parseChoices, recordingWarning, resolved, takeOf, watchOf } from "../src/lib/recording";
 import type { RecorderDevices, RecorderSession } from "../src/lib/types";
 
 const devices: RecorderDevices = {
@@ -73,4 +73,32 @@ test("a silent microphone is told, but not in the first seconds or while paused"
   assert.equal(recordingWarning(session({ micLastSampleAgeMs: 5000, state: "paused" })), undefined);
   assert.equal(recordingWarning(session({ micLastSampleAgeMs: 20, cameraLastSampleAgeMs: null })), undefined);
   assert.match(recordingWarning(session({ firstTerminalError: { message: "disk full" } }))!, /disk full/);
+});
+
+test("the live preview watches what would be recorded", () => {
+  const watch = watchOf({ ...DEFAULT_CHOICES, camera: { on: false, id: null }, micGainDb: 6 }, devices);
+  assert.deepEqual(watch, { on: true, sourceId: "display:1", captureScreen: true, captureSystemAudio: true, cameraId: "", micId: "m1", micGainDb: 6 });
+  const nothing = { ...DEFAULT_CHOICES, screen: { on: false, id: null }, camera: { on: false, id: null }, mic: { on: false, id: null }, computerSound: false };
+  assert.equal(watchOf(nothing, devices).on, false);
+});
+
+test("a meter fills from -60 dB to 0 and says what the level means", () => {
+  assert.equal(meterFill(undefined), 0);
+  assert.equal(meterFill(-90), 0);
+  assert.equal(meterFill(-30), 0.5);
+  assert.equal(meterFill(3), 1);
+  assert.equal(levelText(undefined), "Nothing heard");
+  assert.equal(levelText(-50), "Very quiet");
+  assert.equal(levelText(-18), "Good");
+  assert.equal(levelText(-1), "Too loud: turn it down");
+});
+
+test("the NVIDIA app records the game only in Gaming, and its import is said in words", () => {
+  const gaming = { ...DEFAULT_CHOICES, mode: "gaming" as const, modes: { ...PRESETS, gaming: { ...PRESETS.gaming, nvidia: true }, tutorial: { ...PRESETS.tutorial, nvidia: true } } };
+  assert.equal(takeOf(gaming, devices, undefined).options.nvidiaGameplay, true);
+  assert.equal(takeOf({ ...gaming, mode: "tutorial" }, devices, undefined).options.nvidiaGameplay, false);
+  assert.equal(parseChoices({ modes: { gaming: { nvidia: true } } }).modes.gaming.nvidia, true);
+  assert.equal(gameplayText({ state: "converting", progress: 0.42, warnings: [] }), "Adding the game's video to the recording: 42%");
+  assert.equal(gameplayText({ state: "done", progress: 1, warnings: [] }), undefined);
+  assert.match(gameplayText({ state: "failed", progress: 0, error: "No video", warnings: [] }) ?? "", /not added: No video/);
 });

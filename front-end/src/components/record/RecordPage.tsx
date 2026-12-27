@@ -4,12 +4,13 @@ import { api } from "../../lib/ipc";
 import { dayText, lengthText, samePath } from "../../lib/home";
 import { errorMessage } from "../../lib/format";
 import { FILE_MANAGER } from "../../lib/projectActions";
-import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, recordingWarning, resolved, takeOf, type Pick, type RecordMode } from "../../lib/recording";
+import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, gameplayText, recordingWarning, resolved, takeOf, type NvidiaCheck, type Pick, type RecordMode } from "../../lib/recording";
 import type { OpenedProject, ProjectIdea, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { activeSession, useRecorder } from "../../stores/recorderStore";
 import { pickedChannelId } from "../../stores/channelStore";
 import { FolderPicture } from "../home/FolderPicture";
+import { LivePreview } from "./LivePreview";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, Fold, IconButton, Menu, Notice, Segmented, Switch, cn } from "../ui";
 
@@ -62,15 +63,45 @@ const Setting: React.FC<{ label: string; children: React.ReactNode }> = ({ label
   </div>
 );
 
+/**
+ * Gaming: the NVIDIA app records the game, which catches every frame a game generates (DLSS, FSR),
+ * and the recorder adds its video afterwards. Turning it on checks that the NVIDIA app is set up.
+ */
+const NvidiaSwitch: React.FC<{ on: boolean; onChange: (on: boolean) => void }> = ({ on, onChange }) => {
+  const [note, setNote] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const turn = async (next: boolean) => {
+    setNote(undefined);
+    if (!next) return onChange(false);
+    setChecking(true);
+    try {
+      const check = await api.recorderAsk<NvidiaCheck>({ cmd: "nvidia" });
+      onChange(true);
+      setNote(check.warning ?? `Its shortcut ${check.shortcut} starts and stops it. The game's video comes in at ${check.fps} fps once the recording ends.`);
+    } catch (err) {
+      setNote(errorMessage(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <div className="space-y-1">
+      <Switch checked={on} disabled={checking} onChange={(next) => void turn(next)} label="The NVIDIA app records the game, for every generated frame" />
+      {note && <p className="pl-12 text-meta text-studio-400">{note}</p>}
+    </div>
+  );
+};
+
 /** What to record and how, then the button (STU-5). */
 const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> = ({ devices, ownWindow }) => {
-  const { choices, choose, setMode, start, doing, openWindow } = useRecorder();
+  const { choices, choose, setMode, start, doing } = useRecorder();
   const settings = choices.modes[choices.mode];
   const using = resolved(choices, devices);
   const reason = cannotRecord(choices, devices);
   const starting = doing === "starting";
   return (
     <div className="space-y-5">
+      <LivePreview devices={devices} />
       <div role="radiogroup" aria-label="What kind of recording" className="grid grid-cols-2 gap-3">
         {MODES.map(({ id, label, detail, icon: Icon }) => (
           <button
@@ -147,6 +178,7 @@ const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> =
           <Switch checked={settings.keys} onChange={(keys) => setMode({ keys })} label="Page Up and Page Down record from any app" />
           <Switch checked={settings.mouse} onChange={(mouse) => setMode({ mouse })} label="Follow the mouse, for zooms" />
           <Switch checked={settings.keyboard} onChange={(keyboard) => setMode({ keyboard })} label="Note shortcuts, never what you type" />
+          {choices.mode === "gaming" && <NvidiaSwitch on={settings.nvidia} onChange={(nvidia) => setMode({ nvidia })} />}
         </div>
       </Fold>
 
@@ -161,9 +193,6 @@ const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> =
               : `${settings.countdown ? `It counts down ${settings.countdown} seconds first. ` : ""}You end it here.`)}
         </p>
       </div>
-      <Button variant="ghost" size="sm" icon={ExternalLink} className="-ml-2.5" onClick={() => void openWindow()} title="AeroShoot's own window, with a live preview">
-        See yourself first, in AeroShoot's window
-      </Button>
     </div>
   );
 };
@@ -292,7 +321,8 @@ function useArmed(session: RecorderSession | undefined, devices: RecorderDevices
 
 /**
  * Record (STU-4, STU-5): choose what to record, start, pause and end it, and put a recording in
- * the open video or in a new one. AeroShoot records, in a process of its own.
+ * the open video or in a new one. The recorder records in a process of its own (REC-1), so a frozen
+ * editor never costs a recording; the page shows what it sees and hears before it starts.
  */
 export const RecordPage: React.FC<{
   onChangeVideo: () => void;
@@ -387,7 +417,7 @@ export const RecordPage: React.FC<{
                 <Button variant="primary" size="lg" onClick={() => void connect()}>
                   Get the recorder ready
                 </Button>
-                <p className="text-label text-studio-400">AeroShoot was closed.</p>
+                <p className="text-label text-studio-400">The recorder was closed.</p>
               </div>
             )
           )}
@@ -399,6 +429,11 @@ export const RecordPage: React.FC<{
             {problem && (
               <Notice tone="danger" className="mb-3 rounded-control border" onDismiss={() => setProblem(undefined)}>
                 {problem}
+              </Notice>
+            )}
+            {gameplayText(view?.session?.gameplay) && (
+              <Notice tone={view?.session?.gameplay?.state === "failed" ? "danger" : "suggest"} className="mb-3 rounded-control border">
+                {gameplayText(view?.session?.gameplay)}
               </Notice>
             )}
             {recordings === null ? (
