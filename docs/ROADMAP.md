@@ -120,7 +120,7 @@ likes at least as much, with a test for each rule moved.
   closed, George needs no more of these. Snap zooms for game videos and saying each step are [built](architecture.md#res-2-left-built)
   (26 Dec). Left: a new look can't be tried on one project without saving a style. Worth having?
 
-RES-7, RES-10, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
+RES-7, RES-11 and RES-12 are in [Later](#later). Only RES-12 hurt in that run.
 
 ## Agent quality
 
@@ -261,8 +261,9 @@ George's go came on 25 December: first the menu, then recording in the app.
   real graphics. Moved here by George, 24 Dec: do it when he has a folder worth bringing in (S).
 - What video research still misses, all built and working but for these gaps (moved here 24 Dec):
   - <a id="res-7"></a>**RES-7:** a new song made as loud as the old one, measured on a split music track (S).
-  - <a id="res-10"></a>**RES-10:** whips and zooms named, once a reference uses them (S).
-  - <a id="res-11"></a>**RES-11:** graphics that keep moving, and fewer false finds (M).
+  - <a id="res-11"></a>**RES-11:** graphics that keep moving (a wobbling sticker, a clip in a box). Fewer false finds was
+    [started](architecture.md#res-11) 27 Dec (flat sky over a cut no longer counts); walls and lit strips still pass, and the
+    rules tried for them lost real caption words (M).
   - <a id="res-12"></a>**RES-12:** tell the edit's sound effects from the game's when both are loud (M).
 - <a id="agt-7b"></a>**AGT-7, part 2:** two [versions](architecture.md#agt-7) side by side, in step, on the same moment of the recording even when their
   lengths differ, without slowing the preview (needs the PC) (M).
