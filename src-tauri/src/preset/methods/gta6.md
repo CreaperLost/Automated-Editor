@@ -160,16 +160,15 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
 
 ## 8. Chapters (automatic, last edit)
 
-`parts` made one per myth. If anything was cut since, send its list again.
-A cut this late never goes through a graphic, so it leaves the words under one, and it chops a sound
-effect it meets. Afterwards compare the timeline with the one before: every graphic and sound still
-there, as long as it was, on its line. Fix it all in one `propose_edit`.
+`parts` made one per myth; after any cut the app places them again itself, in the cut's undo
+step. A cut never goes through a graphic or a sound effect playing out: its answer names the words
+that stayed.
 
 ## 9. Check, status and summary (automatic)
 
 `check` and fix what it offers in automatic mode. Read each "said twice" first: a word repeated for
-effect stays. Fill each "Nothing changes on screen" with a
-snap zoom, `cam_punch`, sticker or cut; for each "Long stretch with no talking" speed it up
+effect stays. The fix for "Nothing changes on screen" adds
+snap zooms; where it says zooms can't, add a `cam_punch`, sticker or cut. For each "Long stretch with no talking" speed it up
 (`speed`, 2 to 4 times, a whoosh on it) or cut it, unless the game shows something. Look at the storyboard the check ends with, `status`, then sum up under
 **Done**, **Looked at**, **Not heard** (the first minute, a few hits) and **Approved by you**,
 then **Still open**.

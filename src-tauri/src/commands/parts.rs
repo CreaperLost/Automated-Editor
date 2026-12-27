@@ -491,6 +491,23 @@ pub fn project_parts_place_impl(
     expected_revision: u64,
     given: Vec<PartInput>,
 ) -> Result<PartsPlaced, String> {
+    place_named(
+        state,
+        project_handle,
+        expected_revision,
+        given,
+        "Place the video's parts".into(),
+    )
+}
+
+/// [`project_parts_place_impl`] with its undo step named `label`.
+pub(crate) fn place_named(
+    state: &AppState,
+    project_handle: String,
+    expected_revision: u64,
+    given: Vec<PartInput>,
+    label: String,
+) -> Result<PartsPlaced, String> {
     let _guard = state.command_lock.lock();
     let mut opened = state.opened_project.lock();
     let reader = opened.as_mut().ok_or("No opened project")?;
@@ -510,7 +527,7 @@ pub fn project_parts_place_impl(
         folders: Vec::new(),
     };
     let made = place_all(&mut work, given).and_then(|(parts, notes)| {
-        reader.name_next_step("Place the video's parts".into());
+        reader.name_next_step(label);
         // An unchanged list makes no step.
         if work.document == *reader.document() {
             reader.clear_next_step();
