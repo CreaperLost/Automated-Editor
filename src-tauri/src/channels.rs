@@ -105,6 +105,20 @@ pub fn list(config: &Path) -> Vec<Channel> {
     channels
 }
 
+/// The channels to change. A file that can't be read is refused rather than written over, so
+/// what it held can still be put back.
+fn editable(config: &Path) -> Result<Vec<Channel>, String> {
+    let file = path(config);
+    if file.exists() && crate::files::load_json::<Vec<Channel>>(&file).is_none() {
+        return Err(format!(
+            "The channels file {} can't be read, so it was left as it is. Fix it or delete it \
+             (The Aero and Aero come back), then try again",
+            file.display()
+        ));
+    }
+    Ok(list(config))
+}
+
 pub fn get(config: &Path, id: &str) -> Option<Channel> {
     list(config).into_iter().find(|c| c.id == id)
 }
@@ -162,7 +176,7 @@ pub fn save(config: &Path, mut channel: Channel) -> Result<Vec<Channel>, String>
     if !COLOURS.contains(&channel.colour.as_str()) {
         channel.colour = COLOURS[0].into();
     }
-    let mut channels = list(config);
+    let mut channels = editable(config)?;
     if channels
         .iter()
         .any(|c| c.id != channel.id && c.name.eq_ignore_ascii_case(&channel.name))
@@ -201,7 +215,7 @@ pub fn save(config: &Path, mut channel: Channel) -> Result<Vec<Channel>, String>
 
 /// Removes channel `id`. Its videos stay, with no channel.
 pub fn remove(config: &Path, id: &str) -> Result<Vec<Channel>, String> {
-    let mut channels = list(config);
+    let mut channels = editable(config)?;
     channels.retain(|c| c.id != id);
     crate::files::save_json(&path(config), &channels)?;
     Ok(channels)
@@ -324,6 +338,25 @@ mod tests {
         let mut bad = channel("Other");
         bad.preset = "No such preset".into();
         assert!(save(dir.path(), bad).is_err());
+    }
+
+    #[test]
+    fn a_damaged_channels_file_is_never_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = path(dir.path());
+        std::fs::write(&file, "[{\"id\": \"the-aero\", \"name\": ").unwrap();
+        assert!(list(dir.path()).is_empty());
+        let added = save(dir.path(), channel("Aero Kitchen")).unwrap_err();
+        assert!(added.contains("can't be read"), "{added}");
+        let removed = remove(dir.path(), "the-aero").unwrap_err();
+        assert!(removed.contains("can't be read"), "{removed}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "[{\"id\": \"the-aero\", \"name\": "
+        );
+        // Deleted, the two channels come back and saving works again.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(save(dir.path(), channel("Aero Kitchen")).unwrap().len(), 3);
     }
 
     #[test]
