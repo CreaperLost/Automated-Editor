@@ -305,6 +305,11 @@ export const UploadStep: React.FC<{
                   <span>{u.release.kind}</span>
                   <span className={cn(u.status === "failed" && "text-danger-fg")}>{STATUS_TEXT[u.status] ?? u.status}</span>
                   {u.visibility && <span>· YouTube says {u.visibility}</span>}
+                  {u.english && (
+                    <span className={cn(u.english.startsWith("failed") && "text-danger-fg")}>
+                      · English title: {u.english === "sent" ? "on YouTube" : u.english}
+                    </span>
+                  )}
                   {u.postId && (
                     <IconButton
                       icon={RefreshCw}

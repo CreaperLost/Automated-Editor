@@ -110,8 +110,10 @@ fn error_text(label: &str, status: u16, reply: &Value) -> String {
         402 => "Zernio says the plan does not cover this (HTTP 402)".into(),
         429 => "Zernio is rate limiting: try again in a minute".into(),
         _ => {
+            // v1 sends `error` as text; v2 as an object with its `message`.
             let detail = reply
                 .get("error")
+                .map(|e| e.get("message").unwrap_or(e))
                 .or_else(|| reply.get("message"))
                 .map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))
                 .unwrap_or_else(|| reply.to_string());
@@ -324,13 +326,14 @@ impl Client<'_> {
 
     /// Puts a translated title and description on a published YouTube video (Zernio v2's post
     /// edit: v1 has no field for them). Who can see the video is sent as it is, so the edit never
-    /// changes it. Zernio answers with a job; its own retries make it land.
+    /// changes it. Zernio answers with a job (`id`, `status`): read it with [`Self::job`], since
+    /// YouTube can still refuse the edit after Zernio took it.
     pub fn edit_languages(
         &self,
         post_id: &str,
         edit: &LanguageEdit,
         key: &str,
-    ) -> Result<(), String> {
+    ) -> Result<Value, String> {
         let body = json!({
             "platform": "youtube",
             "accountId": edit.account,
@@ -352,8 +355,15 @@ impl Client<'_> {
             &path,
             Some(&body),
             Some(key),
-        )?;
-        Ok(())
+        )
+    }
+
+    /// A v2 job by its id: `status` is `queued`, `running`, `succeeded` or `failed` (with
+    /// `errors`). Zernio keeps a job at least 72 hours.
+    pub fn job(&self, id: &str) -> Result<Value, String> {
+        let path = format!("/jobs/{id}");
+        let url = format!("{V2_URL}{path}");
+        self.send("Reading Zernio's job", "GET", &url, &path, None, None)
     }
 
     /// Recent posts of an account on `platform`, to find a post a lost reply made.
@@ -423,4 +433,24 @@ pub fn video_id(target: &Value) -> Option<String> {
         _ => None,
     };
     candidate.filter(|c| valid(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_v2_error_says_its_message() {
+        let v2 =
+            json!({ "error": { "code": "invalid_field_value", "message": "title is too long" } });
+        assert_eq!(
+            error_text("Adding the English title", 400, &v2),
+            "Adding the English title: HTTP 400: title is too long"
+        );
+        let v1 = json!({ "error": "No such post" });
+        assert_eq!(
+            error_text("Reading", 404, &v1),
+            "Reading: HTTP 404: No such post"
+        );
+    }
 }

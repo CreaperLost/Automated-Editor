@@ -1923,7 +1923,7 @@ export interface PublishUpload {
   link?: string;
   /** The spoken language's code, when English went up beside it. */
   spoken?: string;
-  /** The English title: "sent", or why it waits or failed. */
+  /** The English title: "sent" (on YouTube), or why it waits or failed. */
   english?: string;
 }
 
