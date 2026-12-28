@@ -446,6 +446,47 @@ mod tests {
         assert!(answer(config.path(), "the-aero", "Jasen", true).is_err());
     }
 
+    /// Settings › Channels saves the whole channel: a copy opened before the app noticed a name
+    /// (or before a no) keeps what is waiting and refused; a waiting name typed in goes on the list.
+    #[test]
+    fn saving_a_channel_opened_earlier_keeps_the_waiting_and_refused_names() {
+        let config = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let root =
+            crate::project::folder::create_project_folder(work.path(), "Myths 4", None).unwrap();
+        channels::set_project(&root, Some("the-aero")).unwrap();
+        let opened = channels::get(config.path(), "the-aero").unwrap();
+        let lucia = vec![("Lucia".to_string(), "lusia".to_string())];
+        let jasen = vec![("Jasen".to_string(), "jason".to_string())];
+        notice(config.path(), &root, lucia);
+        notice(config.path(), &root, jasen.clone());
+        answer(config.path(), "the-aero", "Jasen", false).unwrap();
+        let mut edited = opened.clone();
+        edited.topic = "GTA 6".into();
+        let saved = channels::save(config.path(), edited).unwrap();
+        let c = saved.iter().find(|c| c.id == "the-aero").unwrap();
+        assert_eq!(c.topic, "GTA 6");
+        let waiting: Vec<&str> = c.names_waiting.iter().map(|w| w.name.as_str()).collect();
+        assert_eq!(waiting, ["Lucia"]);
+        assert_eq!(c.names_refused, ["Jasen"]);
+        assert!(notice(config.path(), &root, jasen).is_empty());
+        // Typing a waiting name into the list answers it.
+        let mut edited = opened;
+        edited.names = vec!["Lucia".into()];
+        let saved = channels::save(config.path(), edited).unwrap();
+        let c = saved.iter().find(|c| c.id == "the-aero").unwrap();
+        assert_eq!(c.names, ["Lucia"]);
+        assert!(c.names_waiting.is_empty());
+        // A new channel starts with nothing waiting or refused, whatever it was sent with.
+        let mut new = c.clone();
+        new.id = String::new();
+        new.name = "Third".into();
+        new.names_refused = vec!["Lucio".into()];
+        let saved = channels::save(config.path(), new).unwrap();
+        let third = saved.iter().find(|c| c.name == "Third").unwrap();
+        assert!(third.names_refused.is_empty());
+    }
+
     #[test]
     fn titles_and_descriptions_take_the_names_spelling_but_tags_keep_theirs() {
         let names = vec![

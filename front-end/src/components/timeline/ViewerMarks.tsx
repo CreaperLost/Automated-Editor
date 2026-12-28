@@ -11,7 +11,7 @@ export function viewerMarkText(m: ViewerMark): string {
 
 export function viewerGuessText(g: ViewerGuess): string {
   const verdict = g.right === true ? " Real viewers left here too." : g.right === false ? " Real viewers stayed." : "";
-  return `The AI guessed viewers would leave at ${formatTime(g.startUs)} (${g.kind})${g.why ? `: ${g.why}` : "."}${verdict}`;
+  return `The AI guessed viewers would leave at ${formatTime(g.startUs)} (${g.kind})${g.why ? `: ${g.why}${/[.!?…]$/.test(g.why.trim()) ? "" : "."}` : "."}${verdict}`;
 }
 
 /**

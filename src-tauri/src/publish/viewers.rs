@@ -437,7 +437,7 @@ pub fn text(view: &ViewersView) -> String {
     }
     for m in &view.marks {
         out.push(format!(
-            "- {}% left at {}-{} ({}% to {}% still watching){}: \"{}\". {}",
+            "- {}% left at {}-{} ({}% to {}% still watching){}{}. {}",
             m.left_percent,
             clock(m.start_us),
             clock(m.end_us),
@@ -448,7 +448,11 @@ pub fn text(view: &ViewersView) -> String {
             } else {
                 String::new()
             },
-            m.words,
+            if m.words.is_empty() {
+                String::new()
+            } else {
+                format!(": \"{}\"", m.words)
+            },
             match &m.guessed {
                 Some(kind) => format!("The review guessed it ({kind})."),
                 None => "The review did not guess it.".into(),
