@@ -128,6 +128,14 @@ fn make_faceless(
         .project_path
         .clone()
         .ok_or("The production has no folder")?;
+    // Its channel too, as a recorded idea's (STU-9); the faceless preset stays.
+    let channel =
+        crate::channels::with_profile(&crate::transcript::settings::config_dir(), profile);
+    if let Some(channel) = channel {
+        if let Some(reader) = state.opened_project.lock().as_mut() {
+            reader.set_channel(Some(channel.id))?;
+        }
+    }
     page::made_into(root, profile, title, std::path::Path::new(&folder))?;
     Ok(made.opened)
 }
@@ -163,6 +171,24 @@ mod tests {
             ..Default::default()
         });
         crate::tracking::save(&root, &niche).unwrap();
+        // A channel whose ideas come from this niche: the production is put in it.
+        let config = crate::transcript::settings::config_dir();
+        let channels = crate::channels::save(
+            &config,
+            crate::channels::Channel {
+                id: String::new(),
+                name: "Stick tales".into(),
+                topic: String::new(),
+                language: Default::default(),
+                colour: String::new(),
+                preset: crate::preset::STICKMAN_SHORT.into(),
+                style: String::new(),
+                profile: Some("stickman".into()),
+                accounts: Default::default(),
+            },
+        )
+        .unwrap();
+        let channel = channels.iter().find(|c| c.name == "Stick tales").unwrap();
         let host = crate::mcp::tests_support::BareHost::default();
         let title = "I Survived 100 Days in a Frozen City";
         let opened = idea_make_impl(&host.state, "stickman", title).unwrap();
@@ -181,6 +207,10 @@ mod tests {
             ["https://www.youtube.com/watch?v=x3BRi6kDwYw"]
         );
         assert_eq!(page::project_idea(&folder).unwrap().record.len(), 2);
+        assert_eq!(
+            crate::channels::of_project(&folder).as_deref(),
+            Some(channel.id.as_str())
+        );
         let again = idea_make_impl(&host.state, "stickman", title).unwrap();
         assert_eq!(
             again.project_path.as_deref(),
