@@ -516,6 +516,21 @@ mod tests {
             .clone();
         assert_eq!(back.sequence, placed.sequence);
         assert_eq!(back.parts, placed.parts);
+        // Redo brings the cut back as it was, and makes no new step of its own: undo still
+        // goes back to before the cut, and the redo after it still works.
+        let out = run(&mut ctx, "redo", json!({}));
+        assert!(!out.contains("placed the video's parts again"), "{out}");
+        let redone = |ctx: &Ctx| {
+            let opened = ctx.state.opened_project.lock();
+            opened.as_ref().unwrap().document().clone()
+        };
+        let cut = redone(&ctx);
+        assert!(cut.duration_us() < placed.duration_us());
+        run(&mut ctx, "undo", json!({}));
+        assert_eq!(redone(&ctx).sequence, placed.sequence);
+        run(&mut ctx, "redo", json!({}));
+        assert_eq!(redone(&ctx).sequence, cut.sequence);
+        assert_eq!(redone(&ctx).parts, cut.parts);
     }
 
     /// The list on a COPY of a real project: `AEROEDITS_PARTS_PROJECT=<copy>
