@@ -62,6 +62,82 @@ const EVERYDAY: &[&str] = &[
 /// Code" (2)`). `sound_alike` also takes runs that sound like a term. Word ids are numbered
 /// again when runs merge.
 pub fn apply(words: &mut Vec<TranscriptWord>, terms: &[String], sound_alike: bool) -> Vec<String> {
+    respell(words, terms, sound_alike, true)
+}
+
+/// Only words that spell a term with other case, accents or spacing take its spelling: nothing
+/// that merely sounds alike. For a transcript already made, where nobody listens again.
+pub fn apply_exact(words: &mut Vec<TranscriptWord>, terms: &[String]) -> Vec<String> {
+    respell(words, terms, false, false)
+}
+
+/// Gives terms their spelling in written text (a title, a description), as [`apply_exact`]
+/// does, and returns the text and what changed. Line breaks and punctuation stay; hashtags,
+/// @names and words in capitals are left as written.
+pub fn respell_text(text: &str, terms: &[String]) -> (String, Vec<String>) {
+    // Each piece: what goes before its word (spaces, opening punctuation), and the word.
+    let mut pieces: Vec<(&str, &str)> = Vec::new();
+    let mut words = Vec::new();
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        let start = rest
+            .char_indices()
+            .find(|(_, c)| !c.is_whitespace())
+            .map_or(rest.len(), |(i, _)| i);
+        if start == rest.len() {
+            break;
+        }
+        let len = rest[start..]
+            .char_indices()
+            .find(|(_, c)| c.is_whitespace())
+            .map_or(rest.len() - start, |(i, _)| i);
+        let token = &rest[start..start + len];
+        let lead = token
+            .char_indices()
+            .find(|(_, c)| c.is_alphanumeric())
+            .map_or(token.len(), |(i, _)| i);
+        let (opening, word) = token.split_at(lead);
+        let letters_only: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
+        let shouted = letters_only.len() > 1 && letters_only.iter().all(|c| c.is_uppercase());
+        let frozen = word.is_empty() || opening.contains(['#', '@']) || shouted;
+        let n = words.len() as u64;
+        words.push(TranscriptWord {
+            id: format!("w-{n}"),
+            text: word.to_string(),
+            kind: if frozen {
+                WordKind::AudioEvent
+            } else {
+                WordKind::Word
+            },
+            source_start_us: n,
+            source_end_us: n,
+            confidence: None,
+            speaker: None,
+        });
+        pieces.push((&rest[..start + lead], word));
+        at += start + len;
+    }
+    let changes = respell(&mut words, terms, false, false);
+    if changes.is_empty() {
+        return (text.to_string(), changes);
+    }
+    let mut out = String::with_capacity(text.len());
+    for word in &words {
+        // A merged word stands where its first piece stood.
+        out.push_str(pieces[word.source_start_us as usize].0);
+        out.push_str(&word.text);
+    }
+    out.push_str(&text[at..]);
+    (out, changes)
+}
+
+fn respell(
+    words: &mut Vec<TranscriptWord>,
+    terms: &[String],
+    sound_alike: bool,
+    near: bool,
+) -> Vec<String> {
     let mut terms: Vec<(&str, Vec<&str>, String)> = terms
         .iter()
         .map(|t| t.trim())
@@ -125,7 +201,9 @@ pub fn apply(words: &mut Vec<TranscriptWord>, terms: &[String], sound_alike: boo
             word.id = format!("w-{n}");
         }
     }
-    near_sound_alikes(words, &terms, &mut changes);
+    if near {
+        near_sound_alikes(words, &terms, &mut changes);
+    }
     changes
         .into_iter()
         .map(|(from, to, n)| match n {
@@ -175,12 +253,37 @@ fn near_sound_alikes(
     }
 }
 
-/// Letters and digits, lower case: what a word spells whatever its spacing and punctuation.
+/// Letters and digits, lower case, without accents: what a word spells whatever its spacing,
+/// punctuation and accents ("Σαντος" spells Σάντος, "lucía" Lucia).
 pub(crate) fn letters(text: &str) -> String {
     text.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
+        .map(plain)
         .collect()
+}
+
+/// A lower-case letter without its accent; the Greek final sigma as σ.
+fn plain(c: char) -> char {
+    match c {
+        'ά' => 'α',
+        'έ' => 'ε',
+        'ή' => 'η',
+        'ί' | 'ϊ' | 'ΐ' => 'ι',
+        'ό' => 'ο',
+        'ύ' | 'ϋ' | 'ΰ' => 'υ',
+        'ώ' => 'ω',
+        'ς' => 'σ',
+        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+        'ç' => 'c',
+        'è' | 'é' | 'ê' | 'ë' => 'e',
+        'ì' | 'í' | 'î' | 'ï' => 'i',
+        'ñ' => 'n',
+        'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+        'ù' | 'ú' | 'û' | 'ü' => 'u',
+        'ý' | 'ÿ' => 'y',
+        c => c,
+    }
 }
 
 /// Punctuation after a word's last letter, kept when the word is respelled.
@@ -320,6 +423,34 @@ mod tests {
         // Words already right are not reported.
         let mut w = words("Claude Code");
         assert!(apply(&mut w, &terms(&["Claude Code"]), true).is_empty());
+    }
+
+    #[test]
+    fn accents_and_the_final_sigma_spell_the_same_name() {
+        let list = terms(&["Λος Σάντος", "Lucia"]);
+        let mut w = words("πάμε στο λος σαντος με τη lucía.");
+        let changes = apply(&mut w, &list, false);
+        assert_eq!(text(&w), "πάμε στο Λος Σάντος με τη Lucia.");
+        assert_eq!(changes.len(), 2, "{changes:?}");
+        assert_eq!(letters("ΛΟΣ"), letters("λος"));
+    }
+
+    #[test]
+    fn written_text_keeps_its_lines_hashtags_and_capitals() {
+        let list = terms(&["Vice City", "ChatGPT", "Jason"]);
+        let (out, changes) = respell_text(
+            "jason in vice  city!\n\n(ask chat gpt) #vicecity JASON @jason",
+            &list,
+        );
+        assert_eq!(
+            out,
+            "Jason in Vice  City!\n\n(ask ChatGPT) #vicecity JASON @jason"
+        );
+        assert_eq!(changes.len(), 3, "{changes:?}");
+        let (same, none) = respell_text("Nothing here.  ", &list);
+        assert_eq!((same.as_str(), none.len()), ("Nothing here.  ", 0));
+        // Nothing that only sounds like a name: "Jasen" stays.
+        assert_eq!(respell_text("Jason and Jasen", &list).0, "Jason and Jasen");
     }
 
     #[test]

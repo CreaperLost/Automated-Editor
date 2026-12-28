@@ -380,6 +380,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
   **Page Down**. Is the whole recording under **Your recordings**? With the NVIDIA app: Gaming › More settings › **The NVIDIA app
   records the game**, record a minute of a game. Does the game's video come in after **Page Down**, in step with the camera?
+- **A names list per channel (NAM-1).** Needs the next installer. Settings › **Channels** › **The Aero** › **Names, spelled your
+  way**: add Jason, Lucia, Vice City, Λος Σάντος › **Save**. Transcribe a GTA 6 video: are the names spelled your way in the
+  captions? Fix a misheard name in a caption: does the channel page ask "Add it?" Is a name it asks about ever not a name?
+  ([what it does](architecture.md#nam-1-built))
 - **English for the Greek videos (SUB-1).** Needs the next installer. Open a Greek video › **Publish** › **English version** ›
   **Make English subtitles**. Do the English lines read like you would say it, and are names spelled your way? Then upload it
   **private**. In YouTube Studio › Subtitles, are there a Greek and an English track, and in step? After a minute press Refresh

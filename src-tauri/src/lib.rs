@@ -48,6 +48,7 @@ pub mod meme_library;
 pub mod models;
 pub mod moments;
 pub mod music_library;
+pub mod names;
 pub mod notes;
 pub mod own_library;
 pub mod parts;
@@ -1168,6 +1169,17 @@ async fn channels_list() -> Result<Vec<channels::Channel>, String> {
 #[tauri::command]
 async fn channel_save(channel: channels::Channel) -> Result<Vec<channels::Channel>, String> {
     blocking(move || commands::channels::channel_save_impl(channel)).await
+}
+
+/// Yes or no to a name waiting on a channel's names list (NAM-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn channel_name_answer(
+    id: String,
+    name: String,
+    yes: bool,
+) -> Result<Vec<channels::Channel>, String> {
+    blocking(move || commands::channels::channel_name_answer_impl(&id, &name, yes)).await
 }
 
 /// Removes a channel; its videos stay, with no channel.
@@ -5078,6 +5090,7 @@ pub fn run() {
             channels_list,
             channel_save,
             channel_remove,
+            channel_name_answer,
             project_channel_set,
             ideas_page,
             ideas_refresh,

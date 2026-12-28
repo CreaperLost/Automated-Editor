@@ -1,5 +1,5 @@
 // Screenshots of the preview build (`npm run build:preview`, mocked backend) at phone and
-// desktop widths: Home and its New video menu (STU-2), one channel picked and Settings' Channels page (STU-9), Edit with no video open, Ideas and its five tabs (TRK-5, STU-7), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
+// desktop widths: Home and its New video menu (STU-2), one channel picked and Settings' Channels page (STU-9) with a channel's names list (NAM-1), Edit with no video open, Ideas and its five tabs (TRK-5, STU-7), Live with a planned and a finished stream (STU-11), the Record page (ready, its settings, recording, an old recorder), Thumbnails (no video, its pictures, a style to copy, refining one, grabbing one, a channel's videos to pick, the gallery), the Faceless page and its genre picker, the editor with the canned project, its Preset menu, Settings' Presets page and a
 // built-in and a saved preset's edit page (with its newer built-in), the removed presets and styles, the General, Accounts, AI agents and Shortcuts pages, the Styles page and one style's page, the Characters page, one character's page and its voice list, the timeline's right-click menu (clip, range, gap, graphic, caption, layout), Zoom, the Notes list, a circled note and one being written (NOTE-1),
 // Jump cuts, the other dock panels and Inspector pages (UI-13), an agent at work (AGT-6: a running call, a stalled one, its plan, the top bar's pill, a rewritten graphic), the Shorts workspace, the Clips tab's tools (GAM-1), the Graphics and Images pages of Media and the Export page in both steps, for one video and for three, and its list of
 // changes since the last export.
@@ -314,6 +314,9 @@ try {
     await page.getByRole("list", { name: "Your channels" }).getByRole("button", { name: /^The Aero/ }).click();
     await page.getByRole("region", { name: "The Aero channel" }).waitFor();
     await shot("2-settings-channel");
+    // NAM-1: its names list and two names waiting for a yes.
+    await page.getByRole("list", { name: "Names to check" }).scrollIntoViewIfNeeded();
+    await shot("2-settings-channel-names");
     await page.getByRole("button", { name: "All channels", exact: true }).click();
     for (const [tab, step] of [["General", "2-settings-general"], ["Accounts", "2-settings-accounts"],
       ["AI agents", "2-settings-agents"], ["Shortcuts", "2-settings-shortcuts"]]) {

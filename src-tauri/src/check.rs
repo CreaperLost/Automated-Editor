@@ -111,6 +111,7 @@ pub enum Kind {
     ScriptLineTwice,
     ScriptLineMissing,
     AskNotShown,
+    NameSpelling,
 }
 
 impl Kind {
@@ -152,6 +153,9 @@ pub enum Fix {
     AddEffects {
         effects: Vec<crate::effects::ScreenEffect>,
     },
+    /// Gives the channel's names their spelling in the transcripts (captions follow) and the
+    /// titles and descriptions. Not an undo step, as a fixed word isn't.
+    Respell,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -278,6 +282,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     asks::find(&mut out, root, document, &speech);
     directions_heard(&mut out, root, document);
     against_script(&mut out, root, &speech);
+    names_spelled(&mut out, root, document);
     pace(&mut out, document, &speech);
     CheckReport {
         revision: document.revision,
@@ -2255,6 +2260,25 @@ fn heard_in(speech: &[(Transcript, TimelineMapper)]) -> Vec<crate::script::Heard
     words
 }
 
+/// Captions, titles and descriptions that spell a name of the channel's names list another way
+/// (NAM-1): a transcript made before the name was on the list, or words typed since.
+fn names_spelled(out: &mut Builder, root: &Path, document: &EditDocument) {
+    let names = crate::names::of_project(&crate::transcript::settings::config_dir(), root);
+    let Ok(lines) = crate::names::respell_project(&names, root, document, false) else {
+        return;
+    };
+    if lines.is_empty() {
+        return;
+    }
+    out.push(
+        Kind::NameSpelling,
+        Severity::Warning,
+        "Names spelled another way than the channel's list".into(),
+        format!("{}.", lines.join("; ")),
+    )
+    .fix("Spell them the channel's way", Fix::Respell);
+}
+
 /// The edit against the user's script (SCR-1), when the project has one: lines said twice and
 /// lines not in it.
 fn against_script(out: &mut Builder, root: &Path, speech: &[(Transcript, TimelineMapper)]) {
@@ -3500,6 +3524,62 @@ mod tests {
         let missing = of(Kind::ScriptLineMissing);
         assert_eq!(missing.len(), 1);
         assert!(missing[0].detail.contains("Paste the key here."));
+    }
+
+    #[test]
+    fn names_spelled_another_way_are_found_and_the_fix_respells_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = document(60);
+        save_words(
+            dir.path(),
+            &[
+                ("then", 0, 400),
+                ("lucía", 500, 900),
+                ("drove.", 1_000, 1_400),
+            ],
+        );
+        crate::publish::save_package(
+            dir.path(),
+            "video",
+            crate::publish::Package {
+                title: "Where lucia went".into(),
+                description: "lucia drives.".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let names = vec!["Lucia".to_string()];
+        assert!(crate::names::respell_project(&[], dir.path(), &doc, true)
+            .unwrap()
+            .is_empty());
+        let found = crate::names::respell_project(&names, dir.path(), &doc, false).unwrap();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found[0].starts_with("captions: \"lucía\" -> \"Lucia\""),
+            "{found:?}"
+        );
+        // Looking changes nothing; the fix writes it.
+        let words = |root: &Path| {
+            store::load_transcript(root, "rec.mic")
+                .unwrap()
+                .unwrap()
+                .words[1]
+                .text
+                .clone()
+        };
+        assert_eq!(words(dir.path()), "lucía");
+        crate::names::respell_project(&names, dir.path(), &doc, true).unwrap();
+        assert_eq!(words(dir.path()), "Lucia");
+        let package = crate::publish::package(dir.path(), "video");
+        assert_eq!(
+            (package.title.as_str(), package.description.as_str()),
+            ("Where Lucia went", "Lucia drives.")
+        );
+        assert!(
+            crate::names::respell_project(&names, dir.path(), &doc, false)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

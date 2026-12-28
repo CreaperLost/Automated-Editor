@@ -185,6 +185,9 @@ mod tests {
                 style: String::new(),
                 profile: Some("stickman".into()),
                 accounts: Default::default(),
+                names: Vec::new(),
+                names_waiting: Vec::new(),
+                names_refused: Vec::new(),
             },
         )
         .unwrap();

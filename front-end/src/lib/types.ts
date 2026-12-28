@@ -3510,6 +3510,21 @@ export interface StudioChannel {
   /** The research profile its ideas come from. */
   profile?: string;
   accounts: ChannelAccounts;
+  /** Names spelled the channel's way (NAM-1): captions, titles and descriptions take them. */
+  names?: string[];
+  /** Names the app noticed in a fixed word, waiting for the user's yes. */
+  namesWaiting?: WaitingName[];
+  /** Names the user said no to; never asked again. */
+  namesRefused?: string[];
+}
+
+/** A name noticed in a fix (NAM-1). */
+export interface WaitingName {
+  name: string;
+  /** What the transcript said before; empty for an added word. */
+  heard: string;
+  /** The video it was fixed in. */
+  video: string;
 }
 
 /** A recording made with AeroShoot. */

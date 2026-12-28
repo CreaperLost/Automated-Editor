@@ -56,6 +56,16 @@ pub struct Channel {
     pub profile: Option<String>,
     #[serde(default)]
     pub accounts: Accounts,
+    /// Names spelled the channel's way (NAM-1), such as Jason or Λος Σάντος: transcripts,
+    /// captions, titles and descriptions of its videos take this spelling ([`crate::names`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// Names the app noticed in a fixed word, waiting for the user's yes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names_waiting: Vec<crate::names::Waiting>,
+    /// Names the user said no to: never asked again (as [`crate::names`] compares them).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names_refused: Vec<String>,
 }
 
 fn path(config: &Path) -> PathBuf {
@@ -75,6 +85,9 @@ fn starting() -> Vec<Channel> {
             style: String::new(),
             profile: Some("gta6".into()),
             accounts: Accounts::default(),
+            names: Vec::new(),
+            names_waiting: Vec::new(),
+            names_refused: Vec::new(),
         },
         Channel {
             id: "aero".into(),
@@ -86,6 +99,9 @@ fn starting() -> Vec<Channel> {
             style: String::new(),
             profile: None,
             accounts: Accounts::default(),
+            names: Vec::new(),
+            names_waiting: Vec::new(),
+            names_refused: Vec::new(),
         },
     ]
 }
@@ -176,6 +192,7 @@ pub fn save(config: &Path, mut channel: Channel) -> Result<Vec<Channel>, String>
     if !COLOURS.contains(&channel.colour.as_str()) {
         channel.colour = COLOURS[0].into();
     }
+    crate::names::tidy(&mut channel)?;
     let mut channels = editable(config)?;
     if channels
         .iter()
@@ -209,6 +226,23 @@ pub fn save(config: &Path, mut channel: Channel) -> Result<Vec<Channel>, String>
             .ok_or("That channel is not there any more")?;
         channels[at] = channel;
     }
+    crate::files::save_json(&path(config), &channels)?;
+    Ok(channels)
+}
+
+/// Changes channel `id` with `change` and saves it, refusing a file that can't be read.
+pub fn update(
+    config: &Path,
+    id: &str,
+    change: impl FnOnce(&mut Channel) -> Result<(), String>,
+) -> Result<Vec<Channel>, String> {
+    let mut channels = editable(config)?;
+    let channel = channels
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or("That channel is not there any more")?;
+    change(channel)?;
+    crate::names::tidy(channel)?;
     crate::files::save_json(&path(config), &channels)?;
     Ok(channels)
 }
@@ -274,6 +308,17 @@ pub fn status_line(config: &Path, root: &Path) -> Option<String> {
         line.push_str(&format!(", spoken in {}", language.label()));
     }
     line.push('.');
+    if !channel.names.is_empty() {
+        const SHOWN: usize = 20;
+        let mut names = channel.names[..channel.names.len().min(SHOWN)].join(", ");
+        if channel.names.len() > SHOWN {
+            names.push_str(&format!(" and {} more", channel.names.len() - SHOWN));
+        }
+        line.push_str(&format!(
+            " Its names, spelled this way (the app respells them in transcripts, titles and \
+             descriptions): {names}."
+        ));
+    }
     Some(line)
 }
 
@@ -299,6 +344,9 @@ mod tests {
             style: String::new(),
             profile: None,
             accounts: Accounts::default(),
+            names: Vec::new(),
+            names_waiting: Vec::new(),
+            names_refused: Vec::new(),
         }
     }
 
