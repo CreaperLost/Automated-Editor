@@ -1,10 +1,11 @@
 import type { IdeasVideo } from "./types";
 
-/** "5.0M", "246K", "1.2K", "830"; "~" in front when YouTube rounded it. */
+/** "5.0M", "246K", "1.2K", "830"; "~" in front when YouTube rounded it. Each step starts where
+ * the one below would round up to it: never "1000K" or "10.0K". */
 export function viewsText(views: number | undefined, exact = true): string {
   if (views === undefined) return "views not known";
   const short =
-    views >= 1_000_000 ? `${(views / 1e6).toFixed(1)}M` : views >= 10_000 ? `${Math.round(views / 1e3)}K` : views >= 1_000 ? `${(views / 1e3).toFixed(1)}K` : String(views);
+    views >= 999_500 ? `${(views / 1e6).toFixed(1)}M` : views >= 9_950 ? `${Math.round(views / 1e3)}K` : views >= 1_000 ? `${(views / 1e3).toFixed(1)}K` : String(views);
   return `${exact ? "" : "~"}${short}`;
 }
 
