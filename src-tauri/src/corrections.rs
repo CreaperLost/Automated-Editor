@@ -217,8 +217,21 @@ pub fn read(root: &Path) -> Option<ProjectCorrections> {
     let history = History::read(root);
     let mut steps = history.recent_steps(500);
     steps.reverse();
-    let mut changes = picked.preset_changes;
-    crate::preset::strip_own(&mut changes);
+    // What the user changed: what the app set from the recordings (a Mac's Dock left whole,
+    // the footage's size and rate) is not a change, and is never learned as one.
+    let changes = match crate::project::revision::load_edit_document(root) {
+        Ok(Some(document)) => {
+            let mut changes = crate::preset::changes(&document);
+            crate::preset::strip_not_chosen(&document, &mut changes);
+            crate::project::format::strip_recorded(&document, &mut changes);
+            changes
+        }
+        _ => {
+            let mut changes = picked.preset_changes;
+            crate::preset::strip_own(&mut changes);
+            changes
+        }
+    };
     Some(ProjectCorrections {
         name: file.name,
         preset: picked.preset,
