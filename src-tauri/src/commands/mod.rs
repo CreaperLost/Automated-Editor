@@ -2326,6 +2326,23 @@ fn apply_check_fix(
             });
             reader.commit_document(revision, next)
         }),
+        Fix::Respell => {
+            {
+                let _guard = state.command_lock.lock();
+                let opened = state.opened_project.lock();
+                let reader = opened.as_ref().ok_or("No opened project")?;
+                require_handle(reader, &handle)?;
+                let names = crate::names::of_project(
+                    &crate::transcript::settings::config_dir(),
+                    reader.root(),
+                );
+                crate::names::respell_project(&names, reader.root(), reader.document(), true)?;
+            }
+            transcript::refresh_playback(state);
+            let opened = state.opened_project.lock();
+            let reader = opened.as_ref().ok_or("No opened project")?;
+            Ok(reader.view_or_summary(short_id))
+        }
         Fix::Normalize { target_lufs } => {
             let mut audio = current()?.audio;
             audio.normalize = true;

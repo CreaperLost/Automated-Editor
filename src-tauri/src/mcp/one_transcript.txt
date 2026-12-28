@@ -14,6 +14,7 @@
 1 mcp/look_check.rs
 1 mcp/propose.rs
 1 mcp/tools.rs
+1 names.rs
 2 project/checkpoint.rs
 1 proposals.rs
 1 source_search.rs

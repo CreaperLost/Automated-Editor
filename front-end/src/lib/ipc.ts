@@ -235,6 +235,9 @@ export const api = {
   channelsList: () => invokeTauri<StudioChannel[]>("channels_list"),
   /** Adds a channel (empty id) or changes one; returns them all. */
   channelSave: (channel: StudioChannel) => invokeTauri<StudioChannel[]>("channel_save", { channel }),
+  /** The user's answer to a name waiting on a channel's names list: yes adds it, no is never asked again. */
+  channelNameAnswer: (id: string, name: string, yes: boolean) =>
+    invokeTauri<StudioChannel[]>("channel_name_answer", { id, name, yes }),
   /** Removes a channel; its videos stay, with no channel. */
   channelRemove: (id: string) => invokeTauri<StudioChannel[]>("channel_remove", { id }),
   /** Puts the video in `path` in a channel, or in none. Its look stays as it is. */

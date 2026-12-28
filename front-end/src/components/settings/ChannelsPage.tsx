@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Check, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Plus, Trash2, X } from "lucide-react";
 import { api } from "../../lib/ipc";
-import type { StudioChannel, PublishAccounts } from "../../lib/types";
+import type { StudioChannel, PublishAccounts, WaitingName } from "../../lib/types";
 import { CHANNEL_COLOURS, LANGUAGES, useChannels } from "../../stores/channelStore";
 import { ChannelDot } from "../navigation/ChannelSwitcher";
 import { Button, Field, IconButton, cn } from "../ui";
@@ -15,6 +15,7 @@ const blank = (preset: string): StudioChannel => ({
   preset,
   style: "",
   accounts: {},
+  names: [],
 });
 
 const languageText = (id: StudioChannel["language"]) => LANGUAGES.find((l) => l.id === id)?.label ?? id;
@@ -96,6 +97,11 @@ export const ChannelsPage: React.FC<{ onError: (message: string) => void }> = ({
                     {[c.topic, languageText(c.language)].filter(Boolean).join(" · ")}
                   </span>
                 </span>
+                {(c.namesWaiting?.length ?? 0) > 0 && (
+                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-meta text-amber-300">
+                    {c.namesWaiting!.length === 1 ? "1 name to check" : `${c.namesWaiting!.length} names to check`}
+                  </span>
+                )}
                 <span className="shrink-0 text-right text-meta text-studio-500">
                   <span className="block">{c.preset}</span>
                   <span className="block">{c.style || "its preset's style"}</span>
@@ -114,10 +120,13 @@ const ChannelForm: React.FC<{
   choices: Choices | undefined;
   onBack: () => void;
   onError: (message: string) => void;
-}> = ({ channel, choices, onBack, onError }) => {
+}> = ({ channel: opened, choices, onBack, onError }) => {
   const save = useChannels((s) => s.save);
   const remove = useChannels((s) => s.remove);
-  const [draft, setDraft] = useState(channel);
+  const answerName = useChannels((s) => s.answerName);
+  // Answering a waiting name saves at once: it moves the saved channel and the draft alike.
+  const [channel, setChannel] = useState(opened);
+  const [draft, setDraft] = useState(opened);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const isNew = !channel.id;
@@ -134,6 +143,20 @@ const ChannelForm: React.FC<{
       onError(String(err));
     } finally {
       setBusy(false);
+    }
+  };
+  const answer = async (name: string, yes: boolean) => {
+    try {
+      const saved = (await answerName(channel.id, name, yes)).find((c) => c.id === channel.id);
+      if (!saved) return;
+      const lists = { namesWaiting: saved.namesWaiting, namesRefused: saved.namesRefused };
+      setChannel((c) => ({ ...c, ...lists, names: saved.names }));
+      setDraft((d) => {
+        const names = d.names ?? [];
+        return { ...d, ...lists, names: yes && !names.includes(name) ? [...names, name] : names };
+      });
+    } catch (err) {
+      onError(String(err));
     }
   };
   const presets = choices?.presets ?? [draft.preset];
@@ -196,6 +219,13 @@ const ChannelForm: React.FC<{
             ))}
           </select>
         </Field>
+
+        <NamesField
+          names={draft.names ?? []}
+          waiting={isNew ? [] : (channel.namesWaiting ?? [])}
+          onChange={(names) => set({ names })}
+          onAnswer={(name, yes) => void answer(name, yes)}
+        />
 
         <h4 className="pt-2 text-label font-semibold text-studio-300">A new video of this channel</h4>
         <Field label="Preset" hint="How it is edited.">
@@ -266,5 +296,87 @@ const ChannelForm: React.FC<{
         </div>
       </form>
     </div>
+  );
+};
+
+/** Most names a channel keeps (Scribe takes 100 hints a transcription). */
+const MAX_NAMES = 100;
+
+/// The channel's names list (NAM-1): names its videos keep saying, spelled the user's way, and
+/// the names the app noticed in a fixed word, each waiting for a yes or a no.
+const NamesField: React.FC<{
+  names: string[];
+  waiting: WaitingName[];
+  onChange: (names: string[]) => void;
+  onAnswer: (name: string, yes: boolean) => void;
+}> = ({ names, waiting, onChange, onAnswer }) => {
+  const [typed, setTyped] = useState("");
+  const add = () => {
+    const name = typed.trim().replace(/\s+/g, " ");
+    if (!name) return;
+    if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) onChange([...names, name]);
+    setTyped("");
+  };
+  return (
+    <Field
+      label="Names, spelled your way"
+      hint="Captions, titles and descriptions of its videos spell these names this way. A name the app finds is added only when you say yes."
+    >
+      <div className="space-y-2">
+        {waiting.length > 0 && (
+          <ul aria-label="Names to check" className="space-y-1.5 rounded-control border border-amber-500/30 bg-amber-500/5 p-2">
+            {waiting.map((w) => (
+              <li key={w.name} className="flex flex-wrap items-center gap-2">
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium text-studio-100">Add {w.name}?</span>{" "}
+                  <span className="text-meta text-studio-400">
+                    {w.heard ? `You fixed “${w.heard}” to it` : "You wrote it"}
+                    {w.video ? ` in ${w.video}` : ""}.
+                  </span>
+                </span>
+                <Button size="sm" variant="primary" onClick={() => onAnswer(w.name, true)}>
+                  Add
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onAnswer(w.name, false)}>
+                  No
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {names.length > 0 ? (
+          <ul aria-label="Names" className="flex flex-wrap gap-1.5">
+            {names.map((name) => (
+              <li key={name} className="flex items-center gap-1 rounded-full bg-studio-800 py-0.5 pl-2.5 pr-1 text-studio-100">
+                {name}
+                <IconButton icon={X} size="sm" label={`Take ${name} off the list`} onClick={() => onChange(names.filter((n) => n !== name))} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-meta text-studio-500">No names yet.</p>
+        )}
+        <div className="flex gap-2">
+          <input
+            aria-label="A name to add"
+            maxLength={50}
+            placeholder="Vice City"
+            value={typed}
+            disabled={names.length >= MAX_NAMES}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                add();
+              }
+            }}
+            className="ui-field min-w-0 flex-1"
+          />
+          <Button size="sm" icon={Plus} disabled={!typed.trim() || names.length >= MAX_NAMES} onClick={add}>
+            Add
+          </Button>
+        </div>
+      </div>
+    </Field>
   );
 };

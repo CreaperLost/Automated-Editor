@@ -371,6 +371,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
   **Page Down**. Is the whole recording under **Your recordings**? With the NVIDIA app: Gaming › More settings › **The NVIDIA app
   records the game**, record a minute of a game. Does the game's video come in after **Page Down**, in step with the camera?
+- **A names list per channel (NAM-1).** Needs the next installer. Settings › **Channels** › **The Aero** › **Names, spelled your
+  way**: add Jason, Lucia, Vice City, Λος Σάντος › **Save**. Transcribe a GTA 6 video: are the names spelled your way in the
+  captions? Fix a misheard name in a caption: does the channel page ask "Add it?" Is a name it asks about ever not a name?
+  ([what it does](architecture.md#nam-1-built))
 - **Clips from a stream (STU-11).** Side bar › **Live** › **Plan a stream**, give it a title and a time, change the run list ›
   **Save the plan**. After a real stream of an hour or two: **Use this recording** (or paste its YouTube link › **Download it**)
   › **Find the best moments** › **See the clips**. Would you post most of them? Is any good moment missing?
