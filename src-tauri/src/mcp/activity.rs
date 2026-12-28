@@ -185,6 +185,7 @@ fn sentence(tool: &str, args: &Value, name_of: &dyn Fn(&str) -> Option<String>) 
             "thumbnail" => "Making thumbnails",
             "upload" => "Uploading the video",
             "keywords" => "Looking up search words",
+            "english" => "Translating the subtitles into English",
             "set" => "Writing the title and description",
             _ => "Looking at the video's package",
         },

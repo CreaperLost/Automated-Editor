@@ -204,6 +204,9 @@ pub struct PackageView {
     /// The video's chapters as YouTube reads them in a description, when it has enough.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chapters: Option<String>,
+    /// English subtitles, for a video spoken in another language (SUB-1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub english: Option<EnglishView>,
 }
 
 fn chapters_text(state: &AppState, handle: &str, target: &str) -> Option<String> {
@@ -223,6 +226,7 @@ fn chapters_text(state: &AppState, handle: &str, target: &str) -> Option<String>
 fn view_with_chapters(state: &AppState, handle: &str, root: &Path, target: &str) -> PackageView {
     let mut v = view(root, target);
     v.chapters = chapters_text(state, handle, target);
+    v.english = english_view(state, handle, target);
     v
 }
 
@@ -261,6 +265,7 @@ fn view(root: &Path, target: &str) -> PackageView {
         package,
         uploads,
         chapters: None,
+        english: None,
     }
 }
 
@@ -356,10 +361,52 @@ pub fn publish_checks_impl(
         .as_deref()
         .map(|f| file_facts(Path::new(f)))
         .unwrap_or_default();
+    let subtitles = subtitle_tracks(state, project_handle, &target);
     Ok(Place::ALL
         .into_iter()
-        .map(|place| places::check(place, &package, facts, &release))
+        .map(|place| {
+            let mut check = places::check(place, &package, facts, &release);
+            if place == Place::Youtube {
+                match &subtitles {
+                    Err(why) => check.problems.push(why.clone()),
+                    Ok(tracks) if !tracks.is_empty() => check.notes.push(subtitles_note(
+                        tracks,
+                        package.english.is_some(),
+                        &release,
+                    )),
+                    Ok(_) => {}
+                }
+            }
+            check
+        })
         .collect())
+}
+
+/// What goes up beside the video when English subtitles were made.
+fn subtitles_note(tracks: &[publish::english::Track], titled: bool, release: &Release) -> String {
+    let names: Vec<&str> = tracks
+        .iter()
+        .map(|t| {
+            crate::transcript::Language::from_code(&t.language)
+                .map_or(t.language.as_str(), |l| l.label())
+        })
+        .collect();
+    let mut note = format!("Goes up with {} subtitles", names.join(" and "));
+    if titled {
+        note.push_str(match release {
+            Release::Private => {
+                ", and the English title and description once YouTube has the video"
+            }
+            Release::Scheduled { .. } => {
+                ", and the English title and description after the release (press Refresh then)"
+            }
+            Release::Draft => {
+                ", and the English title and description once it is published (press Refresh then)"
+            }
+        });
+    }
+    note.push('.');
+    note
 }
 
 /// The account `place` goes to, by the name read last.
@@ -637,6 +684,10 @@ pub fn publish_upload_impl(
     let root = project_root(state, project_handle)?;
     let (key, _) = key().ok_or("Connect Zernio first: Settings → Accounts")?;
     let web = zernio::Web::new(key)?;
+    let subtitles = match place {
+        Place::Youtube => subtitle_tracks(state, project_handle, &target)?,
+        _ => Vec::new(),
+    };
     upload_with(
         &root,
         &zernio::Client { http: &web },
@@ -644,6 +695,7 @@ pub fn publish_upload_impl(
         &file,
         release,
         place,
+        subtitles,
         progress,
     )
 }
@@ -656,6 +708,7 @@ pub fn upload_with(
     file: &str,
     release: Release,
     place: Place,
+    subtitles: Vec<publish::english::Track>,
     progress: &dyn Fn(&str),
 ) -> Result<Upload, String> {
     let root = root.to_path_buf();
@@ -683,6 +736,7 @@ pub fn upload_with(
         place,
         account: &account,
         facts: file_facts(Path::new(file)),
+        subtitles,
     };
     let upload = publish::upload_to(
         &root,
@@ -777,6 +831,221 @@ pub fn publish_refresh_impl(
     // YouTube's id can arrive after the upload.
     crate::faceless::record_upload(&root, &upload)?;
     Ok(upload)
+}
+
+/// The captions of `target` as written, on its timeline, and the language they are spoken in;
+/// `None` when nothing is transcribed.
+fn caption_lines(
+    reader: &crate::project::reader::ProjectReader,
+    target: &str,
+) -> Result<Option<(Vec<publish::english::Line>, crate::transcript::Language)>, String> {
+    let short = (target != "video").then_some(target);
+    let (_, cues) = super::transcript::caption_cues(reader, short, true)?;
+    let Some(cues) = cues else {
+        return Ok(None);
+    };
+    let language = cues
+        .first()
+        .and_then(|(id, _)| crate::transcript::store::load_transcript(reader.root(), id).ok())
+        .flatten()
+        .map(|t| crate::transcript::Language::of(&t))
+        .unwrap_or_default();
+    let lines = cues
+        .into_iter()
+        .map(|(_, cue)| {
+            let text = cue
+                .words
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            (cue.start_us, cue.end_us, text)
+        })
+        .filter(|(_, _, text)| !text.trim().is_empty())
+        .collect();
+    Ok(Some((lines, language)))
+}
+
+/// Where a video's English subtitles stand, for a video spoken in another language (SUB-1).
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EnglishView {
+    /// The spoken language, by name.
+    pub spoken: String,
+    /// Caption lines in the edit.
+    pub lines: usize,
+    /// Lines with no English yet (all of them before the first translation).
+    pub missing: usize,
+    /// English subtitles were made at least once.
+    pub made: bool,
+}
+
+fn english_view(state: &AppState, handle: &str, target: &str) -> Option<EnglishView> {
+    let guard = state.opened_project.lock();
+    let reader = guard.as_ref()?;
+    if reader.summary.project_handle != handle {
+        return None;
+    }
+    let (lines, language) = caption_lines(reader, target).ok()??;
+    if language == crate::transcript::Language::English {
+        return None;
+    }
+    let made = publish::english::load(reader.root(), target);
+    Some(EnglishView {
+        spoken: language.label().into(),
+        lines: lines.len(),
+        missing: publish::english::missing(made.as_ref(), &lines).len(),
+        made: made.is_some(),
+    })
+}
+
+/// The subtitle tracks an upload of `target` sends: none until English subtitles are made, an
+/// error when the edit changed since.
+pub fn subtitle_tracks(
+    state: &AppState,
+    handle: &str,
+    target: &str,
+) -> Result<Vec<publish::english::Track>, String> {
+    let guard = state.opened_project.lock();
+    let reader = guard
+        .as_ref()
+        .ok_or(crate::mcp::tools::NO_PROJECT_MESSAGE)?;
+    if reader.summary.project_handle != handle {
+        return Err(OTHER_PROJECT.into());
+    }
+    let made = publish::english::load(reader.root(), target);
+    if made.is_none() {
+        return Ok(Vec::new());
+    }
+    let Some((lines, _)) = caption_lines(reader, target)? else {
+        return Ok(Vec::new());
+    };
+    publish::english::tracks(made.as_ref(), &lines)
+}
+
+/// What making the English did.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnglishMade {
+    pub view: PackageView,
+    /// Lines translated now.
+    pub translated: usize,
+    /// Lines kept from before.
+    pub kept: usize,
+    /// The title and description were translated now.
+    pub titled: bool,
+    pub model: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+}
+
+/// Translates `target`'s captions into English subtitles, only the lines without English yet,
+/// and its title and description when it has no English ones (or `retitle`). A few cents on
+/// the AI key in use.
+pub fn publish_english_impl(
+    state: &AppState,
+    project_handle: &str,
+    target: String,
+    retitle: bool,
+) -> Result<EnglishMade, String> {
+    let mut model = crate::ai::client_from_settings(&config())?;
+    publish_english_with(state, project_handle, target, retitle, &mut model)
+}
+
+/// [`publish_english_impl`] with its model given (tests answer from fixtures).
+pub fn publish_english_with(
+    state: &AppState,
+    project_handle: &str,
+    target: String,
+    retitle: bool,
+    model: &mut dyn crate::ai::client::JsonModel,
+) -> Result<EnglishMade, String> {
+    // Read while the project is open; the model (seconds) runs without locks.
+    let (root, lines, language) = {
+        let guard = state.opened_project.lock();
+        let reader = guard
+            .as_ref()
+            .ok_or(crate::mcp::tools::NO_PROJECT_MESSAGE)?;
+        if reader.summary.project_handle != project_handle {
+            return Err(OTHER_PROJECT.into());
+        }
+        let (lines, language) = caption_lines(reader, &target)?
+            .ok_or("Nothing is transcribed yet: transcribe the speech first")?;
+        (reader.root().to_path_buf(), lines, language)
+    };
+    if language == crate::transcript::Language::English {
+        return Err(
+            "This video is spoken in English already: it needs no English subtitles".into(),
+        );
+    }
+    if lines.is_empty() {
+        return Err("No words are left in the edit to translate".into());
+    }
+    publish::read_packages(&root)?;
+    let package = publish::package(&root, &target);
+    let earlier = publish::english::load(&root, &target);
+    let todo = publish::english::missing(earlier.as_ref(), &lines);
+    let titled = (retitle || package.english.is_none()) && !package.title.trim().is_empty();
+    if todo.is_empty() && !titled {
+        return Ok(EnglishMade {
+            view: view_with_chapters(state, project_handle, &root, &target),
+            translated: 0,
+            kept: lines.len(),
+            titled: false,
+            model: model.describe(),
+            cost_usd: Some(0.0),
+        });
+    }
+    // The lines before the first new one, so a new line in the middle reads in its place.
+    let before: Vec<String> = match todo.first() {
+        Some(first) => lines
+            .iter()
+            .take_while(|(_, _, t)| t != first)
+            .map(|(_, _, t)| t.clone())
+            .collect(),
+        None => Vec::new(),
+    };
+    let spent_before = model.spent_usd();
+    let made = publish::english::translate(
+        model,
+        language.label(),
+        &todo,
+        titled.then_some((package.title.as_str(), package.description.as_str())),
+        &before,
+    )?;
+    let cost_usd = match (spent_before, model.spent_usd()) {
+        (Some(a), Some(b)) => Some((b - a).max(0.0)),
+        _ => None,
+    };
+    let mut subtitles = earlier.unwrap_or_default();
+    subtitles.from = language.code().into();
+    subtitles.lines.extend(made.lines);
+    // Lines cut from the edit are dropped, so the file holds this edit's lines only.
+    subtitles
+        .lines
+        .retain(|text, _| lines.iter().any(|(_, _, t)| t == text));
+    let label = model.describe();
+    let root2 = root.clone();
+    with_root(state, project_handle, |root| {
+        publish::english::save(root, &target, &subtitles)?;
+        if let Some(english) = made.english {
+            let mut package = publish::package(root, &target);
+            package.english = Some(english);
+            publish::save_package(root, &target, package)?;
+        }
+        Ok(())
+    })?;
+    crate::spend::record(&root2, "English subtitles", &label, cost_usd, &target);
+    Ok(EnglishMade {
+        view: view_with_chapters(state, project_handle, &root2, &target),
+        translated: todo.len(),
+        kept: lines
+            .len()
+            .saturating_sub(lines.iter().filter(|(_, _, t)| todo.contains(t)).count()),
+        titled,
+        model: label,
+        cost_usd,
+    })
 }
 
 #[cfg(test)]
@@ -911,5 +1180,125 @@ mod tests {
             &Drawer,
         );
         assert_eq!(stale.err().as_deref(), Some(OTHER_PROJECT));
+    }
+
+    struct Translator {
+        asked: usize,
+    }
+
+    impl crate::ai::client::JsonModel for Translator {
+        fn complete_json(
+            &mut self,
+            _system: &str,
+            user: &str,
+        ) -> Result<serde_json::Value, String> {
+            self.asked += 1;
+            // Each numbered line comes back as "EN " and its text.
+            let lines: serde_json::Map<String, serde_json::Value> = user
+                .lines()
+                .skip_while(|l| *l != "Lines:")
+                .skip(1)
+                .take_while(|l| !l.is_empty())
+                .filter_map(|l| l.split_once(". "))
+                .map(|(n, t)| (n.to_string(), serde_json::json!(format!("EN {t}"))))
+                .collect();
+            let mut reply = serde_json::json!({ "lines": lines });
+            if user.contains("\nTitle: ") {
+                reply["title"] = serde_json::json!("The lesson");
+                reply["description"] = serde_json::json!("0:00 Start");
+            }
+            Ok(reply)
+        }
+        fn describe(&self) -> String {
+            "test/translator".into()
+        }
+        fn spent_usd(&self) -> Option<f64> {
+            Some(self.asked as f64 * 0.001)
+        }
+    }
+
+    #[test]
+    fn a_greek_video_gets_english_subtitles_and_a_title_and_only_new_lines_later() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = crate::mcp::tests_support::lesson(dir.path());
+        let state = &host.state;
+        let handle = open_handle(state).unwrap();
+        let root = project_root(state, &handle).unwrap();
+        let track = key.clone();
+        let mut model = Translator { asked: 0 };
+        // Spoken in English: nothing to do.
+        let err = publish_english_with(state, &handle, "video".into(), false, &mut model)
+            .err()
+            .unwrap();
+        assert!(err.contains("English already"), "{err}");
+        assert_eq!(english_view(state, &handle, "video"), None);
+        let mut transcript = crate::transcript::store::load_transcript(&root, &track)
+            .unwrap()
+            .unwrap();
+        transcript.language = Some("el".into());
+        crate::transcript::store::save_transcript(&root, &transcript).unwrap();
+        let view = english_view(state, &handle, "video").unwrap();
+        assert_eq!((view.spoken.as_str(), view.made), ("Greek", false));
+        assert_eq!(view.missing, view.lines);
+        // Nothing uploads English until it is made.
+        assert!(subtitle_tracks(state, &handle, "video").unwrap().is_empty());
+        let mut package = publish::package(&root, "video");
+        package.title = "Το μάθημα".into();
+        package.description = "0:00 Αρχή".into();
+        publish::save_package(&root, "video", package).unwrap();
+
+        let made = publish_english_with(state, &handle, "video".into(), false, &mut model).unwrap();
+        assert!(
+            made.titled && made.translated > 0,
+            "{made:?}",
+            made = made.translated
+        );
+        assert_eq!(made.cost_usd, Some(0.001));
+        let english = made.view.package.english.clone().unwrap();
+        assert_eq!(english.title, "The lesson");
+        assert_eq!(made.view.english.as_ref().unwrap().missing, 0);
+        let tracks = subtitle_tracks(state, &handle, "video").unwrap();
+        assert_eq!(tracks.len(), 2);
+        assert_eq!(tracks[0].language, "el");
+        assert!(
+            tracks[0].srt.contains("Hello um there."),
+            "{}",
+            tracks[0].srt
+        );
+        assert!(
+            tracks[1].srt.contains("EN Hello um there."),
+            "{}",
+            tracks[1].srt
+        );
+        // Same timings in both tracks.
+        let times = |srt: &str| -> Vec<String> {
+            srt.lines()
+                .filter(|l| l.contains(" --> "))
+                .map(str::to_string)
+                .collect()
+        };
+        assert_eq!(times(&tracks[0].srt), times(&tracks[1].srt));
+        let spent = crate::spend::load(&root);
+        assert!(spent.iter().any(|e| e.step == "English subtitles"));
+
+        // Again with nothing new: no call, nothing spent.
+        let again =
+            publish_english_with(state, &handle, "video".into(), false, &mut model).unwrap();
+        assert_eq!((again.translated, again.titled, model.asked), (0, false, 1));
+        // The check says what goes up beside the video.
+        let checks =
+            publish_checks_impl(state, &handle, "video".into(), None, Release::Private).unwrap();
+        let youtube = checks.iter().find(|c| c.place == Place::Youtube).unwrap();
+        assert!(
+            youtube
+                .notes
+                .iter()
+                .any(|n| n.starts_with("Goes up with Greek and English subtitles")),
+            "{:?}",
+            youtube.notes
+        );
     }
 }

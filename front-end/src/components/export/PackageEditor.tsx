@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Film, ImagePlus, Images, Loader2, Search, Sparkles, X } from "lucide-react";
+import { Film, ImagePlus, Images, Languages, Loader2, Search, Sparkles, X } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
 import type { Photo, PublishPackage, PublishPackageView, PublishPlace, TregKeyword } from "../../lib/types";
@@ -58,6 +58,7 @@ export const PackageEditor: React.FC<{
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [chosen, setChosen] = useState<string[]>([]);
   const [photoLabel, setPhotoLabel] = useState("");
+  const [translated, setTranslated] = useState<string>();
   useEffect(() => {
     void api.photosList().then((all) => setPhotos(things(all))).catch(() => setPhotos([]));
   }, []);
@@ -261,6 +262,27 @@ export const PackageEditor: React.FC<{
             </label>
           );
         })}
+        {view.english && (
+          <EnglishPart
+            view={view}
+            draft={draft}
+            field={field}
+            busy={busy}
+            locked={locked}
+            done={translated}
+            onChange={(english) => change({ ...draft, english })}
+            onTranslate={(retitle) =>
+              void run("english", async () => {
+                const made = await api.publishEnglish(projectHandle, target, retitle);
+                show(made.view);
+                const cost = made.costUsd != null ? `$${made.costUsd.toFixed(3)}` : "cost not reported";
+                setTranslated(
+                  `${made.translated} line${made.translated === 1 ? "" : "s"} translated, ${made.kept} kept${made.titled ? ", title and description translated" : ""} (${made.model}, ${cost}).`,
+                );
+              })
+            }
+          />
+        )}
         <div className="flex items-center gap-3">
           <Switch
             checked={draft.aiDisclosure}
@@ -457,6 +479,99 @@ export const PackageEditor: React.FC<{
           </p>
         )}
       </div>
+    </div>
+  );
+};
+
+/**
+ * English for a video spoken in another language (SUB-1): subtitles translated from the
+ * captions, and an English title and description. They upload beside the spoken ones.
+ */
+const EnglishPart: React.FC<{
+  view: PublishPackageView;
+  draft: PublishPackage;
+  field: string;
+  busy: string | null;
+  locked: boolean;
+  done?: string;
+  onChange: (english: { title: string; description: string }) => void;
+  onTranslate: (retitle: boolean) => void;
+}> = ({ view, draft, field, busy, locked, done, onChange, onTranslate }) => {
+  const e = view.english;
+  if (!e) return null;
+  const english = draft.english;
+  const behind = e.made && e.missing > 0;
+  const status = !e.made
+    ? `Spoken in ${e.spoken}. Translate the captions into English subtitles: they upload as a second subtitle track beside the ${e.spoken} one, with an English title and description. Not dubbing.`
+    : behind
+      ? `${e.missing} of ${e.lines} caption lines changed since the English was made. Translate them before uploading.`
+      : `English subtitles for all ${e.lines} caption lines. They upload with the video, beside the ${e.spoken} ones.`;
+  let label = "Up to date";
+  if (!e.made) label = "Make English subtitles";
+  else if (behind) label = `Translate the ${e.missing} new line${e.missing === 1 ? "" : "s"}`;
+  else if (english === undefined) label = "Translate the title and description";
+  const nothingToDo = e.made && !behind && english !== undefined;
+  return (
+    <div className="space-y-2 rounded-control border border-studio-800 p-2.5" aria-label="English version">
+      <p className="flex items-center gap-2 text-label text-studio-200">
+        English version <AgentMark view={view} field="english" />
+      </p>
+      <p className={cn("text-meta", behind ? "text-suggest-fg" : "text-studio-400")}>{status}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={busy === "english" ? Loader2 : Languages}
+          disabled={busy !== null || locked || nothingToDo}
+          title="Your AI key translates each caption line, keeping its timing. A few seconds; about a cent for a 20-minute video."
+          onClick={() => onTranslate(false)}
+        >
+          {label}
+        </Button>
+        {english && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy !== null || locked}
+            onClick={() => onTranslate(true)}
+            title="Translate the title and description again from the ones above"
+          >
+            Translate the title again
+          </Button>
+        )}
+      </div>
+      {done && <p className="text-meta text-studio-500">{done}</p>}
+      {english && (
+        <>
+          <label className="block">
+            <span className="flex justify-between text-meta text-studio-400">
+              <span>English title</span>
+              <span className={cn(english.title.length > 100 && "text-danger-fg")}>{english.title.length}/100</span>
+            </span>
+            <input
+              className={cn(field, "h-8 mt-1")}
+              value={english.title}
+              disabled={locked}
+              onChange={(ev) => onChange({ ...english, title: ev.target.value })}
+            />
+          </label>
+          <label className="block">
+            <span className="flex justify-between text-meta text-studio-400">
+              <span>English description</span>
+              <span>{english.description.length}/5000</span>
+            </span>
+            <textarea
+              className={cn(field, "mt-1 h-24 py-1.5 resize-y")}
+              value={english.description}
+              disabled={locked}
+              onChange={(ev) => onChange({ ...english, description: ev.target.value })}
+            />
+          </label>
+          <p className="text-meta text-studio-500">
+            Viewers whose YouTube is in English see this title and description; everyone else sees the {e.spoken} ones.
+          </p>
+        </>
+      )}
     </div>
   );
 };

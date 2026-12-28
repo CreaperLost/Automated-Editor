@@ -1064,6 +1064,26 @@ async fn publish_thumbnail_generate(
     .await
 }
 
+/// English subtitles, title and description for a video spoken in another language (SUB-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn publish_english(
+    app: tauri::AppHandle,
+    project_handle: String,
+    target: String,
+    retitle: Option<bool>,
+) -> Result<commands::publish::EnglishMade, String> {
+    blocking(move || {
+        commands::publish::publish_english_impl(
+            &app.state::<AppState>(),
+            &project_handle,
+            target,
+            retitle.unwrap_or(false),
+        )
+    })
+    .await
+}
+
 /// Lets the upload page play `file`, a finished export of this project (PUB-4).
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -5320,6 +5340,7 @@ pub fn run() {
             publish_thumbnail_frame,
             publish_thumbnail_edit,
             publish_thumbnail_generate,
+            publish_english,
             characters_list,
             character_pictures,
             character_save,
