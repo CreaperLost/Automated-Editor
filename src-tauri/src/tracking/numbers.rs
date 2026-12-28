@@ -17,6 +17,8 @@ pub const MADE_LATELY_DAYS: f64 = 30.0;
 #[derive(Clone, Debug)]
 pub struct Row<'a> {
     pub channel: &'a str,
+    /// The channel's YouTube id: two channels can have the same name.
+    pub channel_id: &'a str,
     pub tag: Tag,
     pub video: &'a Video,
     /// Views ÷ the channel's median for its kind (long or short).
@@ -107,6 +109,7 @@ pub fn rows<'a>(
             };
             out.push(Row {
                 channel: &channel.name,
+                channel_id: &channel.id,
                 tag,
                 video,
                 ratio: views.zip(median).map(|(v, m)| v / m),
@@ -189,7 +192,7 @@ pub fn formats<'a>(profile: &'a Profile, rows: &'a [Row<'a>], days: f64) -> Vec<
                 })
                 .collect();
             theirs.sort_by(|a, b| b.ratio.unwrap_or(0.0).total_cmp(&a.ratio.unwrap_or(0.0)));
-            let mut channels: Vec<&str> = theirs.iter().map(|r| r.channel).collect();
+            let mut channels: Vec<&str> = theirs.iter().map(|r| r.channel_id).collect();
             channels.sort();
             channels.dedup();
             let mut ratios: Vec<f64> = theirs.iter().filter_map(|r| r.ratio).collect();
