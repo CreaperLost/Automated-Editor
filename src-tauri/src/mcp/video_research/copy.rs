@@ -635,7 +635,7 @@ fn title_marks(title: &str) -> Vec<(String, String)> {
     }
     if words
         .first()
-        .is_some_and(|w| *w == "I" || w.starts_with("I'"))
+        .is_some_and(|w| *w == "I" || w.starts_with("I'") || w.starts_with("I’"))
     {
         marks.push(mark("first person"));
     }
@@ -646,7 +646,19 @@ fn title_marks(title: &str) -> Vec<(String, String)> {
     if count {
         marks.push(mark("a count"));
     }
-    if title.matches('\'').count() >= 2 || title.contains('"') {
+    // Words in quotes, not the apostrophes of "Didn't" or "GTA 6's".
+    let opens = words
+        .iter()
+        .position(|w| w.starts_with(['\'', '‘']) && w.chars().count() > 1);
+    let single = opens.is_some_and(|i| {
+        let closes = |w: &&str| {
+            w.trim_end_matches(['.', '!', '?', '…', ',', ':'])
+                .ends_with(['\'', '’'])
+        };
+        let rest: String = words[i].chars().skip(1).collect();
+        closes(&rest.as_str()) || words[i + 1..].iter().any(closes)
+    });
+    if single || title.contains(['"', '“', '”']) {
         marks.push(mark("a quote"));
     }
     let end = title.trim_end();
@@ -909,6 +921,20 @@ mod tests {
         assert!(marks.contains(&"ends with !".to_string()), "{marks:?}");
         assert!(marks.contains(&"a count".to_string()), "{marks:?}");
         assert!(!marks.contains(&"first person".to_string()));
+        // Apostrophes are not quotes; words in quotes are, straight or curly.
+        let marks = shown("I Didn't Know GTA 6's Map Was This Big");
+        assert!(!marks.contains(&"a quote".to_string()), "{marks:?}");
+        assert!(marks.contains(&"first person".to_string()), "{marks:?}");
+        assert!(shown("I’m Done").contains(&"first person".to_string()));
+        for quoted in [
+            "The 'Perfect' Heist in GTA 6",
+            "The ‘Perfect’ Heist",
+            "Why Is It 'So Hard'?",
+            "The “Perfect” Heist",
+            "The \"Perfect\" Heist",
+        ] {
+            assert!(shown(quoted).contains(&"a quote".to_string()), "{quoted}");
+        }
         // Two dots and three, and other words in capitals, compare the same.
         let a = keys("Robbing The RICHEST NPCs in GTA 6..");
         let b = keys("I Broke EVERY LAW In GTA 6...");
