@@ -535,8 +535,13 @@ preset only through `propose_rule` and the user's accept.
 Across projects (27 Dec): `corrections::across` reads every project Home lists, and the open one,
 without opening them (`History::read` only replays the log). A pattern counts from 2 projects
 (`MIN_PROJECTS`): cut kinds rejected, the agent's actions undone, the user's own steps, by preset.
-A setting changed to the same value in 2 or more projects of a preset (from each `presetChanges`,
-not a tie, not the preset's value now) becomes a suggestion by the app itself. The agent reads the
+A setting changed to the same value in 2 or more projects of a preset (each document's changes
+from its preset, not a tie, not the preset's value now) becomes a suggestion by the app itself.
+What the app set from the recordings is not a change and is never suggested (28 Dec): a Mac's
+Dock left whole (`preset::strip_not_chosen`), and the export size and rate where they are the
+footage's (`format::strip_recorded`); before, two 720p or two Mac videos asked to change the
+preset's export or crop for every video. The agent's report reads Home's folders and the open
+project only; the Settings page adds the projects opened from elsewhere that Home remembers. The agent reads the
 rest in the same `corrections` report and adds its own with `library` `op: suggest` (a preset's
 `set` or `rule`, a style's `set`, and `example`). `suggestions.rs` keeps them app-wide in
 `suggestions.json`: checked against the preset or style when made, each change described in plain

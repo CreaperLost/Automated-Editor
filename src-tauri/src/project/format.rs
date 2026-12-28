@@ -133,6 +133,30 @@ pub fn follow(document: &mut EditDocument) {
     }
 }
 
+/// `changes` (a document's from its preset) without the export size and rate where they are the
+/// recordings' own: every new project takes those from its footage, so they say nothing of
+/// the user's taste (LOOP-1 never learns them).
+pub fn strip_recorded(
+    document: &EditDocument,
+    changes: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    let Some(found) = recorded(document) else {
+        return;
+    };
+    let Some(serde_json::Value::Object(export)) = changes.get_mut("export") else {
+        return;
+    };
+    if export.get("resolution").and_then(|v| v.as_str()) == Some(found.resolution.as_str()) {
+        export.remove("resolution");
+    }
+    if export.get("fps").and_then(|v| v.as_u64()) == Some(u64::from(found.fps)) {
+        export.remove("fps");
+    }
+    if export.is_empty() {
+        changes.remove("export");
+    }
+}
+
 /// The user said what the video is made at (the export settings, as they are or changed).
 pub fn confirm(document: &mut EditDocument) {
     document.confirmed_format = recorded(document);
@@ -181,6 +205,34 @@ mod tests {
             resolution: resolution.into(),
             fps,
         })
+    }
+
+    #[test]
+    fn the_footages_own_size_and_rate_are_not_a_change_to_learn() {
+        let rec = AssetKind::Recording;
+        let document = with(vec![asset(rec, (1280, 720), &[(Role::Screen, 30)])]);
+        let mut changes = serde_json::json!({
+            "export": {"resolution": "720p", "fps": 30},
+            "captions": {"maxWords": 3}
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        strip_recorded(&document, &mut changes);
+        assert_eq!(
+            serde_json::Value::Object(changes),
+            serde_json::json!({"captions": {"maxWords": 3}})
+        );
+        // A size the user picked over the footage's stays.
+        let mut changes = serde_json::json!({"export": {"resolution": "1080p", "fps": 30}})
+            .as_object()
+            .unwrap()
+            .clone();
+        strip_recorded(&document, &mut changes);
+        assert_eq!(
+            serde_json::Value::Object(changes),
+            serde_json::json!({"export": {"resolution": "1080p"}})
+        );
     }
 
     #[test]

@@ -1619,6 +1619,17 @@ mod tests {
         assert_eq!(crate::preset::changed_count(reader.document()), 0);
         let again = crate::preset::reset(reader.document(), Some("layout")).unwrap();
         assert_eq!(again.layout.screen_crop_bottom, 0.0);
+        // Nor is it learned as one across Mac projects (LOOP-1): no "crop 0" for the preset.
+        let second = project_for(&mac, &dir.path().join("mac 2"));
+        drop(ProjectReader::open(&second).unwrap());
+        let across = crate::corrections::across(&[folder.clone(), second]);
+        assert_eq!(across.projects.len(), 2);
+        assert!(
+            across.projects.iter().all(|p| p.changes.is_empty()),
+            "{:?}",
+            across.projects
+        );
+        assert!(across.repeated().is_empty());
         // A Windows recording added later leaves the framing alone.
         reader
             .import_media(reader.document().revision, &[windows.clone()])
