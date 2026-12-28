@@ -1380,6 +1380,17 @@ pub fn project_shorts_generate_impl(
     project_handle: String,
     only: Option<String>,
 ) -> Result<OpenedProject, String> {
+    project_shorts_find_impl(state, transcripts, project_handle, only).map(|(project, _)| project)
+}
+
+/// [`project_shorts_generate_impl`], with what it says when parts of a long video could not be
+/// read. Those stay in the background list with the reason, and the other parts' clips are added.
+pub fn project_shorts_find_impl(
+    state: &AppState,
+    transcripts: &TranscriptState,
+    project_handle: String,
+    only: Option<String>,
+) -> Result<(OpenedProject, Option<String>), String> {
     // Missing settings or key fail here, before the job slot or the project is touched.
     let mut client =
         crate::ai::client_from_settings(&config_dir())?.with_cancel(transcripts.cancel.clone());
@@ -1405,19 +1416,28 @@ pub fn project_shorts_generate_impl(
             Some(&format!("{done} of {all} parts read")),
         )
     });
-    job.end(&found);
+    // Parts left unread keep the row, with why, though the rest worked.
+    match &found {
+        Ok(crate::ai::shorts::Suggested {
+            unread: Some(why), ..
+        }) => job.end(&Err::<(), _>(format!(
+            "{why}. The clips from the other parts were added."
+        ))),
+        other => job.end(other),
+    }
     let provider = client.provider_label();
     crate::spend::record_pass(&said.root, "Clips", provider, client.spent(), &said.sounds);
     let found = found?;
     if transcripts.cancel.load(Ordering::SeqCst) {
         return Err("Cancelled".into());
     }
-    super::mutate_opened(state, project_handle, |reader| {
+    let project = super::mutate_opened(state, project_handle, |reader| {
         let document = reader.document();
         let revision = document.revision;
-        let shorts = crate::shorts::with_found_clips(document, found)?;
+        let shorts = crate::shorts::with_found_clips(document, found.found)?;
         reader.set_shorts(revision, shorts)
-    })
+    })?;
+    Ok((project, found.unread))
 }
 
 /// One caption on the timeline's caption track.

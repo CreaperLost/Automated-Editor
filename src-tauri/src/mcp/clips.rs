@@ -1391,8 +1391,8 @@ fn find_clips(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             .collect())
     })?;
     ctx.progress(0.1, "Asking the AI pass for clips");
-    let project = ctx.transcript_job(|| {
-        tc::project_shorts_generate_impl(
+    let (project, unread) = ctx.transcript_job(|| {
+        tc::project_shorts_find_impl(
             ctx.state,
             ctx.host.transcripts(),
             before.handle.clone(),
@@ -1423,6 +1423,11 @@ fn find_clips(ctx: &Ctx, args: ClipsArgs) -> Result<Vec<Output>, String> {
             } else {
                 &clip.idea
             }
+        ));
+    }
+    if let Some(why) = unread {
+        lines.push(format!(
+            "{why}. `op: find` again reads every part again; a clip over one made is left out."
         ));
     }
     text(applied(ctx, "clips", &before, lines)?)

@@ -79,7 +79,7 @@ fn fewer(mut lines: Vec<Line>, most: usize) -> Vec<Line> {
     lines
 }
 
-fn format_time(us: u64) -> String {
+pub(super) fn format_time(us: u64) -> String {
     let total = us / 1_000_000;
     let (h, m, s) = (total / 3600, (total / 60) % 60, total % 60);
     if h > 0 {
