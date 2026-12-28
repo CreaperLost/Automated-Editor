@@ -12,13 +12,19 @@ export const placeName = (place: PublishPlace | undefined) => PLACES.find((p) =>
 /** TikTok's and Instagram's caption limit. */
 export const MAX_CAPTION = 2200;
 
-/** The caption made from the title and the first five tags (as `publish/places.rs` makes it). */
+/** `tag` as a hashtag: letters, digits and `_` only; none when only digits are left (as `publish/places.rs`). */
+export function hashtag(tag: string): string | undefined {
+  const word = Array.from(tag.matchAll(/[\p{L}\p{N}_]/gu), (m) => m[0]).join("");
+  return /[\p{L}_]/u.test(word) ? `#${word}` : undefined;
+}
+
+/** The caption made from the title and the first five tags, each once whatever its case (as `publish/places.rs` makes it). */
 export function madeCaption(p: Pick<PublishPackage, "title" | "tags">): string {
+  const seen = new Set<string>();
   const tags = p.tags
-    .map((t) => t.split(/\s+/).join(""))
-    .filter(Boolean)
-    .slice(0, 5)
-    .map((t) => `#${t}`);
+    .map(hashtag)
+    .filter((t): t is string => !!t && !seen.has(t.toLowerCase()) && !!seen.add(t.toLowerCase()))
+    .slice(0, 5);
   const title = p.title.trim();
   if (!tags.length) return title;
   return title ? `${title}\n\n${tags.join(" ")}` : tags.join(" ");

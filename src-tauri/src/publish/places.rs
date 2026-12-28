@@ -87,15 +87,28 @@ pub struct Check {
     pub notes: Vec<String>,
 }
 
-/// A caption from the title and the first tags as hashtags.
+/// `tag` as a hashtag: letters, digits and `_` only, since TikTok and Instagram end a hashtag
+/// at a space or a mark ("GTA 6's map" is `#GTA6smap`, "#gaming" is not `##gaming`). None when
+/// nothing is left or only digits are (`#2026` is not a hashtag on Instagram).
+pub fn hashtag(tag: &str) -> Option<String> {
+    let word: String = tag
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
+    let has_letter = word.chars().any(|c| c.is_alphabetic() || c == '_');
+    has_letter.then(|| format!("#{word}"))
+}
+
+/// A caption from the title and the first tags as hashtags, each said once whatever its
+/// case ("GTA 6" and "gta6" are the same hashtag).
 pub fn default_caption(package: &Package) -> String {
+    let mut seen = std::collections::HashSet::new();
     let tags: Vec<String> = package
         .tags
         .iter()
-        .map(|t| t.split_whitespace().collect::<String>())
-        .filter(|t| !t.is_empty())
+        .filter_map(|t| hashtag(t))
+        .filter(|t| seen.insert(t.to_lowercase()))
         .take(DEFAULT_HASHTAGS)
-        .map(|t| format!("#{t}"))
         .collect();
     let title = package.title.trim();
     match (title.is_empty(), tags.is_empty()) {
@@ -303,10 +316,33 @@ mod tests {
         let mut p = package();
         let (made, is_made) = caption(&p, Place::Tiktok);
         assert!(is_made);
-        assert_eq!(made, "GTA 6 map size, finally\n\n#GTA6 #gta6 #Rockstar");
+        assert_eq!(made, "GTA 6 map size, finally\n\n#GTA6 #Rockstar");
         p.captions.insert(Place::Instagram, "  Mine  ".into());
         assert_eq!(caption(&p, Place::Instagram), ("Mine".into(), false));
         assert!(caption(&p, Place::Tiktok).1);
+    }
+
+    #[test]
+    fn made_hashtags_are_clean_and_said_once() {
+        let p = Package {
+            title: "Map".into(),
+            tags: vec![
+                "#gaming".into(),
+                "GTA 6's map".into(),
+                "Gaming".into(),
+                "2026".into(),
+                "?!".into(),
+                "Ελλάδα".into(),
+                "speed_run".into(),
+                "one".into(),
+                "two".into(),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            default_caption(&p),
+            "Map\n\n#gaming #GTA6smap #Ελλάδα #speed_run #one"
+        );
     }
 
     #[test]
