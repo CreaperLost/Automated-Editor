@@ -3048,6 +3048,11 @@ impl mcp::Host for McpHost {
         let _ = self.0.emit("aeroedits-package", target);
     }
 
+    fn viewers_changed(&self) {
+        use tauri::Emitter;
+        let _ = self.0.emit("aeroedits-viewers", ());
+    }
+
     fn upload_asked(&self, ask: &commands::publish::UploadAsk) {
         use tauri::Emitter;
         let _ = self.0.emit("aeroedits-upload-ask", ask);
@@ -4615,6 +4620,36 @@ async fn export_changes(
     .map_err(|e| e.to_string())?
 }
 
+/// Where real viewers left the posted video and the retention review's guesses, on the edit
+/// now, from what is kept (VIEW-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn publish_viewers(
+    app: tauri::AppHandle,
+    project_handle: String,
+) -> Result<publish::viewers::ViewersView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::publish::viewers_impl(&app.state::<AppState>(), &project_handle)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Asks YouTube, through Zernio, where viewers left the posted video (VIEW-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn publish_viewers_fetch(
+    app: tauri::AppHandle,
+    project_handle: String,
+    link: Option<String>,
+) -> Result<publish::viewers::ViewersView, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands::publish::viewers_fetch_impl(&app.state::<AppState>(), &project_handle, link)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Makes an export in the list again from the edit as it is now.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
@@ -5192,6 +5227,8 @@ pub fn run() {
             export_status,
             export_deliveries,
             export_changes,
+            publish_viewers,
+            publish_viewers_fetch,
             export_again,
             export_forget,
             export_cancel,

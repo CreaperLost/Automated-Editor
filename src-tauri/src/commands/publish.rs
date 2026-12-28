@@ -779,10 +779,228 @@ pub fn publish_refresh_impl(
     Ok(upload)
 }
 
+/// The posted video whose viewers are read (VIEW-1): the one at `link`, else the newest
+/// YouTube upload of the video from here. Its YouTube id, the account it is on when known,
+/// the file that went up and its title.
+fn posted(
+    root: &Path,
+    link: Option<&str>,
+) -> Result<(String, Option<String>, Option<String>, String), String> {
+    let uploads = publish::uploads(root);
+    let newest = uploads
+        .iter()
+        .filter(|u| u.place == Place::Youtube && u.target == "video" && u.youtube_id.is_some())
+        .max_by_key(|u| u.attempted_at);
+    if let Some(link) = link.map(str::trim).filter(|l| !l.is_empty()) {
+        let id = zernio::video_id(
+            &serde_json::json!({ "platformPostId": link, "platformPostUrl": link }),
+        )
+        .ok_or("That is not a YouTube video link")?;
+        let up = uploads
+            .iter()
+            .find(|u| u.youtube_id.as_deref() == Some(id.as_str()));
+        return Ok((
+            id,
+            up.map(|u| u.channel.clone()),
+            up.map(|u| u.file.clone()),
+            up.map(|u| u.title.clone()).unwrap_or_default(),
+        ));
+    }
+    let up = newest.ok_or(
+        "This video was not posted from here: paste its YouTube link to read where viewers left",
+    )?;
+    Ok((
+        up.youtube_id.clone().unwrap_or_default(),
+        Some(up.channel.clone()),
+        Some(up.file.clone()),
+        up.title.clone(),
+    ))
+}
+
+/// The YouTube account of project `root` when its upload doesn't say: its channel's own,
+/// else the one picked in Accounts.
+fn youtube_account(root: &Path) -> Option<String> {
+    crate::channels::of_project(root)
+        .and_then(|id| crate::channels::get(&config(), &id))
+        .and_then(|c| c.accounts.youtube)
+        .or_else(|| {
+            publish::settings(&config())
+                .account(Place::Youtube)
+                .map(|a| a.0)
+        })
+}
+
+/// The newest posted video's drops and the retention review's guesses, on the edit now.
+/// Reads only what is kept; [`viewers_fetch_impl`] asks YouTube.
+pub fn viewers_impl(
+    state: &AppState,
+    project_handle: &str,
+) -> Result<publish::viewers::ViewersView, String> {
+    let opened = state.opened_project.lock();
+    let reader = opened
+        .as_ref()
+        .ok_or(crate::mcp::tools::NO_PROJECT_MESSAGE)?;
+    super::require_handle(reader, project_handle)?;
+    Ok(viewers_view(reader.root(), reader.document(), None))
+}
+
+/// The view of curve `id`, else of the newest read.
+fn viewers_view(
+    root: &Path,
+    now: &crate::project::revision::EditDocument,
+    id: Option<&str>,
+) -> publish::viewers::ViewersView {
+    use crate::publish::viewers;
+    let lines = crate::transcript::speech::Speech::read(root, now, None)
+        .map(|speech| crate::ai::chapters::lines_of(&speech))
+        .unwrap_or_default();
+    let guesses = viewers::guesses(root)
+        .iter()
+        .filter_map(|g| {
+            let (start_us, end_us) = viewers::guess_now(g, now)?;
+            Some(viewers::GuessMark {
+                start_us,
+                end_us,
+                kind: g.kind.clone(),
+                why: g.why.clone(),
+                words: viewers::words_in(&lines, start_us, end_us),
+                right: None,
+            })
+        })
+        .collect();
+    let curve = match id {
+        Some(id) => viewers::curves(root).remove(id),
+        None => viewers::latest(root),
+    };
+    let exported = crate::export::changes::load(root);
+    let mut notes = Vec::new();
+    // The posted video's times move to the edit now through the export it was made from.
+    let through = match (&curve, exported) {
+        (None, _) => None,
+        (Some(c), Some(e)) if c.file.is_none() || c.file == e.output_path => {
+            if c.file.is_none() && e.document.revision != now.revision {
+                notes.push(
+                    "Its times are moved through the last video export: if another export                      was posted, they may be off"
+                        .to_string(),
+                );
+            }
+            let length = e.document.duration_us();
+            if c.duration_us > 0 && c.duration_us.abs_diff(length) > 2_000_000 {
+                notes.push(format!(
+                    "The posted video is {}, the last export {}: check it is this video",
+                    crate::export::changes::clock(c.duration_us),
+                    crate::export::changes::clock(length)
+                ));
+            }
+            Some(e.document)
+        }
+        (Some(_), _) => {
+            notes.push(
+                "The edit this video was made from is no longer kept: the marks are at the                  posted video's own times, and may be off where the edit changed since"
+                    .to_string(),
+            );
+            None
+        }
+    };
+    let to_now = |t: u64| match &through {
+        Some(was) if was.revision != now.revision => {
+            crate::export::changes::old_to_now(was, now, t)
+        }
+        _ => t.min(now.duration_us()),
+    };
+    let words = |a: u64, b: u64| viewers::words_in(&lines, a, b);
+    let mut view = viewers::view(curve.as_ref(), &to_now, &words, guesses);
+    view.notes.extend(notes);
+    view
+}
+
+/// Asks YouTube, through Zernio, where viewers left the posted video (`link`, else the newest
+/// upload of the video from here), keeps it, and returns the view. A curve read in the last
+/// hour is used again.
+pub fn viewers_fetch_impl(
+    state: &AppState,
+    project_handle: &str,
+    link: Option<String>,
+) -> Result<publish::viewers::ViewersView, String> {
+    use crate::publish::viewers;
+    let root = project_root(state, project_handle)?;
+    let (id, account, file, title) = posted(&root, link.as_deref())?;
+    let now = chrono::Utc::now();
+    let kept = viewers::curves(&root).remove(&id);
+    if !kept.as_ref().is_some_and(|c| viewers::fresh(c, now)) {
+        let account = account
+            .or_else(|| youtube_account(&root))
+            .ok_or("Pick the YouTube channel first: Settings → Accounts")?;
+        let (key, _) = key().ok_or("Connect Zernio first: Settings → Accounts")?;
+        let web = zernio::Web::new(key)?;
+        let mut curve = viewers::fetch(&zernio::Client { http: &web }, &account, &id, now)?;
+        curve.file = file;
+        if curve.title.is_empty() {
+            curve.title = title;
+        }
+        viewers::save_curve(&root, &curve)?;
+    }
+    let opened = state.opened_project.lock();
+    let reader = opened
+        .as_ref()
+        .ok_or(crate::mcp::tools::NO_PROJECT_MESSAGE)?;
+    super::require_handle(reader, project_handle)?;
+    Ok(viewers_view(reader.root(), reader.document(), Some(&id)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::faceless::{self, Format};
+
+    /// VIEW-1: the video read is a pasted link, else the newest YouTube upload of the video
+    /// (not a short's, not one without its YouTube id yet).
+    #[test]
+    fn the_posted_video_is_the_link_else_the_newest_upload_of_the_video() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = posted(dir.path(), None).unwrap_err();
+        assert!(err.contains("paste its YouTube link"), "{err}");
+        let (id, account, file, _) =
+            posted(dir.path(), Some("https://youtu.be/abcdefghijk")).unwrap();
+        assert_eq!((id.as_str(), account, file), ("abcdefghijk", None, None));
+        assert!(posted(dir.path(), Some("https://example.com/x")).is_err());
+        let upload = |id: &str, target: &str, yt: Option<&str>, minutes: i64| Upload {
+            id: id.into(),
+            target: target.into(),
+            place: Place::Youtube,
+            file: format!("/out/{id}.mp4"),
+            title: id.into(),
+            package_digest: String::new(),
+            channel: "acc".into(),
+            release: Release::Private,
+            key: id.into(),
+            attempted_at: chrono::Utc::now() + chrono::Duration::minutes(minutes),
+            status: "published".into(),
+            post_id: None,
+            youtube_id: yt.map(str::to_string),
+            visibility: None,
+            error: None,
+            link: None,
+        };
+        let journal = vec![
+            upload("old", "video", Some("aaaaaaaaaaa"), 0),
+            upload("short", "s1", Some("bbbbbbbbbbb"), 5),
+            upload("pending", "video", None, 9),
+            upload("new", "video", Some("ccccccccccc"), 3),
+        ];
+        crate::files::save_json(&dir.path().join("publish/uploads.json"), &journal).unwrap();
+        let (id, account, file, title) = posted(dir.path(), None).unwrap();
+        assert_eq!(id, "ccccccccccc");
+        assert_eq!(account.as_deref(), Some("acc"));
+        assert_eq!(file.as_deref(), Some("/out/new.mp4"));
+        assert_eq!(title, "new");
+        // A link to an upload from here knows its account and file.
+        let (_, account, file, _) = posted(dir.path(), Some("aaaaaaaaaaa")).unwrap();
+        assert_eq!(
+            (account.as_deref(), file.as_deref()),
+            (Some("acc"), Some("/out/old.mp4"))
+        );
+    }
 
     #[test]
     fn a_thumbnail_is_never_drawn_wider_than_its_picture() {

@@ -363,6 +363,11 @@ with their click path. "Ask your agent" means Claude Code or Codex with the app 
 
 What he still judges is with its item: [GFX-13](#gfx-13).
 
+- **Where real viewers left (VIEW-1).** Needs a posted video with a few hundred views (YouTube gives no curve before;
+  on 28 Dec every video on the Zernio channel still had none) and, in the Zernio dashboard, YouTube allowed to read analytics
+  (it already is for the channel connected now). Open its project › **Export** › **Where real viewers left** › **Read from
+  YouTube** (or paste the link if it went up by hand). Are the red marks on the timeline where you'd expect people to leave,
+  and do the AI's amber guesses from `check` `retention` line up? Left: shorts read the same way on the Shorts timeline.
 - **Recording from the app (STU-5, REC-1).** Needs the next installer, nothing else. Side bar › **Record**: do you see your screen with
   the camera in its corner, and do the two meters move when you talk and when the computer plays something? **Hide** turns the
   camera's light off. Then **Tutorial**, pick the screen, camera and
