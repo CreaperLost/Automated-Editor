@@ -14,7 +14,9 @@
    the wording; the description says what the video covers, with the chapters from `status`
    when there are three or more; names and spelling variants as tags), and for a video a
    `thumbnail` from a strong frame (`atUs`). Show the user the title; they see and change it all
-   on the Export page, for the video and each short or clip. An `upload` they asked for opens a
+   on the Export page, for the video and each short or clip. A video `read` says is spoken in
+   Greek also gets `english` (English subtitles, title and description, about a cent), done
+   again after cuts; fix the English title with `set` if it reads wrong. An `upload` they asked for opens a
    page with all of it, and goes up when they press Upload there.
 1. Ask first: "Export now?" with the choices, default first:
    - Resolution: 1080p (default), 720p, 1440p, 4K. The canvas shape in `status` sets the

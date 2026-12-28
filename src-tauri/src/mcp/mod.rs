@@ -1728,8 +1728,9 @@ mod tests {
         // 27 Dec (STU-10): `publish` `places` and `package.captions`, 57,550; 57,600.
         // 27 Dec (AUTO-4): `library` music `op: score` and its `moods`, 57,887; 57,900.
         // 27 Dec (STU-9): `create` `channel`; 58,000.
-        // 28 Dec (VIEW-1): `publish` `viewers` and `link`; 58,200.
+        // 28 Dec (SUB-1): `publish` `english`, `retitle` and `package.english`, 58,453; 58,500.
+        // 28 Dec (VIEW-1): `publish` `viewers` and `link`; 58,700.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 58_200, "the tool list grew to {size} characters");
+        assert!(size < 58_700, "the tool list grew to {size} characters");
     }
 }

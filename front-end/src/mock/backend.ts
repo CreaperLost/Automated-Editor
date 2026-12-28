@@ -790,7 +790,19 @@ function packageOf(target: string, next?: object) {
   if (next) packages[target] = { ...(next as Record<string, unknown>), agentSet: [] };
   const p = packages[target] ?? { title: "", description: "", tags: [], aiDisclosure: false };
   const uploads = [...(posted[target] ?? [])].reverse();
-  return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads };
+  // The video is spoken in Greek (SUB-1): English subtitles until the user makes them.
+  const english = target === "video" ? { spoken: "Greek", lines: 214, missing: englishMade ? 0 : 214, made: englishMade } : undefined;
+  return { target, package: structuredClone(p), thumbnailData: target === "video" ? frameUrl : undefined, problem: p.title ? undefined : "It needs a title", uploads, english };
+}
+
+/** English subtitles made once (SUB-1), as `publish_english` answers. */
+let englishMade = false;
+function makeEnglish(target: string) {
+  const p = (packages[target] ??= { title: "", description: "", tags: [], aiDisclosure: false }) as Record<string, unknown>;
+  const titled = !p.english;
+  if (titled) p.english = { title: "GTA 6: How big is the map, really?", description: "The GTA 6 map next to GTA 5's, from the trailers.\n\n0:00 Start\n0:42 Vice City\n2:10 The Keys" };
+  englishMade = true;
+  return { view: packageOf(target), translated: 214, kept: 0, titled, model: "openai/gpt-6-luna", costUsd: 0.006 };
 }
 
 /** Posts sent from the Upload step (STU-10), answered as Zernio would. */
@@ -970,6 +982,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "export_playable") return null;
   if (cmd === "jobs_list") return structuredClone(jobs);
   if (cmd === "jobs_ask") return jobsAsk(Number(args.id), String(args.ask));
+  if (cmd === "publish_english") return makeEnglish(String(args.target));
   if (cmd === "publish_package" || cmd === "publish_package_save") return packageOf(String(args.target), args.package as object | undefined);
   if (cmd === "project_sequence_edit" && (args.edit as { kind: string }).kind === "setColour") {
     const edit = args.edit as { clipIds: string[]; grade: object | null };

@@ -15,6 +15,8 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         export), `image`, or `brief` (drawn in the project's style by an image model, about 7 \
         cents on OpenRouter; `photos`: `library` photo ids put in it); `keywords` with `seed` (the subject): what people search around \
         it, monthly volume and trend (Treg, about 2 cents), for the title's wording and tags; \
+        `english`: English subtitles from the captions (new lines only), and title and \
+        description unless set or `retitle` (about a cent); \
         `upload` with `file` (a finished export), `release` and `places`, only when the user \
         says so, with the release and places they named: a page opens with everything and it \
         goes up when the user presses the button there; `uploads` reads the status again; \
@@ -36,6 +38,7 @@ pub enum PublishOp {
     Uploads,
     Keywords,
     Viewers,
+    English,
 }
 
 #[derive(Deserialize, JsonSchema, Default)]
@@ -77,6 +80,8 @@ pub struct PublishArgs {
     /// upload: youtube (default), tiktok, instagram (9:16 only).
     #[serde(default)]
     pub places: Vec<Place>,
+    #[serde(default)]
+    pub retitle: bool,
 }
 
 /// A release by its plain name, or with its time.
@@ -128,6 +133,9 @@ pub struct PackageChange {
     /// tiktok, instagram: own caption (else title and tags).
     #[serde(default)]
     pub captions: Option<std::collections::BTreeMap<Place, String>>,
+    /// Both empty removes them.
+    #[serde(default)]
+    pub english: Option<crate::publish::english::English>,
 }
 
 impl PackageChange {
@@ -156,6 +164,10 @@ impl PackageChange {
                 }
             }
         }
+        if let Some(english) = self.english {
+            let empty = english.title.trim().is_empty() && english.description.trim().is_empty();
+            package.english = (!empty).then_some(english);
+        }
         package
     }
 }
@@ -166,6 +178,12 @@ fn describe_full(view: &pc::PackageView) -> String {
     let description = view.package.description.trim();
     if !description.is_empty() {
         out.push_str(&format!("\nDescription:\n{description}"));
+    }
+    if let Some(english) = &view.package.english {
+        out.push_str(&format!(
+            "\nEnglish title: {}\nEnglish description:\n{}",
+            english.title, english.description
+        ));
     }
     if let Some(chapters) = &view.chapters {
         let first = chapters.lines().next().unwrap_or_default();
@@ -201,6 +219,23 @@ fn describe(view: &pc::PackageView) -> String {
     for (place, caption) in &p.captions {
         out.push_str(&format!("\n{} caption: {caption}", place.name()));
     }
+    if let Some(e) = &view.english {
+        out.push_str(&format!(
+            "\nSpoken in {}: {}",
+            e.spoken,
+            match (e.made, e.missing) {
+                (false, _) => "no English subtitles yet (`op: english`)".to_string(),
+                (true, 0) => format!("English subtitles for all {} lines", e.lines),
+                (true, n) => format!(
+                    "English subtitles miss {n} of {} lines (`op: english`)",
+                    e.lines
+                ),
+            }
+        ));
+        if let Some(english) = &p.english {
+            out.push_str(&format!("; English title \"{}\"", english.title));
+        }
+    }
     for u in &view.uploads {
         out.push_str(&format!(
             "\nUpload {} to {} ({:?}) {}: {}{}{}{}",
@@ -217,6 +252,9 @@ fn describe(view: &pc::PackageView) -> String {
                 .as_deref()
                 .map_or(String::new(), |l| format!(", {l}"))
         ));
+        if let Some(english) = &u.english {
+            out.push_str(&format!("; English title: {english}"));
+        }
     }
     out
 }
@@ -400,6 +438,28 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             ctx.host.viewers_changed();
             text(crate::publish::viewers::text(&view))
         }
+        PublishOp::English => {
+            let made = pc::publish_english_impl(ctx.state, handle, target, args.retitle)?;
+            if made.titled {
+                pc::publish_mark_agent_impl(ctx.state, handle, &made.view.target, &["english"])?;
+            }
+            ctx.host.package_changed(&made.view.target);
+            let cost = made
+                .cost_usd
+                .map_or("cost not given".to_string(), |c| format!("${c:.3}"));
+            text(format!(
+                "English subtitles: {} lines translated, {} kept ({}, {cost}).{} {}",
+                made.translated,
+                made.kept,
+                made.model,
+                if made.titled {
+                    " English title and description translated: read them and fix what reads wrong with `set`."
+                } else {
+                    ""
+                },
+                describe(&made.view)
+            ))
+        }
         PublishOp::Uploads => {
             let view = pc::publish_package_impl(ctx.state, handle, target.clone())?;
             for u in view.uploads.iter().filter(|u| u.post_id.is_some()) {
@@ -526,6 +586,7 @@ mod tests {
             problem: None,
             uploads: vec![],
             chapters: Some(chapters.clone()),
+            english: None,
         };
         let out = describe_full(&view);
         assert!(

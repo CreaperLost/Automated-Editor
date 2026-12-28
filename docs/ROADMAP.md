@@ -241,6 +241,10 @@ George's go came on 25 December: first the menu, then recording in the app.
   style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
   one setting (`softShade`), but it changes the look of George's own style, so he says.
 
+- Uploads use Zernio's API v1, supported until 7 March 2027 and said to keep working after. Only the English title (SUB-1) uses v2.
+  v2 refuses `platformSpecificData` (it wants `platformOptions`) and has another upload call (`/v2/media/uploads` and `complete`), so
+  moving the rest is its own job, with Zernio's [route map](https://docs.zernio.com/resources/migrations/v1-to-v2).
+
 ## Later
 
 - Matching a second camera's colour ([built](architecture.md#grd-1-built)) was never tried on a real one: look when George has one.
@@ -376,6 +380,10 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   minutes, **Page Down**. Is it as smooth as with AeroShoot alone? Last: start one, close AeroEdits, and end it with
   **Page Down**. Is the whole recording under **Your recordings**? With the NVIDIA app: Gaming › More settings › **The NVIDIA app
   records the game**, record a minute of a game. Does the game's video come in after **Page Down**, in step with the camera?
+- **English for the Greek videos (SUB-1).** Needs the next installer. Open a Greek video › **Publish** › **English version** ›
+  **Make English subtitles**. Do the English lines read like you would say it, and are names spelled your way? Then upload it
+  **private**. In YouTube Studio › Subtitles, are there a Greek and an English track, and in step? After a minute press Refresh
+  on the upload: with YouTube set to English, does the video show the English title? ([what it does](architecture.md#sub-1-built))
 - **Clips from a stream (STU-11).** Side bar › **Live** › **Plan a stream**, give it a title and a time, change the run list ›
   **Save the plan**. After a real stream of an hour or two: **Use this recording** (or paste its YouTube link › **Download it**)
   › **Find the best moments** › **See the clips**. Would you post most of them? Is any good moment missing?
