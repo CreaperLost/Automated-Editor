@@ -115,9 +115,10 @@ fn views(v: Option<u64>, exact: bool) -> String {
         return "views not known".into();
     };
     let n = v as f64;
-    let short = if v >= 1_000_000 {
+    // Each step starts where the one below would round up to it: never "1000K" or "10.0K".
+    let short = if v >= 999_500 {
         format!("{:.1}M", n / 1e6)
-    } else if v >= 10_000 {
+    } else if v >= 9_950 {
         format!("{:.0}K", n / 1e3)
     } else if v >= 1_000 {
         format!("{:.1}K", n / 1e3)
@@ -345,7 +346,7 @@ fn channels(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String,
         let snap = latest
             .as_ref()
             .and_then(|s| s.channels.iter().find(|c| c.id == channel.id));
-        let mine: Vec<&Row> = rows.iter().filter(|r| r.channel == channel.name).collect();
+        let mine: Vec<&Row> = rows.iter().filter(|r| r.channel_id == channel.id).collect();
         let long: Vec<&&Row> = mine
             .iter()
             .filter(|r| !r.video.short)
@@ -583,7 +584,7 @@ fn dashboard(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String
 fn yours(profile: &Profile, rows: &[Row]) -> Vec<String> {
     let mut out = Vec::new();
     for channel in profile.channels.iter().filter(|c| c.tag == Tag::Mine) {
-        let own: Vec<&Row> = rows.iter().filter(|r| r.channel == channel.name).collect();
+        let own: Vec<&Row> = rows.iter().filter(|r| r.channel_id == channel.id).collect();
         out.push(format!("Yours, {} (against its own median):", channel.name));
         let recent: Vec<&&Row> = own.iter().filter(|r| numbers::within(r, 30.0)).collect();
         if recent.is_empty() {
@@ -968,15 +969,18 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
     if at.is_none() && sources.is_empty() {
         return Err("An idea cites the videos it comes from: give their ids in `videos`".into());
     }
-    if let Some(format) = &args.format {
-        if !profile
-            .formats
-            .iter()
-            .any(|f| f.name.eq_ignore_ascii_case(format.trim()))
-        {
-            return Err(format!("No format \"{format}\": `formats` lists them"));
-        }
-    }
+    // The format as the profile names it, however the agent wrote it.
+    let format_name = match &args.format {
+        None => None,
+        Some(format) => Some(
+            profile
+                .formats
+                .iter()
+                .find(|f| f.name.eq_ignore_ascii_case(format.trim()))
+                .map(|f| f.name.clone())
+                .ok_or_else(|| format!("No format \"{format}\": `formats` lists them"))?,
+        ),
+    };
     if at.is_none() {
         if let Some(code) = profile.language() {
             if !track::written_in(code, title) {
@@ -988,10 +992,8 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
         }
     }
     let old_format = at.and_then(|i| profile.ideas[i].format.clone());
-    let new_format = args
-        .format
+    let new_format = format_name
         .as_deref()
-        .map(str::trim)
         .filter(|f| old_format.as_deref() != Some(*f));
     if let Some(format) = new_format {
         let (latest, before) = track::latest_two(root, &profile.slug);
@@ -1038,8 +1040,8 @@ fn idea(root: &Path, args: &TrackArgs, now: DateTime<Utc>) -> Result<String, Str
     if !sources.is_empty() {
         idea.sources = sources;
     }
-    if let Some(f) = &args.format {
-        idea.format = Some(f.trim().into());
+    if let Some(f) = format_name {
+        idea.format = Some(f);
     }
     if let Some(why) = args.why.as_deref().filter(|w| !w.trim().is_empty()) {
         idea.why = why.trim().into();
@@ -1145,6 +1147,38 @@ mod tests {
         assert!(ask(dir.path(), Op::Suggest, TrackArgs::default())
             .unwrap()
             .contains("Ideas kept already:\n- ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ ΤΟΥ GTA 6 (idea)"));
+    }
+
+    #[test]
+    fn views_never_read_1000k() {
+        assert_eq!(views(Some(999_700), true), "1.0M views");
+        assert_eq!(views(Some(999_400), true), "999K views");
+        assert_eq!(views(Some(9_970), false), "~10K views");
+        assert_eq!(views(Some(9_940), true), "9.9K views");
+        assert_eq!(views(Some(830), true), "830 views");
+    }
+
+    #[test]
+    fn an_idea_keeps_the_formats_own_name() {
+        let dir = refreshed();
+        let prison = track::latest_two(dir.path(), "gta6")
+            .0
+            .unwrap()
+            .channels
+            .iter()
+            .flat_map(|c| c.videos.clone())
+            .find(|v| v.title.contains("Breached The Prison"))
+            .unwrap()
+            .id;
+        let args = TrackArgs {
+            title: Some("ΜΠΗΚΑ ΚΡΥΦΑ ΣΤΗ ΦΥΛΑΚΗ ΤΟΥ GTA 6".into()),
+            videos: vec![prison],
+            format: Some(" break IN unseen ".into()),
+            ..Default::default()
+        };
+        ask(dir.path(), Op::Idea, args).unwrap();
+        let gta = track::load(dir.path(), "gta6").unwrap();
+        assert_eq!(gta.ideas[0].format.as_deref(), Some("Break in unseen"));
     }
 
     #[test]

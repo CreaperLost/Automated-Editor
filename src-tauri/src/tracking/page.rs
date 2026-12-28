@@ -222,7 +222,7 @@ fn yours(profile: &Profile, latest: Option<&Snapshot>, rows: &[Row]) -> Vec<Your
             let snap = latest.and_then(|s| s.channels.iter().find(|x| x.id == c.id));
             let newest = |short: bool| {
                 rows.iter()
-                    .filter(|r| r.channel == c.name && r.video.short == short)
+                    .filter(|r| r.channel_id == c.id && r.video.short == short)
                     .take(YOURS_SHOWN)
                     .map(|r| video(profile, r))
                     .collect()
@@ -326,7 +326,7 @@ fn page(
         .iter()
         .map(|c| {
             let snap = latest.and_then(|s| s.channels.iter().find(|x| x.id == c.id));
-            let own: Vec<&Row> = rows.iter().filter(|r| r.channel == c.name).collect();
+            let own: Vec<&Row> = rows.iter().filter(|r| r.channel_id == c.id).collect();
             let long: Vec<&&Row> = own
                 .iter()
                 .filter(|r| !r.video.short)
@@ -603,6 +603,55 @@ mod tests {
         assert_eq!(idea.record, ["Drive to the prison", "Climb the wall"]);
         assert_eq!(page.channels.len(), 2);
         assert!(page.channels.iter().any(|c| c.tag == Tag::Mine));
+    }
+
+    #[test]
+    fn two_channels_with_one_name_keep_their_own_videos() {
+        let dir = refreshed();
+        let (latest, _) = super::super::latest_two(dir.path(), "gta6");
+        let mut snap = latest.unwrap();
+        let mut gta = super::super::load(dir.path(), "gta6").unwrap();
+        // HJDoogan's videos stay HJDoogan's when The Aero is called the same.
+        for c in &mut gta.channels {
+            c.name = "Same name".into();
+        }
+        for c in &mut snap.channels {
+            c.name = "Same name".into();
+        }
+        // HJDoogan read first, so a match by name would hand The Aero its videos.
+        snap.channels.sort_by_key(|c| c.id != saved::HJ);
+        super::super::save(dir.path(), &gta).unwrap();
+        super::super::save_snapshot(dir.path(), &snap).unwrap();
+        let page = build(dir.path(), Some("gta6"), saved::now()).unwrap();
+        let ids_of = |id: &str| -> Vec<String> {
+            let c = snap.channels.iter().find(|c| c.id == id).unwrap();
+            c.videos.iter().map(|v| v.id.clone()).collect()
+        };
+        let aero = &page.yours[0];
+        assert!(!aero.long.is_empty());
+        let theirs = ids_of(saved::HJ);
+        assert!(
+            aero.long
+                .iter()
+                .chain(&aero.shorts)
+                .all(|v| !theirs.contains(&v.id)),
+            "{aero:?}"
+        );
+        let hj = page.channels.iter().find(|c| c.id == saved::HJ).unwrap();
+        let mine = page.channels.iter().find(|c| c.id == saved::AERO).unwrap();
+        let read = |id: &str| {
+            snap.channels
+                .iter()
+                .find(|c| c.id == id)
+                .unwrap()
+                .videos
+                .iter()
+                .filter(|v| !v.short)
+                .count()
+                .min(numbers::MEDIAN_OF)
+        };
+        assert_eq!(hj.long_read, read(saved::HJ));
+        assert_eq!(mine.long_read, read(saved::AERO));
     }
 
     /// The page of a real research folder as JSON (the preview build's `mock/ideas.json`):
