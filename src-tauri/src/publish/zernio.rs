@@ -6,6 +6,8 @@ use std::path::Path;
 use std::time::Duration;
 
 pub const BASE_URL: &str = "https://zernio.com/api/v1";
+/// v2 alone sets a video's translated title and description (same key, same posts).
+pub const V2_URL: &str = "https://api.zernio.com/v2";
 /// Where the user makes a key and connects channels.
 pub const DASHBOARD_URL: &str = "https://zernio.com/dashboard";
 
@@ -148,6 +150,18 @@ impl Client<'_> {
         idempotency_key: Option<&str>,
     ) -> Result<Value, String> {
         let url = format!("{BASE_URL}{path}");
+        self.send(label, method, &url, path, body, idempotency_key)
+    }
+
+    fn send(
+        &self,
+        label: &str,
+        method: &str,
+        url: &str,
+        path: &str,
+        body: Option<&Value>,
+        idempotency_key: Option<&str>,
+    ) -> Result<Value, String> {
         let mut last = String::new();
         // Retries only what may pass on a second try, and never a post (its key covers that).
         let attempts = if method == "POST" && path == "/posts" {
@@ -156,7 +170,7 @@ impl Client<'_> {
             3
         };
         for attempt in 0..attempts {
-            match self.http.json(method, &url, body, idempotency_key) {
+            match self.http.json(method, url, body, idempotency_key) {
                 Ok((status, reply)) if status < 400 => return Ok(reply),
                 Ok((409, reply)) if reply.to_string().contains("idempotency_conflict") => {
                     return Err("Zernio is still working on the first request for this upload: check its status in a minute".into())
@@ -226,7 +240,13 @@ impl Client<'_> {
             "mov" => "video/quicktime",
             "jpg" | "jpeg" => "image/jpeg",
             "png" => "image/png",
-            _ => return Err(format!("Zernio takes MP4, MOV, JPG or PNG, not .{ext}")),
+            "srt" => "application/x-subrip",
+            "vtt" => "text/vtt",
+            _ => {
+                return Err(format!(
+                    "Zernio takes MP4, MOV, JPG, PNG or subtitles, not .{ext}"
+                ))
+            }
         };
         let size = std::fs::metadata(path)
             .map_err(|e| format!("{}: {e}", path.display()))?
@@ -302,6 +322,40 @@ impl Client<'_> {
         Ok(reply.get("post").cloned().unwrap_or(reply))
     }
 
+    /// Puts a translated title and description on a published YouTube video (Zernio v2's post
+    /// edit: v1 has no field for them). Who can see the video is sent as it is, so the edit never
+    /// changes it. Zernio answers with a job; its own retries make it land.
+    pub fn edit_languages(
+        &self,
+        post_id: &str,
+        edit: &LanguageEdit,
+        key: &str,
+    ) -> Result<(), String> {
+        let body = json!({
+            "platform": "youtube",
+            "accountId": edit.account,
+            "platformOptions": {
+                "visibility": edit.visibility,
+                "defaultLanguage": edit.spoken,
+                "defaultAudioLanguage": edit.spoken,
+                "localizations": {
+                    super::english::TO: { "title": edit.title, "description": edit.description }
+                }
+            }
+        });
+        let path = format!("/posts/{post_id}/edits");
+        let url = format!("{V2_URL}{path}");
+        self.send(
+            "Adding the English title",
+            "POST",
+            &url,
+            &path,
+            Some(&body),
+            Some(key),
+        )?;
+        Ok(())
+    }
+
     /// Recent posts of an account on `platform`, to find a post a lost reply made.
     pub fn recent_posts(&self, platform: &str, account: &str) -> Result<Vec<Value>, String> {
         let reply = self.call(
@@ -315,6 +369,17 @@ impl Client<'_> {
         )?;
         Ok(reply["posts"].as_array().cloned().unwrap_or_default())
     }
+}
+
+/// A translated title and description for one video.
+pub struct LanguageEdit<'a> {
+    pub account: &'a str,
+    /// The spoken language's code: the main title's language.
+    pub spoken: &'a str,
+    pub title: &'a str,
+    pub description: &'a str,
+    /// Who can see the video now, sent unchanged.
+    pub visibility: &'a str,
 }
 
 /// The YouTube part of a post.

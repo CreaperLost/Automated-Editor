@@ -4,6 +4,7 @@
 //! folder (outside undo). Uploads go through Zernio and are journaled before they are sent, so
 //! a retry after a lost reply never posts twice. Nothing is public without the user's click.
 pub mod drawings;
+pub mod english;
 pub mod generate;
 pub mod places;
 pub mod zernio;
@@ -58,6 +59,9 @@ pub struct Package {
     /// tags.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub captions: BTreeMap<Place, String>,
+    /// The English title and description, for a video spoken in another language (SUB-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub english: Option<english::English>,
 }
 
 /// The fields of `new` that differ from `old`, named as in [`Package::agent_set`].
@@ -68,6 +72,7 @@ pub fn changed_fields(old: &Package, new: &Package) -> Vec<&'static str> {
         ("tags", old.tags != new.tags),
         ("aiDisclosure", old.ai_disclosure != new.ai_disclosure),
         ("captions", old.captions != new.captions),
+        ("english", old.english != new.english),
     ]
     .into_iter()
     .filter_map(|(name, changed)| changed.then_some(name))
@@ -115,7 +120,7 @@ pub fn package_problem(p: &Package) -> Option<String> {
     if p.description.contains('<') || p.description.contains('>') {
         return Some("YouTube refuses < and > in a description".into());
     }
-    None
+    p.english.as_ref().and_then(english::problem)
 }
 
 /// Chapters as YouTube reads them in a description ("0:00 Intro" a line), or `None` when YouTube
@@ -456,6 +461,12 @@ pub struct Upload {
     /// The post's address on TikTok or Instagram, once the app gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// The spoken language's code, when the upload carried English beside it (SUB-1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spoken: Option<String>,
+    /// Where the English title and description stand: `sent`, or why they wait or failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub english: Option<String>,
 }
 
 impl Upload {
@@ -589,7 +600,12 @@ pub fn post_body_for(
 
 /// A digest of what an upload sends besides the file and title: description, tags, labels,
 /// category and the thumbnail's bytes.
-fn package_digest(root: &Path, package: &Package, place: Place) -> String {
+fn package_digest(
+    root: &Path,
+    package: &Package,
+    place: Place,
+    subtitles: &[english::Track],
+) -> String {
     if place != Place::Youtube {
         let sent = (places::caption(package, place).0, package.ai_disclosure);
         let hash = Sha256::digest(serde_json::to_vec(&sent).unwrap_or_default());
@@ -610,6 +626,14 @@ fn package_digest(root: &Path, package: &Package, place: Place) -> String {
         .unwrap_or_default(),
     );
     hasher.update(&thumbnail);
+    // Only when there are tracks, so uploads from before them keep their digest.
+    if !subtitles.is_empty() {
+        for track in subtitles {
+            hasher.update(track.language.as_bytes());
+            hasher.update(track.srt.as_bytes());
+        }
+        hasher.update(serde_json::to_vec(&package.english).unwrap_or_default());
+    }
     hasher
         .finalize()
         .iter()
@@ -692,6 +716,7 @@ pub fn upload(
         place: Place::Youtube,
         account: channel,
         facts: places::Facts::default(),
+        subtitles: Vec::new(),
     };
     upload_to(
         root,
@@ -712,6 +737,8 @@ pub struct Destination<'a> {
     pub place: Place,
     pub account: &'a str,
     pub facts: places::Facts,
+    /// YouTube: the subtitle tracks (the spoken language's and English), when made (SUB-1).
+    pub subtitles: Vec<english::Track>,
 }
 
 /// [`upload`] to any place (STU-10): each place is a post of its own, journaled on its own.
@@ -758,7 +785,25 @@ pub fn upload_to(
     }
     progress("Checking the file");
     let key = upload_key_for(place, &file_digest(file)?, channel, package.title.trim());
-    let sent = package_digest(root, &package, place);
+    let subtitles: &[english::Track] = match place {
+        Place::Youtube => &to.subtitles,
+        _ => &[],
+    };
+    // English goes up only with its subtitles: the spoken language is known from them.
+    let spoken = subtitles
+        .iter()
+        .find(|t| t.language != english::TO)
+        .map(|t| t.language.clone());
+    if spoken.is_none() {
+        package.english = None;
+    }
+    if let Some(english) = package.english.as_mut() {
+        english.description = crate::graphics::pictures::with_credits(
+            &english.description,
+            &crate::graphics::pictures::credits(root),
+        );
+    }
+    let sent = package_digest(root, &package, place, subtitles);
     if let Some(mut earlier) = read_uploads(root)?
         .into_iter()
         .find(|u| u.key == key && u.status != "failed")
@@ -812,7 +857,19 @@ pub fn upload_to(
         }
         None => None,
     };
-    let body = post_body_for(
+    let mut tracks = Vec::new();
+    for track in subtitles {
+        progress(&format!(
+            "Uploading the {} subtitles",
+            language_name(&track.language)
+        ));
+        let file = dir(root).join(format!("{target}.{}.srt", track.language));
+        std::fs::create_dir_all(dir(root)).map_err(|e| e.to_string())?;
+        std::fs::write(&file, &track.srt).map_err(|e| format!("{}: {e}", file.display()))?;
+        let url = client.upload_media(&file)?;
+        tracks.push(json!({ "url": url, "language": track.language }));
+    }
+    let mut body = post_body_for(
         place,
         &package,
         channel,
@@ -821,6 +878,14 @@ pub fn upload_to(
         &video_url,
         thumb_url.as_deref(),
     );
+    if !tracks.is_empty() {
+        body["mediaItems"][0]["subtitles"] = json!(tracks);
+    }
+    if let Some(code) = &spoken {
+        let data = &mut body["platforms"][0]["platformSpecificData"];
+        data["defaultLanguage"] = json!(code);
+        data["defaultAudioLanguage"] = json!(code);
+    }
     let mut upload = Upload {
         // Places sent in the same millisecond still get ids of their own.
         id: match place {
@@ -842,6 +907,8 @@ pub fn upload_to(
         visibility: None,
         error: None,
         link: None,
+        spoken: spoken.clone(),
+        english: None,
     };
     // Journaled before sending: a lost reply is found again, never posted twice.
     record(root, &upload)?;
@@ -867,8 +934,76 @@ pub fn upload_to(
             });
         }
     }
+    send_english(client, &mut upload, package.english.as_ref(), now);
     record(root, &upload)?;
     Ok(upload)
+}
+
+fn language_name(code: &str) -> &'static str {
+    match crate::transcript::Language::from_code(code) {
+        Some(language) => language.label(),
+        None => "translated",
+    }
+}
+
+/// The video's visibility, once its English title can go on without changing who sees it:
+/// YouTube has the video, says who can see it, and a scheduled one has been released (an edit
+/// before then could release it early).
+fn english_ready(upload: &Upload, now: DateTime<Utc>) -> Result<String, String> {
+    if upload.youtube_id.is_none() {
+        return Err("waits until YouTube has the video: press Refresh later".into());
+    }
+    if let Release::Scheduled { at } = &upload.release {
+        if now < *at {
+            return Err(format!(
+                "goes on after the release at {}: press Refresh then",
+                at.format("%Y-%m-%d %H:%M UTC")
+            ));
+        }
+    }
+    upload
+        .visibility
+        .clone()
+        .ok_or_else(|| "waits until YouTube says who can see the video: press Refresh later".into())
+}
+
+/// Puts the English title and description on the video (SUB-1). Zernio's v1 post can't carry
+/// them, so they go as an edit once the video is on YouTube; until then the upload says why it
+/// waits, and Refresh tries again.
+fn send_english(
+    client: &zernio::Client,
+    upload: &mut Upload,
+    english: Option<&english::English>,
+    now: DateTime<Utc>,
+) {
+    let (Some(english), Some(spoken), Some(post_id)) =
+        (english, upload.spoken.clone(), upload.post_id.clone())
+    else {
+        return;
+    };
+    if upload.place != Place::Youtube || upload.english.as_deref() == Some("sent") {
+        return;
+    }
+    let visibility = match english_ready(upload, now) {
+        Ok(v) => v,
+        Err(why) => {
+            upload.english = Some(why);
+            return;
+        }
+    };
+    let edit = zernio::LanguageEdit {
+        account: &upload.channel,
+        spoken: &spoken,
+        title: english.title.trim(),
+        description: &english.description,
+        visibility: &visibility,
+    };
+    upload.english = Some(
+        match client.edit_languages(&post_id, &edit, &format!("{}-{}", upload.key, english::TO)) {
+            Ok(()) => "sent".into(),
+            Err(e) => format!("failed: {e}. Press Refresh to try again"),
+        },
+    );
 }
 
 /// Reads an upload's status again from Zernio.
@@ -883,6 +1018,10 @@ pub fn refresh(root: &Path, client: &zernio::Client, id: &str) -> Result<Upload,
         .ok_or("Zernio never answered this upload: upload it again, it won't be posted twice")?;
     let post = client.post(&post_id)?;
     apply_post(&mut upload, &post);
+    if upload.english.as_deref().is_some_and(|e| e != "sent") {
+        let english = package(root, &upload.target).english;
+        send_english(client, &mut upload, english.as_ref(), Utc::now());
+    }
     record(root, &upload)?;
     Ok(upload)
 }
@@ -900,6 +1039,8 @@ mod tests {
         lose_reply: Mutex<bool>,
         /// The description each post carried.
         contents: Mutex<Vec<String>>,
+        /// Every request with a body: its URL and body.
+        bodies: Mutex<Vec<(String, Value)>>,
     }
 
     impl Http for Fake {
@@ -911,6 +1052,13 @@ mod tests {
             key: Option<&str>,
         ) -> Result<(u16, Value), String> {
             self.calls.lock().push(format!("{method} {url}"));
+            if let Some(body) = body {
+                self.bodies.lock().push((url.to_string(), body.clone()));
+            }
+            if url.ends_with("/edits") {
+                assert!(key.is_some());
+                return Ok((202, json!({ "id": "job_1", "status": "queued" })));
+            }
             if url.ends_with("/media/presign") {
                 let name = body.unwrap()["filename"].as_str().unwrap().to_string();
                 return Ok((
@@ -1466,6 +1614,209 @@ mod tests {
 
     /// STU-10: one short goes to three places, each its own post with its own caption and key;
     /// a second press posts none of them again.
+    fn greek_tracks() -> Vec<english::Track> {
+        vec![
+            english::Track {
+                language: "el".into(),
+                srt: "1\r\n00:00:00,000 --> 00:00:01,000\r\nΓεια\r\n\r\n".into(),
+            },
+            english::Track {
+                language: "en".into(),
+                srt: "1\r\n00:00:00,000 --> 00:00:01,000\r\nHi\r\n\r\n".into(),
+            },
+        ]
+    }
+
+    #[test]
+    fn a_greek_video_goes_up_with_both_tracks_and_its_english_title() {
+        let (_dir, root, file) = project();
+        let english = english::English {
+            title: "Vice City map".into(),
+            description: "All of it.".into(),
+        };
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "Ο χάρτης".into(),
+                description: "Όλος.".into(),
+                english: Some(english),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        let to = Destination {
+            place: Place::Youtube,
+            account: "ch1",
+            facts: places::Facts::default(),
+            subtitles: greek_tracks(),
+        };
+        let now = Utc::now();
+        let up = upload_to(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Private,
+            &to,
+            "28",
+            now,
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(up.spoken.as_deref(), Some("el"));
+        assert_eq!(up.english.as_deref(), Some("sent"));
+        let bodies = fake.bodies.lock();
+        let names: Vec<&str> = bodies
+            .iter()
+            .filter(|(u, _)| u.ends_with("/media/presign"))
+            .map(|(_, b)| b["filename"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["video.mp4", "video.el.srt", "video.en.srt"]);
+        let types: Vec<&str> = bodies
+            .iter()
+            .filter(|(u, _)| u.ends_with("/media/presign"))
+            .map(|(_, b)| b["contentType"].as_str().unwrap())
+            .collect();
+        assert_eq!(types[1], "application/x-subrip");
+        let post = &bodies
+            .iter()
+            .find(|(u, _)| u.ends_with("/v1/posts"))
+            .unwrap()
+            .1;
+        assert_eq!(
+            post["mediaItems"][0]["subtitles"],
+            json!([
+                { "url": "https://cdn/video.el.srt", "language": "el" },
+                { "url": "https://cdn/video.en.srt", "language": "en" }
+            ])
+        );
+        let data = &post["platforms"][0]["platformSpecificData"];
+        assert_eq!(data["defaultLanguage"], "el");
+        assert_eq!(data["defaultAudioLanguage"], "el");
+        // v1 has no field for the English title: it goes as a v2 edit, keeping who can see it.
+        let (url, edit) = bodies.iter().find(|(u, _)| u.ends_with("/edits")).unwrap();
+        assert_eq!(url, "https://api.zernio.com/v2/posts/p1/edits");
+        assert_eq!(edit["accountId"], "ch1");
+        assert_eq!(edit["platformOptions"]["visibility"], "private");
+        assert_eq!(edit["platformOptions"]["defaultLanguage"], "el");
+        assert_eq!(
+            edit["platformOptions"]["localizations"],
+            json!({ "en": { "title": "Vice City map", "description": "All of it." } })
+        );
+    }
+
+    #[test]
+    fn a_scheduled_video_gets_its_english_title_only_after_its_release() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "Ο χάρτης".into(),
+                description: "Όλος.".into(),
+                english: Some(english::English {
+                    title: "Vice City map".into(),
+                    description: "All of it.".into(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        let to = Destination {
+            place: Place::Youtube,
+            account: "ch1",
+            facts: places::Facts::default(),
+            subtitles: greek_tracks(),
+        };
+        let now = Utc::now();
+        let at = now + chrono::Duration::hours(2);
+        let up = upload_to(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Scheduled { at },
+            &to,
+            "28",
+            now,
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        assert!(up.english.as_deref().unwrap().contains("after the release"));
+        assert!(!fake.calls.lock().iter().any(|c| c.ends_with("/edits")));
+        // After the release, Refresh sends it with the visibility YouTube says.
+        let mut later = up.clone();
+        later.visibility = Some("public".into());
+        send_english(
+            &client,
+            &mut later,
+            package(&root, "video").english.as_ref(),
+            at + chrono::Duration::minutes(1),
+        );
+        assert_eq!(later.english.as_deref(), Some("sent"));
+        let bodies = fake.bodies.lock();
+        let edit = &bodies
+            .iter()
+            .find(|(u, _)| u.ends_with("/edits"))
+            .unwrap()
+            .1;
+        assert_eq!(edit["platformOptions"]["visibility"], "public");
+    }
+
+    #[test]
+    fn without_subtitles_nothing_about_languages_is_sent() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "My video".into(),
+                description: "What it shows".into(),
+                // An English title alone, with no tracks made, stays home.
+                english: Some(english::English {
+                    title: "x".into(),
+                    description: String::new(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        let up = upload(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Private,
+            "ch1",
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        assert_eq!(up.english, None);
+        let bodies = fake.bodies.lock();
+        let post = &bodies
+            .iter()
+            .find(|(u, _)| u.ends_with("/v1/posts"))
+            .unwrap()
+            .1;
+        assert!(post["mediaItems"][0].get("subtitles").is_none());
+        assert!(post["platforms"][0]["platformSpecificData"]
+            .get("defaultLanguage")
+            .is_none());
+        assert!(!fake.calls.lock().iter().any(|c| c.ends_with("/edits")));
+    }
+
     #[test]
     fn one_short_goes_to_three_places() {
         let (_dir, root, file) = project();
@@ -1496,6 +1847,7 @@ mod tests {
                 place,
                 account,
                 facts,
+                subtitles: Vec::new(),
             };
             upload_to(
                 &root,
@@ -1553,6 +1905,7 @@ mod tests {
                 duration_us: Some(700_000_000),
                 ..facts
             },
+            subtitles: Vec::new(),
         };
         let err = upload_to(
             &root,
