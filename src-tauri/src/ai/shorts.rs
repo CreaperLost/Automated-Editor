@@ -1,6 +1,6 @@
 //! AI clip suggestions: the model reads the time-stamped transcript lines and picks ideas
 //! that work on their own as vertical clips, each from one stretch or a few gathered pieces.
-use super::chapters::{prompt, Line};
+use super::chapters::{format_time, prompt, Line};
 use super::client::JsonModel;
 use serde_json::Value;
 
@@ -173,18 +173,28 @@ pub fn parts(lines: &[Line]) -> Vec<usize> {
     starts
 }
 
+/// What the clip pass found, and the parts of a long video it could not read.
+#[derive(Debug, Default)]
+pub struct Suggested {
+    pub found: Vec<Found>,
+    /// Said to the user when some parts failed, and the clips from the others were kept.
+    pub unread: Option<String>,
+}
+
 /// The ideas in `lines`. A long video is asked a part at a time, `progress` told after each
-/// (parts done, parts in all); a part that finds nothing is no failure.
+/// (parts done, parts in all); a part that finds nothing is no failure. A part whose call fails
+/// is left out and named, so the parts already paid for are kept; Stop ends it at once.
 pub fn suggest(
     model: &mut dyn JsonModel,
     lines: &[Line],
     progress: &mut dyn FnMut(usize, usize),
-) -> Result<Vec<Found>, String> {
+) -> Result<Suggested, String> {
     if lines.len() < 2 {
         return Err("The transcript is too short to pick clips from".into());
     }
     let starts = parts(lines);
     let mut found = Vec::new();
+    let mut failed: Vec<(u64, u64, String)> = Vec::new();
     if starts.len() == 1 {
         let reply = model.complete_json(&system_prompt(WHOLE_PICKS), &prompt(lines))?;
         found = parse_shorts(&reply, lines);
@@ -193,15 +203,38 @@ pub fn suggest(
         for (n, &start) in starts.iter().enumerate() {
             let end = starts.get(n + 1).copied().unwrap_or(lines.len());
             let part = &lines[start..end];
-            let reply = model.complete_json(&picks, &prompt(part))?;
-            found.extend(parse_shorts(&reply, part).into_iter().take(PART_PICKS));
+            match model.complete_json(&picks, &prompt(part)) {
+                Ok(reply) => found.extend(parse_shorts(&reply, part).into_iter().take(PART_PICKS)),
+                Err(why) if why == "Cancelled" => return Err(why),
+                Err(why) => {
+                    failed.push((part[0].edited_us, part[part.len() - 1].edited_end_us, why))
+                }
+            }
             progress(n + 1, starts.len());
         }
     }
+    let unread = (!failed.is_empty()).then(|| {
+        let stretches: Vec<String> = failed
+            .iter()
+            .map(|(a, b, _)| format!("{}-{}", format_time(*a), format_time(*b)))
+            .collect();
+        format!(
+            "{} of {} parts could not be read ({}): {}",
+            failed.len(),
+            starts.len(),
+            stretches.join(", "),
+            failed[0].2
+        )
+    });
     if found.is_empty() {
-        return Err("The AI found no moment that works as a clip on its own".into());
+        // Every part failed: the reason as the provider gave it.
+        if failed.len() == starts.len() {
+            return Err(failed.swap_remove(0).2);
+        }
+        return Err(unread
+            .unwrap_or_else(|| "The AI found no moment that works as a clip on its own".into()));
     }
-    Ok(found)
+    Ok(Suggested { found, unread })
 }
 
 #[cfg(test)]
@@ -352,7 +385,9 @@ mod tests {
         let lines = stream(29);
         assert_eq!(parts(&lines), vec![0]);
         let mut model = PerPart(Vec::new());
-        let found = suggest(&mut model, &lines, &mut |_, _| panic!("one part")).unwrap();
+        let found = suggest(&mut model, &lines, &mut |_, _| panic!("one part"))
+            .unwrap()
+            .found;
         assert_eq!(model.0.len(), 1);
         assert!(model.0[0].contains("Pick up to 5 ideas"));
         assert_eq!(found.len(), 4);
@@ -375,7 +410,9 @@ mod tests {
 
         let mut model = PerPart(Vec::new());
         let mut told = Vec::new();
-        let found = suggest(&mut model, &lines, &mut |done, all| told.push((done, all))).unwrap();
+        let found = suggest(&mut model, &lines, &mut |done, all| told.push((done, all)))
+            .unwrap()
+            .found;
         assert_eq!(told, (1..=6).map(|n| (n, 6)).collect::<Vec<_>>());
         assert!(model.0.iter().all(|p| p.contains("Pick up to 3 ideas")));
         // Three from each part, at the part's own lines, in the stream's time.
@@ -392,5 +429,84 @@ mod tests {
         // 45 minutes: 20, then 25 (the 5 left over is no part of its own).
         let starts = parts(&stream(45));
         assert_eq!(starts.len(), 2, "{starts:?}");
+    }
+
+    /// [`PerPart`], with the calls in `fail` (counted from 0) answering `why`.
+    struct Failing {
+        calls: usize,
+        fail: Vec<usize>,
+        why: &'static str,
+    }
+
+    impl JsonModel for Failing {
+        fn describe(&self) -> String {
+            "test/failing".into()
+        }
+        fn complete_json(&mut self, system: &str, user: &str) -> Result<Value, String> {
+            let call = self.calls;
+            self.calls += 1;
+            if self.fail.contains(&call) {
+                return Err(self.why.into());
+            }
+            PerPart(Vec::new()).complete_json(system, user)
+        }
+    }
+
+    #[test]
+    fn a_failed_part_keeps_the_clips_of_the_others() {
+        let lines = stream(120);
+        let starts = parts(&lines);
+        let mut model = Failing {
+            calls: 0,
+            fail: vec![2, 4],
+            why: "OpenRouter: key limit reached",
+        };
+        let mut told = Vec::new();
+        let got = suggest(&mut model, &lines, &mut |done, all| told.push((done, all))).unwrap();
+        // Every part was asked; the four that answered keep their three clips each.
+        assert_eq!(model.calls, 6);
+        assert_eq!(told.len(), 6);
+        assert_eq!(got.found.len(), 12);
+        let unread = got.unread.unwrap();
+        let third = format_time(lines[starts[2]].edited_us);
+        assert!(
+            unread.starts_with("2 of 6 parts could not be read ("),
+            "{unread}"
+        );
+        assert!(unread.contains(&third), "{unread}");
+        assert!(
+            unread.ends_with("OpenRouter: key limit reached"),
+            "{unread}"
+        );
+    }
+
+    #[test]
+    fn stop_and_a_stream_with_no_part_read_fail() {
+        let lines = stream(120);
+        let mut every = Failing {
+            calls: 0,
+            fail: (0..6).collect(),
+            why: "Could not reach OpenRouter",
+        };
+        let err = suggest(&mut every, &lines, &mut |_, _| {}).unwrap_err();
+        assert_eq!(err, "Could not reach OpenRouter");
+        // Stop ends at once, with nothing kept.
+        let mut stopped = Failing {
+            calls: 0,
+            fail: vec![1],
+            why: "Cancelled",
+        };
+        assert_eq!(
+            suggest(&mut stopped, &lines, &mut |_, _| {}).unwrap_err(),
+            "Cancelled"
+        );
+        assert_eq!(stopped.calls, 2);
+        // A short video read whole fails as before.
+        let mut once = Failing {
+            calls: 0,
+            fail: vec![0],
+            why: "Could not reach OpenRouter",
+        };
+        assert!(suggest(&mut once, &stream(10), &mut |_, _| {}).is_err());
     }
 }
