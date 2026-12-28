@@ -929,6 +929,28 @@ mod tests {
         }
     }
 
+    /// A full card draws the style's own ground behind it (Afterglow's glow, a texture), never
+    /// a flat colour of its own: `aero-light` on its back, or `var(--ground)` there.
+    #[test]
+    fn every_card_draws_the_styles_ground() {
+        for template in all() {
+            let html = template.files[0].1;
+            let Some(at) = html.find("<div id=\"card-back\"") else {
+                continue;
+            };
+            let tag = &html[at..at + html[at..].find('>').unwrap()];
+            let css = html
+                .find("#card-back {")
+                .map(|at| &html[at..at + html[at..].find('}').unwrap()])
+                .unwrap_or("");
+            assert!(
+                tag.contains("aero-light") || css.contains("var(--ground)"),
+                "{} draws a flat back instead of the style's ground",
+                template.name
+            );
+        }
+    }
+
     /// KIT-14: three groups, and what a preset's kinds name is on the Graphics page.
     #[test]
     fn every_graphic_a_preset_names_is_in_its_group() {

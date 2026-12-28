@@ -328,6 +328,9 @@ export stay with the agent and the user.
   `--surface-*`, `--ground`, `--motion-*`) and nothing else (KIT-4 removed the `--look-*` tokens
   and the `background`/`text`/`accent` colour variables); part of the render hash. Find the root by `graphics::root_at` (the attribute with a
   value), never the first `data-composition-id` in the file: the look's selector comes first.
+  A full card's back (`#card-back`) draws the style's ground, usually as `aero-light` (the ground with two
+  soft corner lights), never a flat colour of its own; `every_card_draws_the_styles_ground` guards it
+  (`picture` and `website` were the last flat ones, 28 Dec).
 - **Styles** (`src-tauri/src/style/`): built in (App, GTA 6, Afterglow, Afterglow Orange, Workbench) or app-level
   `<config>/AeroEdits/styles/<name>/` (`style.json`, `design.md`, logo). A style names one of
   each part (`style/parts.rs`, KIT-1): a palette (`parts/colours/<n>.json`: ten roles, a light
