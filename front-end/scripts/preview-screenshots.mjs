@@ -685,6 +685,9 @@ try {
     await page.getByText(/Changed since the last video export/).click();
     await page.getByRole("list", { name: "Changes since the last video export" }).scrollIntoViewIfNeeded();
     await shot("8-export-changes");
+    // Where real viewers left the posted video, beside the AI's guesses (VIEW-1).
+    await page.getByRole("list", { name: "Where real viewers left" }).scrollIntoViewIfNeeded();
+    await shot("8-export-viewers");
     } catch (error) {
       problems.push(`${name}: ${error.message.split("\n").slice(0, 3).join(" / ")}`);
       await shot("failed");

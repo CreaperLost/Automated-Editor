@@ -337,7 +337,7 @@ fn landing(clock: &TimelineMapper, source_us: u64) -> u64 {
 
 /// Where time `old_us` of the exported video plays now: through the recording or video
 /// playing there, else as it was (capped at the end).
-fn old_to_now(was: &EditDocument, now: &EditDocument, old_us: u64) -> u64 {
+pub(crate) fn old_to_now(was: &EditDocument, now: &EditDocument, old_us: u64) -> u64 {
     for asset in was.assets.iter().filter(|a| plays_through(a.kind)) {
         if let Some(source) = was.asset_clock(&asset.id).edited_to_source_us(old_us) {
             if now.asset(&asset.id).is_some() {

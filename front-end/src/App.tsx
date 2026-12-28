@@ -4,6 +4,7 @@ import { listenForProjects, listenForCaptionChanges } from "./lib/windowSync";
 import { startMacMenu } from "./lib/macMenu";
 import { startAgentSync } from "./stores/agentStore";
 import { startNotesSync } from "./stores/notesStore";
+import { startViewersSync } from "./stores/viewersStore";
 import { EditorTopBar } from "./components/navigation/EditorTopBar";
 import { StatusBar } from "./components/navigation/StatusBar";
 import { SideBar } from "./components/navigation/SideBar";
@@ -132,6 +133,7 @@ export const App: React.FC = () => {
   // What connected agents propose, for the Agent panel and the transcript's review list.
   useEffect(() => startAgentSync(), []);
   useEffect(() => startNotesSync(), []);
+  useEffect(() => startViewersSync(), []);
   // An agent opened or created a project: show it as if opened from the menu.
   useEffect(() => {
     return listenTo<{ path: string; project: OpenedProject }>("aeroedits-agent-opened", (payload) => {

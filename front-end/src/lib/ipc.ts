@@ -146,6 +146,7 @@ import {
   PresetRunPlan,
   DeliveryView,
   ExportChangesView,
+  ViewersView,
   StyleRequest,
   GraphicVersioned,
   PresetView,
@@ -441,6 +442,10 @@ export const api = {
   exportDeliveries: (projectHandle: string) => invokeTauri<DeliveryView[]>("export_deliveries", { projectHandle }),
   /** What changed in the edit since the last video export, each at its time in the edit now (DLV-6). */
   exportChanges: (projectHandle: string) => invokeTauri<ExportChangesView>("export_changes", { projectHandle }),
+  /** Where real viewers left the posted video and the retention review's guesses, from what is kept (VIEW-1). */
+  publishViewers: (projectHandle: string) => invokeTauri<ViewersView>("publish_viewers", { projectHandle }),
+  /** Asks YouTube, through Zernio, where viewers left: `link`, else the newest upload of the video. */
+  publishViewersFetch: (projectHandle: string, link?: string) => invokeTauri<ViewersView>("publish_viewers_fetch", { projectHandle, link: link || null }),
   /** Makes an export in the list again from the edit as it is now, beside the old file (queued if one runs). */
   exportAgain: (projectHandle: string, jobId: string) => invokeTauri<void>("export_again", { projectHandle, jobId }),
   /** Takes an export out of the list; its file stays. */

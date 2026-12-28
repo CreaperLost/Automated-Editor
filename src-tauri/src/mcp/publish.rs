@@ -19,7 +19,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         description unless set or `retitle` (about a cent); \
         `upload` with `file` (a finished export), `release` and `places`, only when the user \
         says so, with the release and places they named: a page opens with everything and it \
-        goes up when the user presses the button there; `uploads` reads the status again.",
+        goes up when the user presses the button there; `uploads` reads the status again; \
+        `viewers` (free): where real viewers left the posted video (`link` if not posted here), \
+        beside `check` `retention`'s guesses.",
     schema: schema::<PublishArgs>,
     read_only: false,
     run: publish,
@@ -35,6 +37,7 @@ pub enum PublishOp {
     Upload,
     Uploads,
     Keywords,
+    Viewers,
     English,
 }
 
@@ -71,6 +74,9 @@ pub struct PublishArgs {
     /// keywords: the word or phrase to start from.
     #[serde(default)]
     pub seed: Option<String>,
+    /// viewers: its YouTube link.
+    #[serde(default)]
+    pub link: Option<String>,
     /// upload: youtube (default), tiktok, instagram (9:16 only).
     #[serde(default)]
     pub places: Vec<Place>,
@@ -433,6 +439,11 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
                 "{lines}\n({} through Treg.)",
                 crate::faceless::treg::dollars(cost)
             ))
+        }
+        PublishOp::Viewers => {
+            let view = pc::viewers_fetch_impl(ctx.state, handle, args.link)?;
+            ctx.host.viewers_changed();
+            text(crate::publish::viewers::text(&view))
         }
         PublishOp::English => {
             let made = pc::publish_english_impl(ctx.state, handle, target, args.retitle)?;

@@ -1486,6 +1486,42 @@ export interface ExportChange {
 }
 
 /** What changed in the edit since the last video export, in time order. */
+/** A place many real viewers left the posted video, where it plays in the edit now (VIEW-1). */
+export interface ViewerMark {
+  startUs: number;
+  endUs: number;
+  /** In the posted video. */
+  videoStartUs: number;
+  videoEndUs: number;
+  leftPercent: number;
+  fromPercent: number;
+  toPercent: number;
+  words: string;
+  /** The retention review's guess at the same place. */
+  guessed?: string;
+}
+
+/** A place the retention review guessed viewers would leave, in the edit now. */
+export interface ViewerGuess {
+  startUs: number;
+  endUs: number;
+  kind: string;
+  why: string;
+  words: string;
+  /** Whether real viewers left there; missing until a posted video is read. */
+  right?: boolean;
+}
+
+export interface ViewersView {
+  youtubeId?: string;
+  title: string;
+  fetchedAt?: string;
+  marks: ViewerMark[];
+  guesses: ViewerGuess[];
+  againstSimilar?: string;
+  notes: string[];
+}
+
 export interface ExportChangesView {
   /** No video export has kept its edit yet. */
   noneYet: boolean;

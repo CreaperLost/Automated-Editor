@@ -7,6 +7,7 @@ pub mod drawings;
 pub mod english;
 pub mod generate;
 pub mod places;
+pub mod viewers;
 pub mod zernio;
 
 pub use places::Place;

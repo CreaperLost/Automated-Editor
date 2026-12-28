@@ -11,6 +11,7 @@ import { DeliveryList, type Deliveries } from "./DeliveryList";
 import { activeExport, finishedFile } from "../../lib/exportTargets";
 import { exportShorts, useShortsStore } from "../../stores/shortsStore";
 import { ChangesSinceExport } from "./ChangesSinceExport";
+import { WhereViewersLeft } from "./WhereViewersLeft";
 import { SpendSummary } from "./SpendSummary";
 import { ExportLog } from "./ExportLog";
 import { Button, Segmented, cn } from "../ui";
@@ -371,6 +372,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
               }
             />
           )}
+          {!short && <WhereViewersLeft onShow={goTo} />}
           <fieldset disabled={exporting} className="space-y-5 min-w-0 disabled:opacity-60">
               <button
                 type="button"
