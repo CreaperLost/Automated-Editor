@@ -1084,7 +1084,8 @@ fn zooms_needed(length: u64, most: u64) -> usize {
 }
 
 /// Snap zooms that leave no part of the still stretch `span` longer than `most`: evenly
-/// spaced, each moved onto the nearest word starting near it, none under a graphic and none
+/// spaced, each moved onto the nearest word starting near it where that still leaves no part
+/// longer than `most`, none under a graphic and none
 /// over the preset's zooms a minute (`taken` holds the zooms there are, and gets these).
 fn still_zooms(
     document: &EditDocument,
@@ -1099,14 +1100,26 @@ fn still_zooms(
     let step = (stop - start) / (n as u64 + 1);
     let mut next = document.clone();
     let mut effects = Vec::new();
+    // Where the last change is: a zoom moved onto a word must still leave no part longer
+    // than `most`, before it or for the zooms after it, and never start on the one before.
+    let mut previous = start;
     for k in 1..=n as u64 {
         let even = start + k * step;
-        let at = words
-            .iter()
-            .copied()
-            .filter(|&w| w > start && w.abs_diff(even) <= STILL_ZOOM_REACH_US)
-            .min_by_key(|&w| w.abs_diff(even))
-            .unwrap_or(even);
+        let after = n as u64 - k;
+        let earliest = (previous + STILL_ZOOM_US)
+            .max(even.saturating_sub(STILL_ZOOM_REACH_US))
+            .max(stop.saturating_sub((after + 1) * most));
+        let latest = (previous + most).min(even + STILL_ZOOM_REACH_US);
+        let at = if earliest > latest {
+            even
+        } else {
+            words
+                .iter()
+                .copied()
+                .filter(|&w| (earliest..=latest).contains(&w))
+                .min_by_key(|&w| w.abs_diff(even))
+                .unwrap_or(even.clamp(earliest, latest))
+        };
         let until = at + STILL_ZOOM_US;
         if until >= stop || crate::hype::in_graphic(document, at) {
             continue;
@@ -1144,6 +1157,7 @@ fn still_zooms(
         next.effects.push(effect.clone());
         taken.push(at);
         effects.push(effect);
+        previous = at;
     }
     effects
 }
@@ -2475,6 +2489,53 @@ mod tests {
             .iter()
             .filter(|f| f.kind == Kind::NothingChanges)
             .all(|f| f.fix.is_none()));
+    }
+
+    #[test]
+    fn zooms_moved_onto_words_still_leave_no_stretch_too_long() {
+        // 9 s with no change wants two zooms (at 3 s and 6 s); the one word, at 4.5 s, is in
+        // reach of both. Moving both onto it made one zoom twice and left 4.5 s still.
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("look", 4500, 4800)]);
+        let mut doc = document(9);
+        doc.preset = crate::preset::GTA6.into();
+        let report = run(dir.path(), &doc, &[]);
+        let still: Vec<&Finding> = report
+            .findings
+            .iter()
+            .filter(|f| f.kind == Kind::NothingChanges)
+            .collect();
+        assert_eq!(still.len(), 1, "{:?}", report.findings);
+        let Some(Fix::AddEffects { effects }) = still[0].fix.clone() else {
+            panic!("no zooms offered: {:?}", still[0]);
+        };
+        assert_eq!(effects.len(), 2, "{effects:?}");
+        assert_ne!(effects[0].start_us, effects[1].start_us);
+        doc.effects = effects;
+        let gaps = longer_gaps(&picture_changes(&doc), 9 * S, 4 * S);
+        assert!(gaps.is_empty(), "{gaps:?}");
+    }
+
+    #[test]
+    fn a_zoom_moves_onto_a_word_when_there_is_room() {
+        // 10 s wants two zooms (even at 3.3 s and 6.7 s); a word at 3.6 s is close enough to
+        // take without leaving more than 4 s still. At 12 s the zooms must be at 4 s and 8 s.
+        let dir = tempfile::tempdir().unwrap();
+        save_words(dir.path(), &[("look", 3600, 3900)]);
+        let mut doc = document(10);
+        doc.preset = crate::preset::GTA6.into();
+        let report = run(dir.path(), &doc, &[]);
+        let still = report
+            .findings
+            .iter()
+            .find(|f| f.kind == Kind::NothingChanges)
+            .unwrap();
+        let Some(Fix::AddEffects { effects }) = still.fix.clone() else {
+            panic!("no zooms offered: {still:?}");
+        };
+        assert_eq!(effects[0].start_us, 3600 * MS, "{effects:?}");
+        doc.effects = effects;
+        assert!(longer_gaps(&picture_changes(&doc), 10 * S, 4 * S).is_empty());
     }
 
     fn kinds(report: &CheckReport) -> Vec<Kind> {
