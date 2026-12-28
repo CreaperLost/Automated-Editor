@@ -8,6 +8,10 @@ test("numbers read the way the agent's answers write them", () => {
   assert.equal(viewsText(246_000), "246K");
   assert.equal(viewsText(1_234), "1.2K");
   assert.equal(viewsText(undefined), "views not known");
+  assert.equal(viewsText(999_700), "1.0M");
+  assert.equal(viewsText(999_400), "999K");
+  assert.equal(viewsText(9_970), "10K");
+  assert.equal(viewsText(9_940), "9.9K");
   assert.equal(timesText(27.94), "28×");
   assert.equal(timesText(2.46), "2.5×");
   assert.equal(timesText(undefined), "–");
