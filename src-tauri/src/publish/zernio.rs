@@ -109,6 +109,7 @@ fn error_text(label: &str, status: u16, reply: &Value) -> String {
         401 | 403 => "Zernio refused the key: make a new one in the Zernio dashboard and paste it in Accounts".into(),
         402 => "Zernio says the plan does not cover this (HTTP 402)".into(),
         429 => "Zernio is rate limiting: try again in a minute".into(),
+        412 => "Zernio may not read this channel's YouTube numbers yet: in the Zernio dashboard, connect YouTube again and allow analytics".into(),
         _ => {
             let detail = reply
                 .get("error")
@@ -368,6 +369,23 @@ impl Client<'_> {
             None,
         )?;
         Ok(reply["posts"].as_array().cloned().unwrap_or_default())
+    }
+}
+
+impl Client<'_> {
+    /// YouTube's audience retention of one of the account's videos, over its whole life (VIEW-1).
+    pub fn retention(&self, account: &str, youtube_id: &str) -> Result<Value, String> {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("videoId", youtube_id)
+            .append_pair("accountId", account)
+            .finish();
+        self.call(
+            "Reading where viewers left",
+            "GET",
+            &format!("/analytics/youtube/video-retention?{query}"),
+            None,
+            None,
+        )
     }
 }
 

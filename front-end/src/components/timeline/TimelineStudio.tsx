@@ -49,6 +49,7 @@ import { useTimeline } from "../../hooks/useTimeline";
 import { ClipWaveform, RunWaveform } from "../waveform/ClipWaveform";
 import { MEDIA_DRAG_TYPE, currentMediaDrag } from "../media/MediaPanel";
 import { placedChapters } from "../chapters/ChaptersPanel";
+import { ViewerMarks } from "./ViewerMarks";
 import { api } from "../../lib/ipc";
 import { pausePlayback, playRange, shuttleForward } from "../../lib/playbackControl";
 import { newShortFromRange } from "../../stores/shortsStore";
@@ -2532,6 +2533,8 @@ export const TimelineStudio: React.FC = () => {
                     <span className="absolute top-0.5 left-1 max-w-[180px] truncate rounded-sm bg-studio-700 px-1.5 text-meta text-studio-100">{chapter.title}</span>
                   </div>
                 ))}
+                {/* Where real viewers left the posted video, and the AI's guesses (VIEW-1) */}
+                {!openedProject?.shortView && <ViewerMarks pct={pct} onSeek={seekToUs} />}
                 {/* Markers: click one to go there; M at the playhead removes it */}
                 {placedMarkers.map((m) => (
                   <button

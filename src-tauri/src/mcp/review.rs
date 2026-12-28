@@ -186,6 +186,10 @@ pub(super) fn retention(ctx: &Ctx) -> Result<Vec<Output>, String> {
         &sounds.join(", "),
     );
     let points = found?;
+    // Kept, so the timeline shows them beside where real viewers left (VIEW-1).
+    let guesses = crate::publish::viewers::guesses_of(&points, &lines, revision);
+    let _ = crate::publish::viewers::save_guesses(&root, &guesses);
+    ctx.host.viewers_changed();
     if points.is_empty() {
         return text("The AI pass found no place a viewer is likely to leave.");
     }

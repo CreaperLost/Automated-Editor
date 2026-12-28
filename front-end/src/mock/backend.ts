@@ -292,6 +292,23 @@ function presets(): unknown {
 }
 
 /** Settings › Characters (GEN-2). */
+/** VIEW-1 on the 6 s smoke edit: two real drops, one the AI guessed, one guess where viewers stayed. */
+const VIEWERS = {
+  youtubeId: "abcdefghijk",
+  title: "Smoke: set up the project",
+  fetchedAt: "2026-12-28 17:40 UTC",
+  againstSimilar: "about as well as videos of its length",
+  marks: [
+    { startUs: 1_800_000, endUs: 2_400_000, videoStartUs: 1_800_000, videoEndUs: 2_400_000, leftPercent: 18, fromPercent: 82, toPercent: 64, words: "then we wait for the install to finish", guessed: "slow opening" },
+    { startUs: 4_100_000, endUs: 4_600_000, videoStartUs: 4_100_000, videoEndUs: 4_600_000, leftPercent: 7, fromPercent: 61, toPercent: 54, words: "open the settings page" },
+  ],
+  guesses: [
+    { startUs: 1_500_000, endUs: 2_500_000, kind: "slow opening", why: "The result shows only after the install.", words: "then we wait for the install", right: true },
+    { startUs: 3_000_000, endUs: 3_600_000, kind: "tangent", why: "A side story about the old version.", words: "back in the old version", right: false },
+  ],
+  notes: [],
+};
+
 const CHARACTERS = [
   {
     id: "mara",
@@ -986,6 +1003,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "project_plan_steps") return { projectHandle: args.projectHandle, items: agentScene === "off" ? [] : PLAN };
   if (cmd === "export_deliveries") return [CHECKED_EXPORT, CLIP_EXPORT];
   if (cmd === "export_changes") return CHANGES;
+  if (cmd === "publish_viewers" || cmd === "publish_viewers_fetch") return VIEWERS;
   if (cmd === "project_history") return { ...structuredClone(HISTORY), projectHandle: args.projectHandle };
   if (cmd === "graphic_live_waiting") return [];
   if (cmd === "export_playable") return null;

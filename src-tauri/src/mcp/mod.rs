@@ -89,6 +89,9 @@ pub trait Host: Send + Sync + 'static {
     fn graphic_updated(&self, _id: &str, _name: &str) {}
     /// The agent wrote `_target`'s title, description, tags or thumbnail: the Export page shows it.
     fn package_changed(&self, _target: &str) {}
+    /// The retention review's guesses or a posted video's retention changed: the timeline's
+    /// marks reload (VIEW-1).
+    fn viewers_changed(&self) {}
     /// The agent wants to upload: the page to look it over opens (PUB-4).
     fn upload_asked(&self, _ask: &crate::commands::publish::UploadAsk) {}
     /// Accept proposals as they arrive.
@@ -1726,7 +1729,8 @@ mod tests {
         // 27 Dec (AUTO-4): `library` music `op: score` and its `moods`, 57,887; 57,900.
         // 27 Dec (STU-9): `create` `channel`; 58,000.
         // 28 Dec (SUB-1): `publish` `english`, `retitle` and `package.english`, 58,453; 58,500.
+        // 28 Dec (VIEW-1): `publish` `viewers` and `link`; 58,700.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 58_500, "the tool list grew to {size} characters");
+        assert!(size < 58_700, "the tool list grew to {size} characters");
     }
 }
