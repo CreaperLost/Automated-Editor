@@ -92,9 +92,24 @@ impl Rect {
     }
 }
 
-/// `url` if it is a public web address: http or https, a host name that is not this computer
-/// or a private network's.
+/// `url` if it is a public web address: http or https, a host that is not this computer or a
+/// private network's, by its name and by every address the name stands for.
 pub fn public_address(url: &str) -> Result<url::Url, String> {
+    public_address_by(url, |host| {
+        use std::net::ToSocketAddrs;
+        // A name that can't be looked up is left to the browser, which says so.
+        (host, 80)
+            .to_socket_addrs()
+            .map(|found| found.map(|a| a.ip()).collect())
+            .unwrap_or_default()
+    })
+}
+
+/// [`public_address`] with the name lookup given.
+fn public_address_by(
+    url: &str,
+    look_up: impl Fn(&str) -> Vec<std::net::IpAddr>,
+) -> Result<url::Url, String> {
     let parsed = url::Url::parse(url.trim()).map_err(|_| format!("{url} is not a web address"))?;
     if !matches!(parsed.scheme(), "http" | "https") {
         return Err(format!("{url} is not a web page (http or https)"));
@@ -103,12 +118,14 @@ pub fn public_address(url: &str) -> Result<url::Url, String> {
         None => true,
         Some(url::Host::Domain(host)) => {
             let host = host.to_ascii_lowercase();
-            host == "localhost" || host.ends_with(".local") || host.ends_with(".localhost")
+            host == "localhost"
+                || host.ends_with(".local")
+                || host.ends_with(".localhost")
+                || host.ends_with(".internal")
+                || look_up(&host).into_iter().any(private_ip)
         }
-        Some(url::Host::Ipv4(ip)) => {
-            ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_unspecified()
-        }
-        Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unspecified(),
+        Some(url::Host::Ipv4(ip)) => private_ip(ip.into()),
+        Some(url::Host::Ipv6(ip)) => private_ip(ip.into()),
     };
     if private {
         return Err(format!(
@@ -116,6 +133,34 @@ pub fn public_address(url: &str) -> Result<url::Url, String> {
         ));
     }
     Ok(parsed)
+}
+
+/// An address of this computer or a private network: loopback, private, shared (carrier),
+/// link-local, unspecified or broadcast; IPv6 unique-local and link-local; an IPv4 address
+/// written as IPv6.
+pub fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, ..] = ip.octets();
+            ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_unspecified()
+                || ip.is_broadcast()
+                || a == 0
+                || (a == 100 && (64..128).contains(&b))
+        }
+        std::net::IpAddr::V6(ip) => {
+            if let Some(v4) = ip.to_ipv4_mapped() {
+                return private_ip(v4.into());
+            }
+            let first = ip.segments()[0];
+            ip.is_loopback()
+                || ip.is_unspecified()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+        }
+    }
 }
 
 /// The address as the window's bar shows it: no `https://`, no `www.`, no ending slash.
@@ -471,15 +516,37 @@ mod tests {
 
     #[test]
     fn only_public_pages_come_in() {
-        assert!(public_address("https://example.com/a").is_ok());
+        // Names looked up as a fake resolver says, so the test needs no network.
+        let look_up = |host: &str| -> Vec<std::net::IpAddr> {
+            match host {
+                "example.com" => vec!["93.184.215.14".parse().unwrap()],
+                "home.example.net" => vec!["8.8.8.8".parse().unwrap(), "10.0.0.1".parse().unwrap()],
+                "me.example.org" => vec!["::1".parse().unwrap()],
+                _ => Vec::new(),
+            }
+        };
+        assert!(public_address_by("https://example.com/a", look_up).is_ok());
+        // A name that can't be looked up is left to the browser.
+        assert!(public_address_by("https://unknown.example/", look_up).is_ok());
+        assert!(public_address_by("http://[2606:4700::1111]/", look_up).is_ok());
         for refused in [
             "file:///etc/passwd",
             "http://localhost:3000",
             "http://192.168.1.4/admin",
             "http://127.0.0.1/",
+            "http://2130706433/",
+            "http://0.0.0.0/",
+            "http://100.100.1.1/",
+            "http://169.254.169.254/latest",
+            "http://[::ffff:192.168.1.1]/",
+            "http://[fd12:3456::1]/",
+            "http://[fe80::1]/",
+            "http://router.internal/",
+            "https://home.example.net/",
+            "https://me.example.org/",
             "not an address",
         ] {
-            assert!(public_address(refused).is_err(), "{refused}");
+            assert!(public_address_by(refused, look_up).is_err(), "{refused}");
         }
     }
 
