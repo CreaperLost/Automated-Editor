@@ -188,6 +188,8 @@ Kinds: documentary, mini-drama, stickman, 3D or blocky game. The base, [genres](
 - <a id="gen-5"></a>**GEN-5 (M/L):** the first new kind from start to end. Suggested: stickman, then documentary. A blocky look
   uses our own characters, never a game's. The built-in presets Stickman short and Stickman long are
   [made](architecture.md#gen-5-stickman-presets); a stickman video from start to end waits for George's references.
+  Tried in the cloud on 28 Dec with the draft voice: it runs from script to `check`. Noted for the look: a `close up` at 9:16 puts
+  the legs under the platform's bars, so `check` warns there (`graphic_under_platform_ui`).
 
 ## Aero Studio, thumbnails and publishing
 

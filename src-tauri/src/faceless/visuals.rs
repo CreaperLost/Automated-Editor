@@ -426,7 +426,13 @@ pub fn judge(
             || words
                 .iter()
                 .any(|(t, _)| t.abs_diff(beat.start_us) <= ON_WORD_US);
-        if !on_word {
+        // A shot maker's shot that follows the one before is a cut inside its scene (`op: shots`
+        // places them back to back): it needs no word of its own.
+        let cut = super::shots::maker_of(beat.template.as_deref()) != "graphics"
+            && beats.iter().any(|o| {
+                o.end_us.abs_diff(beat.start_us) <= ON_WORD_US && o.start_us < beat.start_us
+            });
+        if !on_word && !cut {
             notes.push(format!(
                 "\"{}\" starts at {} between words: anchor it on the word it shows (`atWord`).",
                 beat.name,
@@ -472,7 +478,11 @@ pub fn judge(
             .iter()
             .take_while(|b| b.template.as_deref() == kind)
             .count();
-        if let Some(a) = kind.filter(|a| *a != "blank" && run > 1) {
+        // Another kind is only worth asking for where the genre has one: the graphics have many
+        // templates, a stickman genre only its figures.
+        let maker = super::shots::maker_of(kind);
+        let other = maker == "graphics" || genre.shot_makers.iter().any(|m| m != maker);
+        if let Some(a) = kind.filter(|a| *a != "blank" && run > 1 && other) {
             let count = match run {
                 2 => "Two".to_string(),
                 3 => "Three".to_string(),
@@ -491,7 +501,10 @@ pub fn judge(
         .collect();
     kinds.sort_unstable();
     kinds.dedup();
-    if format == Format::Long && kinds.len() < LONG_KINDS {
+    if format == Format::Long
+        && kinds.len() < LONG_KINDS
+        && genre.shot_makers.iter().any(|m| m == "graphics")
+    {
         notes.push(format!(
             "A long video uses at least {LONG_KINDS} kinds of graphic; this one has {}.",
             kinds.len()
@@ -714,6 +727,45 @@ mod tests {
         ]);
         assert_eq!(over.len(), 1, "{over:?}");
         assert!(over[0].starts_with("Two key-point graphics in a row at 0:06.0"));
+    }
+
+    /// GEN-5 dogfood: a stickman genre's figures in a row are its shots, not a lack of variety;
+    /// a cut between two of them needs no word; a long one isn't asked for six kinds.
+    #[test]
+    fn a_stickman_genres_shots_in_a_row_are_not_noted() {
+        let stickman = crate::faceless::stickman::TEMPLATE;
+        let genre = Genre {
+            shot_makers: vec!["stickman".into()],
+            pace: [2.0, 4.0],
+            ..Genre::default()
+        };
+        let beats = vec![
+            beat("a", stickman, 0, 3),
+            beat("b", stickman, 3, 6),
+            beat("c", stickman, 6, 9),
+        ];
+        let at = words(&[0, 6]);
+        for format in [Format::Short, Format::Long] {
+            let (_, notes) = judge(&beats, &at, 9_000_000, format, RULE, &genre);
+            let all = notes.join("\n");
+            assert!(!all.contains("in a row"), "{all}");
+            assert!(!all.contains("between words"), "{all}");
+            assert!(!all.contains("kinds of graphic"), "{all}");
+        }
+        // Where the genre has another maker, the run is still noted, and a lone shot off its
+        // word still is.
+        let both = Genre {
+            shot_makers: vec!["stickman".into(), "still".into()],
+            ..genre.clone()
+        };
+        let gap = vec![beat("a", stickman, 0, 3), beat("b", stickman, 4, 6)];
+        let (_, notes) = judge(&gap, &at, 6_000_000, Format::Short, RULE, &both);
+        let all = notes.join("\n");
+        assert!(all.contains("Two stickman graphics in a row"), "{all}");
+        assert!(
+            all.contains("\"b\" starts at 0:04.0 between words"),
+            "{all}"
+        );
     }
 
     /// GEN-3: the hold, the shortest shot and the makers come from the genre.
