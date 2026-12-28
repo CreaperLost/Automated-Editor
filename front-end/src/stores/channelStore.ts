@@ -24,6 +24,8 @@ interface ChannelStore {
   pick: (id: string) => void;
   save: (channel: StudioChannel) => Promise<StudioChannel[]>;
   remove: (id: string) => Promise<void>;
+  /** Yes or no to a name waiting on channel `id`'s names list. */
+  answerName: (id: string, name: string, yes: boolean) => Promise<StudioChannel[]>;
 }
 
 /** The channels (STU-9) and the one picked: Home, Ideas and a new video follow it. */
@@ -50,6 +52,11 @@ export const useChannels = create<ChannelStore>((set, get) => ({
   },
   save: async (channel) => {
     const channels = await api.channelSave(channel);
+    set({ channels });
+    return channels;
+  },
+  answerName: async (id, name, yes) => {
+    const channels = await api.channelNameAnswer(id, name, yes);
     set({ channels });
     return channels;
   },

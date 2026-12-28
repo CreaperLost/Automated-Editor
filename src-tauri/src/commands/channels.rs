@@ -15,6 +15,11 @@ pub fn channel_save_impl(channel: Channel) -> Result<Vec<Channel>, String> {
     channels::save(&config(), channel)
 }
 
+/// The user's answer to a name waiting on channel `id`'s names list.
+pub fn channel_name_answer_impl(id: &str, name: &str, yes: bool) -> Result<Vec<Channel>, String> {
+    crate::names::answer(&config(), id, name, yes)
+}
+
 pub fn channel_remove_impl(id: &str) -> Result<Vec<Channel>, String> {
     channels::remove(&config(), id)
 }

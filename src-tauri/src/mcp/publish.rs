@@ -295,7 +295,14 @@ fn publish(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             let view = pc::publish_package_save_impl(ctx.state, handle, target, package)?;
             pc::publish_mark_agent_impl(ctx.state, handle, &view.target, &changed)?;
             ctx.host.package_changed(&view.target);
-            text(format!("Saved. {}", describe(&view)))
+            let mut out = format!("Saved. {}", describe(&view));
+            if !view.respelled.is_empty() {
+                out.push_str(&format!(
+                    "\nSpelled the channel's way: {}.",
+                    view.respelled.join(", ")
+                ));
+            }
+            text(out)
         }
         PublishOp::Thumbnail if args.brief.is_some() => {
             let made = pc::publish_thumbnail_generate_impl(
@@ -575,6 +582,7 @@ mod tests {
             problem: None,
             uploads: vec![],
             chapters: Some(chapters.clone()),
+            respelled: vec![],
             english: None,
         };
         let out = describe_full(&view);

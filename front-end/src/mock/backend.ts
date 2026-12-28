@@ -83,8 +83,21 @@ const HOME_PICTURES: Record<string, string> = { Smoke: frameUrl, "GTA 6: \u03a3\
 
 /** The channels (STU-9), as the first read writes them. */
 let channels = [
-  { id: "the-aero", name: "The Aero", topic: "GTA 6 and myths", language: "el", colour: "#e0533d", preset: "GTA 6", style: "", profile: "gta6", accounts: {} },
-  { id: "aero", name: "Aero", topic: "AI education", language: "en", colour: "#3d8be0", preset: "Tutorial", style: "", accounts: {} },
+  {
+    id: "the-aero", name: "The Aero", topic: "GTA 6 and myths", language: "el", colour: "#e0533d", preset: "GTA 6", style: "", profile: "gta6", accounts: {},
+    names: ["Jason", "Lucia", "Vice City", "Λος Σάντος", "Rockstar"],
+    namesWaiting: [
+      { name: "Leonida Keys", heard: "leonida keys", video: "GTA 6 myths 4" },
+      { name: "Μαϊάμι", heard: "μαιάμι", video: "GTA 6 myths 4" },
+    ],
+    namesRefused: [] as string[],
+  },
+  {
+    id: "aero", name: "Aero", topic: "AI education", language: "en", colour: "#3d8be0", preset: "Tutorial", style: "", accounts: {},
+    names: ["Claude Code", "Codex"],
+    namesWaiting: [] as { name: string; heard: string; video: string }[],
+    namesRefused: [] as string[],
+  },
 ];
 const channelSave = (channel: (typeof channels)[number]) => {
   if (!channel.name.trim()) throw new Error("Give the channel a name");
@@ -931,6 +944,20 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   }
   if (cmd === "channels_list") return structuredClone(channels);
   if (cmd === "channel_save") return channelSave(args.channel as (typeof channels)[number]);
+  if (cmd === "channel_name_answer") {
+    channels = channels.map((c) => {
+      if (c.id !== args.id || !c.namesWaiting) return c;
+      const ask = c.namesWaiting.find((w) => w.name === args.name);
+      if (!ask) throw new Error("That name is not waiting any more");
+      return {
+        ...c,
+        namesWaiting: c.namesWaiting.filter((w) => w !== ask),
+        names: args.yes ? [...c.names, ask.name] : c.names,
+        namesRefused: args.yes ? c.namesRefused : [...c.namesRefused, ask.name],
+      };
+    });
+    return structuredClone(channels);
+  }
   if (cmd === "channel_remove") {
     channels = channels.filter((c) => c.id !== args.id);
     return structuredClone(channels);

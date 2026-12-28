@@ -7614,20 +7614,25 @@ fn transcript_fix(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         }
     }
     // One load and one save for all of a recording's fixes.
+    let mut asked = Vec::new();
     for (key, fixes) in &by_sound {
-        crate::commands::transcript::transcript_set_words_text_impl(
+        asked.extend(crate::commands::transcript::transcript_set_words_text_impl(
             ctx.state,
             &open.handle,
             key,
             fixes,
-        )?;
+        )?);
     }
     ctx.changed_project();
-    text(format!(
+    let mut out = format!(
         "Fixed {}:\n{}",
         plural(lines.len(), "word"),
         lines.join("\n")
-    ))
+    );
+    if let Some(line) = crate::names::noticed_line(&asked) {
+        out.push_str(&format!("\n{line}"));
+    }
+    text(out)
 }
 
 #[derive(Deserialize, JsonSchema)]

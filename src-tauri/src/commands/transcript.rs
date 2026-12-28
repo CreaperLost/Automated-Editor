@@ -152,15 +152,33 @@ fn modify_transcript<T>(
     track_id: &str,
     change: impl FnOnce(&mut crate::transcript::Transcript) -> Result<T, String>,
 ) -> Result<T, String> {
+    modify_transcript_noticing(state, project_handle, track_id, change).map(|(out, _)| out)
+}
+
+/// [`modify_transcript`], and the names it newly asks the user to add to the channel's names
+/// list: words the change wrote that read like a name (NAM-1).
+fn modify_transcript_noticing<T>(
+    state: &AppState,
+    project_handle: &str,
+    track_id: &str,
+    change: impl FnOnce(&mut crate::transcript::Transcript) -> Result<T, String>,
+) -> Result<(T, Vec<String>), String> {
     let _guard = state.command_lock.lock();
     let opened = state.opened_project.lock();
     let reader = opened.as_ref().ok_or("No opened project")?;
     super::require_handle(reader, project_handle)?;
     let mut transcript =
         store::load_transcript(reader.root(), track_id)?.ok_or("Transcribe this track first")?;
+    let before = transcript.words.clone();
     let out = change(&mut transcript)?;
     store::save_transcript(reader.root(), &transcript)?;
-    Ok(out)
+    let found = crate::names::noticed(&before, &transcript.words);
+    let asked = if found.is_empty() {
+        Vec::new()
+    } else {
+        crate::names::notice(&config_dir(), reader.root(), found)
+    };
+    Ok((out, asked))
 }
 
 pub fn transcript_settings_get_impl() -> TranscriptSettingsView {
@@ -243,13 +261,17 @@ pub fn transcript_run_impl(
         .or_else(|| crate::channels::language_of(&dir, &ctx.root))
         .unwrap_or(config.language);
     config.validate()?;
-    // The script's names are spelled its way in this project; the user's own terms come first.
-    // A script that can't be read is no reason not to transcribe.
-    for name in crate::script::load(&ctx.root)
+    // The channel's names list and the script's names are spelled their way in this project;
+    // the user's own terms come first. A script that can't be read is no reason not to
+    // transcribe.
+    let script_names = crate::script::load(&ctx.root)
         .ok()
         .flatten()
         .map(|s| crate::script::names(&s))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    for name in crate::names::of_project(&dir, &ctx.root)
+        .into_iter()
+        .chain(script_names)
     {
         if config.keyterms.len() < 100 && !config.keyterms.contains(&name) {
             config.keyterms.push(name);
@@ -567,19 +589,20 @@ pub fn transcript_set_word_text_impl(
 }
 
 /// Sets the text of several words in one load and save: all of them, or none when one fails.
+/// Returns the names it asked the user to add to the channel's list.
 pub fn transcript_set_words_text_impl(
     state: &AppState,
     project_handle: &str,
     track_id: &str,
     fixes: &[(String, String)],
-) -> Result<(), String> {
-    modify_transcript(state, project_handle, track_id, |t| {
+) -> Result<Vec<String>, String> {
+    let ((), asked) = modify_transcript_noticing(state, project_handle, track_id, |t| {
         fixes
             .iter()
             .try_for_each(|(word_id, text)| t.set_word_text(word_id, text))
     })?;
     refresh_playback(state);
-    Ok(())
+    Ok(asked)
 }
 
 /// Takes the punctuation off every word of the transcript (captions follow).

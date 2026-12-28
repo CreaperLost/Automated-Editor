@@ -204,6 +204,9 @@ pub struct PackageView {
     /// The video's chapters as YouTube reads them in a description, when it has enough.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chapters: Option<String>,
+    /// Names the last save gave the channel's spelling (NAM-1): `"lusia" -> "Lucia"`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub respelled: Vec<String>,
     /// English subtitles, for a video spoken in another language (SUB-1).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub english: Option<EnglishView>,
@@ -265,6 +268,7 @@ fn view(root: &Path, target: &str) -> PackageView {
         package,
         uploads,
         chapters: None,
+        respelled: Vec::new(),
         english: None,
     }
 }
@@ -282,14 +286,19 @@ pub fn publish_package_save_impl(
     state: &AppState,
     project_handle: &str,
     target: String,
-    package: Package,
+    mut package: Package,
 ) -> Result<PackageView, String> {
-    let root = with_root(state, project_handle, |root| {
+    let (root, respelled) = with_root(state, project_handle, |root| {
+        // The channel's names take its spelling, whoever wrote the words.
+        let names = crate::names::of_project(&config(), root);
+        let respelled = crate::names::respell_package(&mut package, &names);
         publish::save_package(root, &target, package)?;
         crate::faceless::sync_package(root)?;
-        Ok(root.to_path_buf())
+        Ok((root.to_path_buf(), respelled))
     })?;
-    Ok(view_with_chapters(state, project_handle, &root, &target))
+    let mut view = view_with_chapters(state, project_handle, &root, &target);
+    view.respelled = respelled;
+    Ok(view)
 }
 
 /// Marks what an agent just set (PUB-4): `fields` of `target`'s package.
