@@ -3,12 +3,49 @@
 // the renderer's packages> <chrome> <address> <picture out> <width> <most height>.
 // Prints one line of JSON: the page's title, its size, and every line of text on it in pixels.
 import { createRequire } from "node:module";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 const [, , base, chrome, address, out, widthArg, mostArg] = process.argv;
 const require = createRequire(base);
 const puppeteer = require("puppeteer-core");
 const width = Number(widthArg) || 1280;
 const most = Number(mostArg) || 6000;
+
+// An address of this computer or a private network (as site.rs's private_ip says).
+function privateIp(ip) {
+  if (isIP(ip) === 4) {
+    const [a, b] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || ip === "255.255.255.255";
+  }
+  const v6 = ip.toLowerCase();
+  const mapped = v6.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (mapped) return privateIp(mapped[1]);
+  // The same written in hex, as URL writes it: ::ffff:c0a8:101.
+  const hex = v6.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (hex) {
+    const [hi, lo] = [parseInt(hex[1], 16), parseInt(hex[2], 16)];
+    return privateIp(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return v6 === "::1" || v6 === "::" || /^f[cd]/.test(v6) || /^fe[89ab]/.test(v6);
+}
+
+// A page the browser is sent to, its first address or a redirect: never this computer's or a
+// private network's, by its name or by what the name stands for.
+async function privatePage(url) {
+  let host;
+  try {
+    const parsed = new URL(url);
+    if (!/^https?:$/.test(parsed.protocol)) return parsed.protocol !== "about:" && parsed.protocol !== "data:";
+    host = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  } catch {
+    return true;
+  }
+  if (host === "localhost" || /\.(local|localhost|internal)$/.test(host)) return true;
+  if (isIP(host)) return privateIp(host);
+  const found = await lookup(host, { all: true }).catch(() => []);
+  return found.some((a) => privateIp(a.address));
+}
 
 const args = ["--hide-scrollbars", "--mute-audio", "--no-first-run"];
 // Chrome refuses its sandbox to root (a Linux server or container).
@@ -23,6 +60,17 @@ try {
   const page = await browser.newPage();
   // No sign-in: a fresh profile with no cookies, as anyone sees the page.
   let answer = null;
+  let refused = null;
+  await page.setRequestInterception(true);
+  page.on("request", async (request) => {
+    if (request.isInterceptResolutionHandled()) return;
+    // Only where the page itself goes (a redirect too): what a public page loads is its own.
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame() && (await privatePage(request.url()))) {
+      refused = request.url();
+      return request.abort("blockedbyclient");
+    }
+    return request.continue();
+  });
   page.on("response", (response) => {
     const request = response.request();
     const status = response.status();
@@ -31,8 +79,10 @@ try {
   });
   await page.goto(address, { waitUntil: "networkidle2", timeout: 45000 }).catch(async (error) => {
     // A page that never goes quiet (ads, live feeds) is taken as it is once loaded.
+    if (refused) return;
     if (!(await page.evaluate(() => document.readyState).catch(() => ""))) throw error;
   });
+  if (refused) throw new Error(`it led to ${refused.slice(0, 120)}, not a public page: only pages anyone can open come in`);
   // An error page (not found, turned away, sign-in wanted) is not the page.
   if (answer && answer.status() >= 400) throw new Error(`the site answered ${answer.status()} ${answer.statusText().slice(0, 80)}`.trim());
   const seen = await page.evaluate(async (most) => {
