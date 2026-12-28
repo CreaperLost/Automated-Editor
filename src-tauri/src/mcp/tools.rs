@@ -850,7 +850,7 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     let asked = args
         .short
         .as_deref()
-        .map(|wanted| super::clips::named(ctx, wanted))
+        .map(|wanted| super::clips::named_or_version(ctx, wanted))
         .transpose()?;
     let stream = args.stream.or_else(|| {
         asked
@@ -878,13 +878,8 @@ fn transcript_get(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             _ => None,
         };
         let short = match (&asked, &one) {
-            (Some(asked), _) => Some(
-                document
-                    .shorts
-                    .iter()
-                    .find(|s| s.id == asked.id)
-                    .ok_or_else(|| format!("No short {}", asked.id))?,
-            ),
+            // As named: a version (VAR-1) is not in the list of shorts.
+            (Some(asked), _) => Some(asked),
             (None, Some((key, false))) => take_of(key),
             _ => None,
         };

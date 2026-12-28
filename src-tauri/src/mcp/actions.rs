@@ -5102,7 +5102,14 @@ fn check_of(ctx: &Ctx, args: CheckArgs) -> Result<Vec<Output>, String> {
                 crate::check::report_text(&report)
             ));
         }
-        let short = short_named(ctx, wanted)?;
+        if fixing && wanted.contains(crate::shorts::VERSION_MARK) {
+            return Err(
+                "A version is built from its clip as it plays: fix the clip (`check` \
+                 with `short` set to the clip and `fix`), then check the version again"
+                    .into(),
+            );
+        }
+        let short = super::clips::named_or_version(ctx, wanted)?;
         if !fixing {
             let report = commands::project_check_whole(ctx.state, before.handle, Some(&short.id))?;
             return text(format!(
@@ -7671,10 +7678,18 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return text(super::pop_words::edit(ctx, &args.pop, &args.unpop)?);
     }
     let open = opened(ctx)?;
+    let listing = args.emphasis.is_empty()
+        && args.split.is_empty()
+        && args.join.is_empty()
+        && args.hide.is_empty();
+    // A version's lines can be listed; they are changed on its clip.
     let picked = args
         .short
         .as_deref()
-        .map(|s| short_named(ctx, s))
+        .map(|s| match listing {
+            true => super::clips::named_or_version(ctx, s),
+            false => short_named(ctx, s),
+        })
         .transpose()?;
     let short = picked.as_ref().map(|s| s.id.clone());
     let track = commands::transcript::project_caption_cues_impl(
@@ -7685,11 +7700,7 @@ fn captions(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     if track.track_id.is_none() {
         return Err("No captions yet: nothing is transcribed.".into());
     }
-    if args.emphasis.is_empty()
-        && args.split.is_empty()
-        && args.join.is_empty()
-        && args.hide.is_empty()
-    {
+    if listing {
         let from = args.from_s.map(|s| (s.max(0.0) * 1e6) as u64).unwrap_or(0);
         let to = args
             .to_s
