@@ -23,6 +23,7 @@ import {
   PublishPlace,
   PublishPackage,
   PublishPackageView,
+  EnglishMade,
   PublishRelease,
   PublishUpload,
   ThumbnailGenerated,
@@ -671,6 +672,9 @@ export const api = {
   publishThumbnailEdit: (projectHandle: string, target: string, atUs: number) =>
     invokeTauri<PublishPackageView>("publish_thumbnail_edit", { projectHandle, target, atUs }),
   /** A thumbnail drawn from `brief` in the project's style by an image model (paid, OpenRouter). */
+  /** English subtitles from the captions (only new lines), and the English title when there is none or `retitle`. */
+  publishEnglish: (projectHandle: string, target: string, retitle = false) =>
+    invokeTauri<EnglishMade>("publish_english", { projectHandle, target, retitle }),
   publishThumbnailGenerate: (projectHandle: string, target: string, brief: string, photos: string[] = [], model?: string) =>
     invokeTauri<ThumbnailGenerated>("publish_thumbnail_generate", { projectHandle, target, brief, photos, model: model ?? null }),
   /** The photo library: the user's own pictures (a face, a product) for drawn thumbnails. */

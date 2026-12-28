@@ -79,14 +79,23 @@ fn stamp(us: u64, sep: char) -> String {
 }
 
 pub fn srt(cues: &[CaptionCue]) -> String {
+    let lines: Vec<(u64, u64, String)> = cues
+        .iter()
+        .map(|cue| (cue.start_us, cue.end_us, cue_text(cue)))
+        .collect();
+    srt_lines(&lines)
+}
+
+/// SubRip from timed lines: (start, end, text), microseconds.
+pub fn srt_lines(lines: &[(u64, u64, String)]) -> String {
     let mut out = String::new();
-    for (i, cue) in cues.iter().enumerate() {
+    for (i, (start, end, text)) in lines.iter().enumerate() {
         out.push_str(&format!(
             "{}\r\n{} --> {}\r\n{}\r\n\r\n",
             i + 1,
-            stamp(cue.start_us, ','),
-            stamp(cue.end_us, ','),
-            cue_text(cue)
+            stamp(*start, ','),
+            stamp(*end, ','),
+            text
         ));
     }
     out

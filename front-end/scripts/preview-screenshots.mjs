@@ -159,6 +159,14 @@ try {
     await sections.getByRole("button", { name: "Publish" }).click();
     await page.getByRole("region", { name: "Posts so far" }).waitFor();
     await shot("2-publish");
+    // English for a Greek video (SUB-1): the part before, then after making the subtitles.
+    const english = page.getByRole("group", { name: "English version" }).or(page.locator("[aria-label='English version']"));
+    await english.scrollIntoViewIfNeeded();
+    await shot("2-publish-english-before");
+    await english.getByRole("button", { name: "Make English subtitles" }).click();
+    await english.getByText(/^214 lines translated/).waitFor();
+    await english.scrollIntoViewIfNeeded();
+    await shot("2-publish-english");
     await page.getByRole("navigation", { name: "Videos to publish" }).getByRole("button", { name: /^Stunt attempts \d/ }).click();
     await page.getByRole("group", { name: "Where it goes" }).getByRole("checkbox", { name: "Send to TikTok" }).waitFor();
     await shot("2-publish-clip");

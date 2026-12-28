@@ -1879,6 +1879,27 @@ export interface PublishPackage {
   agentSet?: string[];
   /** TikTok's and Instagram's own caption; an empty one is made from the title and tags. */
   captions?: Partial<Record<PublishPlace, string>>;
+  /** The English title and description, for a video spoken in another language (SUB-1). */
+  english?: { title: string; description: string };
+}
+
+/** Where a video's English subtitles stand, when it is spoken in another language (SUB-1). */
+export interface EnglishSubtitles {
+  /** The spoken language, by name. */
+  spoken: string;
+  lines: number;
+  /** Lines with no English yet. */
+  missing: number;
+  made: boolean;
+}
+
+export interface EnglishMade {
+  view: PublishPackageView;
+  translated: number;
+  kept: number;
+  titled: boolean;
+  model: string;
+  costUsd?: number;
 }
 
 export type PublishRelease = { kind: "private" } | { kind: "scheduled"; at: string } | { kind: "draft" };
@@ -1900,6 +1921,10 @@ export interface PublishUpload {
   error?: string;
   /** The post's address on TikTok or Instagram. */
   link?: string;
+  /** The spoken language's code, when English went up beside it. */
+  spoken?: string;
+  /** The English title: "sent", or why it waits or failed. */
+  english?: string;
 }
 
 /** `thing`: a person or thing to put in a drawing. `look`: a thumbnail whose look is copied. */
@@ -2066,6 +2091,8 @@ export interface PublishPackageView {
   uploads: PublishUpload[];
   /** The video's chapters as YouTube reads them in a description. */
   chapters?: string;
+  /** English subtitles, for a video spoken in another language. */
+  english?: EnglishSubtitles;
 }
 
 /** A faceless video's shape: long is 5 to 8 minutes at 16:9, short 30 to 58 seconds at 9:16. */

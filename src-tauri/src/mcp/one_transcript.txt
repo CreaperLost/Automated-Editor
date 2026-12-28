@@ -5,6 +5,7 @@
 5 commands/faceless.rs
 6 commands/mod.rs
 1 commands/noises.rs
+1 commands/publish.rs
 9 commands/transcript.rs
 1 commands/transcript_pauses.rs
 1 directions.rs
