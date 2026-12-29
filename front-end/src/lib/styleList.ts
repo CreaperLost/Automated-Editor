@@ -69,3 +69,18 @@ export function exportedNotice(exported: StyleExported): string {
   const left = exported.leftOut.length ? ` Left out: ${exported.leftOut.join("; ")}.` : "";
   return `Saved ${exported.path}.${parts}${left}`;
 }
+
+/** A copy of a built-in being made from the Style panel's first change, while the project
+ * still wears the built-in: later changes go into it, not another numbered copy (ORG-2). */
+export type CopyInFlight = { project: string; from: string; name: string };
+
+/** The copy still in flight once project `project` wears style `wearing`: none once it wears
+ * the copy (or anything but the built-in), or for another project. Without this, a project
+ * that wore the built-in again kept showing, and saving into, the copy it no longer wore. */
+export function copyStillInFlight(
+  copy: CopyInFlight | undefined,
+  project: string | undefined,
+  wearing: string,
+): CopyInFlight | undefined {
+  return copy && copy.project === project && wearing === copy.from ? copy : undefined;
+}

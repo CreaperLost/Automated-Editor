@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { freeStyleName, styleCounts, styleDescription, styleGroups } from "../src/lib/styleList";
+import { copyStillInFlight, freeStyleName, styleCounts, styleDescription, styleGroups } from "../src/lib/styleList";
 import type { PartsView, Style, StyleView } from "../src/lib/types";
 
 const look = (extra: Partial<Style> = {}): Style =>
@@ -70,4 +70,15 @@ test("an import and an export say what they did", async () => {
     exportedNotice({ path: "/x/Neon.aerostyle", parts: ["palette Neon"], leftOut: ["reference a.mp4 (40 MB): too big"] }),
     "Saved /x/Neon.aerostyle. It carries palette Neon. Left out: reference a.mp4 (40 MB): too big.",
   );
+});
+
+test("the Style panel's copy of a built-in is in flight only while its project still wears the built-in", () => {
+  const copy = { project: "p1", from: "GTA 6", name: "My gta 6 2" };
+  // Saving: the project still wears the built-in, so later changes go into the copy.
+  assert.equal(copyStillInFlight(copy, "p1", "GTA 6"), copy);
+  // The project wears the copy: nothing in flight, the draft follows the project.
+  assert.equal(copyStillInFlight(copy, "p1", "My gta 6 2"), undefined);
+  // Another project wearing the same built-in shows the built-in, not the first project's copy.
+  assert.equal(copyStillInFlight(copy, "p2", "GTA 6"), undefined);
+  assert.equal(copyStillInFlight(undefined, "p1", "GTA 6"), undefined);
 });

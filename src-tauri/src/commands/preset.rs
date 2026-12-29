@@ -373,23 +373,33 @@ pub fn preset_take_builtin_impl(
 
 /// Brings a removed preset back (ORG-2). A project that followed it follows it again.
 pub fn preset_bring_back_impl(state: &AppState, id: String) -> Result<PresetView, String> {
-    let name = store::removed()
-        .into_iter()
-        .find(|r| r.id == id)
-        .map(|r| r.name)
-        .unwrap_or_default();
-    // The open project still names it, read against Tutorial meanwhile.
+    let removed = store::removed().into_iter().find(|r| r.id == id);
+    // The open project still names it (or an old name that led to it), read against Tutorial
+    // meanwhile.
     let before = {
         let opened = state.opened_project.lock();
         opened.as_ref().and_then(|reader| {
             let document = reader.document();
-            (!name.is_empty() && document.preset.eq_ignore_ascii_case(&name))
+            removed
+                .as_ref()
+                .is_some_and(|r| names_it(r, &document.preset))
                 .then(|| preset::stored(document).ok())?
         })
     };
     let back = store::bring_back(&id)?;
     follow(state, before);
     Ok(preset::view(&back))
+}
+
+/// Whether a project that stores preset name `stored` followed removed preset `removed`: its
+/// name, or one of the old names that led to it.
+fn names_it(removed: &crate::style::removed::Removed, stored: &str) -> bool {
+    let stored = stored.trim();
+    removed.name.eq_ignore_ascii_case(stored)
+        || removed
+            .renames
+            .keys()
+            .any(|old| old.eq_ignore_ascii_case(stored))
 }
 
 /// Makes an earlier version of preset `name` the current one, as a new version. Projects
@@ -518,6 +528,21 @@ pub fn preset_patch_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A project that stored an old name of a removed preset follows it again when it comes
+    /// back, so the open one redraws.
+    #[test]
+    fn a_removed_preset_is_named_by_its_old_names_too() {
+        let removed = crate::style::removed::Removed {
+            id: "x".into(),
+            name: "Racing long".into(),
+            removed_at: String::new(),
+            renames: [("racing".to_string(), "Racing long".to_string())].into(),
+        };
+        assert!(names_it(&removed, "racing long"));
+        assert!(names_it(&removed, "Racing"));
+        assert!(!names_it(&removed, "Tutorial"));
+    }
 
     #[test]
     fn the_view_gives_the_look_new_shorts_and_clips_start_from() {

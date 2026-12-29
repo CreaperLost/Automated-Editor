@@ -661,8 +661,10 @@ pub fn newer(name: &str) -> Option<Newer> {
 }
 
 /// Takes what the built-in changed into preset `name`, as a new version: `parts` by name, or
-/// (none given) every changed part the preset didn't change itself. From then on it is compared
-/// with the built-in as it is now. Returns the preset and the labels of the parts taken.
+/// (none given) every changed part the preset didn't change itself. Taking them all, it is
+/// compared with the built-in as it is now from then on (the parts it changed too are its own);
+/// taking parts by name, only those are, so the rest are still offered. Returns the preset and
+/// the labels of the parts taken.
 pub fn take_builtin_in(
     presets: &Path,
     name: &str,
@@ -699,6 +701,12 @@ pub fn take_builtin_in(
         }
         None => newer.parts.iter().filter(|p| !p.yours).collect(),
     };
+    if chosen.is_empty() {
+        return Err(format!(
+            "{} changed only parts you changed too: take them by name",
+            newer.builtin
+        ));
+    }
     let theirs = parts_of(&now);
     let mut next = current.clone();
     for part in &chosen {
@@ -714,7 +722,17 @@ pub fn take_builtin_in(
             preset: next,
         },
     )?;
-    write_base(presets, &saved.name, &now)?;
+    // Taken by name: the built-in as it was, with only those parts as they are now.
+    let base = match (parts, read_base(presets, &saved.name)) {
+        (Some(_), Some((_, mut base))) => {
+            for part in &chosen {
+                base = with_part(&base, &part.part, theirs.get(&part.part))?;
+            }
+            base
+        }
+        _ => now,
+    };
+    write_base(presets, &saved.name, &base)?;
     Ok((saved, chosen.iter().map(|p| p.label.clone()).collect()))
 }
 
@@ -833,9 +851,42 @@ mod tests {
             taken.description,
             load_in(presets, "GTA 6").unwrap().description
         );
-        // What wasn't taken is the user's own from now on.
-        assert!(newer_in(presets, "My gta 6").is_none());
+        // What wasn't taken is still offered: taking one part loses no other.
+        let left: Vec<(String, bool)> = newer_in(presets, "My gta 6")
+            .unwrap()
+            .parts
+            .into_iter()
+            .map(|p| (p.part, p.yours))
+            .collect();
+        assert_eq!(
+            left,
+            [("checks".to_string(), false), ("method".to_string(), false)]
+        );
         assert_eq!(taken.method, "# Old steps\n");
+        // Taking the rest leaves nothing newer.
+        let (_, labels) = take_builtin_in(presets, "My gta 6", None).unwrap();
+        assert_eq!(labels, ["Checks before export", "The agent's method"]);
+        assert!(newer_in(presets, "My gta 6").is_none());
+    }
+
+    /// With only parts the user changed too left, taking "them all" takes nothing and keeps
+    /// the offer, instead of dropping it quietly.
+    #[test]
+    fn taking_all_with_only_the_users_parts_left_refuses() {
+        let dir = tempfile::tempdir().unwrap();
+        let presets = dir.path();
+        old_copy(presets);
+        take_builtin_in(
+            presets,
+            "My gta 6",
+            Some(&["checks".into(), "method".into()]),
+        )
+        .unwrap();
+        let error = take_builtin_in(presets, "My gta 6", None).unwrap_err();
+        assert!(error.contains("take them by name"), "{error}");
+        let left = newer_in(presets, "My gta 6").unwrap();
+        assert_eq!(left.parts.len(), 1);
+        assert_eq!(left.parts[0].part, "description");
     }
 
     /// A copy of a copy is compared with the built-in the first was made from; a preset made
