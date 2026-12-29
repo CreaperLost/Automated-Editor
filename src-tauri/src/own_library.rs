@@ -130,12 +130,8 @@ pub(crate) fn tidy_tags(tags: Vec<String>) -> Vec<String> {
 
 /// A file name as an id: lower case letters and digits, at most six words joined by dashes.
 fn slug(stem: &str) -> String {
-    stem.to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|p| !p.is_empty())
+    crate::ids::ascii_words(stem)
+        .into_iter()
         .take(6)
         .collect::<Vec<_>>()
         .join("-")

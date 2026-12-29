@@ -332,18 +332,7 @@ pub fn record_with(graphic_dir: &Path, picture: Picture) -> Result<Vec<u8>, Stri
 
 /// A short file name from words: lower case, letters, digits and dashes.
 fn slug(words: &str) -> String {
-    let mut out = String::new();
-    for c in words.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-        if out.len() >= 32 {
-            break;
-        }
-    }
-    let out = out.trim_end_matches('-').to_string();
+    let out = crate::ids::slug(words, 32);
     if out.is_empty() {
         "picture".into()
     } else {
