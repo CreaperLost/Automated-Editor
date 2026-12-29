@@ -35,13 +35,14 @@ const QUALITIES: { key: ExportQuality | "custom"; label: string; hint: string }[
   { key: "max", label: "Max", hint: "Near lossless. Large files." },
   { key: "custom", label: "Bitrate", hint: "Set the average video bitrate yourself." },
 ];
-const OTHER_FILES: { kind: ExportFileKind; label: string; hint: string }[] = [
+const OTHER_FILES: { kind: ExportFileKind; label: string; hint: string; video?: boolean }[] = [
   { kind: "srt", label: "SRT", hint: "Subtitles for YouTube and most players" },
   { kind: "vtt", label: "VTT", hint: "Subtitles for the web (WebVTT)" },
   { kind: "md", label: "Transcript", hint: "The words as Markdown, chapters as headings" },
   { kind: "txt", label: "Text", hint: "The words as plain text" },
   { kind: "wav", label: "Audio", hint: "The sound alone, as a WAV file" },
   { kind: "editor", label: "For editors", hint: "The cut as timeline files for Premiere, Resolve or Final Cut, with each graphic as a see-through MOV" },
+  { kind: "guide", label: "Written guide", hint: "The video's steps as a page: one step per click, with a screenshot, its time and what you said. Also a comment to pin under the video", video: true },
 ];
 const MIN_MBPS = 1;
 const MAX_MBPS = 200;
@@ -233,7 +234,9 @@ export const ExportStep: React.FC<ExportStepProps> = ({
     try {
       const stem = destination?.replace(/\.[^./\\]*$/, "");
       // A short's files are named after it, beside the project.
-      const beside = stem && !short ? (kind === "editor" ? `${stem} for editors` : `${stem}.${kind}`) : null;
+      const beside = stem && !short
+        ? (kind === "editor" ? `${stem} for editors` : kind === "guide" ? `${stem} guide` : `${stem}.${kind}`)
+        : null;
       setSaved({ path: await api.exportFile(projectHandle, kind, short?.id ?? null, beside) });
       onSaved();
     } catch (err) {
@@ -313,7 +316,7 @@ export const ExportStep: React.FC<ExportStepProps> = ({
               {field(
                 "Also save",
                 <div className="flex flex-wrap gap-2">
-                  {OTHER_FILES.map((file) => (
+                  {OTHER_FILES.filter((file) => !(short && file.video)).map((file) => (
                     <Button
                       key={file.kind}
                       size="sm"

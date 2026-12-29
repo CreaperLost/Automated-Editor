@@ -4,6 +4,7 @@ pub mod changes;
 pub mod deliveries;
 pub mod files;
 pub mod graphics_out;
+pub mod guide;
 pub mod handoff;
 pub mod output_check;
 pub use deliveries::ExportOwner;

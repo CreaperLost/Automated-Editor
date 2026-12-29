@@ -27,6 +27,8 @@ pub enum FileKind {
     /// The cut as timeline files, graphics as see-through MOVs.
     #[serde(alias = "graphics")]
     Editor,
+    /// A written guide.
+    Guide,
 }
 
 impl FileKind {
@@ -38,6 +40,7 @@ impl FileKind {
             Self::Md => "md",
             Self::Wav => "wav",
             Self::Editor => "editor",
+            Self::Guide => "guide",
         }
     }
 
