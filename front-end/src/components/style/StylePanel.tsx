@@ -14,6 +14,7 @@ import { useSettingsWindow } from "../../stores/settingsWindowStore";
 import { useJobsStore } from "../../stores/jobsStore";
 import { api } from "../../lib/ipc";
 import { stylesChanged, useStyles } from "../graphics/graphicsEvents";
+import { copyStillInFlight, type CopyInFlight } from "../../lib/styleList";
 import {
   BACKGROUND_PRESETS,
   LOOK_CONTROLS,
@@ -215,19 +216,17 @@ export const StylePanel: React.FC = () => {
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   // The copy the first change to a built-in made, while the project still wears the built-in:
   // later changes go into it, not into another numbered copy (ORG-2: "My gta 6 3").
-  const copied = useRef<{ from: string; name: string } | undefined>(undefined);
+  const copied = useRef<CopyInFlight | undefined>(undefined);
 
   const current = view?.styles.find((s) => s.name === view.projectStyle) ?? view?.styles[0];
   // The draft follows the project's style, unless it is the one being edited.
   useEffect(() => {
-    if (current && copied.current && current.name !== copied.current.from) {
-      if (current.name !== copied.current.name) copied.current = undefined;
-    }
+    if (current) copied.current = copyStillInFlight(copied.current, handle, current.name);
     // Still wearing the built-in while its copy is made: the draft stays on the copy.
-    if (current && copied.current?.from === current.name) return;
+    if (copied.current) return;
     if (current && current.name !== draft?.name) setDraft({ name: current.name, style: current.style });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [current?.name, current]);
+  }, [current?.name, current, handle]);
   useEffect(() => {
     if (!handle) return;
     void api
@@ -266,7 +265,7 @@ export const StylePanel: React.FC = () => {
     }
     if (editing?.builtin) {
       const name = freeName(view.styles, `My ${editing.name.toLowerCase()}`);
-      copied.current = { from: editing.name, name };
+      copied.current = handle ? { project: handle, from: editing.name, name } : undefined;
       setDraft({ name, style });
       saving.current = saving.current
         .then(() => api.styleSave({ name, previous: editing.name, style }))
