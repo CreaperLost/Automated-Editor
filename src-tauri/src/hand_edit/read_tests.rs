@@ -157,8 +157,8 @@ fn final_cut_places_connected_clips_through_their_parent() {
     // Connected to the first clip at its 3604 s, 2 s after its start (3602 s): 0:02.
     assert_eq!(music[0].start_us, 2_000_000);
     assert_eq!(music[0].from_us, 10_000_000);
-    // Its level and its parent's add up.
-    assert_eq!(music[0].gain_db, Some(-14.0));
+    // Its own level: the voice clip it is connected to turns only itself up.
+    assert_eq!(music[0].gain_db, Some(-16.0));
     assert_eq!(music[0].role, Some(Role::Music));
     let voice = sound(&edit, "dialogue");
     assert_eq!(voice.len(), 2);
@@ -167,6 +167,45 @@ fn final_cut_places_connected_clips_through_their_parent() {
     let m = measure(&edit);
     assert_eq!(m.overlays, 1);
     assert!((m.sped_share - 0.6).abs() < 0.01, "{}", m.sped_share);
+}
+
+#[test]
+fn a_final_cut_level_reaches_inside_a_container_but_not_connected_clips() {
+    let xml = r#"<fcpxml version="1.11">
+  <resources>
+    <format id="r1" frameDuration="1/25s"/>
+    <asset id="r2" name="take" start="0s" duration="600s" hasVideo="1" hasAudio="1" src="file:///take.mov"/>
+    <asset id="r3" name="song" start="0s" duration="200s" hasAudio="1" src="file:///song.m4a"/>
+    <asset id="r5" name="hit" start="0s" duration="2s" hasAudio="1" src="file:///hit.wav"/>
+  </resources>
+  <library><event><project name="Levels"><sequence format="r1" duration="20s">
+    <spine>
+      <clip offset="0s" name="take" start="0s" duration="10s">
+        <adjust-volume amount="-6dB"/>
+        <video ref="r2" offset="0s" start="0s" duration="10s"/>
+        <audio ref="r2" lane="-1" offset="0s" start="0s" duration="10s" role="dialogue">
+          <adjust-volume amount="-2dB"/>
+        </audio>
+      </clip>
+      <asset-clip ref="r2" offset="10s" name="take" start="10s" duration="10s" audioRole="dialogue">
+        <adjust-volume amount="6dB"/>
+        <asset-clip ref="r3" lane="-1" offset="12s" name="song" start="0s" duration="8s" audioRole="music">
+          <adjust-volume amount="-20dB"/>
+        </asset-clip>
+        <asset-clip ref="r5" lane="-2" offset="14s" name="hit" start="0s" duration="1s" audioRole="effects"/>
+      </asset-clip>
+    </spine>
+  </sequence></project></event></library>
+</fcpxml>"#;
+    let edit = parse(xml).unwrap();
+    let levels = |track: &str| -> Vec<Option<f64>> {
+        sound(&edit, track).iter().map(|p| p.gain_db).collect()
+    };
+    // The clip's -6 dB and its audio's own -2 dB add up: the audio is part of the clip.
+    // The voice clip's +6 dB stays its own: the song and the hit connected to it keep theirs.
+    assert_eq!(levels("dialogue"), [Some(-8.0), Some(6.0)]);
+    assert_eq!(levels("music"), [Some(-20.0)]);
+    assert_eq!(levels("effects"), [Some(0.0)]);
 }
 
 #[test]

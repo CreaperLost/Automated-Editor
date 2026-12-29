@@ -150,7 +150,7 @@ impl<'a> Walk<'a> {
         let start = attr_secs(e, "start").unwrap_or(0.0);
         let duration = attr_secs(e, "duration").unwrap_or(0.0);
         let at = add + offset;
-        let gain = gain + volume(e).unwrap_or(0.0);
+        let (inherited, gain) = (gain, gain + volume(e).unwrap_or(0.0));
         let role_text = e
             .attr("audioRole")
             .or_else(|| e.attr("role"))
@@ -215,7 +215,13 @@ impl<'a> Walk<'a> {
             }
             _ => {}
         }
-        // What sits inside or is connected to it, in its own time.
+        // What sits inside or is connected to it, in its own time. A container's level reaches
+        // what is inside it; a clip's own level never reaches the clips connected to it.
+        let container = matches!(
+            e.name.as_str(),
+            "clip" | "sync-clip" | "mc-clip" | "ref-clip"
+        );
+        let gain = if container { gain } else { inherited };
         self.children(e, at - start, lane, gain, on);
     }
 }
