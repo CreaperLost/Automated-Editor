@@ -1730,7 +1730,8 @@ mod tests {
         // 27 Dec (STU-9): `create` `channel`; 58,000.
         // 28 Dec (SUB-1): `publish` `english`, `retitle` and `package.english`, 58,453; 58,500.
         // 28 Dec (VIEW-1): `publish` `viewers` and `link`; 58,700.
+        // 29 Dec (GUIDE-1): `export` `file: guide`, 58,776; 58,800.
         let size = serde_json::to_string(&list).unwrap().len();
-        assert!(size < 58_700, "the tool list grew to {size} characters");
+        assert!(size < 58_800, "the tool list grew to {size} characters");
     }
 }

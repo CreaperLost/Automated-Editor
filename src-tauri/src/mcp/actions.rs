@@ -5183,8 +5183,8 @@ pub struct ExportArgs {
     /// Save another file instead of the video, of the video or of `short`: subtitles (`srt`,
     /// `vtt`, from the captions as cut, hidden words left out), the transcript (`txt`, `md`
     /// with the chapters as headings), the sound alone (`wav`) or a folder for Premiere, Resolve
-    /// or Final Cut (`editor`), or a written guide of the video, a step per click with its
-    /// screenshot, as a page and a pinned comment (`guide`). `settings` don't apply.
+    /// or Final Cut (`editor`), or a step-by-step guide from the clicks (`guide`). `settings`
+    /// don't apply.
     #[serde(default)]
     pub file: Option<crate::export::files::FileKind>,
     /// The whole video at 9:16, stacked as a short.

@@ -27,7 +27,7 @@ pub enum FileKind {
     /// The cut as timeline files, graphics as see-through MOVs.
     #[serde(alias = "graphics")]
     Editor,
-    /// A written guide: a step per click with its screenshot, a page and a pinned comment.
+    /// A written guide.
     Guide,
 }
 
