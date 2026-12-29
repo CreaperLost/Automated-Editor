@@ -641,6 +641,15 @@ try {
     await step2.click();
     await shot("7-upload-three");
     await back.click();
+    // An account Zernio wants reconnected says so on its row and holds the post.
+    await page.evaluate(() => window.__mock.accountTrouble("needs reconnecting in Zernio"));
+    await exportButton.click();
+    await step2.click();
+    await places.getByRole("checkbox", { name: "Send to Instagram" }).check();
+    await places.getByText(/@theaero\.gr: needs reconnecting in Zernio/).waitFor();
+    await shot("7-upload-reconnect");
+    await page.evaluate(() => window.__mock.accountTrouble());
+    await back.click();
     for (const box of await clips.getByRole("checkbox").all()) await box.click({ force: true });
     await page.getByRole("tablist", { name: "Workspace" }).getByRole("tab", { name: "Edit" }).click();
     // The Graphics page of Media (UI-12): template cards drawn in the project's look.

@@ -1,4 +1,4 @@
-import type { PublishAccounts, PublishPackage, PublishPlace } from "./types";
+import type { PublishAccount, PublishAccounts, PublishPackage, PublishPlace } from "./types";
 
 /** The places a video goes (STU-10), in the order the page lists them. */
 export const PLACES: { id: PublishPlace; name: string }[] = [
@@ -36,6 +36,19 @@ export function accountOf(accounts: PublishAccounts | null, place: PublishPlace)
   if (place === "youtube") return accounts.channels.find((c) => c.id === accounts.channel);
   const id = accounts.picked?.[place];
   return (accounts.others ?? []).find((c) => c.id === id);
+}
+
+/** What is wrong with an account, in plain words ("needs reconnecting in Zernio"), or nothing. */
+export const troubleOf = (account: PublishAccount | undefined) =>
+  account?.trouble ?? (account?.active === false ? "inactive" : undefined);
+
+/** Why a post can't go to each of `places` now that its account has trouble: "YouTube account Aero: parked in Zernio". */
+export function accountProblems(accounts: PublishAccounts | null, places: PublishPlace[]): string[] {
+  return places.flatMap((place) => {
+    const account = accountOf(accounts, place);
+    const trouble = troubleOf(account);
+    return account && trouble ? [`${placeName(place)} account ${account.name}: ${trouble}`] : [];
+  });
 }
 
 /** "YouTube, TikTok and Instagram". */

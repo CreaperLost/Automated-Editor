@@ -1873,7 +1873,10 @@ export interface PublishAccount {
   id: string;
   place: PublishPlace;
   name: string;
+  /** Zernio holds a working connection: not disconnected, its token not expired, not parked. */
   active: boolean;
+  /** What is wrong with it, in plain words: "needs reconnecting in Zernio", "parked in Zernio"… */
+  trouble?: string;
   picture?: string;
 }
 
