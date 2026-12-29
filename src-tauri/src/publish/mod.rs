@@ -861,6 +861,8 @@ pub fn upload_to(
         }
     }
     before_send(&package, &release)?;
+    progress(&format!("Checking the {} account", place.name()));
+    account_ready(client, place, channel)?;
     progress("Uploading the video to Zernio");
     let video_url = client.upload_media(file)?;
     let thumb_url = match thumbnail_path(root, &package).filter(|_| place == Place::Youtube) {
@@ -952,6 +954,37 @@ pub fn upload_to(
     send_english(client, &mut upload, package.english.as_ref(), now);
     record(root, &upload)?;
     Ok(upload)
+}
+
+/// Refuses before anything is uploaded when Zernio lists `account` as one a post can't go to
+/// (disconnected, parked, or flagged for a reconnect), or no longer lists it. The Upload step
+/// holds such a post too; this covers the agent's uploads. When the list can't be read, the
+/// post itself says what is wrong.
+fn account_ready(client: &zernio::Client, place: Place, account: &str) -> Result<(), String> {
+    let Ok(accounts) = client.accounts() else {
+        return Ok(());
+    };
+    match accounts
+        .iter()
+        .find(|c| c.id == account && c.place == place)
+    {
+        Some(c) => match &c.trouble {
+            Some(trouble) => {
+                let is = if trouble.starts_with("needs") { "" } else { "is " };
+                Err(format!(
+                    "The {} account {} {is}{trouble}: reconnect it in the Zernio dashboard ({}), then upload again. Nothing was sent.",
+                    place.name(),
+                    c.name,
+                    zernio::DASHBOARD_URL
+                ))
+            }
+            None => Ok(()),
+        },
+        None => Err(format!(
+            "The {} account this video goes to is no longer in Zernio: pick another in Settings → Accounts, or in Settings → Channels for its channel. Nothing was sent.",
+            place.name()
+        )),
+    }
 }
 
 fn language_name(code: &str) -> &'static str {
@@ -2138,5 +2171,109 @@ mod tests {
             "{err}"
         );
         assert_eq!(fake.bodies.lock().len(), 3);
+    }
+
+    /// Zernio's account list, then nothing else: anything past it would be an upload.
+    struct Listed(Value, Mutex<Vec<String>>);
+
+    impl Http for Listed {
+        fn json(
+            &self,
+            method: &str,
+            url: &str,
+            _body: Option<&Value>,
+            _key: Option<&str>,
+        ) -> Result<(u16, Value), String> {
+            self.1.lock().push(format!("{method} {url}"));
+            if url.starts_with("https://api.zernio.com/v2/accounts?") {
+                return Ok((200, self.0.clone()));
+            }
+            Ok((404, json!({ "error": "no" })))
+        }
+
+        fn put_file(&self, url: &str, _path: &Path, _kind: &str) -> Result<u16, String> {
+            self.1.lock().push(format!("PUT {url}"));
+            Ok(200)
+        }
+    }
+
+    /// An agent's upload to an account Zernio can't post to stops before the file is sent;
+    /// the Upload step holds the same post.
+    #[test]
+    fn an_upload_stops_before_sending_when_the_account_is_in_trouble() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "My video".into(),
+                description: "What it shows".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let send = |account: Value| {
+            let fake = Listed(
+                json!({ "data": [account], "pagination": { "nextCursor": null, "hasMore": false } }),
+                Mutex::new(Vec::new()),
+            );
+            let err = upload(
+                &root,
+                &Client { http: &fake },
+                "video",
+                &file,
+                Release::Private,
+                "ch1",
+                "28",
+                Utc::now(),
+                &|_, _| Ok(()),
+                &|_| {},
+            )
+            .err();
+            let calls = fake.1.lock().clone();
+            assert_eq!(calls.len(), 1, "only the accounts were read: {calls:?}");
+            err
+        };
+        let yt = |extra: Value| {
+            let mut a = json!({ "id": "ch1", "platform": "youtube", "displayName": "Aero",
+                "isActive": true, "status": "connected" });
+            a.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            a
+        };
+        let err = send(yt(json!({ "needsReconnection": true }))).unwrap();
+        assert!(
+            err.starts_with("The YouTube account Aero needs reconnecting in Zernio: reconnect it in the Zernio dashboard"),
+            "{err}"
+        );
+        let err = send(yt(json!({ "status": "parked" }))).unwrap();
+        assert!(err.contains("Aero is parked in Zernio"), "{err}");
+        let err = send(yt(json!({ "status": "disconnected" }))).unwrap();
+        assert!(err.contains("Aero is disconnected in Zernio"), "{err}");
+        // Removed from Zernio (or another place's account of the same id).
+        let err = send(yt(json!({ "id": "ch2" }))).unwrap();
+        assert!(err.contains("no longer in Zernio"), "{err}");
+        let err = send(yt(json!({ "platform": "tiktok" }))).unwrap();
+        assert!(err.contains("no longer in Zernio"), "{err}");
+        assert!(uploads(&root).is_empty(), "nothing was journaled");
+        // A healthy account goes on to the upload (the fake then refuses the presign).
+        let fake = Listed(
+            json!({ "data": [yt(json!({}))], "pagination": { "nextCursor": null, "hasMore": false } }),
+            Mutex::new(Vec::new()),
+        );
+        let _ = upload(
+            &root,
+            &Client { http: &fake },
+            "video",
+            &file,
+            Release::Private,
+            "ch1",
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        );
+        assert!(fake.1.lock().iter().any(|c| c.ends_with("/media/presign")));
     }
 }
