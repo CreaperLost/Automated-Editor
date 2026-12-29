@@ -224,10 +224,7 @@ impl Client<'_> {
             let reply =
                 self.get_v2("Listing accounts", &format!("/accounts?{}", query.finish()))?;
             all.extend(reply["data"].as_array().cloned().unwrap_or_default());
-            cursor = reply["pagination"]["nextCursor"]
-                .as_str()
-                .filter(|_| reply["pagination"]["hasMore"].as_bool() == Some(true))
-                .map(str::to_string);
+            cursor = next_cursor(&reply);
             if cursor.is_none() {
                 break;
             }
@@ -369,18 +366,43 @@ impl Client<'_> {
         self.send("Reading Zernio's job", "GET", &url, &path, None, None)
     }
 
-    /// Recent posts of an account on `platform`, newest first, to find a post a lost reply made.
+    /// The account's 100 newest posts on `platform`, to find a post a lost reply made.
+    /// v2 filters a few thousand posts per page, so a filtered page can be short or empty while
+    /// `hasMore` is true: follow the cursor until 100 are read or the list ends.
     pub fn recent_posts(&self, platform: &str, account: &str) -> Result<Vec<Value>, String> {
-        let query = url::form_urlencoded::Serializer::new(String::new())
-            .append_pair("platform", platform)
-            .append_pair("accountId", account)
-            .append_pair("sort", "created-desc")
-            .append_pair("limit", "100")
-            .append_pair("include", "platformOptions")
-            .finish();
-        let reply = self.get_v2("Listing posts", &format!("/posts?{query}"))?;
-        Ok(reply["data"].as_array().cloned().unwrap_or_default())
+        const WANTED: usize = 100;
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        // Each page looks at a few thousand of the team's posts; twenty is far past a lost reply.
+        for _ in 0..20 {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query
+                .append_pair("platform", platform)
+                .append_pair("accountId", account)
+                .append_pair("sort", "created-desc")
+                .append_pair("limit", "100")
+                .append_pair("include", "platformOptions");
+            if let Some(c) = &cursor {
+                query.append_pair("cursor", c);
+            }
+            let reply = self.get_v2("Listing posts", &format!("/posts?{}", query.finish()))?;
+            all.extend(reply["data"].as_array().cloned().unwrap_or_default());
+            cursor = next_cursor(&reply);
+            if cursor.is_none() || all.len() >= WANTED {
+                break;
+            }
+        }
+        all.truncate(WANTED);
+        Ok(all)
     }
+}
+
+/// `pagination.nextCursor` of a v2 list, while `hasMore` says another page follows.
+fn next_cursor(reply: &Value) -> Option<String> {
+    reply["pagination"]["nextCursor"]
+        .as_str()
+        .filter(|c| !c.is_empty() && reply["pagination"]["hasMore"].as_bool() == Some(true))
+        .map(str::to_string)
 }
 
 impl Client<'_> {
@@ -599,5 +621,61 @@ mod tests {
                 Some("The token expired. Reconnect the account.")
             );
         }
+    }
+
+    /// v2's filtered post list: an empty first page that says more follow, then the post.
+    struct ShortPages(parking_lot::Mutex<Vec<String>>);
+
+    impl Http for ShortPages {
+        fn json(
+            &self,
+            method: &str,
+            url: &str,
+            _body: Option<&Value>,
+            _key: Option<&str>,
+        ) -> Result<(u16, Value), String> {
+            self.0.lock().push(format!("{method} {url}"));
+            let page = |n: usize, next: Option<&str>| {
+                let data: Vec<Value> = (0..n)
+                    .map(|i| json!({ "id": format!("{url}-{i}"), "title": "Other" }))
+                    .collect();
+                json!({ "data": data,
+                        "pagination": { "nextCursor": next, "hasMore": next.is_some() } })
+            };
+            Ok((
+                200,
+                if url.contains("cursor=c3") {
+                    page(90, Some("c4"))
+                } else if url.contains("cursor=c2") {
+                    let mut p = page(30, Some("c3"));
+                    p["data"][0] = json!({ "id": "p1", "title": "My video" });
+                    p
+                } else {
+                    page(0, Some("c2"))
+                },
+            ))
+        }
+
+        fn put_file(&self, _url: &str, _path: &Path, _kind: &str) -> Result<u16, String> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn the_lost_post_search_reads_past_an_empty_page() {
+        let http = ShortPages(Default::default());
+        let posts = Client { http: &http }
+            .recent_posts("youtube", "acc1")
+            .unwrap();
+        assert_eq!(posts.len(), 100, "stops at 100 posts");
+        assert_eq!(posts[0]["id"], "p1");
+        let calls = http.0.lock();
+        assert_eq!(calls.len(), 3, "no page after the 100th post: {calls:?}");
+        assert!(
+            calls[0].starts_with("GET https://api.zernio.com/v2/posts?platform=youtube&accountId=acc1&sort=created-desc"),
+            "{}",
+            calls[0]
+        );
+        assert!(calls[1].ends_with("&cursor=c2"), "{}", calls[1]);
     }
 }
