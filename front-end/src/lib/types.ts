@@ -3582,6 +3582,26 @@ export interface GameplayImport {
   warnings: string[];
 }
 
+/** Where the 10-second check records and for how long (TRY-1, src-tauri try_take.rs). */
+export interface TryPlan {
+  folder: string;
+  seconds: number;
+}
+
+/** Something the 10-second check found wrong, and what to do about it. */
+export interface TryProblem {
+  id: "silent" | "noTalk" | "quiet" | "clipping" | "noise" | "dark" | "noFace" | "headCut" | "edge";
+  what: string;
+  fix: string;
+}
+
+/** What the 10-second check found. */
+export interface TryReport {
+  problems: TryProblem[];
+  good: string[];
+  notChecked: string[];
+}
+
 export interface RecorderView {
   installed: boolean;
   version?: string;

@@ -996,6 +996,17 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "recorder_view" || cmd === "recorder_connect") return recorderView();
   if (cmd === "recorder_ask") return recorderAnswer(String((args.request as { cmd: string }).cmd));
   if (cmd === "recorder_let_go" || cmd === "recorder_open") return null;
+  // The 10-second check (TRY-1): two seconds here, and a quiet mic with a head cut off at the top.
+  if (cmd === "recording_try_plan") return { folder: "/tmp/AeroEdits 10-second check", seconds: 2 };
+  if (cmd === "recording_try_check")
+    return {
+      problems: [
+        { id: "quiet", what: "The mic is too quiet: your voice is at -34 dB, it should be near -18 dB.", fix: "Move the mic closer, or raise Microphone level in More settings by about 16 dB." },
+        { id: "headCut", what: "Your head is cut off at the top.", fix: "Tilt the camera down a little, or sit lower, so there is a little room above your head." },
+      ],
+      good: ["The room is quiet."],
+      notChecked: [],
+    };
   if (cmd === "home_picture") return HOME_PICTURES[String(args.path).split("/").pop() ?? ""] ?? null;
   if (cmd === "detect_mouth_noises") return mouthNoises(String(args.key ?? ""), args.config ?? null);
   if (cmd === "short_preview_frame") return fetch(frameUrl).then((r) => r.arrayBuffer());

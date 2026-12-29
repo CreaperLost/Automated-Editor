@@ -23,6 +23,16 @@ pub fn recordings_list_impl() -> Vec<Recording> {
     home::recordings(&home::recordings_dir())
 }
 
+/// Where the 10-second check records, emptied, and how long it records (TRY-1).
+pub fn recording_try_plan_impl() -> Result<crate::try_take::TryPlan, String> {
+    crate::try_take::plan()
+}
+
+/// What is wrong with the 10-second check's recording at `path`; the recording is deleted.
+pub fn recording_try_check_impl(path: &str) -> Result<crate::try_take::TryReport, String> {
+    crate::try_take::check_and_remove(Path::new(path))
+}
+
 /// A project's or a recording's picture as a data URL.
 pub fn home_picture_impl(path: &str) -> Result<Option<String>, String> {
     use base64::Engine;

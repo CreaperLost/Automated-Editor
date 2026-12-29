@@ -15,6 +15,8 @@ import {
   HomeVideo,
   StudioChannel,
   RecorderView,
+  TryPlan,
+  TryReport,
   RecordingFile,
   StreamPlan,
   ColorSet,
@@ -256,6 +258,10 @@ export const api = {
   /** Downloads the finished stream at `url` into the open video and puts it on the timeline; progress as `media-link-progress`, stopped by `projectMediaLinkStop`. */
   projectStreamFromLink: (projectHandle: string, url: string) => invokeTauri<OpenedProject>("project_stream_from_link", { projectHandle, url }),
   /** How AeroShoot stands, without starting it. */
+  /** Where the 10-second check records, emptied, and how long (TRY-1). */
+  recordingTryPlan: () => invokeTauri<TryPlan>("recording_try_plan"),
+  /** What is wrong with the check's recording, which is then deleted. */
+  recordingTryCheck: (path: string) => invokeTauri<TryReport>("recording_try_check", { path }),
   recorderView: () => invokeTauri<RecorderView>("recorder_view"),
   /** Connects to AeroShoot, starting it without a window if needed. */
   recorderConnect: () => invokeTauri<RecorderView>("recorder_connect"),

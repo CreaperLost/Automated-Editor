@@ -89,6 +89,7 @@ pub mod tied;
 pub mod timeline;
 pub mod tracking;
 pub mod transcript;
+pub mod try_take;
 pub mod under_take;
 pub mod video_research;
 pub mod web_video;
@@ -1284,6 +1285,20 @@ async fn home_picture(path: String) -> Result<Option<String>, String> {
 #[tauri::command]
 async fn recordings_list() -> Result<Vec<home::Recording>, String> {
     blocking(move || Ok(commands::home::recordings_list_impl())).await
+}
+
+/// Where the 10-second check records, and for how long (TRY-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recording_try_plan() -> Result<try_take::TryPlan, String> {
+    blocking(commands::home::recording_try_plan_impl).await
+}
+
+/// What is wrong with the 10-second check's recording, which is then deleted (TRY-1).
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn recording_try_check(path: String) -> Result<try_take::TryReport, String> {
+    blocking(move || commands::home::recording_try_check_impl(&path)).await
 }
 
 /// How the recorder stands, without starting it (STU-4).
@@ -5105,6 +5120,8 @@ pub fn run() {
             project_stream_from_link,
             live_plan_create,
             live_plan_save,
+            recording_try_plan,
+            recording_try_check,
             recorder_view,
             recorder_connect,
             recorder_ask,

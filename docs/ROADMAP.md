@@ -39,7 +39,8 @@ What George has to try: [Checks waiting on George](#checks-waiting-on-george).
 George, 29 Dec: "Cool add to roadmap". Free to build, no talk needed: take them in this order. Make the sensible
 choices and list them in the PR. Each needs no paid call.
 
-- <a id="try-1"></a>**TRY-1, a 10-second check before a long take (S).** The Record page records 10 s and says what is wrong
+- <a id="try-1"></a>~~**TRY-1, a 10-second check before a long take (S).**~~ [Built 29 Dec](architecture.md#try-1-built); left: George tries it once on his PC
+  ([check](#checks-waiting-on-george)). The Record page records 10 s and says what is wrong
   before a 20-minute take is lost: "mic too quiet", "fan noise", "your head is cut off at the top". Plain words, a fix for
   each. The numbers (level, noise floor, where the face sits) are in the app's code. Done when each warning is shown by a test
   on made-up media, and the page is screenshotted.
@@ -396,6 +397,9 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   (it already is for the channel connected now). Open its project › **Export** › **Where real viewers left** › **Read from
   YouTube** (or paste the link if it went up by hand). Are the red marks on the timeline where you'd expect people to leave,
   and do the AI's amber guesses from `check` `retention` line up? Left: shorts read the same way on the Shorts timeline.
+- **The 10-second check (TRY-1).** Side bar › **Record** › **10-second check**, and talk for the 10 seconds. Does it say
+  your voice is at a good level and the room is quiet, and that your face is in the picture? Then try it wrong once: mic level
+  down to -20 dB in More settings, a fan on, or the camera tilted up. Does it name each, and does the fix make sense?
 - **Recording from the app (STU-5, REC-1).** Needs the next installer, nothing else. Side bar › **Record**: do you see your screen with
   the camera in its corner, and do the two meters move when you talk and when the computer plays something? **Hide** turns the
   camera's light off. Then **Tutorial**, pick the screen, camera and

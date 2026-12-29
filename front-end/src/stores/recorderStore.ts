@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { api } from "../lib/ipc";
 import { errorMessage } from "../lib/format";
-import { isRecording, parseChoices, takeOf, type ModeSettings, type RecordChoices } from "../lib/recording";
-import type { RecorderDevices, RecorderSession, RecorderView, RecordingFile } from "../lib/types";
+import { checkTakeOf, isRecording, parseChoices, takeOf, type ModeSettings, type RecordChoices } from "../lib/recording";
+import type { RecorderDevices, RecorderSession, RecorderView, RecordingFile, TryReport } from "../lib/types";
 import { useProjectStore } from "./projectStore";
 
 const KEY = "aeroedits.record.v1";
@@ -45,6 +45,13 @@ interface RecorderStore {
   end: () => Promise<void>;
   /** Opens AeroShoot's own window. */
   openWindow: () => Promise<void>;
+  /** The 10-second check (TRY-1) while it records, then while it is read. */
+  trying: { phase: "recording" | "checking"; seconds: number; since: number } | null;
+  /** What the last check found, until it is closed. */
+  tried: TryReport | null;
+  /** Records the check, ends it, and reads what is wrong. */
+  tryTake: () => Promise<void>;
+  closeTried: () => void;
 }
 
 export const activeSession = (view: RecorderView | null): RecorderSession | undefined => (isRecording(view?.session) ? view!.session : undefined);
@@ -80,6 +87,8 @@ export const useRecorder = create<RecorderStore>((set, get) => {
     doing: null,
     fresh: [],
     open: false,
+    trying: null,
+    tried: null,
     choose: (change) => {
       const choices = { ...get().choices, ...change };
       try {
@@ -147,6 +156,34 @@ export const useRecorder = create<RecorderStore>((set, get) => {
     },
     pauseOrResume: () => run("pausing", () => api.recorderAsk({ cmd: get().view?.session?.state === "paused" ? "resume" : "pause" })),
     end: () => run("ending", () => api.recorderAsk({ cmd: "stop" })),
+    tryTake: async () => {
+      const { choices, devices, doing, trying } = get();
+      if (!devices || doing || trying) return;
+      set({ error: undefined, tried: null });
+      let recording = false;
+      try {
+        const plan = await api.recordingTryPlan();
+        set({ trying: { phase: "recording", seconds: plan.seconds, since: Date.now() } });
+        const take = checkTakeOf(takeOf(choices, devices, undefined), plan.folder);
+        const started = await api.recorderAsk<RecorderSession>({ cmd: "start", ...take });
+        recording = true;
+        set({ trying: { phase: "recording", seconds: plan.seconds, since: Date.now() } });
+        await new Promise((done) => window.setTimeout(done, plan.seconds * 1000));
+        set({ trying: { phase: "checking", seconds: plan.seconds, since: Date.now() } });
+        const ended = await api.recorderAsk<RecorderSession>({ cmd: "stop" });
+        recording = false;
+        const path = ended.finished?.projectPath ?? ended.projectPath ?? started.projectPath;
+        if (!path) throw new Error("The recorder did not say where it saved the check.");
+        set({ tried: await api.recordingTryCheck(path) });
+      } catch (err) {
+        set({ error: errorMessage(err) });
+        if (recording) await api.recorderAsk({ cmd: "stop" }).catch(() => undefined);
+      } finally {
+        set({ trying: null });
+        await get().look();
+      }
+    },
+    closeTried: () => set({ tried: null }),
     openWindow: async () => {
       set({ error: undefined });
       try {
