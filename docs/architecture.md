@@ -750,7 +750,8 @@ narratives as open bugs.
 - **Copies and removals (ORG-2):** a preset copied from a built-in (or from such a copy) keeps the
   built-in as it was in `builtin.json`; `store::newer` compares that, the built-in now and the copy
   part by part (each field, each `values.<part>`, method, rules) and `take_builtin` takes the parts
-  only the built-in changed, as a new version, then compares with the built-in as it is now.
+  only the built-in changed, as a new version, then compares with the built-in as it is now
+  (parts taken by name move only those parts of `builtin.json`, so the rest stay offered).
   Removing a preset or style moves its folder to `.removed/<id>/` with `removed.json` (name, when,
   the old names that led to it); `style/removed.rs` keeps the newest 50 and brings one back.
 - **Seek-safe graphics:** all visible changes must follow deterministic timeline state. Avoid
