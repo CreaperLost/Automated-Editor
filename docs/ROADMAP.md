@@ -30,8 +30,29 @@ Take the first block that is not done. **Talk** means: talk with George before b
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
 ([STU-12](transition-to-aero-studio.md#stu-12); STU-11 [built 27 Dec](architecture.md#stu-11-built)), and everything under [Later](#later).
 
-Any time, outside the order: [Mac bugs](#mac), [small leftovers](#small-leftovers).
+Any time, outside the order: [five small ideas George picked](#picked-29-dec) (first), [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
+
+<a id="picked-29-dec"></a>
+## Five small ideas George picked (29 Dec)
+
+George, 29 Dec: "Cool add to roadmap". Free to build, no talk needed: take them in this order. Make the sensible
+choices and list them in the PR. Each needs no paid call.
+
+- <a id="try-1"></a>**TRY-1, a 10-second check before a long take (S).** The Record page records 10 s and says what is wrong
+  before a 20-minute take is lost: "mic too quiet", "fan noise", "your head is cut off at the top". Plain words, a fix for
+  each. The numbers (level, noise floor, where the face sits) are in the app's code. Done when each warning is shown by a test
+  on made-up media, and the page is screenshotted.
+- <a id="cap-1"></a>**CAP-1, captions that read as whole phrases (S).** A caption line never ends on a short describing word
+  ("the green") with its word ("button") on the next line. English and Greek. Done when tests show the line breaks moved and
+  a smoke frame shows a short's captions.
+- <a id="guide-1"></a>**GUIDE-1, a written guide from each tutorial (S-M).** For Aero: the video's steps as text, with a
+  screenshot at each click (from the recording's clicks) and its time, as a page and as a pinned comment. Done when one is made
+  from a fixture recording and looked at.
+- <a id="drift-1"></a>**DRIFT-1, shorts that match the final video (S).** When words cut from the main video still play in a
+  short or clip, that short says so ("3 words you cut from the video still play here"), with one button to cut them there too.
+- <a id="pace-1"></a>**PACE-1, a voice speed check for faceless videos (S).** After voicing, words a second for each line; lines
+  much faster or slower than the rest (a rushed hook, a dragging end) are flagged with their time, in `check`. Free, no AI call.
 
 <a id="gta6-findings"></a>
 ## Graphics that play at once
