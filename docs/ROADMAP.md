@@ -30,14 +30,14 @@ Take the first block that is not done. **Talk** means: talk with George before b
 **Later**, not in the order (George, 24 Dec): faceless videos ([FCL](#fcl), [GEN](#gen)), live streaming
 ([STU-12](transition-to-aero-studio.md#stu-12); STU-11 [built 27 Dec](architecture.md#stu-11-built)), and everything under [Later](#later).
 
-Any time, outside the order: [five small ideas George picked](#picked-29-dec) (first), [Mac bugs](#mac), [small leftovers](#small-leftovers).
+Any time, outside the order: [small ideas George picked](#picked-29-dec) (first), [Mac bugs](#mac), [small leftovers](#small-leftovers).
 What George has to try: [Checks waiting on George](#checks-waiting-on-george).
 
 <a id="picked-29-dec"></a>
-## Five small ideas George picked (29 Dec)
+## Small ideas George picked (29 Dec)
 
 George, 29 Dec: "Cool add to roadmap". Free to build, no talk needed: take them in this order. Make the sensible
-choices and list them in the PR. Each needs no paid call.
+choices and list them in the PR. Each needs no paid call. FIND-1 comes after the first five.
 
 - <a id="try-1"></a>**TRY-1, a 10-second check before a long take (S).** The Record page records 10 s and says what is wrong
   before a 20-minute take is lost: "mic too quiet", "fan noise", "your head is cut off at the top". Plain words, a fix for
@@ -53,6 +53,12 @@ choices and list them in the PR. Each needs no paid call.
   short or clip, that short says so ("3 words you cut from the video still play here"), with one button to cut them there too.
 - <a id="pace-1"></a>**PACE-1, a voice speed check for faceless videos (S).** After voicing, words a second for each line; lines
   much faster or slower than the rest (a rushed hook, a dragging end) are flagged with their time, in `check`. Free, no AI call.
+- <a id="find-1"></a>**FIND-1, search every recording (S-M).** George, 29 Dec ("Ok good"), from a look at
+  similar tools (Descript added it in October): one search box over every recording and project, not only the open one. "Where did I say
+  Vice City airport?" or "the tutorial where I opened Settings" lists the moments, by the transcript's words, the window
+  titles and the clicks, and opens the one picked at its time. The agent gets the same search. Free: it reads transcripts and
+  telemetry already on disk, and a recording with no transcript says so. Done when a test finds a word, a window title and a
+  click across two fixture projects, and the search box is screenshotted.
 
 <a id="gta6-findings"></a>
 ## Graphics that play at once
