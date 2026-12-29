@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 (globalThis as unknown as { window: unknown }).window ??= globalThis;
-import { DEFAULT_CHOICES, PRESETS, cameraFormat, cannotRecord, isRecording, gameplayText, levelText, meterFill, parseChoices, recordingWarning, resolved, takeOf, watchOf } from "../src/lib/recording";
+import { DEFAULT_CHOICES, PRESETS, cameraFormat, cannotRecord, checkTakeOf, isRecording, triedText, gameplayText, levelText, meterFill, parseChoices, recordingWarning, resolved, takeOf, watchOf } from "../src/lib/recording";
 import type { RecorderDevices, RecorderSession } from "../src/lib/types";
 
 const devices: RecorderDevices = {
@@ -101,4 +101,27 @@ test("the NVIDIA app records the game only in Gaming, and its import is said in 
   assert.equal(gameplayText({ state: "converting", progress: 0.42, warnings: [] }), "Adding the game's video to the recording: 42%");
   assert.equal(gameplayText({ state: "done", progress: 1, warnings: [] }), undefined);
   assert.match(gameplayText({ state: "failed", progress: 0, error: "No video", warnings: [] }) ?? "", /not added: No video/);
+});
+
+test("the 10-second check records what the take would, in its own folder, with nothing extra", () => {
+  const choices = { ...DEFAULT_CHOICES, mode: "gaming" as const, modes: { ...DEFAULT_CHOICES.modes, gaming: { ...PRESETS.gaming, nvidia: true, countdown: 5 as const, keys: true } } };
+  const take = takeOf(choices, devices, "GTA 6");
+  const check = checkTakeOf(take, "C:\\Temp\\check");
+  assert.equal("partOf" in check, false, "never a part of the video");
+  assert.equal(check.keys, false);
+  assert.equal(check.options.projectDir, "C:\\Temp\\check");
+  assert.equal(check.options.startDelayMs, 0);
+  assert.equal(check.options.nvidiaGameplay, false);
+  assert.equal(check.options.captureMouse, false);
+  assert.equal(check.options.micId, take.options.micId);
+  assert.equal(check.options.cameraId, take.options.cameraId);
+  assert.equal(check.options.micGainDb, take.options.micGainDb);
+});
+
+test("the check's heading counts what to fix", () => {
+  const problem = { id: "quiet" as const, what: "", fix: "" };
+  assert.equal(triedText({ problems: [], good: ["x"], notChecked: [] }), "All good. Start the take.");
+  assert.equal(triedText({ problems: [], good: [], notChecked: ["camera off"] }), "Nothing wrong in what was checked.");
+  assert.equal(triedText({ problems: [problem], good: [], notChecked: [] }), "One thing to fix before the take.");
+  assert.equal(triedText({ problems: [problem, problem], good: [], notChecked: [] }), "2 things to fix before the take.");
 });

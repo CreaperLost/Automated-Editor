@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from "react";
-import { Check, Circle, EllipsisVertical, ExternalLink, FilePlus2, Folder, Gamepad2, House, Loader2, Mic, Monitor, MonitorPlay, Pause, Play, RefreshCw, Scissors, Square, Video, Volume2, type LucideIcon } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, Circle, EllipsisVertical, ExternalLink, FilePlus2, Folder, Gamepad2, House, Loader2, Mic, Monitor, MonitorPlay, Pause, Play, RefreshCw, Scissors, Square, Timer, TriangleAlert, Video, Volume2, type LucideIcon } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { dayText, lengthText, samePath } from "../../lib/home";
 import { errorMessage } from "../../lib/format";
 import { FILE_MANAGER } from "../../lib/projectActions";
-import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, gameplayText, recordingWarning, resolved, takeOf, type NvidiaCheck, type Pick, type RecordMode } from "../../lib/recording";
-import type { OpenedProject, ProjectIdea, RecorderDevices, RecorderSession, RecordingFile } from "../../lib/types";
+import { CAMERA_SIZES, COUNTDOWNS, GAIN_LIMIT_DB, MBPS, RATES, SIZES, cannotRecord, gameplayText, recordingWarning, resolved, takeOf, triedText, type NvidiaCheck, type Pick, type RecordMode } from "../../lib/recording";
+import type { OpenedProject, ProjectIdea, RecorderDevices, RecorderSession, RecordingFile, TryReport } from "../../lib/types";
 import { useProjectStore } from "../../stores/projectStore";
 import { activeSession, useRecorder } from "../../stores/recorderStore";
 import { pickedChannelId } from "../../stores/channelStore";
@@ -94,7 +94,7 @@ const NvidiaSwitch: React.FC<{ on: boolean; onChange: (on: boolean) => void }> =
 
 /** What to record and how, then the button (STU-5). */
 const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> = ({ devices, ownWindow }) => {
-  const { choices, choose, setMode, start, doing } = useRecorder();
+  const { choices, choose, setMode, start, doing, tryTake, tried, closeTried } = useRecorder();
   const settings = choices.modes[choices.mode];
   const using = resolved(choices, devices);
   const reason = cannotRecord(choices, devices);
@@ -186,6 +186,9 @@ const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> =
         <Button variant="primary" size="lg" icon={starting ? Loader2 : Circle} disabled={!!reason || !!doing} onClick={() => void start()} className="[&>svg]:fill-current">
           {starting ? "Starting…" : "Start recording"}
         </Button>
+        <Button size="lg" icon={Timer} disabled={!!reason || !!doing} onClick={() => void tryTake()} title="Records 10 seconds and says if the mic, the room or the camera needs fixing. Nothing is kept.">
+          10-second check
+        </Button>
         <p className="min-w-0 flex-1 basis-56 text-label text-studio-400">
           {reason ??
             (settings.keys && !ownWindow
@@ -193,7 +196,77 @@ const NewRecording: React.FC<{ devices: RecorderDevices; ownWindow: boolean }> =
               : `${settings.countdown ? `It counts down ${settings.countdown} seconds first. ` : ""}You end it here.`)}
         </p>
       </div>
+      {tried && <Tried report={tried} onClose={closeTried} />}
     </div>
+  );
+};
+
+/** The 10-second check while it records and is read (TRY-1). */
+const Trying: React.FC<{ phase: "recording" | "checking"; seconds: number; since: number }> = ({ phase, seconds, since }) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, []);
+  const left = Math.max(0, Math.ceil(seconds - (now - since) / 1000));
+  return (
+    <div className="flex items-center gap-4" role="status" aria-label="10-second check">
+      {phase === "recording" ? <span className="h-4 w-4 shrink-0 animate-pulse rounded-full bg-danger" aria-hidden /> : <Loader2 className="h-5 w-5 shrink-0 animate-spin text-studio-300" aria-hidden />}
+      <div className="min-w-0">
+        <p className="font-display text-display tabular-nums text-studio-100">{phase === "recording" ? `${left} s` : "Checking…"}</p>
+        <p className="text-label text-studio-400">
+          {phase === "recording" ? "Talk the way you will in the video, and sit where you will sit." : "Reading the sound and the camera. The check's recording is thrown away after."}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+/** What the 10-second check found: each problem with its fix, then what is fine. */
+const Tried: React.FC<{ report: TryReport; onClose: () => void }> = ({ report, onClose }) => {
+  // It comes in under the buttons, often below the window's edge: brought into sight once.
+  const ref = useRef<HTMLElement>(null);
+  // In braces: Chromium's scrollIntoView answers a promise, which React would call as a cleanup.
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [report]);
+  return (
+    <section ref={ref} aria-label="What the check found" className="space-y-2 rounded-control border border-studio-700 bg-studio-850 p-3">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 text-body font-semibold text-studio-100">{triedText(report)}</p>
+        <Button size="sm" onClick={onClose}>
+          Close
+        </Button>
+      </div>
+      {report.problems.length > 0 && (
+        <ul className="space-y-2">
+          {report.problems.map((problem) => (
+            <li key={problem.id} className="flex items-start gap-2">
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-suggest-fg" aria-hidden />
+              <div className="min-w-0">
+                <p className="text-body text-studio-100">{problem.what}</p>
+                <p className="text-label text-studio-400">{problem.fix}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.good.length > 0 && (
+        <ul className="space-y-1">
+          {report.good.map((line) => (
+            <li key={line} className="flex items-center gap-2 text-label text-accent-fg">
+              <Check className="h-4 w-4 shrink-0" aria-hidden /> {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {report.notChecked.map((line) => (
+        <p key={line} className="text-meta text-studio-500">
+          {line}
+        </p>
+      ))}
+      {report.problems.length > 0 && <p className="text-meta text-studio-500">Fix them, then check again.</p>}
+    </section>
   );
 };
 
@@ -330,7 +403,7 @@ export const RecordPage: React.FC<{
   onOpened: (project: OpenedProject) => void;
   onShowFolder: (path: string) => void;
 }> = ({ onChangeVideo, onOpenEdit, onOpened, onShowFolder }) => {
-  const { view, devices, recordings, doing, error, fresh, enter, leave, connect, readRecordings } = useRecorder();
+  const { view, devices, recordings, doing, error, fresh, trying, enter, leave, connect, readRecordings } = useRecorder();
   const project = useProjectStore((s) => s.openedProject);
   const [adding, setAdding] = useState<string>();
   const [problem, setProblem] = useState<string>();
@@ -385,7 +458,7 @@ export const RecordPage: React.FC<{
       }
     >
       <div className="mt-6 grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        <Card title={running ? "Recording now" : "New recording"}>
+        <Card title={trying ? "10-second check" : running ? "Recording now" : "New recording"}>
           {error && (
             <Notice
               tone="danger"
@@ -401,7 +474,9 @@ export const RecordPage: React.FC<{
               {error}
             </Notice>
           )}
-          {running ? (
+          {trying ? (
+            <Trying {...trying} />
+          ) : running ? (
             <Running session={running} />
           ) : view && !view.driven ? (
             <OnlyOpened />

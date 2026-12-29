@@ -111,7 +111,7 @@ pub(crate) fn export(folder: &Path, dir: &Path, name: &str) -> PathBuf {
     written
 }
 
-fn recording_lasting(
+pub(crate) fn recording_lasting(
     dir: &Path,
     screen: &Path,
     voice: &[u8],

@@ -1,4 +1,4 @@
-import type { GameplayImport, RecorderDevices, RecorderSession } from "./types";
+import type { GameplayImport, RecorderDevices, RecorderSession, TryReport } from "./types";
 
 /** What is being recorded (STU-5). Each kind starts from its own settings and keeps the user's changes. */
 export type RecordMode = "gaming" | "tutorial";
@@ -230,4 +230,22 @@ export function gameplayText(gameplay: GameplayImport | undefined): string | und
     default:
       return undefined;
   }
+}
+
+/**
+ * The 10-second check (TRY-1): the same mic, camera and screen as the take, saved in the check's
+ * own folder with no countdown, no keys, no NVIDIA video and no mouse or key notes.
+ */
+export function checkTakeOf(take: ReturnType<typeof takeOf>, folder: string) {
+  return {
+    keys: false,
+    options: { ...take.options, projectDir: folder, projectName: "10-second check", startDelayMs: 0, nvidiaGameplay: false, captureMouse: false, captureKeyboard: false },
+  };
+}
+
+/** What the check found, in one line for its heading. */
+export function triedText(report: TryReport): string {
+  const n = report.problems.length;
+  if (n === 0) return report.notChecked.length ? "Nothing wrong in what was checked." : "All good. Start the take.";
+  return n === 1 ? "One thing to fix before the take." : `${n} things to fix before the take.`;
 }
