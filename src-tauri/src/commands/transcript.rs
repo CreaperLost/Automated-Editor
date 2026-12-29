@@ -261,22 +261,7 @@ pub fn transcript_run_impl(
         .or_else(|| crate::channels::language_of(&dir, &ctx.root))
         .unwrap_or(config.language);
     config.validate()?;
-    // The channel's names list and the script's names are spelled their way in this project;
-    // the user's own terms come first. A script that can't be read is no reason not to
-    // transcribe.
-    let script_names = crate::script::load(&ctx.root)
-        .ok()
-        .flatten()
-        .map(|s| crate::script::names(&s))
-        .unwrap_or_default();
-    for name in crate::names::of_project(&dir, &ctx.root)
-        .into_iter()
-        .chain(script_names)
-    {
-        if config.keyterms.len() < 100 && !config.keyterms.contains(&name) {
-            config.keyterms.push(name);
-        }
-    }
+    add_project_names(&dir, &ctx.root, &mut config.keyterms);
     let spoken = config.language.fixed();
     let mut output = if config.provider == ProviderKind::Parakeet {
         progress(TranscriptionProgress {
@@ -335,6 +320,25 @@ pub fn transcript_run_impl(
         view,
         diagnostics: output.diagnostics,
     })
+}
+
+/// The channel's names list and the script's names are spelled their way in this project;
+/// the user's own terms come first. A script that can't be read is no reason not to
+/// transcribe.
+fn add_project_names(dir: &std::path::Path, root: &std::path::Path, keyterms: &mut Vec<String>) {
+    let script_names = crate::script::load(root)
+        .ok()
+        .flatten()
+        .map(|s| crate::script::names(&s))
+        .unwrap_or_default();
+    for name in crate::names::of_project(dir, root)
+        .into_iter()
+        .chain(script_names)
+    {
+        if keyterms.len() < 100 && !keyterms.contains(&name) {
+            keyterms.push(name);
+        }
+    }
 }
 
 /// Reads a word transcript made in another tool (FTG-5) as the transcript of sound
@@ -397,13 +401,24 @@ pub fn transcript_import_impl(
         .file_name()
         .map(|n| n.to_string_lossy().chars().take(120).collect())
         .unwrap_or_default();
-    let transcript = crate::transcript::Transcript::new(
+    // Greek subtitles that name no language are Greek, so every later pass reads them so.
+    let language = crate::transcript::import::language(imported.language.as_deref(), &words);
+    let mut transcript = crate::transcript::Transcript::new(
         track_id.clone(),
         ProviderKind::Imported,
         model,
-        imported.language,
+        language,
         words,
     );
+    // Names are spelled as the names list, the script and the key terms have them, as after
+    // a transcription.
+    let dir = config_dir();
+    let mut terms = settings::load_settings(&dir).keyterms;
+    add_project_names(&dir, &ctx.root, &mut terms);
+    let respelled = crate::transcript::vocabulary::apply(&mut transcript.words, &terms, false);
+    if !respelled.is_empty() {
+        diagnostics.push(format!("Key terms respelled: {}.", respelled.join(", ")));
+    }
     {
         let _guard = state.command_lock.lock();
         let opened = state.opened_project.lock();

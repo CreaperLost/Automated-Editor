@@ -30,9 +30,11 @@ impl Language {
         }
     }
 
-    /// A code as settings, transcripts or providers write it: ISO 639-1 or 639-3, any case.
+    /// A code as settings, transcripts or providers write it: ISO 639-1 or 639-3, any case,
+    /// with or without a region (`el-GR`, `en_US`).
     pub fn from_code(code: &str) -> Option<Self> {
-        match code.trim().to_ascii_lowercase().as_str() {
+        let code = code.trim().to_ascii_lowercase();
+        match code.split(['-', '_']).next().unwrap_or_default() {
             "en" | "eng" | "english" => Some(Language::English),
             "el" | "ell" | "gre" | "greek" => Some(Language::Greek),
             _ => None,
@@ -218,6 +220,9 @@ mod tests {
         assert_eq!(Language::from_code("ell"), Some(Language::Greek));
         assert_eq!(Language::from_code(" EN "), Some(Language::English));
         assert_eq!(Language::from_code("fr"), None);
+        assert_eq!(Language::from_code("el-GR"), Some(Language::Greek));
+        assert_eq!(Language::from_code("en_us"), Some(Language::English));
+        assert_eq!(Language::from_code("fr-CA"), None);
         assert_eq!(Language::Greek.code(), "el");
         assert!(!Language::Greek.runs_locally());
     }

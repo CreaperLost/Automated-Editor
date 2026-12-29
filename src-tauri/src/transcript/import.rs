@@ -16,6 +16,27 @@ pub struct Imported {
     pub notes: Vec<String>,
 }
 
+/// The language code a transcript keeps: the file's own when the app knows it (`el-GR` is
+/// Greek), else Greek when most letters are Greek, else what the file said. A file saying
+/// nothing reads as English, as every transcript without a code does.
+pub fn language(file_code: Option<&str>, words: &[TranscriptWord]) -> Option<String> {
+    if let Some(known) = file_code.and_then(super::Language::from_code) {
+        return Some(known.code().to_string());
+    }
+    let (mut greek, mut other) = (0usize, 0usize);
+    for c in words.iter().flat_map(|w| w.text.chars()) {
+        if ('\u{0370}'..='\u{03FF}').contains(&c) || ('\u{1F00}'..='\u{1FFF}').contains(&c) {
+            greek += 1;
+        } else if c.is_alphabetic() {
+            other += 1;
+        }
+    }
+    if greek > other {
+        return Some(super::Language::Greek.code().to_string());
+    }
+    file_code.map(str::to_string)
+}
+
 /// Reads `text` as a transcript. `sound_us` is the sound's length: it tells seconds from
 /// milliseconds when a file's numbers could be either.
 pub fn parse(text: &str, sound_us: u64) -> Result<Imported, String> {
@@ -56,6 +77,10 @@ struct Piece {
     kind: WordKind,
     confidence: Option<f32>,
     speaker: Option<String>,
+    /// Found in a list named `words`: a file with such lists also has lines, sentences or
+    /// names timed over the same words (Deepgram's paragraphs, OpenAI's segments, AssemblyAI's
+    /// entities), and only the words count.
+    in_words: bool,
 }
 
 const TEXT_KEYS: [&str; 5] = ["punctuated_word", "word", "text", "value", "transcript"];
@@ -64,7 +89,10 @@ const END_KEYS: [&str; 5] = ["end", "end_time", "endTime", "end_ts", "to"];
 
 fn from_json(value: &Value, sound_us: u64) -> Result<Imported, String> {
     let mut pieces = Vec::new();
-    collect(value, &mut pieces);
+    collect(value, false, &mut pieces);
+    if pieces.iter().any(|p| p.in_words) {
+        pieces.retain(|p| p.in_words);
+    }
     if pieces.is_empty() {
         return Err("The JSON has no words with start and end times".into());
     }
@@ -103,16 +131,22 @@ fn from_json(value: &Value, sound_us: u64) -> Result<Imported, String> {
 
 /// Timed objects in document order. An object holding timed objects (a segment holding its
 /// words) is a container, not a word.
-fn collect(value: &Value, out: &mut Vec<Piece>) {
+fn collect(value: &Value, in_words: bool, out: &mut Vec<Piece>) {
     match value {
-        Value::Array(items) => items.iter().for_each(|v| collect(v, out)),
+        Value::Array(items) => items.iter().for_each(|v| collect(v, in_words, out)),
         Value::Object(map) => {
             let before = out.len();
-            map.values().for_each(|v| collect(v, out));
+            for (key, v) in map {
+                let words = ["words", "word_segments"]
+                    .iter()
+                    .any(|k| key.eq_ignore_ascii_case(k));
+                collect(v, words, out);
+            }
             if out.len() > before {
                 return;
             }
-            if let Some(piece) = piece(map) {
+            if let Some(mut piece) = piece(map) {
+                piece.in_words = in_words;
                 out.push(piece);
             }
         }
@@ -160,6 +194,7 @@ fn piece(map: &serde_json::Map<String, Value>) -> Option<Piece> {
         },
         confidence,
         speaker,
+        in_words: false,
     })
 }
 
@@ -307,6 +342,7 @@ fn cue_pieces(cue: &str, start: f64, end: f64, out: &mut Vec<Piece>) {
             kind: WordKind::Word,
             confidence: None,
             speaker: None,
+            in_words: false,
         });
     }
 }
@@ -444,6 +480,50 @@ mod tests {
         assert_eq!(i.words[1].source_start_us, 500_000);
         assert_eq!(i.words[2].source_start_us, 1_200_000);
         assert!(i.notes.is_empty());
+    }
+
+    #[test]
+    fn lines_and_names_timed_over_the_words_are_not_words_again() {
+        // Deepgram with smart_format: paragraphs of sentences beside the words.
+        let deepgram = r#"{"results":{"channels":[{"alternatives":[{"transcript":"So yes.",
+            "words":[{"word":"so","punctuated_word":"So","start":0.2,"end":0.4},
+            {"word":"yes","punctuated_word":"yes.","start":0.4,"end":0.9}],
+            "paragraphs":{"transcript":"So yes.","paragraphs":[{"sentences":[
+            {"text":"So yes.","start":0.2,"end":0.9}],"start":0.2,"end":0.9}]}}]}]}}"#;
+        let i = parse(deepgram, 1_000_000).unwrap();
+        assert_eq!(texts(&i), ["So", "yes."]);
+        assert!(i.notes.is_empty(), "{:?}", i.notes);
+        // OpenAI verbose_json with word and segment times.
+        let openai = r#"{"language":"english","text":"Hi there.","words":[
+            {"word":"Hi","start":0.0,"end":0.4},{"word":"there.","start":0.5,"end":1.0}],
+            "segments":[{"id":0,"start":0.0,"end":1.0,"text":" Hi there."}]}"#;
+        assert_eq!(texts(&parse(openai, 1_000_000).unwrap()), ["Hi", "there."]);
+        // AssemblyAI with entities and sentiment.
+        let assembly = r#"{"words":[{"text":"Visit","start":0,"end":400},
+            {"text":"Paris,","start":400,"end":900}],
+            "entities":[{"entity_type":"location","text":"Paris","start":400,"end":900}],
+            "sentiment_analysis_results":[{"text":"Visit Paris,","start":0,"end":900}]}"#;
+        assert_eq!(
+            texts(&parse(assembly, 1_000_000).unwrap()),
+            ["Visit", "Paris,"]
+        );
+    }
+
+    #[test]
+    fn the_language_is_the_files_or_its_letters() {
+        let words = |t: &str| {
+            parse(&format!("1\n00:00:00,000 --> 00:00:01,000\n{t}\n"), 0)
+                .unwrap()
+                .words
+        };
+        let greek = words("Καλησπέρα σε όλους, GTA 6");
+        let english = words("Good evening");
+        assert_eq!(language(None, &greek).as_deref(), Some("el"));
+        assert_eq!(language(None, &english), None);
+        assert_eq!(language(Some("el-GR"), &english).as_deref(), Some("el"));
+        assert_eq!(language(Some("english"), &greek).as_deref(), Some("en"));
+        assert_eq!(language(Some("fr"), &english).as_deref(), Some("fr"));
+        assert_eq!(language(Some("fr"), &greek).as_deref(), Some("el"));
     }
 
     #[test]
