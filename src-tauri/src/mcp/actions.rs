@@ -8153,6 +8153,33 @@ mod tests {
     }
 
     #[test]
+    fn imported_greek_subtitles_are_greek_and_spell_the_scripts_names() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, key) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let root = with_reader(ctx.state, |reader| Ok(reader.root().to_path_buf())).unwrap();
+        crate::script::save(&root, "Σήμερα ανοίγουμε το HyperFrames.").unwrap();
+        let file = dir.path().join("words.srt");
+        std::fs::write(
+            &file,
+            "1\n00:00:00,500 --> 00:00:02,000\nΣήμερα ανοίγουμε το hyperframes\n",
+        )
+        .unwrap();
+        let from = file.to_string_lossy().into_owned();
+        let line = call(&ctx, "transcribe", json!({"stream": key, "from": from})).unwrap();
+        assert!(line.contains("Key terms respelled"), "{line}");
+        let saved = crate::transcript::store::load_transcript(&root, &key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.language.as_deref(), Some("el"));
+        let texts: Vec<&str> = saved.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Σήμερα", "ανοίγουμε", "το", "HyperFrames"]);
+    }
+
+    #[test]
     fn candidate_review_shows_only_the_windows() {
         if !crate::media::ffmpeg::available() {
             return;
