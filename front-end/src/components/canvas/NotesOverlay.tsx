@@ -115,10 +115,10 @@ export const NotesOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
   const notes = useNotesStore((s) => s.notes);
   const draft = useNotesStore((s) => s.draft);
   const change = useNotesStore((s) => s.change);
-  const currentTimeUs = useProjectStore((s) => s.currentTimeUs);
-  const isPlaying = useProjectStore((s) => s.isPlaying);
+  // The playhead while paused only: the overlay does not re-render every frame of playback.
+  const pausedAtUs = useProjectStore((s) => (s.isPlaying ? null : s.currentTimeUs));
   const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const near = (us: number | null) => us !== null && !isPlaying && Math.abs(us - currentTimeUs) <= NEAR_US;
+  const near = (us: number | null) => us !== null && pausedAtUs !== null && Math.abs(us - pausedAtUs) <= NEAR_US;
   const drawing = !!draft && near(draft.atUs);
   useEffect(() => {
     if (!drawing) setDrag(null);

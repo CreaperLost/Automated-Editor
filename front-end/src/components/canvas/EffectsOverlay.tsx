@@ -132,7 +132,8 @@ const clock = (us: number) => {
 export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
   const project = useProjectStore((s) => s.openedProject);
   const applyOpenedProject = useProjectStore((s) => s.applyOpenedProject);
-  const currentTimeUs = useProjectStore((s) => s.currentTimeUs);
+  // The playhead while paused only: the overlay does not re-render every frame of playback.
+  const pausedAtUs = useProjectStore((s) => (s.isPlaying ? -1 : s.currentTimeUs));
   const isPlaying = useProjectStore((s) => s.isPlaying);
   const ref = useRef<HTMLDivElement | null>(null);
   const tool = useEffectTool((s) => s.tool);
@@ -171,12 +172,12 @@ export const EffectsOverlay: React.FC<{ aspect: number }> = ({ aspect }) => {
     }
     const timer = window.setTimeout(() => {
       void api
-        .projectEffectsAt(handle, Math.round(currentTimeUs))
+        .projectEffectsAt(handle, Math.round(pausedAtUs))
         .then(setHere)
         .catch(() => setHere([]));
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [handle, revision, currentTimeUs, isPlaying]);
+  }, [handle, revision, pausedAtUs, isPlaying]);
 
   if (!project || project.shortView) return null;
 
