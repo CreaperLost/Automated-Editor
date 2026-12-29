@@ -192,8 +192,15 @@ pub fn save(config: &Path, mut channel: Channel) -> Result<Vec<Channel>, String>
     if !COLOURS.contains(&channel.colour.as_str()) {
         channel.colour = COLOURS[0].into();
     }
-    crate::names::tidy(&mut channel)?;
     let mut channels = editable(config)?;
+    // The waiting and refused names change only by `names::notice` and `names::answer`: a page
+    // opened before the app noticed a name must not drop it when it saves.
+    let stored = channels
+        .iter()
+        .find(|c| c.id == channel.id && !c.id.is_empty());
+    channel.names_waiting = stored.map(|c| c.names_waiting.clone()).unwrap_or_default();
+    channel.names_refused = stored.map(|c| c.names_refused.clone()).unwrap_or_default();
+    crate::names::tidy(&mut channel)?;
     if channels
         .iter()
         .any(|c| c.id != channel.id && c.name.eq_ignore_ascii_case(&channel.name))

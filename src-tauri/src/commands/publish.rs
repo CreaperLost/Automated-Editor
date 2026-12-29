@@ -943,7 +943,8 @@ fn viewers_view(
         (Some(c), Some(e)) if c.file.is_none() || c.file == e.output_path => {
             if c.file.is_none() && e.document.revision != now.revision {
                 notes.push(
-                    "Its times are moved through the last video export: if another export                      was posted, they may be off"
+                    "Its times are moved through the last video export: if another export was \
+                     posted, they may be off"
                         .to_string(),
                 );
             }
@@ -959,7 +960,8 @@ fn viewers_view(
         }
         (Some(_), _) => {
             notes.push(
-                "The edit this video was made from is no longer kept: the marks are at the                  posted video's own times, and may be off where the edit changed since"
+                "The edit this video was made from is no longer kept: the marks are at the \
+                 posted video's own times, and may be off where the edit changed since"
                     .to_string(),
             );
             None
@@ -1230,6 +1232,39 @@ pub fn publish_english_with(
 mod tests {
     use super::*;
     use crate::faceless::{self, Format};
+
+    /// VIEW-1: the notes on a curve whose edit is no longer kept read as one sentence, and a
+    /// drop where nothing is said names no words.
+    #[test]
+    fn a_curve_without_its_edit_says_so_in_one_plain_sentence() {
+        let dir = tempfile::tempdir().unwrap();
+        let points: Vec<serde_json::Value> = (1..=50)
+            .map(|i| {
+                let drop = if i > 20 { 0.2 } else { 0.0 };
+                serde_json::json!({
+                    "elapsedVideoTimeRatio": i as f64 / 50.0,
+                    "audienceWatchRatio": 1.0 - 0.002 * i as f64 - drop,
+                })
+            })
+            .collect();
+        let reply = serde_json::json!({
+            "videoId": "abcdefghijk", "durationSeconds": 50, "retentionCurve": points
+        });
+        let mut curve = publish::viewers::parse(&reply, "acc", chrono::Utc::now()).unwrap();
+        curve.file = Some("/out/gone.mp4".into());
+        publish::viewers::save_curve(dir.path(), &curve).unwrap();
+        let now = crate::project::revision::EditDocument::default();
+        let view = viewers_view(dir.path(), &now, None);
+        assert_eq!(view.marks.len(), 1, "{view:?}");
+        let note = view
+            .notes
+            .iter()
+            .find(|n| n.contains("no longer kept"))
+            .expect("the note");
+        assert!(!note.contains("  "), "{note}");
+        let text = publish::viewers::text(&view);
+        assert!(!text.contains(": \"\""), "{text}");
+    }
 
     /// VIEW-1: the video read is a pasted link, else the newest YouTube upload of the video
     /// (not a short's, not one without its YouTube id yet).
