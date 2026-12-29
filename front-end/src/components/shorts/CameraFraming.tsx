@@ -80,8 +80,9 @@ export const CameraFramingControl: React.FC<{
 }> = ({ project, layout, onChange, segmented }) => {
   const projectHandle = project.projectHandle;
   const [tracks, setTracks] = useState<FaceTrackStatus[] | null>(null);
-  const currentUs = useProjectStore((s) => s.currentTimeUs);
-  const clip = cameraClipAt(project, currentUs);
+  // The camera clip at the playhead: re-renders when the playhead reaches another clip, not every frame.
+  const clipId = useProjectStore((s) => cameraClipAt(project, s.currentTimeUs)?.id);
+  const clip = clipId === undefined ? undefined : project.sequence.tracks.flatMap((t) => t.clips).find((c) => c.id === clipId);
   const byHand = clip ? layout.cameraClips?.[clip.id] : undefined;
   const handCount = Object.keys(layout.cameraClips ?? {}).length;
 

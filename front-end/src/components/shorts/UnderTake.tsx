@@ -47,10 +47,13 @@ const ROW =
 export const UnderTake: React.FC<{ project: OpenedProject; short: Short }> = ({ project, short }) => {
   const [source, setSource] = React.useState<Source>("video");
   const busy = useShortsStore((s) => s.busy);
-  const selection = useProjectStore((s) => s.timelineSelection);
-  const playheadUs = useProjectStore((s) => s.currentTimeUs);
-  const at = (lengthUs: number) => placement(selection, playheadUs, project.durationUs, lengthUs);
-  const where = at(1_000_000);
+  const shortUs = project.durationUs;
+  // Read when a button is pressed: the panel does not re-render as the playhead moves.
+  const at = (lengthUs: number) => {
+    const { timelineSelection, currentTimeUs } = useProjectStore.getState();
+    return placement(timelineSelection, currentTimeUs, shortUs, lengthUs);
+  };
+  const placeable = useProjectStore((s) => !!placement(s.timelineSelection, s.currentTimeUs, shortUs, 1_000_000));
   return (
     <div className="space-y-1.5 rounded-control border border-studio-800 p-1.5">
       <Segmented<Source>
@@ -65,14 +68,8 @@ export const UnderTake: React.FC<{ project: OpenedProject; short: Short }> = ({ 
           { value: "file", label: "File", title: "An outside video or picture (B-roll)" },
         ]}
       />
-      <p className="text-meta text-studio-500">
-        {!where
-          ? "Move the playhead inside the short, or select a stretch on its timeline."
-          : where.selected
-            ? `Goes on the selection, ${formatTime(where.atUs)}–${formatTime(where.toUs)}.`
-            : `Goes from the playhead, ${formatTime(where.atUs)} (select a stretch to set its length).`}
-      </p>
-      {source === "video" && <FromVideo shortId={short.id} at={at} disabled={!!busy || !where} />}
+      <WhereLine shortUs={shortUs} />
+      {source === "video" && <FromVideo shortId={short.id} at={at} disabled={!!busy || !placeable} />}
       {source === "graphic" && uncut(project) && (
         <p role="alert" className="text-meta text-suggest-fg">
           The take isn't cut yet: graphics on uncut words play long, and a cut later can take their words away. Clean
@@ -80,10 +77,26 @@ export const UnderTake: React.FC<{ project: OpenedProject; short: Short }> = ({ 
         </p>
       )}
       {source === "graphic" && (
-        <FromGraphics project={project} shortId={short.id} at={at} disabled={!!busy || !where} />
+        <FromGraphics project={project} shortId={short.id} at={at} disabled={!!busy || !placeable} />
       )}
-      {source === "file" && <FromFile project={project} short={short} at={at} disabled={!!busy || !where} />}
+      {source === "file" && <FromFile project={project} short={short} at={at} disabled={!!busy || !placeable} />}
     </div>
+  );
+};
+
+/** Where a placement goes, said as the playhead moves: only this line re-renders with it. */
+const WhereLine: React.FC<{ shortUs: number }> = ({ shortUs }) => {
+  const selection = useProjectStore((s) => s.timelineSelection);
+  const playheadUs = useProjectStore((s) => s.currentTimeUs);
+  const where = placement(selection, playheadUs, shortUs, 1_000_000);
+  return (
+    <p className="text-meta text-studio-500">
+      {!where
+        ? "Move the playhead inside the short, or select a stretch on its timeline."
+        : where.selected
+          ? `Goes on the selection, ${formatTime(where.atUs)}–${formatTime(where.toUs)}.`
+          : `Goes from the playhead, ${formatTime(where.atUs)} (select a stretch to set its length).`}
+    </p>
   );
 };
 
