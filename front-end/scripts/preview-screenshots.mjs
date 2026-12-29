@@ -167,6 +167,18 @@ try {
     await english.getByText(/^214 lines translated/).waitFor();
     await english.scrollIntoViewIfNeeded();
     await shot("2-publish-english");
+    // Uploaded: the English title waits on Zernio's job, and Refresh says when it is on YouTube.
+    const goUp = page.getByRole("button", { name: /^Upload to The Aero, private/ });
+    if (await goUp.isEnabled()) {
+      await goUp.click();
+      const sent = page.getByText(/English title: Zernio is adding it/).first();
+      await sent.waitFor();
+      await sent.scrollIntoViewIfNeeded();
+      await shot("2-publish-english-uploading");
+      await page.getByRole("button", { name: "Read the status again" }).first().click();
+      await page.getByText("· English title: on YouTube").first().waitFor();
+      await shot("2-publish-english-on-youtube");
+    } else problems.push("2-publish-english-uploading: the upload button is off");
     await page.getByRole("navigation", { name: "Videos to publish" }).getByRole("button", { name: /^Stunt attempts \d/ }).click();
     await page.getByRole("group", { name: "Where it goes" }).getByRole("checkbox", { name: "Send to TikTok" }).waitFor();
     await shot("2-publish-clip");

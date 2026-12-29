@@ -824,8 +824,10 @@ function postTo(target: string, place: string, release: { kind: string }) {
   const at = new Date().toISOString();
   const status = release.kind === "draft" ? "draft" : release.kind === "scheduled" ? "scheduled" : "published";
   const upload = {
-    id: `u-${posted[target]?.length ?? 0}-${place}`, target, place, file: "", title: "", channel: "", release, attemptedAt: at, status,
+    id: `u-${posted[target]?.length ?? 0}-${place}`, target, place, file: "", title: "", channel: "", release, attemptedAt: at, status, postId: `p-${place}`,
     ...(place === "youtube" ? { youtubeId: "abcdefghijk", ...(release.kind === "private" ? { visibility: "private" } : {}) } : { link: `https://www.${place}.com/@theaero/video/1` }),
+    // SUB-1: a Greek video's English title goes on as a Zernio job after the post.
+    ...(place === "youtube" && (packages[target] as { english?: object } | undefined)?.english ? { spoken: "el", english: "Zernio is adding it: press Refresh in a minute" } : {}),
   };
   (posted[target] ??= []).push(upload);
   return upload;
@@ -1153,6 +1155,11 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
       picked: { tiktok: "t1", instagram: "i1" }, dashboard: "https://zernio.com/dashboard",
     };
   if (cmd === "publish_checks") return checksOf(String(args.target), args.release as { kind: string });
+  if (cmd === "publish_refresh") {
+    const u = Object.values(posted).flat().find((x) => (x as { id: string }).id === args.id) as Record<string, unknown> | undefined;
+    if (u?.english) u.english = "sent";
+    return u;
+  }
   if (cmd === "publish_upload") return postTo(String(args.target), String(args.place ?? "youtube"), args.release as { kind: string });
   if (cmd === "publish_set_account") return null;
   if (cmd === "treg_key_source" || cmd === "pexels_key_source" || cmd === "pixabay_key_source") return null;

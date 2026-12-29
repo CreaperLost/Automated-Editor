@@ -465,9 +465,21 @@ pub struct Upload {
     /// The spoken language's code, when the upload carried English beside it (SUB-1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spoken: Option<String>,
-    /// Where the English title and description stand: `sent`, or why they wait or failed.
+    /// Where the English title and description stand: `sent` (on YouTube), or why they wait or
+    /// failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub english: Option<String>,
+    /// Zernio's job for the English title while it runs; Refresh reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub english_job: Option<String>,
+    /// How many of those jobs failed: each new try needs its own idempotency key, or Zernio
+    /// answers with the failed job again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub english_failures: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Upload {
@@ -910,6 +922,8 @@ pub fn upload_to(
         link: None,
         spoken: spoken.clone(),
         english: None,
+        english_job: None,
+        english_failures: 0,
     };
     // Journaled before sending: a lost reply is found again, never posted twice.
     record(root, &upload)?;
@@ -970,7 +984,8 @@ fn english_ready(upload: &Upload, now: DateTime<Utc>) -> Result<String, String> 
 
 /// Puts the English title and description on the video (SUB-1). Zernio's v1 post can't carry
 /// them, so they go as an edit once the video is on YouTube; until then the upload says why it
-/// waits, and Refresh tries again.
+/// waits, and Refresh tries again. The edit is a job that YouTube can still refuse: the upload
+/// keeps the job, and only a finished job is `sent`.
 fn send_english(
     client: &zernio::Client,
     upload: &mut Upload,
@@ -983,6 +998,25 @@ fn send_english(
         return;
     };
     if upload.place != Place::Youtube || upload.english.as_deref() == Some("sent") {
+        return;
+    }
+    if let Some(job) = upload.english_job.clone() {
+        match client.job(&job) {
+            // A failed job is said first; the next Refresh sends a new try.
+            Ok(reply) => {
+                english_job_settled(upload, &reply);
+                return;
+            }
+            // Gone (Zernio keeps a job 72 hours): send the edit again, it changes nothing twice.
+            Err(e) if e.contains("HTTP 404") => upload.english_job = None,
+            Err(e) => {
+                upload.english = Some(format!("{e}. Press Refresh to try again"));
+                return;
+            }
+        }
+    }
+    if let Some(problem) = english::problem(english) {
+        upload.english = Some(format!("not sent: {problem}, then press Refresh"));
         return;
     }
     let visibility = match english_ready(upload, now) {
@@ -999,12 +1033,70 @@ fn send_english(
         description: &english.description,
         visibility: &visibility,
     };
-    upload.english = Some(
-        match client.edit_languages(&post_id, &edit, &format!("{}-{}", upload.key, english::TO)) {
-            Ok(()) => "sent".into(),
-            Err(e) => format!("failed: {e}. Press Refresh to try again"),
-        },
-    );
+    let key = english_key(upload, &edit);
+    match client.edit_languages(&post_id, &edit, &key) {
+        Ok(reply) => {
+            upload.english_job = reply["id"].as_str().map(str::to_string);
+            if upload.english_job.is_none() && reply["status"].is_null() {
+                upload.english = Some("sent".into());
+            } else {
+                english_job_settled(upload, &reply);
+            }
+        }
+        Err(e) => {
+            // A refusal may be kept under its key: the next try gets a new one. A lost reply
+            // keeps it, so Zernio answers with the job it may have started.
+            if e.contains("HTTP 4") {
+                upload.english_failures += 1;
+            }
+            upload.english = Some(format!("failed: {e}. Press Refresh to try again"));
+        }
+    }
+}
+
+/// Reads the English title's job into the upload.
+fn english_job_settled(upload: &mut Upload, job: &Value) {
+    match job["status"].as_str().unwrap_or_default() {
+        "succeeded" => {
+            upload.english = Some("sent".into());
+            upload.english_job = None;
+        }
+        "failed" => {
+            let reason = job["errors"]
+                .as_array()
+                .and_then(|e| e.first())
+                .and_then(|e| e["message"].as_str())
+                .unwrap_or("YouTube refused it");
+            upload.english = Some(format!("failed: {reason}. Press Refresh to try again"));
+            upload.english_job = None;
+            upload.english_failures += 1;
+        }
+        _ => upload.english = Some("Zernio is adding it: press Refresh in a minute".into()),
+    }
+}
+
+/// The edit's idempotency key: the same edit retried gets Zernio's first answer, a changed one
+/// (the video went public, the title was fixed) or a try after a failed job is new.
+fn english_key(upload: &Upload, edit: &zernio::LanguageEdit) -> String {
+    let mut hasher = Sha256::new();
+    for part in [
+        edit.account,
+        edit.spoken,
+        edit.title,
+        edit.description,
+        edit.visibility,
+    ] {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    hasher.update(upload.english_failures.to_le_bytes());
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .take(8)
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    format!("{}-{}-{digest}", upload.key, english::TO)
 }
 
 /// Reads an upload's status again from Zernio.
@@ -1042,6 +1134,10 @@ mod tests {
         contents: Mutex<Vec<String>>,
         /// Every request with a body: its URL and body.
         bodies: Mutex<Vec<(String, Value)>>,
+        /// What `GET /v2/jobs/…` answers next (the job's status); `succeeded` when empty.
+        jobs: Mutex<Vec<Value>>,
+        /// Every idempotency key an English edit came with.
+        edit_keys: Mutex<Vec<String>>,
     }
 
     impl Http for Fake {
@@ -1057,8 +1153,17 @@ mod tests {
                 self.bodies.lock().push((url.to_string(), body.clone()));
             }
             if url.ends_with("/edits") {
-                assert!(key.is_some());
+                self.edit_keys.lock().push(key.unwrap().to_string());
                 return Ok((202, json!({ "id": "job_1", "status": "queued" })));
+            }
+            if url.contains("/v2/jobs/") {
+                let mut jobs = self.jobs.lock();
+                let job = if jobs.is_empty() {
+                    json!({ "id": "job_1", "status": "succeeded", "errors": [] })
+                } else {
+                    jobs.remove(0)
+                };
+                return Ok((200, job));
             }
             if url.ends_with("/media/presign") {
                 let name = body.unwrap()["filename"].as_str().unwrap().to_string();
@@ -1669,7 +1774,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(up.spoken.as_deref(), Some("el"));
-        assert_eq!(up.english.as_deref(), Some("sent"));
+        // Zernio took the edit; it is on YouTube once its job has finished.
+        assert!(up
+            .english
+            .as_deref()
+            .unwrap()
+            .contains("Zernio is adding it"));
+        assert_eq!(up.english_job.as_deref(), Some("job_1"));
+        let done = refresh(&root, &client, &up.id).unwrap();
+        assert_eq!(done.english.as_deref(), Some("sent"));
+        assert_eq!(done.english_job, None);
+        assert!(fake
+            .calls
+            .lock()
+            .contains(&"GET https://api.zernio.com/v2/jobs/job_1".to_string()));
         let bodies = fake.bodies.lock();
         let names: Vec<&str> = bodies
             .iter()
@@ -1761,7 +1879,7 @@ mod tests {
             package(&root, "video").english.as_ref(),
             at + chrono::Duration::minutes(1),
         );
-        assert_eq!(later.english.as_deref(), Some("sent"));
+        assert_eq!(later.english_job.as_deref(), Some("job_1"));
         let bodies = fake.bodies.lock();
         let edit = &bodies
             .iter()
@@ -1769,6 +1887,98 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(edit["platformOptions"]["visibility"], "public");
+    }
+
+    /// A job YouTube refused says why and is never called sent; the next Refresh tries again
+    /// under a new key (the old one would give the failed job back), and a changed edit gets a
+    /// new key too (Zernio refuses a key reused with another body).
+    #[test]
+    fn an_english_title_youtube_refused_is_said_and_sent_again() {
+        let (_dir, root, file) = project();
+        save_package(
+            &root,
+            "video",
+            Package {
+                title: "Ο χάρτης".into(),
+                description: "Όλος.".into(),
+                english: Some(english::English {
+                    title: "Vice City map".into(),
+                    description: "All of it.".into(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fake = Fake::default();
+        let client = Client { http: &fake };
+        let to = Destination {
+            place: Place::Youtube,
+            account: "ch1",
+            facts: places::Facts::default(),
+            subtitles: greek_tracks(),
+        };
+        let up = upload_to(
+            &root,
+            &client,
+            "video",
+            &file,
+            Release::Private,
+            &to,
+            "28",
+            Utc::now(),
+            &|_, _| Ok(()),
+            &|_| {},
+        )
+        .unwrap();
+        fake.jobs
+            .lock()
+            .push(json!({ "id": "job_1", "status": "failed",
+            "errors": [{ "code": "platform_api_error", "message": "YouTube: quota exceeded" }] }));
+        let failed = refresh(&root, &client, &up.id).unwrap();
+        assert_eq!(
+            failed.english.as_deref(),
+            Some("failed: YouTube: quota exceeded. Press Refresh to try again")
+        );
+        assert_eq!(
+            fake.edit_keys.lock().len(),
+            1,
+            "said first, not sent again yet"
+        );
+        // The next Refresh sends it again, under a new key; the video is public by then.
+        let again = refresh(&root, &client, &up.id).unwrap();
+        assert!(again.english.as_deref().unwrap().contains("adding it"));
+        let keys = fake.edit_keys.lock().clone();
+        assert_eq!(keys.len(), 2);
+        assert_ne!(keys[0], keys[1]);
+        assert!(keys
+            .iter()
+            .all(|k| k.starts_with(&up.key) && k.len() <= 255));
+        assert_eq!(
+            refresh(&root, &client, &up.id).unwrap().english.as_deref(),
+            Some("sent")
+        );
+        // Sent is the end: no more edits or job reads.
+        let calls = fake.calls.lock().len();
+        refresh(&root, &client, &up.id).unwrap();
+        assert_eq!(fake.calls.lock().len(), calls + 1, "only the post is read");
+        // The same edit keeps its key; another visibility or title gets another.
+        let mut a = up.clone();
+        a.english_failures = 0;
+        let edit = |visibility| zernio::LanguageEdit {
+            account: "ch1",
+            spoken: "el",
+            title: "Vice City map",
+            description: "All of it.",
+            visibility,
+        };
+        assert_eq!(
+            english_key(&a, &edit("private")),
+            english_key(&a, &edit("private"))
+        );
+        assert_ne!(
+            english_key(&a, &edit("private")),
+            english_key(&a, &edit("public"))
+        );
     }
 
     #[test]

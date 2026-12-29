@@ -1296,6 +1296,8 @@ mod tests {
             link: None,
             spoken: None,
             english: None,
+            english_job: None,
+            english_failures: 0,
         };
         let journal = vec![
             upload("old", "video", Some("aaaaaaaaaaa"), 0),
