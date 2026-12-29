@@ -135,7 +135,12 @@ pub struct Channel {
     pub id: String,
     pub place: super::Place,
     pub name: String,
+    /// Zernio holds a working connection: not disconnected, its token not expired, not parked.
     pub active: bool,
+    /// What is wrong with it, in plain words, when a post to it would fail or Zernio asks for a
+    /// reconnect: "needs reconnecting in Zernio", "parked in Zernio", "disconnected in Zernio".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trouble: Option<String>,
     /// Its picture's address, when Zernio gives one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
@@ -423,8 +428,24 @@ impl Client<'_> {
 }
 
 /// A v2 account as a [`Channel`], when it is on a place AeroEdits posts to.
+///
+/// v2's `status` is `disconnected` (inactive, or its token expired), `parked` (calls that need
+/// the platform answer 409) or `connected`; an account Zernio flagged for a reconnect stays
+/// `connected` with `needsReconnection` true.
 fn account(a: &Value) -> Option<Channel> {
     let place = super::Place::from_platform(a["platform"].as_str()?)?;
+    let status = a["status"].as_str();
+    let disconnected = status == Some("disconnected") || a["isActive"].as_bool() == Some(false);
+    let parked = status == Some("parked");
+    let trouble = if disconnected {
+        Some("disconnected in Zernio")
+    } else if parked {
+        Some("parked in Zernio")
+    } else if a["needsReconnection"].as_bool() == Some(true) {
+        Some("needs reconnecting in Zernio")
+    } else {
+        None
+    };
     Some(Channel {
         id: a["id"].as_str()?.to_string(),
         place,
@@ -433,7 +454,8 @@ fn account(a: &Value) -> Option<Channel> {
             .find_map(|k| a[*k].as_str().filter(|n| !n.trim().is_empty()))
             .map(str::to_string)
             .unwrap_or_else(|| format!("{} account", place.name())),
-        active: a["isActive"].as_bool().unwrap_or(true),
+        active: !disconnected && !parked,
+        trouble: trouble.map(str::to_string),
         picture: a["profilePicture"]
             .as_str()
             .filter(|url| url.starts_with("https://"))
@@ -583,6 +605,7 @@ mod tests {
                     place: super::super::Place::Youtube,
                     name: "Aero".into(),
                     active: true,
+                    trouble: None,
                     picture: Some("https://yt3.ggpht.com/a=s88".into()),
                 },
                 // An empty display name falls back to the user name.
@@ -591,6 +614,7 @@ mod tests {
                     place: super::super::Place::Tiktok,
                     name: "aero".into(),
                     active: false,
+                    trouble: Some("disconnected in Zernio".into()),
                     picture: None,
                 },
             ]
@@ -602,6 +626,39 @@ mod tests {
         );
         assert!(calls[1].ends_with("&cursor=c2"), "{}", calls[1]);
         assert_eq!(calls.len(), 2);
+    }
+
+    #[test]
+    fn an_account_says_when_zernio_wants_it_reconnected() {
+        let of = |extra: Value| {
+            let mut a = json!({ "id": "a1", "platform": "youtube", "displayName": "Aero",
+                "isActive": true, "status": "connected", "needsReconnection": false });
+            a.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let c = account(&a).unwrap();
+            (c.active, c.trouble)
+        };
+        assert_eq!(of(json!({})), (true, None));
+        // Flagged for a reconnect: still connected, but the owner is asked.
+        assert_eq!(
+            of(json!({ "needsReconnection": true })),
+            (true, Some("needs reconnecting in Zernio".into()))
+        );
+        // Parked: the platform's calls answer 409, so nothing can go there.
+        assert_eq!(
+            of(json!({ "status": "parked", "needsReconnection": true })),
+            (false, Some("parked in Zernio".into()))
+        );
+        // An expired token reads `disconnected` while `isActive` stays true.
+        assert_eq!(
+            of(json!({ "status": "disconnected" })),
+            (false, Some("disconnected in Zernio".into()))
+        );
+        assert_eq!(
+            of(json!({ "isActive": false })),
+            (false, Some("disconnected in Zernio".into()))
+        );
     }
 
     #[test]

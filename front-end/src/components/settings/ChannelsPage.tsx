@@ -5,6 +5,7 @@ import type { StudioChannel, PublishAccounts, WaitingName } from "../../lib/type
 import { CHANNEL_COLOURS, LANGUAGES, useChannels } from "../../stores/channelStore";
 import { ChannelDot } from "../navigation/ChannelSwitcher";
 import { Button, Field, IconButton, cn } from "../ui";
+import { troubleOf } from "../../lib/places";
 
 const blank = (preset: string): StudioChannel => ({
   id: "",
@@ -133,6 +134,11 @@ const ChannelForm: React.FC<{
   const set = (change: Partial<StudioChannel>) => setDraft((d) => ({ ...d, ...change }));
   const changed = JSON.stringify(draft) !== JSON.stringify(channel);
   const youtube = choices?.accounts?.channels.filter((c) => c.active) ?? [];
+  // "Aero (needs reconnecting in Zernio)": the picked one may have been parked or disconnected since.
+  const label = (id: string, name: string) => {
+    const trouble = troubleOf(choices?.accounts?.channels.find((c) => c.id === id));
+    return trouble ? `${name} (${trouble})` : name;
+  };
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -277,11 +283,11 @@ const ChannelForm: React.FC<{
           >
             <option value="">The one picked in Accounts</option>
             {draft.accounts.youtube && !youtube.some((c) => c.id === draft.accounts.youtube) && (
-              <option value={draft.accounts.youtube}>{draft.accounts.youtubeName ?? draft.accounts.youtube}</option>
+              <option value={draft.accounts.youtube}>{label(draft.accounts.youtube, draft.accounts.youtubeName ?? draft.accounts.youtube)}</option>
             )}
             {youtube.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {label(c.id, c.name)}
               </option>
             ))}
           </select>

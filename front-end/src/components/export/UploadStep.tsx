@@ -3,7 +3,7 @@ import { ExternalLink, Film, Loader2, RefreshCw, Upload } from "lucide-react";
 import { api } from "../../lib/ipc";
 import { packageSaver } from "../../lib/packageSaver";
 import type { PublishAccounts, PublishCheck, PublishPackageView, PublishPlace, PublishRelease } from "../../lib/types";
-import { PLACES, accountOf, placeName, placesText } from "../../lib/places";
+import { PLACES, accountOf, accountProblems, placeName, placesText, troubleOf } from "../../lib/places";
 import { PackageEditor } from "./PackageEditor";
 import { Button, IconButton, Segmented, cn } from "../ui";
 import { useExportPage } from "../../stores/exportPageStore";
@@ -157,7 +157,11 @@ export const UploadStep: React.FC<{
   // TikTok and Instagram take upright video: a short or clip, or the video's 9:16 version.
   const shown = PLACES.filter((p) => p.id === "youtube" || target !== "video" || tall || places.includes(p.id));
   const noAccount = places.filter((p) => !accountOf(accounts, p));
-  const problems = places.flatMap((p) => (checkOf(p)?.problems ?? []).map((x) => `${placeName(p)}: ${x}`));
+  // An account Zernio parked, disconnected or wants reconnected would fail the post: say so first.
+  const problems = [
+    ...accountProblems(accounts, places),
+    ...places.flatMap((p) => (checkOf(p)?.problems ?? []).map((x) => `${placeName(p)}: ${x}`)),
+  ];
   const waits = !file
     ? "The upload waits for the finished file."
     : !places.length
@@ -265,6 +269,11 @@ export const UploadStep: React.FC<{
                       {account ? "Change…" : "Connect…"}
                     </Button>
                   </div>
+                  {on && account && troubleOf(account) && (
+                    <p className="mt-1 pl-7 text-meta text-danger-fg">
+                      {account.name}: {troubleOf(account)}. Fix it in Zernio, then check again.
+                    </p>
+                  )}
                   {on &&
                     check &&
                     [...check.problems.map((t) => ({ t, bad: true })), ...check.notes.map((t) => ({ t, bad: false }))].map(({ t, bad }) => (

@@ -560,6 +560,12 @@ let formatAsked = false;
 export const askFormat = (ask: boolean) => {
   formatAsked = ask;
 };
+/** What is wrong with the Instagram account in Zernio, set by the screenshots through
+ * `window.__mock.accountTrouble`: none by default. */
+let instagramTrouble: string | undefined;
+export const accountTrouble = (trouble?: string) => {
+  instagramTrouble = trouble;
+};
 /** The canned project with the graphic, the layout section, the zooms and the clips. */
 function project(): unknown {
   const opened = structuredClone(answers.open_project) as MockProject;
@@ -1151,7 +1157,7 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "publish_accounts")
     return {
       connected: true, channel: "c1", channels: [{ id: "c1", place: "youtube", name: "The Aero", active: true }],
-      others: [{ id: "t1", place: "tiktok", name: "@theaero", active: true }, { id: "i1", place: "instagram", name: "@theaero.gr", active: true }],
+      others: [{ id: "t1", place: "tiktok", name: "@theaero", active: true }, { id: "i1", place: "instagram", name: "@theaero.gr", active: true, trouble: instagramTrouble }],
       picked: { tiktok: "t1", instagram: "i1" }, dashboard: "https://zernio.com/dashboard",
     };
   if (cmd === "publish_checks") return checksOf(String(args.target), args.release as { kind: string });

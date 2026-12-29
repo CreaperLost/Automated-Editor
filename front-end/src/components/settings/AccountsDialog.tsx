@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../../lib/ipc";
-import type { PublishAccounts, PublishPlace } from "../../lib/types";
+import type { PublishAccount, PublishAccounts, PublishPlace } from "../../lib/types";
+import { troubleOf } from "../../lib/places";
 import { Button, IconButton } from "../ui";
 
 /**
@@ -151,7 +152,7 @@ export const AccountsPage: React.FC = () => {
                       onChange={() => void pick(c.id)}
                     />
                     {c.name}
-                    {!c.active && <span className="text-meta text-studio-500">(inactive)</span>}
+                    <AccountTrouble account={c} />
                   </label>
                 ))
               )}
@@ -172,7 +173,7 @@ export const AccountsPage: React.FC = () => {
                         <label key={c.id} className="flex items-center gap-2 text-label text-studio-200">
                           <input type="radio" name={place} checked={accounts.picked?.[place] === c.id} onChange={() => void pickFor(place, c.id)} />
                           {c.name}
-                          {!c.active && <span className="text-meta text-studio-500">(inactive)</span>}
+                          <AccountTrouble account={c} />
                         </label>
                       ))}
                       <label className="flex items-center gap-2 text-label text-studio-400">
@@ -265,6 +266,12 @@ export const AccountsPage: React.FC = () => {
 };
 
 /** One service's key: whether one is saved, where to make one, and a field to save a new one. */
+/** "(needs reconnecting in Zernio)" beside an account that can't take a post as it is. */
+const AccountTrouble: React.FC<{ account: PublishAccount }> = ({ account }) => {
+  const trouble = troubleOf(account);
+  return trouble ? <span className="text-meta text-danger-fg">({trouble})</span> : null;
+};
+
 const KeyRow: React.FC<{
   name: string;
   env: string;
