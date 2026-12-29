@@ -5,8 +5,10 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::time::Duration;
 
+/// v1 still posts and reads retention: posting moves to v2 once a real upload can check it,
+/// and v2's retention has no title or length. Supported until 7 March 2027 and kept running after.
 pub const BASE_URL: &str = "https://zernio.com/api/v1";
-/// v2 alone sets a video's translated title and description (same key, same posts).
+/// Everything else: accounts, reading posts, the English title and its jobs (same key, same ids).
 pub const V2_URL: &str = "https://api.zernio.com/v2";
 /// Where the user makes a key and connects channels.
 pub const DASHBOARD_URL: &str = "https://zernio.com/dashboard";
@@ -156,6 +158,11 @@ impl Client<'_> {
         self.send(label, method, &url, path, body, idempotency_key)
     }
 
+    fn get_v2(&self, label: &str, path: &str) -> Result<Value, String> {
+        let url = format!("{V2_URL}{path}");
+        self.send(label, "GET", &url, path, None, None)
+    }
+
     fn send(
         &self,
         label: &str,
@@ -204,31 +211,28 @@ impl Client<'_> {
 
     /// Every YouTube, TikTok and Instagram account connected in the Zernio dashboard.
     pub fn accounts(&self) -> Result<Vec<Channel>, String> {
-        let reply = self.call("Listing accounts", "GET", "/accounts", None, None)?;
-        Ok(reply["accounts"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|a| {
-                let place = super::Place::from_platform(a["platform"].as_str()?)?;
-                Some(Channel {
-                    id: a["_id"].as_str()?.to_string(),
-                    place,
-                    name: a["displayName"]
-                        .as_str()
-                        .or(a["username"].as_str())
-                        .map(str::to_string)
-                        .unwrap_or_else(|| format!("{} account", place.name())),
-                    active: a["isActive"].as_bool().unwrap_or(true),
-                    picture: ["profilePicture", "profileImage", "avatar"]
-                        .iter()
-                        .find_map(|k| a[*k].as_str())
-                        .filter(|url| url.starts_with("https://"))
-                        .map(str::to_string),
-                })
-            })
-            .collect())
+        let mut all = Vec::new();
+        let mut cursor: Option<String> = None;
+        // v2 lists 100 at a time; ten pages is far past any real dashboard.
+        for _ in 0..10 {
+            let mut query = url::form_urlencoded::Serializer::new(String::new());
+            query.append_pair("platforms", "youtube,tiktok,instagram");
+            query.append_pair("limit", "100");
+            if let Some(c) = &cursor {
+                query.append_pair("cursor", c);
+            }
+            let reply =
+                self.get_v2("Listing accounts", &format!("/accounts?{}", query.finish()))?;
+            all.extend(reply["data"].as_array().cloned().unwrap_or_default());
+            cursor = reply["pagination"]["nextCursor"]
+                .as_str()
+                .filter(|_| reply["pagination"]["hasMore"].as_bool() == Some(true))
+                .map(str::to_string);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(all.iter().filter_map(account).collect())
     }
 
     /// Uploads a local file to Zernio's storage; returns its public URL.
@@ -314,15 +318,13 @@ impl Client<'_> {
         Ok(post)
     }
 
+    /// One post, with each place's own options (`platformOptions`: YouTube's visibility).
     pub fn post(&self, id: &str) -> Result<Value, String> {
-        let reply = self.call(
+        let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+        self.get_v2(
             "Reading the post",
-            "GET",
-            &format!("/posts/{id}"),
-            None,
-            None,
-        )?;
-        Ok(reply.get("post").cloned().unwrap_or(reply))
+            &format!("/posts/{id}?include=platformOptions"),
+        )
     }
 
     /// Puts a translated title and description on a published YouTube video (Zernio v2's post
@@ -367,18 +369,17 @@ impl Client<'_> {
         self.send("Reading Zernio's job", "GET", &url, &path, None, None)
     }
 
-    /// Recent posts of an account on `platform`, to find a post a lost reply made.
+    /// Recent posts of an account on `platform`, newest first, to find a post a lost reply made.
     pub fn recent_posts(&self, platform: &str, account: &str) -> Result<Vec<Value>, String> {
-        let reply = self.call(
-            "Listing posts",
-            "GET",
-            &format!(
-                "/posts?platform={platform}&accountId={account}&sortBy=created-desc&limit=100"
-            ),
-            None,
-            None,
-        )?;
-        Ok(reply["posts"].as_array().cloned().unwrap_or_default())
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("platform", platform)
+            .append_pair("accountId", account)
+            .append_pair("sort", "created-desc")
+            .append_pair("limit", "100")
+            .append_pair("include", "platformOptions")
+            .finish();
+        let reply = self.get_v2("Listing posts", &format!("/posts?{query}"))?;
+        Ok(reply["data"].as_array().cloned().unwrap_or_default())
     }
 }
 
@@ -397,6 +398,45 @@ impl Client<'_> {
             None,
         )
     }
+}
+
+/// A v2 account as a [`Channel`], when it is on a place AeroEdits posts to.
+fn account(a: &Value) -> Option<Channel> {
+    let place = super::Place::from_platform(a["platform"].as_str()?)?;
+    Some(Channel {
+        id: a["id"].as_str()?.to_string(),
+        place,
+        name: ["displayName", "username"]
+            .iter()
+            .find_map(|k| a[*k].as_str().filter(|n| !n.trim().is_empty()))
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("{} account", place.name())),
+        active: a["isActive"].as_bool().unwrap_or(true),
+        picture: a["profilePicture"]
+            .as_str()
+            .filter(|url| url.starts_with("https://"))
+            .map(str::to_string),
+    })
+}
+
+/// A post's id: `id` in v2, `_id` in v1's answer to a new post.
+pub fn post_id(post: &Value) -> Option<&str> {
+    post["id"].as_str().or(post["_id"].as_str())
+}
+
+/// Who can see a place's post: v2's `platformOptions`, or what v1's answer to a new post sent.
+pub fn visibility(target: &Value) -> Option<&str> {
+    target["platformOptions"]["visibility"]
+        .as_str()
+        .or(target["platformSpecificData"]["visibility"].as_str())
+}
+
+/// Why a place's post failed: v2's `error.message`, or v1's `errorMessage`.
+pub fn failure(target: &Value) -> Option<&str> {
+    target["error"]["message"]
+        .as_str()
+        .or(target["error"].as_str())
+        .or(target["errorMessage"].as_str())
 }
 
 /// A translated title and description for one video.
@@ -470,5 +510,94 @@ mod tests {
             error_text("Reading", 404, &v1),
             "Reading: HTTP 404: No such post"
         );
+    }
+
+    /// Answers v2's account list in two pages, as Zernio did on 29 Dec 2026.
+    struct Pages(parking_lot::Mutex<Vec<String>>);
+
+    impl Http for Pages {
+        fn json(
+            &self,
+            method: &str,
+            url: &str,
+            _body: Option<&Value>,
+            _key: Option<&str>,
+        ) -> Result<(u16, Value), String> {
+            self.0.lock().push(format!("{method} {url}"));
+            if url.contains("cursor=c2") {
+                return Ok((
+                    200,
+                    json!({ "data": [
+                        { "id": "tt1", "platform": "tiktok", "username": "aero", "displayName": "",
+                          "isActive": false, "status": "disconnected" }
+                    ], "pagination": { "nextCursor": null, "hasMore": false } }),
+                ));
+            }
+            Ok((
+                200,
+                json!({ "data": [
+                    { "id": "6aeba49965bf562bbc14c98b", "platform": "youtube", "username": "theaerogr",
+                      "displayName": "Aero", "profilePicture": "https://yt3.ggpht.com/a=s88",
+                      "status": "connected", "isActive": true, "needsReconnection": false },
+                    { "id": "x1", "platform": "twitter", "displayName": "Not ours" }
+                ], "pagination": { "nextCursor": "c2", "hasMore": true } }),
+            ))
+        }
+
+        fn put_file(&self, _url: &str, _path: &Path, _kind: &str) -> Result<u16, String> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn accounts_come_from_v2_page_by_page() {
+        let http = Pages(Default::default());
+        let accounts = Client { http: &http }.accounts().unwrap();
+        assert_eq!(
+            accounts,
+            vec![
+                Channel {
+                    id: "6aeba49965bf562bbc14c98b".into(),
+                    place: super::super::Place::Youtube,
+                    name: "Aero".into(),
+                    active: true,
+                    picture: Some("https://yt3.ggpht.com/a=s88".into()),
+                },
+                // An empty display name falls back to the user name.
+                Channel {
+                    id: "tt1".into(),
+                    place: super::super::Place::Tiktok,
+                    name: "aero".into(),
+                    active: false,
+                    picture: None,
+                },
+            ]
+        );
+        let calls = http.0.lock();
+        assert_eq!(
+            calls[0],
+            "GET https://api.zernio.com/v2/accounts?platforms=youtube%2Ctiktok%2Cinstagram&limit=100"
+        );
+        assert!(calls[1].ends_with("&cursor=c2"), "{}", calls[1]);
+        assert_eq!(calls.len(), 2);
+    }
+
+    #[test]
+    fn a_post_reads_the_same_in_v1_and_v2() {
+        let v2 = json!({ "id": "p1", "platforms": [{ "platform": "linkedin", "status": "failed",
+            "platformOptions": { "visibility": "unlisted" },
+            "error": { "message": "The token expired. Reconnect the account.", "category": "auth_expired" } }] });
+        let v1 = json!({ "_id": "p1", "platforms": [{ "platform": "linkedin", "status": "failed",
+            "platformSpecificData": { "visibility": "unlisted" },
+            "errorMessage": "The token expired. Reconnect the account." }] });
+        for post in [v2, v1] {
+            assert_eq!(post_id(&post), Some("p1"));
+            let target = target_of(&post, "linkedin");
+            assert_eq!(visibility(&target), Some("unlisted"));
+            assert_eq!(
+                failure(&target),
+                Some("The token expired. Reconnect the account.")
+            );
+        }
     }
 }

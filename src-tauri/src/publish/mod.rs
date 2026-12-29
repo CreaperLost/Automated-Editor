@@ -676,7 +676,7 @@ fn changed_since(earlier: &Upload, release: &Release, digest: &str) -> Option<St
 
 /// Fills an upload from Zernio's post: its status, the YouTube id and real visibility.
 fn apply_post(upload: &mut Upload, post: &Value) {
-    if let Some(id) = post["_id"].as_str() {
+    if let Some(id) = zernio::post_id(post) {
         upload.post_id = Some(id.into());
     }
     let target = zernio::target_of(post, upload.place.platform());
@@ -690,7 +690,7 @@ fn apply_post(upload: &mut Upload, post: &Value) {
     {
         upload.link = Some(link.into());
     }
-    if let Some(v) = target["platformSpecificData"]["visibility"].as_str() {
+    if let Some(v) = zernio::visibility(&target) {
         upload.visibility = Some(v.into());
     }
     let failed = ["failed", "partial"];
@@ -701,7 +701,7 @@ fn apply_post(upload: &mut Upload, post: &Value) {
         .unwrap_or("submitted");
     upload.status = status.into();
     if failed.contains(&status) {
-        upload.error = target["errorMessage"].as_str().map(str::to_string);
+        upload.error = zernio::failure(&target).map(str::to_string);
     }
 }
 
@@ -1190,20 +1190,22 @@ mod tests {
                           "platformSpecificData": { "visibility": "private" } }] } }),
                 ));
             }
-            if url.contains("/posts?") {
+            if url.starts_with("https://api.zernio.com/v2/posts?") {
+                assert!(url.contains("include=platformOptions"), "{url}");
                 return Ok((
                     200,
-                    json!({ "posts": [{ "_id": "p1", "title": "My video", "status": "published", "platforms": [
+                    json!({ "data": [{ "id": "p1", "title": "My video", "status": "published", "platforms": [
                         { "platform": "youtube", "platformPostUrl": "https://youtu.be/abcdefghijk",
-                          "platformSpecificData": { "visibility": "private" } }] }] }),
+                          "platformOptions": { "visibility": "private" } }] }],
+                        "pagination": { "nextCursor": null, "hasMore": false } }),
                 ));
             }
-            if url.ends_with("/posts/p1") {
+            if url == "https://api.zernio.com/v2/posts/p1?include=platformOptions" {
                 return Ok((
                     200,
-                    json!({ "post": { "_id": "p1", "status": "published", "platforms": [
+                    json!({ "id": "p1", "status": "published", "platforms": [
                         { "platform": "youtube", "platformPostId": "abcdefghijk",
-                          "platformSpecificData": { "visibility": "public" } }] } }),
+                          "platformOptions": { "visibility": "public" } }] }),
                 ));
             }
             Ok((404, json!({ "error": "no" })))
