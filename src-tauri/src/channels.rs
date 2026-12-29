@@ -156,15 +156,7 @@ pub fn find(config: &Path, key: &str) -> Result<Channel, String> {
 }
 
 fn slug(name: &str) -> String {
-    let mut slug = String::new();
-    for c in name.trim().to_lowercase().chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c);
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
-    let slug = slug.trim_end_matches('-').to_string();
+    let slug = crate::ids::slug(name, 64);
     if slug.is_empty() {
         "channel".into()
     } else {
@@ -378,6 +370,9 @@ mod tests {
         let all = save(dir.path(), channel("Aero Kitchen")).unwrap();
         let made = all.last().unwrap().clone();
         assert_eq!(made.id, "aero-kitchen");
+        // A Greek name gives a readable id, not "channel".
+        let all = save(dir.path(), channel("Η Κουζίνα")).unwrap();
+        assert_eq!(all.last().unwrap().id, "i-kouzina");
         let again = save(dir.path(), channel("Aero kitchen")).unwrap_err();
         assert!(again.contains("already"), "{again}");
         let mut changed = made.clone();

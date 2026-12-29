@@ -71,6 +71,8 @@ regex = "1"
 quick-xml = "0.42"
 # FCL-2: source addresses (already in the tree through reqwest).
 url = "2"
+# Ids from names: accents dropped (already in the tree through url).
+unicode-normalization = "0.1"
 # SND-5: RNNoise (BSD-3), pure Rust, its model built in: noise that changes (keys, fans).
 nnnoiseless = { version = "0.5", default-features = false }
 # SND-9: DeepFilterNet3 (MIT or Apache-2.0) on its own Rust runtime (tract), model built in;

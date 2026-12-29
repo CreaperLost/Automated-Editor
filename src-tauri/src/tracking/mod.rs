@@ -290,16 +290,9 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 
 /// A slug from a title: `GTA 6 creators` → `gta-6-creators`.
+/// A Greek title is written in Latin letters (`Ελληνικό GTA` → `elliniko-gta`).
 pub fn slug_of(title: &str) -> String {
-    let mut slug = String::new();
-    for c in title.trim().to_lowercase().chars() {
-        if c.is_ascii_alphanumeric() {
-            slug.push(c);
-        } else if !slug.ends_with('-') && !slug.is_empty() {
-            slug.push('-');
-        }
-    }
-    slug.trim_end_matches('-').chars().take(40).collect()
+    crate::ids::slug(title, 40)
 }
 
 fn checked(slug: &str) -> Result<&str, String> {
@@ -588,5 +581,7 @@ mod tests {
     fn slugs_are_plain() {
         assert_eq!(slug_of("GTA 6 creators!"), "gta-6-creators");
         assert_eq!(slug_of("  Stickman  "), "stickman");
+        // A Greek niche gets an id (it was refused as having no letters).
+        assert_eq!(slug_of("Ελληνικά παιχνίδια"), "ellinika-paichnidia");
     }
 }

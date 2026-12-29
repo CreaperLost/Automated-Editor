@@ -169,13 +169,8 @@ pub fn add_kept(
     image::load_from_memory(bytes).map_err(|e| format!("The picture could not be read: {e}"))?;
     let _one = LIST.lock();
     let mut photos = list(dir);
-    let stem: String = label
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|s| !s.is_empty())
+    let stem: String = crate::ids::ascii_words(label)
+        .into_iter()
         .take(5)
         .collect::<Vec<_>>()
         .join("-");

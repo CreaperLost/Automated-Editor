@@ -92,13 +92,8 @@ pub fn find(dir: &Path, which: &str) -> Result<Character, String> {
 }
 
 fn slug(name: &str) -> String {
-    let slug = name
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|s| !s.is_empty())
+    let slug = crate::ids::ascii_words(name)
+        .into_iter()
         .take(5)
         .collect::<Vec<_>>()
         .join("-");

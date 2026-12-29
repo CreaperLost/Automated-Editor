@@ -219,20 +219,7 @@ pub fn list(library: &Path) -> Vec<LibraryView> {
 
 /// A short name from a label: "Quote card!" → `quote-card`.
 pub fn slug(label: &str) -> String {
-    let mut out = String::new();
-    for c in label.trim().chars().flat_map(char::to_lowercase) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-    }
-    let out: String = out
-        .trim_end_matches('-')
-        .chars()
-        .take(MAX_NAME_CHARS)
-        .collect();
-    let out = out.trim_end_matches('-').to_string();
+    let out = crate::ids::slug(label, MAX_NAME_CHARS);
     if out.is_empty() {
         "graphic".into()
     } else {
@@ -767,7 +754,7 @@ mod tests {
     #[test]
     fn slugs_are_short_lowercase_words() {
         assert_eq!(slug("Quote card!"), "quote-card");
-        assert_eq!(slug("  Ünïcode & More  "), "n-code-more");
+        assert_eq!(slug("  Ünïcode & More  "), "unicode-more");
         assert_eq!(slug("!!!"), "graphic");
         assert!(slug(&"long ".repeat(30)).len() <= MAX_NAME_CHARS);
     }
