@@ -44,9 +44,8 @@ choices and list them in the PR. Each needs no paid call. FIND-1 comes after the
   before a 20-minute take is lost: "mic too quiet", "fan noise", "your head is cut off at the top". Plain words, a fix for
   each. The numbers (level, noise floor, where the face sits) are in the app's code. Done when each warning is shown by a test
   on made-up media, and the page is screenshotted.
-- <a id="cap-1"></a>**CAP-1, captions that read as whole phrases (S).** A caption line never ends on a short describing word
-  ("the green") with its word ("button") on the next line. English and Greek. Done when tests show the line breaks moved and
-  a smoke frame shows a short's captions.
+- <a id="cap-1"></a>~~**CAP-1, captions that read as whole phrases (S).**~~ [Built 29 Dec](architecture.md#cap-1-built). A caption line never ends on a short describing word
+  ("the green") with its word ("button") on the next line. English and Greek.
 - <a id="guide-1"></a>**GUIDE-1, a written guide from each tutorial (S-M).** For Aero: the video's steps as text, with a
   screenshot at each click (from the recording's clicks) and its time, as a page and as a pinned comment. Done when one is made
   from a fixture recording and looked at.

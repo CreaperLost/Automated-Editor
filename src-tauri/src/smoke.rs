@@ -993,6 +993,89 @@ fn smoke_portrait_export_draws_captions() {
     );
 }
 
+/// CAP-1: a 9:16 short's captions break at whole phrases. A sentence whose lines would end on
+/// "the big" by width alone is laid out, checked line by line, and exported
+/// for its frames.
+#[test]
+fn smoke_short_captions_break_at_whole_phrases() {
+    use crate::transcript::{store, test_word, ProviderKind, Transcript};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let (state, opened, folder, mic) = open(dir.path(), &recording);
+    let handle = opened.project_handle.clone();
+    let said = "Now click the big green button to open the settings menu.";
+    let words = said
+        .split(' ')
+        .enumerate()
+        .map(|(i, w)| test_word(w, i as u64 * 420, i as u64 * 420 + 380))
+        .collect();
+    store::save_transcript(
+        &folder,
+        &Transcript::new(
+            mic,
+            ProviderKind::ElevenLabs,
+            "scribe_v2".into(),
+            None,
+            words,
+        ),
+    )
+    .unwrap();
+    let (mut layout, mut captions) = {
+        let opened = state.opened_project.lock();
+        let document = opened.as_ref().unwrap().document();
+        (document.layout.clone(), document.captions.clone())
+    };
+    layout.aspect_ratio = "9:16".into();
+    let laid = crate::commands::project_layout_update_impl(
+        &state,
+        handle.clone(),
+        opened.revision,
+        layout,
+        None,
+    )
+    .unwrap();
+    captions.enabled = true;
+    captions.max_words = 6;
+    captions.max_lines = 2;
+    crate::commands::project_captions_update_impl(&state, handle, laid.revision, captions).unwrap();
+    let lines: Vec<Vec<String>> = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().unwrap();
+        let document = reader.document();
+        let look = crate::captions::CaptionLook::of(document);
+        let (_, cues) = crate::commands::transcript::caption_cues(reader, None, false).unwrap();
+        cues.unwrap()
+            .iter()
+            .map(|(_, cue)| crate::captions::cue_lines(cue, &document.captions, &look, 720, 1280))
+            .collect()
+    };
+    drop(state);
+    eprintln!("smoke: short caption lines {lines:?}");
+    let ends = ["the", "big", "green"];
+    for line in lines.iter().flatten() {
+        let last = line.rsplit(' ').next().unwrap_or_default().to_lowercase();
+        assert!(
+            !ends.contains(&last.as_str()),
+            "a line ends on {last:?}: {lines:?}"
+        );
+    }
+    assert!(
+        lines.iter().any(|cue| cue.len() == 2),
+        "a caption on two lines: {lines:?}"
+    );
+
+    let written = render(&folder, &output(dir.path(), "short-phrases"), "720x1280");
+    assert!(white_pixels(&written, 1.0) > 1_000, "captions drawn");
+    eprintln!(
+        "smoke: CAP-1 short captions at whole phrases -> {}",
+        written.display()
+    );
+}
+
 /// HYP-2: a snap zoom (1.5x on the top left of the screen, reached in 2 frames, eased back)
 /// at 0.8-1.8 s, a shake at 2.3-3.1 s and a white flash at 4.4-4.8 s, exported; six frames
 /// at 0.5, 1.5 ... 5.5 s land on each. The flash is checked by the frame's mean level; the

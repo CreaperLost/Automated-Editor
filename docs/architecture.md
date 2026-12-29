@@ -110,6 +110,19 @@ mounted at `recordings/<asset id>/`.
   then before a conjunction or preposition, then at a pause; not after "I", "the" or "a" or
   before a particle ("set up") when another break fits; lines of even length (8 words at 6 are
   4 + 4), no last line of one word and rarely one of two.
+- <a id="cap-1-built"></a>**Whole phrases (CAP-1, 29 Dec).** A caption, and a line inside one, never ends on a
+  describing word whose word comes next ("the green | button", "το πράσινο | κουμπί") when another
+  break fits. `captions::describes_next` reads word lists (colours, sizes, order, "this", ...),
+  English endings after a determiner ("the selected file") and Greek stems and endings after an
+  article, accents off; a function word next ("the last | of") is never described. `chunked`
+  prices such a break like "the |". Inside a caption, `wrap_lines` fills lines by width, then a
+  line ending on a word that holds the next (`holds_next`: "the", "not", a describing word, a
+  name's number, a particle next) hands it, and the words holding it, to the next line when that
+  line still fits. When none fits, the text shrinks to 85% at most to keep the phrase whole; past
+  that the width wins. Tests: `a_describing_word_stays_with_its_word`,
+  `a_caption_never_ends_on_a_describing_word`, `a_line_inside_a_caption_breaks_at_a_whole_phrase`,
+  smoke `smoke_short_captions_break_at_whole_phrases` (9:16 export: "Now click | the big green
+  button", "to open | the settings menu.").
 
 ## Transcription
 

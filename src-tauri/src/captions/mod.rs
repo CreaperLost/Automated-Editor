@@ -935,16 +935,331 @@ fn ends_clause(text: &str) -> bool {
     text.ends_with([',', ':', ';', '\u{2014}', '\u{2013}', '\u{37E}', '\u{387}'])
 }
 
+/// Describing words that come before their word ("the green | button"): colours, sizes, order
+/// and other common ones. A caption line never ends on one when its word comes next.
+const DESCRIBING: &[&str] = &[
+    "red",
+    "green",
+    "blue",
+    "yellow",
+    "orange",
+    "purple",
+    "pink",
+    "black",
+    "white",
+    "grey",
+    "gray",
+    "brown",
+    "gold",
+    "silver",
+    "dark",
+    "light",
+    "bright",
+    "big",
+    "small",
+    "little",
+    "large",
+    "huge",
+    "tiny",
+    "long",
+    "short",
+    "tall",
+    "wide",
+    "new",
+    "old",
+    "first",
+    "second",
+    "third",
+    "last",
+    "next",
+    "previous",
+    "main",
+    "whole",
+    "full",
+    "empty",
+    "same",
+    "other",
+    "another",
+    "own",
+    "best",
+    "better",
+    "worst",
+    "good",
+    "bad",
+    "great",
+    "nice",
+    "quick",
+    "simple",
+    "easy",
+    "hard",
+    "free",
+    "top",
+    "bottom",
+    "left",
+    "right",
+    "upper",
+    "lower",
+    "middle",
+    "final",
+    "real",
+    "entire",
+    "default",
+    "blank",
+    "hidden",
+    "few",
+    "many",
+    "several",
+    "every",
+    "each",
+    "this",
+    "these",
+    "those",
+    "following",
+    "missing",
+    "existing",
+    "loading",
+    "fast",
+    "slow",
+    "high",
+    "low",
+    "hot",
+    "cold",
+    "secret",
+    "favorite",
+    "favourite",
+    "special",
+];
+/// Words that start or join a phrase rather than end one: never the word a describing word
+/// describes ("the last | of", "this | is").
+const NOT_DESCRIBED: &[&str] = &[
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "being",
+    "am",
+    "has",
+    "have",
+    "had",
+    "will",
+    "would",
+    "can",
+    "could",
+    "should",
+    "may",
+    "might",
+    "must",
+    "do",
+    "does",
+    "did",
+    "it",
+    "that",
+    "there",
+    "here",
+    "now",
+    "again",
+    "too",
+    "also",
+    "just",
+    "really",
+    "one",
+    "ones",
+    "time",
+    "είναι",
+    "ειναι",
+    "έχει",
+    "εχει",
+    "θα",
+    "να",
+    "ήταν",
+    "ηταν",
+    "αυτό",
+    "αυτο",
+];
+/// Determiners: a word right after one that ends like a describing word describes the next.
+const DETERMINERS: &[&str] = &[
+    "a", "an", "the", "this", "that", "these", "those", "my", "your", "our", "their", "his", "her",
+    "its", "each", "every", "any", "some",
+];
+/// English endings of describing words ("useful", "the selected | file"), read only after a
+/// determiner.
+const DESCRIBING_ENDINGS: &[&str] = &[
+    "ful", "less", "ous", "ive", "able", "ible", "ical", "ic", "ed", "est", "ish",
+];
+/// Greek articles (with σε joined), and "ένα/μια".
+const GREEK_ARTICLES: &[&str] = &[
+    "ο",
+    "η",
+    "το",
+    "τα",
+    "οι",
+    "τον",
+    "την",
+    "του",
+    "της",
+    "των",
+    "τους",
+    "τις",
+    "στο",
+    "στη",
+    "στην",
+    "στον",
+    "στα",
+    "στους",
+    "στις",
+    "ενα",
+    "ενας",
+    "μια",
+    "μιας",
+    "ενος",
+];
+/// Stems of common Greek describing words, accents off ("πράσινο", "τελευταία").
+const GREEK_DESCRIBING: &[&str] = &[
+    "πρασιν",
+    "κοκκιν",
+    "μαυρ",
+    "ασπρ",
+    "λευκ",
+    "κιτριν",
+    "μπλε",
+    "γκρι",
+    "μωβ",
+    "ροζ",
+    "νε",
+    "καινουργι",
+    "καινουρι",
+    "παλι",
+    "μεγαλ",
+    "μικρ",
+    "πρωτ",
+    "δευτερ",
+    "τριτ",
+    "τελευται",
+    "επομεν",
+    "προηγουμεν",
+    "ιδι",
+    "κυρι",
+    "καλ",
+    "κακ",
+    "γρηγορ",
+    "απλ",
+    "δωρεαν",
+    "σωστ",
+    "ολοκληρ",
+    "αδει",
+    "γεματ",
+    "κρυφ",
+    "ψηλ",
+    "χαμηλ",
+    "μακρ",
+    "κοντ",
+    "πλατ",
+    "αλλ",
+];
+/// Greek endings of describing words on their stem: -ικό, -ινο, -τερο, -τατο.
+const GREEK_DESCRIBING_ENDINGS: &[&str] = &["ικ", "ιν", "τερ", "τατ"];
+
+/// `text` lower case with its accents off ("Πράσινο" reads "πρασινο").
+fn plain(text: &str) -> String {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    bare(text)
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect()
+}
+
+/// A Greek word's stem with its case ending off ("πρασινο" is "πρασιν").
+fn greek_stem(word: &str) -> &str {
+    for ending in [
+        "ους", "ος", "ης", "ου", "ων", "ες", "οι", "ας", "η", "ο", "α", "ι", "ε",
+    ] {
+        if let Some(stem) = word.strip_suffix(ending) {
+            if stem.chars().count() >= 2 {
+                return stem;
+            }
+        }
+    }
+    word
+}
+
+/// Whether `word` (after `before`, if any) describes `next`, the word it comes before: "green"
+/// in "the green button", "πράσινο" in "το πράσινο κουμπί". Read from word lists and endings,
+/// so it errs toward no: a line that could end anywhere still ends at its width.
+fn describes_next(before: Option<&str>, word: &str, next: &str) -> bool {
+    if ends_sentence(word) || ends_clause(word) {
+        return false;
+    }
+    let (word, next) = (plain(word), plain(next));
+    let before = before.map(plain);
+    static FUNCTION: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    let words = FUNCTION.get_or_init(|| {
+        [
+            JOINERS,
+            STARTS_PHRASE,
+            LEANS_ON_NEXT,
+            DENIES,
+            PARTICLES,
+            NOT_DESCRIBED,
+            GREEK_ARTICLES,
+        ]
+        .concat()
+        .iter()
+        .map(|w| plain(w))
+        .collect()
+    });
+    let function = |w: &str| words.contains(w);
+    if word.is_empty() || next.is_empty() || function(&next) {
+        return false;
+    }
+    if word.chars().any(|c| ('α'..='ω').contains(&c) || c == 'ς') {
+        let stem = greek_stem(&word);
+        let after_article = before.is_some_and(|b| GREEK_ARTICLES.contains(&b.as_str()));
+        return GREEK_DESCRIBING.contains(&stem)
+            || (after_article
+                && stem.chars().count() >= 4
+                && GREEK_DESCRIBING_ENDINGS.iter().any(|e| stem.ends_with(e)));
+    }
+    if DESCRIBING.contains(&word.as_str()) {
+        return true;
+    }
+    let after_determiner = before.is_some_and(|b| DETERMINERS.contains(&b.as_str()));
+    after_determiner
+        && word.len() >= 5
+        && !function(&word)
+        && DESCRIBING_ENDINGS.iter().any(|e| word.ends_with(e))
+}
+
+/// Whether a line break between `prev` (after `before`) and `next` parts two words that read
+/// as one: a word that leans on the next ("the | thing", "not | fly"), a describing word from
+/// its word ("green | button"), a verb from its particle ("set | up") or a name from its number
+/// ("GTA | 6").
+fn holds_next(before: Option<&str>, prev: &str, next: &str) -> bool {
+    if ends_sentence(prev) || ends_clause(prev) {
+        return false;
+    }
+    let (p, n) = (bare(prev), bare(next));
+    let numbered = !n.is_empty() && n.chars().all(|c| c.is_ascii_digit());
+    LEANS_ON_NEXT.contains(&p.as_str())
+        || denies_next(prev)
+        || PARTICLES.contains(&n.as_str())
+        || numbered
+        || describes_next(before, prev, next)
+}
+
 /// What a caption break between `prev` and `next` costs, `gap_us` apart: least at a sentence
 /// end, then after a comma, then before a conjunction or preposition, then at a pause; more
 /// where it would part a word from the one it leans on.
-fn break_cost(prev: &str, next: &str, gap_us: u64) -> f32 {
+fn break_cost(before: Option<&str>, prev: &str, next: &str, gap_us: u64) -> f32 {
     if ends_sentence(prev) {
         return 0.0;
     }
     if ends_clause(prev) {
         return 0.5;
     }
+    let describes = describes_next(before, prev, next);
     let (prev, next) = (bare(prev), bare(next));
     let pause = 4.0 - 2.5 * (gap_us as f32 / CUE_PAUSE_US as f32).min(1.0);
     let place: f32 = if JOINERS.contains(&next.as_str()) {
@@ -957,7 +1272,11 @@ fn break_cost(prev: &str, next: &str, gap_us: u64) -> f32 {
     let mut cost = place.min(pause);
     // A name keeps its number: "GTA 6", never "GTA | 6".
     let numbered = next.chars().all(|c| c.is_ascii_digit()) && !next.is_empty();
-    if LEANS_ON_NEXT.contains(&prev.as_str()) || PARTICLES.contains(&next.as_str()) || numbered {
+    if LEANS_ON_NEXT.contains(&prev.as_str())
+        || PARTICLES.contains(&next.as_str())
+        || numbered
+        || describes
+    {
         cost += 8.0;
     } else if JOINERS.contains(&prev.as_str()) {
         cost += 3.0;
@@ -1019,7 +1338,8 @@ fn chunked(
                         0.0
                     } else {
                         let gap = word(i).start_us.saturating_sub(word(i - 1).end_us);
-                        break_cost(&word(i - 1).text, &word(i).text, gap)
+                        let before = i.checked_sub(2).map(|b| word(b).text.as_str());
+                        break_cost(before, &word(i - 1).text, &word(i).text, gap)
                     };
                     let cost = before + at + chunk_cost(i, k);
                     if best[k].is_none_or(|(b, _)| cost < b) {
@@ -1412,6 +1732,92 @@ pub fn cue_size(
     fit_cue(cue, settings, look, canvas_w, canvas_h).map(|fit| (fit.width, fit.height))
 }
 
+/// The smallest a caption's text gets, of its size, to keep a phrase on one line.
+const PHRASE_SHRINK: f32 = 0.85;
+
+/// Whether a line of `lines` (one per word of `texts`) ends on a word holding the next.
+fn parts_a_phrase(texts: &[&str], lines: &[usize]) -> bool {
+    (1..texts.len()).any(|b| {
+        lines[b] != lines[b - 1]
+            && holds_next(b.checked_sub(2).map(|i| texts[i]), texts[b - 1], texts[b])
+    })
+}
+
+/// The line of each word, `widths` wide with `space` between: filled up to `max_line`, at most
+/// `max_lines` (the last takes the rest), a new line wherever `forced` says. Then a line that
+/// ends on a word holding the next ([`holds_next`]: "the green | button") hands that word, and
+/// any holding it, to the next line when that line still fits and keeps a word behind.
+fn wrap_lines(
+    texts: &[&str],
+    widths: &[f32],
+    space: f32,
+    max_line: f32,
+    max_lines: usize,
+    forced: impl Fn(usize) -> bool,
+) -> Vec<usize> {
+    let mut lines = Vec::with_capacity(widths.len());
+    let (mut line, mut current) = (0usize, 0.0f32);
+    for (index, &width) in widths.iter().enumerate() {
+        if current > 0.0
+            && line + 1 < max_lines
+            && (forced(index) || current + space + width > max_line)
+        {
+            line += 1;
+            current = 0.0;
+        }
+        current += if current > 0.0 { space + width } else { width };
+        lines.push(line);
+    }
+    let width_of = |lines: &[usize], line: usize, extra: std::ops::Range<usize>| {
+        let mut words = extra.map(|i| widths[i]).collect::<Vec<_>>();
+        words.extend(
+            (0..widths.len())
+                .filter(|&i| lines[i] == line)
+                .map(|i| widths[i]),
+        );
+        words.iter().sum::<f32>() + space * words.len().saturating_sub(1) as f32
+    };
+    for b in 1..widths.len() {
+        if lines[b] == lines[b - 1] || forced(b) {
+            continue;
+        }
+        let first = lines.iter().position(|&l| l == lines[b - 1]).unwrap_or(0);
+        let mut m = b;
+        while m > first + 1
+            && !forced(m - 1)
+            && holds_next(m.checked_sub(2).map(|i| texts[i]), texts[m - 1], texts[m])
+        {
+            m -= 1;
+        }
+        // Stopped on a word that still holds the next: moving would end the line as badly.
+        let still_held =
+            m < b && holds_next(m.checked_sub(2).map(|i| texts[i]), texts[m - 1], texts[m]);
+        if m < b && !still_held && width_of(&lines, lines[b], m..b) <= max_line {
+            let to = lines[b];
+            lines[m..b].iter_mut().for_each(|l| *l = to);
+        }
+    }
+    lines
+}
+
+/// The words of each line `cue` is drawn in, as [`rasterize_cue`] lays them out.
+pub fn cue_lines(
+    cue: &CaptionCue,
+    settings: &CaptionSettings,
+    look: &CaptionLook,
+    canvas_w: u32,
+    canvas_h: u32,
+) -> Vec<String> {
+    let Some(fit) = fit_cue(cue, settings, look, canvas_w, canvas_h) else {
+        return Vec::new();
+    };
+    let mut lines = vec![Vec::new(); fit.line_widths.len()];
+    for placed in &fit.placed {
+        lines[placed.line].push(cue.words[placed.index].text.as_str());
+    }
+    lines.iter().map(|words| words.join(" ")).collect()
+}
+
 fn fit_cue(
     cue: &CaptionCue,
     settings: &CaptionSettings,
@@ -1493,26 +1899,33 @@ fn fit_cue(
     while lines_at(px) > limit && px > (wanted * 0.5).max(6.0) {
         px *= 0.92;
     }
-    let space = main.metrics(' ', px).advance_width;
-
-    // Greedy wrap; the widths of each line center it later.
+    // Wrapped by width at whole phrases; the widths of each line center it later.
+    let texts: Vec<&str> = cue.words.iter().map(|word| word.text.as_str()).collect();
+    let wrap_at = |px: f32| {
+        let space = main.metrics(' ', px).advance_width;
+        let widths: Vec<f32> = cue.words.iter().map(|word| slot(word, px)).collect();
+        let lines = wrap_lines(&texts, &widths, space, max_line, max_lines, breaks_before);
+        (space, widths, lines)
+    };
+    // A line that still ends on a word holding the next: a little smaller text, down to
+    // [`PHRASE_SHRINK`], when that keeps the phrase whole.
+    let mut fit = wrap_at(px);
+    let mut smaller = px;
+    while smaller * 0.96 >= wanted * PHRASE_SHRINK && parts_a_phrase(&texts, &fit.2) {
+        smaller *= 0.96;
+        let tried = wrap_at(smaller);
+        if !parts_a_phrase(&texts, &tried.2) {
+            (px, fit) = (smaller, tried);
+            break;
+        }
+    }
+    let (space, widths, lines) = fit;
     let mut placed = Vec::with_capacity(cue.words.len());
-    let mut line_widths = vec![0.0f32];
+    let mut line_widths = vec![0.0f32; lines.last().map_or(1, |line| line + 1)];
     for (index, word) in cue.words.iter().enumerate() {
-        let width = slot(word, px);
-        let line = line_widths.len() - 1;
+        let (width, line) = (widths[index], lines[index]);
         let current = line_widths[line];
-        let x = if current == 0.0 {
-            0.0
-        } else if line_widths.len() >= max_lines
-            || (!breaks_before(index) && current + space + width <= max_line)
-        {
-            current + space
-        } else {
-            line_widths.push(0.0);
-            0.0
-        };
-        let line = line_widths.len() - 1;
+        let x = if current == 0.0 { 0.0 } else { current + space };
         line_widths[line] = x + width;
         let pad = pad_of(word, px);
         placed.push(PlacedWord {
@@ -2224,6 +2637,116 @@ mod tests {
     }
 
     #[test]
+    fn a_describing_word_stays_with_its_word() {
+        // English and Greek, with the word before it where an ending decides.
+        assert!(describes_next(Some("the"), "green", "button"));
+        assert!(describes_next(None, "Big", "file"));
+        assert!(describes_next(Some("the"), "selected", "file"));
+        assert!(describes_next(Some("το"), "πράσινο", "κουμπί"));
+        assert!(describes_next(Some("την"), "Τελευταία", "ρύθμιση"));
+        assert!(describes_next(Some("το"), "ελληνικό", "μενού"));
+        // A noun before its verb, a word before a function word, a clause end: no.
+        assert!(!describes_next(Some("the"), "button", "appears"));
+        assert!(!describes_next(Some("I"), "clicked", "save"));
+        assert!(!describes_next(Some("the"), "last", "of"));
+        assert!(!describes_next(Some("the"), "green,", "then"));
+        assert!(!describes_next(Some("το"), "παράθυρο", "ανοίγει"));
+        assert!(!describes_next(Some("this"), "is", "it"));
+        assert!(holds_next(Some("the"), "green", "button") && holds_next(None, "the", "green"));
+        assert!(!holds_next(Some("the"), "button", "to"));
+    }
+
+    fn cue_lines(texts: &[&str]) -> Vec<String> {
+        let t: Vec<(&str, u64, u64)> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (*w, i as u64 * 300, i as u64 * 300 + 250))
+            .collect();
+        let settings = CaptionSettings {
+            max_words: 4,
+            ..Default::default()
+        };
+        build_cues(&transcript(&t), &mapper(&[(0, 60_000)]), &settings)
+            .iter()
+            .map(|c| {
+                c.words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_caption_never_ends_on_a_describing_word() {
+        // At four a caption the width alone would end the first on "green" ("Now click the
+        // green | button to open settings").
+        let lines = cue_lines(&[
+            "Now",
+            "click",
+            "the",
+            "green",
+            "button",
+            "to",
+            "open",
+            "settings.",
+        ]);
+        assert!(lines.iter().all(|l| !l.ends_with("green")), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.contains("green button")),
+            "{lines:?}"
+        );
+        let lines = cue_lines(&[
+            "Τώρα",
+            "πάτα",
+            "το",
+            "πράσινο",
+            "κουμπί",
+            "για",
+            "τις",
+            "ρυθμίσεις.",
+        ]);
+        assert!(lines.iter().all(|l| !l.ends_with("πράσινο")), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.contains("πράσινο κουμπί")),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_line_inside_a_caption_breaks_at_a_whole_phrase() {
+        let wrap = |texts: &[&str], max_line: f32| {
+            let widths = vec![10.0; texts.len()];
+            let lines = wrap_lines(texts, &widths, 1.0, max_line, 3, |_| false);
+            let mut out = vec![String::new(); lines.last().map_or(0, |l| l + 1)];
+            for (text, line) in texts.iter().zip(&lines) {
+                if !out[*line].is_empty() {
+                    out[*line].push(' ');
+                }
+                out[*line].push_str(text);
+            }
+            out
+        };
+        // Four words fit a line: by width alone it would read "Click on the green | button".
+        let english = ["Click", "on", "the", "green", "button", "now."];
+        assert_eq!(wrap(&english, 43.0), ["Click on", "the green button now."]);
+        let greek = ["Πάτα", "αμέσως", "το", "πράσινο", "κουμπί", "εδώ."];
+        assert_eq!(
+            wrap(&greek, 43.0),
+            ["Πάτα αμέσως", "το πράσινο κουμπί εδώ."]
+        );
+        // No room on the next line: the width wins.
+        assert_eq!(wrap(&english, 32.0), ["Click on the", "green button now."]);
+        // A line keeps a word, and never moves one only to end on another that holds.
+        let tight = ["the", "green", "button"];
+        assert_eq!(wrap(&tight, 21.0), ["the green", "button"]);
+        // Nothing to hold: the width alone.
+        let plain = ["one", "two", "three", "four", "five"];
+        assert_eq!(wrap(&plain, 21.0), ["one two", "three four", "five"]);
+    }
+
+    #[test]
     fn joining_short_captions_keeps_near_the_word_limit() {
         // Fast speech: every line of four is under 0.9 s, so joins would chain up.
         let words: Vec<(String, u64, u64)> = (0..24)
@@ -2855,17 +3378,19 @@ mod tests {
             lines_of("We can now open this new project folder.", 6),
             ["We can now open", "this new project folder."]
         );
-        // 14 words at 6: three captions of 4 or 5, none of one or two.
+        // 14 words at 6: three captions of 4 to 6, none of one or two, and "big panel" and
+        // "small buttons" kept whole over an even 5 + 4 + 5.
         let lines = lines_of(
             "Here we have one big panel full of small buttons that nobody ever uses.",
             6,
         );
-        assert_eq!(lines.len(), 3, "{lines:?}");
-        assert!(
-            lines
-                .iter()
-                .all(|l| (4..=5).contains(&l.split(' ').count())),
-            "{lines:?}"
+        assert_eq!(
+            lines,
+            [
+                "Here we have one big panel",
+                "full of small buttons",
+                "that nobody ever uses."
+            ]
         );
         // Fits in one: never split.
         assert_eq!(lines_of("Okay, so I got him.", 6), ["Okay, so I got him."]);
