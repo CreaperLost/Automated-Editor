@@ -241,9 +241,12 @@ George's go came on 25 December: first the menu, then recording in the app.
   style, 25 Dec; Afterglow has a soft shadow there now, Workbench a white box, GTA 6 its thick outline). Giving App the same shadow is
   one setting (`softShade`), but it changes the look of George's own style, so he says.
 
-- Uploads use Zernio's API v1, supported until 7 March 2027 and said to keep working after. Only the English title (SUB-1) uses v2.
-  v2 refuses `platformSpecificData` (it wants `platformOptions`) and has another upload call (`/v2/media/uploads` and `complete`), so
-  moving the rest is its own job, with Zernio's [route map](https://docs.zernio.com/resources/migrations/v1-to-v2).
+- Posting still uses Zernio's API v1 (the media upload, the post, and the retention read of VIEW-1). v1 is supported until 7 March 2027
+  and Zernio says it keeps working after, without fixes. Accounts, reading a post, finding a lost post and the English title are on
+  v2 since 29 Dec ([architecture](architecture.md#zernio-v2)). Left: the post (`POST /v2/posts` answers 202 with a job, and wants
+  `platformOptions` for `platformSpecificData`) and the upload (`/v2/media/uploads` and `complete`). Do them with George's next real
+  upload, since only a real one shows they work. VIEW-1's retention in v2 (`GET /v2/metrics/insights?groupBy=retention`) gives no title
+  or length, and none of his videos has a curve yet to compare. Zernio's [route map](https://docs.zernio.com/resources/migrations/v1-to-v2).
 
 ## Later
 
