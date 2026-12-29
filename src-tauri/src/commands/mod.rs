@@ -3785,6 +3785,12 @@ pub fn export_file_impl(
     if kind == files::FileKind::Editor {
         return export_editor_impl(state, project_handle, short_id, destination, on_progress);
     }
+    if kind == files::FileKind::Guide {
+        if short_id.is_some() {
+            return Err("A written guide is made from the whole video, not a short".into());
+        }
+        return export_guide_impl(state, project_handle, destination, on_progress);
+    }
     let (root, stem, assets, contents, sound, label, revision, fingerprint) = {
         let _guard = state.command_lock.lock();
         let opened = state.opened_project.lock();
@@ -3836,7 +3842,9 @@ pub fn export_file_impl(
             files::FileKind::Srt | files::FileKind::Vtt => "Subtitles",
             files::FileKind::Txt | files::FileKind::Md => "Transcript",
             files::FileKind::Wav => "Sound",
-            files::FileKind::Editor => unreachable!("written by export_editor_impl"),
+            files::FileKind::Editor | files::FileKind::Guide => {
+                unreachable!("written by export_editor_impl / export_guide_impl")
+            }
         };
         let label = match short {
             Some(short) => format!("{}: {what}", short.title),
@@ -4016,6 +4024,160 @@ pub fn export_editor_impl(
             revision,
             width: canvas.0,
             height: canvas.1,
+            progress: 1.0,
+            output_path: Some(output),
+            failure: None,
+            finished_at: Some(chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()),
+            fingerprint: Some(fingerprint),
+            findings: Vec::new(),
+        },
+    );
+    Ok(folder)
+}
+
+/// Screenshot width of a written guide's steps.
+const GUIDE_IMAGE_WIDTH: u32 = 1280;
+
+/// Writes the video's written guide (GUIDE-1) into a folder beside the project
+/// (`<name> guide`) or `destination`: `index.html`, `guide.md`, `pinned comment.txt` and a
+/// screenshot per step, taken at its click with no captions or graphics over it. Answers with
+/// the folder.
+pub fn export_guide_impl(
+    state: &AppState,
+    project_handle: String,
+    destination: Option<String>,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<PathBuf, String> {
+    use crate::export::guide;
+    let (root, stem, assets, the_guide, revision, fingerprint) = {
+        let _guard = state.command_lock.lock();
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        let document = &reader.history().current;
+        let clicks = guide::clicks(document);
+        if clicks.is_empty() {
+            return Err(
+                "No clicks are left in the video: a guide is made from the recording's \
+                        clicks, and this one has none (or they were all cut)"
+                    .into(),
+            );
+        }
+        let words: Vec<(u64, u64, String)> =
+            crate::transcript::speech::Speech::read(reader.root(), document, None)
+                .map(|speech| {
+                    crate::transcript::speech::in_order(
+                        speech.kept().into_iter().map(|(_, words)| {
+                            words
+                                .into_iter()
+                                .filter_map(|w| {
+                                    Some((w.edited_start_us?, w.edited_end_us?, w.word.text))
+                                })
+                                .collect::<Vec<_>>()
+                        }),
+                        |w| w.0,
+                    )
+                })
+                .unwrap_or_default();
+        let chapters = crate::chapters::timeline(&document.chapters, document);
+        let times: Vec<u64> = clicks.iter().map(|c| c.0).collect();
+        let mut the_guide = guide::build(&reader.summary.name, &times, &words, &chapters);
+        for step in &mut the_guide.steps {
+            step.point = clicks.iter().find(|c| c.0 == step.at_us).map(|c| c.1);
+        }
+        let inputs = crate::export::ExportInputs::capture(reader.root(), document);
+        let fingerprint = crate::export::deliveries::fingerprint(document, &inputs, true);
+        (
+            reader.root().to_path_buf(),
+            reader.summary.name.clone(),
+            document.assets.clone(),
+            the_guide,
+            document.revision,
+            fingerprint,
+        )
+    };
+    let requested = match destination {
+        Some(path) if !path.trim().is_empty() => path,
+        _ => {
+            crate::export::default_destination(&root, &stem, 0)
+                .with_extension("")
+                .to_string_lossy()
+                .into_owned()
+                + " guide"
+        }
+    };
+    let folder = crate::export::resolve_destination(&root, &stem, 0, Some(&requested), &assets)
+        .map_err(|failure| failure.message().to_string())?;
+    std::fs::create_dir_all(&folder)
+        .map_err(|e| format!("Could not make {}: {e}", folder.display()))?;
+    // Screenshots, a few at a time so the progress moves.
+    // Screenshots with a ring where the step clicks, a few at a time so the progress moves.
+    let mut n = 0;
+    let total = the_guide.steps.len();
+    for chunk in the_guide.steps.chunks(5) {
+        let times: Vec<u64> = chunk.iter().map(|s| s.at_us).collect();
+        let (shots, _) =
+            crate::mcp::frames::footage_and_places_at(state, GUIDE_IMAGE_WIDTH, &times)?;
+        for (step, (frame, place)) in chunk.iter().zip(&shots) {
+            n += 1;
+            let mut image = crate::mcp::frames::rgb(frame)?;
+            if let Some((x, y)) = step
+                .point
+                .zip(*place)
+                .and_then(|((x, y), place)| place.pixel(x, y))
+            {
+                guide::mark(&mut image, x, y);
+            }
+            let path = folder.join(guide::image_name(n));
+            let mut jpeg = std::io::Cursor::new(Vec::new());
+            image
+                .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(
+                    &mut jpeg, 85,
+                ))
+                .map_err(|e| format!("Could not encode step {n}'s screenshot: {e}"))?;
+            std::fs::write(&path, jpeg.into_inner())
+                .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+        }
+        on_progress(0.95 * n as f64 / total as f64);
+    }
+    for (name, text) in [
+        ("index.html", guide::html(&the_guide)),
+        ("guide.md", guide::markdown(&the_guide)),
+        ("pinned comment.txt", guide::comment(&the_guide)),
+    ] {
+        let path = folder.join(name);
+        std::fs::write(&path, text)
+            .map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    }
+    // An earlier guide's extra screenshots would read as steps.
+    for extra in (n + 1).. {
+        let path = folder.join(guide::image_name(extra));
+        if std::fs::remove_file(&path).is_err() {
+            break;
+        }
+    }
+    on_progress(1.0);
+    let output = folder.to_string_lossy().into_owned();
+    for earlier in crate::export::deliveries::records(&root) {
+        if earlier.request.file.is_some() && earlier.output_path.as_deref() == Some(&output) {
+            let _ = crate::export::deliveries::forget(&root, &earlier.job_id);
+        }
+    }
+    let _ = crate::export::deliveries::record(
+        &root,
+        crate::export::deliveries::Delivery {
+            job_id: uuid::Uuid::new_v4().to_string(),
+            label: format!("Written guide, {} step{}", n, if n == 1 { "" } else { "s" }),
+            request: crate::export::deliveries::Request {
+                short_id: None,
+                settings: Default::default(),
+                file: Some(crate::export::files::FileKind::Guide),
+                vertical: false,
+            },
+            state: crate::export::ExportState::Completed,
+            revision,
+            width: 0,
+            height: 0,
             progress: 1.0,
             output_path: Some(output),
             failure: None,

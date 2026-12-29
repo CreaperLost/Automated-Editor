@@ -1076,6 +1076,107 @@ fn smoke_short_captions_break_at_whole_phrases() {
     );
 }
 
+/// GUIDE-1: a written guide from a tutorial. The 6 s recording gets three clicks (two in one
+/// sentence) and a transcript; the guide folder holds a page, Markdown, a pinned comment and a
+/// screenshot per step. With `AEROEDITS_SMOKE_DIR` the folder is copied there to look at.
+#[test]
+fn smoke_tutorial_guide_from_clicks() {
+    use crate::transcript::{store, test_word, ProviderKind, Transcript};
+    if let Some(reason) = missing_tools() {
+        eprintln!("SKIPPED smoke test: {reason}");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let recording = recording(dir.path());
+    let telemetry = recording.join("telemetry");
+    std::fs::create_dir_all(&telemetry).unwrap();
+    std::fs::write(
+        telemetry.join("geometry.jsonl"),
+        r#"{"geometry_id":"g1","t_us":0,"physical_width":320,"physical_height":180,"scale_factor":1,"crop_x":0,"crop_y":0,"crop_width":320,"crop_height":180}"#,
+    )
+    .unwrap();
+    let click = |seq: u64, t_us: u64, x: f64, y: f64| {
+        format!(
+            r#"{{"version":1,"seq":{seq},"t_us":{t_us},"geometry_id":"g1","kind":"click","norm_x":{x},"norm_y":{y},"inside_source":true,"visible":true}}"#
+        )
+    };
+    let lines = [
+        click(0, 1_700_000, 0.2, 0.3),
+        click(1, 3_300_000, 0.6, 0.4),
+        click(2, 4_000_000, 0.7, 0.6),
+    ];
+    std::fs::write(telemetry.join("events.jsonl"), lines.join("\n")).unwrap();
+    let (state, opened, folder, mic) = open(dir.path(), &recording);
+    let said = [
+        ("Today", 0, 300),
+        ("we", 320, 500),
+        ("change", 520, 800),
+        ("the", 820, 900),
+        ("theme.", 920, 1300),
+        ("First", 1400, 1600),
+        ("open", 1620, 1800),
+        ("the", 1820, 1900),
+        ("menu.", 1920, 2300),
+        ("Then", 3000, 3200),
+        ("pick", 3220, 3400),
+        ("settings", 3420, 3800),
+        ("and", 3820, 3900),
+        ("appearance.", 3920, 4500),
+    ];
+    let words = said.iter().map(|&(w, a, b)| test_word(w, a, b)).collect();
+    store::save_transcript(
+        &folder,
+        &Transcript::new(
+            mic,
+            ProviderKind::ElevenLabs,
+            "scribe_v2".into(),
+            None,
+            words,
+        ),
+    )
+    .unwrap();
+    let guide = crate::commands::export_file_impl(
+        &state,
+        opened.project_handle.clone(),
+        None,
+        crate::export::files::FileKind::Guide,
+        None,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(guide.ends_with("Smoke guide"), "{}", guide.display());
+    let md = std::fs::read_to_string(guide.join("guide.md")).unwrap();
+    assert_eq!(
+        md,
+        "# Smoke\n\nToday we change the theme.\n\n\
+         ### Step 1 (0:01)\n\nFirst open the menu.\n\n![Step 1](step-01.jpg)\n\n\
+         ### Step 2 (0:03)\n\nThen pick settings and appearance.\n\n![Step 2](step-02.jpg)\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(guide.join("pinned comment.txt")).unwrap(),
+        "Steps in this video:\n0:01 First open the menu\n0:03 Then pick settings and appearance\n"
+    );
+    assert!(std::fs::read_to_string(guide.join("index.html"))
+        .unwrap()
+        .contains("<img src=\"step-02.jpg\""));
+    for n in [1, 2] {
+        let shot = image::open(guide.join(format!("step-0{n}.jpg"))).unwrap();
+        assert_eq!(shot.width(), 1280, "step {n}");
+    }
+    assert!(!guide.join("step-03.jpg").exists());
+    if let Ok(out) = std::env::var("AEROEDITS_SMOKE_DIR") {
+        let to = Path::new(&out).join("guide");
+        std::fs::create_dir_all(&to).unwrap();
+        for entry in std::fs::read_dir(&guide).unwrap().flatten() {
+            std::fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+        }
+    }
+    eprintln!(
+        "smoke: GUIDE-1 written guide, 2 steps -> {}",
+        guide.display()
+    );
+}
+
 /// HYP-2: a snap zoom (1.5x on the top left of the screen, reached in 2 frames, eased back)
 /// at 0.8-1.8 s, a shake at 2.3-3.1 s and a white flash at 4.4-4.8 s, exported; six frames
 /// at 0.5, 1.5 ... 5.5 s land on each. The flash is checked by the frame's mean level; the

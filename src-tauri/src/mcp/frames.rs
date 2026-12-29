@@ -188,6 +188,19 @@ pub fn footage_at(
     width: u32,
     times: &[u64],
 ) -> Result<(Vec<VideoFrame>, (u32, u32)), String> {
+    let (shots, canvas) = footage_and_places_at(state, width, times)?;
+    Ok((shots.into_iter().map(|(frame, _)| frame).collect(), canvas))
+}
+
+/// [`footage_at`], with where the screen sits in each frame: its place in the frame (x, y,
+/// width, height) and the part of the recorded screen it shows (u, v, width, height), when
+/// the screen is in the frame.
+#[allow(clippy::type_complexity)]
+pub fn footage_and_places_at(
+    state: &AppState,
+    width: u32,
+    times: &[u64],
+) -> Result<(Vec<(VideoFrame, Option<ScreenPlace>)>, (u32, u32)), String> {
     let (mut document, root, _) = document(state, None)?;
     let graphics: std::collections::HashSet<String> = document
         .assets
@@ -211,11 +224,53 @@ pub fn footage_at(
             yuv: false,
         })
         .settled();
-    let frames = times
-        .iter()
-        .map(|&t| evaluator.preview_at(t))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((frames, canvas))
+    let mut shots = Vec::with_capacity(times.len());
+    for &t in times {
+        let frame = evaluator.preview_at(t)?;
+        let place = evaluator.scene_at(t).ok().and_then(|scene| {
+            let screen = scene
+                .layers
+                .iter()
+                .find(|l| l.role == crate::render::LayerRole::Screen)?;
+            Some(ScreenPlace {
+                frame: (
+                    screen.x as f64,
+                    screen.y as f64,
+                    screen.width as f64,
+                    screen.height as f64,
+                ),
+                uv: (
+                    screen.uv_x as f64,
+                    screen.uv_y as f64,
+                    screen.uv_w as f64,
+                    screen.uv_h as f64,
+                ),
+            })
+        });
+        shots.push((frame, place));
+    }
+    Ok((shots, canvas))
+}
+
+/// Where the recorded screen sits in a frame: see [`footage_and_places_at`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScreenPlace {
+    pub frame: (f64, f64, f64, f64),
+    pub uv: (f64, f64, f64, f64),
+}
+
+impl ScreenPlace {
+    /// The pixel of the frame showing (`x`, `y`) of the recorded screen (0..1), if shown.
+    pub fn pixel(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        let (fx, fy, fw, fh) = self.frame;
+        let (u, v, uw, vh) = self.uv;
+        if uw <= 0.0 || vh <= 0.0 {
+            return None;
+        }
+        let (rx, ry) = ((x - u) / uw, (y - v) / vh);
+        ((0.0..=1.0).contains(&rx) && (0.0..=1.0).contains(&ry))
+            .then_some((fx + rx * fw, fy + ry * fh))
+    }
 }
 
 /// Runs `use_it` on an evaluator of the open project's current edit (or `short`'s) at `width`
@@ -411,6 +466,26 @@ fn render_mp4(
 /// canvas size to scale them to.
 pub fn scene(state: &AppState, at_us: u64) -> Result<(Scene, u64, (u32, u32)), String> {
     with_evaluator(state, None, at_us, 480, |e, at| e.scene_at(at))
+}
+
+/// A BGRA frame as an RGB image.
+pub fn rgb(frame: &VideoFrame) -> Result<image::RgbImage, String> {
+    if frame.format != PixelFormat::Bgra8888 {
+        return Err("Only BGRA frames can be read as RGB".into());
+    }
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut rgb = Vec::with_capacity(w * h * 3);
+    for y in 0..h {
+        let row = frame
+            .data
+            .get(y * frame.stride as usize..y * frame.stride as usize + w * 4)
+            .ok_or("The frame buffer is truncated")?;
+        for px in row.chunks_exact(4) {
+            rgb.extend_from_slice(&[px[2], px[1], px[0]]);
+        }
+    }
+    image::RgbImage::from_raw(frame.width, frame.height, rgb)
+        .ok_or_else(|| "The frame has the wrong size".into())
 }
 
 pub fn png(frame: &VideoFrame) -> Result<Vec<u8>, String> {

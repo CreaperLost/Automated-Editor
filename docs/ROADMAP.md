@@ -46,9 +46,8 @@ choices and list them in the PR. Each needs no paid call. FIND-1 comes after the
   on made-up media, and the page is screenshotted.
 - <a id="cap-1"></a>~~**CAP-1, captions that read as whole phrases (S).**~~ [Built 29 Dec](architecture.md#cap-1-built). A caption line never ends on a short describing word
   ("the green") with its word ("button") on the next line. English and Greek.
-- <a id="guide-1"></a>**GUIDE-1, a written guide from each tutorial (S-M).** For Aero: the video's steps as text, with a
-  screenshot at each click (from the recording's clicks) and its time, as a page and as a pinned comment. Done when one is made
-  from a fixture recording and looked at.
+- <a id="guide-1"></a>~~**GUIDE-1, a written guide from each tutorial (S-M).**~~ [Built 29 Dec](architecture.md#guide-1-built); left: George
+  makes one from a real tutorial ([check](#checks-waiting-on-george)). The video's steps as text, with a screenshot at each click and its time, as a page and as a pinned comment.
 - <a id="drift-1"></a>**DRIFT-1, shorts that match the final video (S).** When words cut from the main video still play in a
   short or clip, that short says so ("3 words you cut from the video still play here"), with one button to cut them there too.
 - <a id="pace-1"></a>**PACE-1, a voice speed check for faceless videos (S).** After voicing, words a second for each line; lines
@@ -402,6 +401,9 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   (it already is for the channel connected now). Open its project › **Export** › **Where real viewers left** › **Read from
   YouTube** (or paste the link if it went up by hand). Are the red marks on the timeline where you'd expect people to leave,
   and do the AI's amber guesses from `check` `retention` line up? Left: shorts read the same way on the Shorts timeline.
+- **The written guide (GUIDE-1).** Open a tutorial › **Export** › Also save › **Written guide**, then open
+  `index.html` in the new "guide" folder beside the project. Is each step at a real click, do the words read as an
+  instruction, and does the yellow ring sit on what you clicked? Paste `pinned comment.txt` under the video to try its links.
 - **The 10-second check (TRY-1).** Side bar › **Record** › **10-second check**, and talk for the 10 seconds. Does it say
   your voice is at a good level and the room is quiet, and that your face is in the picture? Then try it wrong once: mic level
   down to -20 dB in More settings, a fan on, or the camera tilted up. Does it name each, and does the fix make sense?
