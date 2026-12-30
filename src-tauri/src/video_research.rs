@@ -240,24 +240,48 @@ pub fn get(
             Err(error) => problems.push(error),
         }
     }
-    if !is_measured(&research) && research.duration_us <= shots_up_to_us {
-        progress(0.9, "Finding cuts, dissolves and camera moves");
-        match transitions::measure(&dir.join(&research.video), stop) {
-            Ok(found) => keep(&mut research, found),
-            Err(error) if stop() => return Err(error),
-            Err(error) => problems.push(error),
-        }
-    }
-    if research.duration_us <= shots_up_to_us {
-        name_looks(&mut research, &dir, stop)?;
-    }
+    let shots = shots(
+        &mut research,
+        &dir,
+        shots_up_to_us,
+        &mut problems,
+        progress,
+        stop,
+    );
+    // Saved after a stop too: else the transcript's source is lost and the next `get` transcribes
+    // again (Scribe is paid), and the cuts found and transitions named so far go with it.
     save(&dir, &research)?;
+    shots?;
     Ok(Got {
         research,
         folder: dir,
         reused,
         problems,
     })
+}
+
+/// Finds the shots of a video up to `up_to_us` long, and names its fast transitions. A stop
+/// leaves what was found in `research`.
+fn shots(
+    research: &mut Research,
+    dir: &Path,
+    up_to_us: u64,
+    problems: &mut Vec<String>,
+    progress: &dyn Fn(f64, &str),
+    stop: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    if research.duration_us > up_to_us {
+        return Ok(());
+    }
+    if !is_measured(research) {
+        progress(0.9, "Finding cuts, dissolves and camera moves");
+        match transitions::measure(&dir.join(&research.video), stop) {
+            Ok(found) => keep(research, found),
+            Err(error) if stop() => return Err(error),
+            Err(error) => problems.push(error),
+        }
+    }
+    name_looks(research, dir, stop).map(|_| ())
 }
 
 /// Research `id` with its cuts, dissolves, camera moves and change curve, finding and keeping them when
@@ -270,9 +294,12 @@ pub fn measured(root: &Path, id: &str, stop: &dyn Fn() -> bool) -> Result<Resear
         let found = transitions::measure(&dir.join(&research.video), stop)?;
         keep(&mut research, found);
     }
-    if name_looks(&mut research, &dir, stop)? || !known {
+    let named = name_looks(&mut research, &dir, stop);
+    // Saved after a stop too: the cuts just found and the transitions named so far are kept.
+    if !matches!(named, Ok(false)) || !known {
         save(&dir, &research)?;
     }
+    named?;
     Ok(research)
 }
 
@@ -1149,6 +1176,61 @@ mod tests {
             notes(root.path(), "abc").unwrap().as_deref(),
             Some("fast cuts")
         );
+    }
+
+    #[test]
+    fn a_stop_while_naming_transitions_keeps_the_ones_named() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("abc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/clip.mp4");
+        std::fs::copy(clip, dir.join("video.mp4")).unwrap();
+        crate::files::save_json(&dir.join(TRANSCRIPT), &Vec::<Line>::new()).unwrap();
+        let fast = |i: u64| Transition {
+            kind: transitions::Kind::Fast,
+            start_us: 500_000 + i * 200_000,
+            end_us: 600_000 + i * 200_000,
+            look: None,
+        };
+        let research = Research {
+            id: "abc".into(),
+            url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ".into(),
+            video: "video.mp4".into(),
+            duration_us: 6_000_000,
+            transcript: Some("subtitles (en, made by the uploader)".into()),
+            transitions: Some((0..20).map(fast).collect()),
+            moves: Some(Vec::new()),
+            change: Some(Vec::new()),
+            cut_finder: CUT_FINDER,
+            ..Default::default()
+        };
+        save(&dir, &research).unwrap();
+        // The first batch is read, then the user stops.
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            asked.get() > 1
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let got = get(
+            root.path(),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            false,
+            u64::MAX,
+            &|_, _| {},
+            &stop,
+            &cancel,
+        );
+        assert_eq!(got.unwrap_err(), "Stopped");
+        let kept = load(root.path(), "abc").unwrap();
+        let named = kept
+            .transitions
+            .unwrap()
+            .iter()
+            .filter(|t| t.look.is_some())
+            .count();
+        assert_eq!(named, 16, "the first batch's names are kept");
+        assert_eq!(kept.look_namer, LOOK_NAMER);
     }
 
     #[test]
