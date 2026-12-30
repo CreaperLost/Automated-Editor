@@ -3,7 +3,7 @@ import { Check, ChevronsUpDown, Clapperboard, EllipsisVertical, FilePlus2, Film,
 import { STAGES, dayText, nextStep, samePath, stageText, stepsReached, toContinue, videoFacts, type NextGoes } from "../../lib/home";
 import { FILE_MANAGER } from "../../lib/projectActions";
 import { api } from "../../lib/ipc";
-import type { HomeVideo, StudioChannel } from "../../lib/types";
+import type { FindHit, HomeVideo, StudioChannel } from "../../lib/types";
 import { useChannels, usePickedChannel } from "../../stores/channelStore";
 import { useHome } from "../../stores/homeStore";
 import { useSettingsWindow } from "../../stores/settingsWindowStore";
@@ -11,6 +11,7 @@ import { ChannelDot, channelEntries, channelLabel } from "../navigation/ChannelS
 import { useProjectStore } from "../../stores/projectStore";
 import { Card, Page } from "../navigation/Page";
 import { Badge, Button, IconButton, Menu, MenuButton, Notice, cn, type MenuEntry } from "../ui";
+import { FindBox } from "./FindBox";
 import { FolderPicture } from "./FolderPicture";
 
 export interface NewVideoActions {
@@ -116,8 +117,10 @@ export const HomePage: React.FC<
     busy: boolean;
     onGo: (video: HomeVideo, goes: NextGoes) => void;
     onShowFolder: (path: string) => void;
+    /** Opens what the search found, at its moment. */
+    onFound: (hit: FindHit) => void;
   } & NewVideoActions
-> = ({ busy, onGo, onShowFolder, ...start }) => {
+> = ({ busy, onGo, onShowFolder, onFound, ...start }) => {
   const { videos, error, hidden, refresh, setHidden } = useHome();
   const openPath = useProjectStore((s) => (s.openedProject ? s.projectPath : null));
   const removeRecent = useProjectStore((s) => s.removeRecentProject);
@@ -232,6 +235,7 @@ export const HomePage: React.FC<
           Your videos could not be read: {error}
         </Notice>
       )}
+      {every.length > 0 && <FindBox busy={busy} onOpen={onFound} />}
       {videos === null && !error && <p className="mt-8 text-body text-studio-400">Reading your videos…</p>}
 
       {videos !== null && shown.length === 0 && (

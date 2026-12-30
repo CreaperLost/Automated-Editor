@@ -976,6 +976,19 @@ export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd === "photo_save_as") return true;
   if (cmd === "photo_picture") return PHOTO_PICTURES[String(args.id)] ?? frameUrl;
   if (cmd === "home_videos") return structuredClone(HOME_VIDEOS);
+  if (cmd === "find_everywhere") {
+    // FIND-1: what a search for "settings" finds over Home's videos and the recordings.
+    const at = (name: string) => `/home/george/AeroEdits/${name}`;
+    const hits = [
+      { kind: "said", path: at("Claude Code from your phone"), name: "Claude Code from your phone", project: true, atUs: 312_000_000, sourceUs: 340_000_000, text: "…so now open the [settings] and turn on remote…", exact: true },
+      { kind: "window", path: at("Claude Code from your phone"), name: "Claude Code from your phone", project: true, atUs: 318_000_000, sourceUs: 346_000_000, text: "Settings in front for 42 s", exact: true },
+      { kind: "click", path: at("Claude Code from your phone"), name: "Claude Code from your phone", project: true, atUs: 321_000_000, sourceUs: 349_000_000, text: "6 clicks in Settings", exact: true },
+      { kind: "said", path: at("Build an agent that books meetings"), name: "Build an agent that books meetings", project: true, atUs: 64_000_000, sourceUs: 71_000_000, text: "…the calendar [settings] page, where the…", exact: true, status: "cut" },
+      { kind: "window", path: "/home/george/Documents/AeroShootRec/Wi-Fi fix.aero", name: "Wi-Fi fix", project: false, atUs: 12_000_000, sourceUs: 12_000_000, text: "Settings in front for 1 min 5 s", exact: true },
+      { kind: "said", path: at("Smoke"), name: "Smoke", project: true, atUs: 2_400_000, sourceUs: 2_400_000, text: "…check the [setting] for the…", exact: false },
+    ].filter((hit) => hit.text.toLowerCase().includes(String(args.query).toLowerCase().slice(0, 5)));
+    return { hits, total: hits.length, projects: 7, recordings: 2, notTranscribed: ["How your heart valves work", "Rob every bank", "Wi-Fi fix"] };
+  }
   if (cmd === "live_plan_create") {
     const made = video(String(args.title), "idea", 0, { stream: args.plan, channel: args.channel ?? undefined });
     HOME_VIDEOS.push(made);

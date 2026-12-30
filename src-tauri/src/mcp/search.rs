@@ -18,7 +18,9 @@ pub static TOOLS: [ToolDef; 1] = [ToolDef {
         (`propose_edit` `restoreCuts`). It also finds footage by its notes (what it shows). \
         `media` alone: a board of 12 frames spread over it and its notes; footage without \
         notes gets them once with `media_import` `notes`, kept by its bytes for every project. \
-        `stock`: one board of free stock (Pexels, Pixabay, NASA) to propose.",
+        `stock`: one board of free stock (Pexels, Pixabay, NASA) to propose. `everywhere`: \
+        every project and recording on Home, by words said, the program in front and clicks \
+        in it; needs no open project.",
     schema: schema::<SearchArgs>,
     read_only: true,
     run: source_search_tool,
@@ -44,6 +46,10 @@ pub struct SearchArgs {
     /// proposes the ones to import.
     #[serde(default)]
     pub stock: Option<String>,
+    /// Search every project and recording (words, programs in front, clicks), not only the
+    /// open one.
+    #[serde(default)]
+    pub everywhere: bool,
     /// Stock: video (default) or photo.
     #[serde(default)]
     pub stock_kind: crate::stock::StockKind,
@@ -70,6 +76,17 @@ fn source_search_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
     }
     if args.query.trim().is_empty() {
         return Err("Give a `query`, a `media` id for its board, or `stock` words".into());
+    }
+    if args.everywhere {
+        let (projects, recordings) = crate::find::everywhere(&[]);
+        let found = crate::find::search(
+            &projects,
+            &recordings,
+            &args.query,
+            args.limit.unwrap_or(crate::find::LIMIT_DEFAULT),
+            &|| false,
+        )?;
+        return text(crate::find::text(&found, args.query.trim()));
     }
     let (results, assets, root) = with_reader(ctx.state, |reader| {
         Ok((

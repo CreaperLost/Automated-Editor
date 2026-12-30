@@ -68,6 +68,11 @@ try {
     const smoke = page.getByRole("button", { name: "Open Smoke" });
     await smoke.waitFor();
     await shot("1-home");
+    // FIND-1: one search over every video and recording.
+    await page.getByRole("searchbox", { name: "Search every video and recording" }).fill("settings");
+    await page.getByRole("list", { name: "Found" }).waitFor();
+    await shot("1-home-find");
+    await page.getByRole("searchbox", { name: "Search every video and recording" }).fill("");
     await page.getByRole("button", { name: "New video" }).click();
     await shot("1-home-new-video");
     await page.keyboard.press("Escape");

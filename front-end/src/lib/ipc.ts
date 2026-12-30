@@ -12,6 +12,7 @@ import {
   IdeaStatus,
   IdeasPage,
   ProjectIdea,
+  FindResults,
   HomeVideo,
   StudioChannel,
   RecorderView,
@@ -235,6 +236,8 @@ export const api = {
   openProject: (path: string) => invokeTauri<OpenedProject>("open_project", { path }),
   /** Home's videos, each with its stage; `recent` adds projects kept outside the usual folders. */
   homeVideos: (recent: string[]) => invokeTauri<HomeVideo[]>("home_videos", { recent }),
+  /** Every project and recording searched by what was said, the program in front and clicks (FIND-1). */
+  findEverywhere: (query: string, recent: string[]) => invokeTauri<FindResults>("find_everywhere", { query, recent }),
   /** The channels; the first read writes The Aero and Aero. */
   channelsList: () => invokeTauri<StudioChannel[]>("channels_list"),
   /** Adds a channel (empty id) or changes one; returns them all. */
