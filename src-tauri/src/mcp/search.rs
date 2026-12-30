@@ -78,7 +78,12 @@ fn source_search_tool(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
         return Err("Give a `query`, a `media` id for its board, or `stock` words".into());
     }
     if args.everywhere {
-        let (projects, recordings) = crate::find::everywhere(&[]);
+        // The open project too, wherever it was saved: Home lists only its own folders.
+        let open: Vec<String> =
+            with_reader(ctx.state, |r| Ok(r.root().to_string_lossy().into_owned()))
+                .into_iter()
+                .collect();
+        let (projects, recordings) = crate::find::everywhere(&open);
         let found = crate::find::search(
             &projects,
             &recordings,
@@ -359,6 +364,25 @@ fn media_board(ctx: &Ctx, id: &str, notes_dir: &std::path::Path) -> Result<Vec<O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn searching_everywhere_takes_in_the_open_project_wherever_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = crate::mcp::tests_support::lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        let out = (crate::mcp::tools::find("source_search").unwrap().run)(
+            &ctx,
+            serde_json::json!({ "query": "next step", "everywhere": true }),
+        )
+        .unwrap();
+        let Output::Text(found) = &out[0] else {
+            panic!("no text")
+        };
+        assert!(
+            found.contains("said project \"Lesson\""),
+            "the open project, saved outside Home's folders, was not searched: {found}"
+        );
+    }
 
     /// A real search on every site with a key here (NASA needs none):
     /// `STOCK_PROBE="rocket launch" STOCK_PROBE_OUT=/tmp/board.jpg cargo test --lib

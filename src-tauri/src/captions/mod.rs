@@ -1217,7 +1217,9 @@ fn describes_next(before: Option<&str>, word: &str, next: &str) -> bool {
     if word.chars().any(|c| ('α'..='ω').contains(&c) || c == 'ς') {
         let stem = greek_stem(&word);
         let after_article = before.is_some_and(|b| GREEK_ARTICLES.contains(&b.as_str()));
+        // "μπλε" and "γκρι" never change, so their stem would lose a letter: read them whole.
         return GREEK_DESCRIBING.contains(&stem)
+            || ["μπλε", "γκρι"].contains(&word.as_str())
             || (after_article
                 && stem.chars().count() >= 4
                 && GREEK_DESCRIBING_ENDINGS.iter().any(|e| stem.ends_with(e)));
@@ -2645,6 +2647,9 @@ mod tests {
         assert!(describes_next(Some("το"), "πράσινο", "κουμπί"));
         assert!(describes_next(Some("την"), "Τελευταία", "ρύθμιση"));
         assert!(describes_next(Some("το"), "ελληνικό", "μενού"));
+        assert!(describes_next(Some("το"), "μπλε", "κουμπί"));
+        assert!(describes_next(Some("το"), "γκρι", "πλαίσιο"));
+        assert!(!describes_next(None, "πάλι", "κλικ"));
         // A noun before its verb, a word before a function word, a clause end: no.
         assert!(!describes_next(Some("the"), "button", "appears"));
         assert!(!describes_next(Some("I"), "clicked", "save"));
