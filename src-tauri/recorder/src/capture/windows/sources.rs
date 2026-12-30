@@ -253,6 +253,23 @@ fn window_source(hwnd: HWND, own_pid: u32) -> Option<CaptureSource> {
 
 /// Executable name without extension, e.g. `Code` for `Code.exe`.
 fn process_name(pid: u32) -> Option<String> {
+    process_path(pid).and_then(|path| {
+        Path::new(&path)
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+    })
+}
+
+/// The executable's file name, e.g. `Code.exe`: what window telemetry names a program by.
+pub(crate) fn process_file_name(pid: u32) -> Option<String> {
+    process_path(pid).and_then(|path| {
+        Path::new(&path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    })
+}
+
+fn process_path(pid: u32) -> Option<String> {
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let mut buffer = [0u16; 1024];
     let mut len = buffer.len() as u32;
@@ -266,10 +283,7 @@ fn process_name(pid: u32) -> Option<String> {
     };
     let _ = unsafe { CloseHandle(process) };
     queried.ok()?;
-    let path = String::from_utf16_lossy(&buffer[..len as usize]);
-    Path::new(&path)
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
+    Some(String::from_utf16_lossy(&buffer[..len as usize]))
 }
 
 #[cfg(test)]

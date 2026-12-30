@@ -227,6 +227,51 @@ mod tests {
         assert_eq!(stream.gaps, vec![(14000, 20000)]);
     }
 
+    /// What the recorder in the app writes is read here, its program named for Home's search.
+    #[test]
+    fn reads_what_the_recorder_writes() {
+        use aero_recorder::telemetry::windows::{Bounds, Front, Role, WindowTelemetry};
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = WindowTelemetry::create(dir.path(), "windows").unwrap();
+        let front = |id: &str, app: &str| Front {
+            id: id.into(),
+            app: Some(app.into()),
+            role: Role::Window,
+            bounds: Bounds {
+                x: 0.1,
+                y: 0.2,
+                w: 0.4,
+                h: 0.5,
+            },
+            maximized: false,
+        };
+        writer.observe(0, Some(front("0x1", "Code.exe"))).unwrap();
+        writer.pause(1_000_000);
+        writer.resume(2_000_000).unwrap();
+        writer
+            .observe(2_000_000, Some(front("0x2", "SystemSettings.exe")))
+            .unwrap();
+        writer.observe(3_000_000, None).unwrap();
+        writer.finish(4_000_000).unwrap();
+        let mut diagnostics = Vec::new();
+        let stream = read_windows(dir.path(), &mut diagnostics).unwrap().unwrap();
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(stream.platform.as_deref(), Some("windows"));
+        let apps: Vec<_> = stream.fronts.iter().map(|f| f.app.as_deref()).collect();
+        assert_eq!(apps, [Some("Code.exe"), Some("SystemSettings.exe"), None]);
+        let first = stream.fronts[0].window.as_ref().unwrap();
+        for (got, want) in [
+            (first.x, 0.1),
+            (first.y, 0.2),
+            (first.w, 0.4),
+            (first.h, 0.5),
+        ] {
+            assert!((got - want).abs() < 1e-9, "{got} {want}");
+        }
+        assert_eq!(stream.gaps, vec![(1_000_000, 2_000_000)]);
+        assert_eq!(crate::find::app_name("SystemSettings.exe"), "Settings");
+    }
+
     #[test]
     fn another_version_or_no_file_reads_as_not_recorded() {
         let dir = tempfile::tempdir().unwrap();
