@@ -349,8 +349,10 @@ mod tests {
 
     #[test]
     fn rejects_unknown_aspect_and_non_finite_custom() {
-        let mut layout = EditLayout::default();
-        layout.aspect_ratio = "21:9".into();
+        let mut layout = EditLayout {
+            aspect_ratio: "21:9".into(),
+            ..Default::default()
+        };
         assert!(layout.validate().unwrap_err().contains("aspect"));
         layout = EditLayout::default();
         layout.webcam_custom_x = f32::NAN;
@@ -378,9 +380,9 @@ mod tests {
         assert!(rel.ends_with(".png"));
         assert!(dir.path().join(&rel).is_file());
 
-        let link = dir.path().join("link.png");
         #[cfg(unix)]
         {
+            let link = dir.path().join("link.png");
             std::os::unix::fs::symlink(&file, &link).unwrap();
             assert!(ingest_wallpaper(dir.path(), &link)
                 .unwrap_err()

@@ -186,10 +186,8 @@ impl Publisher {
         reply: Option<Reply>,
     ) {
         if let Some(jobs) = &self.jobs {
-            if let Err(mpsc::SendError((_, reply))) = jobs.send((Box::new(job), reply)) {
-                if let Some(reply) = reply {
-                    let _ = reply.send(Err("The segment publisher has stopped".into()));
-                }
+            if let Err(mpsc::SendError((_, Some(reply)))) = jobs.send((Box::new(job), reply)) {
+                let _ = reply.send(Err("The segment publisher has stopped".into()));
             }
         }
     }

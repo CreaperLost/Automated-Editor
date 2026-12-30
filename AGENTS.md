@@ -72,7 +72,7 @@ bash scripts/test-all.sh         # everything below
 | Render a project, no app | `cd src-tauri && cargo run --bin aeroedits -- render <project> --out /tmp/x.mp4 --frames 6` (prints the MP4, stills and contact sheet) |
 | Front-end | `cd front-end && npx tsc --noEmit && npm run test:cleanup && npm run build` (no ESLint configured; tests are node scripts, not vitest) |
 | Look at the UI | `cd front-end && npm run build:preview && npm run screenshots` then Read `preview-screenshots/*.png` (canned backend; a new command needs an answer: `cargo test --lib preview_mock -- --ignored` rewrites `src/mock/backend.json`, odd ones go in `src/mock/backend.ts`) |
-| Clippy (gate) | `cd src-tauri && cargo clippy --lib -- -D warnings` (no warnings; four style lints are allowed crate-wide in `lib.rs`) |
+| Clippy (gate) | `cd src-tauri && cargo clippy --lib -- -D warnings` (no warnings; four style lints are allowed crate-wide in `lib.rs`); the recorder's Windows code: `rustup target add x86_64-pc-windows-msvc` then `cargo clippy -p aero-recorder --all-targets --target x86_64-pc-windows-msvc -- -D warnings` (CI's Windows job runs it) |
 | Desktop shell compiles | `cd src-tauri && cargo check --features tauri-app` (needs `front-end/dist`, i.e. `npm run build`, and the WebKitGTK libs) |
 | Doc links | `python3 scripts/check_doc_links.py --all` |
 | Roadmap kept up (gate) | `python3 scripts/roadmap_status.py --check` |

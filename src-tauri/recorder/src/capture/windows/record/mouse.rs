@@ -601,16 +601,19 @@ fn source_bounds(source: MouseSource) -> Option<Bounds> {
                 dmSize: std::mem::size_of::<DEVMODEW>() as u16,
                 ..Default::default()
             };
-            let orientation = unsafe {
+            let read = unsafe {
                 EnumDisplaySettingsW(
                     ::windows::core::PCWSTR(info.szDevice.as_ptr()),
                     ENUM_CURRENT_SETTINGS,
                     &mut mode,
                 )
             }
-            .as_bool()
-            .then(|| unsafe { mode.Anonymous1.Anonymous2.dmDisplayOrientation.0 })
-            .unwrap_or(0);
+            .as_bool();
+            let orientation = if read {
+                unsafe { mode.Anonymous1.Anonymous2.dmDisplayOrientation.0 }
+            } else {
+                0
+            };
             bounds_from(rect, f64::from(orientation) * 90.0)
         }
         MouseSource::Window(handle) => {

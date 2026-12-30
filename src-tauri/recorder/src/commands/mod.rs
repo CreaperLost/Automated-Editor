@@ -883,6 +883,9 @@ pub fn start_recording_impl(
                     std::time::Duration::from_secs(5),
                 );
                 if let Err(error) = ready {
+                    // Stops the capture on Windows and the Mac; the other systems' stand-in
+                    // has nothing to stop.
+                    #[allow(clippy::drop_non_drop)]
                     drop(session);
                     backend::clear_callback_targets();
                     let failed = ActiveSession {
@@ -1962,8 +1965,10 @@ mod tests {
         let dir = tempdir().unwrap();
         let state = AppState::new_test(dir.path().to_path_buf());
 
-        let mut portrait_layout = EditLayout::default();
-        portrait_layout.aspect_ratio = "9:16".into();
+        let portrait_layout = EditLayout {
+            aspect_ratio: "9:16".into(),
+            ..Default::default()
+        };
         let opts = StartRecordingOptions {
             source_id: "screen-main".into(),
             capture_screen: true,

@@ -234,8 +234,8 @@ impl NativeMouseLogger {
             NativeRecord::CursorAsset(asset) => {
                 if asset.version != 2
                     || !valid_cursor_id(&asset.cursor_id)
-                    || !(asset.width > 0.0 && asset.width <= 256.0)
-                    || !(asset.height > 0.0 && asset.height <= 256.0)
+                    || !cursor_side(asset.width)
+                    || !cursor_side(asset.height)
                 {
                     return Err("Invalid cursor asset".into());
                 }
@@ -358,6 +358,11 @@ impl NativeMouseLogger {
 }
 
 /// Cursor ids are 16 lowercase hex digits, safe to use as file names.
+/// A cursor picture's side: over 0 and at most 256 px (NaN is not).
+fn cursor_side(side: f64) -> bool {
+    side > 0.0 && side <= 256.0
+}
+
 fn valid_cursor_id(id: &str) -> bool {
     id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }

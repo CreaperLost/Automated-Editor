@@ -856,6 +856,143 @@ fn read_box_header(
     Ok((box_size, box_type, offset + header_len))
 }
 
+/// Validate sample counts, durations, sync start and every chunk's byte extent.
+fn regular_sample_table(moov: &[u8], mdat: (u64, u64)) -> Result<(u64, u64), String> {
+    fn word(bytes: &[u8], at: usize) -> Result<u32, String> {
+        let value = bytes.get(at..at + 4).ok_or("Truncated sample table")?;
+        Ok(u32::from_be_bytes(value.try_into().unwrap()))
+    }
+    fn children(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>, String> {
+        let mut result = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let size = word(bytes, at)? as usize;
+            if size < 8 || size > bytes.len() - at {
+                return Err("Invalid sample-table box".into());
+            }
+            result.push((&bytes[at + 4..at + 8], &bytes[at + 8..at + size]));
+            at += size;
+        }
+        Ok(result)
+    }
+    let mut level = moov.get(8..).ok_or("Truncated moov")?;
+    for name in [b"trak", b"mdia", b"minf", b"stbl"] {
+        level = children(level)?
+            .into_iter()
+            .find(|(kind, _)| *kind == name)
+            .ok_or("Missing video sample table")?
+            .1;
+    }
+    let tables = children(level)?;
+    let table = |name: &[u8]| -> Result<&[u8], String> {
+        tables
+            .iter()
+            .find(|(kind, _)| *kind == name)
+            .map(|(_, data)| *data)
+            .ok_or("Missing sample table".into())
+    };
+    let sizes = table(b"stsz")?;
+    let count = word(sizes, 8)? as usize;
+    if count == 0 || count > 1_000_000 {
+        return Err("Invalid sample count".into());
+    }
+    let fixed = word(sizes, 4)? as u64;
+    let mut sample_sizes = Vec::with_capacity(count);
+    for i in 0..count {
+        let size = if fixed > 0 {
+            fixed
+        } else {
+            word(sizes, 12 + i * 4)? as u64
+        };
+        if size == 0 {
+            return Err("Empty sample".into());
+        }
+        sample_sizes.push(size);
+    }
+    let timing = table(b"stts")?;
+    let entries = word(timing, 4)? as usize;
+    if entries > count {
+        return Err("Invalid timing table".into());
+    }
+    let mut timed = 0u64;
+    let mut ticks = 0u64;
+    for i in 0..entries {
+        let n = word(timing, 8 + i * 8)? as u64;
+        let duration = word(timing, 12 + i * 8)? as u64;
+        if duration == 0 {
+            return Err("Zero sample duration".into());
+        }
+        timed += n;
+        ticks = ticks.checked_add(n * duration).ok_or("Duration overflow")?;
+    }
+    if timed != count as u64 || ticks > i64::MAX as u64 {
+        return Err("Inconsistent sample timing".into());
+    }
+    if let Ok(sync) = table(b"stss") {
+        if word(sync, 4)? == 0 || word(sync, 8)? != 1 {
+            return Err("First sample is not a keyframe".into());
+        }
+    }
+    let (offsets, wide) = match table(b"stco") {
+        Ok(v) => (v, false),
+        Err(_) => (table(b"co64")?, true),
+    };
+    let chunks = word(offsets, 4)? as usize;
+    if chunks == 0 || chunks > count {
+        return Err("Invalid chunk count".into());
+    }
+    let mapping = table(b"stsc")?;
+    let runs = word(mapping, 4)? as usize;
+    if runs == 0 || runs > chunks || word(mapping, 8)? != 1 {
+        return Err("Invalid sample-to-chunk mapping".into());
+    }
+    let mut rows = Vec::with_capacity(runs);
+    for i in 0..runs {
+        let first = word(mapping, 8 + i * 12)? as usize;
+        let per_chunk = word(mapping, 12 + i * 12)? as usize;
+        if first == 0
+            || first > chunks
+            || per_chunk == 0
+            || word(mapping, 16 + i * 12)? == 0
+            || rows.last().is_some_and(|&(prev, _)| first <= prev)
+        {
+            return Err("Invalid chunk run".into());
+        }
+        rows.push((first, per_chunk));
+    }
+    let mut consumed = 0usize;
+    let mut run = 0;
+    for chunk in 1..=chunks {
+        while run + 1 < rows.len() && rows[run + 1].0 <= chunk {
+            run += 1;
+        }
+        let end = consumed.checked_add(rows[run].1).ok_or("Sample overflow")?;
+        let bytes: u64 = sample_sizes
+            .get(consumed..end)
+            .ok_or("Too many chunk samples")?
+            .iter()
+            .sum();
+        let at = 8 + (chunk - 1) * if wide { 8 } else { 4 };
+        let offset = if wide {
+            ((word(offsets, at)? as u64) << 32) | word(offsets, at + 4)? as u64
+        } else {
+            word(offsets, at)? as u64
+        };
+        if offset < mdat.0 + 8
+            || offset
+                .checked_add(bytes)
+                .is_none_or(|end| end > mdat.0 + mdat.1)
+        {
+            return Err("Chunk exceeds media payload".into());
+        }
+        consumed = end;
+    }
+    if consumed != count {
+        return Err("Missing chunk samples".into());
+    }
+    Ok((ticks, count as u64))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1150,141 +1287,4 @@ mod tests {
         assert_eq!(info.ticks_to_us(48_000), 1_000_000);
         assert_eq!(info.ticks_to_us(-48_000), 0, "negative ticks clamp to 0");
     }
-}
-
-/// Validate sample counts, durations, sync start and every chunk's byte extent.
-fn regular_sample_table(moov: &[u8], mdat: (u64, u64)) -> Result<(u64, u64), String> {
-    fn word(bytes: &[u8], at: usize) -> Result<u32, String> {
-        let value = bytes.get(at..at + 4).ok_or("Truncated sample table")?;
-        Ok(u32::from_be_bytes(value.try_into().unwrap()))
-    }
-    fn children(bytes: &[u8]) -> Result<Vec<(&[u8], &[u8])>, String> {
-        let mut result = Vec::new();
-        let mut at = 0;
-        while at < bytes.len() {
-            let size = word(bytes, at)? as usize;
-            if size < 8 || size > bytes.len() - at {
-                return Err("Invalid sample-table box".into());
-            }
-            result.push((&bytes[at + 4..at + 8], &bytes[at + 8..at + size]));
-            at += size;
-        }
-        Ok(result)
-    }
-    let mut level = moov.get(8..).ok_or("Truncated moov")?;
-    for name in [b"trak", b"mdia", b"minf", b"stbl"] {
-        level = children(level)?
-            .into_iter()
-            .find(|(kind, _)| *kind == name)
-            .ok_or("Missing video sample table")?
-            .1;
-    }
-    let tables = children(level)?;
-    let table = |name: &[u8]| -> Result<&[u8], String> {
-        tables
-            .iter()
-            .find(|(kind, _)| *kind == name)
-            .map(|(_, data)| *data)
-            .ok_or("Missing sample table".into())
-    };
-    let sizes = table(b"stsz")?;
-    let count = word(sizes, 8)? as usize;
-    if count == 0 || count > 1_000_000 {
-        return Err("Invalid sample count".into());
-    }
-    let fixed = word(sizes, 4)? as u64;
-    let mut sample_sizes = Vec::with_capacity(count);
-    for i in 0..count {
-        let size = if fixed > 0 {
-            fixed
-        } else {
-            word(sizes, 12 + i * 4)? as u64
-        };
-        if size == 0 {
-            return Err("Empty sample".into());
-        }
-        sample_sizes.push(size);
-    }
-    let timing = table(b"stts")?;
-    let entries = word(timing, 4)? as usize;
-    if entries > count {
-        return Err("Invalid timing table".into());
-    }
-    let mut timed = 0u64;
-    let mut ticks = 0u64;
-    for i in 0..entries {
-        let n = word(timing, 8 + i * 8)? as u64;
-        let duration = word(timing, 12 + i * 8)? as u64;
-        if duration == 0 {
-            return Err("Zero sample duration".into());
-        }
-        timed += n;
-        ticks = ticks.checked_add(n * duration).ok_or("Duration overflow")?;
-    }
-    if timed != count as u64 || ticks > i64::MAX as u64 {
-        return Err("Inconsistent sample timing".into());
-    }
-    if let Ok(sync) = table(b"stss") {
-        if word(sync, 4)? == 0 || word(sync, 8)? != 1 {
-            return Err("First sample is not a keyframe".into());
-        }
-    }
-    let (offsets, wide) = match table(b"stco") {
-        Ok(v) => (v, false),
-        Err(_) => (table(b"co64")?, true),
-    };
-    let chunks = word(offsets, 4)? as usize;
-    if chunks == 0 || chunks > count {
-        return Err("Invalid chunk count".into());
-    }
-    let mapping = table(b"stsc")?;
-    let runs = word(mapping, 4)? as usize;
-    if runs == 0 || runs > chunks || word(mapping, 8)? != 1 {
-        return Err("Invalid sample-to-chunk mapping".into());
-    }
-    let mut rows = Vec::with_capacity(runs);
-    for i in 0..runs {
-        let first = word(mapping, 8 + i * 12)? as usize;
-        let per_chunk = word(mapping, 12 + i * 12)? as usize;
-        if first == 0
-            || first > chunks
-            || per_chunk == 0
-            || word(mapping, 16 + i * 12)? == 0
-            || rows.last().is_some_and(|&(prev, _)| first <= prev)
-        {
-            return Err("Invalid chunk run".into());
-        }
-        rows.push((first, per_chunk));
-    }
-    let mut consumed = 0usize;
-    let mut run = 0;
-    for chunk in 1..=chunks {
-        while run + 1 < rows.len() && rows[run + 1].0 <= chunk {
-            run += 1;
-        }
-        let end = consumed.checked_add(rows[run].1).ok_or("Sample overflow")?;
-        let bytes: u64 = sample_sizes
-            .get(consumed..end)
-            .ok_or("Too many chunk samples")?
-            .iter()
-            .sum();
-        let at = 8 + (chunk - 1) * if wide { 8 } else { 4 };
-        let offset = if wide {
-            ((word(offsets, at)? as u64) << 32) | word(offsets, at + 4)? as u64
-        } else {
-            word(offsets, at)? as u64
-        };
-        if offset < mdat.0 + 8
-            || offset
-                .checked_add(bytes)
-                .is_none_or(|end| end > mdat.0 + mdat.1)
-        {
-            return Err("Chunk exceeds media payload".into());
-        }
-        consumed = end;
-    }
-    if consumed != count {
-        return Err("Missing chunk samples".into());
-    }
-    Ok((ticks, count as u64))
 }
