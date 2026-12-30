@@ -14,6 +14,7 @@ use std::path::Path;
 mod asks;
 pub(crate) mod flashes;
 mod said_shown;
+mod voice_pace;
 
 /// A gap in the picture shorter than this (a frame at 30 fps) never reaches a frame.
 const BLACK_MIN_US: u64 = 34_000;
@@ -112,6 +113,7 @@ pub enum Kind {
     ScriptLineMissing,
     AskNotShown,
     NameSpelling,
+    VoicePace,
 }
 
 impl Kind {
@@ -284,6 +286,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     against_script(&mut out, root, &speech);
     names_spelled(&mut out, root, document);
     pace(&mut out, document, &speech);
+    voice_pace::find(&mut out, root, document);
     CheckReport {
         revision: document.revision,
         duration_us: document.duration_us(),
