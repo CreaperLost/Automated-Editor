@@ -2957,6 +2957,20 @@ pub(crate) mod tests {
                 })
                 .collect::<Vec<_>>()
         };
+        // Brought in but not yet in the graphic: nothing to credit or disclose.
+        assert_eq!(kinds(), vec![]);
+        // The agent puts both in, as `use` and `draw` tell it.
+        let page = std::fs::read_to_string(folder.join(graphics::ENTRY)).unwrap();
+        let page = page.replacen(
+            "</body>",
+            &format!(
+                r#"<img src="{}"><img src="{}"></body>"#,
+                file.src, drawn.src
+            ),
+            1,
+        );
+        assert!(page.contains(&drawn.src));
+        graphics::write_file(&folder, graphics::ENTRY, page.as_bytes()).unwrap();
         // No package yet: the credit is asked for; the disclosure waits for the package.
         assert_eq!(kinds(), vec![crate::check::Kind::ImageCredit]);
         crate::publish::save_package(

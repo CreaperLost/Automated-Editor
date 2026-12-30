@@ -1618,13 +1618,13 @@ fn brought_pictures(out: &mut Builder, root: &Path, document: &EditDocument) {
             continue;
         }
         seen.push(&asset.id);
-        let pictures =
-            crate::graphics::pictures::recorded(&crate::graphics::folder(root, &asset.id));
-        let uncredited: Vec<&str> = pictures
-            .iter()
-            .filter_map(|p| p.credit())
-            .filter(|s| !description.contains(&s.to_lowercase()))
-            .collect();
+        let pictures = crate::graphics::pictures::shown(&crate::graphics::folder(root, &asset.id));
+        let mut uncredited: Vec<&str> = Vec::new();
+        for credit in pictures.iter().filter_map(|p| p.credit()) {
+            if !description.contains(&credit.to_lowercase()) && !uncredited.contains(&credit) {
+                uncredited.push(credit);
+            }
+        }
         if !uncredited.is_empty() {
             out.push(
                 Kind::ImageCredit,

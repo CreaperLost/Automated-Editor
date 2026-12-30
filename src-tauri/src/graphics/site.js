@@ -78,11 +78,15 @@ try {
     if (!answer && request.isNavigationRequest() && request.frame() === page.mainFrame() && (status < 300 || status >= 400)) answer = response;
   });
   await page.goto(address, { waitUntil: "networkidle2", timeout: 45000 }).catch(async (error) => {
-    // A page that never goes quiet (ads, live feeds) is taken as it is once loaded.
     if (refused) return;
+    // Offline, a name that is not found, a certificate refused: Chrome shows its own error
+    // page, which is never the page.
+    if (error.name !== "TimeoutError") throw error;
+    // A page that never goes quiet (ads, live feeds) is taken as it is once loaded.
     if (!(await page.evaluate(() => document.readyState).catch(() => ""))) throw error;
   });
   if (refused) throw new Error(`it led to ${refused.slice(0, 120)}, not a public page: only pages anyone can open come in`);
+  if (!answer || page.url().startsWith("chrome-error:")) throw new Error("the site did not answer");
   // An error page (not found, turned away, sign-in wanted) is not the page.
   if (answer && answer.status() >= 400) throw new Error(`the site answered ${answer.status()} ${answer.statusText().slice(0, 80)}`.trim());
   const seen = await page.evaluate(async (most) => {

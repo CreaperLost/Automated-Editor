@@ -272,7 +272,7 @@ pub fn licence_from_page(
 }
 
 /// The credits the graphics of project `root` ask for (web pictures under CC BY, credited
-/// files), each once, in folder order.
+/// files, shown in them), each once, in folder order.
 pub fn credits(root: &Path) -> Vec<String> {
     let Ok(folders) = std::fs::read_dir(root.join(super::GRAPHICS_DIR)) else {
         return Vec::new();
@@ -281,7 +281,7 @@ pub fn credits(root: &Path) -> Vec<String> {
     dirs.sort();
     let mut out: Vec<String> = Vec::new();
     for dir in dirs {
-        for picture in recorded(&dir) {
+        for picture in shown(&dir) {
             if let Some(credit) = picture.credit() {
                 if !out.iter().any(|c| c == credit) {
                     out.push(credit.to_string());
@@ -320,6 +320,48 @@ pub fn recorded(graphic_dir: &Path) -> Vec<Picture> {
     all.into_iter()
         .filter(|p| graphic_dir.join(&p.file).is_file())
         .collect()
+}
+
+/// The recorded pictures the graphic still shows: its variables (`graphic.json`) or its own
+/// page, scripts or styles name the file. One swapped for another stays recorded, so an undo
+/// brings it back credited, but it is no longer credited or disclosed (30 Dec: a page taken
+/// again asked for the same credit twice).
+pub fn shown(graphic_dir: &Path) -> Vec<Picture> {
+    let all = recorded(graphic_dir);
+    if all.is_empty() {
+        return all;
+    }
+    let mut text = String::new();
+    let mut folders = vec![graphic_dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for path in entries.flatten().map(|e| e.path()) {
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default();
+            let names_files = name == super::SOURCE_FILE
+                || matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "html" | "htm" | "js" | "mjs" | "css" | "svg"
+                );
+            if names_files {
+                text.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+                text.push('\n');
+            }
+        }
+    }
+    all.into_iter().filter(|p| text.contains(&p.file)).collect()
 }
 
 /// The record with `picture` in it (one taking the same file is replaced), as the file holds it.
@@ -645,6 +687,19 @@ mod tests {
             serde_json::to_vec(&vec![web, drawn]).unwrap(),
         )
         .unwrap();
+        // Recorded but no longer shown: no credit asked.
+        assert!(credits(root.path()).is_empty());
+        std::fs::write(
+            dir.join(super::super::SOURCE_FILE),
+            r#"{"variables": {"picture": "images/web-a.jpg"}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join(super::super::ENTRY),
+            r#"<img src="images/drawn-b.jpg">"#,
+        )
+        .unwrap();
+        assert_eq!(shown(&dir).len(), 2);
         let credits = credits(root.path());
         assert_eq!(credits, vec![credit.clone()]);
         let out = with_credits("What it shows.", &credits);
