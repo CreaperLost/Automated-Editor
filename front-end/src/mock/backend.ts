@@ -927,6 +927,25 @@ const CHANNEL_TITLES = ["I drove across the whole map", "Every secret in the new
 
 export function answer(cmd: string, args: Record<string, unknown>): unknown {
   if (cmd.startsWith("thumbnail_")) return thumbnailAnswer(cmd, args);
+  // A clip edited on its own still plays words cut from the video since (DRIFT-1).
+  if (cmd === "project_check" && args.shortId) {
+    return {
+      durationUs: 6000000,
+      revision: 1,
+      findings: [
+        {
+          id: "short_drift-2000",
+          kind: "short_drift",
+          severity: "warning",
+          title: "3 words you cut from the video still play here",
+          detail: "This short has its own edit, so cuts made in the video since don't reach it. The first is at 0:02.0. Cut them here too, or keep them if they belong in the short.",
+          startUs: 2000000,
+          endUs: 3500000,
+          fixLabel: "Cut them here too",
+        },
+      ],
+    };
+  }
   if (cmd === "photo_add_link") {
     const video = /[\w-]{11}(?=$|[?&])/.exec(String(args.url))?.[0];
     if (!video) throw "Paste the link of a YouTube video";

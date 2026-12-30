@@ -97,7 +97,7 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
       setFixing(key);
       setError(undefined);
       try {
-        const project = await api.projectCheckFix(handle, report.revision, ids);
+        const project = await api.projectCheckFix(handle, report.revision, ids, shortId);
         useProjectStore.getState().applyOpenedProject(project);
       } catch (err) {
         setError(String(err));
@@ -105,7 +105,7 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
         setFixing(undefined);
       }
     },
-    [handle, report],
+    [handle, report, shortId],
   );
 
   const findings = sorted([...(report?.findings ?? []), ...(frameFindings ?? [])]);
@@ -182,7 +182,8 @@ export const CheckPanel: React.FC<CheckPanelProps> = ({ onShow, disabled, shortI
               busy={fixing === finding.id}
               disabled={disabled || fixing !== undefined}
               onShow={onShow}
-              canFix={!shortId}
+              // In a short only cutting words the video cut (DRIFT-1): the rest change the video.
+              canFix={!shortId || finding.kind === "short_drift"}
               onFix={() => void fix([finding.id], finding.id)}
             />
           ))}

@@ -1169,8 +1169,9 @@ export const api = {
   projectCheckFrames: (projectHandle: string, shortId?: string) =>
     invokeTauri<CheckFinding[]>("project_check_frames", { projectHandle, shortId }),
   /** Applies the fixes of these findings (or `["all"]`), each as its own undo step. */
-  projectCheckFix: (projectHandle: string, expectedRevision: number, ids: string[]) =>
-    invokeTauri<OpenedProject>("project_check_fix", { projectHandle, expectedRevision, ids }),
+  /** With `shortId`, fixes in that short's own timeline (only its drift fix is offered there). */
+  projectCheckFix: (projectHandle: string, expectedRevision: number, ids: string[], shortId?: string) =>
+    invokeTauri<OpenedProject>("project_check_fix", { projectHandle, expectedRevision, ids, shortId: shortId ?? null }),
   projectCurrent: () => invokeTauri<OpenedProject | null>("project_current"),
   /** Adds words of a transcript to a clip after what it plays, or makes a new clip of them (`clip` null). */
   projectClipAddWords: (projectHandle: string, expectedRevision: number, clip: string | null, trackId: string, wordIds: string[]) =>
