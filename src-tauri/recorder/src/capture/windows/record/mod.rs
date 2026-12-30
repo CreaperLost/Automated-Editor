@@ -7,6 +7,7 @@ mod clock;
 mod cursor;
 mod encoder;
 pub(super) mod frames;
+mod front;
 pub(super) mod gpu;
 mod keyboard;
 mod mouse;
@@ -24,6 +25,7 @@ use crate::project::manifest::TrackType;
 use audio::AudioSource;
 use clock::RecordingClock;
 use encoder::VideoFormat;
+use front::FrontTracker;
 use keyboard::{KeyboardConfig, KeyboardTracker};
 use mouse::{MouseConfig, MouseSource, MouseTracker};
 use performance::PerformanceGuard;
@@ -56,6 +58,8 @@ pub struct WinCaptureSession {
     tracks: Vec<TrackHandle>,
     mouse: Option<MouseTracker>,
     keyboard: Option<KeyboardTracker>,
+    /// The window in front (`windows.jsonl`), for a display recording with mouse telemetry.
+    front: Option<FrontTracker>,
     /// Keeps AeroShoot out of a display recording, as on macOS.
     _exclusion: Option<ExclusionGuard>,
     /// Keeps Windows from throttling the recorder behind a full-screen app.
@@ -144,6 +148,7 @@ impl NativeCaptureSession for WinCaptureSession {
             tracks: Vec::new(),
             mouse: None,
             keyboard: None,
+            front: None,
             _exclusion: None,
             _performance: PerformanceGuard::begin(),
         };
@@ -185,6 +190,20 @@ impl NativeCaptureSession for WinCaptureSession {
                     clock,
                     session.paused.clone(),
                 )?);
+            }
+            // Which program is in front, for the editor's window crop and search. Optional:
+            // a recording never fails for it.
+            if let (Some(MouseSource::Display(_)), Some(mouse)) = (
+                MouseSource::from_source_id(config.source_id),
+                session.mouse.as_ref(),
+            ) {
+                session.front = FrontTracker::start(
+                    config.project_path,
+                    mouse.geometry(),
+                    clock,
+                    session.paused.clone(),
+                )
+                .ok();
             }
             if config.capture_screen {
                 let target = ScreenTarget::from_source_id(config.source_id)?;
@@ -329,6 +348,8 @@ impl NativeCaptureSession for WinCaptureSession {
 
     fn stop_with_result(mut self) -> Result<(), (i32, String)> {
         self.stop_tracks();
+        // Window telemetry is optional: a failure there never fails the recording.
+        let _ = self.front.take().map(FrontTracker::stop);
         let keys = self.keyboard.take().map_or(Ok(()), KeyboardTracker::stop);
         let telemetry = self
             .mouse

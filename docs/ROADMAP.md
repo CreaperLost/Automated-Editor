@@ -227,15 +227,17 @@ George's go came on 25 December: first the menu, then recording in the app.
   - George's real recordings, below. Nothing was recorded for real yet, so frames, sound, the preview and the game's speed are unproven,
     and the recorder has never run on Windows (it compiles for Windows; its tests pass on Linux).
   - The NVIDIA gameplay recording with a real NVIDIA app, from start to finish.
+  - Which program is in front (`windows.jsonl`, for the window crop and Home's search) is [written on Windows](architecture.md#window-telemetry-writer)
+    since 30 Dec, never yet on a real recording; not on the Mac.
   - The Mac: the page opens AeroShoot there, and can't drive it. The recorder's Swift capture bridge is in `src-tauri/recorder/native/macos/`.
   - AeroShoot's own repository and the old `claude/aeroshoot-in-repo` branch (26 Dec, the same code copied whole) are no longer needed once
     George has tried a recording.
 
 - <a id="pub-3"></a>**PUB-3, the thumbnail studio.** [Built](architecture.md#pub-3-built) 26 Dec and tried on the real key: one
   "Improve" and one picture with two subjects and a style, 4.5 cents, each `@` number on its own picture. Left:
-  - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): written, the front end is type-checked and tested. Not done: compile the
-    Rust and run its tests, `npm run screenshots`, grab one real link, refine one gallery thumbnail and draw one from a sketch, one character sheet and one
-    thumbnail with that sheet as its subject on the real key (16 cents): look at whether the five views match.
+  - Refine, Grab, Gallery, the layout sketch and character sheets (26 Dec, his ask): built, tested and screenshotted (27 Dec). Not done, on the real
+    key and with his go (16 cents): refine one gallery thumbnail and draw one from a sketch, one character sheet and one thumbnail with that sheet as
+    its subject: look at whether the five views match.
   - A channel's link in Grab (26 Dec, built): try it on a channel he copies from, and say whether its latest 15 videos are enough or the most watched are wanted.
   - Done when an empty page gives a thumbnail in under 2 minutes. A style gets example thumbnails once he has ones he likes.
   - The GTA 6 project still holds his photo as its thumbnail: replace it before an upload.
@@ -403,6 +405,8 @@ What he still judges is with its item: [GFX-13](#gfx-13).
   instruction, and does the yellow ring sit on what you clicked? Paste `pinned comment.txt` under the video to try its links.
 - **Search every recording (FIND-1).** Side bar › **Home**, type something you remember saying, then a program you used
   ("settings", "chrome"). Does each line open the right video at the right moment, and are the program names the ones you know?
+  Programs are only in recordings made in the app from 30 Dec on: record a minute on your big screen switching between two
+  programs, then search for one. Does the edit also crop to the window you work in, and glide when you switch?
 - **The 10-second check (TRY-1).** Side bar › **Record** › **10-second check**, and talk for the 10 seconds. Does it say
   your voice is at a good level and the room is quiet, and that your face is in the picture? Then try it wrong once: mic level
   down to -20 dB in More settings, a fan on, or the camera tilted up. Does it name each, and does the fix make sense?
