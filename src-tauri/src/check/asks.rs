@@ -17,7 +17,8 @@ const SAME_ASK_US: u64 = 10_000_000;
 
 /// One kind of ask: what it is called, the words that make it (accents off, lower case, each
 /// a phrase of whole words), the templates that answer it and the words in a graphic's own name
-/// that do (whole words, so "Unlikely" or "Likely" never answer a like ask).
+/// that do (whole words, so "Unlikely" or "Likely" never answer a like ask). A named word ending
+/// in `-` is the start of a word, for Greek's many endings ("σχολίων", "εγγραφής").
 struct Ask {
     name: &'static str,
     phrases: &'static [&'static [&'static str]],
@@ -78,7 +79,7 @@ const ASKS: [Ask; 3] = [
             &["ενα", "σχολιο"],
         ],
         templates: &["comment"],
-        named: &["comment", "comments", "σχολιο", "σχολια", "σχολιαστε"],
+        named: &["comment", "comments", "σχολιο-", "σχολια-", "σχολιω-"],
     },
     Ask {
         name: "subscribe",
@@ -92,7 +93,15 @@ const ASKS: [Ask; 3] = [
             &["κανεις", "εγγραφη"],
         ],
         templates: &["subscribe", "video-page", "follow"],
-        named: &["subscribe", "εγγραφη", "εγγραφειτε", "follow"],
+        named: &[
+            "subscribe",
+            "subscribed",
+            "εγγραφη-",
+            "εγγραφει-",
+            "εγγραφες",
+            "εγγραψου",
+            "follow",
+        ],
     },
 ];
 
@@ -115,6 +124,16 @@ fn said_asks(words: &[Said]) -> Vec<(usize, u64, u64)> {
         }
     }
     found
+}
+
+/// Whether a graphic called by `words` (from [`name_words`]) answers `ask`.
+fn named(ask: &Ask, words: &[String]) -> bool {
+    words.iter().any(|w| {
+        ask.named.iter().any(|n| match n.strip_suffix('-') {
+            Some(start) => w.starts_with(start),
+            None => w == n,
+        })
+    })
 }
 
 /// The words of a graphic's name, accents off and lower case.
@@ -160,7 +179,7 @@ pub(super) fn find(
             let fits = template
                 .as_deref()
                 .is_some_and(|t| ask.templates.contains(&t))
-                || name.iter().any(|w| ask.named.contains(&w.as_str()));
+                || named(ask, name);
             fits && *from < end + AFTER_US && *to + BEFORE_US > start
         });
         if answered
@@ -277,11 +296,7 @@ mod tests {
 
     #[test]
     fn a_graphic_answers_an_ask_by_a_whole_word_of_its_name() {
-        let answers = |name: &str, kind: usize| {
-            name_words(name)
-                .iter()
-                .any(|w| ASKS[kind].named.contains(&w.as_str()))
-        };
+        let answers = |name: &str, kind: usize| named(&ASKS[kind], &name_words(name));
         assert!(answers("Like button", 0));
         assert!(answers("Κάνε λάικ!", 0));
         assert!(answers("Γράψτε στα Σχόλια", 1));
@@ -289,6 +304,13 @@ mod tests {
         assert!(!answers("Unlikely fact", 0));
         assert!(!answers("Likely outcome", 0));
         assert!(!answers("Commentary card", 1));
+        // Greek endings (30 Dec): every form of the word, not words that only start alike.
+        assert!(answers("Κουτί σχολίων", 1));
+        assert!(answers("Σχολιάστε!", 1));
+        assert!(answers("Κάνε εγγραφή", 2));
+        assert!(answers("Κουμπί εγγραφής", 2));
+        assert!(!answers("Σχολικό βιβλίο", 1));
+        assert!(!answers("Έγγραφο", 2));
     }
 
     #[test]
