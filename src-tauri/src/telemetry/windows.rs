@@ -228,6 +228,8 @@ mod tests {
     }
 
     /// What the recorder in the app writes is read here, its program named for Home's search.
+    /// The recorder crate is not built on the Mac.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn reads_what_the_recorder_writes() {
         use aero_recorder::telemetry::windows::{Bounds, Front, Role, WindowTelemetry};
