@@ -106,7 +106,7 @@ fn measure(script: &Script, voice: &Voice) -> Vec<Measured> {
             return Vec::new();
         };
         for (line, (start_us, end_us)) in lines.iter().zip(spans) {
-            let words = word_count(&faceless::voice::spoken_text(line.text.trim()));
+            let words = word_count(line.text.trim());
             let length = end_us.saturating_sub(start_us);
             if !line.emotion.trim().is_empty() || words < MIN_WORDS || length < MIN_LINE_US {
                 continue;
@@ -122,8 +122,11 @@ fn measure(script: &Script, voice: &Voice) -> Vec<Measured> {
     out
 }
 
+/// Words as the voice says them: "In 1969, 400,000 people" is eleven, not four, so a line full
+/// of numbers is not taken for one that drags. Hyphenated words count as their parts, as said.
 fn word_count(text: &str) -> usize {
-    text.split_whitespace()
+    faceless::kokoro::spoken(&faceless::voice::spoken_text(text))
+        .split(|c: char| c.is_whitespace() || c == '-')
         .filter(|w| w.chars().any(char::is_alphanumeric))
         .count()
 }
@@ -277,6 +280,34 @@ mod tests {
             ],
         );
         assert!(paced(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn numbers_count_as_the_words_said() {
+        let dir = tempfile::tempdir().unwrap();
+        save(
+            dir.path(),
+            vec![
+                narration(EIGHT),
+                narration(EIGHT),
+                narration(EIGHT),
+                // Seven words written, eleven said ("nineteen sixty-nine", "four hundred
+                // thousand"), at the usual pace.
+                narration("In 1969, 400,000 people worked on Apollo."),
+            ],
+            vec![
+                span(0, 3 * S),
+                span(4 * S, 7 * S),
+                span(8 * S, 11 * S),
+                span(12 * S, 12 * S + 4_125_000),
+            ],
+        );
+        assert!(paced(dir.path()).is_empty(), "{:#?}", paced(dir.path()));
+        assert_eq!(
+            super::word_count("In 1969, 400,000 people worked on Apollo."),
+            11
+        );
+        assert_eq!(super::word_count("It cost $0.05, a well-known trick."), 8);
     }
 
     #[test]

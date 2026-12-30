@@ -4128,7 +4128,6 @@ pub fn export_guide_impl(
         .map_err(|failure| failure.message().to_string())?;
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("Could not make {}: {e}", folder.display()))?;
-    // Screenshots, a few at a time so the progress moves.
     // Screenshots with a ring where the step clicks, a few at a time so the progress moves.
     let mut n = 0;
     let total = the_guide.steps.len();
