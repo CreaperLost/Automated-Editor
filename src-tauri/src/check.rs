@@ -12,6 +12,7 @@ use serde::Serialize;
 use std::path::Path;
 
 mod asks;
+pub(crate) mod drift;
 pub(crate) mod flashes;
 mod said_shown;
 mod voice_pace;
@@ -114,6 +115,7 @@ pub enum Kind {
     AskNotShown,
     NameSpelling,
     VoicePace,
+    ShortDrift,
 }
 
 impl Kind {
@@ -158,6 +160,10 @@ pub enum Fix {
     /// Gives the channel's names their spelling in the transcripts (captions follow) and the
     /// titles and descriptions. Not an undo step, as a fixed word isn't.
     Respell,
+    /// Ripple-deletes these edited ranges, in one undo step.
+    CutRanges {
+        ranges: Vec<crate::zoom::EditedRange>,
+    },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -287,6 +293,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     names_spelled(&mut out, root, document);
     pace(&mut out, document, &speech);
     voice_pace::find(&mut out, root, document);
+    drift::notes(&mut out, root, document);
     CheckReport {
         revision: document.revision,
         duration_us: document.duration_us(),
@@ -407,7 +414,10 @@ fn missing_media(out: &mut Builder, document: &EditDocument, missing: &[&str]) {
 /// none (the video's 9:16 version). The others change the whole video.
 pub fn with_clip_fixes(mut report: CheckReport, own_timeline: bool) -> CheckReport {
     for finding in &mut report.findings {
-        let there = matches!(finding.fix, Some(Fix::Cut { .. } | Fix::HoldClip { .. }));
+        let there = matches!(
+            finding.fix,
+            Some(Fix::Cut { .. } | Fix::HoldClip { .. } | Fix::CutRanges { .. })
+        );
         if !(own_timeline && there) {
             finding.fix = None;
             finding.fix_label = None;

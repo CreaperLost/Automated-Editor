@@ -2115,6 +2115,7 @@ pub fn project_check_of(
         .map(|a| a.id.as_str())
         .collect();
     let short_document;
+    let mut drift = None;
     let document = match short_id {
         None => reader.document(),
         Some(id) if crate::shorts::is_vertical(id) => {
@@ -2127,10 +2128,17 @@ pub fn project_check_of(
             let short = crate::shorts::find(base, id)?;
             short_document =
                 crate::shorts::short_document(base, &short, has_speech_transcript(reader))?;
+            // A version plays its short's body: the short's own check names the drift and cuts it.
+            if !id.contains(crate::shorts::VERSION_MARK) {
+                drift = crate::check::drift::of_short(reader.root(), base, &short, &short_document);
+            }
             &short_document
         }
     };
-    let report = crate::check::run(reader.root(), document, &missing);
+    let mut report = crate::check::run(reader.root(), document, &missing);
+    if let Some(found) = drift {
+        report = crate::check::with_frames(report, vec![found]);
+    }
     Ok(match short_id {
         Some(id) => crate::check::with_clip_fixes(report, !crate::shorts::is_vertical(id)),
         None => report,
@@ -2285,6 +2293,16 @@ fn apply_check_fix(
             revision,
             SequenceEdit::DeleteRange {
                 ranges: vec![crate::zoom::EditedRange { start_us, end_us }],
+                ripple: Some(true),
+            },
+            short_id.map(str::to_string),
+        ),
+        Fix::CutRanges { ranges } => project_sequence_edit_impl(
+            state,
+            handle,
+            revision,
+            SequenceEdit::DeleteRange {
+                ranges,
                 ripple: Some(true),
             },
             short_id.map(str::to_string),

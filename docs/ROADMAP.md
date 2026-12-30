@@ -48,7 +48,7 @@ choices and list them in the PR. Each needs no paid call. FIND-1 comes after the
   ("the green") with its word ("button") on the next line. English and Greek.
 - <a id="guide-1"></a>~~**GUIDE-1, a written guide from each tutorial (S-M).**~~ [Built 29 Dec](architecture.md#guide-1-built); left: George
   makes one from a real tutorial ([check](#checks-waiting-on-george)). The video's steps as text, with a screenshot at each click and its time, as a page and as a pinned comment.
-- <a id="drift-1"></a>**DRIFT-1, shorts that match the final video (S).** When words cut from the main video still play in a
+- <a id="drift-1"></a>~~**DRIFT-1, shorts that match the final video (S).**~~ [Built 30 Dec](architecture.md#drift-1-built). When words cut from the main video still play in a
   short or clip, that short says so ("3 words you cut from the video still play here"), with one button to cut them there too.
 - <a id="pace-1"></a>~~**PACE-1, a voice speed check for faceless videos (S).**~~ [Built 30 Dec](architecture.md#pace-1-built). After voicing, words a second for each line; lines
   much faster or slower than the rest (a rushed hook, a dragging end) are flagged with their time, in `check`. Free, no AI call.
