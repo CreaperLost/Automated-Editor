@@ -4081,25 +4081,34 @@ pub fn export_guide_impl(
                     .into(),
             );
         }
-        let words: Vec<(u64, u64, String)> =
-            crate::transcript::speech::Speech::read(reader.root(), document, None)
-                .map(|speech| {
-                    crate::transcript::speech::in_order(
-                        speech.kept().into_iter().map(|(_, words)| {
-                            words
-                                .into_iter()
-                                .filter_map(|w| {
-                                    Some((w.edited_start_us?, w.edited_end_us?, w.word.text))
-                                })
-                                .collect::<Vec<_>>()
-                        }),
-                        |w| w.0,
-                    )
-                })
-                .unwrap_or_default();
+        let speech = crate::transcript::speech::Speech::read(reader.root(), document, None).ok();
+        // The guide's own words ("Step", "Click as shown.") in the language spoken.
+        let language = speech
+            .as_ref()
+            .and_then(|s| s.read_voices().next())
+            .map(|v| crate::transcript::Language::of(&v.transcript))
+            .unwrap_or_default();
+        let words: Vec<(u64, u64, String)> = speech
+            .map(|speech| {
+                crate::transcript::speech::in_order(
+                    speech.kept().into_iter().map(|(_, words)| {
+                        words
+                            .into_iter()
+                            // "(laughter)" is no step's words.
+                            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
+                            .filter_map(|w| {
+                                Some((w.edited_start_us?, w.edited_end_us?, w.word.text))
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                    |w| w.0,
+                )
+            })
+            .unwrap_or_default();
         let chapters = crate::chapters::timeline(&document.chapters, document);
         let times: Vec<u64> = clicks.iter().map(|c| c.0).collect();
         let mut the_guide = guide::build(&reader.summary.name, &times, &words, &chapters);
+        the_guide.language = language;
         for step in &mut the_guide.steps {
             step.point = clicks.iter().find(|c| c.0 == step.at_us).map(|c| c.1);
         }

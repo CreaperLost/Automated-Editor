@@ -1117,33 +1117,50 @@ fn smoke_tutorial_guide_from_clicks() {
         ("open", 1620, 1800),
         ("the", 1820, 1900),
         ("menu.", 1920, 2300),
+        ("(laughter)", 2400, 2900),
         ("Then", 3000, 3200),
         ("pick", 3220, 3400),
         ("settings", 3420, 3800),
         ("and", 3820, 3900),
         ("appearance.", 3920, 4500),
     ];
-    let words = said.iter().map(|&(w, a, b)| test_word(w, a, b)).collect();
-    store::save_transcript(
-        &folder,
-        &Transcript::new(
-            mic,
-            ProviderKind::ElevenLabs,
-            "scribe_v2".into(),
+    // A sound Scribe tags is no step's words.
+    let words: Vec<_> = said
+        .iter()
+        .map(|&(w, a, b)| {
+            let mut word = test_word(w, a, b);
+            if w.starts_with('(') {
+                word.kind = crate::transcript::WordKind::AudioEvent;
+            }
+            word
+        })
+        .collect();
+    let save = |language: Option<&str>, words: Vec<_>| {
+        store::save_transcript(
+            &folder,
+            &Transcript::new(
+                mic.clone(),
+                ProviderKind::ElevenLabs,
+                "scribe_v2".into(),
+                language.map(str::to_string),
+                words,
+            ),
+        )
+        .unwrap();
+    };
+    save(None, words.clone());
+    let export = || {
+        crate::commands::export_file_impl(
+            &state,
+            opened.project_handle.clone(),
             None,
-            words,
-        ),
-    )
-    .unwrap();
-    let guide = crate::commands::export_file_impl(
-        &state,
-        opened.project_handle.clone(),
-        None,
-        crate::export::files::FileKind::Guide,
-        None,
-        &mut |_| {},
-    )
-    .unwrap();
+            crate::export::files::FileKind::Guide,
+            None,
+            &mut |_| {},
+        )
+        .unwrap()
+    };
+    let guide = export();
     assert!(guide.ends_with("Smoke guide"), "{}", guide.display());
     let md = std::fs::read_to_string(guide.join("guide.md")).unwrap();
     assert_eq!(
@@ -1164,6 +1181,17 @@ fn smoke_tutorial_guide_from_clicks() {
         assert_eq!(shot.width(), 1280, "step {n}");
     }
     assert!(!guide.join("step-03.jpg").exists());
+    // Said in Greek, the guide's own words are Greek too.
+    save(Some("el"), words);
+    let greek = export();
+    let md = std::fs::read_to_string(greek.join("guide.md")).unwrap();
+    assert!(md.contains("### Βήμα 1 (0:01)"), "{md}");
+    assert!(std::fs::read_to_string(greek.join("pinned comment.txt"))
+        .unwrap()
+        .starts_with("Τα βήματα του βίντεο:\n"));
+    assert!(std::fs::read_to_string(greek.join("index.html"))
+        .unwrap()
+        .contains("<html lang=\"el\">"));
     if let Ok(out) = std::env::var("AEROEDITS_SMOKE_DIR") {
         let to = Path::new(&out).join("guide");
         std::fs::create_dir_all(&to).unwrap();

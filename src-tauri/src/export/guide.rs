@@ -3,6 +3,7 @@
 //! Markdown and as a comment to pin under the video. The steps' words are what was said
 //! around each click, so the guide reads as the video does.
 use crate::project::revision::EditDocument;
+use crate::transcript::Language;
 
 /// Clicks closer than this are one step (a double click, a menu and its item).
 const SAME_STEP_US: u64 = 1_000_000;
@@ -28,12 +29,40 @@ pub struct Step {
     pub point: Option<(f64, f64)>,
 }
 
-/// A whole guide: the words said before the first click, then the steps.
+/// A whole guide: the words said before the first click, then the steps, in the language
+/// they were said in (the guide's own words follow it, as a Greek graphic's do).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Guide {
     pub title: String,
     pub intro: String,
     pub steps: Vec<Step>,
+    pub language: Language,
+}
+
+/// The guide's own words in its language.
+struct Words {
+    step: &'static str,
+    /// Between a step and its time in a screenshot's description.
+    at: &'static str,
+    click: &'static str,
+    steps_in_video: &'static str,
+}
+
+fn words_of(language: Language) -> Words {
+    match language {
+        Language::English => Words {
+            step: "Step",
+            at: "at",
+            click: "Click as shown.",
+            steps_in_video: "Steps in this video:",
+        },
+        Language::Greek => Words {
+            step: "Βήμα",
+            at: "στο",
+            click: "Κάντε κλικ όπως φαίνεται.",
+            steps_in_video: "Τα βήματα του βίντεο:",
+        },
+    }
 }
 
 /// Every click of the edit's recordings that is still in the video: its time on the
@@ -216,6 +245,7 @@ pub fn build(
         title: title.trim().to_string(),
         intro,
         steps,
+        language: Language::English,
     }
 }
 
@@ -235,15 +265,16 @@ pub fn image_name(n: usize) -> String {
 }
 
 /// What a step says, or a plain line when nothing was said at it.
-fn step_text(step: &Step) -> &str {
+fn step_text<'a>(step: &'a Step, words: &Words) -> &'a str {
     if step.text.is_empty() {
-        "Click as shown."
+        words.click
     } else {
         &step.text
     }
 }
 
 pub fn markdown(guide: &Guide) -> String {
+    let words = words_of(guide.language);
     let mut out = format!("# {}\n\n", guide.title);
     if !guide.intro.is_empty() {
         out.push_str(&guide.intro);
@@ -254,10 +285,12 @@ pub fn markdown(guide: &Guide) -> String {
             out.push_str(&format!("## {chapter}\n\n"));
         }
         out.push_str(&format!(
-            "### Step {} ({})\n\n{}\n\n![Step {}]({})\n\n",
+            "### {} {} ({})\n\n{}\n\n![{} {}]({})\n\n",
+            words.step,
             i + 1,
             clock(step.at_us),
-            step_text(step),
+            step_text(step, &words),
+            words.step,
             i + 1,
             image_name(i + 1)
         ));
@@ -276,6 +309,7 @@ fn escape(text: &str) -> String {
 
 /// The guide as one web page; the screenshots sit beside it.
 pub fn html(guide: &Guide) -> String {
+    let words = words_of(guide.language);
     let title = escape(&guide.title);
     let mut body = format!("<h1>{title}</h1>\n");
     if !guide.intro.is_empty() {
@@ -289,16 +323,18 @@ pub fn html(guide: &Guide) -> String {
             body.push_str(&format!("<h2>{}</h2>\n", escape(chapter)));
         }
         body.push_str(&format!(
-            "<section>\n<h3><span class=\"n\">{n}</span> Step {n} <span class=\"t\">{t}</span></h3>\n\
-             <p>{text}</p>\n<img src=\"{img}\" alt=\"Step {n} at {t}\" loading=\"lazy\">\n</section>\n",
+            "<section>\n<h3><span class=\"n\">{n}</span> {label} {n} <span class=\"t\">{t}</span></h3>\n\
+             <p>{text}</p>\n<img src=\"{img}\" alt=\"{label} {n} {at} {t}\" loading=\"lazy\">\n</section>\n",
+            label = words.step,
+            at = words.at,
             n = i + 1,
             t = clock(step.at_us),
-            text = escape(step_text(step)),
+            text = escape(step_text(step, &words)),
             img = image_name(i + 1),
         ));
     }
     format!(
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+        "<!DOCTYPE html>\n<html lang=\"{lang}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
          <title>{title}</title>\n<style>\n\
          body{{font:17px/1.55 system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px 18px 64px;color:#1d1d1f;background:#fafafa}}\n\
@@ -306,7 +342,8 @@ pub fn html(guide: &Guide) -> String {
          h3{{font-size:18px;margin:0 0 6px}}.n{{display:inline-block;min-width:28px;height:28px;border-radius:14px;background:#2f6bff;color:#fff;text-align:center;font-size:15px;line-height:28px;margin-right:6px}}\n\
          .t{{color:#777;font-weight:400;font-size:15px;margin-left:6px}}section{{margin:28px 0}}p{{margin:0 0 10px}}.intro{{font-size:18px;color:#333}}\n\
          img{{width:100%;border-radius:8px;border:1px solid #ddd}}\n\
-         </style>\n</head>\n<body>\n{body}</body>\n</html>\n"
+         </style>\n</head>\n<body>\n{body}</body>\n</html>\n",
+        lang = guide.language.code(),
     )
 }
 
@@ -344,10 +381,11 @@ fn short_line(text: &str) -> String {
 /// A comment to pin under the video: each step's time and first words, one a line. YouTube
 /// turns the times into links to that moment.
 pub fn comment(guide: &Guide) -> String {
-    let mut out = String::from("Steps in this video:\n");
+    let words = words_of(guide.language);
+    let mut out = format!("{}\n", words.steps_in_video);
     for (i, step) in guide.steps.iter().enumerate() {
         let line = if step.text.is_empty() {
-            format!("Step {}", i + 1)
+            format!("{} {}", words.step, i + 1)
         } else {
             short_line(&step.text)
         };
@@ -462,6 +500,29 @@ mod tests {
     }
 
     #[test]
+    fn a_greek_guide_says_its_own_words_in_greek() {
+        let mut guide = build("Αλλαγή θέματος", &[4 * S, 20 * S], &words(), &[]);
+        guide.language = Language::Greek;
+        let md = markdown(&guide);
+        assert!(
+            md.contains("### Βήμα 2 (0:20)\n\nΚάντε κλικ όπως φαίνεται."),
+            "{md}"
+        );
+        assert!(md.contains("![Βήμα 1](step-01.jpg)"), "{md}");
+        let page = html(&guide);
+        assert!(page.contains("<html lang=\"el\">"));
+        assert!(page.contains("alt=\"Βήμα 1 στο 0:04\""), "{page}");
+        let pinned = comment(&guide);
+        assert!(
+            pinned.starts_with("Τα βήματα του βίντεο:\n0:04 "),
+            "{pinned}"
+        );
+        assert!(pinned.ends_with("0:20 Βήμα 2\n"), "{pinned}");
+        // English stays as it was.
+        assert!(html(&build("x", &[4 * S], &words(), &[])).contains("<html lang=\"en\">"));
+    }
+
+    #[test]
     fn the_mark_rings_the_click_and_leaves_its_middle() {
         let mut image = image::RgbImage::from_pixel(400, 200, image::Rgb([0, 0, 255]));
         mark(&mut image, 100.0, 100.0);
@@ -484,6 +545,7 @@ mod tests {
                 chapter: None,
                 point: None,
             }],
+            ..Default::default()
         };
         let page = html(&guide);
         assert!(page.contains("<title>A &lt;b&gt; &amp; C</title>"));
