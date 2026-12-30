@@ -80,11 +80,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           shared-key: windows-test
       - run: cargo test --lib --no-run
+      # The dependencies of ci.yml's recorder clippy step.
+      - run: cargo clippy -p aero-recorder --all-targets
 
   linux-tauri:
     runs-on: ubuntu-24.04

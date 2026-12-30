@@ -6,15 +6,11 @@
 //! page over a private pipe ([`control`], contract in `docs/architecture.md#recorder-control`). A game that
 //! records must not lose frames to the editor, and an editor that hangs or closes must never cost
 //! a recording.
-// Style lints the code had when it came from AeroShoot, allowed as the app allows its own four.
+// Style lints allowed as the app allows them (the other lints AeroShoot's code had are fixed).
 #![allow(
     clippy::too_many_arguments,
-    clippy::field_reassign_with_default,
     clippy::type_complexity,
-    clippy::needless_range_loop,
-    clippy::nonminimal_bool,
-    clippy::items_after_test_module,
-    clippy::drop_non_drop
+    clippy::needless_range_loop
 )]
 pub mod capture;
 pub mod commands;

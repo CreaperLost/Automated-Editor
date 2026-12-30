@@ -556,6 +556,75 @@ fn peak_dbfs(peak: u16) -> f64 {
     }
 }
 
+/// Linear multiplier for a mic gain in dB, within the slider's +/-24 dB range.
+pub fn linear_gain(gain_db: f32) -> f32 {
+    10f32.powf(gain_db.clamp(-24.0, 24.0) / 20.0)
+}
+
+/// Level meter for the live preview: opens the device on its own thread and
+/// keeps `peak_db` (an `f64` stored as bits, NaN until the first packet)
+/// current until `stop` is set. `gain` is the linear meter gain as `f32`
+/// bits, re-read on every pass so the slider can change it live. Returns
+/// once the device is capturing.
+pub fn spawn_meter(
+    source: AudioSource,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    peak_db: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    gain: std::sync::Arc<std::sync::atomic::AtomicU32>,
+) -> Result<JoinHandle<()>, String> {
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("aeroshoot-meter".into())
+        .spawn(move || {
+            let _com = match ComApartment::enter() {
+                Ok(com) => com,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error));
+                    return;
+                }
+            };
+            let stream = match Stream::open(&source) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    let _ = ready_tx.send(Err(error));
+                    return;
+                }
+            };
+            let _ = ready_tx.send(Ok(()));
+            let mut quiet_since = Instant::now();
+            while !stop.load(Ordering::SeqCst) {
+                let gain = f32::from_bits(gain.load(Ordering::Relaxed));
+                let packets = stream.read_packets(source.channels()).unwrap_or_default();
+                let peak = packets
+                    .iter()
+                    .flat_map(|(_, samples, _)| samples.iter())
+                    .map(|&s| ((f32::from(s) * gain).abs().min(32767.0)) as u16)
+                    .max();
+                match peak {
+                    Some(peak) => {
+                        peak_db.store(peak_dbfs(peak).to_bits(), Ordering::Relaxed);
+                        quiet_since = Instant::now();
+                    }
+                    // Loopback delivers nothing while the system is silent.
+                    None if quiet_since.elapsed() > Duration::from_millis(300) => {
+                        peak_db.store((-160.0f64).to_bits(), Ordering::Relaxed);
+                    }
+                    None => {}
+                }
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        })
+        .map_err(|e| format!("Could not start the level meter: {e}"))?;
+    match ready_rx.recv() {
+        Ok(Ok(())) => Ok(thread),
+        Ok(Err(error)) => {
+            let _ = thread.join();
+            Err(error)
+        }
+        Err(_) => Err("The level meter exited during startup".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -689,74 +758,5 @@ mod tests {
             resize_by_one(&samples, 2, false),
             [0, 100, 15, 115, 30, 130]
         );
-    }
-}
-
-/// Linear multiplier for a mic gain in dB, within the slider's +/-24 dB range.
-pub fn linear_gain(gain_db: f32) -> f32 {
-    10f32.powf(gain_db.clamp(-24.0, 24.0) / 20.0)
-}
-
-/// Level meter for the live preview: opens the device on its own thread and
-/// keeps `peak_db` (an `f64` stored as bits, NaN until the first packet)
-/// current until `stop` is set. `gain` is the linear meter gain as `f32`
-/// bits, re-read on every pass so the slider can change it live. Returns
-/// once the device is capturing.
-pub fn spawn_meter(
-    source: AudioSource,
-    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    peak_db: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    gain: std::sync::Arc<std::sync::atomic::AtomicU32>,
-) -> Result<JoinHandle<()>, String> {
-    let (ready_tx, ready_rx) = mpsc::channel();
-    let thread = std::thread::Builder::new()
-        .name("aeroshoot-meter".into())
-        .spawn(move || {
-            let _com = match ComApartment::enter() {
-                Ok(com) => com,
-                Err(error) => {
-                    let _ = ready_tx.send(Err(error));
-                    return;
-                }
-            };
-            let stream = match Stream::open(&source) {
-                Ok(stream) => stream,
-                Err(error) => {
-                    let _ = ready_tx.send(Err(error));
-                    return;
-                }
-            };
-            let _ = ready_tx.send(Ok(()));
-            let mut quiet_since = Instant::now();
-            while !stop.load(Ordering::SeqCst) {
-                let gain = f32::from_bits(gain.load(Ordering::Relaxed));
-                let packets = stream.read_packets(source.channels()).unwrap_or_default();
-                let peak = packets
-                    .iter()
-                    .flat_map(|(_, samples, _)| samples.iter())
-                    .map(|&s| ((f32::from(s) * gain).abs().min(32767.0)) as u16)
-                    .max();
-                match peak {
-                    Some(peak) => {
-                        peak_db.store(peak_dbfs(peak).to_bits(), Ordering::Relaxed);
-                        quiet_since = Instant::now();
-                    }
-                    // Loopback delivers nothing while the system is silent.
-                    None if quiet_since.elapsed() > Duration::from_millis(300) => {
-                        peak_db.store((-160.0f64).to_bits(), Ordering::Relaxed);
-                    }
-                    None => {}
-                }
-                std::thread::sleep(Duration::from_millis(30));
-            }
-        })
-        .map_err(|e| format!("Could not start the level meter: {e}"))?;
-    match ready_rx.recv() {
-        Ok(Ok(())) => Ok(thread),
-        Ok(Err(error)) => {
-            let _ = thread.join();
-            Err(error)
-        }
-        Err(_) => Err("The level meter exited during startup".into()),
     }
 }

@@ -880,8 +880,8 @@ a review. The samples are small, and the rules were tuned on these same recordin
 <a id="checks-qual-9"></a>
 ### What runs where (QUAL-9)
 
-- `cloud-check.yml`: formatting, Linux tests, GPU set, smoke exports, clippy, front end. `ci.yml`: Windows, macOS, the
-  desktop shell, Parakeet, screenshots. A documents-only pull request checks its links and stops.
+- `cloud-check.yml`: formatting, Linux tests, GPU set, smoke exports, clippy, front end. `ci.yml`: Windows (with clippy on the
+  recorder's Windows-only code), macOS, the desktop shell, Parakeet, screenshots. A documents-only pull request checks its links and stops.
 - The graphics gate draws the templates a pull request changes, plus five at random when shared parts change. Run all
   by hand (Actions → Graphics gate) before a release and after a new HyperFrames version.
 - Faceless renders run when faceless code changes, or by hand. Tests build with `--lib` and unoptimised.

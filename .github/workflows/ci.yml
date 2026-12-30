@@ -103,6 +103,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.92.0
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -135,6 +137,9 @@ jobs:
         run: cargo test -p aero-recorder
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: "0"
+      # Most of the recorder's code builds on Windows only, so its lints are checked here.
+      - name: Recorder clippy (Windows code)
+        run: cargo clippy -p aero-recorder --all-targets -- -D warnings
 
   # What ships on a Mac, with the FFmpeg it ships with. The window preview only builds on macOS,
   # so this is also the one place it is compiled. One job, in one target folder: Mac minutes cost
