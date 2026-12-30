@@ -16,8 +16,8 @@ const AFTER_US: u64 = 5_000_000;
 const SAME_ASK_US: u64 = 10_000_000;
 
 /// One kind of ask: what it is called, the words that make it (accents off, lower case, each
-/// a phrase of whole words), the templates that answer it and a word in a graphic's own name
-/// that does.
+/// a phrase of whole words), the templates that answer it and the words in a graphic's own name
+/// that do (whole words, so "Unlikely" or "Likely" never answer a like ask).
 struct Ask {
     name: &'static str,
     phrases: &'static [&'static [&'static str]],
@@ -41,8 +41,15 @@ const ASKS: [Ask; 3] = [
             &["like", "the", "video"],
             &["like", "this", "video"],
             &["like", "button"],
+            &["like", "and", "subscribe"],
+            &["like", "comment"],
+            &["like", "and", "comment"],
             &["πατα", "like"],
             &["πατηστε", "like"],
+            &["πατα", "το", "like"],
+            &["πατηστε", "το", "like"],
+            &["πατα", "το", "λαικ"],
+            &["πατηστε", "το", "λαικ"],
             &["κανε", "like"],
             &["κανετε", "like"],
             &["καντε", "like"],
@@ -55,7 +62,7 @@ const ASKS: [Ask; 3] = [
             &["ενα", "λαικ"],
         ],
         templates: &["like", "video-page"],
-        named: &["like", "λαικ"],
+        named: &["like", "likes", "λαικ"],
     },
     Ask {
         name: "comment",
@@ -65,12 +72,13 @@ const ASKS: [Ask; 3] = [
             &["drop", "a", "comment"],
             &["comment", "below"],
             &["comment", "down", "below"],
+            &["comment", "and", "subscribe"],
             &["στα", "σχολια"],
             &["σχολιαστε"],
             &["ενα", "σχολιο"],
         ],
         templates: &["comment"],
-        named: &["comment", "σχολι"],
+        named: &["comment", "comments", "σχολιο", "σχολια", "σχολιαστε"],
     },
     Ask {
         name: "subscribe",
@@ -84,7 +92,7 @@ const ASKS: [Ask; 3] = [
             &["κανεις", "εγγραφη"],
         ],
         templates: &["subscribe", "video-page", "follow"],
-        named: &["subscribe", "εγγραφ", "follow"],
+        named: &["subscribe", "εγγραφη", "εγγραφειτε", "follow"],
     },
 ];
 
@@ -109,6 +117,14 @@ fn said_asks(words: &[Said]) -> Vec<(usize, u64, u64)> {
     found
 }
 
+/// The words of a graphic's name, accents off and lower case.
+fn name_words(name: &str) -> Vec<String> {
+    name.split(|c: char| !c.is_alphanumeric())
+        .map(crate::transcript::edit::normalize)
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
 /// Every note for `document`'s timeline.
 pub(super) fn find(
     out: &mut Builder,
@@ -124,7 +140,7 @@ pub(super) fn find(
         return;
     }
     // Each graphic that plays: when, its template and its name.
-    let graphics: Vec<(u64, u64, Option<String>, String)> = document
+    let graphics: Vec<(u64, u64, Option<String>, Vec<String>)> = document
         .sequence
         .video_tracks()
         .filter(|t| !t.hidden)
@@ -134,12 +150,7 @@ pub(super) fn find(
             let template = crate::graphics::read_source(&crate::graphics::folder(root, &asset.id))
                 .ok()
                 .and_then(|s| s.template);
-            Some((
-                c.start_us,
-                c.end_us(),
-                template,
-                crate::transcript::edit::normalize(&asset.name),
-            ))
+            Some((c.start_us, c.end_us(), template, name_words(&asset.name)))
         })
         .collect();
     let mut told: Vec<(usize, u64)> = Vec::new();
@@ -149,7 +160,7 @@ pub(super) fn find(
             let fits = template
                 .as_deref()
                 .is_some_and(|t| ask.templates.contains(&t))
-                || ask.named.iter().any(|w| name.contains(w));
+                || name.iter().any(|w| ask.named.contains(&w.as_str()));
             fits && *from < end + AFTER_US && *to + BEFORE_US > start
         });
         if answered
@@ -212,8 +223,16 @@ mod tests {
             kinds("let me know in the comments, and subscribe!"),
             ["comment", "subscribe"]
         );
+        // The way they are said most (30 Dec).
+        assert_eq!(kinds("Πατήστε το like στο βίντεο"), ["like"]);
+        assert_eq!(kinds("please like and subscribe"), ["like", "subscribe"]);
+        assert_eq!(
+            kinds("like, comment and subscribe"),
+            ["like", "comment", "subscribe"]
+        );
         // Not asks.
         assert!(kinds("it looks like the comment in the code").is_empty());
+        assert!(kinds("τι σου αρέσει, το like ή όχι").is_empty());
         assert!(kinds("we have 1000 subscribers, I like that").is_empty());
     }
 
@@ -254,6 +273,22 @@ mod tests {
             .filter(|f| f.kind == Kind::AskNotShown)
             .map(|f| f.title)
             .collect()
+    }
+
+    #[test]
+    fn a_graphic_answers_an_ask_by_a_whole_word_of_its_name() {
+        let answers = |name: &str, kind: usize| {
+            name_words(name)
+                .iter()
+                .any(|w| ASKS[kind].named.contains(&w.as_str()))
+        };
+        assert!(answers("Like button", 0));
+        assert!(answers("Κάνε λάικ!", 0));
+        assert!(answers("Γράψτε στα Σχόλια", 1));
+        assert!(answers("Εγγραφείτε", 2));
+        assert!(!answers("Unlikely fact", 0));
+        assert!(!answers("Likely outcome", 0));
+        assert!(!answers("Commentary card", 1));
     }
 
     #[test]
