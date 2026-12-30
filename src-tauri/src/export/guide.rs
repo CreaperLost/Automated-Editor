@@ -310,11 +310,19 @@ pub fn html(guide: &Guide) -> String {
     )
 }
 
-/// The first sentence of `text`, cut at a word to `COMMENT_LINE_CHARS`.
+/// The first sentence of `text`, cut at a word to `COMMENT_LINE_CHARS`. A mark inside a word
+/// ("settings.json", "3.5", "Node.js") does not end it.
 fn short_line(text: &str) -> String {
     let first = text
         .char_indices()
-        .find(|&(i, c)| matches!(c, '.' | '?' | '!') && i > 0)
+        .find(|&(i, c)| {
+            matches!(c, '.' | '?' | '!')
+                && i > 0
+                && text[i + c.len_utf8()..]
+                    .chars()
+                    .next()
+                    .is_none_or(char::is_whitespace)
+        })
         .map_or(text, |(i, _)| &text[..i]);
     if first.chars().count() <= COMMENT_LINE_CHARS {
         return first.trim().to_string();
@@ -501,6 +509,11 @@ mod tests {
             ..Default::default()
         };
         let line = comment(&long).lines().nth(1).unwrap().to_string();
+        // A file name or a number is not a sentence's end.
+        assert_eq!(
+            short_line("Open settings.json and set it to 3.5. Then save."),
+            "Open settings.json and set it to 3.5"
+        );
         assert!(line.starts_with("1:02:05 word"));
         assert!(line.ends_with('…') && line.chars().count() <= COMMENT_LINE_CHARS + 9);
     }
