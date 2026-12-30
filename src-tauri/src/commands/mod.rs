@@ -4091,16 +4091,9 @@ pub fn export_guide_impl(
         let words: Vec<(u64, u64, String)> = speech
             .map(|speech| {
                 crate::transcript::speech::in_order(
-                    speech.kept().into_iter().map(|(_, words)| {
-                        words
-                            .into_iter()
-                            // "(laughter)" is no step's words.
-                            .filter(|w| w.word.kind == crate::transcript::WordKind::Word)
-                            .filter_map(|w| {
-                                Some((w.edited_start_us?, w.edited_end_us?, w.word.text))
-                            })
-                            .collect::<Vec<_>>()
-                    }),
+                    speech
+                        .read_voices()
+                        .map(|voice| guide::kept_words(speech.view(voice))),
                     |w| w.0,
                 )
             })

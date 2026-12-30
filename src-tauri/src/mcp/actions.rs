@@ -5349,9 +5349,29 @@ fn export_files(
                 )
             },
         )?;
-        lines.push(format!("{label}: {}", path.display()));
+        if kind == crate::export::files::FileKind::Guide {
+            lines.push(format!(
+                "{label}'s written guide: {}\n{}",
+                path.display(),
+                guide_files(&path)
+            ));
+        } else {
+            lines.push(format!("{label}: {}", path.display()));
+        }
     }
     text(lines.join("\n"))
+}
+
+/// What a written guide's folder holds, so the agent can point the user at each part.
+fn guide_files(folder: &std::path::Path) -> String {
+    let shots = (1..)
+        .take_while(|&n| folder.join(crate::export::guide::image_name(n)).exists())
+        .count();
+    format!(
+        "It holds index.html (the page), guide.md, `pinned comment.txt` (the steps' times for a \
+         comment under the video) and {shots} screenshot{} (step-01.jpg on), one a step.",
+        if shots == 1 { "" } else { "s" }
+    )
 }
 
 /// The shorts `wanted` names (id or title), or all of them for "all", as (id, title).

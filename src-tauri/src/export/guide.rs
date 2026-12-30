@@ -3,7 +3,8 @@
 //! Markdown and as a comment to pin under the video. The steps' words are what was said
 //! around each click, so the guide reads as the video does.
 use crate::project::revision::EditDocument;
-use crate::transcript::Language;
+use crate::transcript::edit::TranscriptViewWord;
+use crate::transcript::{Language, WordKind};
 
 /// Clicks closer than this are one step (a double click, a menu and its item).
 const SAME_STEP_US: u64 = 1_000_000;
@@ -111,9 +112,15 @@ pub fn mark(image: &mut image::RgbImage, x: f64, y: f64) {
     }
 }
 
+/// Whether a word ends with a sentence's stop (a closing quote or bracket after it is fine).
+fn ends_with_stop(word: &str) -> bool {
+    word.trim()
+        .trim_end_matches(['"', '\'', ')', '”', '’'])
+        .ends_with(['.', '?', '!', ';', '…'])
+}
+
 fn ends_sentence(words: &[(u64, u64, String)], i: usize) -> bool {
-    let text = words[i].2.trim_end_matches(['"', '\'', ')', '”', '’']);
-    text.ends_with(['.', '?', '!', ';', '…'])
+    ends_with_stop(&words[i].2)
         || words
             .get(i + 1)
             .is_none_or(|next| next.0 >= words[i].1 + SENTENCE_PAUSE_US)
@@ -153,12 +160,46 @@ fn said(words: &[(u64, u64, String)], from: usize, to: usize) -> String {
     capitalised(&text)
 }
 
+/// `text` with its first letter a capital (after a leading quote or bracket).
 fn capitalised(text: &str) -> String {
-    let mut chars = text.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
+    match text.char_indices().find(|(_, c)| c.is_alphabetic()) {
+        Some((at, c)) => format!(
+            "{}{}{}",
+            &text[..at],
+            c.to_uppercase(),
+            &text[at + c.len_utf8()..]
+        ),
+        None => text.to_string(),
     }
+}
+
+/// One voice's words for [`build`], from all of them in playing order (cut ones where they
+/// were): the kept spoken words as (start, end, text) on the timeline. A sentence whose first
+/// words were cut starts with a capital ("Um, today" cut reads "Today"), as captions do.
+pub fn kept_words(view: Vec<TranscriptViewWord>) -> Vec<(u64, u64, String)> {
+    let mut out = Vec::new();
+    let mut sentence_start = true;
+    let mut capital = false;
+    for word in view {
+        // "(laughter)" is no step's words.
+        let text = word.word.text.trim();
+        if word.word.kind != WordKind::Word || text.is_empty() {
+            continue;
+        }
+        let starts = std::mem::replace(&mut sentence_start, ends_with_stop(text));
+        match word.edited_start_us.zip(word.edited_end_us) {
+            Some((start, end)) => {
+                let text = if std::mem::take(&mut capital) && !starts {
+                    capitalised(text)
+                } else {
+                    text.to_string()
+                };
+                out.push((start, end, text));
+            }
+            None => capital |= starts,
+        }
+    }
+    out
 }
 
 /// The guide of a video `duration_us` long from its `clicks` (timeline, in order), its kept
@@ -347,22 +388,38 @@ pub fn html(guide: &Guide) -> String {
     )
 }
 
-/// The first sentence of `text`, cut at a word to `COMMENT_LINE_CHARS`. A mark inside a word
-/// ("settings.json", "3.5", "Node.js") does not end it.
+/// The sentences of `text`, each without its stop. A mark inside a word ("settings.json",
+/// "3.5", "Node.js") does not end one.
+fn sentences(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (i, c) in text.char_indices() {
+        let after = i + c.len_utf8();
+        if matches!(c, '.' | '?' | '!')
+            && text[after..].chars().next().is_none_or(char::is_whitespace)
+        {
+            out.push(&text[from..i]);
+            from = after;
+        }
+    }
+    out.push(&text[from..]);
+    out.retain(|s| s.chars().any(char::is_alphanumeric));
+    out
+}
+
+/// A step's line in the pinned comment: the sentence said at its click, which a step's text
+/// ends on (what was said since the step before comes first), cut at a word to
+/// `COMMENT_LINE_CHARS`. A sentence of a word or two ("Like this.") gives way to the one before.
 fn short_line(text: &str) -> String {
-    let first = text
-        .char_indices()
-        .find(|&(i, c)| {
-            matches!(c, '.' | '?' | '!')
-                && i > 0
-                && text[i + c.len_utf8()..]
-                    .chars()
-                    .next()
-                    .is_none_or(char::is_whitespace)
-        })
-        .map_or(text, |(i, _)| &text[..i]);
+    let said = sentences(text);
+    let first = match said.as_slice() {
+        [] => text,
+        [.., before, last] if last.split_whitespace().count() < 3 => before,
+        [.., last] => last,
+    };
+    let first = capitalised(first.trim());
     if first.chars().count() <= COMMENT_LINE_CHARS {
-        return first.trim().to_string();
+        return first;
     }
     let mut out = String::new();
     for word in first.split_whitespace() {
@@ -378,8 +435,8 @@ fn short_line(text: &str) -> String {
     out
 }
 
-/// A comment to pin under the video: each step's time and first words, one a line. YouTube
-/// turns the times into links to that moment.
+/// A comment to pin under the video: each step's time and the sentence said at it, one a
+/// line. YouTube turns the times into links to that moment.
 pub fn comment(guide: &Guide) -> String {
     let words = words_of(guide.language);
     let mut out = format!("{}\n", words.steps_in_video);
@@ -522,6 +579,70 @@ mod tests {
         assert!(html(&build("x", &[4 * S], &words(), &[])).contains("<html lang=\"en\">"));
     }
 
+    fn view_word(i: usize, text: &str, kept: bool) -> TranscriptViewWord {
+        let us = i as u64 * 400_000;
+        TranscriptViewWord {
+            word: crate::transcript::TranscriptWord {
+                id: format!("w-{i}"),
+                text: text.into(),
+                kind: if text.starts_with('(') {
+                    WordKind::AudioEvent
+                } else {
+                    WordKind::Word
+                },
+                source_start_us: us,
+                source_end_us: us + 300_000,
+                confidence: None,
+                speaker: None,
+            },
+            edited_start_us: kept.then_some(us),
+            edited_end_us: kept.then_some(us + 300_000),
+            caption_hidden: false,
+            caption_break: false,
+            caption_join: false,
+        }
+    }
+
+    #[test]
+    fn a_sentence_whose_first_words_were_cut_starts_with_a_capital() {
+        // 30 Dec dogfood: "Um," cut left "Hi everyone. today I will show you".
+        let said = [
+            ("Hi", true),
+            ("everyone.", true),
+            ("Um,", false),
+            ("today", true),
+            ("we", true),
+            ("start.", true),
+            ("(laughter)", true),
+            ("iPhone", true),
+            ("first,", true),
+            ("uh,", false),
+            ("then", true),
+        ];
+        let view = said
+            .iter()
+            .enumerate()
+            .map(|(i, (text, kept))| view_word(i, text, *kept))
+            .collect();
+        let texts: Vec<String> = kept_words(view).into_iter().map(|w| w.2).collect();
+        // A cut mid-sentence leaves the next word as it was; a sentence starting as written
+        // keeps its own case; a sound tag is no word.
+        assert_eq!(
+            texts,
+            [
+                "Hi",
+                "everyone.",
+                "Today",
+                "we",
+                "start.",
+                "iPhone",
+                "first,",
+                "then"
+            ]
+        );
+        assert_eq!(capitalised("\"éna"), "\"Éna");
+    }
+
     #[test]
     fn the_mark_rings_the_click_and_leaves_its_middle() {
         let mut image = image::RgbImage::from_pixel(400, 200, image::Rgb([0, 0, 255]));
@@ -555,11 +676,26 @@ mod tests {
     }
 
     #[test]
-    fn the_comment_has_a_time_and_first_sentence_a_line() {
+    fn the_comment_has_a_time_and_the_clicks_sentence_a_line() {
         let guide = build("x", &[4 * S, 8 * S], &words(), &[]);
         assert_eq!(
             comment(&guide),
             "Steps in this video:\n0:04 First open the menu up here\n0:08 Then pick settings and click appearance\n"
+        );
+        // A step's text opens with what was said since the step before; its line is the
+        // sentence said at its click (30 Dec dogfood: "It costs nothing" stood for "open
+        // settings.json").
+        let mut words = spoken(0.0, "pick the dark theme.");
+        words.extend(spoken(3.0, "it costs nothing at all."));
+        words.extend(spoken(
+            6.0,
+            "next open settings.json and set it to 14. like this.",
+        ));
+        let guide = build("x", &[S, 7 * S], &words, &[]);
+        assert!(guide.steps[1].text.starts_with("It costs nothing"));
+        assert_eq!(
+            comment(&guide),
+            "Steps in this video:\n0:01 Pick the dark theme\n0:07 Next open settings.json and set it to 14\n"
         );
         let long = Guide {
             steps: vec![Step {
@@ -576,7 +712,7 @@ mod tests {
             short_line("Open settings.json and set it to 3.5. Then save."),
             "Open settings.json and set it to 3.5"
         );
-        assert!(line.starts_with("1:02:05 word"));
+        assert!(line.starts_with("1:02:05 Word"));
         assert!(line.ends_with('…') && line.chars().count() <= COMMENT_LINE_CHARS + 9);
     }
 }
