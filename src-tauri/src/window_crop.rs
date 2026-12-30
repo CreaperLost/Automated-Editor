@@ -345,7 +345,11 @@ mod tests {
         WindowStream {
             fronts: fronts
                 .into_iter()
-                .map(|(t_us, window)| FrontWindow { t_us, window })
+                .map(|(t_us, window)| FrontWindow {
+                    t_us,
+                    window,
+                    app: None,
+                })
                 .collect(),
             ..Default::default()
         }

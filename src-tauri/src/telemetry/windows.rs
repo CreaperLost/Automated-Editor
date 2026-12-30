@@ -51,6 +51,10 @@ pub struct WindowBox {
 pub struct FrontWindow {
     pub t_us: u64,
     pub window: Option<WindowBox>,
+    /// The program in front (its executable or bundle id), when the recorder named it: what
+    /// a search over every recording finds (FIND-1). Never a window's title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 /// A recording's front windows, sorted by time.
@@ -89,6 +93,8 @@ enum RawKind {
         bounds: Option<RawBounds>,
         #[serde(default)]
         maximized: bool,
+        #[serde(default)]
+        app: Option<String>,
     },
     Gap {
         start_us: u64,
@@ -132,6 +138,7 @@ pub fn read_windows(
                 role,
                 bounds,
                 maximized,
+                app,
             } => {
                 let window = window.and_then(|id| {
                     let (x, y, w, h) = fits.get(None, t_us).rect(on_source(bounds.as_ref()?)?);
@@ -145,7 +152,12 @@ pub fn read_windows(
                         maximized,
                     })
                 });
-                stream.fronts.push(FrontWindow { t_us, window });
+                let app = window
+                    .is_some()
+                    .then(|| app.map(|a| a.chars().take(128).collect::<String>()))
+                    .flatten()
+                    .filter(|a| !a.trim().is_empty());
+                stream.fronts.push(FrontWindow { t_us, window, app });
             }
             RawKind::Gap { start_us, end_us } => {
                 if end_us >= start_us && end_us <= MAX_SAFE_TIME {

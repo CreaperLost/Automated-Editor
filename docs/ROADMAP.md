@@ -52,12 +52,9 @@ choices and list them in the PR. Each needs no paid call. FIND-1 comes after the
   short or clip, that short says so ("3 words you cut from the video still play here"), with one button to cut them there too.
 - <a id="pace-1"></a>~~**PACE-1, a voice speed check for faceless videos (S).**~~ [Built 30 Dec](architecture.md#pace-1-built). After voicing, words a second for each line; lines
   much faster or slower than the rest (a rushed hook, a dragging end) are flagged with their time, in `check`. Free, no AI call.
-- <a id="find-1"></a>**FIND-1, search every recording (S-M).** George, 29 Dec ("Ok good"), from a look at
-  similar tools (Descript added it in October): one search box over every recording and project, not only the open one. "Where did I say
-  Vice City airport?" or "the tutorial where I opened Settings" lists the moments, by the transcript's words, the window
-  titles and the clicks, and opens the one picked at its time. The agent gets the same search. Free: it reads transcripts and
-  telemetry already on disk, and a recording with no transcript says so. Done when a test finds a word, a window title and a
-  click across two fixture projects, and the search box is screenshotted.
+- <a id="find-1"></a>~~**FIND-1, search every recording (S-M).**~~ [Built 30 Dec](architecture.md#find-1-built); left: George searches
+  his own recordings once on his PC ([check](#checks-waiting-on-george)). Window titles are never recorded (privacy rule of the
+  window telemetry), so a program is found by its name: "Settings" finds the Settings app.
 
 <a id="gta6-findings"></a>
 ## Graphics that play at once
@@ -404,6 +401,8 @@ What he still judges is with its item: [GFX-13](#gfx-13).
 - **The written guide (GUIDE-1).** Open a tutorial › **Export** › Also save › **Written guide**, then open
   `index.html` in the new "guide" folder beside the project. Is each step at a real click, do the words read as an
   instruction, and does the yellow ring sit on what you clicked? Paste `pinned comment.txt` under the video to try its links.
+- **Search every recording (FIND-1).** Side bar › **Home**, type something you remember saying, then a program you used
+  ("settings", "chrome"). Does each line open the right video at the right moment, and are the program names the ones you know?
 - **The 10-second check (TRY-1).** Side bar › **Record** › **10-second check**, and talk for the 10 seconds. Does it say
   your voice is at a good level and the room is quiet, and that your face is in the picture? Then try it wrong once: mic level
   down to -20 dB in More settings, a fan on, or the camera tilted up. Does it name each, and does the fix make sense?

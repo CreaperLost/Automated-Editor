@@ -27,6 +27,7 @@ pub mod export;
 pub mod face;
 pub mod faceless;
 pub mod files;
+pub mod find;
 pub mod fixtures;
 pub mod graphic_sounds;
 pub mod graphics;
@@ -1149,6 +1150,25 @@ async fn publish_refresh(
 #[tauri::command]
 fn faceless_status(state: tauri::State<'_, AppState>) -> Option<faceless::ProductionSummary> {
     commands::faceless::faceless_status_impl(&state)
+}
+
+/// Every project and recording searched for `query` (FIND-1, Home's search box). A newer search
+/// from the same window stops one still running.
+#[cfg(feature = "tauri-app")]
+#[tauri::command]
+async fn find_everywhere(
+    window: tauri::Window,
+    query: String,
+    recent: Vec<String>,
+) -> Result<find::Results, String> {
+    let latest = source_search::Latest::new(&format!("{}-find", window.label()));
+    blocking(move || {
+        let (projects, recordings) = find::everywhere(&recent);
+        find::search(&projects, &recordings, &query, find::LIMIT_MAX, &|| {
+            latest.replaced()
+        })
+    })
+    .await
 }
 
 /// Home's videos, each with its stage (STU-2).
@@ -5109,6 +5129,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_project,
             home_videos,
+            find_everywhere,
             channels_list,
             channel_save,
             channel_remove,

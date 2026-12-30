@@ -2651,6 +2651,34 @@ export interface SearchResults {
   streams: number;
 }
 
+/** A moment found by the search over every project and recording (FIND-1, `find.rs`). */
+export interface FindHit {
+  /** Words said, a program that came to the front, or clicks made in it. */
+  kind: "said" | "window" | "click";
+  /** The project or recording folder, and its name. */
+  path: string;
+  name: string;
+  /** `path` is a project; else a recording no project uses. */
+  project: boolean;
+  /** Where to open it (edit time in a project, recording time in a recording); absent when its media isn't on the timeline. */
+  atUs?: number;
+  sourceUs: number;
+  /** The words around it (the hit in `[ ]`), or the program and the clicks. */
+  text: string;
+  /** The words were cut out of the edit, or their media isn't on the timeline. */
+  status?: "plays" | "cut" | "notPlaced";
+  exact: boolean;
+}
+
+export interface FindResults {
+  hits: FindHit[];
+  total: number;
+  projects: number;
+  recordings: number;
+  /** Searched with nothing transcribed, so their words weren't searched. */
+  notTranscribed: string[];
+}
+
 /** The user's verdict on a join they listened to (`joins.rs`). */
 export type JoinMark = "keep" | "fix";
 

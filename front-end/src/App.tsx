@@ -27,7 +27,8 @@ import { useSettingsStore } from "./stores/settingsStore";
 import { useWindowTitle } from "./hooks/useWindowTitle";
 import { api } from "./lib/ipc";
 import { pickedChannelId } from "./stores/channelStore";
-import { ExportSettings, ExportStatus, FacelessCreated, HomeVideo, OpenedProject } from "./lib/types";
+import { ExportSettings, ExportStatus, FacelessCreated, FindHit, HomeVideo, OpenedProject } from "./lib/types";
+import { seekPlayback } from "./lib/playbackControl";
 import { listenTo } from "./lib/windowSync";
 import { useFacelessStore } from "./stores/facelessStore";
 import { useWorkspaceStore } from "./stores/workspaceStore";
@@ -233,6 +234,14 @@ export const App: React.FC = () => {
     go(goes === "record" ? "record" : "edit");
   };
 
+  /** What Home's search found (FIND-1): its video (or recording) opened in the edit at that moment. */
+  const openFound = async (hit: FindHit) => {
+    const open = useProjectStore.getState();
+    if (!(open.openedProject && open.projectPath && samePath(open.projectPath, hit.path)) && !(await openPath(hit.path))) return;
+    go("edit");
+    if (hit.atUs !== undefined) seekPlayback(hit.atUs);
+  };
+
   /** The Live page's stream, open, with Live still showing; null when it could not open. */
   const openStream = async (video: HomeVideo) => {
     const open = useProjectStore.getState();
@@ -436,7 +445,7 @@ export const App: React.FC = () => {
                   />
                 </Suspense>
               ) : (
-                <HomePage busy={busy} onGo={(video, goes) => void goTo(video, goes)} onShowFolder={(target) => void showInFileManager(target)} {...newVideo} />
+                <HomePage busy={busy} onGo={(video, goes) => void goTo(video, goes)} onShowFolder={(target) => void showInFileManager(target)} onFound={(hit) => void openFound(hit)} {...newVideo} />
               )}
             </OverEditor>
           )}
