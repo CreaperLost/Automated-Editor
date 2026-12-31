@@ -298,7 +298,7 @@ pub fn respell_project(
         let Some(mut transcript) = crate::transcript::store::load_transcript(root, &key)? else {
             continue;
         };
-        let changes = vocabulary::apply_exact(&mut transcript.words, names);
+        let changes = vocabulary::apply_exact_saved(&mut transcript, names);
         if changes.is_empty() {
             continue;
         }

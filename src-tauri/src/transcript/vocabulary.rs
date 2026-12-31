@@ -59,8 +59,8 @@ const EVERYDAY: &[&str] = &[
 ];
 
 /// Gives terms their spelling in `words`, returning what changed (`"cloud code" -> "Claude
-/// Code" (2)`). `sound_alike` also takes runs that sound like a term. Word ids are numbered
-/// again when runs merge.
+/// Code" (2)`). `sound_alike` also takes runs that sound like a term. A run merged into one
+/// word keeps its first word's id; every other word keeps its own.
 pub fn apply(words: &mut Vec<TranscriptWord>, terms: &[String], sound_alike: bool) -> Vec<String> {
     respell(words, terms, sound_alike, true)
 }
@@ -69,6 +69,40 @@ pub fn apply(words: &mut Vec<TranscriptWord>, terms: &[String], sound_alike: boo
 /// that merely sounds alike. For a transcript already made, where nobody listens again.
 pub fn apply_exact(words: &mut Vec<TranscriptWord>, terms: &[String]) -> Vec<String> {
     respell(words, terms, false, false)
+}
+
+/// [`apply_exact`] on a saved transcript. A run merged into one word keeps its first word's
+/// id, so caption marks and AI suggestions stay on their own words; a merged word's other
+/// marks go, and a suggestion that ended or started inside it takes the whole word.
+pub fn apply_exact_saved(transcript: &mut super::Transcript, terms: &[String]) -> Vec<String> {
+    let before: Vec<String> = transcript.words.iter().map(|w| w.id.clone()).collect();
+    let changes = apply_exact(&mut transcript.words, terms);
+    if transcript.words.len() == before.len() {
+        return changes;
+    }
+    let kept: std::collections::HashSet<&str> =
+        transcript.words.iter().map(|w| w.id.as_str()).collect();
+    // Each id that went, with the word it went into: the last kept id before it.
+    let mut into: std::collections::HashMap<String, String> = Default::default();
+    let mut last_kept: Option<&String> = None;
+    for id in &before {
+        if kept.contains(id.as_str()) {
+            last_kept = Some(id);
+        } else if let Some(kept) = last_kept {
+            into.insert(id.clone(), kept.clone());
+        }
+    }
+    transcript
+        .caption_marks
+        .retain(|id, _| !into.contains_key(id));
+    for span in &mut transcript.ai_suggestions {
+        for id in [&mut span.first_word_id, &mut span.last_word_id] {
+            if let Some(kept) = into.get(id.as_str()) {
+                *id = kept.clone();
+            }
+        }
+    }
+    changes
 }
 
 /// Gives terms their spelling in written text (a title, a description), as [`apply_exact`]
@@ -148,7 +182,6 @@ fn respell(
     // Longer terms first, so "Claude Code" wins over "Claude".
     terms.sort_by_key(|(_, tokens, key)| std::cmp::Reverse((tokens.len(), key.len())));
     let mut changes: Vec<(String, String, usize)> = Vec::new();
-    let mut merged = false;
     let mut i = 0;
     while i < words.len() {
         let found = terms.iter().find_map(|(term, tokens, key)| {
@@ -181,7 +214,6 @@ fn respell(
             words[i].text = format!("{term}{tail}");
             words[i].source_end_us = end;
             words.drain(i + 1..i + span);
-            merged = true;
         }
         let before = heard
             .iter()
@@ -195,11 +227,6 @@ fn respell(
             }
         }
         i += if span == tokens.len() { span } else { 1 };
-    }
-    if merged {
-        for (n, word) in words.iter_mut().enumerate() {
-            word.id = format!("w-{n}");
-        }
     }
     if near {
         near_sound_alikes(words, &terms, &mut changes);
@@ -380,10 +407,60 @@ mod tests {
         let changes = apply(&mut w, &terms(&["Claude Code", "ChatGPT", "GitHub"]), false);
         assert_eq!(text(&w), "open Claude Code, then ask ChatGPT about GitHub.");
         assert_eq!(changes.len(), 3, "{changes:?}");
-        // "chat gpt" merged into one word spanning both, and ids follow.
+        // "chat gpt" merged into one word spanning both, with the first one's id; the words
+        // after it keep theirs.
         let chat = w.iter().find(|w| w.text == "ChatGPT").unwrap();
         assert_eq!((chat.source_start_us, chat.source_end_us), (5_000, 6_900));
-        assert!(w.iter().enumerate().all(|(i, w)| w.id == format!("w-{i}")));
+        assert_eq!(chat.id, "w-5");
+        assert_eq!(w.last().unwrap().id, "w-8");
+    }
+
+    /// 31 Dec review: the names list's fix on a saved transcript numbered every word again
+    /// after a merge, so caption marks and AI suggestions moved onto the next word.
+    #[test]
+    fn a_merge_in_a_saved_transcript_leaves_other_words_their_marks() {
+        let mut t = crate::transcript::Transcript::new(
+            "rec.mic".into(),
+            crate::transcript::ProviderKind::Imported,
+            "words.json".into(),
+            None,
+            words("so aero edits cuts um the pauses fast"),
+        );
+        let hide = |m: &mut crate::transcript::CaptionMark| m.hidden = true;
+        t.set_caption_mark("w-4", hide).unwrap(); // "um"
+        t.set_caption_mark("w-2", hide).unwrap(); // "edits", inside the merge
+        t.ai_suggestions = vec![
+            crate::transcript::AiSpan {
+                kind: crate::transcript::edit::TranscriptSuggestionKind::Filler,
+                first_word_id: "w-4".into(),
+                last_word_id: "w-4".into(),
+                reason: String::new(),
+            },
+            crate::transcript::AiSpan {
+                kind: crate::transcript::edit::TranscriptSuggestionKind::Cut,
+                first_word_id: "w-0".into(),
+                last_word_id: "w-2".into(),
+                reason: String::new(),
+            },
+        ];
+        let changes = apply_exact_saved(&mut t, &terms(&["AeroEdits"]));
+        assert_eq!(changes, ["\"aero edits\" -> \"AeroEdits\""]);
+        assert_eq!(text(&t.words), "so AeroEdits cuts um the pauses fast");
+        let um = t.words.iter().find(|w| w.text == "um").unwrap();
+        assert_eq!(um.id, "w-4");
+        assert!(t.caption_mark("w-4").hidden);
+        // The merged word's own marks went with its second word.
+        assert_eq!(t.caption_marks.len(), 1);
+        assert_eq!(
+            (
+                t.ai_suggestions[0].first_word_id.as_str(),
+                t.ai_suggestions[0].last_word_id.as_str()
+            ),
+            ("w-4", "w-4")
+        );
+        // A suggestion that ended inside the merged word now ends on it.
+        assert_eq!(t.ai_suggestions[1].last_word_id, "w-1");
+        t.validate().unwrap();
     }
 
     #[test]
