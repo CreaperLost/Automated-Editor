@@ -7,7 +7,7 @@ How to measure, and the dependency policy: [Measuring and maintenance](#measurin
 
 ## Stack
 
-- **Front end:** React + Vite + TypeScript + Tailwind, zustand stores, dockview workspaces
+- **Front end:** React + Vite + TypeScript + Tailwind, zustand 5 stores (a selector returns a value that keeps its identity, or goes through `useShallow`; `tests/storeSelectors.test.ts` finds one that would redraw forever), dockview workspaces
   (Edit, Shorts, Clips, Faceless). `front-end/src/lib/ipc.ts` wraps every backend command.
 - **Back end:** Tauri v2, Rust. Every Tauri command is a thin wrapper over
   `commands::*_impl(&AppState, …)`; the MCP server calls the same `_impl` functions under the same
