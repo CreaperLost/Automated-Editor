@@ -217,7 +217,7 @@ pub fn capture(url: &str, dir: &Path, picture: &str) -> Result<Site, String> {
             .unwrap_or("it did not open");
         return Err(format!(
             "The page {address} could not be taken: {}",
-            line.trim()
+            plain_failure(line)
         ));
     }
     #[derive(Deserialize)]
@@ -231,6 +231,13 @@ pub fn capture(url: &str, dir: &Path, picture: &str) -> Result<Site, String> {
     let text = String::from_utf8_lossy(&output.stdout);
     let seen: Seen = serde_json::from_str(text.lines().last().unwrap_or_default())
         .map_err(|e| format!("The page's lines could not be read: {e}"))?;
+    // A page with no words is not the one asked for (an empty shell, a block that drew
+    // nothing): never a white picture as B-roll.
+    if seen.lines.is_empty() {
+        return Err(format!(
+            "The page {address} shows no text, so it was not taken: open it in a browser to see what it shows"
+        ));
+    }
     let bytes = std::fs::read(&out).map_err(|e| format!("No picture of the page: {e}"))?;
     super::write_file(dir, picture, &bytes)?;
     Ok(Site {
@@ -242,6 +249,35 @@ pub fn capture(url: &str, dir: &Path, picture: &str) -> Result<Site, String> {
         picture: picture.to_string(),
         lines: seen.lines,
     })
+}
+
+/// The browser's last error line in plain words: Chrome's codes (`net::ERR_NAME_NOT_RESOLVED
+/// at https://…`) say what went wrong; the script's own reasons are kept as they are.
+fn plain_failure(line: &str) -> String {
+    let line = line.trim();
+    let line = line.strip_prefix("Error: ").unwrap_or(line);
+    let Some(code) = line
+        .split_whitespace()
+        .find_map(|w| w.strip_prefix("net::ERR_"))
+    else {
+        return line.to_string();
+    };
+    let said = match code {
+        "INTERNET_DISCONNECTED" => "this computer is offline",
+        "NAME_NOT_RESOLVED" | "NAME_RESOLUTION_FAILED" => "no site has that name (check the address)",
+        "CONNECTION_REFUSED" | "CONNECTION_RESET" | "CONNECTION_CLOSED" | "CONNECTION_TIMED_OUT"
+        | "TIMED_OUT" | "EMPTY_RESPONSE" | "ADDRESS_UNREACHABLE" => "the site did not answer",
+        "PROXY_CONNECTION_FAILED" | "TUNNEL_CONNECTION_FAILED" => {
+            "the connection's proxy did not let it through"
+        }
+        code if code.starts_with("CERT_") || code.starts_with("SSL_") => {
+            "its security certificate was refused (a firewall or antivirus that checks web pages can do this)"
+        }
+        "BLOCKED_BY_CLIENT" | "BLOCKED_BY_ADMINISTRATOR" => "it was blocked on this computer",
+        "TOO_MANY_REDIRECTS" => "it sends the browser round in circles",
+        _ => return format!("the browser said {}", code.to_lowercase().replace('_', " ")),
+    };
+    said.to_string()
 }
 
 pub fn read(dir: &Path) -> Option<Site> {
@@ -552,6 +588,45 @@ mod tests {
 
     /// A real page taken by the renderer's browser: `AEROEDITS_GRAPHICS_RUNTIME` set,
     /// `SITE_URL` the page, `SITE_OUT` a folder that keeps the picture and its lines.
+    #[test]
+    fn a_failed_load_is_said_in_plain_words() {
+        assert_eq!(
+            plain_failure("Error: net::ERR_NAME_NOT_RESOLVED at https://aeroedits-test.invalid/"),
+            "no site has that name (check the address)"
+        );
+        assert!(
+            plain_failure("Error: net::ERR_CERT_AUTHORITY_INVALID at https://x.com/")
+                .starts_with("its security certificate was refused")
+        );
+        assert_eq!(
+            plain_failure("Error: net::ERR_INTERNET_DISCONNECTED at https://x.com/"),
+            "this computer is offline"
+        );
+        assert_eq!(
+            plain_failure("Error: net::ERR_QUIC_PROTOCOL_ERROR at https://x.com/"),
+            "the browser said quic protocol error"
+        );
+        // The script's own reasons stay as written.
+        assert_eq!(
+            plain_failure("  Error: the site answered 404 Not Found"),
+            "the site answered 404 Not Found"
+        );
+    }
+
+    /// A page that does not open is refused, never taken as Chrome's error page (30 Dec: a
+    /// certificate the browser refused gave a white picture and "not on the page").
+    /// `AEROEDITS_GRAPHICS_RUNTIME=<dir> cargo test --lib a_page_that_does_not_open -- --ignored`
+    #[test]
+    #[ignore]
+    fn a_page_that_does_not_open_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let error = capture("https://aeroedits-test.invalid/", dir.path(), "page.jpg").unwrap_err();
+        // "no site has that name"; behind a proxy (the cloud), "the connection's proxy…".
+        assert!(error.contains("could not be taken: "), "{error}");
+        assert!(!error.contains("net::"), "{error}");
+        assert!(!dir.path().join("page.jpg").exists());
+    }
+
     #[test]
     #[ignore]
     fn a_real_page_is_taken() {

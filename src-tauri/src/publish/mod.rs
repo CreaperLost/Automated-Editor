@@ -1356,6 +1356,11 @@ mod tests {
         let graphic = root.join("graphics").join("g1");
         std::fs::create_dir_all(graphic.join("images")).unwrap();
         std::fs::write(graphic.join("images/web-a.jpg"), b"x").unwrap();
+        std::fs::write(
+            graphic.join(crate::graphics::SOURCE_FILE),
+            r#"{"variables": {"picture": "images/web-a.jpg"}}"#,
+        )
+        .unwrap();
         let credit = "Picture: Ann Smith, CC BY 4.0, https://commons.wikimedia.org/wiki/File:A.jpg";
         std::fs::write(
             graphic.join(crate::graphics::pictures::RECORD),
