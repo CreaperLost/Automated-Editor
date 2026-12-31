@@ -1830,20 +1830,20 @@ fn sound_library_list(query: Option<String>) -> Result<Vec<sound_library::Sound>
 /// A library sound as a data URL, to hear it.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn sound_library_preview(id: String) -> Result<String, String> {
-    commands::sounds::sound_library_preview_impl(id)
+async fn sound_library_preview(id: String) -> Result<String, String> {
+    blocking(move || commands::sounds::sound_library_preview_impl(id)).await
 }
 
 /// Copies a sound file of the user's into the library.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn sound_library_add(
+async fn sound_library_add(
     path: String,
     name: Option<String>,
     tags: Vec<String>,
     licence: sequence::Licence,
 ) -> Result<sound_library::Sound, String> {
-    commands::sounds::sound_library_add_impl(path, name, tags, licence)
+    blocking(move || commands::sounds::sound_library_add_impl(path, name, tags, licence)).await
 }
 
 /// Takes a sound of the user's out of the library.
@@ -1891,13 +1891,13 @@ fn meme_library_preview(id: String) -> Result<String, String> {
 /// Copies a short video file of the user's into the meme clips.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn meme_library_add(
+async fn meme_library_add(
     path: String,
     name: Option<String>,
     tags: Vec<String>,
     licence: sequence::Licence,
 ) -> Result<meme_library::Meme, String> {
-    commands::memes::meme_library_add_impl(path, name, tags, licence)
+    blocking(move || commands::memes::meme_library_add_impl(path, name, tags, licence)).await
 }
 
 /// Takes a clip of the user's out of the meme clips.
@@ -2051,13 +2051,13 @@ async fn music_library_preview(id: String) -> Result<String, String> {
 /// Copies a music file of the user's into the library; refused unless it needs no credit.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn music_library_add(
+async fn music_library_add(
     path: String,
     name: Option<String>,
     tags: Vec<String>,
     licence: sequence::Licence,
 ) -> Result<music_library::Track, String> {
-    commands::music::music_library_add_impl(path, name, tags, licence)
+    blocking(move || commands::music::music_library_add_impl(path, name, tags, licence)).await
 }
 
 /// Changes a track of the user's own.
@@ -2697,18 +2697,21 @@ fn joins_mark(
 /// The app adds the cuts most likely to sound wrong.
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn joins_find(
-    state: State<'_, AppState>,
+async fn joins_find(
+    app: tauri::AppHandle,
     project_handle: String,
 ) -> Result<joins::JoinsView, String> {
-    with_joins(
-        &state,
-        &project_handle,
-        Some(&|document, root, list| {
-            let risky = joins::risky(root, document, joins::FIND_DEFAULT);
-            joins::add(document, list, "app", &risky).map(|_| ())
-        }),
-    )
+    blocking(move || {
+        with_joins(
+            &app.state::<AppState>(),
+            &project_handle,
+            Some(&|document, root, list| {
+                let risky = joins::risky(root, document, joins::FIND_DEFAULT);
+                joins::add(document, list, "app", &risky).map(|_| ())
+            }),
+        )
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -2802,12 +2805,19 @@ fn project_markers_set(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn project_check(
-    state: State<'_, AppState>,
+async fn project_check(
+    app: tauri::AppHandle,
     project_handle: String,
     short_id: Option<String>,
 ) -> Result<check::CheckReport, String> {
-    commands::project_check_of(&state, project_handle, short_id.as_deref())
+    blocking(move || {
+        commands::project_check_of(
+            &app.state::<AppState>(),
+            project_handle,
+            short_id.as_deref(),
+        )
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -2829,20 +2839,23 @@ async fn project_check_frames(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn project_check_fix(
-    state: State<'_, AppState>,
+async fn project_check_fix(
+    app: tauri::AppHandle,
     project_handle: String,
     expected_revision: u64,
     ids: Vec<String>,
     short_id: Option<String>,
 ) -> Result<project::OpenedProject, String> {
-    commands::project_check_fix_impl(
-        &state,
-        project_handle,
-        expected_revision,
-        ids,
-        short_id.as_deref(),
-    )
+    blocking(move || {
+        commands::project_check_fix_impl(
+            &app.state::<AppState>(),
+            project_handle,
+            expected_revision,
+            ids,
+            short_id.as_deref(),
+        )
+    })
+    .await
 }
 
 #[cfg(feature = "tauri-app")]
@@ -3447,16 +3460,23 @@ fn checkpoint_delete(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn checkpoint_restore(
+async fn checkpoint_restore(
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
     project_handle: String,
     expected_revision: u64,
     id: String,
 ) -> Result<commands::history::RestoreOutcome, String> {
     use tauri::Emitter;
-    let outcome =
-        commands::history::checkpoint_restore_impl(&state, project_handle, expected_revision, id)?;
+    let worker = app.clone();
+    let outcome = blocking(move || {
+        commands::history::checkpoint_restore_impl(
+            &worker.state::<AppState>(),
+            project_handle,
+            expected_revision,
+            id,
+        )
+    })
+    .await?;
     // Graphic files and caption marks may have come back too.
     let _ = app.emit("aeroedits-proposals-updated", ());
     let _ = app.emit("aeroedits-graphics-updated", ());
@@ -3469,16 +3489,23 @@ fn checkpoint_restore(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn version_restore(
+async fn version_restore(
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
     project_handle: String,
     expected_revision: u64,
     number: u32,
 ) -> Result<commands::history::RestoreOutcome, String> {
     use tauri::Emitter;
-    let outcome =
-        commands::history::version_restore_impl(&state, project_handle, expected_revision, number)?;
+    let worker = app.clone();
+    let outcome = blocking(move || {
+        commands::history::version_restore_impl(
+            &worker.state::<AppState>(),
+            project_handle,
+            expected_revision,
+            number,
+        )
+    })
+    .await?;
     // Graphic files and caption marks may have come back too.
     let _ = app.emit("aeroedits-proposals-updated", ());
     let _ = app.emit("aeroedits-graphics-updated", ());
@@ -4604,8 +4631,8 @@ fn graphics_library_tag(
 
 #[cfg(feature = "tauri-app")]
 #[tauri::command]
-fn graphics_library_sheet(id: String) -> Result<Option<String>, String> {
-    commands::graphics::graphics_library_sheet_impl(id)
+async fn graphics_library_sheet(id: String) -> Result<Option<String>, String> {
+    blocking(move || commands::graphics::graphics_library_sheet_impl(id)).await
 }
 
 /// How a gate run is going, for the page: `{fraction, message}`.
@@ -5483,4 +5510,40 @@ pub fn run() {
                 media::declick::shutdown();
             }
         });
+}
+
+/// Commands that read every transcript, run the whole check, copy or probe a file, or put a file
+/// into a data URL take long on a long video. Tauri runs a command that is not `async` on the
+/// window's own thread, so these would hold the window still (and wait there on the project's
+/// lock while a pass has it).
+#[cfg(test)]
+mod window_thread {
+    const HEAVY: &[&str] = &[
+        "project_check",
+        "project_check_frames",
+        "project_check_fix",
+        "joins_find",
+        "sound_library_add",
+        "sound_library_preview",
+        "music_library_add",
+        "meme_library_add",
+        "graphics_library_sheet",
+        "checkpoint_restore",
+        "version_restore",
+        "source_search",
+    ];
+
+    #[test]
+    fn heavy_commands_leave_the_window_thread() {
+        let source = include_str!("lib.rs");
+        for name in HEAVY {
+            let sync = format!("\nfn {name}(");
+            let off = format!("\nasync fn {name}(");
+            assert!(source.contains(&off), "{name} is not an async command");
+            assert!(
+                !source.contains(&sync),
+                "{name} runs on the window's thread"
+            );
+        }
+    }
 }
