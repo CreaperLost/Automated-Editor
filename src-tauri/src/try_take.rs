@@ -12,8 +12,12 @@ use std::path::{Path, PathBuf};
 pub const SECONDS: u32 = 10;
 /// The sound is read at this rate: plenty for levels and noise.
 const RATE: u32 = 16_000;
-/// Levels are measured over windows this long.
+/// The voice's level is measured over windows this long.
 const WINDOW_S: f32 = 0.05;
+/// The room's level is measured over windows this short: someone who talks without stopping
+/// leaves only gaps of a few hundredths of a second between words, and a longer window always
+/// holds some of a word, so a silent room read as a fan.
+const ROOM_WINDOW_S: f32 = 0.02;
 /// The first moment holds the click of starting; it is left out.
 const SKIP_START_S: f32 = 0.5;
 /// A mic whose loudest sample stays under this recorded nothing.
@@ -22,8 +26,10 @@ const SILENT_PEAK_DB: f32 = -60.0;
 const TALK_OVER_ROOM_DB: f32 = 12.0;
 /// The voice is read as the level of its loudest windows (this share from the top).
 const VOICE_PERCENTILE: f32 = 0.95;
-/// The room is read as the level of its quietest windows (this share from the bottom).
-const ROOM_PERCENTILE: f32 = 0.10;
+/// The room is read as the level of its quietest windows (this share from the bottom). Fluent
+/// talk is still silent in about a tenth of its short windows (the gaps between words and the
+/// breaths), so the room's share stays under that.
+const ROOM_PERCENTILE: f32 = 0.05;
 /// A voice under this is too quiet to clean up well.
 const QUIET_VOICE_DB: f32 = -30.0;
 /// Where a voice sits well: the fix for a quiet one says how far off it is.
@@ -223,18 +229,21 @@ pub fn sound(samples: &[f32], rate: u32, report: &mut TryReport) {
         });
         return;
     }
-    let window = ((WINDOW_S * rate as f32) as usize).max(1);
-    let mut levels: Vec<f32> = samples
-        .chunks(window)
-        .filter(|c| c.len() == window)
-        .map(|c| db((c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt()))
-        .collect();
-    if levels.is_empty() {
-        levels.push(db(peak));
-    }
-    levels.sort_by(f32::total_cmp);
-    let at = |share: f32| levels[((levels.len() - 1) as f32 * share).round() as usize];
-    let (voice, room) = (at(VOICE_PERCENTILE), at(ROOM_PERCENTILE));
+    let at = |window_s: f32, share: f32| {
+        let window = ((window_s * rate as f32) as usize).max(1);
+        let mut levels: Vec<f32> = samples
+            .chunks(window)
+            .filter(|c| c.len() == window)
+            .map(|c| db((c.iter().map(|s| s * s).sum::<f32>() / c.len() as f32).sqrt()))
+            .collect();
+        if levels.is_empty() {
+            levels.push(db(peak));
+        }
+        levels.sort_by(f32::total_cmp);
+        levels[((levels.len() - 1) as f32 * share).round() as usize]
+    };
+    let voice = at(WINDOW_S, VOICE_PERCENTILE);
+    let room = at(ROOM_WINDOW_S, ROOM_PERCENTILE);
     let talked = voice - room >= TALK_OVER_ROOM_DB;
     let clipped = samples.iter().filter(|s| s.abs() >= CLIP_LEVEL).count() as f32;
 
@@ -391,6 +400,21 @@ mod tests {
             .collect()
     }
 
+    /// Made-up fluent talk: words of 0.2 s with gaps of 35 ms between them and a breath of
+    /// 0.15 s every 3 s, over a steady `hum`, for 10 s.
+    fn fluent(talk: f32, hum: f32) -> Vec<f32> {
+        let mut sound = made_up(0.0, hum);
+        for (i, s) in sound.iter_mut().enumerate() {
+            let t = i as f32 / RATE as f32;
+            let breath = (t % 3.0) >= 2.85;
+            let word = (t % 3.0 % 0.235) < 0.2;
+            if word && !breath {
+                *s += talk * (2.0 * std::f32::consts::PI * 180.0 * t).sin();
+            }
+        }
+        sound
+    }
+
     fn ids(report: &TryReport) -> Vec<&'static str> {
         report.problems.iter().map(|p| p.id).collect()
     }
@@ -407,6 +431,22 @@ mod tests {
         assert_eq!(ids(&report), Vec::<&str>::new(), "{report:?}");
         assert!(report.good[0].starts_with("Your voice is at a good level"));
         assert_eq!(report.good[1], "The room is quiet.");
+    }
+
+    #[test]
+    fn talk_without_pauses_in_a_quiet_room_is_not_noise() {
+        // Before, the room was read from 50 ms windows, none of which fits between words: the
+        // room read at -20 dB, only 5 dB under the voice, so this was "you did not talk".
+        for hum in [0.0001, 0.0005] {
+            let mut report = TryReport::default();
+            sound(&fluent(0.25, hum), RATE, &mut report);
+            assert_eq!(ids(&report), Vec::<&str>::new(), "{report:?}");
+            assert_eq!(report.good[1], "The room is quiet.");
+        }
+        // A fan under the same talk is still heard.
+        let mut report = TryReport::default();
+        sound(&fluent(0.25, 0.02), RATE, &mut report);
+        assert_eq!(ids(&report), ["noise"], "{report:?}");
     }
 
     #[test]
