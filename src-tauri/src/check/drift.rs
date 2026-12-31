@@ -21,35 +21,41 @@ fn cut_words_still_played(
     if short.edit.is_none() || short.take.is_some() {
         return (Vec::new(), 0);
     }
-    let mut ranges: Vec<EditedRange> = Vec::new();
     let mut count = 0;
+    // Every word the short plays, on its timeline: (start, end, its clip, cut from the video).
+    // Pieces gathered out of the video's order put them out of the source's order.
+    let mut plays: Vec<(u64, u64, usize, bool)> = Vec::new();
     for (transcript, video) in speech_transcripts(root, base) {
         let Ok(own) = short_document.transcript_clock(&transcript.track_id) else {
             continue;
         };
-        // Whether the last word looked at was one of these, so a run joins into one cut.
-        let mut in_run = false;
         for word in transcript.words.iter().filter(|w| w.kind == WordKind::Word) {
-            let mid = word.source_start_us + (word.source_end_us - word.source_start_us) / 2;
-            let Some((start_us, end_us)) =
-                own.edited_span_of(word.source_start_us, word.source_end_us)
+            let Some((clip, start_us, end_us)) =
+                own.edited_span_in_clip(word.source_start_us, word.source_end_us)
             else {
-                in_run = false;
                 continue;
             };
-            if video.source_to_edited_us(mid).is_some() {
-                in_run = false;
-                continue;
-            }
-            count += 1;
-            match ranges.last_mut() {
-                Some(last) if in_run && start_us >= last.start_us => {
-                    last.end_us = last.end_us.max(end_us)
-                }
-                _ => ranges.push(EditedRange { start_us, end_us }),
-            }
-            in_run = true;
+            let mid = word.source_start_us + (word.source_end_us - word.source_start_us) / 2;
+            let cut = video.source_to_edited_us(mid).is_none();
+            count += usize::from(cut);
+            plays.push((start_us, end_us, clip, cut));
         }
+    }
+    plays.sort_by_key(|&(a, b, ..)| (a, b));
+    // A run of cut words in one clip, no kept word between, is one cut; a run never reaches
+    // across clips, so a piece with no words between them stays.
+    let mut ranges: Vec<EditedRange> = Vec::new();
+    let mut run: Option<usize> = None;
+    for (start_us, end_us, clip, cut) in plays {
+        if !cut {
+            run = None;
+            continue;
+        }
+        match ranges.last_mut() {
+            Some(last) if run == Some(clip) => last.end_us = last.end_us.max(end_us),
+            _ => ranges.push(EditedRange { start_us, end_us }),
+        }
+        run = Some(clip);
     }
     (ranges, count)
 }
@@ -221,5 +227,88 @@ mod tests {
             .0;
         let own = crate::shorts::short_document(&fixed, &fixed.shorts[1], false).unwrap();
         assert!(super::of_short(dir.path(), &fixed, &fixed.shorts[1], &own).is_none());
+    }
+
+    /// 31 Dec: a gathered clip plays its pieces out of the video's order. The finding points
+    /// at the first word on the short, not the first in the video.
+    #[test]
+    fn words_of_pieces_out_of_order_are_found_in_the_short_s_order() {
+        let dir = tempfile::tempdir().unwrap();
+        save_words(
+            dir.path(),
+            &[
+                ("open", 1_000, 1_400),
+                ("the", 2_000, 2_300),
+                ("menu.", 3_000, 3_500),
+                ("now", 5_000, 5_400),
+                ("saved", 8_000, 8_300),
+                ("it.", 8_400, 8_800),
+            ],
+        );
+        let mut video = document(20);
+        video.shorts = vec![short("a", 0, 10 * S)];
+        let assets = video.assets.clone();
+        let apply = |sequence: crate::sequence::Sequence, edit: SequenceEdit| {
+            crate::sequence::edit::apply(&sequence, &assets, &edit)
+                .unwrap()
+                .0
+        };
+        // Its own edit plays 4-10 s first, then 0-4 s.
+        let mut sequence = crate::shorts::video_sequence(&video.shorts[0], &video).unwrap();
+        sequence = apply(
+            sequence,
+            SequenceEdit::Split {
+                at_us: 4 * S,
+                clip_ids: Vec::new(),
+            },
+        );
+        let first: Vec<String> = sequence
+            .video_tracks()
+            .chain(sequence.audio_tracks())
+            .flat_map(|t| &t.clips)
+            .filter(|c| c.start_us == 0)
+            .map(|c| c.id.clone())
+            .collect();
+        sequence = apply(
+            sequence,
+            SequenceEdit::Duplicate {
+                clip_ids: first.clone(),
+                at_us: Some(10 * S),
+            },
+        );
+        sequence = apply(
+            sequence,
+            SequenceEdit::Delete {
+                clip_ids: first,
+                ripple: Some(true),
+            },
+        );
+        assert_eq!(sequence.duration_us(), 10 * S);
+        video.shorts[0].edit = Some(crate::shorts::ShortEdit {
+            sequence,
+            ..Default::default()
+        });
+        // "open" and "saved it." go from the video.
+        cut(&mut video, 7_900_000, 9 * S);
+        cut(&mut video, 900_000, 1_500_000);
+
+        let own = crate::shorts::short_document(&video, &video.shorts[0], false).unwrap();
+        let found = super::of_short(dir.path(), &video, &video.shorts[0], &own).unwrap();
+        assert_eq!(
+            found.title,
+            "3 words you cut from the video still play here"
+        );
+        assert!(
+            found.detail.contains("The first is at 0:04.0"),
+            "{}",
+            found.detail
+        );
+        assert_eq!(found.start_us, Some(4 * S));
+        let Some(Fix::CutRanges { ranges }) = found.fix.clone() else {
+            panic!("no fix: {found:?}");
+        };
+        let at = |start_us: u64, end_us: u64| EditedRange { start_us, end_us };
+        // "saved it." is one run; "open" plays later on the short.
+        assert_eq!(ranges, vec![at(4 * S, 4_800_000), at(7 * S, 7_400_000)]);
     }
 }

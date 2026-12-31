@@ -181,14 +181,22 @@ impl TimelineMapper {
     /// midpoint. Unlike the first/last of [`Self::source_range_to_edited`], this never
     /// stretches across clips that were reordered. `None` when the midpoint was cut.
     pub fn edited_span_of(&self, start_us: u64, end_us: u64) -> Option<(u64, u64)> {
+        self.edited_span_in_clip(start_us, end_us)
+            .map(|(_, a, b)| (a, b))
+    }
+
+    /// [`Self::edited_span_of`] with the index of the interval (clip) that plays it, so two
+    /// words can be told apart as played by one clip or by two.
+    pub fn edited_span_in_clip(&self, start_us: u64, end_us: u64) -> Option<(usize, u64, u64)> {
         let end_us = end_us.max(start_us + 1);
         let mid = start_us + (end_us - start_us) / 2;
         let mut accumulated_us: u64 = 0;
-        for interval in &self.intervals {
+        for (i, interval) in self.intervals.iter().enumerate() {
             if interval.is_recording() && interval.contains_source_us(mid) {
                 let a = start_us.max(interval.start_us);
                 let b = end_us.min(interval.end_us);
                 return Some((
+                    i,
                     accumulated_us + interval.edited_offset(a),
                     accumulated_us + interval.edited_offset(b),
                 ));
