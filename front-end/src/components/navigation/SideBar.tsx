@@ -23,10 +23,11 @@ const entry = (narrow: boolean, on: boolean) =>
 export const SideBar: React.FC<{ narrow: boolean; children?: React.ReactNode }> = ({ narrow, children }) => {
   const section = useSection((s) => s.section);
   const go = useSection((s) => s.go);
-  const agents = useAgentStore((s) => s.status?.connected ?? []);
+  // A number, not a list: a new empty list each time would make React draw this again forever.
+  const agents = useAgentStore((s) => s.status?.connected.length ?? 0);
   const openSettings = useSettingsWindow((s) => s.openSettings);
   const name = (label: string) => <span className={cn("max-sm:sr-only", narrow && "sm:sr-only")}>{label}</span>;
-  const agentText = agents.length > 0 ? "Your agent is connected" : "No agent connected";
+  const agentText = agents > 0 ? "Your agent is connected" : "No agent connected";
 
   return (
     <nav
@@ -66,7 +67,7 @@ export const SideBar: React.FC<{ narrow: boolean; children?: React.ReactNode }> 
         {children}
         <button type="button" title={`${agentText}. Click for how to connect one.`} onClick={() => openSettings("agents")} className={cn(entry(narrow, false), "text-label! max-sm:hidden")}>
           <span className="flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
-            <span className={cn("h-2 w-2 rounded-full", agents.length > 0 ? "bg-success" : "bg-studio-600")} />
+            <span className={cn("h-2 w-2 rounded-full", agents > 0 ? "bg-success" : "bg-studio-600")} />
           </span>
           {name(agentText)}
         </button>

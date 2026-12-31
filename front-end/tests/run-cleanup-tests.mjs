@@ -12,8 +12,9 @@ try {
   const outfiles = [];
   for (const name of tests) {
     const outfile = join(directory, name.replace(/\.ts$/, ".cjs"));
-    // jsdom loads its own files at run time, so it stays outside the bundle (`dom.ts`).
-    await build({ entryPoints: [join(here, name)], outfile, bundle: true, platform: "node", format: "cjs", logLevel: "silent", external: ["jsdom"] });
+    // jsdom loads its own files at run time (`dom.ts`), and the selector test reads the source with
+    // TypeScript, so both stay outside the bundle.
+    await build({ entryPoints: [join(here, name)], outfile, bundle: true, platform: "node", format: "cjs", logLevel: "silent", external: ["jsdom", "typescript"] });
     outfiles.push(outfile);
   }
   const result = spawnSync(process.execPath, ["--test", ...outfiles], {
