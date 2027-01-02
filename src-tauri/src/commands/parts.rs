@@ -5,7 +5,8 @@ use super::{require_handle, AppState};
 use crate::effects::{self, ScreenEffect};
 use crate::layouts::Layout;
 use crate::parts::{
-    self, Anchor, Answer, Mark, Now, PartGets, PartInput, Piece, Placed, VideoPart, Want, What,
+    self, look_of, Anchor, Answer, Mark, Now, PartGets, PartInput, Piece, Placed, VideoPart, Want,
+    What,
 };
 use crate::project::revision::EditDocument;
 use crate::project::OpenedProject;
@@ -52,22 +53,6 @@ pub struct PiecePlaced {
     pub sound: Option<String>,
     /// It was there already, just so.
     pub kept: bool,
-}
-
-/// A hash of what a graphic shows: its values, look and source. Empty for what is no graphic.
-fn look_of(root: &Path, asset: &str) -> String {
-    use sha2::{Digest, Sha256};
-    let dir = crate::graphics::folder(root, asset);
-    let Ok(source) = crate::graphics::read_source(&dir) else {
-        return String::new();
-    };
-    let mut hash = Sha256::new();
-    hash.update(serde_json::to_vec(&source).unwrap_or_default());
-    hash.update(crate::graphics::read_file(&dir, crate::graphics::ENTRY).unwrap_or_default());
-    hash.finalize()[..8]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// The graphic for one of the preset's scene types: its style's own for it, else the preset's,
@@ -180,14 +165,19 @@ impl Work<'_> {
                 }
             }
         }
-        if clips.is_empty() {
+        // One lifted for a cut is off the timeline already; its media may still go.
+        clips.retain(|id| self.document.sequence.clip(id).is_some());
+        if !clips.is_empty() {
+            let edit = SequenceEdit::Delete {
+                clip_ids: clips,
+                ripple: Some(false),
+            };
+            self.document.sequence =
+                apply(&self.document.sequence, &self.document.assets, &edit)?.0;
+        }
+        if media.is_empty() {
             return Ok(());
         }
-        let edit = SequenceEdit::Delete {
-            clip_ids: clips,
-            ripple: Some(false),
-        };
-        self.document.sequence = apply(&self.document.sequence, &self.document.assets, &edit)?.0;
         let used = |id: &str| {
             let shorts = self.document.shorts.iter().filter_map(|s| s.edit.as_ref());
             self.document
@@ -755,6 +745,11 @@ fn place_all(
                     });
                     part.placed.push(kept);
                 }
+                // Lifted by the app for a cut: placed again, where its words are now.
+                Now::Gone if earlier.lifted => {
+                    gone.push(earlier.clone());
+                    to_place.push((n, want));
+                }
                 // Taken out on purpose, unless the list now asks for something else.
                 Now::Gone if earlier.asked == want.asked() => {
                     said.notes
@@ -780,6 +775,7 @@ fn place_all(
                     placed.piece.name(),
                     was.title
                 )),
+                Now::Gone if placed.lifted => gone.push(placed.clone()),
                 Now::Gone => {}
             }
         }
@@ -832,6 +828,7 @@ fn place_all(
                 id,
                 asked: want.asked(),
                 mark,
+                lifted: false,
             });
         }
     }
@@ -1096,6 +1093,71 @@ mod tests {
         let back = video.document();
         assert_eq!(back.sequence, placed.sequence);
         assert_eq!(back.parts, placed.parts);
+    }
+
+    /// A filler said under the myth's card is cut: the card the app placed steps aside for the
+    /// cut and comes back where its words are (dogfood, 2 Jan: "a cut never goes through a
+    /// graphic" left it playing). A card changed by hand still stops the cut.
+    #[test]
+    fn a_cut_under_a_placed_card_goes_through_and_the_card_comes_back() {
+        let Some(video) = Video::new(false) else {
+            return;
+        };
+        video.place(one()).unwrap();
+        let before = video.document();
+        let graphics = video.graphics();
+        let (_, card) = before.sequence.clip(&video.id(0, Piece::Card)).unwrap();
+        let (from, to) = (card.start_us + S, card.start_us + S + S / 2);
+        video.cut(from, to);
+        let after = video.document();
+        assert_eq!(
+            after.duration_us(),
+            before.duration_us() - S / 2,
+            "the whole cut went"
+        );
+        let card = after.parts[0]
+            .placed
+            .iter()
+            .find(|p| p.piece == Piece::Card)
+            .expect("the card is placed again");
+        assert!(after.sequence.clip(&card.id).is_some());
+        assert!(after.parts[0].placed.iter().all(|p| !p.lifted));
+        assert_eq!(video.graphics(), graphics, "the card it replaced is gone");
+        // Nothing is left to place again: the list is as placed.
+        let again = video.place(crate::stale::parts_now(&after)).unwrap();
+        assert!(names(&again, 0).iter().all(|(_, kept)| *kept), "{again:#?}");
+        // One undo brings the card and the words back.
+        let (handle, revision) = video.now();
+        commands::project_undo_impl(&video.state, handle, revision, None).unwrap();
+        let back = video.document();
+        assert_eq!(back.sequence, before.sequence);
+        assert_eq!(back.parts, before.parts);
+
+        // Shortened by hand, the card is the user's: the cut stops at it.
+        let id = video.id(0, Piece::Card);
+        let (_, card) = back.sequence.clip(&id).unwrap();
+        let end = card.end_us() - S / 2;
+        video.edit(SequenceEdit::TrimClip {
+            clip_id: id.clone(),
+            edge: crate::sequence::edit::Edge::End,
+            to_us: end,
+            ripple: Some(false),
+        });
+        let trimmed = video.document();
+        let (handle, revision) = video.now();
+        let refused = commands::project_ripple_cuts_impl(
+            &video.state,
+            handle,
+            revision,
+            vec![commands::EditCut {
+                start_us: from,
+                end_us: to,
+            }],
+        );
+        assert!(refused.is_err(), "{refused:?}");
+        let now = video.document();
+        assert_eq!(now.sequence.clip(&id).unwrap().1.end_us(), end);
+        assert_eq!(now.duration_us(), trimmed.duration_us());
     }
 
     #[test]

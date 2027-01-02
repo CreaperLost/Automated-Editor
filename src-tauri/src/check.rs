@@ -2705,6 +2705,7 @@ mod tests {
                 id: card,
                 asked: String::new(),
                 mark,
+                lifted: false,
             }],
         }];
         assert_eq!(still(&doc), vec![(Some(12 * S), Some(20 * S))]);

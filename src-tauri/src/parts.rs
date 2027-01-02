@@ -242,6 +242,10 @@ pub struct Placed {
     /// What the list asked of it: another title or verdict is another piece.
     pub asked: String,
     pub mark: Mark,
+    /// Taken out by the app so a cut could go through it, to be placed again after the cut
+    /// ([`lift_for_cuts`]): not taken out by hand.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lifted: bool,
 }
 
 fn is_zero(n: &usize) -> bool {
@@ -391,6 +395,71 @@ impl Placed {
             }
         }
     }
+}
+
+/// A hash of what a graphic shows: its values, look and source. Empty for what is no graphic.
+pub fn look_of(root: &std::path::Path, asset: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let dir = crate::graphics::folder(root, asset);
+    let Ok(source) = crate::graphics::read_source(&dir) else {
+        return String::new();
+    };
+    let mut hash = Sha256::new();
+    hash.update(serde_json::to_vec(&source).unwrap_or_default());
+    hash.update(crate::graphics::read_file(&dir, crate::graphics::ENTRY).unwrap_or_default());
+    hash.finalize()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Takes out every clip the app placed for a part, as it placed it, that plays in one of the
+/// timeline ranges `cuts`, with the sounds that follow it, so the cut goes through where it
+/// would stop at a graphic. Each is marked `lifted`, and placing the parts again after the cut
+/// puts it back where its words are then. One changed by hand stays in the way. Returns how
+/// many were taken out.
+pub fn lift_for_cuts(
+    document: &mut EditDocument,
+    root: &std::path::Path,
+    cuts: &[(u64, u64)],
+) -> usize {
+    if document.parts.is_empty() || cuts.is_empty() {
+        return 0;
+    }
+    let mut lift: Vec<(usize, usize)> = Vec::new();
+    for (p, part) in document.parts.iter().enumerate() {
+        for (n, placed) in part.placed.iter().enumerate() {
+            if !matches!(placed.mark, Mark::Clip { .. }) {
+                continue;
+            }
+            let Some((_, clip)) = document.sequence.clip(&placed.id) else {
+                continue;
+            };
+            let (start, end) = (clip.start_us, clip.end_us());
+            if !cuts.iter().any(|&(a, b)| a < end && b > start) {
+                continue;
+            }
+            if placed.now(document, |a| look_of(root, a)) == Now::AsPlaced {
+                lift.push((p, n));
+            }
+        }
+    }
+    if lift.is_empty() {
+        return 0;
+    }
+    let ids: Vec<String> = lift
+        .iter()
+        .map(|&(p, n)| document.parts[p].placed[n].id.clone())
+        .collect();
+    for track in &mut document.sequence.tracks {
+        track.clips.retain(|c| {
+            !ids.contains(&c.id) && !c.follows.as_ref().is_some_and(|f| ids.contains(f))
+        });
+    }
+    for &(p, n) in &lift {
+        document.parts[p].placed[n].lifted = true;
+    }
+    lift.len()
 }
 
 /// A part with its times on the edited timeline, as given.

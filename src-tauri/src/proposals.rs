@@ -661,8 +661,18 @@ pub fn propose_cuts(
         items.push(item);
     }
     let asked = merge(ranges);
+    // A part's graphic as the app placed it steps aside when the cut is made.
+    let mut lifted;
+    let around = match short {
+        Some(_) => document,
+        None => {
+            lifted = document.clone();
+            crate::parts::lift_for_cuts(&mut lifted, reader.root(), &asked);
+            &lifted
+        }
+    };
     let removed =
-        crate::sequence::edit::cut_outside_graphics(&document.sequence, &document.assets, &asked);
+        crate::sequence::edit::cut_outside_graphics(&around.sequence, &around.assets, &asked);
     let mut summary = cuts_summary(document, speech.as_ref(), &items, &removed);
     let length = |cuts: &[(u64, u64)]| cuts.iter().map(|(a, b)| b - a).sum::<u64>();
     let stays = length(&asked) - length(&removed);
