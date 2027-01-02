@@ -177,19 +177,28 @@ fn line(view: &NoteView) -> String {
         Some(us) => format!("at {} ({us})", clock(us)),
         None => "cut (its moment is no longer in the video)".into(),
     };
-    let mark = note.mark.map_or(String::new(), |m| {
-        let shape = match m.shape {
-            Shape::Circle => "circle",
-            Shape::Box => "box",
-        };
-        let pct = |v: f32| (v * 100.0).round();
+    let pct = |v: f32| (v * 100.0).round();
+    let span = |m: &crate::notes::Mark| {
         format!(
-            ", {shape} at x {}-{}%, y {}-{}% of the frame",
+            "x {}-{}%, y {}-{}%",
             pct(m.x),
             pct(m.x + m.w),
             pct(m.y),
             pct(m.y + m.h)
         )
+    };
+    let mark = note.mark.map_or(String::new(), |m| {
+        let shape = match m.shape {
+            Shape::Circle => "circle",
+            Shape::Box => "box",
+        };
+        let screen = note.screen.map_or(String::new(), |s| {
+            format!(
+                " = {} of the screen recording (for zooms and effects)",
+                span(&s)
+            )
+        });
+        format!(", {shape} at {} of the frame{screen}", span(&m))
     });
     let said = match (&note.spoken, view.heard) {
         (None, _) => String::new(),
@@ -295,6 +304,39 @@ mod tests {
         let kept = crate::commands::notes::project_notes_impl(&host.state, handle.clone()).unwrap();
         let closed = kept[1].note.closed.as_ref().unwrap();
         assert_eq!(closed.by.as_deref(), Some("claude-code"));
+    }
+
+    #[test]
+    fn a_line_gives_the_mark_on_the_screen_recording_for_zooms_and_effects() {
+        let mark = |x: f32, y: f32, side: f32| Mark {
+            shape: Shape::Box,
+            x,
+            y,
+            w: side,
+            h: side,
+        };
+        let view = NoteView {
+            note: crate::notes::Note {
+                id: "n1".into(),
+                text: "Zoom here".into(),
+                at: crate::notes::Anchor {
+                    media: "m".into(),
+                    source_us: 0,
+                },
+                mark: Some(mark(0.4, 0.4, 0.2)),
+                screen: Some(mark(0.2, 0.2, 0.1)),
+                created_at: String::new(),
+                spoken: None,
+                closed: None,
+            },
+            edited_us: Some(2_000_000),
+            heard: None,
+        };
+        assert_eq!(
+            line(&view),
+            "n1 at 0:02.00 (2000000), box at x 40-60%, y 40-60% of the frame = x 20-30%, \
+             y 20-30% of the screen recording (for zooms and effects): Zoom here"
+        );
     }
 
     #[test]

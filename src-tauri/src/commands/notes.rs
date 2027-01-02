@@ -8,7 +8,11 @@ use crate::notes::{self, Anchor, Closed, Mark, Note, NoteView};
 fn with_notes(
     state: &AppState,
     project_handle: &str,
-    change: impl FnOnce(&mut Vec<Note>, &crate::project::revision::EditDocument) -> Result<bool, String>,
+    change: impl FnOnce(
+        &mut Vec<Note>,
+        &crate::project::revision::EditDocument,
+        &std::path::Path,
+    ) -> Result<bool, String>,
 ) -> Result<Vec<NoteView>, String> {
     let _guard = state.command_lock.lock();
     let opened = state.opened_project.lock();
@@ -16,7 +20,7 @@ fn with_notes(
     require_handle(reader, project_handle)?;
     let mut list = notes::load(reader.root())?;
     let spoken = notes::add_spoken(reader.root(), reader.document(), &mut list);
-    if change(&mut list, reader.document())? || spoken {
+    if change(&mut list, reader.document(), reader.root())? || spoken {
         notes::save(reader.root(), &list)?;
     }
     Ok(notes::placed(list, reader.document()))
@@ -57,7 +61,7 @@ pub fn project_notes_impl(
     state: &AppState,
     project_handle: String,
 ) -> Result<Vec<NoteView>, String> {
-    with_notes(state, &project_handle, |_, _| Ok(false))
+    with_notes(state, &project_handle, |_, _, _| Ok(false))
 }
 
 /// What plays at `edited_us`, for a note to be held to. Asked when the user starts writing, so
@@ -84,7 +88,7 @@ pub fn project_note_add_impl(
 ) -> Result<Vec<NoteView>, String> {
     let text = notes::cleaned(&text)?;
     let mark = mark.map(Mark::checked).transpose()?;
-    with_notes(state, &project_handle, |list, document| {
+    with_notes(state, &project_handle, |list, document, root| {
         if list.len() >= notes::MAX_NOTES {
             return Err(format!(
                 "A project keeps {} notes at most; delete some done ones",
@@ -94,11 +98,18 @@ pub fn project_note_add_impl(
         document
             .asset(&at.media)
             .ok_or("That media is no longer in the project")?;
+        let screen = mark.as_ref().and_then(|m| {
+            let edited = document
+                .asset_clock(&at.media)
+                .source_to_edited_us(at.source_us)?;
+            notes::on_screen(root, document, edited, m)
+        });
         list.push(Note {
             id: notes::next_id(list),
             text,
             at,
             mark,
+            screen,
             created_at: now(),
             spoken: None,
             closed: None,
@@ -128,7 +139,7 @@ pub fn project_note_edit_impl(
     text: String,
 ) -> Result<Vec<NoteView>, String> {
     let text = notes::cleaned(&text)?;
-    with_notes(state, &project_handle, |list, _| {
+    with_notes(state, &project_handle, |list, _, _| {
         find(list, &id)?.text = text;
         Ok(true)
     })
@@ -144,7 +155,7 @@ pub fn project_note_close_impl(
     did: Option<String>,
 ) -> Result<Vec<NoteView>, String> {
     let did = did.map(|d| notes::cleaned(&d)).transpose()?;
-    with_notes(state, &project_handle, |list, _| {
+    with_notes(state, &project_handle, |list, _, _| {
         find(list, &id)?.closed = done.then(|| Closed { by, did, at: now() });
         Ok(true)
     })
@@ -156,7 +167,7 @@ pub fn project_note_delete_impl(
     project_handle: String,
     id: String,
 ) -> Result<Vec<NoteView>, String> {
-    with_notes(state, &project_handle, |list, _| {
+    with_notes(state, &project_handle, |list, _, _| {
         // A spoken direction stays on file, unseen: its words would only be found again.
         match &mut find(list, &id)?.spoken {
             Some(spoken) => spoken.ignored = true,
@@ -236,6 +247,58 @@ mod tests {
         // The very end of the video is a moment too.
         let notes = add_at(&state, &handle, 600 * S, "End", None).unwrap();
         assert!(notes[1].edited_us.is_some());
+    }
+
+    /// A circle drawn while zoomed in is kept on the screen recording too, with the zoom taken
+    /// out, so an agent's zoom or blur lands on what it circles.
+    #[test]
+    fn a_mark_made_during_a_zoom_is_kept_on_the_screen_recording() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, project) = opened(dir.path());
+        let handle = project.project_handle.clone();
+        let centre = |m: &Mark| (m.x + m.w / 2.0, m.y + m.h / 2.0);
+        let mark = Mark {
+            shape: Shape::Circle,
+            x: 0.4375,
+            y: 0.4375,
+            w: 0.125,
+            h: 0.125,
+        };
+        // No zoom: the middle of the frame is the middle of the screen as framed, which leaves
+        // out the recording's bottom strip (the taskbar crop), so a little above its middle.
+        let notes = add_at(&state, &handle, S, "Here", Some(mark)).unwrap();
+        let plain = notes[0].note.screen.expect("over the screen");
+        let (x, y) = centre(&plain);
+        assert!(
+            (x - 0.5).abs() < 0.01 && (0.44..0.5).contains(&y),
+            "{plain:?}"
+        );
+        // Zoomed in 2x on the top left quarter: the frame's middle is that quarter's middle.
+        super::super::project_zoom_add_impl(
+            &state,
+            handle.clone(),
+            project.revision,
+            crate::commands::ManualZoomInput {
+                edited_start_us: 2 * S,
+                edited_end_us: 5 * S,
+                center_x: 0.25,
+                center_y: 0.25,
+                scale: 2.0,
+            },
+        )
+        .unwrap();
+        let notes = add_at(&state, &handle, 7 * S / 2, "Zoomed", Some(mark)).unwrap();
+        let zoomed = notes[1].note.screen.expect("over the screen");
+        let (x, y) = centre(&zoomed);
+        assert!(
+            (x - 0.25).abs() < 0.03 && (y - 0.25).abs() < 0.03,
+            "{zoomed:?}"
+        );
+        assert!(zoomed.w < plain.w * 0.6, "{zoomed:?} vs {plain:?}");
+        // The frame's mark itself is kept as drawn; a note with none has no screen mark.
+        assert_eq!(notes[1].note.mark, Some(mark));
+        let notes = add_at(&state, &handle, 7 * S / 2, "No mark", None).unwrap();
+        assert_eq!(notes[2].note.screen, None);
     }
 
     #[test]
