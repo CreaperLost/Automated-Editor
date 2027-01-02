@@ -500,6 +500,33 @@ pub fn project_parts_place_impl(
     )
 }
 
+/// When the edit got shorter since `before` and the video has parts, places them again from
+/// the list the edit keeps, named after the cut's own undo step (run it inside that step), and
+/// says what moved ([`crate::stale`]). After an agent's call and after the user accepts a cut.
+pub(crate) fn again_after_cut(state: &AppState, before: &EditDocument) -> Option<String> {
+    let (after, handle, label) = {
+        let opened = state.opened_project.lock();
+        let reader = opened.as_ref()?;
+        let cut = reader.history().undo_label().unwrap_or("Cut").to_string();
+        (
+            reader.document().clone(),
+            reader.summary.project_handle.clone(),
+            format!("{cut}, and the parts placed again"),
+        )
+    };
+    if after.parts.is_empty() || !crate::stale::cut(before, &after) {
+        return None;
+    }
+    let list = crate::stale::parts_now(&after);
+    match place_named(state, handle, after.revision, list, label) {
+        Ok(placed) => crate::stale::parts_line(&placed),
+        Err(error) => Some(format!(
+            "After the cut the video's parts could not be placed again ({error}): send `parts` \
+             with the list."
+        )),
+    }
+}
+
 /// [`project_parts_place_impl`] with its undo step named `label`.
 pub(crate) fn place_named(
     state: &AppState,
@@ -1036,6 +1063,39 @@ mod tests {
         moved[0].answers[0].at_us -= S;
         let again = video.place(moved).unwrap();
         assert!(names(&again, 0).iter().all(|(_, kept)| *kept), "{again:#?}");
+    }
+
+    /// A cut the user makes in the editor places the parts again, in the cut's own undo step,
+    /// as an agent's cut does (dogfood, 2 Jan: only tool calls did). Here the build-up loses
+    /// part of its time and gets it back before the verdict.
+    #[test]
+    fn a_cut_in_the_editor_places_the_parts_again() {
+        let Some(video) = Video::new(false) else {
+            return;
+        };
+        video.place(one()).unwrap();
+        let placed = video.document();
+        video.cut(12 * S + S / 2, 13 * S + S / 2);
+        let label = {
+            let opened = video.state.opened_project.lock();
+            let reader = opened.as_ref().unwrap();
+            reader.history().undo_label().map(str::to_string)
+        };
+        assert!(
+            label
+                .as_deref()
+                .is_some_and(|l| l.ends_with("and the parts placed again")),
+            "{label:?}"
+        );
+        let list = crate::stale::parts_now(&video.document());
+        let again = video.place(list).unwrap();
+        assert!(names(&again, 0).iter().all(|(_, kept)| *kept), "{again:#?}");
+        // One undo takes the cut and the parts placed again back together.
+        let (handle, revision) = video.now();
+        commands::project_undo_impl(&video.state, handle, revision, None).unwrap();
+        let back = video.document();
+        assert_eq!(back.sequence, placed.sequence);
+        assert_eq!(back.parts, placed.parts);
     }
 
     #[test]

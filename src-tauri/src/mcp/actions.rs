@@ -585,6 +585,8 @@ pub(super) fn applied(
 struct Sound {
     key: String,
     speech: bool,
+    /// Music or a sound effect placed in the edit, not a recording's sound.
+    added: bool,
     placed: bool,
     transcribed: bool,
 }
@@ -602,6 +604,7 @@ fn sounds(reader: &ProjectReader) -> Vec<Sound> {
             out.push(Sound {
                 key,
                 speech: stream.role == Role::Mic,
+                added: matches!(stream.role, Role::Music | Role::Effects),
                 placed: document
                     .sequence
                     .clips_of(&asset.id, &stream.id)
@@ -986,7 +989,10 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
             ));
         }
         let mut sound_lines = Vec::new();
-        for sound in sounds(reader) {
+        let all = sounds(reader);
+        // Music and sound effects are counted, not listed: a myths video places dozens.
+        let added = all.iter().filter(|s| s.added).count();
+        for sound in all.into_iter().filter(|s| !s.added) {
             // A take's voice plays on its short's own timeline, not the video's (unless the
             // video plays it too: then the video's count).
             let take = document
@@ -1025,6 +1031,12 @@ fn status_text(ctx: &Ctx) -> Result<String, String> {
                 line.push_str(&format!(", {} muted", plural(muted, "noise")));
             }
             sound_lines.push(line);
+        }
+        if added > 0 {
+            sound_lines.push(format!(
+                "{} of music and sound effects (`timeline_get` lists them)",
+                plural(added, "file")
+            ));
         }
         lines.push(match sound_lines.is_empty() {
             // A project made with no recording, before anything is imported.
@@ -1298,12 +1310,12 @@ fn scan(ctx: &Ctx, args: Value) -> Result<Vec<Output>, String> {
             });
             let others: Vec<&str> = all
                 .iter()
-                .filter(|s| !s.speech)
+                .filter(|s| !s.speech && !s.added)
                 .map(|s| s.key.as_str())
                 .collect();
             if !others.is_empty() {
                 lines.push(format!(
-                    "Other sound: {} (music, game or desktop; `protect` keeps it from being cut; \
+                    "Other sound: {} (game or desktop; `protect` keeps it from being cut; \
                      `moments` finds the jokes, fails and wins in it).",
                     others.join(", ")
                 ));
@@ -11908,7 +11920,7 @@ mod tests {
         let game = format!("{}.{}", asset.id, asset.streams[0].id);
         let report = call(&ctx, "scan", json!({})).unwrap();
         assert!(
-            report.contains(&format!("Other sound: {game} (music, game or desktop;"))
+            report.contains(&format!("Other sound: {game} (game or desktop;"))
                 && report.contains("`moments` finds the jokes, fails and wins"),
             "{report}"
         );

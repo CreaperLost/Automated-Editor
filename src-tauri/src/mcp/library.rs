@@ -2210,6 +2210,26 @@ mod tests {
             "{placed}"
         );
         assert!(library(&ctx, json!({ "kind": "sound", "op": "use", "name": "pop" })).is_err());
+        // Status and scan count the placed sounds, not list them as the recording's own: a
+        // myths video places dozens (dogfood, 2 Jan).
+        let run = |name: &str| {
+            let mut ctx = Ctx::new(&host, "agent", false);
+            said(
+                super::super::tools::call(
+                    super::super::tools::find(name).unwrap(),
+                    &mut ctx,
+                    json!({}),
+                )
+                .unwrap(),
+            )
+        };
+        let status = run("status");
+        assert!(
+            status.contains("; 1 file of music and sound effects (`timeline_get` lists them)."),
+            "{status}"
+        );
+        assert!(!status.contains("(background)"), "{status}");
+        assert!(!run("scan").contains("Other sound:"));
     }
 
     #[test]

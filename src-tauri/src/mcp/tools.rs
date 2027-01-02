@@ -420,32 +420,7 @@ fn after_cut(
     if tool == "parts" {
         return None;
     }
-    let (after, handle) = {
-        let opened = state.opened_project.lock();
-        let reader = opened.as_ref()?;
-        (
-            reader.document().clone(),
-            reader.summary.project_handle.clone(),
-        )
-    };
-    if after.parts.is_empty() || !crate::stale::cut(before, &after) {
-        return None;
-    }
-    let list = crate::stale::parts_now(&after);
-    // The cut's own step takes these too, under its name.
-    let label = {
-        let opened = state.opened_project.lock();
-        let reader = opened.as_ref()?;
-        let cut = reader.history().undo_label().unwrap_or("Cut").to_string();
-        format!("{cut}, and the parts placed again")
-    };
-    match crate::commands::parts::place_named(state, handle, after.revision, list, label) {
-        Ok(placed) => crate::stale::parts_line(&placed),
-        Err(error) => Some(format!(
-            "After the cut the video's parts could not be placed again ({error}): send `parts` \
-             with the list."
-        )),
-    }
+    crate::commands::parts::again_after_cut(state, before)
 }
 
 /// Refuses an argument `tool` does not take, naming the ones it does: a misspelt or guessed

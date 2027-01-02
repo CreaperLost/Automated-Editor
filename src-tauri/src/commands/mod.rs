@@ -2899,20 +2899,22 @@ pub fn project_ripple_cuts_impl(
     expected_revision: u64,
     cuts: Vec<EditCut>,
 ) -> Result<OpenedProject, String> {
-    let _guard = state.command_lock.lock();
-    let mut opened = state.opened_project.lock();
-    let reader = opened.as_mut().ok_or("No opened project")?;
-    require_handle(reader, &project_handle)?;
-    let ranges: Vec<(u64, u64)> = cuts
-        .into_iter()
-        .map(|cut| (cut.start_us, cut.end_us))
-        .collect();
-    let summary = reader.ripple_cuts(expected_revision, &ranges)?;
-    state
-        .playback
-        .lock()
-        .apply_document(&reader.history().current)?;
-    Ok(summary)
+    parts_follow(state, || {
+        let _guard = state.command_lock.lock();
+        let mut opened = state.opened_project.lock();
+        let reader = opened.as_mut().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        let ranges: Vec<(u64, u64)> = cuts
+            .into_iter()
+            .map(|cut| (cut.start_us, cut.end_us))
+            .collect();
+        let summary = reader.ripple_cuts(expected_revision, &ranges)?;
+        state
+            .playback
+            .lock()
+            .apply_document(&reader.history().current)?;
+        Ok(summary)
+    })
 }
 
 /// Imports files into the project's media bin. Copying and probing run without holding
@@ -3104,11 +3106,55 @@ pub fn project_sequence_edit_impl(
     edit: SequenceEdit,
     short_id: Option<String>,
 ) -> Result<OpenedProject, String> {
-    let _guard = state.command_lock.lock();
-    let mut opened = state.opened_project.lock();
-    let reader = opened.as_mut().ok_or("No opened project")?;
-    require_handle(reader, &project_handle)?;
-    edit_sequence_locked(state, reader, expected_revision, &edit, short_id.as_deref())
+    parts_follow(state, || {
+        let _guard = state.command_lock.lock();
+        let mut opened = state.opened_project.lock();
+        let reader = opened.as_mut().ok_or("No opened project")?;
+        require_handle(reader, &project_handle)?;
+        edit_sequence_locked(state, reader, expected_revision, &edit, short_id.as_deref())
+    })
+}
+
+/// Runs the user's `edit`; when it cut and the video has parts, they are placed again in the
+/// same undo step ([`parts::again_after_cut`]), and the answer is the project as it is then.
+/// An agent's call does that once it is done (`mcp::tools::call`), so inside one `edit` runs
+/// alone.
+pub(crate) fn parts_follow(
+    state: &AppState,
+    edit: impl FnOnce() -> Result<OpenedProject, String>,
+) -> Result<OpenedProject, String> {
+    parts_follow_with(state, || edit().map(Some)).map(|p| p.expect("an edit answers"))
+}
+
+/// [`parts_follow`] for an edit that may leave the project as it was (`None`).
+pub(crate) fn parts_follow_with<T>(
+    state: &AppState,
+    edit: impl FnOnce() -> Result<Option<T>, String>,
+) -> Result<Option<T>, String>
+where
+    T: From<OpenedProject>,
+{
+    let before = if crate::project::history::in_agent_call() {
+        None
+    } else {
+        let opened = state.opened_project.lock();
+        opened
+            .as_ref()
+            .map(|r| r.document())
+            .filter(|d| !d.parts.is_empty())
+            .cloned()
+    };
+    let Some(before) = before else {
+        return edit();
+    };
+    crate::project::history::as_one_step(|| {
+        let done = edit()?;
+        if parts::again_after_cut(state, &before).is_none() {
+            return Ok(done);
+        }
+        let opened = state.opened_project.lock();
+        Ok(opened.as_ref().map(|r| r.summary.clone().into()).or(done))
+    })
 }
 
 /// The caller holds command_lock and opened_project, including any dependency validation.
