@@ -32,7 +32,7 @@ pub fn board(
     let ours = store::current_name(&store::dir(), &document.style);
     let all = store::list();
     let styles = candidates(&ours, asked, &all)?;
-    let at = moment(&document);
+    let at = moment(&document, &root);
     let portrait = crate::style::is_portrait(&document);
     let tile_h = TILE_W * 9 / 16;
     let line = said_line(&root, &document);
@@ -224,7 +224,7 @@ fn graphics(
 }
 
 /// A short line the video says: its first sentence's opening words, from the transcript the
-/// captions read.
+/// captions read (see [`opening`]).
 fn said_line(
     root: &std::path::Path,
     document: &crate::project::revision::EditDocument,
@@ -242,21 +242,9 @@ fn said_line(
         else {
             continue;
         };
-        let words: Vec<&str> = transcript
-            .words
-            .iter()
-            .map(|w| w.text.trim())
-            .filter(|w| !w.is_empty())
-            .take(12)
-            .collect();
-        if words.is_empty() {
-            continue;
+        if let Some(line) = opening(&transcript.words) {
+            return Some(line);
         }
-        let end = words
-            .iter()
-            .position(|w| w.ends_with(['.', '!', '?']))
-            .map_or(words.len(), |i| i + 1);
-        return Some(words[..end].join(" "));
     }
     None
 }
@@ -300,9 +288,27 @@ fn candidates(
     Ok(out)
 }
 
-/// A moment with no graphic on screen (so nothing waits for a render), a third of the way in
-/// if it is free.
-fn moment(document: &crate::project::revision::EditDocument) -> u64 {
+/// A moment with no graphic on screen (so nothing waits for a render) and a caption showing
+/// (the board is there to show them), a third of the way in if it is free: a moment in a
+/// pause moves to the middle of the nearest caption.
+fn moment(document: &crate::project::revision::EditDocument, root: &std::path::Path) -> u64 {
+    let mut settings = document.captions.clone();
+    settings.enabled = true;
+    let captions: Vec<(u64, u64)> = crate::export::caption_track_cues(document, &settings, |key| {
+        crate::transcript::store::load_transcript(root, key)
+            .ok()
+            .flatten()
+    })
+    .unwrap_or_default()
+    .into_iter()
+    .map(|(_, cue)| (cue.start_us, cue.end_us))
+    .filter(|(start, end)| end > start)
+    .collect();
+    picked(document, &captions)
+}
+
+/// [`moment`] with the captions' stretches given.
+fn picked(document: &crate::project::revision::EditDocument, captions: &[(u64, u64)]) -> u64 {
     let length = document.sequence.duration_us();
     let graphic_at = |t: u64| {
         document
@@ -312,11 +318,50 @@ fn moment(document: &crate::project::revision::EditDocument) -> u64 {
             .filter(|c| document.asset(&c.asset).is_some_and(|a| a.is_graphic()))
             .any(|c| t >= c.start_us && t < c.end_us())
     };
-    [0.33, 0.5, 0.2, 0.7, 0.1, 0.9]
-        .iter()
-        .map(|share| (length as f64 * share) as u64)
-        .find(|&t| !graphic_at(t))
+    let captioned = |t: u64| -> Option<u64> {
+        if captions.iter().any(|&(start, end)| t >= start && t < end) {
+            return Some(t);
+        }
+        captions
+            .iter()
+            .map(|&(start, end)| start + (end - start) / 2)
+            .filter(|&middle| !graphic_at(middle))
+            .min_by_key(|&middle| middle.abs_diff(t))
+    };
+    let shares = [0.33, 0.5, 0.2, 0.7, 0.1, 0.9];
+    let free = || {
+        shares
+            .iter()
+            .map(|share| (length as f64 * share) as u64)
+            .filter(|&t| !graphic_at(t))
+    };
+    free()
+        .find_map(captioned)
+        .or_else(|| free().next())
         .unwrap_or(length / 3)
+}
+
+/// The opening of what is said, for a graphic to show: up to the first sentence's end, at
+/// most 12 words, without filler sounds ("Um,") or sound tags ("(laughter)"), with a capital.
+fn opening(words: &[crate::transcript::TranscriptWord]) -> Option<String> {
+    let words: Vec<&str> = words
+        .iter()
+        .filter(|w| w.kind == crate::transcript::WordKind::Word)
+        .map(|w| w.text.trim())
+        .filter(|w| {
+            let plain = crate::transcript::edit::normalize(w);
+            !plain.is_empty() && !crate::transcript::edit::is_filler_sound(&plain)
+        })
+        .take(12)
+        .collect();
+    let end = words
+        .iter()
+        .position(|w| w.ends_with(['.', '!', '?']))
+        .map_or(words.len(), |i| i + 1);
+    let line = words[..end].join(" ");
+    let mut chars = line.chars();
+    let first = chars.next()?;
+    Some(first.to_uppercase().chain(chars).collect())
 }
 
 fn name_of(set: ColorSet) -> &'static str {
@@ -389,10 +434,55 @@ mod tests {
             "- Style: 1 ",
             " (saved), 2 ",
             "- Colour set: light (saved).",
-            "saying \"Hello um there.\"",
+            "saying \"Hello there.\"",
         ] {
             assert!(said.contains(line), "{line:?} in:\n{said}");
         }
+    }
+
+    #[test]
+    fn the_frames_show_a_moment_with_a_caption() {
+        const S: u64 = 1_000_000;
+        let document = crate::project::revision::EditDocument::from_recording(
+            crate::sequence::tests::recording("rec", 30 * S, &[]),
+        )
+        .unwrap();
+        // A third of the way in (10 s) is in a pause: the nearest caption's middle is taken.
+        let captions = [(2 * S, 8 * S), (11 * S, 13 * S), (20 * S, 24 * S)];
+        assert_eq!(picked(&document, &captions), 12 * S);
+        // Said at a third of the way in: that moment stays.
+        assert_eq!(picked(&document, &[(9 * S, 12 * S)]), 9_900_000);
+        // Nothing transcribed: a third of the way in, as before.
+        assert_eq!(picked(&document, &[]), 9_900_000);
+    }
+
+    #[test]
+    fn the_graphics_line_leaves_out_fillers_and_sound_tags() {
+        use crate::transcript::{TranscriptWord, WordKind};
+        let words: Vec<TranscriptWord> = [
+            ("Um,", WordKind::Word),
+            ("(laughter)", WordKind::AudioEvent),
+            ("so", WordKind::Word),
+            ("uh", WordKind::Word),
+            ("today", WordKind::Word),
+            ("we", WordKind::Word),
+            ("start.", WordKind::Word),
+            ("Next", WordKind::Word),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (text, kind))| TranscriptWord {
+            id: format!("w-{i}"),
+            text: text.into(),
+            kind,
+            source_start_us: i as u64,
+            source_end_us: i as u64 + 1,
+            confidence: None,
+            speaker: None,
+        })
+        .collect();
+        assert_eq!(opening(&words).as_deref(), Some("So today we start."));
+        assert_eq!(opening(&words[..2]), None);
     }
 
     #[test]

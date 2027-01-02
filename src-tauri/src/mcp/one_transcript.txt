@@ -12,7 +12,7 @@
 2 export/mod.rs
 1 joins.rs
 8 mcp/actions.rs
-1 mcp/look_check.rs
+2 mcp/look_check.rs
 1 mcp/propose.rs
 1 mcp/tools.rs
 1 names.rs
