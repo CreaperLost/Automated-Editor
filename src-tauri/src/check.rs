@@ -985,6 +985,21 @@ fn picture_changes(document: &EditDocument) -> Vec<u64> {
     at
 }
 
+/// Where the graphics the video's parts placed (AUTO-4: a myth's opener, card and stamp) play
+/// on the edited timeline. Merged.
+fn part_graphics(document: &EditDocument) -> Vec<(u64, u64)> {
+    let spans = document
+        .parts
+        .iter()
+        .flat_map(|part| &part.placed)
+        .filter(|placed| matches!(placed.mark, crate::parts::Mark::Clip { .. }))
+        .filter_map(|placed| document.sequence.clip(&placed.id))
+        .filter(|(_, clip)| document.asset(&clip.asset).is_some_and(|a| a.is_graphic()))
+        .map(|(_, clip)| (clip.start_us, clip.end_us()))
+        .collect();
+    crate::ranges::merge(spans)
+}
+
 /// Stretches longer than `most` between neighbouring `marks` (with the video's start and
 /// `end`), as (start, end).
 fn longer_gaps(marks: &[u64], end: u64, most: u64) -> Vec<(u64, u64)> {
@@ -1008,7 +1023,16 @@ fn pace(out: &mut Builder, document: &EditDocument, speech: &[(Transcript, Timel
     if let Some(most) = change_every {
         let words = word_starts(speech);
         let mut zooms = crate::limits::zooms(document);
-        for (start, stop) in longer_gaps(&picture_changes(document), end, most) {
+        // A part's card, stamp or opener moves by itself, and the method keeps everything else
+        // off it: no change is asked for while one plays.
+        let gaps: Vec<(u64, u64)> = crate::ranges::subtract(
+            &longer_gaps(&picture_changes(document), end, most),
+            &part_graphics(document),
+        )
+        .into_iter()
+        .filter(|(a, b)| b - a > most)
+        .collect();
+        for (start, stop) in gaps {
             let found = out
                 .push(
                     Kind::NothingChanges,
@@ -2575,6 +2599,75 @@ mod tests {
             .iter()
             .filter(|f| f.kind == Kind::NothingChanges)
             .all(|f| f.fix.is_none()));
+    }
+
+    /// A myth's card plays 10 s: the method keeps stickers and clips off it, so the check
+    /// asks for no change under it, only in the still stretch after it (dogfood, 2 Jan).
+    #[test]
+    fn nothing_is_asked_for_under_a_card_the_parts_placed() {
+        let dir = tempfile::tempdir().unwrap();
+        let asset =
+            crate::graphics::create(dir.path(), "myth-card", Some("Card"), &Default::default())
+                .unwrap();
+        let mut doc = document(20);
+        doc.preset = crate::preset::GTA6.into();
+        doc.assets.push(asset.clone());
+        let edit = SequenceEdit::OnNewTrack {
+            track_kind: crate::sequence::TrackKind::Video,
+            edit: Box::new(SequenceEdit::PlaceAsset {
+                asset_id: asset.id.clone(),
+                at_us: 2 * S,
+                track_id: None,
+                streams: Vec::new(),
+                range: Some(crate::sequence::SourceRange {
+                    start_us: 0,
+                    end_us: 10 * S,
+                }),
+            }),
+        };
+        doc.sequence = crate::sequence::edit::apply(&doc.sequence, &doc.assets, &edit)
+            .unwrap()
+            .0;
+        let card = doc
+            .sequence
+            .clips()
+            .find(|(_, c)| c.asset == asset.id)
+            .unwrap()
+            .1
+            .id
+            .clone();
+        let still = |doc: &EditDocument| -> Vec<(Option<u64>, Option<u64>)> {
+            run(dir.path(), doc, &[])
+                .findings
+                .iter()
+                .filter(|f| f.kind == Kind::NothingChanges)
+                .map(|f| (f.start_us, f.end_us))
+                .collect()
+        };
+        // Placed by hand, a 10 s graphic with nothing on it is still flagged.
+        assert_eq!(
+            still(&doc),
+            vec![(Some(2 * S), Some(12 * S)), (Some(12 * S), Some(20 * S))]
+        );
+        let mark = crate::parts::Mark::clip(&doc, &card, |_| String::new()).unwrap();
+        let at = crate::parts::Anchor::at(&doc, 2 * S).unwrap();
+        doc.parts = vec![crate::parts::VideoPart {
+            id: "p1".into(),
+            kind: crate::parts::PartKind::Myth,
+            number: 1,
+            title: "Fly a plane".into(),
+            at,
+            said: None,
+            answers: Vec::new(),
+            placed: vec![crate::parts::Placed {
+                piece: crate::parts::Piece::Card,
+                answer: 0,
+                id: card,
+                asked: String::new(),
+                mark,
+            }],
+        }];
+        assert_eq!(still(&doc), vec![(Some(12 * S), Some(20 * S))]);
     }
 
     #[test]

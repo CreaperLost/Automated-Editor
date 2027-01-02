@@ -204,17 +204,25 @@ pub fn proposal_accept_impl(
         };
         return Ok(ProposalOutcome { project, proposals });
     }
-    let (project, proposals) = with_proposals(state, Some(&project_handle), |reader, p| {
-        proposals::accept(
-            reader,
-            p,
-            &batch_id,
-            expected_revision,
-            item_ids.as_deref(),
-            reject_rest,
-            false,
-        )
+    // A cut the user takes places the video's parts again, in the same undo step, as an
+    // agent's own cut does.
+    let mut view = None;
+    let project = super::parts_follow_with(state, || {
+        let (project, proposals) = with_proposals(state, Some(&project_handle), |reader, p| {
+            proposals::accept(
+                reader,
+                p,
+                &batch_id,
+                expected_revision,
+                item_ids.as_deref(),
+                reject_rest,
+                false,
+            )
+        })?;
+        view = Some(proposals);
+        Ok(project)
     })?;
+    let proposals = view.expect("accepting answers the proposals");
     Ok(ProposalOutcome { project, proposals })
 }
 
