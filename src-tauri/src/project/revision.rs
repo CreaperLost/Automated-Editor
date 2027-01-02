@@ -780,17 +780,29 @@ impl EditHistory {
         if ordered.iter().any(|&(a, b)| a >= b || b > duration) {
             return Err("A cut must be a range on the timeline".into());
         }
-        self.edit_sequence(
-            expected_revision,
-            &SequenceEdit::DeleteRange {
-                ranges: ordered
-                    .iter()
-                    .map(|&(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
-                    .collect(),
-                ripple: Some(true),
-            },
-            persist_root,
+        let edit = SequenceEdit::DeleteRange {
+            ranges: ordered
+                .iter()
+                .map(|&(start_us, end_us)| crate::zoom::EditedRange { start_us, end_us })
+                .collect(),
+            ripple: Some(true),
+        };
+        // A part's graphic the app placed steps aside for the cut: the parts are placed again
+        // after it (`commands::parts::again_after_cut`), so no word under one stays uncut.
+        let mut next = self.current.clone();
+        if crate::parts::lift_for_cuts(&mut next, persist_root, &ordered) == 0 {
+            self.edit_sequence(expected_revision, &edit, persist_root)?;
+            return Ok(&self.current);
+        }
+        self.check(expected_revision)?;
+        let (sequence, _) = crate::sequence::edit::apply_reserving(
+            &next.sequence,
+            &next.assets,
+            &edit,
+            self.current.track_ids_in_use(),
         )?;
+        next.sequence = sequence;
+        self.commit_next(expected_revision, persist_root, next)?;
         Ok(&self.current)
     }
 

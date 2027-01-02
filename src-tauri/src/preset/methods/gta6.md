@@ -159,8 +159,8 @@ stamp on it. On a big fail `fail_face`, once or twice. At the peak the game fill
 ## 8. Chapters (automatic, last edit)
 
 `parts` made one per myth; after any cut the app places them again itself, in the cut's undo
-step. A cut never goes through a graphic or a sound effect playing out: its answer names the words
-that stayed.
+step. A cut goes through a part's graphic the app placed, which comes back after it; never through
+one changed or added by hand, or a sound effect playing out: its answer names the words that stayed.
 
 ## 9. Check, status and summary (automatic)
 
