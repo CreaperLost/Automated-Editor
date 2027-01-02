@@ -91,6 +91,15 @@ impl SpokenLanguage {
     }
 }
 
+/// A typographic apostrophe (’, ‘, ʼ) as the plain one, so "let’s" from Parakeet or an imported
+/// file matches "let's". Other characters come back as they are.
+pub fn fold_apostrophe(c: char) -> char {
+    match c {
+        '\u{2019}' | '\u{2018}' | '\u{02bc}' => '\'',
+        _ => c,
+    }
+}
+
 /// `c` without its Greek accent or diaeresis (ά → α, ϊ → ι, ΐ → ι), so the same word matches
 /// however a transcriber stressed it. Other characters come back as they are.
 pub fn fold_greek_accent(c: char) -> char {

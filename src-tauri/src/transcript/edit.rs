@@ -347,9 +347,11 @@ pub enum SuggestionSource {
     Agent,
 }
 
-/// Lowercase letters and digits, with Greek accents folded (λοιπόν and λοιπον match).
+/// Lowercase letters, digits and apostrophes, with Greek accents and typographic apostrophes
+/// folded (λοιπόν and λοιπον match, "I’m" and "I'm" too).
 pub(crate) fn normalize(text: &str) -> String {
     text.chars()
+        .map(super::language::fold_apostrophe)
         .filter(|c| c.is_alphanumeric() || *c == '\'')
         .flat_map(char::to_lowercase)
         .map(super::language::fold_greek_accent)
@@ -1323,6 +1325,9 @@ pub(crate) mod tests {
         assert_eq!(retakes(&["We we used 17% of it"]), vec!["We"]);
         assert_eq!(retakes(&["It's a it's a clear win"]), vec!["It's a"]);
         assert_eq!(retakes(&["I'm not I'm not going"]), vec!["I'm not"]);
+        // Parakeet and imported files write a typographic apostrophe.
+        assert_eq!(retakes(&["I’m I’m going"]), vec!["I’m"]);
+        assert_eq!(retakes(&["Let's let’s go"]), vec!["Let's"]);
         assert_eq!(
             retakes(&["That's that's completely completely obvious."]),
             vec!["That's"]

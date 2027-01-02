@@ -105,9 +105,14 @@ pub struct Moment {
 /// The kind a reaction phrase says.
 fn phrase_kind(phrase: &str) -> Kind {
     match phrase {
-        "let's go" | "lets go" | "finally" | "ναι ρε" | "τα καταφερα" | "τα καταφεραμε" => {
-            Kind::Win
-        }
+        "let's go"
+        | "lets go"
+        | "finally"
+        | "we did it"
+        | "i did it"
+        | "ναι ρε"
+        | "τα καταφερα"
+        | "τα καταφεραμε" => Kind::Win,
         "oh no" | "ωχ" | "αμαν" | "πεθανα" => Kind::Fail,
         "look at this" | "check this out" | "κοιτα εδω" | "δειτε εδω" => {
             Kind::Reaction
@@ -512,6 +517,14 @@ mod tests {
             phrase,
             phrase_us: phrase.map(|_| at),
         }
+    }
+
+    #[test]
+    fn a_reaction_phrase_names_its_kind() {
+        assert_eq!(phrase_kind("we did it"), Kind::Win);
+        assert_eq!(phrase_kind("τα καταφεραμε"), Kind::Win);
+        assert_eq!(phrase_kind("oh no"), Kind::Fail);
+        assert_eq!(phrase_kind("what the"), Kind::Shock);
     }
 
     /// 24 Dec, the GTA 6 edit: engines and lift doors were listed as strong as the explosion.

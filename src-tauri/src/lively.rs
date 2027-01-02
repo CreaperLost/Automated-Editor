@@ -18,11 +18,14 @@ const PHRASES: &[&str] = &[
     "let's go",
     "lets go",
     "wow",
-    "what the",
+    "what the hell",
+    "what the heck",
     "insane",
     "crazy",
     "unbelievable",
     "finally",
+    "we did it",
+    "i did it",
     "holy",
     "oh no",
     "look at this",
@@ -133,11 +136,12 @@ pub fn spoken_lines(words: &[TranscriptViewWord]) -> Vec<SpokenLine> {
 }
 
 /// `text` in lower case, words only, one space between them; Greek without accents and with
-/// one sigma, so "Ουάου!" and "ουαου" are the same word.
+/// one sigma, so "Ουάου!" and "ουαου" are the same word; "let’s" as "let's".
 fn plain(text: &str) -> String {
     let plain: String = text
         .to_lowercase()
         .chars()
+        .map(crate::transcript::language::fold_apostrophe)
         .map(|c| match c {
             'ά' => 'α',
             'έ' => 'ε',
@@ -175,6 +179,8 @@ pub fn phrase_in(text: &str) -> Option<&'static str> {
         .iter()
         .find(|p| plain.contains(&format!(" {p} ")))
         .copied()
+        // "What the—" broken off ends the line; "what the button does" is plain talk.
+        .or_else(|| plain.ends_with(" what the ").then_some("what the"))
 }
 
 /// The moments of `words` (kept words, in play order), loudest first, then the phrases.
@@ -372,6 +378,13 @@ mod tests {
         assert_eq!(phrase_in("ΑΚΡΑΊΟ."), Some("ακραιο"));
         assert_eq!(phrase_in("Πω, πω!"), Some("πω πω"));
         assert_eq!(phrase_in("Ο ήχος δεν είναι πολύ διαφορετικός."), None);
+        // Parakeet and imported files write "let’s" with a typographic apostrophe.
+        assert_eq!(phrase_in("Let’s go, I finally made it!"), Some("let's go"));
+        assert_eq!(phrase_in("We did it, the boss is down!"), Some("we did it"));
+        // "What the" is a reaction broken off, not in the middle of a tutorial's sentence.
+        assert_eq!(phrase_in("Wait, what the—"), Some("what the"));
+        assert_eq!(phrase_in("What the heck is that?"), Some("what the heck"));
+        assert_eq!(phrase_in("This is what the button does."), None);
         // Part of a longer word is not the phrase.
         assert_eq!(phrase_in("ωχρός"), None);
         let words: Vec<_> = ["Πόσο", "μέσα", "μπορώ", "να", "μπω;", "Ουάου!"]

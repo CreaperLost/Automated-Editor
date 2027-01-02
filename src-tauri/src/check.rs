@@ -668,7 +668,8 @@ const SAID_TWICE_MAX_WORDS: usize = 3;
 /// A word as compared across a cut: lower case, letters, digits and apostrophes only.
 fn comparable(text: &str) -> String {
     text.chars()
-        .filter(|c| c.is_alphanumeric() || *c == '\'' || *c == '’')
+        .map(crate::transcript::language::fold_apostrophe)
+        .filter(|c| c.is_alphanumeric() || *c == '\'')
         .flat_map(char::to_lowercase)
         .collect()
 }
