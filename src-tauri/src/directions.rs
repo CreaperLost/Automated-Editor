@@ -5,7 +5,8 @@ use crate::project::revision::EditDocument;
 use crate::transcript::{store, Transcript, TranscriptWord, WordKind};
 use std::path::Path;
 
-/// The preset choice holding the user's own word; "" turns directions off.
+/// The preset choice holding the user's own word or words ("hey editor"); "" turns directions
+/// off.
 pub const CHOICE: &str = "directionWord";
 /// What starts a direction when the preset names no word: English, Greek, and how Greek
 /// transcripts write the English one.
@@ -23,6 +24,13 @@ pub struct Direction {
     pub end_us: u64,
     /// What to do, without the trigger word.
     pub text: String,
+}
+
+impl Direction {
+    /// Whether a word of `media` said over `start_us..end_us` is part of this direction.
+    pub fn holds(&self, media: &str, start_us: u64, end_us: u64) -> bool {
+        self.media == media && start_us < self.end_us && self.start_us < end_us
+    }
 }
 
 /// Lower case letters and digits only, Greek accents dropped.
@@ -48,21 +56,29 @@ fn ends_sentence(word: &TranscriptWord) -> bool {
     word.text.trim_end().ends_with(['.', '!', '?', ';', '…'])
 }
 
-/// The words that start a direction in `document`'s preset.
-fn triggers(document: &EditDocument) -> Vec<String> {
+/// A trigger as the words it is said in: "Hey, editor" is `["hey", "editor"]`.
+fn trigger(text: &str) -> Vec<String> {
+    text.split_whitespace()
+        .map(plain)
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// What starts a direction in `document`'s preset, each as its words.
+fn triggers(document: &EditDocument) -> Vec<Vec<String>> {
     let own = crate::preset::of(document)
         .choices
         .get(CHOICE)
-        .and_then(|v| v.as_str().map(plain));
+        .and_then(|v| v.as_str().map(trigger));
     match own {
-        Some(word) if word.is_empty() => Vec::new(),
-        Some(word) => vec![word],
-        None => WORDS.iter().map(|w| plain(w)).collect(),
+        Some(words) if words.is_empty() => Vec::new(),
+        Some(words) => vec![words],
+        None => WORDS.iter().map(|w| trigger(w)).collect(),
     }
 }
 
 /// The directions said in one transcript, in order.
-fn said(media: &str, transcript: &Transcript, triggers: &[String]) -> Vec<Direction> {
+fn said(media: &str, transcript: &Transcript, triggers: &[Vec<String>]) -> Vec<Direction> {
     let words: Vec<&TranscriptWord> = transcript
         .words
         .iter()
@@ -74,15 +90,27 @@ fn said(media: &str, transcript: &Transcript, triggers: &[String]) -> Vec<Direct
                 next.source_start_us.saturating_sub(words[i].source_end_us) >= PAUSE_US
             })
     };
+    let plain_words: Vec<String> = words.iter().map(|w| plain(&w.text)).collect();
+    // How many words the trigger said at `i` takes ("hey editor" is two), if one is.
+    let called = |i: usize| {
+        triggers
+            .iter()
+            .filter(|t| plain_words[i..].starts_with(t))
+            // "Hey, editor": a comma inside the trigger is fine, a sentence's end is not.
+            .filter(|t| (i..i + t.len() - 1).all(|j| !breaks(j)))
+            .map(Vec::len)
+            .max()
+    };
     let mut found = Vec::new();
     let mut i = 0;
     while i < words.len() {
-        if !triggers.contains(&plain(&words[i].text)) || (i > 0 && !breaks(i - 1)) {
+        let length = called(i).filter(|_| i == 0 || breaks(i - 1));
+        let Some(length) = length else {
             i += 1;
             continue;
-        }
+        };
         // "Editor. Zoom in here.": a stop right after the word is part of calling it.
-        let first = i + 1;
+        let first = i + length;
         let mut last = first;
         while last < words.len() && last + 1 - first < MAX_WORDS && !breaks(last) {
             last += 1;
@@ -154,7 +182,7 @@ mod tests {
     }
 
     fn texts(text: &str) -> Vec<String> {
-        let triggers: Vec<String> = WORDS.iter().map(|w| plain(w)).collect();
+        let triggers: Vec<Vec<String>> = WORDS.iter().map(|w| trigger(w)).collect();
         said("rec", &transcript(text), &triggers)
             .into_iter()
             .map(|d| d.text)
@@ -193,8 +221,39 @@ mod tests {
 
     #[test]
     fn a_direction_spans_its_trigger_word_too() {
-        let triggers = vec!["editor".to_string()];
+        let triggers = vec![trigger("editor")];
         let found = said("rec", &transcript("Hi. Editor, zoom in. Bye."), &triggers);
         assert_eq!((found[0].start_us, found[0].end_us), (1_500_000, 2_900_000));
+    }
+
+    /// 2 Jan dogfood: a trigger of two words ("hey editor") was one squashed word that no
+    /// transcript word could ever be, so no direction was found.
+    #[test]
+    fn a_trigger_of_several_words_is_found_said_in_a_row() {
+        let triggers = vec![trigger("Hey, editor")];
+        assert_eq!(
+            triggers,
+            vec![vec!["hey".to_string(), "editor".to_string()]]
+        );
+        let found: Vec<String> = said(
+            "rec",
+            &transcript(
+                "Hey, editor, zoom in here. Hey there, editor fans. Hey. Editor, cut this. \
+                 Editor, add a boom.",
+            ),
+            &triggers,
+        )
+        .into_iter()
+        .map(|d| d.text)
+        .collect();
+        // A stop between its words parts them; the last word alone is not the trigger.
+        assert_eq!(found, vec!["zoom in here."]);
+        let found = said(
+            "rec",
+            &transcript("So. Hey editor | add a boom here"),
+            &triggers,
+        );
+        assert_eq!(found[0].text, "add a boom here");
+        assert_eq!(found[0].start_us, 1_500_000);
     }
 }

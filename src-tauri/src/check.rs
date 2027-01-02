@@ -289,7 +289,7 @@ pub fn run(root: &Path, document: &EditDocument, missing: &[&str]) -> CheckRepor
     flashes::find(&mut out, root, document);
     asks::find(&mut out, root, document, &speech);
     directions_heard(&mut out, root, document);
-    against_script(&mut out, root, &speech);
+    against_script(&mut out, root, document, &speech);
     names_spelled(&mut out, root, document);
     pace(&mut out, document, &speech);
     voice_pace::find(&mut out, root, document);
@@ -2249,6 +2249,49 @@ pub(crate) fn heard_words(root: &Path, document: &EditDocument) -> Vec<crate::sc
     heard_in(&speech_transcripts(root, document))
 }
 
+/// The words the edit keeps, read against the user's script: spoken directions to the editor
+/// (DIR-1) are left out, since they are in no script and are done and cut, never kept. One the
+/// user deleted ("part of the video") stays in, as any other words.
+pub(crate) fn script_words(root: &Path, document: &EditDocument) -> Vec<crate::script::Heard> {
+    script_words_in(root, document, &speech_transcripts(root, document))
+}
+
+fn script_words_in(
+    root: &Path,
+    document: &EditDocument,
+    speech: &[(Transcript, TimelineMapper)],
+) -> Vec<crate::script::Heard> {
+    let mut directions = crate::directions::find(root, document);
+    let notes = crate::notes::load(root).unwrap_or_default();
+    directions.retain(|d| {
+        !notes.iter().any(|n| {
+            n.spoken
+                .as_ref()
+                .is_some_and(|s| s.ignored && d.holds(&n.at.media, n.at.source_us, s.end_us))
+        })
+    });
+    if directions.is_empty() {
+        return heard_in(speech);
+    }
+    let speech: Vec<(Transcript, TimelineMapper)> = speech
+        .iter()
+        .map(|(transcript, mapper)| {
+            let mut transcript = transcript.clone();
+            let media = transcript
+                .track_id
+                .split_once('.')
+                .map_or(transcript.track_id.clone(), |(asset, _)| asset.to_string());
+            transcript.words.retain(|w| {
+                !directions
+                    .iter()
+                    .any(|d| d.holds(&media, w.source_start_us, w.source_end_us))
+            });
+            (transcript, mapper.clone())
+        })
+        .collect();
+    heard_in(&speech)
+}
+
 fn heard_in(speech: &[(Transcript, TimelineMapper)]) -> Vec<crate::script::Heard> {
     let mut words: Vec<crate::script::Heard> = speech
         .iter()
@@ -2294,11 +2337,16 @@ fn names_spelled(out: &mut Builder, root: &Path, document: &EditDocument) {
 
 /// The edit against the user's script (SCR-1), when the project has one: lines said twice and
 /// lines not in it.
-fn against_script(out: &mut Builder, root: &Path, speech: &[(Transcript, TimelineMapper)]) {
+fn against_script(
+    out: &mut Builder,
+    root: &Path,
+    document: &EditDocument,
+    speech: &[(Transcript, TimelineMapper)],
+) {
     let Ok(Some(script)) = crate::script::load(root) else {
         return;
     };
-    let heard = heard_in(speech);
+    let heard = script_words_in(root, document, speech);
     if heard.is_empty() {
         return;
     }
@@ -3537,6 +3585,43 @@ mod tests {
         let missing = of(Kind::ScriptLineMissing);
         assert_eq!(missing.len(), 1);
         assert!(missing[0].detail.contains("Paste the key here."));
+    }
+
+    /// 2 Jan dogfood: a spoken direction of seven words was named "Outside the script", where
+    /// the agent is told such words stay.
+    #[test]
+    fn a_spoken_direction_is_not_read_against_the_script() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = document(60);
+        let said = "Open the settings page now. Editor, zoom in on the button here. \
+                    Paste the key here.";
+        let words: Vec<(&str, u64, u64)> = said
+            .split_whitespace()
+            .enumerate()
+            .map(|(i, w)| (w, 1_000 + i as u64 * 500, 1_400 + i as u64 * 500))
+            .collect();
+        save_words(dir.path(), &words);
+        let script = "Open the settings page now. Paste the key here.";
+        let off = || {
+            let heard = script_words(dir.path(), &doc);
+            let report = crate::script::compare(script, &heard);
+            assert!(report
+                .lines
+                .iter()
+                .all(|l| l.keep.is_some_and(|t| t.complete)));
+            report
+                .off_script
+                .iter()
+                .map(|t| heard[t.from].text.clone())
+                .collect::<Vec<_>>()
+        };
+        assert!(off().is_empty());
+        // Deleted by the user, it is part of the video: words like any others.
+        let mut notes = Vec::new();
+        assert!(crate::notes::add_spoken(dir.path(), &doc, &mut notes));
+        notes[0].spoken.as_mut().unwrap().ignored = true;
+        crate::notes::save(dir.path(), &notes).unwrap();
+        assert_eq!(off(), ["Editor,"]);
     }
 
     #[test]
