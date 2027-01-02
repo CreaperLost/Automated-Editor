@@ -490,9 +490,10 @@ pub fn project_parts_place_impl(
     )
 }
 
-/// When the edit got shorter since `before` and the video has parts, places them again from
-/// the list the edit keeps, named after the cut's own undo step (run it inside that step), and
-/// says what moved ([`crate::stale`]). After an agent's call and after the user accepts a cut.
+/// When the edit got shorter since `before`, or a piece was lifted for the cut, and the video
+/// has parts, places them again from the list the edit keeps, named after the cut's own undo
+/// step (run it inside that step), and says what moved ([`crate::stale`]). After an agent's
+/// call and after the user accepts a cut.
 pub(crate) fn again_after_cut(state: &AppState, before: &EditDocument) -> Option<String> {
     let (after, handle, label) = {
         let opened = state.opened_project.lock();
@@ -504,7 +505,9 @@ pub(crate) fn again_after_cut(state: &AppState, before: &EditDocument) -> Option
             format!("{cut}, and the parts placed again"),
         )
     };
-    if after.parts.is_empty() || !crate::stale::cut(before, &after) {
+    // A piece lifted for the cut comes back however little the cut took.
+    let lifted = after.parts.iter().flat_map(|p| &p.placed).any(|p| p.lifted);
+    if after.parts.is_empty() || !(lifted || crate::stale::cut(before, &after)) {
         return None;
     }
     let list = crate::stale::parts_now(&after);
@@ -1158,6 +1161,28 @@ mod tests {
         let now = video.document();
         assert_eq!(now.sequence.clip(&id).unwrap().1.end_us(), end);
         assert_eq!(now.duration_us(), trimmed.duration_us());
+    }
+
+    /// A cut shorter than a frame under the card still brings the card back: the card steps
+    /// aside for any cut, so it is placed again even when the video hardly got shorter.
+    #[test]
+    fn a_tiny_cut_under_a_placed_card_still_brings_the_card_back() {
+        let Some(video) = Video::new(false) else {
+            return;
+        };
+        video.place(one()).unwrap();
+        let before = video.document();
+        let (_, card) = before.sequence.clip(&video.id(0, Piece::Card)).unwrap();
+        let from = card.start_us + S;
+        video.cut(from, from + 20_000);
+        let after = video.document();
+        let card = after.parts[0]
+            .placed
+            .iter()
+            .find(|p| p.piece == Piece::Card)
+            .expect("the card is still listed");
+        assert!(!card.lifted, "{card:?}");
+        assert!(after.sequence.clip(&card.id).is_some(), "the card is back");
     }
 
     #[test]
