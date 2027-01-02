@@ -730,7 +730,12 @@ mod tests {
         assert!(owner.play_range(500_000, 500_000).is_err());
         let started = owner.play_range(1_000_000, 1_010_000).unwrap();
         assert_eq!(started.state, PlaybackState::Playing);
-        assert_eq!(started.position_us, 1_000_000);
+        // The clock already runs when the answer is read: a busy machine gives a µs or more.
+        assert!(
+            (1_000_000..1_010_000).contains(&started.position_us),
+            "{}",
+            started.position_us
+        );
         std::thread::sleep(std::time::Duration::from_millis(30));
         let stopped = owner.status().unwrap();
         assert_eq!(stopped.state, PlaybackState::Paused);
