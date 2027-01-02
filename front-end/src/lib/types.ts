@@ -2724,6 +2724,8 @@ export interface NoteView extends NoteAnchor {
   id: string;
   text: string;
   mark?: NoteMark;
+  /** The mark on the screen recording under it then (zoom and layout taken out). */
+  screen?: NoteMark;
   createdAt: string;
   /** Set once it is dealt with: by an agent (`by`), with what it `did`, or ticked off by the user. */
   closed?: { by?: string; did?: string; at: string };

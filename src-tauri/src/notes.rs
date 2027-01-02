@@ -98,6 +98,10 @@ pub struct Note {
     pub at: Anchor,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mark: Option<Mark>,
+    /// The mark as shares of the screen recording that showed under it when the note was made
+    /// (the zoom and layout of then taken out): where a zoom or an effect on it goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen: Option<Mark>,
     pub created_at: String,
     /// Set when the user said it while recording ([`crate::directions`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,6 +159,7 @@ pub fn add_spoken(root: &Path, document: &EditDocument, notes: &mut Vec<Note>) -
                 source_us: d.start_us,
             },
             mark: None,
+            screen: None,
             created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             spoken: Some(Spoken {
                 end_us: d.end_us,
@@ -202,6 +207,44 @@ pub fn anchor(document: &EditDocument, edited_us: u64) -> Option<Anchor> {
             source_us: source,
         })
     })
+}
+
+/// `mark`, drawn on the finished frame at `edited_us`, as shares of the screen recording
+/// showing under it then (its crop, zoom and layout taken out); only the part over the screen.
+/// `None` when the mark is not over the screen, or no screen shows.
+pub fn on_screen(
+    root: &Path,
+    document: &EditDocument,
+    edited_us: u64,
+    mark: &Mark,
+) -> Option<Mark> {
+    let evaluator =
+        crate::export::SceneEvaluator::for_places(root.to_path_buf(), document.clone()).ok()?;
+    let (width, height) = document.layout.preview_dimensions().ok()?;
+    let (_, rect, (ux, uy, uw, uh)) = evaluator.screen_place_at(edited_us)?;
+    if rect.w <= 0.0 || rect.h <= 0.0 || uw <= 0.0 || uh <= 0.0 {
+        return None;
+    }
+    let (w, h) = (width as f32, height as f32);
+    // The part of the mark over the screen, in canvas pixels.
+    let x0 = (mark.x * w).max(rect.x);
+    let y0 = (mark.y * h).max(rect.y);
+    let x1 = ((mark.x + mark.w) * w).min(rect.x + rect.w);
+    let y1 = ((mark.y + mark.h) * h).min(rect.y + rect.h);
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let across = |px: f32| ux + (px - rect.x) / rect.w * uw;
+    let down = |py: f32| uy + (py - rect.y) / rect.h * uh;
+    Mark {
+        shape: mark.shape,
+        x: across(x0),
+        y: down(y0),
+        w: across(x1) - across(x0),
+        h: down(y1) - down(y0),
+    }
+    .checked()
+    .ok()
 }
 
 /// `notes` with where each plays in `document`.

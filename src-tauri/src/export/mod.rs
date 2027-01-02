@@ -894,6 +894,74 @@ impl SceneEvaluator {
         shown
     }
 
+    /// An evaluator for where things sit on the project's canvas, never for drawing: no GPU,
+    /// nothing decoded.
+    pub fn for_places(root: PathBuf, document: EditDocument) -> Result<Self, String> {
+        let mut document = document;
+        crate::style::dress(&mut document);
+        let (width, height) = document.layout.preview_dimensions()?;
+        Ok(Self::with_parts(
+            root,
+            document,
+            None,
+            width,
+            height,
+            std::cell::OnceCell::new(),
+        ))
+    }
+
+    /// Where the screen recording shows at `edited_us`, worked out with no picture decoded:
+    /// its asset, the canvas rectangle it fills, and the part of its picture in that rectangle
+    /// (UV of the whole picture). The style's 3D tilt and the middle of a move between a fitted
+    /// and a filled screen are left out. `None` when no screen shows.
+    pub fn screen_place_at(
+        &self,
+        edited_us: u64,
+    ) -> Option<(String, crate::layouts::arrange::Rect, (f32, f32, f32, f32))> {
+        use crate::layouts::arrange::{arrange, blend, Canvas, Sources};
+        let shown = self.shown(edited_us);
+        let (index, clip) = shown.screen?;
+        let layouts = self.layouts();
+        if !layouts.shows_screen() {
+            return None;
+        }
+        let asset = self.document.asset(&clip.asset)?;
+        let size = match (asset.width, asset.height) {
+            (w, h) if w > 0 && h > 0 => (w, h),
+            _ => (1920, 1080),
+        };
+        let camera = shown
+            .webcam
+            .and_then(|c| self.document.asset(&c.asset))
+            .map(|a| camera_size(Path::new(&a.path)));
+        let local = clip.local_us(edited_us).unwrap_or(clip.in_us);
+        let style = self.screen_style(index, clip);
+        let frame = layouts.frame_at(edited_us);
+        let canvas = Canvas {
+            width: self.width,
+            height: self.height,
+            unit: crate::render::layout_px_unit(self.width, self.height),
+        };
+        let sources = Sources {
+            screen: Some(size),
+            camera,
+        };
+        let from = arrange(frame.from, style, canvas, sources);
+        let to = arrange(frame.to, style, canvas, sources);
+        let slot = blend(&from, &to, frame.weight).screen?;
+        let framed = self
+            .document
+            .short_layout
+            .as_ref()
+            .is_some_and(|l| l.screen_clips.contains_key(&clip.id));
+        let (rect, uv) = if slot.fill || framed {
+            self.fill_view(&clip.id, &clip.asset, local, size, slot.rect, style)
+        } else {
+            (slot.rect, self.screen_view(&clip.asset, local, style))
+        };
+        Some((clip.asset.clone(), rect, uv))
+    }
+
     /// The timeline's layouts as they play.
     fn layouts(&self) -> &crate::layouts::Resolved {
         self.layouts
