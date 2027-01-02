@@ -533,6 +533,88 @@ mod tests {
         assert_eq!(redone(&ctx).parts, cut.parts);
     }
 
+    /// A proposed cut under a myth's verdict is cut whole when accepted, and its answer says no
+    /// part of it stays: the verdict the app placed comes back after the cut.
+    #[test]
+    fn a_proposed_cut_under_a_placed_verdict_is_cut_whole() {
+        if !crate::media::ffmpeg::available() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let (host, _) = lesson(dir.path());
+        let ctx = Ctx::new(&host, "claude-code", false);
+        call(
+            &ctx,
+            "library",
+            json!({ "kind": "preset", "op": "use", "name": "GTA 6" }),
+        )
+        .unwrap();
+        call(
+            &ctx,
+            "parts",
+            json!({ "parts": [{ "title": "Next step", "atWord": "w-4",
+                "answers": [{ "atWord": "w-6", "isTrue": false }] }] }),
+        )
+        .unwrap();
+        let document = || {
+            let opened = ctx.state.opened_project.lock();
+            opened.as_ref().unwrap().document().clone()
+        };
+        let placed = document();
+        let card = placed.parts[0]
+            .placed
+            .iter()
+            .find(|p| p.piece == crate::parts::Piece::Verdict)
+            .unwrap();
+        let (_, clip) = placed.sequence.clip(&card.id).unwrap();
+        let (start, end) = (clip.start_us + 500_000, clip.start_us + 900_000);
+        let proposed = call(
+            &ctx,
+            "propose_cuts",
+            json!({ "expectedRevision": placed.revision, "reason": "A filler",
+                    "cuts": [{ "startUs": start, "endUs": end }] }),
+        )
+        .unwrap();
+        assert!(!proposed.contains("stays"), "{proposed}");
+        let batch = proposed
+            .split_whitespace()
+            .find(|w| w.starts_with("b-"))
+            .unwrap()
+            .trim_end_matches('.')
+            .to_string();
+        let handle = super::opened(&ctx).unwrap().handle;
+        crate::commands::proposals::proposal_accept_impl(
+            &host.state,
+            handle,
+            placed.revision,
+            batch,
+            None,
+            false,
+        )
+        .unwrap();
+        let after = document();
+        // The recording's own track: the verdict back at full length may end where it did.
+        let recording = placed
+            .sequence
+            .tracks
+            .iter()
+            .find(|t| t.clips.first().is_some_and(|c| c.start_us == 0))
+            .unwrap()
+            .id
+            .clone();
+        let played = |d: &crate::project::revision::EditDocument| {
+            let track = d.sequence.track(&recording).unwrap();
+            track.clips.iter().map(|c| c.duration_us).sum::<u64>()
+        };
+        assert_eq!(played(&after), played(&placed) - (end - start));
+        let card = after.parts[0]
+            .placed
+            .iter()
+            .find(|p| p.piece == crate::parts::Piece::Verdict)
+            .expect("the verdict is back");
+        assert!(after.sequence.clip(&card.id).is_some() && !card.lifted);
+    }
+
     /// The list on a COPY of a real project: `AEROEDITS_PARTS_PROJECT=<copy>
     /// AEROEDITS_PARTS_LIST=<the tool's arguments, a JSON file> AEROEDITS_SMOKE_DIR=<out>`, and
     /// `AEROEDITS_GRAPHICS_RUNTIME` for the frames. The copy ends as it began, by undo.
