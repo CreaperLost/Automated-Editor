@@ -35,6 +35,16 @@ fn listed(items: Vec<String>, most: usize) -> String {
     shown.join("; ")
 }
 
+/// A step's label with the pass that made it, so two cuts read apart: "Cut 2.0 s (fillers)".
+fn by_pass(step: &crate::project::history::Step) -> String {
+    match step.tool.as_deref() {
+        Some(tool) if !tool.is_empty() && tool != "more" => {
+            format!("{} ({})", step.label, tool.replace('_', " "))
+        }
+        _ => step.label.clone(),
+    }
+}
+
 /// The summary's lines for `report`, or none when this agent changed nothing yet.
 pub fn summary(ctx: &Ctx, report: &CheckReport) -> Option<String> {
     with_reader(ctx.state, |reader| {
@@ -52,7 +62,7 @@ pub fn summary(ctx: &Ctx, report: &CheckReport) -> Option<String> {
             }
             _ => String::new(),
         };
-        let done: Vec<String> = mine.iter().map(|s| s.label.clone()).collect();
+        let done: Vec<String> = mine.iter().copied().map(by_pass).collect();
         let mut lines = vec![
             "For your closing summary, written by the app from its history: send it as it is. \
              Add **Not heard** (the joins and moments to play first), **Approved by you** (what \
@@ -122,6 +132,7 @@ mod tests {
         assert!(out.contains("written by the app from its history"), "{out}");
         let done = out.lines().find(|l| l.starts_with("**Done:**")).unwrap();
         assert!(done.contains("length 0:0"), "{done}");
+        assert!(done.contains(" (fillers)"), "{done}");
         assert!(out.contains("**Still open:**"), "{out}");
         assert!(!said(&mut other, "check", json!({})).contains("**Done:**"));
     }
